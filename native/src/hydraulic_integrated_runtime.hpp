@@ -23,7 +23,6 @@ class IntegratedRuntime {
     std::optional<std::uint64_t> ocean_revision_;
     std::uint64_t ocean_certifications_{},ocean_acquisitions_{};
     std::optional<core::Region> cold_scan_center_;
-    std::vector<core::Region> cold_visual_pending_;
     std::size_t cold_scan_cursor_{};
     int cold_scan_radius_{};
     std::set<std::string> sources_;
@@ -409,15 +408,21 @@ class IntegratedRuntime {
                 cold_ocean_.erase(it->first);visual_invalidated_.insert(it->first);it=cold_visible_.erase(it);
             }else ++it;
         }
-        if(!cold_store_||!model_.cold_count()){cold_visual_pending_.clear();return;}
+        if(!cold_store_||!model_.cold_count())return;
         const int radius=static_cast<int>(std::ceil(view_distance_/side))+1;
         if(!cold_scan_center_||*cold_scan_center_!=center_||cold_scan_radius_!=radius){
             cold_scan_center_=center_;cold_scan_radius_=radius;cold_scan_cursor_=0;
-            cold_visual_pending_.clear();
         }
-        auto publish=[&](core::Region k,const nlohmann::json& row){
+        const auto width=static_cast<std::size_t>(radius*2+1);
+        for(int probe=0;probe<16&&cold_scan_cursor_<width*width;++probe){
+            const auto cursor=cold_scan_cursor_++;
+            const core::Region k{center_.x+(static_cast<int>(cursor%width)-radius)*side,base,
+                center_.z+(static_cast<int>(cursor/width)-radius)*side};
+            if(!visible(k)||near_player(k)||model_.tiles().contains(k)||cold_visible_.contains(k)||
+                !core::valid_point({double(k.x),double(k.y),double(k.z)})||!cold_contains(k))continue;
+            const auto row=cold_store_->get(k);
             auto geometry=decode_geometry(row.at("geometry"));
-            if(!provenance_.certifies(k,geometry->revision,rev))return false;
+            if(!provenance_.certifies(k,geometry->revision,rev))continue;
             auto decoded=model_.inspect_cold(std::move(geometry),row.at("owner"));
             if(!decoded||decoded->second!=row.at("mass").get<Litres>())throw std::logic_error("cold visual owner");
             if(auto input=owner_input(k,decoded->first)){
@@ -425,31 +430,7 @@ class IntegratedRuntime {
                 if(!decoded->first.ocean_reach.empty())cold_ocean_.insert_or_assign(k,decoded->first.ocean_reach);
                 ocean_changed(k);visual_invalidated_.insert(k);
             }
-            ++cold_visual_reads_;return true;
-        };
-        // Keep up to two immutable async reads in flight while publishing
-        // at most one certified tile per frame. A cursor must never skip
-        // a cold visual owner just because its future is still pending.
-        for(auto it=cold_visual_pending_.begin();it!=cold_visual_pending_.end();){
-            const auto k=*it;
-            if(!visible(k)||near_player(k)||model_.tiles().contains(k)||cold_visible_.contains(k)||!cold_contains(k)){
-                it=cold_visual_pending_.erase(it);continue;
-            }
-            auto prefetched=cold_store_->get_prefetched(k);
-            if(!prefetched){++it;continue;}
-            it=cold_visual_pending_.erase(it);
-            if(publish(k,*prefetched))return;
-        }
-        const auto width=static_cast<std::size_t>(radius*2+1);
-        for(int probe=0;probe<16&&cold_scan_cursor_<width*width&&cold_visual_pending_.size()<2;++probe){
-            const auto cursor=cold_scan_cursor_++;
-            const core::Region k{center_.x+(static_cast<int>(cursor%width)-radius)*side,base,
-                center_.z+(static_cast<int>(cursor/width)-radius)*side};
-            if(!visible(k)||near_player(k)||model_.tiles().contains(k)||cold_visible_.contains(k)||
-                !core::valid_point({double(k.x),double(k.y),double(k.z)})||!cold_contains(k))continue;
-            auto prefetched=cold_store_->get_prefetched(k);
-            if(!prefetched){cold_visual_pending_.push_back(k);continue;}
-            if(publish(k,*prefetched))return;
+            ++cold_visual_reads_;break;
         }
     }
     bool cold_contains(core::Region k)const {
