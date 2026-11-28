@@ -840,5 +840,58 @@
       "status": "pending",
       "no_performance_claim": true
     }
+  },
+  "audit_20261128_i24_i25_i26": {
+    "status": "VALIDATION_IN_PROGRESS_NOT_ACCEPTED",
+    "validated_baseline": {
+      "sha": "9139003339b61714da9bf19fff84ba7a5b395b01",
+      "core_run": 46188104843,
+      "native_run": 46188104737,
+      "gpu_run": 46188104728,
+      "native_artifact": 15280029918,
+      "gpu_artifact": 15280457555,
+      "native_zip_sha256": "4f558b895552ba9b77ad5995fa03f3793c3fd268b8f4e42b2b2cdf9547c5f6a9",
+      "native_dll_sha256": "dd92ca3f35a67aff25ea46ee979b23b345a2a330c3c7ab697aa56719fbff895c",
+      "fps": 56.6345557126081,
+      "frame_p95_ms": 26.533,
+      "frame_p99_ms": 31.964,
+      "frame_max_ms": 71.676,
+      "solver_p95_ms": 0.609,
+      "publication_p95_ms": 1.077,
+      "voxel_copy_p95_ms": 27.211,
+      "cold_read_spike_ms": 9.9,
+      "geometry": "SDF shore still rectilinear with cutouts; NO I25 pass"
+    },
+    "new_replay": {
+      "run": 46192116313,
+      "result": "FAIL",
+      "reason": "ocean source root square hole; 97 visible wet but source-root column mass zero",
+      "native_binary_unchanged": true
+    },
+    "experiments": [
+      {
+        "sha": "40f65b70b83f466c057aff7f7911ae6acd62cecc",
+        "change": "reuse SHA-verified cold owner JSON on erase; avoid redundant disk read",
+        "status": "native_GPU_comparison_pending"
+      },
+      {
+        "sha": "2d10280884d4def8ffc3563fbc9f9ec50d564f40",
+        "change": "pin/restore only visible fixed-head ocean source root as physical interest",
+        "status": "native_GPU_validation_pending"
+      }
+    ],
+    "launcher": {
+      "pinned_runtime_sha": "9139003339b61714da9bf19fff84ba7a5b395b01",
+      "native_run": 46188104737,
+      "artifact_sha256": "4f558b895552ba9b77ad5995fa03f3793c3fd268b8f4e42b2b2cdf9547c5f6a9",
+      "default_execution": "replay blocked before launcher by ocean root failure"
+    },
+    "open_gates": [
+      "I25 physical shoreline geometry",
+      "I24 better tails and acquisition",
+      "I26 full pass including pinned launcher and human visual approval"
+    ],
+    "no_merge": true,
+    "no_v35": true
   }
 }
