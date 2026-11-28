@@ -14,10 +14,10 @@ $ProgressPreference='SilentlyContinue'
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 # Native/GPU validated experimental default. Visual shoreline review remains open; this is not V3.4 promotion.
-$defaultCandidate='9139003339b61714da9bf19fff84ba7a5b395b01'
-$defaultRun='46188104737'
-$defaultZip='4f558b895552ba9b77ad5995fa03f3793c3fd268b8f4e42b2b2cdf9547c5f6a9'
-$defaultDll='dd92ca3f35a67aff25ea46ee979b23b345a2a330c3c7ab697aa56719fbff895c'
+$defaultCandidate='2d10280884d4def8ffc3563fbc9f9ec50d564f40'
+$defaultRun='46192456226'
+$defaultZip='511701e277d96da88a2b11bec31e84445a3f4bc0c675dde0e3a1a17d4ea07406'
+$defaultDll='2061a0287d7781a9af9e45519f2e00ead5abbe0f6d1e81a425123d892916cf4b'
 $candidate=if ($CandidateCommit) { $CandidateCommit.ToLowerInvariant() } else { $defaultCandidate }
 $dllSha=if ($ExpectedDllSha256) { $ExpectedDllSha256.ToLowerInvariant() } else { $defaultDll }
 $zipSha=if ($ExpectedZipSha256) { $ExpectedZipSha256.ToLowerInvariant() } else { $defaultZip }
