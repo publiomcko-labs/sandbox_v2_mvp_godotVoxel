@@ -468,9 +468,7 @@ class IntegratedRuntime {
     bool restore_owner(core::Region k,std::uint64_t rev) {
         if(!cold_contains(k)||dirty_.contains(k))return false;
         try{
-            auto prefetched=cold_store_->get_prefetched(k);
-            if(!prefetched)return false;
-            const auto &row=*prefetched;
+            const auto row=cold_store_->get(k);
             const auto &owner=row.at("owner");
             if(owner.at("local").get<bool>()&&model_.active()>=model_.active_limit())return false;
             auto geometry=decode_geometry(row.at("geometry"));
