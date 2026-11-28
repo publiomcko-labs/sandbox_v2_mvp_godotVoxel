@@ -96,6 +96,10 @@ func _run() -> void:
     if not await _capture("10-benchmark-warm"):
         return
     var frames: Array[int]=[]
+    var slow_frames: Array[Dictionary]=[]
+    var step_peak_us:=0
+    var total_cold_read_us:=0
+    var total_cold_write_us:=0
     var copy_peak:=0
     var tick_peak:=0
     var published_before: Dictionary=runtime.session.hydraulic_report()
@@ -115,19 +119,44 @@ func _run() -> void:
             if not _attempt_real_edit(runtime,water):
                 return
             edited=true
+        var step_start:=Time.get_ticks_usec()
         if not _step(runtime,water,50000000):
             return
         var state: Dictionary=runtime.session.hydraulic_report()
         if int(state["litres"])!=int(state["initial"])+int(state["injected"])-int(state["drained"]):
             _fail("gameplay mass ledger "+str(state))
             return
+        var step_us:=Time.get_ticks_usec()-step_start
+        step_peak_us=maxi(step_peak_us,step_us)
         copy_peak=maxi(copy_peak,int(state["max_snapshot_us"]))
         tick_peak=maxi(tick_peak,int(state["max_tick_us"]))
+        var cold_read_us:=int(state.get("cold_io_read_total_us",0))
+        var cold_write_us:=int(state.get("cold_io_write_total_us",0))
+        var cold_delta_read_us:=maxi(0,cold_read_us-total_cold_read_us)
+        var cold_delta_write_us:=maxi(0,cold_write_us-total_cold_write_us)
+        total_cold_read_us=cold_read_us
+        total_cold_write_us=cold_write_us
         await process_frame
         var now:=Time.get_ticks_usec()
-        frames.append(now-previous)
+        var frame_us:=now-previous
+        frames.append(frame_us)
+        if frame_us>20000:
+            slow_frames.append({
+                "frame":i,"frame_ms":float(frame_us)*0.001,
+                "step_ms":float(step_us)*0.001,
+                "cold_read_ms":float(cold_delta_read_us)*0.001,
+                "cold_write_ms":float(cold_delta_write_us)*0.001,
+                "local_active":int(state["local_active"]),
+                "hot":int(state["tiles"]),"visible":int(state["visible_wet_tiles"]),
+                "snapshot_step_max_ms":float(state.get("live_snapshot_max_step_us",0))*0.001,
+                "stream_step_max_ms":float(state.get("stream_max_step_us",0))*0.001,
+                "edited":edited
+            })
         previous=now
     var elapsed_s:=float(Time.get_ticks_usec()-sample_start)/1000000.0
+    slow_frames.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(a["frame_ms"])>float(b["frame_ms"]))
+    if slow_frames.size()>12:
+        slow_frames.resize(12)
     frames.sort()
     var p95:=_percentile(frames,0.95)
     var p99:=_percentile(frames,0.99)
@@ -166,6 +195,8 @@ func _run() -> void:
         "mesh_allocations":int(visual["mesh_allocations"]),"buffer_updates":int(visual["buffer_updates"]),
         "cold_io_read_p95_upper_us":int(final.get("cold_io_read_p95_upper_us",0)),
         "cold_io_write_p95_upper_us":int(final.get("cold_io_write_p95_upper_us",0)),
+        "main_thread_step_max_ms":float(step_peak_us)*0.001,
+        "spike_attribution_top12":slow_frames,
         "terrain_edits":int(runtime.session.get_state()["terrain_revision"])-initial_revision
     }
     print("V3_HYBRID_GAMEPLAY_BENCH_PASS "+JSON.stringify(evidence))

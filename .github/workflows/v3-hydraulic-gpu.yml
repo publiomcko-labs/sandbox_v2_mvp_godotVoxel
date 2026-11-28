@@ -9,6 +9,7 @@ on:
       - 'experiments/v3/hybrid/**'
       - 'godot/scripts/v3_hydraulic_water.gd'
       - 'godot/tests/v3_hydraulic_integrated.gd'
+      - 'godot/tests/v3_hydraulic_gameplay_benchmark.gd'
       - 'godot/shaders/v3_hydraulic*'
       - 'godot/mods/**'
       - 'examples/v3/**'
@@ -43,7 +44,8 @@ jobs:
           # runtime candidate instead of rebuilding it. Future runtime
           # pushes select their own exact SHA, never a stale artifact.
           pinned="210fec66033f473c2c6318964e92c0c0865713e4"
-          if git diff --quiet "$pinned" HEAD -- native experiments/v3/hybrid godot examples/v3 scripts/bootstrap-windows.ps1 third_party.lock; then
+          if git diff --quiet "$pinned" HEAD -- native experiments/v3/hybrid godot examples/v3 scripts/bootstrap-windows.ps1 third_party.lock ':(exclude)godot/tests/v3_hydraulic_gameplay_benchmark.gd'; then
+            echo "V3_HYBRID_RUNTIME_IDENTICAL_PINNED binary=$pinned harness=$GITHUB_SHA"
             candidate="$pinned"
           fi
           for attempt in $(seq 1 190); do
