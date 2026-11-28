@@ -2,6 +2,7 @@
 #include <cassert>
 #include <iostream>
 #include <fstream>
+#include <thread>
 namespace hy=sandbox::hydraulic;
 namespace ps=sandbox::persistence;
 int main(){
@@ -69,6 +70,17 @@ int main(){
         ps::HydraulicRegionStore cold(world,120,120000);
         const sandbox::core::Region key{16,-32,0};
         assert(cold.contains(key)&&cold.get(key).at("mass")==1000);
+        // Bounded asynchronous read never publishes without main-thread
+        // digest and identity verification. Read a separate immutable key.
+        const sandbox::core::Region other{32,-32,0};
+        assert(!cold.get_prefetched(other).has_value());
+        std::optional<ps::Json> prefetched;
+        for(int retry=0;retry<200&&!prefetched;++retry){
+            prefetched=cold.get_prefetched(other);
+            if(!prefetched)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        assert(prefetched&&prefetched->at("mass")==1000);
+        assert(cold.metrics().at("prefetch_started")==1&&cold.metrics().at("prefetch_ready")==1);
         cold.erase(key,1000);
         assert(!cold.contains(key)&&cold.consistent(119,119000));
         assert(cold.metrics().at("read_count")>=2&&cold.metrics().at("erase_count")==1);
