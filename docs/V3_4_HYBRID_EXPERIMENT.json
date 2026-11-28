@@ -947,7 +947,7 @@
       "required_p95_ms": 16.7
     },
     "closeout": {
-      "status": "OPEN",
+      "status": "OPEN_I24_I25_REQUIRED",
       "gates": [
         "certified water shoreline continuity",
         "measured frame tail budget",
@@ -956,6 +956,28 @@
       ],
       "no_merge": true,
       "no_v35": true
+    },
+    "latest_validated_rollback": {
+      "core_run": 46196660437,
+      "core_sha": "2b1ff0aa0c5212be17c5894fbff9eb48c5849ef6",
+      "native_run": 46196657363,
+      "native_runtime_sha": "e07be31a4bf9b418af7272ffdf7e5cb4a73a0bf2",
+      "gpu_run": 46196657377,
+      "core": "SUCCESS",
+      "native": "SUCCESS",
+      "gpu": "SUCCESS",
+      "default_launcher": "V3_HYBRID_LAUNCHER_DEFAULT_PIN_PASS",
+      "ocean_revisit_meshes": 99,
+      "benchmark": {
+        "fps": 57.4111696109666,
+        "p95_frame_ms": 25.668,
+        "p99_frame_ms": 33.341,
+        "max_frame_ms": 64.097,
+        "solver_p95_ms": 0.592,
+        "publish_p95_ms": 1.003,
+        "frames": 900
+      },
+      "status": "REGRESSION_TESTS_PASS_NOT_STAGE_ACCEPTANCE"
     }
   }
 }
