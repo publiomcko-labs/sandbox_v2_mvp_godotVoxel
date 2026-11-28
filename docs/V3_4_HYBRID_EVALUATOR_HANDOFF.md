@@ -1,3 +1,11 @@
+## Audit addendum — 2026-11-28: 91390033 (do not treat as accepted)
+
+The six requested canonical documents were revisited. GitHub branch ref verified at `9139003339b61714da9bf19fff84ba7a5b395b01` before current administrative changes. Core `46188104843`, Native `46188104737`, GPU `46188104728` successful. Actual native/GPU artifact ZIPs downloaded (IDs 15280029918, 15280457555) and all 12 images independently reviewed. Inlet zoom reveals persistent right-angled water edge and small open triangles around the newly carved shore despite the subcell certified reconstruction. 03-open-no-tick / 04-transient / 05-filled show actual defect; broad ocean and lava render. No I25 visual qualification, and absence of visible ocean hole does not imply complete geometry correctness.
+
+Interactive 900-frame benchmark: FPS 56.6346, frame p95/p99/max 26.533/31.964/71.676 ms, solver p95 0.609 ms, publication p95 1.077 ms, voxel copy p95 27.211 ms. Top spike 450 includes 9.9 ms cold read; next heavy edit spike 487 includes 10.048 ms read + 5.212 ms write; synchronous archive and terrain copy remain I24 risks. Exact launcher pinned to `91390033` with native ZIP/DLL hashes; GPU replay is separately required before declaring tested default. Final I26 and human visual gate remain OPEN. Historic sections are not superseded; this addendum records the new evidence and preserves previous I22/I23 proofs.
+
+---
+
 # Passagem de contexto — avaliador independente do Sandbox V3.4
 
 Data da auditoria: 2026-11-27 (America/Sao_Paulo).
