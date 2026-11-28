@@ -420,7 +420,12 @@ class IntegratedRuntime {
                 center_.z+(static_cast<int>(cursor/width)-radius)*side};
             if(!visible(k)||near_player(k)||model_.tiles().contains(k)||cold_visible_.contains(k)||
                 !core::valid_point({double(k.x),double(k.y),double(k.z)})||!cold_contains(k))continue;
-            const auto row=cold_store_->get(k);
+            // Revisit this same candidate next frame while its bounded
+            // background archive read is pending; no stale geometry may
+            // enter the render or the mass ledger.
+            auto prefetched=cold_store_->get_prefetched(k);
+            if(!prefetched){--cold_scan_cursor_;break;}
+            const auto &row=*prefetched;
             auto geometry=decode_geometry(row.at("geometry"));
             if(!provenance_.certifies(k,geometry->revision,rev))continue;
             auto decoded=model_.inspect_cold(std::move(geometry),row.at("owner"));
@@ -468,7 +473,9 @@ class IntegratedRuntime {
     bool restore_owner(core::Region k,std::uint64_t rev) {
         if(!cold_contains(k)||dirty_.contains(k))return false;
         try{
-            const auto row=cold_store_->get(k);
+            auto prefetched=cold_store_->get_prefetched(k);
+            if(!prefetched)return false;
+            const auto &row=*prefetched;
             const auto &owner=row.at("owner");
             if(owner.at("local").get<bool>()&&model_.active()>=model_.active_limit())return false;
             auto geometry=decode_geometry(row.at("geometry"));
