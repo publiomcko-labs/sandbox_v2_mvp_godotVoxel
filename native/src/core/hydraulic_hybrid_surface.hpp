@@ -336,19 +336,32 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
             // certified wet edge. Entirely open dry columns and covered
             // caves receive no presentation patch at all.
             if(slice_only&&open_edge){
-                constexpr double lip=0.35;
+                // Both endpoints must lie on the SAME certified donor-facing
+                // edge. Follow the actual SDF crossing at the donor head,
+                // instead of an arbitrary 35 cm rectangular apron. Extend
+                // only inside this previously certified mixed-solid bank.
+                // A completely open/dry recipient was rejected above.
+                auto boundary=[&](const Vertex& edge,const Vertex& outer){
+                    const double a=sdf_at(static_cast<int>(edge.x),static_cast<int>(edge.z),donor->head);
+                    const double d=sdf_at(static_cast<int>(outer.x),static_cast<int>(outer.z),donor->head);
+                    // If an endpoint does not bracket solid, keep the
+                    // conservative old apron rather than painting a
+                    // whole physically dry column.
+                    if(a<=0||d>=0||a-d<=0.0001)return 0.35;
+                    return std::clamp((a+0.08)/(a-d),0.08,0.92);
+                };
                 if(donor->x==wx-1&&donor->z==wz){
-                    vertices[1]=lerp_vertex(vertices[0],vertices[1],lip);
-                    vertices[2]=lerp_vertex(vertices[3],vertices[2],lip);
+                    vertices[1]=lerp_vertex(vertices[0],vertices[1],boundary(vertices[0],vertices[1]));
+                    vertices[2]=lerp_vertex(vertices[3],vertices[2],boundary(vertices[3],vertices[2]));
                 }else if(donor->x==wx+1&&donor->z==wz){
-                    vertices[0]=lerp_vertex(vertices[1],vertices[0],lip);
-                    vertices[3]=lerp_vertex(vertices[2],vertices[3],lip);
+                    vertices[0]=lerp_vertex(vertices[1],vertices[0],boundary(vertices[1],vertices[0]));
+                    vertices[3]=lerp_vertex(vertices[2],vertices[3],boundary(vertices[2],vertices[3]));
                 }else if(donor->z==wz-1&&donor->x==wx){
-                    vertices[2]=lerp_vertex(vertices[1],vertices[2],lip);
-                    vertices[3]=lerp_vertex(vertices[0],vertices[3],lip);
+                    vertices[2]=lerp_vertex(vertices[1],vertices[2],boundary(vertices[1],vertices[2]));
+                    vertices[3]=lerp_vertex(vertices[0],vertices[3],boundary(vertices[0],vertices[3]));
                 }else if(donor->z==wz+1&&donor->x==wx){
-                    vertices[0]=lerp_vertex(vertices[3],vertices[0],lip);
-                    vertices[1]=lerp_vertex(vertices[2],vertices[1],lip);
+                    vertices[0]=lerp_vertex(vertices[3],vertices[0],boundary(vertices[3],vertices[0]));
+                    vertices[1]=lerp_vertex(vertices[2],vertices[1],boundary(vertices[2],vertices[1]));
                 }else continue;
             }
             auto &v=out.materials[donor->type];
