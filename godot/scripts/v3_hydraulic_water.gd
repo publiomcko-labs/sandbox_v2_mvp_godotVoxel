@@ -335,6 +335,12 @@ func hybrid_refresh() -> Dictionary:
         else:
             _hybrid_holds+=1
     _hybrid_ready=ready.size()==wanted.size() and _hybrid_stage.is_empty() and group_ready
+    if OS.get_environment("V3_HYBRID_SOLVER")=="1":
+        var flow_rows: Dictionary={}
+        if _hybrid_ready:
+            for row: Array in data.get("flow_curtains",[]):
+                flow_rows[int(row[0])]=[int(row[0]),row[1]]
+        _refresh_flow(flow_rows)
     if _hybrid_publish_us.size()<4096:
         _hybrid_publish_us.append(Time.get_ticks_usec()-started)
     return {"ready":_hybrid_ready,"digest":_hybrid_digest,"wanted":wanted.size(),"current":ready.size()}

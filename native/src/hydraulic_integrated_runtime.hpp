@@ -4,6 +4,7 @@
 #include "core/hydraulic_worker.hpp"
 #include "core/hydraulic_hybrid_surface.hpp"
 #include "../../experiments/v3/hybrid/coupler.hpp"
+#include "../../experiments/v3/hybrid/flow_surface.hpp"
 #include "../../experiments/v3/hybrid/finite_basin_survey.hpp"
 #include "persistence/hydraulic_region_store.hpp"
 #include <array>
@@ -783,6 +784,24 @@ public:
         return surface_cache_.update(changed,side,height,primary,geometry);
     }
     std::uint64_t ticks()const{return ticks_;}
+    godot::Array flow_curtains()const {
+        using namespace godot;
+        Array out;
+        // Withhold transient presentation while any accepted edit group
+        // is awaiting its complete revision-matched mesh cohort.
+        if(!dirty_.empty())return out;
+        for(const auto &[slot,faces]:experiment::boundary_flow_faces(model_)){
+            PackedVector3Array vertices;
+            vertices.resize(static_cast<int64_t>(faces.size()));
+            for(std::size_t i=0;i<faces.size();++i){
+                const auto &p=faces[i];
+                vertices.set(static_cast<int64_t>(i),Vector3(p.x,p.y,p.z));
+            }
+            Array row;row.push_back(static_cast<int64_t>(slot));row.push_back(vertices);
+            out.push_back(row);
+        }
+        return out;
+    }
     godot::Array surfaces()const {
         godot::Array rows;int64_t id=1;
         for(const auto &[k,t]:model_.tiles())if(model_.tile_mass(k)) {

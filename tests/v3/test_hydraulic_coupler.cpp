@@ -1,4 +1,5 @@
 #include "../../experiments/v3/hybrid/coupler.hpp"
+#include "../../experiments/v3/hybrid/flow_surface.hpp"
 #include "../../experiments/v3/hybrid/finite_basin_survey.hpp"
 #include "core/hydraulic_provenance.hpp"
 #include <cassert>
@@ -31,6 +32,31 @@ int main(){
     std::cout<<"V3_HYBRID_I24_STREAM_HALO_PASS stale_neighbor_rejected=1 durable_reenabled=1\n";
     std::cout<<"V3_HYBRID_I15_PROVENANCE_PASS\n";
     const auto a=flat(0),b=flat(4),c=flat(8);
+    // I25: only a revision-published, connected cross-tile pair with
+    // positive wet mass at both ends may produce a waterfall curtain.
+    // An empty receiving interval, isolated dry cave or incompatible
+    // material must never acquire a false presentation surface.
+    {
+        Coupler curtains(types,2,2);
+        assert(curtains.publish(a)&&curtains.publish(b));
+        assert(curtains.seed(a->origin,a->compartments.front().id,0,32000));
+        assert(curtains.activate(a->origin)&&curtains.activate(b->origin));
+        assert(boundary_flow_faces(curtains).empty());
+        Coupler wet_curtains(types,2,2);
+        assert(wet_curtains.publish(a)&&wet_curtains.publish(b));
+        assert(wet_curtains.seed(a->origin,a->compartments.front().id,0,32000));
+        assert(wet_curtains.seed(b->origin,b->compartments.front().id,0,8000));
+        assert(wet_curtains.activate(a->origin)&&wet_curtains.activate(b->origin));
+        const auto before=wet_curtains.mass();
+        const auto draw=boundary_flow_faces(wet_curtains);
+        assert(draw.contains(0)&&draw.at(0).size()==24);
+        for(const auto &v:draw.at(0))
+            assert(v.x==4.0&&v.z>=0.0&&v.z<=4.0&&v.y>=0.5&&v.y<=2.0);
+        assert(wet_curtains.mass()==before);
+        wet_curtains.set_resident(b->origin,false);
+        assert(boundary_flow_faces(wet_curtains).empty()&&wet_curtains.mass()==before);
+        std::cout<<"V3_HYBRID_I25_CERTIFIED_FLOW_CURTAIN_PASS two_wet_tiles=4_faces no_dry_paint=1\n";
+    }
     const auto ka=a->origin,kb=b->origin,kc=c->origin;
     std::map<sandbox::core::Region,std::shared_ptr<const tp::Result>> geometry{{ka,a},{kb,b},{kc,c}};
     Coupler domain(types,2,3);
