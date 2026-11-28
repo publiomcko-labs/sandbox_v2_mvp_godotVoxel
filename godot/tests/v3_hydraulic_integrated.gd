@@ -96,8 +96,18 @@ func _find_breach(runtime,tool: VoxelTool,camera: Camera3D) -> Dictionary:
                             camera.look_at(center,Vector3.UP)
                             if not await _capture("02-before-breach"):
                                 return {}
+                        var pre_brush: Dictionary=runtime.session.hydraulic_report()
                         if runtime.submit_brush(center,false,6.0)=="accepted":
-                            return {"center":center,"near":near_probe,"far":far_probe,"donor":donor,"pre_edit_column_litres":[0,0]}
+                            var post_brush: Dictionary=runtime.session.hydraulic_report()
+                            # The terrain command itself must not create,
+                            # drain or reclassify a litre. Unrelated ocean
+                            # certification between previous frames remains
+                            # legal and separately accounted for.
+                            for ledger_key in ["litres","initial","injected","drained","ticks"]:
+                                if int(post_brush[ledger_key])!=int(pre_brush[ledger_key]):
+                                    _fail("terrain edit changed exclusive ledger "+ledger_key+" "+str(pre_brush)+" => "+str(post_brush))
+                                    return {}
+                            return {"center":center,"near":near_probe,"far":far_probe,"donor":donor,"pre_edit_column_litres":[0,0],"edit_mass":int(post_brush["litres"]),"edit_initial":int(post_brush["initial"]),"edit_injected":int(post_brush["injected"]),"edit_drained":int(post_brush["drained"])}
     return {}
 
 func _frame(runtime,water: Node3D,elapsed: int) -> bool:
@@ -861,8 +871,8 @@ func _test() -> void:
             return
         await process_frame
     var published: Dictionary=runtime.session.hydraulic_report()
-    if int(published["ticks"])!=before_ticks or int(published["litres"])!=mass or int(published["local_active"])<=0:
-        _fail("exclusive edit remap "+str(published))
+    if int(published["ticks"])!=before_ticks or int(published["local_active"])<=0 or int(published["initial"])!=int(initial["initial"]) or int(published["initial"])!=int(breach["edit_initial"]) or int(published["injected"])<int(breach["edit_injected"]) or int(published["drained"])!=int(breach["edit_drained"]) or int(published["litres"])!=int(published["initial"])+int(published["injected"])-int(published["drained"]):
+        _fail("exclusive edit remap or source ledger "+str(published)+" brush="+str(breach))
         return
     if not bool(published.get("provenance_complete",false)) or int(published.get("edited_provenance_tiles",0))<=0:
         _fail("accepted terrain edit provenance missing")
