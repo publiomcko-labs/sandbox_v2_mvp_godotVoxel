@@ -16,6 +16,10 @@ class IntegratedRuntime {
     experiment::Coupler model_;
     std::unique_ptr<persistence::HydraulicRegionStore> cold_store_;
     std::uint64_t cold_evictions_{},cold_restores_{},cold_visual_reads_{};
+    // Per-frame budget for discretionary cold archive I/O. Emergency
+    // reclamation for a hard slot limit retains its existing semantics.
+    bool cold_io_used_this_frame_=false;
+    std::uint64_t cold_io_deferrals_{};
     std::map<core::Region,hybrid::Input> cold_visible_;
     std::map<core::Region,std::map<std::string,experiment::OceanReach>> cold_ocean_;
     std::set<core::Region> ocean_interest_,ocean_dirty_,ocean_examined_;
@@ -400,7 +404,7 @@ class IntegratedRuntime {
                 cold_ocean_.erase(it->first);visual_invalidated_.insert(it->first);it=cold_visible_.erase(it);
             }else ++it;
         }
-        if(!cold_store_||!model_.cold_count())return;
+        if(!cold_store_||!model_.cold_count()||cold_io_used_this_frame_)return;
         const int radius=static_cast<int>(std::ceil(view_distance_/side))+1;
         if(!cold_scan_center_||*cold_scan_center_!=center_||cold_scan_radius_!=radius){
             cold_scan_center_=center_;cold_scan_radius_=radius;cold_scan_cursor_=0;
@@ -413,6 +417,7 @@ class IntegratedRuntime {
             if(!visible(k)||near_player(k)||model_.tiles().contains(k)||cold_visible_.contains(k)||
                 !core::valid_point({double(k.x),double(k.y),double(k.z)})||!cold_contains(k))continue;
             const auto row=cold_store_->get(k);
+            cold_io_used_this_frame_=true;
             auto geometry=decode_geometry(row.at("geometry"));
             if(!provenance_.certifies(k,geometry->revision,rev))continue;
             auto decoded=model_.inspect_cold(std::move(geometry),row.at("owner"));
@@ -441,6 +446,7 @@ class IntegratedRuntime {
             auto visual=visible(k)?owner_input(k,t):std::nullopt;
             auto reach=t.ocean_reach;
             cold_store_->put(k,encode_geometry(k,t,true),model_.encode_tile(k),amount);
+            cold_io_used_this_frame_=true;
             if(!model_.detach_cold(k)||!cold_store_->consistent(model_.cold_count(),model_.cold_mass()))
                 throw std::logic_error("cold detach ledger");
             if(visual){cold_visible_.insert_or_assign(k,std::move(*visual));if(!reach.empty())cold_ocean_.insert_or_assign(k,std::move(reach));visual_invalidated_.insert(k);}
@@ -461,6 +467,7 @@ class IntegratedRuntime {
         if(!cold_contains(k)||dirty_.contains(k))return false;
         try{
             const auto row=cold_store_->get(k);
+            cold_io_used_this_frame_=true;
             const auto &owner=row.at("owner");
             if(owner.at("local").get<bool>()&&model_.active()>=model_.active_limit())return false;
             auto geometry=decode_geometry(row.at("geometry"));
@@ -548,6 +555,7 @@ public:
         }
     }
     void frame(const godot::Ref<godot::VoxelTool>& tool,core::Vec3 p,std::uint64_t rev,std::uint64_t elapsed,const nlohmann::json& rules,const StreamSnapshotSource& stream,double view_distance) {
+        cold_io_used_this_frame_=false;
         center_=key(p);
         if(provenance_.revision()!=rev)provenance_.invalidate(rev);
         view_distance_=std::clamp(view_distance,16.0,4096.0);
@@ -558,11 +566,10 @@ public:
             model_.set_resident(k,false);
             if(!dirty_.contains(k)&&model_.reclaim_suspended(k)){++suspended_reclaims_;++settles_;}
         }
-        // One distant wet/local owner can leave the hot set per frame.
-        // Keep everything in the visible interest and all source anchors.
-        if(cold_store_)for(const auto &[k,t]:model_.tiles()){
-            if((t.local||model_.tile_mass(k))&&reclaimable(k)){archive_owner(k);break;}
-        }
+        // Defer elective cold writes until after near-player restores and
+        // one read-only visible decode. A normal frame must not stack the
+        // 10 ms cold read and 5 ms cold write measured by the GPU profiler.
+        // Hard-cap reclamation remains available at publication time.
         if(auto result=worker_.poll()) {
             const auto k=result->origin;pending_.erase(k);
             const bool surveyed=pending_survey_.erase(k)>0;
@@ -611,7 +618,17 @@ public:
                 if(restore_owner(k,rev))break;
             }
         }
-        acquire_cold_visual(rev);
+        // While a terrain edit group is being remapped, avoid elective
+        // disk I/O on its presentation frame. Exact physical cold restores
+        // remain governed by the independent ownership/slot gate.
+        if(dirty_.empty())acquire_cold_visual(rev);
+        if(cold_store_&&dirty_.empty()){
+            for(const auto &[k,t]:model_.tiles()){
+                if(!(t.local||model_.tile_mass(k))||!reclaimable(k))continue;
+                if(cold_io_used_this_frame_){++cold_io_deferrals_;break;}
+                archive_owner(k);break;
+            }
+        }
         // Any edit (including a halo neighbor), unload or view change
         // invalidates the partially copied live buffer.
         if(live_job_&&(!live_job_->valid(rev)||!interested(live_job_->key()))) {
@@ -846,6 +863,7 @@ public:
         d["cold_tiles"]=static_cast<int64_t>(model_.cold_count());d["cold_litres"]=model_.cold_mass();
         d["cold_evictions"]=static_cast<int64_t>(cold_evictions_);d["cold_restores"]=static_cast<int64_t>(cold_restores_);
         d["cold_visual_tiles"]=static_cast<int64_t>(cold_visible_.size());d["cold_visual_reads"]=static_cast<int64_t>(cold_visual_reads_);
+        d["cold_io_deferrals"]=static_cast<int64_t>(cold_io_deferrals_);
         if(cold_store_){
             const auto io=cold_store_->metrics();
             for(const auto &key:{"read_count","read_total_us","read_max_us","read_p95_upper_us","read_bytes",
