@@ -1,3 +1,9 @@
+## Latest V3.4 checkpoint addendum (2026-11-28; no promotion)
+
+The V3.4 hybrid experimental branch progressed beyond the earlier I22f snapshot: I22 ocean/source/cold ownership and I23 wet settle/dry cave/edits have integrated automated evidence as recorded in specialized handoff. New I25 runtime candidate `9139003339b61714da9bf19fff84ba7a5b395b01` passed Core/Native/GPU `46188104843`/`46188104737`/`46188104728`. Independent review of twelve GPU screenshots confirms continuing shoreline stair edges and small triangular discontinuities next to the excavated inlet: **I25 geometry remains partial; human visual approval is not yet justified**. Performance I24 baseline on 900 GPU frames: 56.635 FPS, frame p95/p99/max 26.533/31.964/71.676 ms; solver p95 0.609 ms, synchronous cold I/O and Voxel Tools terrain acquisition remain priorities. I26 integrated closeout incomplete. Native launcher pin updated from historical `210fec66` to `91390033` with verified native artifact ZIP/DLL SHA256; default-launcher replay initiated in GPU workflow commit `b8613584` and requires checking final result before credit. No automatic merge, no V3.5. Read the specialized evaluator handoff and results for exact evidence; earlier 27/11 status is historical.
+
+---
+
 # Sandbox — passagem de contexto para avaliação de todo o projeto
 
 **Data:** 2026-11-27. Documento de orientação ao avaliador, não declaração de aprovação. Estado verificado nos refs abaixo. Revalidar HEAD remoto a cada nova auditoria. Este documento geral complementa, não substitui, o handoff especializado [V3.4 hidráulico](V3_4_HYBRID_EVALUATOR_HANDOFF.md).
