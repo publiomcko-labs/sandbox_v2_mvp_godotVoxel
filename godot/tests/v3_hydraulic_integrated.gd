@@ -154,7 +154,13 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
                 var p:=Vector3(k.x+8,y,k.z+8)
                 if tool.get_voxel_f(Vector3i(p))>=-0.5:
                     continue
+                var before_brush: Dictionary=runtime.session.hydraulic_report()
                 if runtime.submit_brush(p,false,0.5)=="accepted":
+                    var after_brush: Dictionary=runtime.session.hydraulic_report()
+                    for k in ["litres","initial","injected","drained","ticks"]:
+                        if int(after_brush[k])!=int(before_brush[k]):
+                            _fail("lifecycle brush created or destroyed liquid "+k+" "+str(before_brush)+" => "+str(after_brush))
+                            return
                     accepted=true
                     break
             if accepted:
@@ -174,15 +180,15 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
         await process_frame
     var hot: Dictionary=runtime.session.hydraulic_report()
     var column: int=runtime.session.hydraulic_column_mass(probe)
-    if int(hot["local_active"])!=1 or int(hot["local_bytes"])<=0 or int(hot["litres"])!=mass or column<=0:
-        _fail("lifecycle activation "+str(hot))
+    if int(hot["local_active"])!=1 or int(hot["local_bytes"])<=0 or column<=0 or int(hot["initial"])!=int(initial["initial"]) or int(hot["ticks"])!=int(initial["ticks"]) or int(hot["injected"])<int(initial["injected"]) or int(hot["drained"])!=int(initial["drained"]) or int(hot["litres"])!=int(hot["initial"])+int(hot["injected"])-int(hot["drained"]):
+        _fail("lifecycle activation or source ledger "+str(hot))
         return
     runtime.player.global_position=spawn+Vector3(256,0,0)
     if not _frame(runtime,water,0):
         return
     var cold: Dictionary=runtime.session.hydraulic_report()
-    if int(cold["local_active"])!=0 or int(cold["local_bytes"])!=0 or int(cold["litres"])!=mass or int(cold["ticks"])!=int(hot["ticks"]) or int(cold["suspended_reclaims"])!=int(hot["suspended_reclaims"])+1:
-        _fail("lifecycle exact suspension "+str(cold))
+    if int(cold["local_active"])!=0 or int(cold["local_bytes"])!=0 or int(cold["ticks"])!=int(hot["ticks"]) or int(cold["suspended_reclaims"])!=int(hot["suspended_reclaims"])+1 or int(cold["initial"])!=int(hot["initial"]) or int(cold["injected"])<int(hot["injected"]) or int(cold["drained"])!=int(hot["drained"]) or int(cold["litres"])!=int(cold["initial"])+int(cold["injected"])-int(cold["drained"]):
+        _fail("lifecycle exact suspension or source ledger "+str(cold))
         return
     runtime.player.global_position=spawn
     deadline=Time.get_ticks_msec()+30000
@@ -193,10 +199,11 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
             _fail("lifecycle revisit")
             return
         await process_frame
-    if runtime.session.hydraulic_column_mass(probe)!=column or int(runtime.session.hydraulic_report()["litres"])!=mass:
-        _fail("lifecycle revisit changed mass")
+    var revisited: Dictionary=runtime.session.hydraulic_report()
+    if runtime.session.hydraulic_column_mass(probe)!=column or int(revisited["initial"])!=int(initial["initial"]) or int(revisited["litres"])!=int(revisited["initial"])+int(revisited["injected"])-int(revisited["drained"]) or int(revisited["ticks"])!=int(hot["ticks"]):
+        _fail("lifecycle revisit changed column, ledger or physical ticks")
         return
-    print("V3_HYBRID_LIFECYCLE_PASS phase=",("reopen" if reopen else "write")," mass=",mass," freed_bytes=",hot["local_bytes"]," reclaimed=",cold["suspended_reclaims"]," column=",column)
+    print("V3_HYBRID_LIFECYCLE_PASS phase=",("reopen" if reopen else "write")," mass=",int(revisited["litres"])," freed_bytes=",hot["local_bytes"]," reclaimed=",cold["suspended_reclaims"]," column=",column)
     if not reopen:
         runtime.player.global_position=spawn+Vector3(512,0,512)
         deadline=Time.get_ticks_msec()+30000
@@ -204,7 +211,7 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
             if not _frame(runtime,water,0):
                 return
             var state: Dictionary=runtime.session.hydraulic_report()
-            if int(state["litres"])!=mass or int(state["ticks"])!=int(hot["ticks"]) or int(state["tiles"])>96:
+            if int(state["initial"])!=int(initial["initial"]) or int(state["litres"])!=int(state["initial"])+int(state["injected"])-int(state["drained"]) or int(state["ticks"])!=int(hot["ticks"]) or int(state["tiles"])>96:
                 _fail("cold persistence ledger "+str(state))
                 return
             if int(state["cold_tiles"])>=10 and int(state["cold_litres"])>0 and runtime.session.hydraulic_column_mass(probe)<0:
