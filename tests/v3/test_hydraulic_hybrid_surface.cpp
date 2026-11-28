@@ -274,7 +274,10 @@ int main(){
     const auto partial_bank=make_lip(lip_snapshot);
     bool extended=false;
     for(const auto &vtx:partial_bank.materials.at(0)){
-        if(vtx.x>1.000001){extended=true;assert(vtx.x<=1.920001&&vtx.z>=0&&vtx.z<=1);\n            // 1.0 -> -1.0 SDF on the recipient edge crosses at\n            // 0.5 m, plus exactly 8 cm opaque-terrain overlap.\n            assert(std::abs(vtx.x-1.54)<0.001);}
+        if(vtx.x>1.000001){extended=true;assert(vtx.x<=1.920001&&vtx.z>=0&&vtx.z<=1);
+            // 1.0 -> -1.0 SDF on the recipient edge crosses at
+            // 0.5 m, plus exactly 8 cm opaque-terrain overlap.
+            assert(std::abs(vtx.x-1.54)<0.001);}
     }
     assert(extended&&partial_bank.materials.at(0).size()>dry_bank.materials.at(0).size());
     std::cout<<"V3_HYBRID_I25_CERTIFIED_OPEN_BANK_PASS sdf_crossing_m=0.54 physically_dry=1\n";
