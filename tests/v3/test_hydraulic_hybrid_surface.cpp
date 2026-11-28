@@ -278,6 +278,20 @@ int main(){
     }
     assert(extended&&partial_bank.materials.at(0).size()>dry_bank.materials.at(0).size());
     std::cout<<"V3_HYBRID_I25_CERTIFIED_OPEN_BANK_PASS max_visual_overlap_m=0.35 physically_dry=1\n";
+    // I25: a genuinely SOLID bank has a partial exposed SDF crossing at
+    // the water head. The rendered apron must follow the fractional
+    // zero contour instead of finishing at the next whole metre.
+    auto solid_bank_snapshot=lip_snapshot;
+    for(int z=0;z<2;++z)for(int y=0;y<8;++y)
+        solid_bank_snapshot.air[static_cast<std::size_t>((z*2+1)*8+y)]=0;
+    const auto sdf_bank=make_lip(solid_bank_snapshot);
+    bool submetre_contact=false;
+    for(const auto &vtx:sdf_bank.materials.at(0)){
+        if(vtx.x>1.01&&vtx.x<1.99&&vtx.z>=0.0&&vtx.z<=1.0)
+            submetre_contact=true;
+    }
+    assert(submetre_contact);
+    std::cout<<"V3_HYBRID_I25_SOLID_BANK_SDF_CONTOUR_PASS fractional_shore=1\n";
     // Uniform adjacent shallow centers: on their common edge the
     // subcell surface must retain a shared interval, not a point.
     front.cells.push_back({1,0,0,8000,0,0.005,{0.005,0.005,0.005,0.005}});

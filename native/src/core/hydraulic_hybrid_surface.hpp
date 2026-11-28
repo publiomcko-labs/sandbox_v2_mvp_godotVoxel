@@ -351,7 +351,30 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
                     vertices[1]=lerp_vertex(vertices[2],vertices[1],lip);
                 }else continue;
             }
-            auto &v=out.materials[donor->type];v.insert(v.end(),{vertices[0],vertices[1],vertices[2],vertices[0],vertices[2],vertices[3]});
+            auto &v=out.materials[donor->type];
+            // The old rectangular apron was visually stair-stepped where
+            // the rendered terrain SDF crossed a certified solid bank.
+            // March its subcell free-space contour instead: exactly the
+            // subset of the already-authorized bank, with 8 cm hidden
+            // overlap to meet the opaque Voxel Tools surface. This does
+            // not grow a dry recipient or alter the physical wet mask.
+            if(!g.render_sdf.empty()){
+                auto sample=[&](double x,double z,double head){
+                    const int ix=static_cast<int>(std::floor(x)),iz=static_cast<int>(std::floor(z));
+                    const double fx=x-ix,fz=z-iz;
+                    const double low=sdf_at(ix,iz,head)*(1-fx)+sdf_at(ix+1,iz,head)*fx;
+                    const double high=sdf_at(ix,iz+1,head)*(1-fx)+sdf_at(ix+1,iz+1,head)*fx;
+                    return low*(1-fz)+high*fz+0.08;
+                };
+                std::array<double,4> air{};
+                for(std::size_t k=0;k<4;++k)air[k]=sample(vertices[k].x,vertices[k].z,vertices[k].y);
+                if(*std::min_element(air.begin(),air.end())<0&&*std::max_element(air.begin(),air.end())>0){
+                    clip_front_triangle(v,{vertices[0],vertices[1],vertices[2]},{air[0],air[1],air[2]});
+                    clip_front_triangle(v,{vertices[0],vertices[2],vertices[3]},{air[0],air[2],air[3]});
+                    continue;
+                }
+            }
+            v.insert(v.end(),{vertices[0],vertices[1],vertices[2],vertices[0],vertices[2],vertices[3]});
         }
         out.build_us=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
         return out;
