@@ -44,6 +44,8 @@ class IntegratedRuntime {
     EditProvenance provenance_;
     std::set<core::Region> pending_survey_,pending_stream_;
     std::optional<StreamSnapshotJob> stream_job_;
+    std::optional<LiveSnapshotJob> live_job_;
+    std::uint64_t live_snapshot_starts_{},live_snapshot_steps_{},live_snapshot_aborts_{},live_snapshot_max_step_us_{};
     StreamBlockCache stream_cache_;
     std::uint64_t stream_steps_{},stream_cached_blocks_{},stream_max_step_us_{},stream_retry_frames_{},pristine_stream_starts_{};
     std::uint64_t visual_survey_tiles_{},post_edit_survey_tiles_{},suspended_reclaims_{};
@@ -540,6 +542,7 @@ public:
             else if(near_wet){dirty_[k]=rev;group_.insert(k);activate_pending_.insert(k);}
             worker_.invalidate(k);pending_.erase(k);pending_survey_.erase(k);pending_stream_.erase(k);blocked_.erase(k);
             if(stream_job_&&stream_job_->key()==k)stream_job_.reset();
+            if(live_job_) {live_job_.reset();++live_snapshot_aborts_;}
         }
     }
     void frame(const godot::Ref<godot::VoxelTool>& tool,core::Vec3 p,std::uint64_t rev,std::uint64_t elapsed,const nlohmann::json& rules,const StreamSnapshotSource& stream,double view_distance) {
@@ -607,12 +610,44 @@ public:
             }
         }
         acquire_cold_visual(rev);
+        // Any edit (including a halo neighbor), unload or view change
+        // invalidates the partially copied live buffer.
+        if(live_job_&&(!live_job_->valid(rev)||!interested(live_job_->key()))) {
+            live_job_.reset();++live_snapshot_aborts_;
+        }
         // Drop a partial snapshot when its certificate or interest changes.
         if(stream_job_&&(!stream.valid()||stream_job_->durable_revision()!=stream.durable_revision||
             !interested(stream_job_->key())||!provenance_.certifies_halo(stream_job_->key(),stream_job_->revision(),rev)))stream_job_.reset();
         if(stream_retry_frames_)--stream_retry_frames_;
         bool acquired=false;
         if(pending_.size()<2)for(int pass=0;pass<2&&!acquired;++pass){
+            if(pass==0&&live_job_){
+                const auto begin=std::chrono::steady_clock::now();
+                live_job_->step();++live_snapshot_steps_;
+                const auto elapsed=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-begin).count());
+                max_snapshot_us_=std::max(max_snapshot_us_,elapsed);
+                live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,elapsed);
+                if(live_job_->done()) {
+                    const auto k=live_job_->key(),wanted_revision=live_job_->revision();
+                    const bool survey=live_job_->survey();
+                    const auto begin_classify=std::chrono::steady_clock::now();
+                    auto result=live_job_->finish();
+                    const auto classify_us=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now()-begin_classify).count());
+                    if(voxel_copy_samples_.size()<4096){
+                        voxel_copy_samples_.push_back(live_job_->copy_us());
+                        classification_samples_.push_back(classify_us);
+                    }
+                    max_snapshot_us_=std::max(max_snapshot_us_,elapsed+classify_us);
+                    live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,elapsed+classify_us);
+                    if(result&&worker_.submit(std::move(*result))){
+                        pending_[k]=wanted_revision;if(survey)pending_survey_.insert(k);
+                    }else ++live_snapshot_aborts_;
+                    live_job_.reset();
+                }
+                acquired=true;break;
+            }
             if(pass==1&&stream_job_){
                 const auto begin=std::chrono::steady_clock::now();
                 // Main-thread work is bounded by elapsed time, not a
@@ -670,11 +705,16 @@ public:
                 ++pristine_stream_starts_;
                 acquired=true;break;
             }
-            SnapshotTiming timing;
-            auto s=copy_air_snapshot(tool,godot::Vector3i(k.x,k.y,k.z),godot::Vector3i(side,height,side),wanted_revision,true,survey,nullptr,&timing);
-            if(voxel_copy_samples_.size()<4096){voxel_copy_samples_.push_back(timing.voxel_copy_us);classification_samples_.push_back(timing.classification_us);}
-            max_snapshot_us_=std::max(max_snapshot_us_,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count()));
-            if(s&&worker_.submit(std::move(*s))){pending_[k]=wanted_revision;if(survey)pending_survey_.insert(k);acquired=true;break;}
+            live_job_.emplace(tool,godot::Vector3i(k.x,k.y,k.z),
+                godot::Vector3i(side,height,side),wanted_revision,rev,survey);
+            if(!live_job_->valid(rev)){live_job_.reset();++live_snapshot_aborts_;continue;}
+            ++live_snapshot_starts_;
+            live_job_->step();++live_snapshot_steps_;
+            const auto us=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now()-start).count());
+            live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,us);
+            max_snapshot_us_=std::max(max_snapshot_us_,us);
+            acquired=true;break;
             }
         }
         constexpr std::uint64_t period=50000000;
@@ -793,6 +833,10 @@ public:
         auto samples=tick_samples_;std::sort(samples.begin(),samples.end());
         d["tick_p95_us"]=samples.empty()?0:static_cast<int64_t>(samples[(samples.size()*95-1)/100]);
         d["max_tick_us"]=static_cast<int64_t>(max_tick_us_);d["max_snapshot_us"]=static_cast<int64_t>(max_snapshot_us_);
+        d["live_snapshot_starts"]=static_cast<int64_t>(live_snapshot_starts_);
+        d["live_snapshot_steps"]=static_cast<int64_t>(live_snapshot_steps_);
+        d["live_snapshot_aborts"]=static_cast<int64_t>(live_snapshot_aborts_);
+        d["live_snapshot_max_step_us"]=static_cast<int64_t>(live_snapshot_max_step_us_);
         auto sample_stats=[](const std::vector<std::uint64_t>& input) {
             std::array<std::uint64_t,3> result{};
             if(input.empty())return result;

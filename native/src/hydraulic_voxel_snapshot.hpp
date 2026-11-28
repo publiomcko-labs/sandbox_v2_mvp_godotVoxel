@@ -195,6 +195,71 @@ public:
         return classify_air_buffer(buffer_,origin_,extent_,revision_,true,1);
     }
 };
+// Incremental VoxelTool copy: exactly the same authoritative SDF channel
+// as copy_air_snapshot, split into 8-voxel vertical slabs on the main thread.
+// The immutable world revision and LOD0 residency are checked before each
+// slab. Never publish a buffer assembled across a terrain edit or unload.
+class LiveSnapshotJob {
+    godot::Ref<godot::VoxelTool> tool_;
+    godot::Vector3i origin_,extent_,copy_origin_,size_;
+    godot::Ref<godot::VoxelBuffer> buffer_;
+    std::uint64_t revision_{},world_revision_{},copy_total_us_{},max_step_us_{};
+    int next_y_{},pad_{};
+    bool survey_{},failed_{};
+public:
+    LiveSnapshotJob(const godot::Ref<godot::VoxelTool>& tool,godot::Vector3i origin,
+            godot::Vector3i extent,std::uint64_t revision,std::uint64_t world_revision,bool survey):
+        tool_(tool),origin_(origin),extent_(extent),revision_(revision),world_revision_(world_revision),survey_(survey) {
+        using namespace godot;
+        if(tool_.is_null()||extent.x<1||extent.x>16||extent.z<1||extent.z>16||
+            extent.y<1||extent.y>64||std::abs(std::int64_t(origin.x))>1000000||
+            std::abs(std::int64_t(origin.y))>98000||std::abs(std::int64_t(origin.z))>1000000||
+            (survey_&&revision!=0)){failed_=true;return;}
+        const auto core_size=extent+Vector3i(1,1,1);
+        const bool halo=survey||tool_->is_area_editable(AABB(Vector3(origin-Vector3i(1,0,1)),
+            Vector3(extent+Vector3i(3,1,3))));
+        if(!survey&&!tool_->is_area_editable(AABB(Vector3(origin),Vector3(core_size)))){failed_=true;return;}
+        pad_=halo?1:0;
+        copy_origin_=origin-Vector3i(pad_,0,pad_);
+        size_=halo?extent+Vector3i(3,1,3):core_size;
+        buffer_.instantiate();buffer_->create(size_.x,size_.y,size_.z);
+    }
+    core::Region key()const{return {origin_.x,origin_.y,origin_.z};}
+    std::uint64_t revision()const{return revision_;}
+    bool survey()const{return survey_;}
+    bool done()const{return failed_||next_y_==size_.y;}
+    bool failed()const{return failed_;}
+    bool valid(std::uint64_t world_rev)const{
+        if(failed_||world_revision_!=world_rev||tool_.is_null())return false;
+        if(survey_)return true;
+        using namespace godot;
+        return tool_->is_area_editable(AABB(Vector3(copy_origin_),Vector3(size_)));
+    }
+    void step(){
+        using namespace godot;
+        if(done())return;
+        if(!valid(world_revision_)){failed_=true;return;}
+        const int count=std::min(8,size_.y-next_y_);
+        const Vector3i dims(size_.x,count,size_.z);
+        Ref<VoxelBuffer> part;part.instantiate();
+        part->set_channel_depth(VoxelBuffer::CHANNEL_SDF,
+            buffer_->get_channel_depth(VoxelBuffer::CHANNEL_SDF));
+        part->create(dims.x,dims.y,dims.z);
+        const auto begin=std::chrono::steady_clock::now();
+        tool_->copy(copy_origin_+Vector3i(0,next_y_,0),part,1<<VoxelBuffer::CHANNEL_SDF,false);
+        buffer_->copy_channel_from_area(part,Vector3i(0,0,0),dims,Vector3i(0,next_y_,0),VoxelBuffer::CHANNEL_SDF);
+        const auto duration=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-begin).count());
+        copy_total_us_+=duration;max_step_us_=std::max(max_step_us_,duration);
+        next_y_+=count;
+    }
+    std::optional<tp::Snapshot> finish()const {
+        if(!done()||failed_)return {};
+        return classify_air_buffer(buffer_,origin_,extent_,revision_,true,pad_);
+    }
+    std::uint64_t copy_us()const{return copy_total_us_;}
+    std::uint64_t max_step_us()const{return max_step_us_;}
+};
 // Explicit diagnostic only: an independently read entire stream snapshot.
 // The gameplay scheduler uses StreamSnapshotJob incrementally.
 inline std::optional<tp::Snapshot> copy_stream_snapshot(const StreamSnapshotSource& source,
