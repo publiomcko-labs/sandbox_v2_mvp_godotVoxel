@@ -157,9 +157,9 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
                 var before_brush: Dictionary=runtime.session.hydraulic_report()
                 if runtime.submit_brush(p,false,0.5)=="accepted":
                     var after_brush: Dictionary=runtime.session.hydraulic_report()
-                    for k in ["litres","initial","injected","drained","ticks"]:
-                        if int(after_brush[k])!=int(before_brush[k]):
-                            _fail("lifecycle brush created or destroyed liquid "+k+" "+str(before_brush)+" => "+str(after_brush))
+                    for ledger_key in ["litres","initial","injected","drained","ticks"]:
+                        if int(after_brush[ledger_key])!=int(before_brush[ledger_key]):
+                            _fail("lifecycle brush created or destroyed liquid "+ledger_key+" "+str(before_brush)+" => "+str(after_brush))
                             return
                     accepted=true
                     break
