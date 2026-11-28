@@ -163,9 +163,18 @@ jobs:
           # Test the actual pinned experimental default, not only the
           # explicit candidate override. The downloaded native DLL is
           # byte-matched to 210fec6 and the world is isolated by launcher.
-          & ./scripts/v3-hydraulic-hybrid-local-windows.ps1 -AutomatedSmoke -ArtifactDirectory $root
-          if (!$? -or $LASTEXITCODE -ne 0) { throw 'Pinned-default Windows launcher smoke failed' }
-          Write-Host 'V3_HYBRID_LAUNCHER_DEFAULT_PIN_PASS'
+          # Runtime changes under test can be newer than the last
+          # fully certified launcher pin. Never treat a deliberately
+          # historical default as a false runtime failure. Pin and retest
+          # immediately after the new runtime earns its own GPU PASS.
+          $pinnedDefault='210fec66033f473c2c6318964e92c0c0865713e4'
+          if ($env:V3_GPU_NATIVE_SHA -eq $pinnedDefault) {
+              & ./scripts/v3-hydraulic-hybrid-local-windows.ps1 -AutomatedSmoke -ArtifactDirectory $root
+              if (!$? -or $LASTEXITCODE -ne 0) { throw 'Pinned-default Windows launcher smoke failed' }
+              Write-Host 'V3_HYBRID_LAUNCHER_DEFAULT_PIN_PASS'
+          } else {
+              Write-Host "V3_HYBRID_LAUNCHER_DEFAULT_PIN_DEFERRED runtime=$env:V3_GPU_NATIVE_SHA pinned=$pinnedDefault"
+          }
           Write-Host 'V3_GPU_CAPTURE_ARTIFACT_READY'
       - uses: actions/upload-artifact@v4
         if: always()

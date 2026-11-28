@@ -641,9 +641,17 @@ func _ocean_stress(runtime,water: Node3D,phase: String) -> void:
             return
         await process_frame
     var revisited: Dictionary=runtime.session.hydraulic_report()
+    var revisit_render: Dictionary=water.call("get_report")
     if int(revisited["litres"])!=int(revisited["initial"])+int(revisited["injected"])-int(revisited["drained"]) or int(revisited["tiles"])>96 or int(revisited["active_tiles"])>=64:
         _fail("ocean revisit ledger or hot limit "+str(revisited))
         return
+    # The view itself, not just physical litres, must recover after the
+    # player travels away and returns. Previously an I/O scheduling
+    # candidate yielded 74 meshes here versus 99 under the same fixture.
+    if int(revisit_render.get("meshes",0))<=96 or not bool(water.get("_hybrid_ready")):
+        _fail("ocean revisit wet coverage lost "+str(revisited)+" render="+str(revisit_render))
+        return
+    print("V3_HYBRID_OCEAN_REVISIT_RENDER_PASS meshes=",revisit_render["meshes"])
     if not await _capture("09-ocean-revisit"):
         return
     print("V3_HYBRID_OCEAN_STRESS_PASS phase=",phase," visible=",ready["visible_wet_tiles"]," hot=",ready["tiles"]," cold_visual=",ready["cold_visual_tiles"]," meshes=",water.call("get_report")["meshes"]," reopened=",revisited)
