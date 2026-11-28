@@ -66,6 +66,14 @@ class IntegratedRuntime {
         for(int x=a.x;x<=b.x;x+=side)for(int z=a.z;z<=b.z;z+=side)out.insert({x,base,z});
         return out;
     }
+    // A source root is a physical fixed-head boundary, not merely a
+    // cold-render witness. Keep only its visible anchor resident; never
+    // pin the ocean's reachable region or increase global hot coverage.
+    bool visible_ocean_root(core::Region k)const {
+        if(!visible(k))return false;
+        for(const auto &source:model_.oceans())if(source.tile==k)return true;
+        return false;
+    }
     bool near_player(core::Region k)const {
         return std::abs(k.x-center_.x)<=side&&std::abs(k.z-center_.z)<=side;
     }
@@ -75,7 +83,7 @@ class IntegratedRuntime {
     // Ocean topology work may acquire geometry, but cannot pin a local
     // physics owner outside the actual simulation interest.
     bool physics_interested(core::Region k)const {
-        if(dirty_.contains(k)||source_interest_.contains(k))return true;
+        if(dirty_.contains(k)||source_interest_.contains(k)||visible_ocean_root(k))return true;
         if(std::abs(k.x-center_.x)<=side&&std::abs(k.z-center_.z)<=side)return true;
         if(std::abs(k.x-center_.x)>view_distance_+side||std::abs(k.z-center_.z)>view_distance_+side)return false;
         for(auto d:{core::Region{0,0,0},core::Region{-16,0,0},core::Region{16,0,0},core::Region{0,0,-16},core::Region{0,0,16}}) {
@@ -430,7 +438,7 @@ class IntegratedRuntime {
     }
     bool reclaimable(core::Region k,bool pressure=false)const {
         return model_.can_archive(k)&&!dirty_.contains(k)&&!pending_.contains(k)&&
-            !near_player(k)&&!source_interest_.contains(k)&&!ocean_interest_.contains(k)&&(!interested(k)||pressure)&&
+            !near_player(k)&&!source_interest_.contains(k)&&!ocean_interest_.contains(k)&&!visible_ocean_root(k)&&(!interested(k)||pressure)&&
             ((!model_.tile_mass(k)&&!model_.tiles().at(k).local)||cold_store_);
     }
     bool archive_owner(core::Region k,bool pressure=false) {
@@ -590,6 +598,7 @@ public:
         // Same Voxel Tools snapshots as H14; one acquisition per frame,
         // cached wet geometry survives loss of LOD0 residency.
         std::set<core::Region> candidates=source_interest_;
+        for(const auto &source:model_.oceans())if(visible_ocean_root(source.tile))candidates.insert(source.tile);
         candidates.insert(ocean_interest_.begin(),ocean_interest_.end());
         for(const auto &[k,r]:dirty_){(void)r;candidates.insert(k);}
         for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)candidates.insert({center_.x+x*16,base,center_.z+z*16});
@@ -607,7 +616,7 @@ public:
         // geometry. Near-player, wet-front and source-window candidates
         // share the same bounded priority queue.
         if(model_.cold_count())for(auto k:ordered){
-            if(!model_.tiles().contains(k)&&(near_player(k)||source_interest_.contains(k)||ocean_interest_.contains(k)||resident(tool,k))&&cold_contains(k)){
+            if(!model_.tiles().contains(k)&&(near_player(k)||source_interest_.contains(k)||ocean_interest_.contains(k)||visible_ocean_root(k)||resident(tool,k))&&cold_contains(k)){
                 if(restore_owner(k,rev))break;
             }
         }
