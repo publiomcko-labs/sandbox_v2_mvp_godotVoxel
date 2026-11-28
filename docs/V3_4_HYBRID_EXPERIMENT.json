@@ -842,7 +842,7 @@
     }
   },
   "audit_20261128_i24_i25_i26": {
-    "status": "VALIDATION_IN_PROGRESS_NOT_ACCEPTED",
+    "status": "PARTIAL_NOT_QUALIFIED",
     "validated_baseline": {
       "sha": "9139003339b61714da9bf19fff84ba7a5b395b01",
       "core_run": 46188104843,
@@ -892,6 +892,70 @@
       "I26 full pass including pinned launcher and human visual approval"
     ],
     "no_merge": true,
-    "no_v35": true
+    "no_v35": true,
+    "latest_code_checkpoint": "2b1ff0aa0c5212be17c5894fbff9eb48c5849ef6",
+    "last_qualified_runtime": "2d10280884d4def8ffc3563fbc9f9ec50d564f40",
+    "stable_launcher_gpu_run": 46193581475,
+    "stable_launcher_default_pin_pass": true,
+    "async_cold_io_experiment": {
+      "status": "REJECTED_REVERTED",
+      "core_pass": 46194679649,
+      "failed_runs": [
+        46194663848,
+        46195244149,
+        46195642961
+      ],
+      "failure_visual_meshes": [
+        80,
+        82
+      ],
+      "failure_final": "GPU launcher smoke/clean-close failed; main frame max 150.683ms with 134.341ms cold write",
+      "source_reverts": [
+        "b299b0a2",
+        "e07be31a",
+        "2b1ff0aa"
+      ],
+      "note": "Main path for cold visual + physical restored to stable2d code; no performance success claim."
+    },
+    "geometry": {
+      "status": "PARTIAL_NO_VISUAL_APPROVAL",
+      "failed_visual_experiment": "18ba52e0",
+      "reverts": [
+        "256a9670",
+        "ec436c16"
+      ],
+      "evidence": "03/04/05 and 05-surface-evidence show dry wedge with 0L columns and stepped SDF shoreline; cannot cosmetically fill dry recipients"
+    },
+    "performance": {
+      "status": "PARTIAL",
+      "fps_samples": [
+        57.763564,
+        57.065831
+      ],
+      "p95_ms_samples": [
+        24.769,
+        26.344
+      ],
+      "p99_ms_samples": [
+        33.325,
+        33.434
+      ],
+      "max_ms_samples": [
+        66.076,
+        65.178
+      ],
+      "required_p95_ms": 16.7
+    },
+    "closeout": {
+      "status": "OPEN",
+      "gates": [
+        "certified water shoreline continuity",
+        "measured frame tail budget",
+        "final integrated stable-current-ref validation",
+        "human final visual approval"
+      ],
+      "no_merge": true,
+      "no_v35": true
+    }
   }
 }
