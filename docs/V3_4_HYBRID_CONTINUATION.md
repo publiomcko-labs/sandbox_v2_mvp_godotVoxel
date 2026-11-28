@@ -1,3 +1,11 @@
+## Immediate resumption checkpoint — 2026-11-28 (I24/I25/I26 still open)
+
+Runtime evidence is at `9139003339b61714da9bf19fff84ba7a5b395b01`, GPU `46188104728`, Native `46188104737`, Core `46188104843`. The actual 12 GPU screenshots and benchmark were inspected. I25 certified subcell contour **still leaves a visible shelf and narrow triangle cutouts beside the carved inlet** (03/04/05). No geometry gate, no R4 cosmetic pass. Do not reimplement I22/I23. Baseline benchmark 56.6346 FPS; frame p95/p99 26.533/31.964 ms; worst 71.676 ms with 9.9 ms cold read, voxel copy p95 27.211 ms and solver p95 only 0.609 ms. Prioritize bounded async archive read/prefetch and revision-certified terrain acquisition, compare focused, preserve cold ledger and dry-cave topology. `dc3196e6` scaling rollback remains prohibited.
+
+Launcher was repinned via `9abc0c11` to Native ZIP SHA256 `4f558b895552ba9b77ad5995fa03f3793c3fd268b8f4e42b2b2cdf9547c5f6a9`, DLL `dd92ca3f35a67aff25ea46ee979b23b345a2a330c3c7ab697aa56719fbff895c`; GPU workflow replay at `b8613584` must be checked through completion (run discovery via GitHub Actions). Only mark default-launcher PASS after exact `V3_HYBRID_LAUNCHER_DEFAULT_PIN_PASS` in job log. Remaining work: physically certified shoreline edge repair, comparative latency test, closeout E2E, visual approval by owner. No merge and no V3.5.
+
+---
+
 # Hybrid hydraulic continuation checkpoint — 2026-11-27
 
 Branch: exp/v3-hydraulic-hybrid ONLY. Latest core/native/GPU regression-validated runtime: `8c0bee64c635228fcd8c823a0364eb4a4301d1f5` (I22f corrected; I22 partial). Status EXPERIMENTAL_INTEGRATED_PARTIAL. No merge or release qualification. Preserve all R1/R2/R3/H14 evidence; full historical results in V3_4_HYBRID_RESULTS.md and V3_4_HYBRID_EXPERIMENT.json. This checkpoint is not acceptance.
