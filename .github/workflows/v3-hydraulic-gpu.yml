@@ -42,7 +42,7 @@ jobs:
           # Workflow-only update: reuse the pinned, byte-equivalent
           # runtime candidate instead of rebuilding it. Future runtime
           # pushes select their own exact SHA, never a stale artifact.
-          pinned="5d91882bb3079694fac8c1e4608f7faacd767cdb"
+          pinned="210fec66033f473c2c6318964e92c0c0865713e4"
           if git diff --quiet "$pinned" HEAD -- native experiments/v3/hybrid godot examples/v3 scripts/bootstrap-windows.ps1 third_party.lock; then
             candidate="$pinned"
           fi
@@ -155,6 +155,12 @@ jobs:
           $expectedDll=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
           & ./scripts/v3-hydraulic-hybrid-local-windows.ps1 -AutomatedSmoke -ArtifactDirectory $root -CandidateCommit $env:GITHUB_SHA -ExpectedDllSha256 $expectedDll
           if (!$? -or $LASTEXITCODE -ne 0) { throw 'Windows launcher smoke invocation failed' }
+          # Test the actual pinned experimental default, not only the
+          # explicit candidate override. The downloaded native DLL is
+          # byte-matched to 210fec6 and the world is isolated by launcher.
+          & ./scripts/v3-hydraulic-hybrid-local-windows.ps1 -AutomatedSmoke -ArtifactDirectory $root
+          if (!$? -or $LASTEXITCODE -ne 0) { throw 'Pinned-default Windows launcher smoke failed' }
+          Write-Host 'V3_HYBRID_LAUNCHER_DEFAULT_PIN_PASS'
           Write-Host 'V3_GPU_CAPTURE_ARTIFACT_READY'
       - uses: actions/upload-artifact@v4
         if: always()

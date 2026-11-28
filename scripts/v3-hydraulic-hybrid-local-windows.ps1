@@ -13,11 +13,11 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-# Certified default; refresh these four pins only after both native and GPU PASS.
-$defaultCandidate='a6f5665aeea5dddb12fad3250633384ec2602a8b'
-$defaultRun='46144108908'
-$defaultZip='2b4e3527b316173b2dd5a83acb431afc991096df6dd4dc8fa3aea2debf35c8d0'
-$defaultDll='16e8ed2638b7dff7d989274be90bd28360700381c7f23ae47b15b954aa7f2cc1'
+# Native/GPU validated experimental default. Visual shoreline review remains open; this is not V3.4 promotion.
+$defaultCandidate='210fec66033f473c2c6318964e92c0c0865713e4'
+$defaultRun='46182208095'
+$defaultZip='7cd491c64ecfc16bfbf21aa6c3f384f44eab9cb0c7a7f4c661c92ea883bc8e23'
+$defaultDll='c96e8a466737b3b738298ba77c45b8879fe0e871df1a3f03bf4e7cd0470a10dd'
 $candidate=if ($CandidateCommit) { $CandidateCommit.ToLowerInvariant() } else { $defaultCandidate }
 $dllSha=if ($ExpectedDllSha256) { $ExpectedDllSha256.ToLowerInvariant() } else { $defaultDll }
 $zipSha=if ($ExpectedZipSha256) { $ExpectedZipSha256.ToLowerInvariant() } else { $defaultZip }
