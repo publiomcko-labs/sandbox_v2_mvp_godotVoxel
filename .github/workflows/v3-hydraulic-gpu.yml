@@ -43,7 +43,7 @@ jobs:
           # Workflow-only update: reuse the pinned, byte-equivalent
           # runtime candidate instead of rebuilding it. Future runtime
           # pushes select their own exact SHA, never a stale artifact.
-          pinned="9139003339b61714da9bf19fff84ba7a5b395b01"
+          pinned="2d10280884d4def8ffc3563fbc9f9ec50d564f40"
           if git diff --quiet "$pinned" HEAD -- native experiments/v3/hybrid godot examples/v3 scripts/bootstrap-windows.ps1 third_party.lock ':(exclude)godot/tests/v3_hydraulic_gameplay_benchmark.gd'; then
             echo "V3_HYBRID_RUNTIME_IDENTICAL_PINNED binary=$pinned harness=$GITHUB_SHA"
             candidate="$pinned"
@@ -162,12 +162,12 @@ jobs:
           if (!$? -or $LASTEXITCODE -ne 0) { throw 'Windows launcher smoke invocation failed' }
           # Test the actual pinned experimental default, not only the
           # explicit candidate override. The downloaded native DLL is
-          # byte-matched to 9139003 and the world is isolated by launcher.
+          # byte-matched to 2d10280 and the world is isolated by launcher.
           # Runtime changes under test can be newer than the last
           # fully certified launcher pin. Never treat a deliberately
           # historical default as a false runtime failure. The current
           # pinned default is the I25 candidate; test it directly.
-          $pinnedDefault='9139003339b61714da9bf19fff84ba7a5b395b01'
+          $pinnedDefault='2d10280884d4def8ffc3563fbc9f9ec50d564f40'
           if ($env:V3_GPU_NATIVE_SHA -eq $pinnedDefault) {
               & ./scripts/v3-hydraulic-hybrid-local-windows.ps1 -AutomatedSmoke -ArtifactDirectory $root
               if (!$? -or $LASTEXITCODE -ne 0) { throw 'Pinned-default Windows launcher smoke failed' }
