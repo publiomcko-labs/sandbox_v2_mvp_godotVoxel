@@ -745,5 +745,100 @@
     "R5": {
       "status": "CONTROLLED_WATER_GPU_REOPEN_PASS_PARTIAL_OTHER_SCENARIOS"
     }
+  },
+  "latest_experimental_checkpoint_20261128": {
+    "status": "I22_I23_VALIDATED_I24_PARTIAL_I25_NOT_ACCEPTED_I26_PARTIAL",
+    "branch": "exp/v3-hydraulic-hybrid",
+    "runtime_sha": "210fec66033f473c2c6318964e92c0c0865713e4",
+    "launcher_sha": "a1442ce9a3ac2cb2753b66400e7fda5bc169dfc6",
+    "head_at_authorship": "11680cd4d858a0b3708cd66bd0dbb0b07ed6e8ab",
+    "core_run": {
+      "id": 46182208140,
+      "conclusion": "success"
+    },
+    "native_run": {
+      "id": 46182208095,
+      "conclusion": "success",
+      "artifact_sha256": "7cd491c64ecfc16bfbf21aa6c3f384f44eab9cb0c7a7f4c661c92ea883bc8e23",
+      "dll_sha256": "c96e8a466737b3b738298ba77c45b8879fe0e871df1a3f03bf4e7cd0470a10dd"
+    },
+    "gpu_run": {
+      "id": 46182208175,
+      "conclusion": "success",
+      "artifact_sha256": "f25c00829a2e6eefe28c461b47d303d5ed33e1a68a3b1b727f83ac7736d5dff1"
+    },
+    "launcher_run": {
+      "id": 46183239994,
+      "conclusion": "success",
+      "default_pin_smoke": true
+    },
+    "frame_attribution_run": {
+      "id": 46185796244,
+      "status": "success",
+      "sha": "639a0b8a12398809bcb32e170e14ef15ac48f34a",
+      "fps": 56.6321252652271,
+      "p95_ms": 26.043,
+      "p99_ms": 31.271,
+      "max_ms": 72.674,
+      "peak_cold_read_ms": 10.175,
+      "peak_cold_write_ms_approx": 5.8
+    },
+    "i22": {
+      "remote_finite_basin_real_start": true,
+      "surveyed_tiles": 49,
+      "wet_tiles": 48,
+      "finite_pond_initial_litres": 15712451,
+      "visible_ocean_wet_tiles_at_least": 97,
+      "hot_tiles_at_most_sampled": 20,
+      "hot_limit": 96,
+      "write_sink_drain_litres": 15954,
+      "reopen_sink_drain_litres": 16954,
+      "cold_archive_tamper_detected": true
+    },
+    "i23": {
+      "resident_settle_20_ticks_pass": true,
+      "cross_tile_conservative_edit_pass": true,
+      "vertical_cave_brush_count": 4,
+      "vertical_cave_first_wet_tick": 39,
+      "isolated_dry_cavity_pass": true
+    },
+    "performance": {
+      "control": {
+        "fps": 53.738,
+        "p95_ms": 33.403,
+        "p99_ms": 53.698,
+        "max_ms": 103.01
+      },
+      "optimized": {
+        "fps": 56.872,
+        "p95_ms": 25.853,
+        "p99_ms": 31.757,
+        "max_ms": 71.658
+      }
+    },
+    "open_gates": [
+      "stair-stepped excavated bank geometry",
+      "frame p95 16.7ms acceptance not met",
+      "manual visual approval",
+      "final integrated qualification"
+    ],
+    "no_merge": true,
+    "flow_curtain": {
+      "sha": "1f729ff5a6b1ce0c31dc2f47161ac0506cd90b64",
+      "core": 46186042765,
+      "core_status": "success",
+      "native": 46186042781,
+      "native_status": "success",
+      "gpu": 46186042724,
+      "gpu_status": "in_progress",
+      "dry_exclusion": true
+    },
+    "cold_io_staging": {
+      "sha": "11680cd4d858a0b3708cd66bd0dbb0b07ed6e8ab",
+      "native": 46186500744,
+      "gpu": 46186500753,
+      "status": "pending",
+      "no_performance_claim": true
+    }
   }
 }
