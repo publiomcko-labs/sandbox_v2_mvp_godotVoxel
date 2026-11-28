@@ -624,12 +624,12 @@ public:
             if(pass==0&&live_job_){
                 const auto begin=std::chrono::steady_clock::now();
                 live_job_->step();++live_snapshot_steps_;
-                const auto elapsed=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                const auto step_us=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                     std::chrono::steady_clock::now()-begin).count());
-                max_snapshot_us_=std::max(max_snapshot_us_,elapsed);
-                live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,elapsed);
+                max_snapshot_us_=std::max(max_snapshot_us_,step_us);
+                live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,step_us);
                 if(live_job_->done()) {
-                    const auto k=live_job_->key(),wanted_revision=live_job_->revision();
+                    const auto k=live_job_->key();const auto wanted_revision=live_job_->revision();
                     const bool survey=live_job_->survey();
                     const auto begin_classify=std::chrono::steady_clock::now();
                     auto result=live_job_->finish();
@@ -639,8 +639,8 @@ public:
                         voxel_copy_samples_.push_back(live_job_->copy_us());
                         classification_samples_.push_back(classify_us);
                     }
-                    max_snapshot_us_=std::max(max_snapshot_us_,elapsed+classify_us);
-                    live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,elapsed+classify_us);
+                    max_snapshot_us_=std::max(max_snapshot_us_,step_us+classify_us);
+                    live_snapshot_max_step_us_=std::max(live_snapshot_max_step_us_,step_us+classify_us);
                     if(result&&worker_.submit(std::move(*result))){
                         pending_[k]=wanted_revision;if(survey)pending_survey_.insert(k);
                     }else ++live_snapshot_aborts_;
