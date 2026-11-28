@@ -233,13 +233,21 @@ func _lifecycle(runtime,water: Node3D,reopen: bool) -> void:
         print("V3_HYBRID_COLD_RUNTIME_PASS phase=reopen state=",initial," probe=",probe," column=",column)
     runtime.request_close()
 
-func _wait_source(runtime,water: Node3D,id: String) -> bool:
+func _wait_source(runtime,water: Node3D,id: String,require_local: bool=true) -> bool:
     var deadline:=Time.get_ticks_msec()+90000
     while true:
         if not _frame(runtime,water,0):
             return false
         var state: Dictionary=runtime.session.hydraulic_report()
-        if id in state.get("source_ids",[]) and int(state["near_active_tiles"])>=9:
+        var visual: Dictionary=water.call("get_report")
+        # Lava sampling requires real LOD0/local ownership. The fixed-head
+        # ocean must work even when LOD0 never becomes resident: certified
+        # cold visual coverage plus a positive real source ledger are
+        # stronger evidence than a blanket nine-hot-tile requirement.
+        var ready: bool=int(state["near_active_tiles"])>=9 if require_local else (int(state["visible_wet_tiles"])>0 and int(state["injected"])>0 and int(visual.get("meshes",0))>0)
+        if id in state.get("source_ids",[]) and ready:
+            if not require_local and int(state["near_active_tiles"])==0:
+                print("V3_HYBRID_NONRESIDENT_OCEAN_SOURCE_PASS injected=",state["injected"]," visual=",visual.get("meshes",0))
             return true
         if Time.get_ticks_msec()>deadline:
             _fail("late source "+id+" "+str(state))
@@ -287,7 +295,7 @@ func _sources(runtime,water: Node3D,reopen: bool) -> void:
         return
     var finite:=int(lava["initial"])
     runtime.player.global_position=Vector3(-128,12,128)
-    if not await _wait_source(runtime,water,"hydro:sea"):
+    if not await _wait_source(runtime,water,"hydro:sea",false):
         return
     var start: Dictionary=runtime.session.hydraulic_report()
     for i in range(40):
@@ -305,7 +313,7 @@ func _sources(runtime,water: Node3D,reopen: bool) -> void:
     # reopen the same finite receiving volume may already be at the
     # boundary head: a zero-flux equilibrium is correct, not a failure.
     # Both paths still require a registered source and the exact ledger.
-    if int(after["sources"])!=3 or int(after["injected"])<int(start["injected"]) or (not reopen and int(after["injected"])<=int(start["injected"])) or int(after["litres"])!=int(after["initial"])+int(after["injected"])-int(after["drained"]):
+    if int(after["sources"])!=3 or int(after["injected"])<int(start["injected"]) or (not reopen and int(after["injected"])<=int(before["injected"])) or int(after["litres"])!=int(after["initial"])+int(after["injected"])-int(after["drained"]):
         _fail("late ocean source or ledger "+str(after))
         return
     print("V3_HYBRID_SOURCES_PASS phase=",("reopen" if reopen else "write")," initial=",finite," state=",after)
