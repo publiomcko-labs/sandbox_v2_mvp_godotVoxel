@@ -3,6 +3,7 @@
 #include "../content_registry/sha256.hpp"
 #include <array>
 #include <chrono>
+#include <future>
 
 namespace sandbox::persistence {
 // Disk-backed cold hydraulic ownership. The existing exclusive session intent
@@ -29,6 +30,9 @@ class HydraulicRegionStore {
             return std::uint64_t(1)<<31;
         }
     };
+    struct Prefetched {Json record;std::uint64_t read_us{},bytes{};};
+    mutable std::map<core::Region,std::future<Prefetched>> prefetch_;
+    mutable std::uint64_t prefetch_started_{},prefetch_ready_{},prefetch_deferred_{};
     mutable Cost reads_,erases_;
     Cost writes_;
     static std::uint64_t us_since(std::chrono::steady_clock::time_point start) {
@@ -52,6 +56,12 @@ class HydraulicRegionStore {
         require(static_cast<std::uintmax_t>(in.gcount())==n&&in.peek()==EOF,"cold record read");
         return content::strict_json(bytes);
     }
+    static Prefetched read_prefetch(const fs::path& path) {
+        const auto begin=std::chrono::steady_clock::now();
+        auto record=read(path);
+        const auto bytes=fs::file_size(path);
+        return {std::move(record),us_since(begin),bytes};
+    }
     void write(const fs::path& dst,const Json& data) {
         const auto tmp=pending_/"hydraulic_region.tmp";
         const auto bytes=data.dump();
@@ -72,6 +82,26 @@ class HydraulicRegionStore {
             require(amount<=hy::volume_limit,"cold owner mass bounds");
         }
         return amount;
+    }
+    static void validate_record(core::Region k,const Json& j) {
+        const auto schema=j.at("schema");
+        require(schema=="hydraulic-cold-region-1"||schema=="hydraulic-cold-region-2","cold record schema");
+        if(schema=="hydraulic-cold-region-2"){
+            const auto digest=j.at("sha256").get<std::string>();
+            require(digest.size()==64,"cold digest size");
+            auto validated=j;validated.erase("sha256");
+            require(content::sha256(validated.dump())==digest,"cold record digest mismatch");
+        }
+        const Json key={k.x,k.y,k.z};
+        const auto &owner=j.at("owner"),&geometry=j.at("geometry");
+        require(owner.at("tile")==key&&geometry.at("key")==key&&
+            owner.at("revision")==geometry.at("revision")&&!owner.at("resident").get<bool>()&&
+            hydraulic_integer(j.at("mass"),0,hy::volume_limit)==record_mass(owner),"cold record integrity");
+    }
+    void drain_prefetch(core::Region k)const {
+        if(auto it=prefetch_.find(k);it!=prefetch_.end()){
+            it->second.wait();prefetch_.erase(it);
+        }
     }
 public:
     HydraulicRegionStore(const fs::path& world,std::uint64_t count,hy::Litres mass):count_(count),mass_(mass) {
@@ -99,6 +129,7 @@ public:
     bool consistent(std::uint64_t count,hy::Litres mass)const{return !poisoned_&&count_==count&&mass_==mass;}
     void poison(){poisoned_=true;}
     void put(core::Region k,const Json& geometry,const Json& owner,hy::Litres amount) {
+        drain_prefetch(k);
         require(!poisoned_&&!contains(k)&&amount==record_mass(owner)&&amount>=0&&
             mass_<=2*hy::ledger_limit-amount&&count_<std::numeric_limits<std::uint64_t>::max(),"cold duplicate or invalid owner");
         const Json key={k.x,k.y,k.z};
@@ -114,27 +145,56 @@ public:
             writes_.add(us_since(start),bytes);
         }catch(...){poison();throw;}
     }
+    // Schedule at most two immutable, disk-only JSON reads. The worker
+    // never changes ledger, terrain, ownership or revision certificates;
+    // all digest/identity validation and publication remain on the main
+    // thread after the future is ready. One caller retries next frame.
+    std::optional<Json> get_prefetched(core::Region k)const {
+        try {
+            require(!poisoned_,"cold store poisoned");
+            auto it=prefetch_.find(k);
+            if(it==prefetch_.end()){
+                if(!contains(k))throw std::runtime_error("missing cold record");
+                if(prefetch_.size()>=2){
+                    for(auto old=prefetch_.begin();old!=prefetch_.end();){
+                        if(old->second.wait_for(std::chrono::microseconds(0))==std::future_status::ready)
+                            old=prefetch_.erase(old);
+                        else ++old;
+                    }
+                    if(prefetch_.size()>=2){++prefetch_deferred_;return std::nullopt;}
+                }
+                const auto path=root_/filename(k);
+                it=prefetch_.emplace(k,std::async(std::launch::async,[path]{return read_prefetch(path);})).first;
+                ++prefetch_started_;
+                return std::nullopt;
+            }
+            if(it->second.wait_for(std::chrono::microseconds(0))!=std::future_status::ready)
+                return std::nullopt;
+            auto result=it->second.get();prefetch_.erase(it);
+            validate_record(k,result.record);
+            reads_.add(result.read_us,result.bytes);
+            ++prefetch_ready_;
+            return std::move(result.record);
+        }catch(...){poisoned_=true;throw;}
+    }
     Json get(core::Region k)const {
         const auto start=std::chrono::steady_clock::now();
         try {
-            require(contains(k),"missing cold record");
-            const auto path=root_/filename(k);
-            const auto j=read(path);
-            const auto schema=j.at("schema");
-            require(schema=="hydraulic-cold-region-1"||schema=="hydraulic-cold-region-2","cold record schema");
-            if(schema=="hydraulic-cold-region-2"){
-                const auto digest=j.at("sha256").get<std::string>();
-                require(digest.size()==64,"cold digest size");
-                auto validated=j;validated.erase("sha256");
-                require(content::sha256(validated.dump())==digest,"cold record digest mismatch");
+            require(!poisoned_&&contains(k),"missing cold record");
+            Json result;
+            if(auto it=prefetch_.find(k);it!=prefetch_.end()){
+                auto ready=it->second.get();prefetch_.erase(it);
+                result=std::move(ready.record);
+                validate_record(k,result);
+                reads_.add(ready.read_us,ready.bytes);
+                ++prefetch_ready_;
+            }else {
+                const auto path=root_/filename(k);
+                result=read(path);
+                validate_record(k,result);
+                reads_.add(us_since(start),fs::file_size(path));
             }
-            const Json key={k.x,k.y,k.z};
-            const auto &owner=j.at("owner"),&geometry=j.at("geometry");
-            require(owner.at("tile")==key&&geometry.at("key")==key&&
-                owner.at("revision")==geometry.at("revision")&&!owner.at("resident").get<bool>()&&
-                hydraulic_integer(j.at("mass"),0,hy::volume_limit)==record_mass(owner),"cold record integrity");
-            reads_.add(us_since(start),fs::file_size(path));
-            return j;
+            return result;
         }catch(...){poisoned_=true;throw;}
     }
     // The owner was read and SHA256-validated by get(k) immediately before
@@ -149,6 +209,7 @@ public:
                 verified.at("owner").at("tile")==key&&verified.at("geometry").at("key")==key&&
                 verified.at("mass").get<hy::Litres>()==amount&&
                 record_mass(verified.at("owner"))==amount&&contains(k),"cold verified removal mismatch");
+            drain_prefetch(k);
             require(fs::remove(root_/filename(k)),"cold removal failed");
             --count_;mass_-=amount;
             erases_.add(us_since(start),0);
@@ -163,7 +224,9 @@ public:
             {"read_p95_upper_us",reads_.p95_upper_us()},{"read_bytes",reads_.bytes},
             {"write_count",writes_.count},{"write_total_us",writes_.total_us},{"write_max_us",writes_.max_us},
             {"write_p95_upper_us",writes_.p95_upper_us()},{"write_bytes",writes_.bytes},
-            {"erase_count",erases_.count},{"erase_total_us",erases_.total_us},{"erase_max_us",erases_.max_us}};
+            {"erase_count",erases_.count},{"erase_total_us",erases_.total_us},{"erase_max_us",erases_.max_us},
+            {"prefetch_started",prefetch_started_},{"prefetch_ready",prefetch_ready_},
+            {"prefetch_deferred",prefetch_deferred_},{"prefetch_pending",prefetch_.size()}};
     }
     void checkpoint(std::uint64_t count,hy::Litres mass) {
         require(consistent(count,mass),"cold checkpoint ledger mismatch");
