@@ -469,7 +469,7 @@ class IntegratedRuntime {
             if(geometry->origin!=k||!provenance_.certifies(k,geometry->revision,rev))return false;
             if(model_.tiles().size()>=model_.tile_limit()&&!reclaim_slot())return false;
             if(!model_.restore_cold(std::move(geometry),owner))throw std::logic_error("cold restore owner");
-            cold_store_->erase(k,row.at("mass").get<Litres>());
+            cold_store_->erase_verified(k,row.at("mass").get<Litres>(),row);
             if(!cold_store_->consistent(model_.cold_count(),model_.cold_mass()))throw std::logic_error("cold restore ledger");
             clear_cold_visual(k);
             ocean_changed(k);
