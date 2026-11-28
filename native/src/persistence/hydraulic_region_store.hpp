@@ -137,15 +137,26 @@ public:
             return j;
         }catch(...){poisoned_=true;throw;}
     }
-    void erase(core::Region k,hy::Litres amount) {
+    // The owner was read and SHA256-validated by get(k) immediately before
+    // the exclusive, main-thread restore. Avoid a second synchronous read
+    // while retiring the same record. The session intent remains exclusive;
+    // all other erase callers still use the validating entry point below.
+    void erase_verified(core::Region k,hy::Litres amount,const Json& verified) {
         try {
             const auto start=std::chrono::steady_clock::now();
-            const auto record=get(k);
-            require(count_&&amount>=0&&amount<=mass_&&record.at("mass").get<hy::Litres>()==amount,"cold removal mismatch");
+            const Json key={k.x,k.y,k.z};
+            require(!poisoned_&&count_&&amount>=0&&amount<=mass_&&
+                verified.at("owner").at("tile")==key&&verified.at("geometry").at("key")==key&&
+                verified.at("mass").get<hy::Litres>()==amount&&
+                record_mass(verified.at("owner"))==amount&&contains(k),"cold verified removal mismatch");
             require(fs::remove(root_/filename(k)),"cold removal failed");
             --count_;mass_-=amount;
             erases_.add(us_since(start),0);
         }catch(...){poison();throw;}
+    }
+    void erase(core::Region k,hy::Litres amount) {
+        const auto record=get(k);
+        erase_verified(k,amount,record);
     }
     Json metrics()const {
         return {{"read_count",reads_.count},{"read_total_us",reads_.total_us},{"read_max_us",reads_.max_us},
