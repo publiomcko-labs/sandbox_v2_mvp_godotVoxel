@@ -172,12 +172,16 @@ Write-Host "V3_HYDRAULIC_E2E_PASS mass=$mass"
 # R3 integrated mode uses an isolated generator and archive identity.
 if ($env:GITHUB_REF_NAME -eq 'exp/v3-hydraulic-hybrid') {
     $env:V3_HYBRID_SOLVER='1'
+    # Native-only exact one-shot comparator. Disabled in graphical
+    # benchmarking to avoid polluting p95/p99.
+    $env:V3_VERIFY_SDF_SLICES='1'
     $env:V3_WORLD_ROOT=Join-Path $results 'hybrid-integrated-worlds'
     $env:V3_WORLD_ID='hybrid_integrated_fixture'
     New-Item -ItemType Directory -Force $env:V3_WORLD_ROOT | Out-Null
     $hybridInitial=$null
     $hybridMass=$null
     foreach ($phase in @('write','reopen')) {
+        if ($phase -ne 'write') { Remove-Item Env:V3_VERIFY_SDF_SLICES -ErrorAction SilentlyContinue }
         $stdout=Join-Path $results "hybrid-integrated-$phase.stdout.log"
         $stderr=Join-Path $results "hybrid-integrated-$phase.stderr.log"
         $p=Start-Process -FilePath $editor -ArgumentList @('--headless','--path',('"'+$project+'"'),'--script','res://tests/v3_hydraulic_integrated.gd','--',"--phase=$phase") -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow
@@ -313,6 +317,7 @@ if ($env:GITHUB_REF_NAME -eq 'exp/v3-hydraulic-hybrid') {
     Get-Content $stderr
     if (!(Select-String -LiteralPath $stdout -SimpleMatch 'V3_HYBRID_STREAM_SDF_PASS') -or !(Select-String -LiteralPath $stdout -SimpleMatch 'V3_HYBRID_STREAM_PUBLICATION_PASS')) { throw 'Missing stream evidence' }
     if ($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $stdout -SimpleMatch 'V3_HYBRID_BARRIER_PASS') -or !(Select-String -LiteralPath $stdout -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS') -or (Select-String -LiteralPath @($stdout,$stderr) -Pattern 'SCRIPT ERROR:|V3_HYBRID_INTEGRATED_FAIL:')) { throw 'Hybrid stream failed' }
+    Remove-Item Env:V3_VERIFY_SDF_SLICES -ErrorAction SilentlyContinue
     Remove-Item Env:V3_HYBRID_SOLVER
     Write-Host "V3_HYBRID_INTEGRATED_E2E_PASS mass=$hybridMass"
 }

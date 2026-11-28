@@ -269,7 +269,7 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
                 if(out.input.adjacent_geometry.contains(target))continue;
             }
             const Cell* donor=nullptr;int cap=exposed_ceiling;
-            bool slice_only=false;
+            bool slice_only=false,open_edge=false;
             for(int dz=-1;dz<=1;++dz)for(int dx=-1;dx<=1;++dx) {
                 if(!dx&&!dz)continue;
                 auto it=columns.find({wx+dx,wz+dz});if(it==columns.end())continue;
@@ -284,9 +284,11 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
                         if(low>coarse)candidate_cap=std::min(candidate_cap,low);
                         if(actual<=c->head*1000&&c->head*1000<high)head_open=true;
                     }
-                    // Never extend across a certified open dry column.
-                    if(head_open)continue;
-                    const bool solid_bank=!open&&c->head<candidate_cap*0.001&&candidate_cap>coarse;
+                    // A completely open dry cell never gets a bank
+                    // patch. A mixed SDF crossing at the donor-connected
+                    // head is different: allow only a narrow presentation
+                    // intersection, not an entire dry cell or new mass.
+                    const bool solid_bank=!head_open&&!open&&c->head<candidate_cap*0.001&&candidate_cap>coarse;
                     bool slice=false;
                     if(!solid_bank&&!g.render_sdf.empty()&&std::abs(dx)+std::abs(dz)==1){
                         std::array<double,4> q{};
@@ -305,9 +307,10 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
                             for(const auto &run:runs){const int low=(g.origin.y+run.bottom*g.step)*1000;if(low>c->head*1000)candidate_cap=std::min(candidate_cap,low);}
                         }
                     }
+                    if(head_open&&!slice)continue;
                     if(!solid_bank&&!slice)continue;
                     if(!donor||std::tuple{slice,c->floor_mm,c->x,c->z}<std::tuple{slice_only,donor->floor_mm,donor->x,donor->z}){
-                        donor=c;cap=candidate_cap;slice_only=slice;
+                        donor=c;cap=candidate_cap;slice_only=slice;open_edge=head_open;
                     }
                 }
             }
@@ -327,6 +330,26 @@ inline Batch build(Input input,CachedTile* cached=nullptr) {
                 // No vertical offset along a shared edge: adjacent
                 // triangles meet exactly, terrain depth clips the bank.
                 vertices[k]={double(xx),y,double(zz),slice_only?std::min(floor,y-0.01):floor,cap*0.001};
+            }
+            // An SDF-mixed open recipient is physically dry. Only
+            // extend the visual shoreline by 0.35 m from the shared
+            // certified wet edge. Entirely open dry columns and covered
+            // caves receive no presentation patch at all.
+            if(slice_only&&open_edge){
+                constexpr double lip=0.35;
+                if(donor->x==wx-1&&donor->z==wz){
+                    vertices[1]=lerp_vertex(vertices[0],vertices[1],lip);
+                    vertices[2]=lerp_vertex(vertices[3],vertices[2],lip);
+                }else if(donor->x==wx+1&&donor->z==wz){
+                    vertices[0]=lerp_vertex(vertices[1],vertices[0],lip);
+                    vertices[3]=lerp_vertex(vertices[2],vertices[3],lip);
+                }else if(donor->z==wz-1&&donor->x==wx){
+                    vertices[2]=lerp_vertex(vertices[1],vertices[2],lip);
+                    vertices[3]=lerp_vertex(vertices[0],vertices[3],lip);
+                }else if(donor->z==wz+1&&donor->x==wx){
+                    vertices[0]=lerp_vertex(vertices[3],vertices[0],lip);
+                    vertices[1]=lerp_vertex(vertices[2],vertices[1],lip);
+                }else continue;
             }
             auto &v=out.materials[donor->type];v.insert(v.end(),{vertices[0],vertices[1],vertices[2],vertices[0],vertices[2],vertices[3]});
         }

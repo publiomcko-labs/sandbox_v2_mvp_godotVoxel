@@ -7,6 +7,7 @@
 #include "../../experiments/v3/hybrid/finite_basin_survey.hpp"
 #include "persistence/hydraulic_region_store.hpp"
 #include <array>
+#include <cstdlib>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 namespace sandbox::hydraulic {
@@ -45,7 +46,7 @@ class IntegratedRuntime {
     std::set<core::Region> pending_survey_,pending_stream_;
     std::optional<StreamSnapshotJob> stream_job_;
     std::optional<LiveSnapshotJob> live_job_;
-    std::uint64_t live_snapshot_starts_{},live_snapshot_steps_{},live_snapshot_aborts_{},live_snapshot_max_step_us_{};
+    std::uint64_t live_snapshot_starts_{},live_snapshot_steps_{},live_snapshot_aborts_{},live_snapshot_max_step_us_{},live_snapshot_verified_{};
     StreamBlockCache stream_cache_;
     std::uint64_t stream_steps_{},stream_cached_blocks_{},stream_max_step_us_{},stream_retry_frames_{},pristine_stream_starts_{};
     std::uint64_t visual_survey_tiles_{},post_edit_survey_tiles_{},suspended_reclaims_{};
@@ -633,6 +634,17 @@ public:
                     const bool survey=live_job_->survey();
                     const auto begin_classify=std::chrono::steady_clock::now();
                     auto result=live_job_->finish();
+                    if(result&&live_snapshot_verified_==0&&std::getenv("V3_VERIFY_SDF_SLICES")){
+                        auto direct=copy_air_snapshot(tool,godot::Vector3i(k.x,k.y,k.z),
+                            godot::Vector3i(side,height,side),wanted_revision,true,survey);
+                        if(!direct||direct->origin!=result->origin||direct->revision!=result->revision||
+                            direct->air!=result->air||direct->render_pad!=result->render_pad||
+                            direct->render_sdf!=result->render_sdf||direct->surface_floor!=result->surface_floor||
+                            direct->halo_floor!=result->halo_floor||direct->halo_air!=result->halo_air||
+                            direct->refine_exposed!=result->refine_exposed)
+                            throw std::logic_error("live slab SDF differs from one-shot authoritative VoxelTool copy");
+                        ++live_snapshot_verified_;
+                    }
                     const auto classify_us=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                         std::chrono::steady_clock::now()-begin_classify).count());
                     if(voxel_copy_samples_.size()<4096){
@@ -836,6 +848,7 @@ public:
         d["live_snapshot_starts"]=static_cast<int64_t>(live_snapshot_starts_);
         d["live_snapshot_steps"]=static_cast<int64_t>(live_snapshot_steps_);
         d["live_snapshot_aborts"]=static_cast<int64_t>(live_snapshot_aborts_);
+        d["live_snapshot_verified"]=static_cast<int64_t>(live_snapshot_verified_);
         d["live_snapshot_max_step_us"]=static_cast<int64_t>(live_snapshot_max_step_us_);
         auto sample_stats=[](const std::vector<std::uint64_t>& input) {
             std::array<std::uint64_t,3> result{};

@@ -253,6 +253,31 @@ int main(){
     }
     assert(deep_area>0.25&&deep_area<0.75);
     std::cout<<"V3_HYBRID_I25_DEEP_FRONT_CONTOUR_PASS area="<<deep_area<<" footprint=bounded\\n";
+    // A fully open dry recipient is never painted as water. If the
+    // authoritative SDF cuts a partial bank in that same dry recipient,
+    // only the first 35 cm past the certified wet donor edge may be
+    // shown, preserving the exact 1m physical occupancy.
+    auto lip_snapshot=left;
+    lip_snapshot.surface_floor.assign(9,0.0f);
+    lip_snapshot.render_pad=1;
+    lip_snapshot.render_sdf.assign(5*5*9,1024);
+    auto make_lip=[&](const tp::Snapshot& geometry){
+        hybrid::Input in{geometry.origin,std::make_shared<const tp::Result>(tp::extract(geometry)),{},8,{}};
+        in.layered=true;in.cells={{0,0,0,8000,0,2.0,{2,2,2,2}}};
+        return hybrid::build(in);
+    };
+    const auto dry_bank=make_lip(lip_snapshot);
+    for(const auto &vtx:dry_bank.materials.at(0))assert(vtx.x<=1.000001);
+    // Mixed at the far side of x=1 dry/open column, west donor x=0.
+    for(int z=0;z<=1;++z)for(int y=0;y<=8;++y)
+        lip_snapshot.render_sdf[static_cast<std::size_t>(((z+1)*5+3)*9+y)]=-1024;
+    const auto partial_bank=make_lip(lip_snapshot);
+    bool extended=false;
+    for(const auto &vtx:partial_bank.materials.at(0)){
+        if(vtx.x>1.000001){extended=true;assert(vtx.x<=1.350001&&vtx.z>=0&&vtx.z<=1);}
+    }
+    assert(extended&&partial_bank.materials.at(0).size()>dry_bank.materials.at(0).size());
+    std::cout<<"V3_HYBRID_I25_CERTIFIED_OPEN_BANK_PASS max_visual_overlap_m=0.35 physically_dry=1\n";
     // Uniform adjacent shallow centers: on their common edge the
     // subcell surface must retain a shared interval, not a point.
     front.cells.push_back({1,0,0,8000,0,0.005,{0.005,0.005,0.005,0.005}});

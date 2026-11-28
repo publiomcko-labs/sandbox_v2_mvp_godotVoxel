@@ -785,6 +785,9 @@ func _test() -> void:
         await process_frame
     var initial: Dictionary=runtime.session.hydraulic_report()
     var mass:=int(initial["litres"])
+    if OS.get_environment("V3_VERIFY_SDF_SLICES")=="1" and int(initial.get("live_snapshot_verified",0))<1:
+        _fail("sliced VoxelTool SDF did not match independent one-shot acquisition "+str(initial))
+        return
     if mass<=0 or mass!=int(initial["initial"])+int(initial["injected"])-int(initial["drained"]):
         _fail("ledger")
         return
