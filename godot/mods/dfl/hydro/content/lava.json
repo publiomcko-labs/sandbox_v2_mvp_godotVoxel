@@ -1,0 +1,8 @@
+{
+  "id": "hydro:lava",
+  "type": "liquid",
+  "data": {
+    "density": 3100,
+    "viscosity": 400
+  }
+}
