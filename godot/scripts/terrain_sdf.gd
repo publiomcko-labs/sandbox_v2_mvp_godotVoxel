@@ -5,6 +5,7 @@ extends VoxelLodTerrain
 var graph_ready: bool = false
 var geology_config: Dictionary = {} # Empty preserves the A5/V3.1 path.
 var cave_config: Dictionary = {}
+var fluid_config: Dictionary = {}
 
 func _enter_tree() -> void:
     if not geology_config.is_empty():
@@ -23,7 +24,7 @@ func _enter_tree() -> void:
             var rgb: Array = data["albedo"]
             surface.set_shader_parameter("u_geo_mat%d" % i, Color(float(rgb[0]),float(rgb[1]),float(rgb[2]),float(data["roughness"])))
         material = surface
-    var sdf_graph := build_generator(world_seed, geology_config, cave_config)
+    var sdf_graph := build_generator(world_seed, geology_config, cave_config, fluid_config)
     if sdf_graph == null:
         push_error("A1_GRAPH_FAIL: failed to build deterministic SDF")
         return
@@ -84,7 +85,7 @@ static func _noise_2d(g: VoxelGraphFunction, x: int, z: int, seed_value: int, pe
     g.add_connection(z, 0, node, 1)
     return node
 
-static func build_generator(seed_value: int, geology: Dictionary = {}, caves: Dictionary = {}) -> VoxelGeneratorGraph:
+static func build_generator(seed_value: int, geology: Dictionary = {}, caves: Dictionary = {}, fluid: Dictionary = {}) -> VoxelGeneratorGraph:
     var result := VoxelGeneratorGraph.new()
     result.use_xz_caching = true
     result.use_optimized_execution_map = true
@@ -132,6 +133,8 @@ static func build_generator(seed_value: int, geology: Dictionary = {}, caves: Di
         full_sdf = _binary(g, VoxelGraphFunction.NODE_MAX, terrain_and_tunnel, shaft_air, Vector2(550, 200))
     else:
         full_sdf = _add_caves(g, caves, x, y, z, terrain_sdf)
+    if not fluid.is_empty():
+        full_sdf = preload("res://scripts/dfl_recipe.gd").add_to_graph(g, x, y, z, full_sdf, fluid)
     var output := g.create_node(VoxelGraphFunction.NODE_OUTPUT_SDF, Vector2(760, 200))
     g.add_connection(full_sdf, 0, output, 0)
     if not geology.is_empty():

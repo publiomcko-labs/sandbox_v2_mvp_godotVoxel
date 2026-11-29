@@ -19,7 +19,7 @@ struct StaticRecipe {
     static std::int64_t cell(double coordinate,double period) {
         if (!std::isfinite(coordinate) || std::abs(coordinate)>1.0e9 || period<=0)
             throw std::invalid_argument("cell coordinate");
-        return static_cast<std::int64_t>(std::floor(coordinate/period));
+        return static_cast<std::int64_t>(std::floor((coordinate+period*0.5)/period));
     }
     std::string reservoir_id(double x,double z,std::string_view mod="hydro:static_water") const {
         // IDs are never allocated from traversal order or view position.

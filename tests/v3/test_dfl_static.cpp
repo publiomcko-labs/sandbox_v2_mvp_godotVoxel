@@ -9,7 +9,7 @@ int main() {
     assert(r.capacity_litres(r.head-3)<r.capacity_litres(r.head));
     assert(r.reservoir_id(0,10)==r.reservoir_id(120,10));
     assert(r.reservoir_id(0,10)!=r.reservoir_id(256,10));
-    assert(r.reservoir_id(-1,10)!=r.reservoir_id(0,10));
+    assert(r.reservoir_id(-129,10)!=r.reservoir_id(0,10));
     assert(r.static_hydraulic_ticks()==0);
     auto another=r;
     another.seed=20261120;
