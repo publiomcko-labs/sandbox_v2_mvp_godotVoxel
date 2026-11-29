@@ -45,6 +45,7 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.dfl-venv/Scripts').Path
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
       - name: DFL0 cold reference (46 seconds)
+        working-directory: dfl0-${{ github.run_id }}-${{ github.run_attempt }}
         shell: powershell
         run: ./scripts/dfl0-reference-windows.ps1 -OutputRoot reports/generated/dfl0
       - uses: actions/upload-artifact@v4
