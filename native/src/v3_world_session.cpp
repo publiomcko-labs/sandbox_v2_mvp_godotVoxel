@@ -14,6 +14,7 @@
 #include "content_registry/dfl_materials.hpp"
 #include "fluids/dfl3_flow.hpp"
 #include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <cmath>
 #include <optional>
@@ -368,6 +369,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             routes.push_back(data);
             lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
         }
+        out["accepted_usec"]=state_->hydro_accepted_us;
         out["routes"]=routes;
         out["lake_heads"]=lakes;
         out["total_admitted"]=static_cast<int64_t>(flow.total_admitted());

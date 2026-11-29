@@ -6,15 +6,18 @@ const WORLD_SCENE := preload("res://scenes/main.tscn")
 const EDITOR := preload("res://scripts/v3_edit_controller.gd")
 const DFL_LAYER := preload("res://scripts/dfl_static_layer.gd")
 const DFL_RECIPE := preload("res://scripts/dfl_recipe.gd")
+const DFL_DYNAMIC := preload("res://scripts/dfl_dynamic_layer.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
 @export var caves_enabled := false
 @export var dfl_reference_off := false
 @export var dfl_enabled := false
+@export var dfl_flow_enabled := false
 @export var dfl_water_visible := true
 var cave_config: Dictionary = {}
 var fluid_config: Dictionary = {}
 var fluid_layer: Node3D
+var dynamic_layer: Node3D
 var geology_config: Dictionary = {}
 var selected_material := 0
 var session: V3WorldSession
@@ -135,6 +138,14 @@ func _ready() -> void:
     if not bool(terrain.get("graph_ready")) or not session.bind_world(world):
         _fatal("world bind: " + session.get_last_error())
         return
+    if dfl_flow_enabled:
+        if not dfl_enabled or not session.enable_dfl3(world):
+            _fatal("DFL3 enable: " + session.get_last_error())
+            return
+        dynamic_layer = DFL_DYNAMIC.new()
+        dynamic_layer.configure()
+        world.add_child(dynamic_layer)
+        print("DFL3_GAME_FLOW_READY")
     var state := session.get_state()
     last_revision = int(state.get("terrain_revision"))
     _next_command = int(state.get("last_command")) + 1
@@ -162,11 +173,24 @@ func _process(_delta: float) -> void:
     _last_usec = now
     if not session.update_interest(player.global_position) or session.advance_ticks(elapsed * 1000, TICK_BUDGET) < 0:
         _fatal("scheduler/interest: " + session.get_last_error())
+        return
+    if dfl_flow_enabled:
+        var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
+        if not bool(flow.get("ok",false)):
+            _fatal("DFL3 step: " + session.get_last_error())
+            return
+        var snapshot: Dictionary = session.dfl3_snapshot()
+        if not bool(snapshot.get("ledger_exact",false)):
+            _fatal("DFL3 ledger: " + str(snapshot.get("error","unknown")))
+            return
+        dynamic_layer.update_snapshot(snapshot)
+        if fluid_layer != null:
+            fluid_layer.apply_dynamic_heads(snapshot.get("lake_heads", {}))
 
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if not running or saving or closing:
         return "deferred"
-    if dfl_enabled and not fluid_config.is_empty():
+    if dfl_enabled and not dfl_flow_enabled and not fluid_config.is_empty():
         # Until DFL3, wet edits must not corrupt the implicit initial fluid state.
         var wet := false
         if fluid_layer != null:
@@ -257,6 +281,9 @@ func _save_failure(reason: String) -> void:
         _fatal(reason)
 
 func _save_async() -> void:
+    if dfl_flow_enabled and session.dfl3_has_flow():
+        _save_failure("DFL3 volatile hydraulic flow cannot be saved before DFL5; use a disposable evaluation world")
+        return
     saving = true
     _set_status("V3: flushing terrain and rock stores...")
     var tracker: VoxelSaveCompletionTracker = terrain.save_modified_blocks()

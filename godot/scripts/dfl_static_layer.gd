@@ -22,6 +22,19 @@ var _build_us: Array[int] = []
 var _worst_pub_us := 0
 var _publications := 0
 var _hydraulic_ticks := 0
+var _dynamic_heads: Dictionary = {}
+
+func apply_dynamic_heads(heads: Dictionary) -> void:
+    _dynamic_heads = heads
+    for key in _tiles.keys():
+        var node: MeshInstance3D = _tiles[key]
+        if _kind(key) != "lake":
+            continue
+        var center_x := float(key.x*TILE_M)+TILE_M*0.5
+        var center_z := float(key.y*TILE_M)+TILE_M*0.5
+        var id := Recipe.finite_id(center_x,center_z,profile)
+        node.position.y = float(_dynamic_heads.get(id,float(profile["lake_head_m"]))) -             float(profile["lake_head_m"])
+
 
 func configure(cfg: Dictionary, observed: Node3D, owner: VoxelLodTerrain) -> void:
     assert(not cfg.is_empty() and observed != null and owner != null)
@@ -195,6 +208,11 @@ func _create_tile(key: Vector2i) -> void:
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     instance.position = Vector3(float(key.x*TILE_M),0.0,float(key.y*TILE_M))
     add_child(instance)
+    if kind=="lake" and not _dynamic_heads.is_empty():
+        var lake_id := Recipe.finite_id(float(key.x*TILE_M)+TILE_M*0.5,
+            float(key.y*TILE_M)+TILE_M*0.5,profile)
+        instance.position.y = float(_dynamic_heads.get(lake_id,float(profile["lake_head_m"]))) - \
+            float(profile["lake_head_m"])
     var t2 := Time.get_ticks_usec()
     _tiles[key] = instance
     _publications += 1
