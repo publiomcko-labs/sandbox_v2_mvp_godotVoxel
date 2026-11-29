@@ -49,6 +49,7 @@ void test_causal_channel_and_pause() {
     const auto delay=c.link("channel").segments[0].travel_ticks;
     assert(delay>=2);
     assert(c.link("channel").segments.front().velocity_mps>0);
+    assert(c.link("channel").visible_span(c.link("channel").segments.front()).second==0.0);
     bool saw_front=false,arrived=false,draining=false,upper_dried=false;
     Litres previous_dam=c.reservoir("dam").litres;
     for(int i=0;i<100;++i) {
@@ -65,6 +66,8 @@ void test_causal_channel_and_pause() {
             assert(c.link("channel").volume_litres>0);
             assert(c.reservoir("receiver").litres==0);
             assert(c.link("channel").phase==LinkPhase::Advance);
+            const auto span=c.link("channel").visible_span(c.link("channel").segments.front());
+            assert(span.first==0.0 && span.second>0.0 && span.second<0.2);
         }
         if(i+1<static_cast<int>(delay)) {
             assert(c.link("channel").wet_end()==0);

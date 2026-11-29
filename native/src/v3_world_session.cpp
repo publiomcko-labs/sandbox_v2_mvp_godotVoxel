@@ -16,6 +16,7 @@
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <cmath>
 #include <optional>
 
@@ -360,11 +361,16 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 points.push_back(Vector3(p.x,p.y,p.z));
             data["points"]=points;
             Array wet;
+            PackedVector2Array wet_spans;
             const auto& l=flow.core().link(route.id);
-            for(const auto& s:l.segments)
-                wet.push_back(s.maximum>0 ?
-                    static_cast<double>(s.litres)/static_cast<double>(s.maximum):0.0);
+            for(const auto& segment:l.segments) {
+                wet.push_back(segment.maximum>0 ?
+                    static_cast<double>(segment.litres)/static_cast<double>(segment.maximum):0.0);
+                const auto span=l.visible_span(segment);
+                wet_spans.push_back(Vector2(span.first,span.second));
+            }
             data["wet"]=wet;
+            data["wet_spans"]=wet_spans;
             data["phase"]=static_cast<int64_t>(l.phase);
             data["volume_litres"]=static_cast<int64_t>(l.volume_litres);
             data["admitted_litres"]=static_cast<int64_t>(l.lifetime_admitted);

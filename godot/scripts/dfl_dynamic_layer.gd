@@ -19,17 +19,17 @@ func configure() -> void:
     _material.cull_mode = BaseMaterial3D.CULL_DISABLED
     _material.roughness = 0.10
 
-func _geometry(points: PackedVector3Array, wet: Array) -> Array:
+func _geometry(points: PackedVector3Array, spans: PackedVector2Array) -> Array:
     var vertices := PackedVector3Array()
     var uvs := PackedVector2Array()
     var indices := PackedInt32Array()
-    var n := mini(points.size()-1,wet.size())
+    var n := mini(points.size()-1,spans.size())
     for i in range(n):
-        var amount := clampf(float(wet[i]),0.0,1.0)
-        if amount<=0.0001:
+        var span: Vector2 = spans[i]
+        if span.y-span.x<=0.0001:
             continue
-        var a: Vector3 = points[i]
-        var b: Vector3 = a.lerp(points[i+1],amount)
+        var a: Vector3 = points[i].lerp(points[i+1],clampf(span.x,0.0,1.0))
+        var b: Vector3 = points[i].lerp(points[i+1],clampf(span.y,0.0,1.0))
         var delta := b-a
         if delta.length_squared()<=0.0001:
             continue
@@ -60,8 +60,8 @@ func update_snapshot(snapshot: Dictionary) -> void:
     for r in routes:
         var id := String(r["id"])
         var points: PackedVector3Array = r["points"]
-        var wet: Array = r["wet"]
-        var arrays := _geometry(points,wet)
+        var spans: PackedVector2Array = r["wet_spans"]
+        var arrays := _geometry(points,spans)
         var t0 := Time.get_ticks_usec()
         var view: MeshInstance3D
         if _meshes.has(id):

@@ -148,6 +148,27 @@ struct Link {
     LinkPhase phase = LinkPhase::Discover;
     bool endpoint_certified = true;
     bool ever_reached_destination = false;
+    // Purely visual occupancy envelope; no parcel or litre mutation.
+    // A parcel's causal position is derived from FIFO ready_tick and segment
+    // travel_ticks. Fluid below the segment's full cross section still forms
+    // a shallow connected stream, not isolated "volume-percent dashes".
+    // The small 0.08 bound keeps the first wet front visible without
+    // teleporting it to the receiver or hiding trailing drainage.
+    std::pair<double,double> visible_span(const WetSegment& segment) const {
+        if(segment.litres==0 || segment.fifo.empty())return {0,0};
+        auto position=[&](std::uint64_t ready) {
+            const auto entered=ready>=segment.travel_ticks ?
+                ready-segment.travel_ticks:0;
+            return std::clamp(
+                (static_cast<double>(local_tick)-static_cast<double>(entered))/
+                static_cast<double>(segment.travel_ticks),0.0,1.0);
+        };
+        const double head=position(segment.fifo.front().ready_tick);
+        const double tail=position(segment.fifo.back().ready_tick);
+        const double a=std::clamp(tail-0.08,0.0,1.0);
+        const double c=std::clamp(head+0.08,0.0,1.0);
+        return {a,std::max(a,c)};
+    }
     std::size_t wet_start() const {
         for (std::size_t i=0;i<segments.size();++i) if (segments[i].litres) return i;
         return segments.size();
