@@ -1,3 +1,5 @@
+> **LINHA ENCERRADA — SOMENTE HISTÓRICO (2026-11-29).** Não continuar implementações, não mesclar e não promover. O desenvolvimento ativo da V3.4 está em [v3/fluid-layer](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/tree/v3/fluid-layer), derivado diretamente do checkpoint V3.3. A versão exata anterior a este aviso foi preservada em [history/v3-4-volume-graph-20261129](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/tree/history/v3-4-volume-graph-20261129) (`ab3500f6d61bca0e71eb1d90a5de48485fd7892f`). Os resultados abaixo são históricos, não gates da nova arquitetura.
+
 # Sandbox V2 — MVP A | Godot + Voxel Tools + C++
 
 **Estado (25/11/2026):** `MVP_FUNCTIONAL_COMPLETE_WITH_LIMITATIONS` — versão funcional final A5/CPU16. A6–A8 encerradas como investigações diagnósticas, sem promoção de variantes. Os quatro requisitos gráficos estritos continuam `NOT_QUALIFIED`. Consulte o [encerramento final](docs/MVP_A_ENCERRAMENTO_FINAL.md) e o [backlog pós-MVP](docs/POS_MVP.md).
