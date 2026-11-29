@@ -4,11 +4,17 @@ extends Node
 signal terrain_edited(bounds: AABB, revision: int, command: int)
 const WORLD_SCENE := preload("res://scenes/main.tscn")
 const EDITOR := preload("res://scripts/v3_edit_controller.gd")
+const DFL_LAYER := preload("res://scripts/dfl_static_layer.gd")
+const DFL_RECIPE := preload("res://scripts/dfl_recipe.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
 @export var caves_enabled := false
 @export var dfl_reference_off := false
+@export var dfl_enabled := false
+@export var dfl_water_visible := true
 var cave_config: Dictionary = {}
+var fluid_config: Dictionary = {}
+var fluid_layer: Node3D
 var geology_config: Dictionary = {}
 var selected_material := 0
 var session: V3WorldSession
@@ -34,7 +40,7 @@ func _ready() -> void:
     if mods.is_empty():
         mods = ProjectSettings.globalize_path("user://mods_v3")
     if worlds.is_empty():
-        worlds = ProjectSettings.globalize_path("user://worlds_v33c" if caves_enabled else ("user://worlds_v32" if geology_enabled else "user://worlds_v3"))
+        worlds = ProjectSettings.globalize_path("user://worlds_v34_dfl" if dfl_enabled else ("user://worlds_v33c" if caves_enabled else ("user://worlds_v32" if geology_enabled else "user://worlds_v3")))
     if world_id.is_empty():
         world_id = "world"
     if seed_text.is_empty():
@@ -58,15 +64,27 @@ func _ready() -> void:
             var cave_profile := OS.get_environment("V3_CAVE_PROFILE")
             if cave_profile.is_empty():
                 cave_profile = "karst:natural"
-            opened = session.open_caves(first, mods, worlds, world_id, seed_text.to_int(),
-                ProjectSettings.globalize_path("res://mods/geology"),profile,
-                ProjectSettings.globalize_path("res://mods/caves"),cave_profile)
+            if dfl_enabled:
+                opened = session.open_dfl(first, mods, worlds, world_id, seed_text.to_int(),
+                    ProjectSettings.globalize_path("res://mods/geology"),profile,
+                    ProjectSettings.globalize_path("res://mods/caves"),cave_profile,
+                    ProjectSettings.globalize_path("res://mods/dfl"),"hydro:static_water")
+            else:
+                opened = session.open_caves(first, mods, worlds, world_id, seed_text.to_int(),
+                    ProjectSettings.globalize_path("res://mods/geology"),profile,
+                    ProjectSettings.globalize_path("res://mods/caves"),cave_profile)
             if opened:
                 var cave_parsed: Variant = JSON.parse_string(session.get_cave_json())
                 if not cave_parsed is Dictionary:
                     _fatal("invalid compiled cave config")
                     return
                 cave_config = cave_parsed
+                if dfl_enabled:
+                    var fluid_parsed: Variant = JSON.parse_string(session.get_fluid_json())
+                    if not fluid_parsed is Dictionary:
+                        _fatal("invalid pinned DFL static recipe")
+                        return
+                    fluid_config = fluid_parsed
         else:
             opened = session.open_geology(first, mods, worlds, world_id, seed_text.to_int(),
                 ProjectSettings.globalize_path("res://mods/geology"), profile)
@@ -89,6 +107,7 @@ func _ready() -> void:
     terrain.set("world_seed", seed_text.to_int())
     terrain.set("geology_config", geology_config)
     terrain.set("cave_config", cave_config)
+    terrain.set("fluid_config", fluid_config)
     player = world.get_node("Player") as Node3D
     # Optional explicit exploratory spawn from validated fixture coordinates.
     if caves_enabled:
@@ -102,11 +121,15 @@ func _ready() -> void:
     var editor := world.get_node("EditController")
     editor.set_script(EDITOR)
     editor.set("coordinator", self)
-    if dfl_reference_off:
+    if dfl_reference_off or dfl_enabled:
         var legacy_water := world.get_node("Water")
         world.remove_child(legacy_water)
         legacy_water.free()
     add_child(world)
+    if dfl_enabled and dfl_water_visible:
+        fluid_layer = DFL_LAYER.new()
+        fluid_layer.configure(fluid_config,player,terrain)
+        world.add_child(fluid_layer)
     if not bool(terrain.get("graph_ready")) or not session.bind_world(world):
         _fatal("world bind: " + session.get_last_error())
         return
@@ -141,6 +164,17 @@ func _process(_delta: float) -> void:
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if not running or saving or closing:
         return "deferred"
+    if dfl_enabled and not fluid_config.is_empty():
+        # Until DFL3, wet edits must not corrupt the implicit initial fluid state.
+        var wet := false
+        if fluid_layer != null:
+            wet = fluid_layer.intersects_edit(center,radius)
+        else:
+            var lake := DFL_RECIPE.lake_mask(center.x,center.z,fluid_config)>-radius-2.0
+            var sea := DFL_RECIPE.ocean_mask(center.x,center.z,fluid_config)>-radius-2.0
+            wet = (lake and absf(center.y-float(fluid_config["lake_head_m"]))<radius+8.0) or (sea and absf(center.y-float(fluid_config["ocean_head_m"]))<radius+20.0)
+        if wet:
+            return "deferred"
     var result: String
     if geology_enabled:
         result = session.submit_material(world, _next_command, center, add, radius, selected_material_id())
