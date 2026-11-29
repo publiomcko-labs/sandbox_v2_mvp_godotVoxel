@@ -11,6 +11,13 @@
 #include "content_registry/geology.hpp"
 #include "content_registry/caves.hpp"
 #include "content_registry/dfl_static.hpp"
+#include "content_registry/dfl_materials.hpp"
+#include "fluids/dfl3_flow.hpp"
+#include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <cmath>
+#include <optional>
+
 #include <godot_cpp/classes/voxel_buffer.hpp>
 #include <godot_cpp/classes/voxel_tool.hpp>
 #include <godot_cpp/classes/voxel_format.hpp>
@@ -86,6 +93,34 @@ public:
             ? sc::ApplyResult::applied : sc::ApplyResult::deferred;
     }
 };
+class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
+    WorldBootstrap *world_;
+    std::uint64_t revision_;
+public:
+    RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev)
+        :world_(world),revision_(rev){}
+    bool sample(sandbox::fluids::WorldPoint p,std::uint64_t rev,double& result) override {
+        if(!world_ || rev!=revision_ || !world_->is_voxel_ready() ||
+           !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return false;
+        auto *terrain=Object::cast_to<VoxelLodTerrain>(
+            world_->get_node_or_null(NodePath("Terrain")));
+        if(!terrain)return false;
+        const auto tool=terrain->get_voxel_tool();
+        if(tool.is_null())return false;
+        const Vector3i origin(static_cast<int>(std::floor(p.x)),
+                              static_cast<int>(std::floor(p.y)),
+                              static_cast<int>(std::floor(p.z)));
+        // A 3x3x3 resident authoritative snapshot, no global read or new streamer.
+        const Vector3i corner=origin-Vector3i(1,1,1);
+        if(!tool->is_area_editable(AABB(Vector3(corner),Vector3(3,3,3))))
+            return false; // UNKNOWN is not empty air.
+        Ref<VoxelBuffer> buffer;buffer.instantiate();
+        buffer->create(3,3,3);
+        tool->copy(corner,buffer,1<<VoxelBuffer::CHANNEL_SDF,false);
+        result=buffer->get_voxel_f(1,1,1,VoxelBuffer::CHANNEL_SDF);
+        return std::isfinite(result);
+    }
+};
 const char *status_name(sc::CommandResult r) {
     switch(r) {
         case sc::CommandResult::accepted: return "accepted";
@@ -107,6 +142,12 @@ struct V3WorldSession::State {
     std::optional<ct::GeologyPalette> geology;
     ct::Json caves;
     ct::Json fluid;
+    std::unique_ptr<sandbox::fluids::FlowRuntime> hydro;
+    bool hydro_enabled=false;
+    sandbox::fluids::Frame hydro_frame{};
+    std::int64_t hydro_accepted_us=0;
+    std::int64_t hydro_first_admitted_us=0;
+    std::uint64_t hydro_first_revision=0;
     std::unique_ptr<sc::WorldCore<>> core;
     uint64_t bound_world=0;
 };
@@ -118,6 +159,10 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("open_caves","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile"), &V3WorldSession::open_caves);
     ClassDB::bind_method(D_METHOD("get_cave_json"), &V3WorldSession::get_cave_json);
     ClassDB::bind_method(D_METHOD("get_fluid_json"), &V3WorldSession::get_fluid_json);
+    ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
+    ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
+    ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
+    ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
     ClassDB::bind_method(D_METHOD("open_dfl","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile","fluid_root","fluid_profile"), &V3WorldSession::open_dfl);
     ClassDB::bind_method(D_METHOD("get_geology_json"), &V3WorldSession::get_geology_json);
     ClassDB::bind_method(D_METHOD("submit_material","world","command","center","add","radius","material_id"), &V3WorldSession::submit_material);
@@ -225,6 +270,119 @@ bool V3WorldSession::bind_world(WorldBootstrap *world) {
         return true;
     } catch(const std::exception &e) {last_error_=String::utf8(e.what());return false;}
 }
+bool V3WorldSession::enable_dfl3(WorldBootstrap *world) {
+    try {
+        ct::require(state_ && !state_->fluid.is_null() && state_->bound_world &&
+                    world && state_->bound_world==world->get_instance_id() &&
+                    !state_->hydro_enabled,"DFL3 requires a single bound static-fluid world");
+        const auto& f=state_->fluid;
+        sandbox::fluids::StaticRecipe r;
+        r.seed=state_->store.header().seed;
+        r.period=f.at("period_m").get<double>();
+        r.center_x=f.at("lake_center_x_m").get<double>();
+        r.center_z=f.at("lake_center_z_m").get<double>();
+        r.radius=f.at("lake_radius_m").get<double>();
+        r.island_radius=f.at("island_radius_m").get<double>();
+        r.depth=f.at("lake_depth_m").get<double>();
+        r.head=f.at("lake_head_m").get<double>();
+        r.rim=f.at("rim_width_m").get<double>();
+        r.coast_z=f.at("coast_z_m").get<double>();
+        r.ocean_head=f.at("ocean_head_m").get<double>();
+        r.ocean_depth=f.at("ocean_depth_m").get<double>();
+        auto next=std::make_unique<sandbox::fluids::FlowRuntime>(r);
+        ct::require(r.capacity_litres(r.head)==f.at("initial_volume_litres").get<int64_t>(),
+                    "DFL3 capacity/recipe pin mismatch");
+        next->add_material(ct::compile_fluid_material(*state_->snapshot,"hydro:water"));
+        next->add_material(ct::compile_fluid_material(*state_->snapshot,"hydro:lava"));
+        state_->hydro=std::move(next);
+        state_->hydro_enabled=true;
+        last_error_=String();
+        return true;
+    }catch(const std::exception& e){last_error_=String::utf8(e.what());return false;}
+}
+bool V3WorldSession::dfl3_has_flow() const {
+    return state_ && state_->hydro_enabled && state_->hydro &&
+           state_->hydro->has_dynamic_water();
+}
+Dictionary V3WorldSession::dfl3_step(WorldBootstrap *world,int64_t elapsed_ns) {
+    Dictionary d;
+    try {
+        ct::require(state_ && state_->hydro_enabled && state_->hydro &&
+                    state_->bound_world && world && 
+                    state_->bound_world==world->get_instance_id() &&
+                    elapsed_ns>=0 && elapsed_ns<=2000000000LL,
+                    "invalid DFL3 scheduler/world");
+        RevisionedVoxelProbe probe(world,state_->core->revision());
+        state_->hydro_frame=state_->hydro->step(
+            static_cast<std::uint64_t>(elapsed_ns),2,probe,state_->core->revision());
+        const auto &frame=state_->hydro_frame;
+        if(frame.admitted>0 && state_->hydro_first_admitted_us==0) {
+            state_->hydro_first_admitted_us=Time::get_singleton()->get_ticks_usec();
+            UtilityFunctions::print("DFL3_FIRST_TRANSFER_PASS edit_to_debit_ms=",
+                static_cast<double>(state_->hydro_first_admitted_us-state_->hydro_accepted_us)/1000.0,
+                " litres=",frame.admitted);
+        }
+        d["ticks"]=static_cast<int64_t>(frame.completed_ticks);
+        d["backlog_ticks"]=static_cast<int64_t>(frame.backlog_ticks);
+        d["probes"]=static_cast<int64_t>(frame.probes);
+        d["admitted"]=static_cast<int64_t>(frame.admitted);
+        d["delivered"]=static_cast<int64_t>(frame.delivered);
+        d["in_flight"]=static_cast<int64_t>(frame.in_flight);
+        d["active_links"]=static_cast<int64_t>(frame.active_links);
+        d["edit_to_first_transfer_ms"]=state_->hydro_first_admitted_us>0 ?
+            static_cast<double>(state_->hydro_first_admitted_us-state_->hydro_accepted_us)/1000.0:-1.0;
+        d["ok"]=true;
+        return d;
+    }catch(const std::exception& e) {
+        last_error_=String::utf8(e.what());d["ok"]=false;return d;
+    }
+}
+Dictionary V3WorldSession::dfl3_snapshot() const {
+    Dictionary out;
+    if(!state_ || !state_->hydro_enabled || !state_->hydro)return out;
+    try {
+        const auto &flow=*state_->hydro;
+        Array routes;Dictionary lakes;
+        for(const auto &[owner,route]:flow.routes()) {
+            Dictionary data;
+            data["id"]=String::utf8(route.id.c_str());
+            data["owner"]=String::utf8(owner.c_str());
+            data["certified"]=route.certified;
+            data["unknown"]=route.unavailable;
+            PackedVector3Array points;
+            for(const auto& p:route.points)
+                points.push_back(Vector3(p.x,p.y,p.z));
+            data["points"]=points;
+            Array wet;
+            const auto& l=flow.core().link(route.id);
+            for(const auto& s:l.segments)
+                wet.push_back(s.maximum>0 ?
+                    static_cast<double>(s.litres)/static_cast<double>(s.maximum):0.0);
+            data["wet"]=wet;
+            data["phase"]=static_cast<int64_t>(l.phase);
+            data["volume_litres"]=static_cast<int64_t>(l.volume_litres);
+            data["admitted_litres"]=static_cast<int64_t>(l.lifetime_admitted);
+            data["delivered_litres"]=static_cast<int64_t>(l.lifetime_delivered);
+            data["source_head_m"]=flow.lake_head(owner);
+            data["source_volume_litres"]=static_cast<int64_t>(flow.lake_volume(owner));
+            routes.push_back(data);
+            lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
+        }
+        out["routes"]=routes;
+        out["lake_heads"]=lakes;
+        out["total_admitted"]=static_cast<int64_t>(flow.total_admitted());
+        out["total_delivered"]=static_cast<int64_t>(flow.total_delivered());
+        out["current_revision"]=static_cast<int64_t>(flow.terrain_revision());
+        // Audit is a diagnostic call, not in the solver-timing path.
+        flow.audit();
+        out["ledger_exact"]=true;
+    }catch(const std::exception& e) {
+        out["ledger_exact"]=false;
+        out["error"]=String::utf8(e.what());
+    }
+    return out;
+}
+
 String V3WorldSession::get_fluid_json() const {
     if(!state_ || state_->fluid.is_null()) return {};
     return String::utf8(state_->fluid.dump().c_str());
@@ -282,10 +440,37 @@ String V3WorldSession::submit_material(WorldBootstrap *world,int64_t command,con
 String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const Vector3 &center,bool add,double radius,int slot) {
     if(!state_ || !state_->store.is_open() || !world || !state_->bound_world ||
        state_->bound_world!=world->get_instance_id() || command<=0) return "rejected";
-    state_->adapter.world=world;
-    const auto r=state_->core->submit({static_cast<uint64_t>(command),{center.x,center.y,center.z},radius,add,slot});
-    state_->adapter.world=nullptr;
-    return String(status_name(r));
+    try {
+        sandbox::fluids::Preflight fluid_preflight;
+        if(state_->hydro_enabled) {
+            RevisionedVoxelProbe probe(world,state_->core->revision());
+            fluid_preflight=state_->hydro->preflight(
+                {center.x,center.y,center.z},radius,add,state_->core->revision(),probe);
+            if(!fluid_preflight.allowed) {
+                last_error_="DFL3 preflight deferred: wet topology or unavailable SDF";
+                return "deferred";
+            }
+        }
+        state_->adapter.world=world;
+        const auto r=state_->core->submit({static_cast<uint64_t>(command),{center.x,center.y,center.z},radius,add,slot});
+        state_->adapter.world=nullptr;
+        if(r==sc::CommandResult::accepted && state_->hydro_enabled) {
+            state_->hydro->on_edit(fluid_preflight,state_->core->revision());
+            if(fluid_preflight.creates_link) {
+                state_->hydro_accepted_us=Time::get_singleton()->get_ticks_usec();
+                state_->hydro_first_admitted_us=0;
+                state_->hydro_first_revision=state_->core->revision();
+                UtilityFunctions::print("DFL3_BREACH_ACCEPTED revision=",
+                    static_cast<int64_t>(state_->core->revision()));
+            }
+        }
+        last_error_=String();
+        return String(status_name(r));
+    }catch(const std::exception& e) {
+        state_->adapter.world=nullptr;
+        last_error_=String::utf8(e.what());
+        return "rejected";
+    }
 }
 Dictionary V3WorldSession::peek_terrain_event() const {
     Dictionary d;
@@ -324,6 +509,8 @@ int64_t V3WorldSession::advance_ticks(int64_t elapsed_ns,int64_t budget) {
 bool V3WorldSession::finish(bool terrain_saved,bool rocks_saved) {
     try {
         ct::require(state_ && state_->bound_world,"unbound session");
+        ct::require(!dfl3_has_flow(),
+                    "DFL3 hydraulic state is volatile until DFL5: cannot checkpoint a wet edit");
         state_->store.finish(state_->core->checkpoint(),terrain_saved,rocks_saved);
         last_error_=String();
         return true;

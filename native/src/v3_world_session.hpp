@@ -35,6 +35,10 @@ public:
                   const String &world_id,int64_t seed,const String &geology_root,const String &profile,
                   const String &cave_root,const String &cave_profile,
                   const String &fluid_root,const String &fluid_profile);
+    bool enable_dfl3(WorldBootstrap *world);
+    Dictionary dfl3_step(WorldBootstrap *world,int64_t elapsed_ns);
+    Dictionary dfl3_snapshot() const;
+    bool dfl3_has_flow() const;
     String get_fluid_json() const;
     String get_geology_json() const;
     String get_cave_json() const;
