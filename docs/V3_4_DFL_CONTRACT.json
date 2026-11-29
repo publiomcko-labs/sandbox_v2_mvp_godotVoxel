@@ -47,12 +47,20 @@
     },
     {
       "id": "DFL3",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "commit": null,
-      "core": null,
-      "native": null,
-      "gpu": null,
-      "evidence": null
+      "core": "GCC/MSVC pure C++ flow and adjacent FIFO fixtures PASS on 46314976916; integration pending",
+      "native": "IN_PROGRESS pending latest native-headless 46315168222",
+      "gpu": "PENDING game E2E and same-terrain DFL3 ON/OFF GPU",
+      "evidence": null,
+      "progress": {
+        "functional_commit": "1f4addb44c79119338f369862fa4c324744ea603",
+        "last_actions": {
+          "core": 46314976916,
+          "native": 46315168222
+        },
+        "stop_condition": "DFL3 only PASS after native+GPU, 250/500ms, receiver, source head, drain, conservation, p95/FPS gates"
+      }
     },
     {
       "id": "DFL4",
