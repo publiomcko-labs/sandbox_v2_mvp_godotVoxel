@@ -14,9 +14,9 @@
       "id": "DFL0",
       "status": "IN_PROGRESS",
       "commit": null,
-      "core": null,
-      "native": null,
-      "gpu": null,
+      "core": "PASS run 46277021488",
+      "native": "PASS run 46277021500",
+      "gpu": "CANCELLED: shared workspace cleanup timeout",
       "evidence": null
     },
     {

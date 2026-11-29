@@ -1,2 +1,2 @@
 # ED-DFL — continuidade
-DFL0 em validação. Infraestrutura publicada: regressões GCC/MSVC, native A5/V3.1–3.3 e survey V3.3 sem água legada. Ver V3_4_DFL_ADAPTERS.md. Acompanhar Actions deste commit, corrigir falhas e registrar resultados; screenshots e mapa de APIs SDF ainda precisam qualificação. Não iniciar DFL1.
+DFL0 IN_PROGRESS. Candidate 21a1e081af3528a20ea67828936babc7ea38fb96: GCC/MSVC PASS (46277021488), native/A5/V3.1–3.3 PASS (46277021500). GPU cancelled during checkout cleaning historical shared workspace (Invalid argument and timeout). Isolate GPU checkout per run; reuse exact native artifact from validated run, no rebuild needed for workflow-only correction. Await GPU survey, screenshots and SDF API qualification. DFL1 not started.
