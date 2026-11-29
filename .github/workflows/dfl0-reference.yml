@@ -56,5 +56,6 @@ jobs:
             dfl0-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl0/**/*.json
             dfl0-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl0/**/*.csv
             dfl0-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl0/**/*.txt
+            dfl0-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl0/**/*.png
             !dfl0-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl0/**/world/**
           if-no-files-found: warn

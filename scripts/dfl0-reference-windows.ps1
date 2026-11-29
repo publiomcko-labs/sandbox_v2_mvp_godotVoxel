@@ -18,7 +18,9 @@ if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $dll)) {
 if ((Get-Process -Id $PID).SessionId -eq 0 -and !$HeadlessDiagnostic) {
     throw 'Interactive comparison requires desktop Windows session, not Session 0 Actions service.'
 }
-if (!$OutputRoot) { $OutputRoot = Join-Path $root 'reports\comparison-v1' }
+if (!$OutputRoot) { $OutputRoot = Join-Path $root 'reports\generated\dfl0' }
+if (-not [System.IO.Path]::IsPathRooted($OutputRoot)) { $OutputRoot = Join-Path $root $OutputRoot }
+$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 $stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
 $run = Join-Path $OutputRoot "godot-$Profile-$stamp"
 New-Item -ItemType Directory -Force -Path $run | Out-Null
@@ -43,6 +45,7 @@ $env:A3_SAVE_PATH = Join-Path $runState 'terrain.sqlite'
 $env:A4_ROCK_STATE_PATH = Join-Path $runState 'rocks.json'
 $env:COMPARISON_V1_CSV = Join-Path $run 'frames.csv'
 $env:COMPARISON_V1_NATIVE_JSON = Join-Path $run 'native.json'
+$env:COMPARISON_V1_SCREENSHOT = Join-Path $run 'dfl0-reference.png'
 if ($V3Trace) { $env:V3_0_TRACE = Join-Path $run 'v3-trace.csv' } else { Remove-Item Env:V3_0_TRACE -ErrorAction SilentlyContinue }
 if ($PresentMonExe -and (!$V3Trace -or $HeadlessDiagnostic)) { throw 'ETW requires interactive V3Trace' }
 if ($PresentMonExe) {
@@ -104,6 +107,7 @@ try {
     Remove-Item Env:V3_0_TRACE -ErrorAction SilentlyContinue
 }
 if (!(Select-String -LiteralPath (Join-Path $run 'godot-stdout.txt') -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS')) { throw 'Missing clean close' }
+if (!(Test-Path -LiteralPath $env:COMPARISON_V1_SCREENSHOT -PathType Leaf)) { throw 'DFL0 screenshot missing' }
 $native = Get-Content -LiteralPath $env:COMPARISON_V1_NATIVE_JSON -Raw | ConvertFrom-Json
 $gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) / $($_.DriverVersion)" })
 $cpu = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })

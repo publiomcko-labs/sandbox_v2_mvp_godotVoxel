@@ -208,6 +208,12 @@ func _finish() -> void:
     if _samples.size() < 100 or _accepted != 6 or _save_status != "completed":
         get_tree().quit(4)
         return
+    var shot_path := OS.get_environment("COMPARISON_V1_SCREENSHOT")
+    if shot_path.is_empty() or get_viewport().get_texture().get_image().save_png(shot_path) != OK:
+        push_error("DFL0_SCREENSHOT_FAIL")
+        get_tree().quit(6)
+        return
+    print("DFL0_SCREENSHOT_PASS path=", shot_path)
     _world.get_parent().request_close()
 
 func _write_v3_trace() -> bool:
