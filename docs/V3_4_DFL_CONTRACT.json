@@ -30,12 +30,12 @@
     },
     {
       "id": "DFL2",
-      "status": "IN_PROGRESS",
-      "commit": null,
-      "core": null,
-      "native": null,
-      "gpu": null,
-      "evidence": null
+      "status": "PASS",
+      "commit": "6c0b1c29a8cd3c056828781a6d2ec22cc7b3aae3",
+      "core": "PASS GCC/MSVC DFL2 fixtures, DFL1 bootstrap and 8-link benchmark run 46306746195",
+      "native": "PASS A5/V3.1-V3.3 + DFL1 headless on identical runtime 6021506a5bf1ac87c549e9d01890c483de69f24c, run 46306231386",
+      "gpu": "PASS DFL1 static GPU regression on identical runtime 6021506a5bf1ac87c549e9d01890c483de69f24c, run 46306231386",
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46306231386/artifacts/15328710200"
     },
     {
       "id": "DFL3",
@@ -123,7 +123,7 @@
       "limitations_require_explicit_owner_acceptance": true
     }
   },
-  "next_stage": "DFL2",
+  "next_stage": "DFL3",
   "results": [
     {
       "stage": "DFL0",
@@ -298,6 +298,95 @@
         "Dry isolated caverns are protected by a localized SDF shell and spatial water mask, but no 3D cave-fill simulation exists in DFL1",
         "No reservoir solver, portal/link, wet-terrain edits or midflow save until DFL2–DFL5",
         "Full 360-degree VIEW-130, PERF-60 and first-presented-pixel timing not qualified"
+      ]
+    },
+    {
+      "stage": "DFL2",
+      "date": "2026-11-29",
+      "status": "PASS",
+      "validated_commit": "6c0b1c29a8cd3c056828781a6d2ec22cc7b3aae3",
+      "runtime_validated_commit": "6021506a5bf1ac87c549e9d01890c483de69f24c",
+      "functional_gates": {
+        "isolated_cplusplus20_core": "PASS",
+        "monotonic_capacity_head_inverse": "PASS",
+        "stable_reservoir_identity_and_single_ownership": "PASS",
+        "causal_reservoir_channel_fall_receiver": "PASS",
+        "progressive_debit_then_delayed_arrival": "PASS",
+        "drain_from_upstream_to_downstream": "PASS",
+        "interrupt_and_resume": "PASS",
+        "two_exits_finite_scarce_origin": "PASS",
+        "receiving_capacity_and_backpressure": "PASS",
+        "blocked_link_dormancy_and_reactivation": "PASS",
+        "fixed_head_boundary_injected_drained_ledger": "PASS",
+        "water_lava_distinct_speed_and_no_mix": "PASS",
+        "sub_litre_flux_and_bounded_fifo": "PASS",
+        "exact_material_ledgers_at_every_test_tick": "PASS",
+        "deterministic_debt_and_no_negative_volumes": "PASS",
+        "zero_individual_ticks_for_stable_reservoirs": "PASS",
+        "eight_links_solver_p95_below_2ms_gcc_msvc": "PASS",
+        "regression_native_a5_v31_v32_v33": "PASS",
+        "regression_dfl1_gpu": "PASS"
+      },
+      "run_ids": {
+        "core": 46306746195,
+        "native": 46306231386,
+        "gpu": 46306231386
+      },
+      "artifacts": {
+        "native": 15327594888,
+        "gpu": 15328710200
+      },
+      "benchmark": {
+        "fixture": "8 actively fed links / 6000 static reservoirs / budget 8 / fixed 20 Hz",
+        "warmup_ticks": 160,
+        "samples": 4096,
+        "gcc": {
+          "p95_ms": 0.008465,
+          "p99_ms": 0.009378,
+          "max_ms": 0.042871
+        },
+        "msvc": {
+          "p95_ms": 0.0102,
+          "p99_ms": 0.0117,
+          "max_ms": 0.0684
+        },
+        "timer": "C++ std::chrono::steady_clock, one Core.tick() per sample",
+        "audit": "ledger checks excluded from per-tick timed interval"
+      },
+      "fixture": {
+        "pipeline": "3 segments: channel, flat channel, falling final segment",
+        "water_travel_ticks_first_segment": 5,
+        "lava_travel_ticks_first_segment": 100,
+        "material_viscosity_ratio": {
+          "water": 1,
+          "lava": 400
+        },
+        "segment_fifo_max_parcels": 4096,
+        "fixed_head_case_injected_litres": 9000,
+        "fixed_head_case_drained_litres": 729,
+        "overloaded_scheduler_pending_link_ticks": 1341,
+        "stable_basins_zero_ticks": 4000,
+        "dfl1_pristine_lake_litres": 26383346,
+        "dfl1_pristine_materialized_basins": 2
+      },
+      "dfl1_gpu_regression": {
+        "publication_p95_ms": 0.225,
+        "max_cold_water_after_terrain_ms": 10.513,
+        "coverage_wet_points_130m": "5/5, all 5 outside LOD0",
+        "static_fps_loss_pct": 0.05094846740969516,
+        "static_p95_delta_ms": 0.073,
+        "static_p99_delta_ms": 0.811,
+        "native_runtime_sha": "6021506a5bf1ac87c549e9d01890c483de69f24c",
+        "note": "DFL1 regression only; no DFL2 flow rendering or real excavation in this stage"
+      },
+      "limitations": [
+        "DFL2 core is tested as a pure C++20 module. It is not yet wired into Godot SceneTree or real VoxelTool edits; integration and channel/flow rendering are DFL3.",
+        "Static reservoir bootstrap adapter materializes a pinned DFL1 lake once; full topological split/merge/overflow and freeboard beyond its existing analytic curve remain DFL4.",
+        "Runtime ledger is exact in-memory; journal, save/reopen and persisted inactive owners are deferred to DFL5.",
+        "20Hz ticks are caller-driven. On overload, bounded work reports deterministic backlog rather than silently dropping ticks; sustained overload may delay effective progress.",
+        "4096 packets per segment; backpressure suspends admission with every litre retained in the link.",
+        "Orifice and speed laws are bounded approximations, not CFD/pressurized full cavities.",
+        "GPU evidence is DFL1 stability regression only, not visual proof of DFL2 channel or fall."
       ]
     }
   ]
