@@ -62,9 +62,12 @@ foreach($name in $cases) {
        throw "DFL3 E2E failed case=$name report=$dir exit=$($p.ExitCode)"
     }
     if($name -eq 'gate') {
-        foreach($png in @('dfl3_active.png','dfl3_draining.png')) {
+        foreach($png in @('dfl3_active.png','dfl3_draining.png','dfl3_receiver.png')) {
             if(!(Test-Path -LiteralPath (Join-Path $dir $png))) { throw "DFL3 missing visual $png" }
         }
+    }
+    if($name -eq 'survey_on' -and !(Test-Path -LiteralPath (Join-Path $dir 'dfl3_receiver_filled.png'))) {
+        throw 'DFL3 missing later full receiver screenshot'
     }
     $metadata=Get-Content -LiteralPath (Join-Path $dir 'metadata.json') -Raw | ConvertFrom-Json
     if($metadata.status -ne 'PASS') { throw "DFL3 $name metadata FAIL" }

@@ -45,7 +45,9 @@ def main():
         bool(gate["native_snapshot"]["ledger_exact"]) and
         int(off_meta["edits_accepted"])==int(on_meta["edits_accepted"])==4 and
         int(on_meta["survey_active_frames"])>=1000 and
-        int(on_meta["survey_window_admitted_litres"])>0)
+        int(on_meta["survey_window_admitted_litres"])>0 and
+        int(gate["focused_capture_litres"])>0 and
+        int(on_meta["focused_capture_litres"])>int(gate["focused_capture_litres"]))
     out={
         "schema":"dfl3_active_pair_1","status":"PASS" if passed else "FAIL",
         "off":off,"on":on,"off_workload_edits":off_meta["edits_accepted"],
@@ -63,6 +65,8 @@ def main():
         "first_transfer_ms":gate["first_transfer_ms"],
         "first_visual_ms":gate["first_visual_ms"],
         "receiver_litres":gate["max_receiver_litres"],
+        "receiver_focused_early_litres":gate["focused_capture_litres"],
+        "receiver_focused_late_litres":on_meta["focused_capture_litres"],
         "source_delta_litres":int(gate["source_current_litres"])-int(gate["source_initial_litres"]),
         "upstream_dried":gate["upstream_dried"],
         "limitations":["Frame-start interval proxies, not GPU-present timestamps.",

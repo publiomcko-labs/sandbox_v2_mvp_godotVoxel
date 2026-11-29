@@ -34,6 +34,8 @@ var _after_closed_upstream_dry := false
 var _screenshots := 0
 var _full_length_wet_segments := 0
 var _stopped := false
+var _focused_capture_running := false
+var _focused_capture_litres := 0
 
 func _ready() -> void:
     runtime = get_parent().get_parent()
@@ -78,7 +80,7 @@ func _fail(reason: String) -> void:
     _finish(1)
 
 func _process(_delta: float) -> void:
-    if _stopped:return
+    if _stopped or _focused_capture_running:return
     var now := Time.get_ticks_usec()
     var t := float(now-_started_us)/1000000.0
     if _next_edit<edits.size() and t>=2.5+float(_next_edit)*1.2:
@@ -154,16 +156,47 @@ func _process(_delta: float) -> void:
     _previous_us=now
     if mode=="gate":
         if _closed and now-_closed_us>2500000 and _after_closed_upstream_dry:
+            _focused_capture_running=true
             _snapshot("draining")
-            _finish(0)
+            if _stopped:return
+            await _capture_receiver("receiver")
+            if not _stopped:
+                _finish(0)
         elif t>35:
             _fail("gate timeout: edits=%d certified=%s receiver=%d closed=%s draining=%s" %
                 [_next_edit,str(_saw_certified),_max_receiver,str(_closed),str(_after_closed_upstream_dry)])
     elif mode=="survey_off" or mode=="survey_on":
         if t>=SURVEY_S:
-            _finish(0)
+            if mode=="survey_on":
+                _focused_capture_running=true
+                await _capture_receiver("receiver_filled")
+                if not _stopped:
+                    _finish(0)
+            else:
+                _finish(0)
     else:
         _fail("invalid DFL3 mode")
+
+func _capture_receiver(label: String) -> void:
+    var routes: Array = _last_snap.get("routes",[])
+    if routes.is_empty():
+        _fail("receiver focus requires a certified route")
+        return
+    var route: Dictionary = routes[0]
+    if not bool(route.get("certified",false)) or int(route.get("receiver_volume_litres",0))<=0:
+        _fail("receiver focus requires positive conserved receiving volume")
+        return
+    var old_pose: Transform3D = camera.global_transform
+    var center: Vector3 = route["receiver_center"]
+    camera.global_position = center+Vector3(8.0,10.0,12.0)
+    camera.look_at(center+Vector3(0.0,0.5,0.0),Vector3.UP)
+    await RenderingServer.frame_post_draw
+    if _stopped:return
+    _snapshot(label)
+    _focused_capture_litres=int(route["receiver_volume_litres"])
+    camera.global_transform=old_pose
+    print("DFL3_RECEIVER_FOCUS_PASS label=",label,
+        " litres=",_focused_capture_litres)
 
 func _snapshot(label: String) -> void:
     var path:=OS.get_environment("DFL3_SCREENSHOT_ROOT").path_join("dfl3_"+label+".png")
@@ -203,6 +236,7 @@ func _finish(exit_code: int) -> void:
         "gate_closed":_closed,
         "upstream_dried":_after_closed_upstream_dry,
         "screenshots":_screenshots,
+        "focused_capture_litres":_focused_capture_litres,
         "survey_active_frames":_survey_active_frames,
         "survey_window_admitted_litres":
             maxi(0,_survey_last_admitted-_survey_begin_admitted)
@@ -239,7 +273,8 @@ func _finish(exit_code: int) -> void:
            _first_visual_ms<=0 or _first_visual_ms>500 or
            not _saw_certified or _max_receiver<=0 or not _after_closed_upstream_dry or
            source_volume>=int(runtime.fluid_config["initial_volume_litres"]) or
-           float(render["publication_p95_ms"])>2 or _screenshots<2 or
+           float(render["publication_p95_ms"])>2 or _screenshots<3 or
+           _focused_capture_litres<=0 or
            int(render.get("visible_receiver_pools",0))<=0 or
            _full_length_wet_segments<4):
             exit_code=8

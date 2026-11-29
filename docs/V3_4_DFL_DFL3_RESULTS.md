@@ -29,3 +29,7 @@ Actions `46317288547` e `46317716613` falharam corretamente na certificação de
 ## Correção metodológica — benchmark realmente ativo
 
 O survey DFL3 ON mantém a alimentação aberta durante os 12 s de warmup e os 34 s medidos, enquanto o gate separado de drenagem fecha o portal. O redutor `dfl3_reduce.py` exige >=1000 frames com água em trânsito e admissão positiva de litros durante a janela medida, além das mesmas quatro escavações ON/OFF. A comparação anterior podia registrar frames pós-drenagem; não utilizá-la como prova definitiva do overhead ativo. Métricas finais serão extraídas do novo Action.
+
+## Evidência adicional exigida — duas capturas focadas no receptor
+
+O gate do jogo é prolongado somente por dois frames de captura com câmera posicionada sobre a bacia certificada: `dfl3_receiver.png` na execução de drenagem e `dfl3_receiver_filled.png` ao fim do survey ON de 46 s. A simulação não depende da câmera do jogador; a distância entre snapshots demonstra volume crescente no mesmo receptor, sem confundir o reflexo/cor da água com a massa efetivamente contabilizada. O redutor exige volume positivo nas duas capturas e volume maior no segundo instante, com 2039 frames realmente ativos no benchmark. DFL3 continua IN_PROGRESS até aprovação desta evidência.
