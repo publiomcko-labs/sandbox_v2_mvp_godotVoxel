@@ -98,10 +98,16 @@ public:
 class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     WorldBootstrap *world_;
     std::uint64_t revision_;
+    std::int64_t elapsed_us_=0;
+    std::size_t count_=0;
 public:
+    double acquisition_ms() const {return static_cast<double>(elapsed_us_)/1000.0;}
+    std::size_t sample_count() const {return count_;}
     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev)
         :world_(world),revision_(rev){}
     bool sample(sandbox::fluids::WorldPoint p,std::uint64_t rev,double& result) override {
+        const auto started=Time::get_singleton()->get_ticks_usec();
+        const bool valid=[&]() ->bool {
         if(!world_ || rev!=revision_ || !world_->is_voxel_ready() ||
            !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return false;
         auto *terrain=Object::cast_to<VoxelLodTerrain>(
@@ -121,6 +127,10 @@ public:
         tool->copy(corner,buffer,1<<VoxelBuffer::CHANNEL_SDF,false);
         result=buffer->get_voxel_f(1,1,1,VoxelBuffer::CHANNEL_SDF);
         return std::isfinite(result);
+        }();
+        elapsed_us_+=Time::get_singleton()->get_ticks_usec()-started;
+        ++count_;
+        return valid;
     }
 };
 const char *status_name(sc::CommandResult r) {
@@ -150,6 +160,8 @@ struct V3WorldSession::State {
     std::int64_t hydro_accepted_us=0;
     std::int64_t hydro_first_admitted_us=0;
     std::uint64_t hydro_first_revision=0;
+    double hydro_preflight_ms=0;
+    double hydro_preflight_acquisition_ms=0;
     std::unique_ptr<sc::WorldCore<>> core;
     uint64_t bound_world=0;
 };
@@ -332,6 +344,12 @@ Dictionary V3WorldSession::dfl3_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["ticks"]=static_cast<int64_t>(frame.completed_ticks);
         d["backlog_ticks"]=static_cast<int64_t>(frame.backlog_ticks);
         d["probes"]=static_cast<int64_t>(frame.probes);
+        d["acquisition_ms"]=probe.acquisition_ms();
+        d["discovery_cpu_ms"]=std::max(0.0,
+            frame.discovery_total_ms-probe.acquisition_ms());
+        d["discovery_total_ms"]=frame.discovery_total_ms;
+        d["solver_ms"]=frame.solver_ms;
+        d["sdf_probes"]=static_cast<int64_t>(probe.sample_count());
         d["admitted"]=static_cast<int64_t>(frame.admitted);
         d["delivered"]=static_cast<int64_t>(frame.delivered);
         d["in_flight"]=static_cast<int64_t>(frame.in_flight);
@@ -396,6 +414,8 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         out["total_admitted"]=static_cast<int64_t>(flow.total_admitted());
         out["total_delivered"]=static_cast<int64_t>(flow.total_delivered());
         out["current_revision"]=static_cast<int64_t>(flow.terrain_revision());
+        out["preflight_ms"]=state_->hydro_preflight_ms;
+        out["preflight_acquisition_ms"]=state_->hydro_preflight_acquisition_ms;
         // Audit is a diagnostic call, not in the solver-timing path.
         flow.audit();
         out["ledger_exact"]=true;
@@ -467,8 +487,12 @@ String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const V
         sandbox::fluids::Preflight fluid_preflight;
         if(state_->hydro_enabled) {
             RevisionedVoxelProbe probe(world,state_->core->revision());
+            const auto started=Time::get_singleton()->get_ticks_usec();
             fluid_preflight=state_->hydro->preflight(
                 {center.x,center.y,center.z},radius,add,state_->core->revision(),probe);
+            state_->hydro_preflight_ms=static_cast<double>(
+                Time::get_singleton()->get_ticks_usec()-started)/1000.0;
+            state_->hydro_preflight_acquisition_ms=probe.acquisition_ms();
             if(!fluid_preflight.allowed) {
                 last_error_="DFL3 preflight deferred: wet topology or unavailable SDF";
                 return "deferred";

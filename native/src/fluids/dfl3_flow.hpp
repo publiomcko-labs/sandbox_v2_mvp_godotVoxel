@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <chrono>
 
 namespace sandbox::fluids {
 struct WorldPoint {
@@ -56,6 +57,8 @@ struct Frame {
     std::size_t active_links=0;
     Litres admitted=0,delivered=0,in_flight=0;
     std::size_t probes=0;
+    double solver_ms=0;
+    double discovery_total_ms=0;
 };
 struct OneSegment : GeometryProvider {
     SegmentGeometry segment;
@@ -189,6 +192,7 @@ public:
         // Begin transferring in the very next 20Hz tick, without waiting
         // for discovery to identify a recipient or full route.
         constexpr std::uint64_t period_ns=50000000ULL;
+        const auto solver_started=std::chrono::steady_clock::now();
         while(accumulated_ns_>=period_ns && report.completed_ticks<4) {
             const auto t=core_.tick();
             accumulated_ns_-=period_ns;
@@ -197,9 +201,12 @@ public:
             report.admitted=checked_sum(report.admitted,t.admitted);
             report.delivered=checked_sum(report.delivered,t.delivered);
         }
+        report.solver_ms=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-solver_started).count();
         total_admitted_+=static_cast<std::uint64_t>(report.admitted);
         total_delivered_+=static_cast<std::uint64_t>(report.delivered);
         // Discovery is event-driven and bounded, not linked to player/camera.
+        const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
         for(auto& [id,route]:routes_) {
             (void)id;
@@ -210,6 +217,8 @@ public:
             used+=route.discovery_probes-was;
         }
         report.probes=used;
+        report.discovery_total_ms=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-discovery_started).count();
         report.backlog_ticks=accumulated_ns_/period_ns;
         report.active_links=core_.active_link_count();
         for(const auto& [id,route]:routes_) {

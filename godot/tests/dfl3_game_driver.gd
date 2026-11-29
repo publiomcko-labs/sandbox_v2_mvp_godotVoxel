@@ -19,6 +19,9 @@ var _first_visual_ms := -1.0
 var _first_source_volume := 0
 var _last_snap: Dictionary = {}
 var _frames: Array[Vector2] = []
+var _solver_samples: Array[float] = []
+var _acquisition_samples: Array[float] = []
+var _discovery_samples: Array[float] = []
 var _closed := false
 var _closed_us := -1
 var _max_inflight := 0
@@ -98,6 +101,11 @@ func _process(_delta: float) -> void:
             _fail("native ledger mismatch")
             return
         _last_snap=snapshot
+        var timings: Dictionary = runtime.last_dfl3_step
+        if not timings.is_empty():
+            _solver_samples.append(float(timings.get("solver_ms",0)))
+            _acquisition_samples.append(float(timings.get("acquisition_ms",0)))
+            _discovery_samples.append(float(timings.get("discovery_cpu_ms",0)))
         var routes: Array = snapshot.get("routes",[])
         if not routes.is_empty():
             var route: Dictionary = routes[0]
@@ -156,6 +164,13 @@ func _snapshot(label: String) -> void:
     _screenshots+=1
     print("DFL3_SCREENSHOT_PASS ",path)
 
+func _sample_p95(values: Array[float]) -> float:
+    if values.is_empty():
+        return -1.0
+    var ordered := values.duplicate()
+    ordered.sort()
+    return ordered[mini(ordered.size()-1,ceili(0.95*ordered.size())-1)]
+
 func _finish(exit_code: int) -> void:
     if _stopped and exit_code==0:return
     _stopped=true
@@ -181,6 +196,11 @@ func _finish(exit_code: int) -> void:
         "screenshots":_screenshots,
         "max_full_length_wet_segments":_full_length_wet_segments,
         "dynamic_render":render,
+        "solver_p95_ms":_sample_p95(_solver_samples),
+        "acquisition_p95_ms":_sample_p95(_acquisition_samples),
+        "discovery_cpu_p95_ms":_sample_p95(_discovery_samples),
+        "preflight_ms":float(_last_snap.get("preflight_ms",-1)),
+        "preflight_acquisition_ms":float(_last_snap.get("preflight_acquisition_ms",-1)),
         "native_snapshot":_last_snap,
         "frames":_frames.size(),
         "gpu":RenderingServer.get_video_adapter_name(),

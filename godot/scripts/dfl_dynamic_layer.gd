@@ -6,6 +6,7 @@ var _meshes: Dictionary = {}
 var _receivers: Dictionary = {}
 var _material: StandardMaterial3D
 var _pub_us: Array[int] = []
+var _packing_us: Array[int] = []
 var _first_publish_us := -1
 var _last_update_us := -1
 var _source_accept_us := 0
@@ -97,7 +98,10 @@ func update_snapshot(snapshot: Dictionary) -> void:
         var id := String(r["id"])
         var points: PackedVector3Array = r["points"]
         var spans: PackedVector2Array = r["wet_spans"]
+        var packing_t0 := Time.get_ticks_usec()
         var arrays := _geometry(points,spans)
+        if _packing_us.size()<512:
+            _packing_us.append(Time.get_ticks_usec()-packing_t0)
         var t0 := Time.get_ticks_usec()
         var view: MeshInstance3D
         if _meshes.has(id):
@@ -153,7 +157,14 @@ func get_report() -> Dictionary:
         var sorted := _pub_us.duplicate()
         sorted.sort()
         p95=float(sorted[mini(sorted.size()-1,ceili(0.95*sorted.size())-1)])/1000.0
+    var packing_p95 := -1.0
+    if not _packing_us.is_empty():
+        var sorted_pack := _packing_us.duplicate()
+        sorted_pack.sort()
+        packing_p95=float(sorted_pack[mini(sorted_pack.size()-1,
+            ceili(0.95*sorted_pack.size())-1)])/1000.0
     return {
+        "packing_p95_ms":packing_p95,
         "schema":"dfl3_render_1",
         "publication_p95_ms":p95,
         "publication_max_ms":float(_worst_pub_us)/1000.0,

@@ -19,6 +19,7 @@ var cave_config: Dictionary = {}
 var fluid_config: Dictionary = {}
 var fluid_layer: Node3D
 var dynamic_layer: Node3D
+var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
 var selected_material := 0
 var session: V3WorldSession
@@ -178,6 +179,7 @@ func _process(_delta: float) -> void:
         return
     if dfl_flow_enabled:
         var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
+        last_dfl3_step=flow
         if not bool(flow.get("ok",false)):
             _fatal("DFL3 step: " + session.get_last_error())
             return
