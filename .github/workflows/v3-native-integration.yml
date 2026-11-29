@@ -107,6 +107,8 @@ jobs:
         run: ./scripts/a5-smoke-windows.ps1
       - name: V3 external mods, ordered VoxelTool edits and SQLite checkpoint/reopen
         run: ./scripts/v3-session-smoke-windows.ps1
+      - name: DFL1 headless SDF recipe, mod pin and open/close gate
+        run: ./scripts/dfl1-headless-windows.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
