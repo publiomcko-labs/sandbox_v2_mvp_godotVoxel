@@ -75,7 +75,9 @@ func _process(_delta: float) -> void:
             if report["first_water_uptime_ms"]!=null and report["first_terrain_uptime_ms"]!=null:
                 if _first_cold_us<0:
                     _first_cold_us=now
-                if now-_first_cold_us>=500000:
+                # Publish enough tiles for a meaningful p95 including first-frame upload.
+                # Never discard cold first-publication samples or relax the 1ms limit.
+                if now-_first_cold_us>=500000 and int(report["published_tiles"])>=32:
                     _end()
                     return
         elif t>4.0:
