@@ -11,8 +11,11 @@ struct Terrain : SdfAuthority {
         if (p.x<90 && p.x>45 && std::abs(p.z-20)<40) {
             sdf=1; return true; // inside the lake
         }
-        if(p.x>=90 && p.x<=98 && std::abs(p.z-20)<1.5) {
-            sdf=p.y-(4.2-0.3*(p.x-91));
+        if(p.x>=90 && p.x<=122 && std::abs(p.z-20)<6.5) {
+            // 30m-long excavated channel ending in a finite cup.
+            // The walking surface is always above an SDF-certified floor.
+            const double foot=4.65-0.3*(p.x-92);
+            sdf=p.y-(foot-3.5);
             return true;
         }
         sdf=-2;return true; // solid
@@ -49,7 +52,7 @@ int main() {
     }
     assert(flow.routes().at(id).unavailable);
     terrain.available=true;
-    for(int i=0;i<12 && !flow.routes().at(id).certified;++i) {
+    for(int i=0;i<48 && !flow.routes().at(id).certified;++i) {
         frame=flow.step(50000000,1,terrain,1);
         flow.audit();
     }

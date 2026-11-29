@@ -252,24 +252,71 @@ private:
         core_.append_segment(route.id,{len,0.7,0.45});
         route.points.push_back(next);
         route.revision=rev;
-        // A certified local receiving pocket requires a solid floor, a
-        // downward head difference, and at least four discovered segments.
-        if(route.points.size()<5 || next.y>recipe_.head-2.0 ||
-           floor_sdf>=-0.1) return;
-        // Small depression certificate: solid lateral ring surrounding
-        // current air. No claim of arbitrary cave basin topology (DFL4).
-        for(const auto& d: {WorldPoint{2.5,0,0},WorldPoint{-2.5,0,0},
-                             WorldPoint{0,0,2.5},WorldPoint{0,0,-2.5}}) {
+        // Certify a local *terminal* pocket, not an intermediate brush
+        // crater: require a travelled descent, a closed downstream boundary,
+        // an actual lower SDF floor and solid lateral boundaries. If still
+        // open downstream, keep advancing without creating a false basin.
+        constexpr double min_travel_m=24.0;
+        if(length(next-route.points.front())<min_travel_m ||
+           next.y>recipe_.head-5.0)return;
+        const WorldPoint ahead={
+            next.x+route.direction.x*1.5,next.y-0.45,
+            next.z+route.direction.z*1.5};
+        double ahead_sdf=0;
+        ++route.discovery_probes;
+        if(!authority.sample(ahead,rev,ahead_sdf)) {
+            route.unavailable=true;return;
+        }
+        if(ahead_sdf>0.1)return; // still a channel, not a closed basin
+        // One-metre downward scan, bounded to 12 metres at the verified
+        // terminal centre. Never equate UNKNOWN to either solid or liquid.
+        bool has_floor=false;
+        double bottom=0;
+        for(int j=1;j<=12;++j) {
+            const WorldPoint below{next.x,next.y-static_cast<double>(j),next.z};
+            double v=0;
+            ++route.discovery_probes;
+            if(!authority.sample(below,rev,v)) {
+                route.unavailable=true;return;
+            }
+            if(v<=-0.1) {
+                // Conservative bottom is just above the first solid sample;
+                // quantised capacity cannot claim the solid voxel as liquid.
+                bottom=below.y+0.25;
+                has_floor=true;
+                break;
+            }
+        }
+        if(!has_floor)return;
+        const double test_y=bottom+0.75;
+        double pocket_air=0;
+        ++route.discovery_probes;
+        if(!authority.sample({next.x,test_y,next.z},rev,pocket_air)) {
+            route.unavailable=true;return;
+        }
+        if(pocket_air<=0.1)return;
+        // Two perpendicular walls plus a solid downstream termination.
+        // The upstream channel remains deliberately OPEN.
+        const WorldPoint lateral{-route.direction.z,0,route.direction.x};
+        for(const auto& offset: {
+                lateral*8.0,lateral*(-8.0),route.direction*8.0}) {
             double wall=0;
             ++route.discovery_probes;
-            if(!authority.sample(next+d,rev,wall)) {
-                route.unavailable=true;
-                return;
+            if(!authority.sample({next.x+offset.x,test_y,
+                                  next.z+offset.z},rev,wall)) {
+                route.unavailable=true;return;
             }
             if(wall>=-0.1)return;
         }
+        // A short final fall into the certified pocket is owned by the
+        // same link: its parcels retain causal travel delay and FIFO mass.
+        const double drop=next.y-(bottom+0.5);
+        if(drop<=0.2)return;
+        core_.append_segment(route.id,{drop,0.7,drop});
+        route.points.push_back({next.x,bottom+0.5,next.z});
+        route.revision=rev;
         const Id receiver=route.id+":receiver";
-        const double bottom=next.y-1.3;
+        // bottom was measured from the authoritative SDF, not guessed
         // Local 2.5m-radius pocket of height 3m. Topology beyond this
         // certified fixture is not inferred; DFL4 will own split/merge.
         const Litres max_litres=58000;
