@@ -3,12 +3,14 @@ extends Node3D
 # Geometry, phase and ownership come from the revisioned native engine.
 # No fluid simulation or terrain snapshot occurs in this renderer.
 var _meshes: Dictionary = {}
+var _receivers: Dictionary = {}
 var _material: StandardMaterial3D
 var _pub_us: Array[int] = []
 var _first_publish_us := -1
 var _last_update_us := -1
 var _source_accept_us := 0
 var _published_surfaces := 0
+var _receiver_publications := 0
 var _worst_pub_us := 0
 
 func configure() -> void:
@@ -51,6 +53,40 @@ func _geometry(points: PackedVector3Array, spans: PackedVector2Array) -> Array:
     arrays[Mesh.ARRAY_INDEX]=indices
     return arrays
 
+func _receiver_surface(center: Vector3, head: float,
+        litres: int, capacity_litres: int) -> Array:
+    var vertices := PackedVector3Array()
+    var indices := PackedInt32Array()
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    if litres<=0 or capacity_litres<=0:
+        arrays[Mesh.ARRAY_VERTEX]=vertices
+        arrays[Mesh.ARRAY_INDEX]=indices
+        return arrays
+    # A small disc entirely inside a locally certified 8m SDF ring.
+    # This visual cache owns zero litres. Its head is Core::C^-1(V).
+    var frac := clampf(float(litres)/float(capacity_litres),0.0,1.0)
+    var radius := 0.65+3.35*sqrt(frac)
+    var middle := Vector3(center.x,head+0.035,center.z)
+    vertices.append(middle)
+    const EDGES := 24
+    for i in range(EDGES+1):
+        var angle := TAU*float(i)/float(EDGES)
+        vertices.append(middle+Vector3(cos(angle)*radius,0.0,
+            sin(angle)*radius))
+    for i in range(1,EDGES+1):
+        indices.append_array(PackedInt32Array([0,i,i+1]))
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_INDEX]=indices
+    return arrays
+
+func _commit_surface(view: MeshInstance3D, arrays: Array) -> void:
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    mesh.surface_set_material(0,_material)
+    view.mesh=mesh
+    view.visible=true
+
 func update_snapshot(snapshot: Dictionary) -> void:
     if _material==null or snapshot.get("routes",[]).is_empty():
         return
@@ -75,11 +111,7 @@ func update_snapshot(snapshot: Dictionary) -> void:
         if (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
             view.visible=false
             continue
-        var mesh := ArrayMesh.new()
-        mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-        mesh.surface_set_material(0,_material)
-        view.mesh=mesh
-        view.visible=true
+        _commit_surface(view,arrays)
         var elapsed := Time.get_ticks_usec()-t0
         _published_surfaces+=1
         _worst_pub_us=maxi(_worst_pub_us,elapsed)
@@ -91,6 +123,28 @@ func update_snapshot(snapshot: Dictionary) -> void:
             print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
                 float(_first_publish_us-_source_accept_us)/1000.0,
                 " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+        if bool(r.get("certified",false)):
+            var litres := int(r.get("receiver_volume_litres",0))
+            if litres>0:
+                var receiver_view: MeshInstance3D
+                if _receivers.has(id):
+                    receiver_view=_receivers[id]
+                else:
+                    receiver_view=MeshInstance3D.new()
+                    receiver_view.name="DFL3_Receiver_%d" % _receivers.size()
+                    receiver_view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+                    add_child(receiver_view)
+                    _receivers[id]=receiver_view
+                var pool_arrays := _receiver_surface(
+                    r["receiver_center"],float(r["receiver_head_m"]),
+                    litres,int(r["receiver_capacity_litres"]))
+                var pool_t0 := Time.get_ticks_usec()
+                _commit_surface(receiver_view,pool_arrays)
+                var pool_ms := Time.get_ticks_usec()-pool_t0
+                _receiver_publications+=1
+                _worst_pub_us=maxi(_worst_pub_us,pool_ms)
+                if _pub_us.size()<512:
+                    _pub_us.append(pool_ms)
     _last_update_us=Time.get_ticks_usec()
 
 func get_report() -> Dictionary:
@@ -104,6 +158,8 @@ func get_report() -> Dictionary:
         "publication_p95_ms":p95,
         "publication_max_ms":float(_worst_pub_us)/1000.0,
         "published_surfaces":_published_surfaces,
+        "receiver_publications":_receiver_publications,
+        "visible_receiver_pools":_receivers.size(),
         "first_publication_us":_first_publish_us,
         "edit_to_first_surface_ms":float(_first_publish_us-_source_accept_us)/1000.0 \
             if _first_publish_us>=0 and _source_accept_us>0 else -1.0,

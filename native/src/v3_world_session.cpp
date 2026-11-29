@@ -381,6 +381,12 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 route.certified?flow.core().reservoir(l.portal.destination).litres:0);
             data["receiver_head_m"]=route.certified?
                 flow.core().reservoir(l.portal.destination).head():0.0;
+            data["receiver_center"]=Vector3(route.receiver.x,
+                                             route.receiver.y,route.receiver.z);
+            data["receiver_capacity_litres"]=static_cast<int64_t>(
+                route.certified ?
+                    flow.core().reservoir(l.portal.destination).capacity.maximum():0);
+
             routes.push_back(data);
             lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
         }

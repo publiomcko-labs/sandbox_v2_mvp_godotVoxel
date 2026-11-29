@@ -26,6 +26,7 @@ var _max_receiver := 0
 var _saw_certified := false
 var _after_closed_upstream_dry := false
 var _screenshots := 0
+var _full_length_wet_segments := 0
 var _stopped := false
 
 func _ready() -> void:
@@ -108,6 +109,12 @@ func _process(_delta: float) -> void:
             if _first_transfer_ms<0 and int(route["admitted_litres"])>0:
                 _first_transfer_ms=float(now-_first_accepted_us)/1000.0
                 print("DFL3_E2E_TRANSFER first_ms=",_first_transfer_ms)
+            var spans: PackedVector2Array = route["wet_spans"]
+            var long_spans := 0
+            for interval in spans:
+                if interval.y-interval.x>=0.7:
+                    long_spans+=1
+            _full_length_wet_segments=maxi(_full_length_wet_segments,long_spans)
             var visual: Dictionary = runtime.dynamic_layer.get_report()
             if _first_visual_ms<0 and int(visual["published_surfaces"])>0:
                 _first_visual_ms=float(visual["edit_to_first_surface_ms"])
@@ -172,6 +179,7 @@ func _finish(exit_code: int) -> void:
         "gate_closed":_closed,
         "upstream_dried":_after_closed_upstream_dry,
         "screenshots":_screenshots,
+        "max_full_length_wet_segments":_full_length_wet_segments,
         "dynamic_render":render,
         "native_snapshot":_last_snap,
         "frames":_frames.size(),
@@ -198,7 +206,9 @@ func _finish(exit_code: int) -> void:
            _first_visual_ms<=0 or _first_visual_ms>500 or
            not _saw_certified or _max_receiver<=0 or not _after_closed_upstream_dry or
            source_volume>=int(runtime.fluid_config["initial_volume_litres"]) or
-           float(render["publication_p95_ms"])>2 or _screenshots<2):
+           float(render["publication_p95_ms"])>2 or _screenshots<2 or
+           int(render.get("visible_receiver_pools",0))<=0 or
+           _full_length_wet_segments<4):
             exit_code=8
     if exit_code==0 and (mode=="survey_off" or mode=="survey_on") and _frames.size()<1000:
         exit_code=9
