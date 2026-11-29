@@ -101,8 +101,8 @@ func _may_contain_water(key: Vector2i) -> bool:
         for cx in range(floori((left+period*0.5)/period)-1, floori((left+TILE_M+period*0.5)/period)+2):
             var center_x := cx*period+float(profile["lake_center_x_m"])
             var center_z := cy*period+float(profile["lake_center_z_m"])
-            var dx := maxf(left-center_x,0.0,center_x-left-TILE_M)
-            var dz := maxf(top-center_z,0.0,center_z-top-TILE_M)
+            var dx := maxf(maxf(left-center_x,0.0),center_x-left-TILE_M)
+            var dz := maxf(maxf(top-center_z,0.0),center_z-top-TILE_M)
             if dx*dx+dz*dz <= pow(float(profile["lake_radius_m"]),2):
                 return true
     return false
