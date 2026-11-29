@@ -1,5 +1,7 @@
 param(
-    [string]$ArtifactZip=''
+    [string]$ArtifactZip='',
+    [string]$ArtifactRoot='',
+    [switch]$PreflightOnly
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -25,7 +27,10 @@ if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count) { throw 'C
 $runRoot=Join-Path $root ("reports/generated/dfl3-human-"+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 $stageDir=Join-Path $runRoot 'native'
 New-Item -ItemType Directory -Force $stageDir | Out-Null
-if($ArtifactZip) {
+if($ArtifactZip -and $ArtifactRoot) { throw 'Use only one of -ArtifactZip or -ArtifactRoot' }
+if($ArtifactRoot) {
+    $stageDir=(Resolve-Path -LiteralPath $ArtifactRoot).Path
+} elseif($ArtifactZip) {
     $ArtifactZip=(Resolve-Path -LiteralPath $ArtifactZip).Path
     Expand-Archive -LiteralPath $ArtifactZip -DestinationPath $stageDir
 } elseif(Get-Command gh.exe -ErrorAction SilentlyContinue) {
@@ -45,10 +50,18 @@ if((Get-FileHash -LiteralPath (Join-Path $root $dll) -Algorithm SHA256).Hash -ne
 }
 & (Join-Path $root 'scripts/bootstrap-windows.ps1') -RuntimeOnly
 if(!$?) { throw 'Pinned Godot runtime unavailable' }
+$godotHash=(Get-FileHash -LiteralPath (Join-Path $root '.tools/godot.exe') -Algorithm SHA256).Hash
+if($godotHash -ne [string]$approved.environment.godot_sha256) {
+    throw "Pinned DFL3 Godot executable SHA256 mismatch: $godotHash"
+}
 $cache=Join-Path $root 'godot/.godot'
 New-Item -ItemType Directory -Force $cache | Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     "res://sandbox_native.gdextension"+[Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
+if($PreflightOnly) {
+    Write-Host "DFL3_LAUNCHER_PREFLIGHT_PASS commit=$candidate native_run=$run dll_sha256=$hash godot_sha256=$godotHash"
+    return
+}
 $env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
 $env:V3_MOD_ROOT=Join-Path $root 'examples/v3/mods'
 $env:V3_WORLD_ID='dfl3_human'

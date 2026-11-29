@@ -1,35 +1,45 @@
-# ED-DFL DFL3 — integração jogo/fluxo, validação em andamento
+# ED-DFL DFL3 — checkpoint de integração hidráulica
 
-**Status: IN_PROGRESS — NÃO APROVADA.** Data: 2026-11-29. Branch: `v3/fluid-layer`. DFL2.1 de origem: `49b179e950496e443b0e71392f33a7c469018119`.
+**DFL3 PASS no cenário controlado; avaliação humana visual pendente.** Em 2026-11-29, branch `v3/fluid-layer`, runtime validado `d21be9aaedae5d50ac11601c731358851c8278f9`. DFL4–DFL6 ainda não iniciadas; V3.4 global permanece IN_PROGRESS. Referência DFL2.1 `49b179e` preservada.
 
-## Entregas em desenvolvimento
-- `native/src/fluids/transport_core.hpp`: pré-checagem de fila do segmento de destino antes de movimentar lotes, além de `push()` exception-safe para saturação; link com destino provisório, extensão de segmentos e certificação do receptor, sem crédito antecipado.
-- `native/src/fluids/dfl3_flow.hpp`: preflight remove-only limitado à margem, snapshot SDF revisionado e explícito UNKNOWN, materialização de lagos determinística uma vez, segmento inicial molhado antes da descoberta completa, aquisição incremental limitada a poucos pontos e reservatório receptor apenas após certificação local. O núcleo continua em C++20 e SceneTree-free.
-- `native/src/v3_world_session.*`: ponte GDExtension/World Core, VoxelTool copy de 3×3×3 pontos revisionados, scheduler de 20 Hz separado do World Core de 10 Hz, snapshot de volumes e geometria, controle do portal e ledger diagnóstico. Quando fluido tiver massa dinâmica, recusa checkpoint limpo até DFL5.
-- `godot/scenes/v3_dfl_flow_main.tscn`, `v3_runtime.gd`, `dfl_dynamic_layer.gd`: cena opt-in, ribbon de canal/queda derivado dos segmentos molhados e projeção do nível de lago, mantendo `v3_dfl_main.tscn` como cenário de referência estática intacta.
-- `tests/v3/test_dfl3_flow.cpp`: fixture C++ puro de abertura, primeira transferência antes do receptor, parada da descoberta por SDF desconhecido, certificação e chegada com conservação. `test_dfl2_transport.cpp`: fixture focalizado FIFO saturada entre segmentos consecutivos e retorno sem exceções.
-- `godot/tests/dfl3_game_harness.gd`, `dfl3_game_driver.gd`, `scripts/dfl3-active-windows.ps1`, `dfl3_reduce.py`, workflow `dfl3-active-gpu`: gate de escavações VoxelTool reais, capturas e comparação pareada mesma receita e workload.
+## Entrega e escopo
 
-## Evidências atuais
-- [Core GCC/MSVC run 46314976916](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46314976916): PASS para FIFO adjacente, propagação provisória, descoberta revisionada sintética, ledger por tick e benchmark anterior (p95 GCC 0,005909 ms; MSVC 0,0127 ms, 8 links/6000 estáticos). Isso **não** é validação de jogabilidade real.
-- Native integrada e GPU: aguardando [Actions 46315168222](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46315168222). Não atribuir métricas de FPS/250ms/500ms sem esse gate.
+- C++20 (`transport_core.hpp`, `dfl3_flow.hpp`): links provisórios, debitam origem antes do receptor, FIFO causal, contrapressão adjacente e ledger por litro com volume em trânsito. Reservatórios em repouso não fazem ticks individuais.
+- World Core e GDExtension (`v3_world_session.*`): preflight de escavação, SDF autoritativo Voxel Tools via cópia local revisionada 3×3×3, resultados UNKNOWN não são interpretados como ar, pesquisa descendente incremental entre frames, certificação do fundo/parede do receptor e materialização de lago apenas uma vez.
+- Godot GL Compatibility (`v3_dfl_flow_main.tscn`, `dfl_dynamic_layer.gd`): canal/queda dinâmicos com ocupação da FIFO, nível de lago cedente, disco receptor conforme inversa C(h), fechamento do portal por G; estado hidráulico independente da posição/câmera do jogador.
+- Proteções: bloqueio de escavações incompatíveis com volume ocupado, cavernas secas isoladas e parede sólida respeitadas pelos probes e máscaras de edição. Não usar implementações híbridas históricas.
 
-## Riscos e ressalvas
-- O recorte inicial DFL3 trata um canal por lago até fundo receptor local certificado, sem topologia arbitrária; split/merge/overflow são DFL4.
-- Exploração do SDF só ocorre em regiões VoxelTool conhecidas/editáveis e revisões válidas. O fluxo já conhecido continua sem depender da câmera, mas descoberta em dados não residentes aguarda aquisição do único streamer existente.
-- Volume hidráulico alterado em runtime **não é salvo** nesta etapa; fechamento limpo é bloqueado para evitar reabertura falsa. Journal/checkpoint hidráulico pertence à DFL5.
-- Sem PASS se não existir prova GPU de edição real, canal, receptor, secagem, conservação e metas. `main` e os experimentos históricos permanecem intocados.
+## Evidência reproduzível
 
-**Ponto de retomada:** conferir HEAD remoto e [Actions 46315168222](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46315168222), inspecionar logs `dfl3-active-gpu` e artefatos; corrigir GDScript/nativo/geometry até gate integral, depois atualizar esta documentação e contrato DFL3 PASS. Não iniciar DFL4.
+- **Core GCC/MSVC PASS**: [Actions 46318099092](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46318099092). Testes de FIFO saturada entre segmentos, estabilidade, percurso provisório, certificação, atraso causal, conservação e proteção de terreno. Oito links ativos + 6.000 bacias estáticas: p95 GCC **0,005366 ms**, MSVC **0,0128 ms** (limite 2 ms).
+- **Native/GPU PASS**: [Actions 46319033942](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46319033942), [artefato de capturas e métricas 15332744738](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46319033942/artifacts/15332744738), [artefato nativo 15332774300](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46319033942/artifacts/15332774300). HEAD de ambos `d21be9aaedae5d50ac11601c731358851c8278f9`, quatro edições efetivamente aceitas. A5/V3.1–V3.3 e DFL1 nativo preservados. Gate gráfico de escoamento, receptor e drenagem concluiu sem stderr.
+- Receptor certificado por SDF: 3.296 L na execução de interrupção e 27.010 L ao fim do survey ON; cabeça da origem cedeu. Ledger exato: **5.315 = 3.296 + 2.019** L no caso de drenagem; **30.792 = 27.010 + 3.782** L no caso de fluxo ON. Sem dupla contagem na materialização.
+- Captação fotográfica: `gate/dfl3_active.png` mostra o canal/queda no desnível da margem e `gate/dfl3_draining.png` mostra trecho superior seco e água ainda a jusante. `gate/dfl3_receiver.png` e `survey_on/dfl3_receiver_filled.png` registram instantes com volumes crescentes, **mas a superfície da bacia está obstruída pela encosta em ambas as imagens**; portanto **não** servem como prova fotográfica de enchimento visível. Os números nativos e as 60/575 publicações de malha do receptor confirmam atualização do mesh no jogo, sujeita à avaliação humana de visibilidade.
 
-## Registro de investigação — ajuste do cenário de escoamento
+## Benchmarks / metas
 
-Actions `46317288547` e `46317716613` falharam corretamente na certificação de receptor na extremidade aberta x=122 m, embora a massa em trânsito fosse conservada (23.014 L) e as latências de abertura/publicação estivessem aprovadas. O SDF revisado encontrou fundo candidato em y=-5,35 m, porém as condições completas de fechamento não foram atendidas. A versão posterior remove a quinta escavação, que estendia o caminho para fora da depressão anteriormente validada, e mantém todos os testes de sólido/fundo/parede; fixture ON/OFF utiliza agora quatro edições idênticas. Não relaxar o gate de conservação, latência ou publicação por causa dessa correção. DFL3 permanece IN_PROGRESS até novo GPU E2E.
+| Métrica | Resultado | Gate |
+|---|---:|---:|
+| Edição até primeira transferência não nula | 129,189 ms | ≤ 250 ms |
+| Edição até primeira publicação da malha | 25,358 ms | ≤ 500 ms |
+| Solver integrado p95 | 0,0239 ms | ≤ 2 ms |
+| Publicação de malha dinâmica p95 | 0,184 ms | ≤ 2 ms |
+| Aquisição SDF p95 | 0,042 ms | Separada |
+| Descoberta CPU p95 | 0,0023 ms | Separada |
+| Preparação da malha p95 | 0,087 ms | Separada |
+| Perda média de FPS ON vs OFF | 0,001228% | ≤ 10% |
+| Incremento frame p95 | +0,279 ms | ≤ 4 ms |
+| Incremento frame p99 | +0,448 ms | ≤ 8 ms |
 
-## Correção metodológica — benchmark realmente ativo
+Benchmark pareado com mesmo gerador de terreno, seed 20261119, **quatro escavações idênticas**, GL Compatibility 1080p, GTX 1050 Ti driver 32.0.15.8157, Xeon E5-2690 v4. Após warmup 12s, 34s medidos com **2.039 frames ON realmente ativos**, 24.025 L admitidos durante a janela; OFF 2.038 frames. Média OFF 59,96784 FPS; ON 59,96711 FPS. VSync ativo, FPS por intervalos entre frames (não timestamps de GPU present). A instrumentação separa preflight, aquisição, descoberta, solver, packing e publicação. Não alegar 60 FPS estritos nem primeiro pixel fisicamente apresentado.
 
-O survey DFL3 ON mantém a alimentação aberta durante os 12 s de warmup e os 34 s medidos, enquanto o gate separado de drenagem fecha o portal. O redutor `dfl3_reduce.py` exige >=1000 frames com água em trânsito e admissão positiva de litros durante a janela medida, além das mesmas quatro escavações ON/OFF. A comparação anterior podia registrar frames pós-drenagem; não utilizá-la como prova definitiva do overhead ativo. Métricas finais serão extraídas do novo Action.
+## Limitações / critérios de continuidade
 
-## Evidência adicional exigida — duas capturas focadas no receptor
+1. **Escopo deliberadamente controlado:** um canal por lago procedural até depressão local SDF-certificada; rotas arbitrárias, várias saídas, split/merge/overflow e edição que altera topologia são DFL4 e ficam bloqueadas. Cavernas isoladas continuam secas por máscaras e leitura conservativa, sem simulação volumétrica global.
+2. **DFL5 não começou:** volume dos reservatórios, links e parcelas não tem journal/save definitivo. Com líquido em trânsito, o fechamento limpo é bloqueado para impedir reabertura inconsistente. Cada avaliação usa mundo descartável.
+3. **Revisão visual humana necessária:** a água do canal tem leves juntas de segmento e a borda do terreno exibe bandas/sombras; fotos focadas na piscina foram obstruídas pela encosta. Sem inferir enchimento *visível* por foto ausente ou qualidade cosmética final.
+4. Testes em uma GPU/driver e percurso específico não qualificam comportamento global/infinitas edições. A ausência de transferências por sólido é uma propriedade do probe e da fixture, não um mapa exaustivo do mundo.
 
-O gate do jogo é prolongado somente por dois frames de captura com câmera posicionada sobre a bacia certificada: `dfl3_receiver.png` na execução de drenagem e `dfl3_receiver_filled.png` ao fim do survey ON de 46 s. A simulação não depende da câmera do jogador; a distância entre snapshots demonstra volume crescente no mesmo receptor, sem confundir o reflexo/cor da água com a massa efetivamente contabilizada. O redutor exige volume positivo nas duas capturas e volume maior no segundo instante, com 2039 frames realmente ativos no benchmark. DFL3 continua IN_PROGRESS até aprovação desta evidência.
+## Launcher pinado para avaliação humana
+
+`scripts/launch-dfl3-visual.ps1` exige contrato DFL3 PASS, código `d21be9aaedae5d50ac11601c731358851c8278f9` em `godot/native/third_party.lock`, artefato nativo da run **46319033942**, SHA-256 da DLL **043B8B8A103B932637CCE78BDF050A322FF1508918EA5DC4F1705182C72A720B**, Godot **4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3**; gera pasta isolada e usa GL Compatibility. Tecla G alterna a alimentação. A verificação automatizada de bootstrap encontra-se no workflow dedicado `dfl3-launcher-smoke.yml`; nenhum novo survey de física é necessário. A observação humana é etapa posterior, não autorização para iniciar DFL4.

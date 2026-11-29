@@ -47,20 +47,12 @@
     },
     {
       "id": "DFL3",
-      "status": "IN_PROGRESS",
-      "commit": null,
-      "core": "GCC/MSVC pure C++ flow and adjacent FIFO fixtures PASS on 46314976916; integration pending",
-      "native": "IN_PROGRESS pending latest native-headless 46315168222",
-      "gpu": "PENDING game E2E and same-terrain DFL3 ON/OFF GPU",
-      "evidence": null,
-      "progress": {
-        "functional_commit": "1f4addb44c79119338f369862fa4c324744ea603",
-        "last_actions": {
-          "core": 46314976916,
-          "native": 46315168222
-        },
-        "stop_condition": "DFL3 only PASS after native+GPU, 250/500ms, receiver, source head, drain, conservation, p95/FPS gates"
-      }
+      "status": "PASS",
+      "commit": "d21be9aaedae5d50ac11601c731358851c8278f9",
+      "core": "PASS GCC/MSVC 46318099092, adjacent FIFO saturation, provisional routes, exact mass, eight-link p95 GCC 0.005366ms / MSVC 0.0128ms",
+      "native": "PASS new native DLL, A5, V3.1–V3.3, isolated SQLite and DFL1 native regression on run 46319033942",
+      "gpu": "PASS real Godot 1080p GL GTX 1050 Ti, four accepted edits, verified SDF receiver, draining, paired active 2039 frames; run 46319033942",
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46319033942/artifacts/15332744738"
     },
     {
       "id": "DFL4",
@@ -139,7 +131,7 @@
       "limitations_require_explicit_owner_acceptance": true
     }
   },
-  "next_stage": "DFL3",
+  "next_stage": "DFL4",
   "results": [
     {
       "stage": "DFL0",
@@ -457,6 +449,80 @@
           "reproduction_workflow_run": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46309396280"
         }
       }
+    },
+    {
+      "stage": "DFL3",
+      "date": "2026-11-29",
+      "status": "PASS",
+      "validated_commit": "d21be9aaedae5d50ac11601c731358851c8278f9",
+      "functional_gates": {
+        "native_and_core_regressions": "PASS",
+        "edited_shoreline_and_incremental_debit": "PASS 4/4 remove-only edits; first debit before full discovery",
+        "local_revisioned_voxeltool_sdf": "PASS",
+        "solid_and_isolated_dry_geometry": "PASS fixture and SDF-only conservative guarded acquisition; no exhaustive terrain topology proof",
+        "progressive_channel_and_fall": "PASS rendered causal wet spans, inspected broad-view screenshots; GL ribbon shows small segment seams",
+        "receiver_certification_and_progressive_fill": "PASS C(h) receiving volume 3296L then 27010L, independent scene mesh updates; focused shots occluded by foreground terrain",
+        "source_head_and_gate_closure": "PASS source 26383346L ->26378031L in drain gate",
+        "upstream_to_downstream_drain": "PASS screenshot + zero upstream wet occupancy while parcels persist downstream",
+        "exact_mass_including_inflight": "PASS gate: 5315=3296+2019; ongoing: 30792=27010+3782",
+        "adjacent_fifo_backpressure": "PASS GCC/MSVC focal test, no partial destination mutation",
+        "eight_links_under_2ms": "PASS GCC 0.005366, MSVC 0.0128",
+        "native_gpu_game_e2e": "PASS",
+        "paired_active_gpu_performance": "PASS 2039/2039 active frames, 24025L admitted in 34s",
+        "human_visual_confirmation": "PENDING human evaluation, not a claim of strict DFL6 acceptance"
+      },
+      "run_ids": {
+        "core": 46318099092,
+        "native": 46319033942,
+        "gpu": 46319033942
+      },
+      "artifacts": {
+        "gpu": 15332744738,
+        "native": 15332774300
+      },
+      "environment": {
+        "host": "DESKTOP-SAFGO15",
+        "cpu": "Intel Xeon E5-2690 v4",
+        "gpu": "NVIDIA GeForce GTX 1050 Ti",
+        "driver": "32.0.15.8157",
+        "resolution": "1920x1080",
+        "render": "GL Compatibility",
+        "seed": 20261119,
+        "profile": "karst:natural",
+        "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+        "native_sha256": "043B8B8A103B932637CCE78BDF050A322FF1508918EA5DC4F1705182C72A720B"
+      },
+      "metrics": {
+        "first_transfer_ms": 129.189,
+        "first_dynamic_publication_ms": 25.358,
+        "solver_p95_ms": 0.0239,
+        "publication_p95_ms": 0.184,
+        "packing_p95_ms": 0.087,
+        "sdf_acquisition_p95_ms": 0.042,
+        "discovery_cpu_p95_ms": 0.0023,
+        "preflight_ms": 0.001,
+        "mean_fps_off": 59.967842801604284,
+        "mean_fps_on": 59.967106643851736,
+        "mean_fps_loss_pct": 0.001227587517170045,
+        "frame_p95_delta_ms": 0.279001,
+        "frame_p99_delta_ms": 0.447999,
+        "active_frames": 2039,
+        "active_window_admitted_litres": 24025,
+        "receiver_first_litres": 3296,
+        "receiver_late_litres": 27010,
+        "initial_source_litres": 26383346,
+        "source_after_drain_gate_litres": 26378031,
+        "drain_gate_inflight_litres": 2019
+      },
+      "methodology": "paired same 4 remove-only terrain edits and seed; 12s warmup +34s active; frame-start deltas not GPU-present",
+      "limitations": [
+        "Restricted 1 outlet/finite lake and locally bounded certified depression; no arbitrary multi-branch/split/merge/overflow (DFL4).",
+        "Hydraulic changes and in-flight parcels are volatile, save/reopen blocked pending DFL5; use disposable evaluation world.",
+        "Two close-up receiver captures are foreground-occluded: C(h)/mesh counts prove in-game fill but they are not visual confirmation of pool surface; human review outstanding.",
+        "Dynamic ribbon has thin segment seams and narrow dark terrain contact geometry; visual polish and wider topological behavior not qualified.",
+        "No real first-presented-pixel measurement: elapsed to mesh publication is CPU-side proxy.",
+        "Paired 1080p result on one physical GTX 1050 Ti with VSync; not a general multi-hardware performance claim."
+      ]
     }
   ]
 }

@@ -1,0 +1,29 @@
+name: DFL3 launcher pinned-artifact preflight
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - 'scripts/launch-dfl3-visual.ps1'
+      - '.github/workflows/dfl3-launcher-smoke.yml'
+  workflow_dispatch:
+jobs:
+  launcher-preflight:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl3-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46319033942
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl3-launcher-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify DFL3 launcher, pinned DLL and Godot without rerunning hydraulic benchmarks
+        shell: powershell
+        working-directory: dfl3-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/launch-dfl3-visual.ps1 -ArtifactRoot ./verified-native -PreflightOnly
