@@ -12,12 +12,12 @@
   "stages": [
     {
       "id": "DFL0",
-      "status": "IN_PROGRESS",
-      "commit": null,
-      "core": "PASS run 46277021488",
-      "native": "PASS run 46277021500",
-      "gpu": "CANCELLED: shared workspace cleanup timeout",
-      "evidence": null
+      "status": "PASS",
+      "commit": "9798eb5efda2331163441bef2ed967bea72eecf8",
+      "core": "PASS GCC/MSVC run 46279902440 (prior core code unchanged)",
+      "native": "PASS A5 and V3.1-3.3 run 46281151045",
+      "gpu": "PASS interactive GTX 1050 Ti run 46281151075",
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46281151075/artifacts/15318391199"
     },
     {
       "id": "DFL1",
@@ -123,6 +123,64 @@
       "limitations_require_explicit_owner_acceptance": true
     }
   },
-  "next_stage": "DFL0",
-  "results": []
+  "next_stage": "DFL1",
+  "results": [
+    {
+      "stage": "DFL0",
+      "date": "2026-11-29",
+      "validated_commit": "9798eb5efda2331163441bef2ed967bea72eecf8",
+      "functional_gates": {
+        "lineage_v33": "PASS",
+        "core_gcc_msvc": "PASS",
+        "native_a5_v31_v32_v33": "PASS",
+        "reference_dfl_off": "PASS",
+        "gpu_reference": "PASS",
+        "screenshot": "PASS",
+        "exit_clean_sqlite": "PASS",
+        "adapter_format_contract": "PASS"
+      },
+      "run_ids": {
+        "core": 46279902440,
+        "native": 46281151045,
+        "gpu": 46281151075
+      },
+      "artifact_id": 15318391199,
+      "environment": {
+        "host": "DESKTOP-SAFGO15",
+        "cpu": "Intel Xeon E5-2690 v4",
+        "gpu": "NVIDIA GTX 1050 Ti",
+        "driver": "581.57",
+        "resolution": "1920x1080",
+        "render": "GL Compatibility",
+        "vsync": "on",
+        "fps_cap": 0,
+        "seed": 20261119,
+        "profile": "karst:natural"
+      },
+      "reference": {
+        "warmup_s": 12,
+        "measured_s": 34,
+        "samples": 2036,
+        "mean_fps_from_frame_intervals": 59.878,
+        "p95_interval_ms": 17.568,
+        "p99_interval_ms": 18.203,
+        "max_interval_ms": 43.735,
+        "one_percent_low_fps": 41.224,
+        "point_one_percent_low_fps": 25.733,
+        "spikes_over_20ms": 8,
+        "spikes_over_33ms": 5,
+        "edits_accepted": 6,
+        "edits_rejected": 0,
+        "world_revisions": 6,
+        "backlog_ticks_at_close": 0,
+        "save": "complete"
+      },
+      "limitations": [
+        "V3.3 reference only; not equivalent to future DFL OFF/ON terrain-recipe comparator",
+        "Frame-start intervals do not establish pixel presentation time or PERF-60 qualification",
+        "Single cold run; not a statistical startup p95",
+        "DFL1+ physics, water visuals and conservation are not yet implemented"
+      ]
+    }
+  ]
 }
