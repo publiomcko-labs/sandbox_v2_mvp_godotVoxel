@@ -341,7 +341,7 @@ public:
             --l.due_ticks;
             advance(l,report);
             ++report.processed_link_ticks;
-            if(l.volume_litres==0 && !can_feed(l)) {
+            if(!can_feed(l) && !has_progress(l)) {
                 l.phase=LinkPhase::Dormant;
                 l.due_ticks=0;
                 active_.erase(id);
@@ -404,6 +404,20 @@ private:
         if(src.type==ReservoirType::Finite && src.litres==0)return false;
         if(src.head()<=l.portal.sill_m || src.head()<=dst.head()+1e-7)return false;
         return l.segments.front().litres<l.segments.front().maximum;
+    }
+    bool has_progress(const Link& l) const {
+        // A fully backpressured link owns its parcels while dormant. Wake
+        // only on capacity/head/portal events, not on every world tick.
+        for (std::size_t i=0;i<l.segments.size();++i) {
+            const auto& s=l.segments[i];
+            if(s.fifo.empty())continue;
+            if(s.fifo.front().ready_tick>l.local_tick)return true;
+            const auto space=(i+1==l.segments.size()) ?
+                reservoir(l.portal.destination).free_litres() :
+                l.segments[i+1].maximum-l.segments[i+1].litres;
+            if(space>0)return true;
+        }
+        return false;
     }
     Litres attempt_input(Link& l) {
         if(!can_feed(l))return 0;

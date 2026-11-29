@@ -26,6 +26,10 @@ int main() {
         p.material_id="hydro:water";p.sill_m=0;p.area_m2=0.2;p.max_lps=8000;
         core.add_link(key,p,geometry);
     }
+    // Add thousands of unrelated static worlds; the solver must remain O(active links).
+    for(int i=0;i<6000;++i)
+        core.add_finite("unrelated_static_"+std::to_string(i),"hydro:water",
+                        CapacityCurve({{0,0},{1,1000}}),1000);
     using Clock=std::chrono::steady_clock;
     std::vector<double> samples;
     samples.reserve(4096);
@@ -46,7 +50,7 @@ int main() {
     const double max=samples.back();
     std::cout<<"DFL2_BENCH p95_ms="<<p95<<" p99_ms="<<p99
              <<" max_ms="<<max<<" samples="<<samples.size()
-             <<" active_links=8 budget=8 tick_hz=20\n";
+             <<" active_links=8 static_reservoirs=6000 budget=8 tick_hz=20\n";
     if(p95>2.0) {
         std::cerr<<"DFL2_BENCH_FAIL: solver p95 exceeds 2ms\n";
         return 1;
