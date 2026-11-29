@@ -1,0 +1,18 @@
+{
+  "id": "hydro:static_water",
+  "type": "static_fluid_profile",
+  "data": {
+    "liquid": "hydro:water",
+    "period_m": 256,
+    "lake_center_x_m": 45,
+    "lake_center_z_m": 20,
+    "lake_radius_m": 45,
+    "lake_depth_m": 9,
+    "lake_head_m": 5,
+    "island_radius_m": 9,
+    "rim_width_m": 8,
+    "coast_z_m": -160,
+    "ocean_head_m": 0,
+    "ocean_depth_m": 12
+  }
+}

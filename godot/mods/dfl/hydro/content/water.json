@@ -1,0 +1,8 @@
+{
+  "id": "hydro:water",
+  "type": "liquid",
+  "data": {
+    "density": 1000,
+    "viscosity": 1
+  }
+}

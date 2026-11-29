@@ -247,6 +247,31 @@ inline Registry initial_registry() {
         positive(j.at("threshold"),1);
         return std::vector<Reference>{};
     });
+    r.add("static_fluid_profile", [](const Json &j) {
+        fields(j, {"liquid","period_m","lake_center_x_m","lake_center_z_m",
+                   "lake_radius_m","lake_depth_m","lake_head_m","island_radius_m",
+                   "rim_width_m","coast_z_m","ocean_head_m","ocean_depth_m"});
+        const auto period=positive(j.at("period_m"),1024);
+        require(period>=192 && std::fmod(period,32.0)==0.0,"static fluid period");
+        const auto radius=positive(j.at("lake_radius_m"),80);
+        const auto island=positive(j.at("island_radius_m"),20);
+        const auto rim=positive(j.at("rim_width_m"),16);
+        const auto depth=positive(j.at("lake_depth_m"),30);
+        require(radius>island+8 && radius+rim<period*0.42,"static basin envelope");
+        require(depth>=3 && rim>=3,"static basin dimensions");
+        for (auto *key:{"lake_center_x_m","lake_center_z_m","lake_head_m","coast_z_m","ocean_head_m"}) {
+            require(j.at(key).is_number() && std::abs(j.at(key).get<double>())<=4096,
+                    "static fluid coordinate limit");
+        }
+        require(std::abs(j.at("lake_center_x_m").get<double>())+radius+rim<period*0.5 &&
+                std::abs(j.at("lake_center_z_m").get<double>())+radius+rim<period*0.5,
+                "static basin cell boundary");
+        require(j.at("coast_z_m").get<double>() < -120 &&
+                j.at("lake_center_z_m").get<double()-radius-rim > j.at("coast_z_m").get<double>()+40,
+                "ocean/lake overlap");
+        positive(j.at("ocean_depth_m"),40);
+        return std::vector<Reference>{{str(j.at("liquid")),"liquid"}};
+    });
     r.add("liquid_source_rule", [](const Json &j) {
         fields(j, {"liquid","source_kind","level_m","rate_per_tick"});
         const auto kind=str(j.at("source_kind"));
