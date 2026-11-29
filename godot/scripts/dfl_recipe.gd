@@ -30,8 +30,13 @@ static func _sel(g: VoxelGraphFunction, a: int, b: int, field: int, threshold: f
 static func add_to_graph(g: VoxelGraphFunction, x: int, y: int, z: int, original: int, cfg: Dictionary) -> int:
     var period := float(cfg["period_m"])
     # Centered macrocell wrapping; ±(radius+rim) never touches the wrap cut.
-    var wx := _scalar(g, VoxelGraphFunction.NODE_WRAP, x, period)
-    var wz := _scalar(g, VoxelGraphFunction.NODE_WRAP, z, period)
+    # NODE_WRAP returns [0, period), while the visual recipe uses a centered
+    # interval. Shift BEFORE wrapping, not only after: avoids a half-cell
+    # SDF/water displacement, validated with actual generator SDF samples.
+    var wx := _scalar(g, VoxelGraphFunction.NODE_WRAP,
+        _scalar(g, VoxelGraphFunction.NODE_ADD, x, period*0.5), period)
+    var wz := _scalar(g, VoxelGraphFunction.NODE_WRAP,
+        _scalar(g, VoxelGraphFunction.NODE_ADD, z, period*0.5), period)
     var dx := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, wx, period*0.5 + float(cfg["lake_center_x_m"]))
     var dz := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, wz, period*0.5 + float(cfg["lake_center_z_m"]))
     var x2 := _op(g, VoxelGraphFunction.NODE_MULTIPLY, dx, dx)
