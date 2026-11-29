@@ -1,2 +1,2 @@
 # ED-DFL — continuidade
-Estado PLANNED; primeira etapa DFL0. Branch v3/fluid-layer, base 1872e5dcd8d064ffc0881d5d191e662b695f5b4d. Nenhum runtime novo foi implementado. Leia blueprint, etapas, contrato JSON e histórico. Execute somente DFL0 nesta interação até seu gate e checkpoint; depois informe resultados e próxima etapa. Se limite técnico real, documente ponto de retomada. Não iniciar DFL1 antes de DFL0 qualificado. Atualize este arquivo e o contrato ao finalizar.
+DFL0 em validação. Infraestrutura publicada: regressões GCC/MSVC, native A5/V3.1–3.3 e survey V3.3 sem água legada. Ver V3_4_DFL_ADAPTERS.md. Acompanhar Actions deste commit, corrigir falhas e registrar resultados; screenshots e mapa de APIs SDF ainda precisam qualificação. Não iniciar DFL1.

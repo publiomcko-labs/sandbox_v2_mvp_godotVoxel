@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "architecture": "ED-DFL",
-  "status": "PLANNED",
+  "status": "IN_PROGRESS",
   "branch": "v3/fluid-layer",
   "base": "1872e5dcd8d064ffc0881d5d191e662b695f5b4d",
   "history_only": [
@@ -12,7 +12,7 @@
   "stages": [
     {
       "id": "DFL0",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "commit": null,
       "core": null,
       "native": null,

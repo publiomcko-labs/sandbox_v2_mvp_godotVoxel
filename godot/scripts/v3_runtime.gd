@@ -7,6 +7,7 @@ const EDITOR := preload("res://scripts/v3_edit_controller.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
 @export var caves_enabled := false
+@export var dfl_reference_off := false
 var cave_config: Dictionary = {}
 var geology_config: Dictionary = {}
 var selected_material := 0
@@ -101,6 +102,10 @@ func _ready() -> void:
     var editor := world.get_node("EditController")
     editor.set_script(EDITOR)
     editor.set("coordinator", self)
+    if dfl_reference_off:
+        var legacy_water := world.get_node("Water")
+        world.remove_child(legacy_water)
+        legacy_water.free()
     add_child(world)
     if not bool(terrain.get("graph_ready")) or not session.bind_world(world):
         _fatal("world bind: " + session.get_last_error())

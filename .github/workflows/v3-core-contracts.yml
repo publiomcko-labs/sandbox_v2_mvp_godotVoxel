@@ -1,7 +1,7 @@
 name: V3 core contracts
 on:
   push:
-    branches: [v3/development]
+    branches: [v3/development, v3/fluid-layer]
     paths:
       - 'native/src/content_registry/**'
       - 'native/src/core/**'
@@ -9,6 +9,7 @@ on:
       - 'godot/mods/**'
       - 'examples/v3/**'
       - 'tests/v3/**'
+      - 'docs/V3_4_DFL_CONTRACT.json'
       - '.github/workflows/v3-core-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,8 @@ jobs:
           ref: 55f93686c01528224f448c19128836e7df245f72
           path: .deps/json
           persist-credentials: false
+      - name: DFL contract
+        run: python3 tests/v3/check_dfl_contract.py
       - name: Build and run C++20 contracts
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_manifest.cpp -o /tmp/v3-manifest
