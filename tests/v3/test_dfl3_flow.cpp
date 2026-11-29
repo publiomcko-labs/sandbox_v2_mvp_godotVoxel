@@ -24,7 +24,7 @@ int main() {
     flow.add_material({"hydro:water",1000,1});
     Terrain terrain;
     const WorldPoint edit{92.0,4.65,20.0};
-    auto bad=flow.preflight({45.0,5.0,20},5.0,false,0,terrain);
+    auto bad=flow.preflight({70.0,5.0,20},5.0,false,0,terrain);
     assert(bad.touches_water && !bad.allowed);
     auto intent=flow.preflight(edit,6.0,false,0,terrain);
     assert(intent.touches_water && intent.allowed && intent.creates_link);
