@@ -146,6 +146,7 @@ struct Link {
     Litres last_admitted_litres = 0;
     Litres last_delivered_litres = 0;
     LinkPhase phase = LinkPhase::Discover;
+    bool endpoint_certified = true;
     bool ever_reached_destination = false;
     std::size_t wet_start() const {
         for (std::size_t i=0;i<segments.size();++i) if (segments[i].litres) return i;
@@ -210,7 +211,7 @@ public:
         reservoirs_.emplace(id,Reservoir{id,material,ReservoirType::FixedHead,
                  CapacityCurve({{0,0},{1,1}}),0,head_m,Activity::Stable,revision});
     }
-    void add_link(Id id, Portal portal, const GeometryProvider& geometry) {
+    void add_link(Id id, Portal portal, const GeometryProvider& geometry, bool endpoint_certified = true) {
         id_ok(id); id_ok(portal.id);
         ensure(portal.id==id && !links_.contains(id),"duplicate/mismatched link ID");
         const auto& src = reservoir(portal.source);
@@ -228,25 +229,31 @@ public:
         auto path = geometry.describe(id);
         ensure(!path.empty() && path.size()<=64,"invalid bounded geometry path");
         Link link; link.id=id; link.material_id=portal.material_id; link.portal=std::move(portal);
-        const auto visc = materials_.at(link.material_id).viscosity_ratio;
-        for (const auto& part:path) {
-            ensure(std::isfinite(part.length_m) && part.length_m>0 && part.length_m<=1000 &&
-                   std::isfinite(part.area_m2) && part.area_m2>0 && part.area_m2<=1000 &&
-                   std::isfinite(part.drop_m) && part.drop_m>=0 &&
-                   part.drop_m<=part.length_m*10,"invalid segment geometry");
-            const double cap = part.area_m2 * part.length_m * 1000.0;
-            ensure(cap>=1 && cap<1.0e11,"segment volume outside supported range");
-            const double speed = std::clamp(4.0/std::sqrt(visc) *
-                                 (1.0 + std::sqrt(part.drop_m/part.length_m)),0.05,80.0);
-            const double ticks = std::ceil(part.length_m/(speed*kTickSeconds));
-            ensure(ticks>=1 && ticks<1000000,"unbounded segment latency");
-            link.segments.push_back(WetSegment{static_cast<Litres>(std::floor(cap)),
-                                               0,static_cast<std::uint32_t>(ticks),speed,part,{}});
-        }
+        link.endpoint_certified=endpoint_certified;
+        for (const auto& part:path) link.segments.push_back(make_segment(link.material_id,part));
         const auto source_id=link.portal.source, dest_id=link.portal.destination;
         links_.emplace(id,std::move(link));
         adjacency_[source_id].insert(id);
         adjacency_[dest_id].insert(id);
+        activate(id);
+    }
+    void append_segment(const Id& id,SegmentGeometry part) {
+        auto& l=link_mut(id);
+        ensure(!l.endpoint_certified && l.segments.size()<64,"only provisional links extend");
+        l.segments.push_back(make_segment(l.material_id,part));
+        activate(id);
+    }
+    void certify_endpoint(const Id& id,const Id& destination) {
+        auto& l=link_mut(id);
+        ensure(!l.endpoint_certified,"already certified");
+        const auto& dest=reservoir(destination);
+        ensure(dest.material_id==l.material_id && destination!=l.portal.source,
+               "incompatible/invalid certified destination");
+        const Id old=l.portal.destination;
+        adjacency_[old].erase(id);
+        adjacency_[destination].insert(id);
+        l.portal.destination=destination;
+        l.endpoint_certified=true;
         activate(id);
     }
     void set_portal_open(const Id& id,bool open) {
@@ -401,6 +408,21 @@ private:
     std::size_t work_budget_;
     std::uint64_t clock_=0;
     Id cursor_;
+    WetSegment make_segment(const Id& material_id,const SegmentGeometry& part) const {
+        ensure(std::isfinite(part.length_m) && part.length_m>0 && part.length_m<=1000 &&
+               std::isfinite(part.area_m2) && part.area_m2>0 && part.area_m2<=1000 &&
+               std::isfinite(part.drop_m) && part.drop_m>=0 &&
+               part.drop_m<=part.length_m*10,"invalid segment geometry");
+        const double cap=part.area_m2*part.length_m*1000.0;
+        ensure(cap>=1 && cap<1.0e11,"segment volume outside supported range");
+        const double visc=material(material_id).viscosity_ratio;
+        const double speed=std::clamp(4.0/std::sqrt(visc)*
+              (1.0+std::sqrt(part.drop_m/part.length_m)),0.05,80.0);
+        const double ticks=std::ceil(part.length_m/(speed*kTickSeconds));
+        ensure(ticks>=1 && ticks<1000000,"unbounded segment latency");
+        return {static_cast<Litres>(std::floor(cap)),0,
+                static_cast<std::uint32_t>(ticks),speed,part,{}};
+    }
     void require_material(const Id& id) const {
         ensure(materials_.contains(id),"unregistered material");
     }
@@ -641,8 +663,8 @@ private:
     void push(WetSegment& s,Litres volume,std::uint64_t ready) {
         if(volume<=0)return;
         ensure(s.litres<=s.maximum-volume,"segment overflow");
-        s.litres+=volume;
         ensure(room_for_batch(s,ready),"DFL2 segment parcel budget exhausted");
+        s.litres+=volume;
         if(!s.fifo.empty() && s.fifo.back().ready_tick==ready)
             s.fifo.back().litres=checked_sum(s.fifo.back().litres,volume);
         else s.fifo.push_back({volume,ready});
@@ -658,9 +680,12 @@ private:
             while (!seg.fifo.empty() && seg.fifo.front().ready_tick<=l.local_tick) {
                 Litres free_capacity=0;
                 const bool last=(i+1==l.segments.size());
-                if(last) free_capacity=reservoir(l.portal.destination).free_litres();
+                if(last) free_capacity=l.endpoint_certified ?
+                    reservoir(l.portal.destination).free_litres():0;
                 else free_capacity=l.segments[i+1].maximum-l.segments[i+1].litres;
                 if(free_capacity<=0)break;
+                if(!last && !room_for_batch(l.segments[i+1],
+                    l.local_tick+l.segments[i+1].travel_ticks)) break;
                 const auto moved=std::min(seg.fifo.front().litres,free_capacity);
                 if(moved<=0)break;
                 if(last) {
