@@ -178,7 +178,9 @@ public:
         ensure(std::isfinite(m.density_kg_m3) && m.density_kg_m3>0 &&
                std::isfinite(m.viscosity_ratio) && m.viscosity_ratio>=1.0 &&
                m.viscosity_ratio<=100000.0, "invalid material physics");
-        ensure(materials_.emplace(m.id,std::move(m)).second, "duplicate material ID");
+        const Id id=m.id;
+        ensure(materials_.emplace(id,std::move(m)).second, "duplicate material ID");
+        accounting_.try_emplace(id);
     }
     void add_finite(Id id, Id material, CapacityCurve curve, Litres volume,
                     std::uint64_t revision = 0) {
@@ -343,6 +345,8 @@ public:
                 l.phase=LinkPhase::Dormant;
                 l.due_ticks=0;
                 active_.erase(id);
+                refresh_activity(l.portal.source);
+                refresh_activity(l.portal.destination);
             }
         }
         report.active_links=active_.size();
@@ -376,6 +380,17 @@ private:
         auto& l=links_.at(id);
         if(l.phase==LinkPhase::Dormant) l.phase=LinkPhase::Discover;
         active_.insert(id);
+        reservoir_mut(l.portal.source).activity=Activity::Active;
+        reservoir_mut(l.portal.destination).activity=Activity::Active;
+    }
+    void refresh_activity(const Id& id) {
+        auto& r=reservoir_mut(id);
+        bool engaged=false;
+        if(auto it=adjacency_.find(id);it!=adjacency_.end())
+            for(const auto& edge:it->second) if(active_.contains(edge)) {
+                engaged=true;break;
+            }
+        r.activity=engaged ? Activity::Active : Activity::Stable;
     }
     void wake(const Id& reservoir_id) {
         const auto it=adjacency_.find(reservoir_id);

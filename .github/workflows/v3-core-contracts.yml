@@ -42,6 +42,12 @@ jobs:
           /tmp/dfl-static
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -I native/src -I .deps/json/single_include tests/v3/test_dfl_profile.cpp -lcrypto -o /tmp/dfl-profile
           /tmp/dfl-profile "$PWD"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl2_transport.cpp -o /tmp/dfl2-core
+          /tmp/dfl2-core
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src -I .deps/json/single_include tests/v3/test_dfl2_materials.cpp -lcrypto -o /tmp/dfl2-materials
+          /tmp/dfl2-materials "$PWD"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/bench_dfl2_transport.cpp -o /tmp/dfl2-bench
+          /tmp/dfl2-bench
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -I native/src -I .deps/json/single_include tests/v3/test_checkpoint.cpp -lcrypto -o /tmp/v3-checkpoint
           /tmp/v3-checkpoint
   windows-core:
@@ -86,6 +92,18 @@ jobs:
           cl /nologo /std:c++20 /EHsc /W4 /WX /I native\src /external:I .deps\json\single_include /external:W0 tests\v3\test_dfl_profile.cpp bcrypt.lib /Fe:dfl-profile.exe
           if errorlevel 1 exit /b 1
           dfl-profile.exe "%CD%"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl2_transport.cpp /Fe:dfl2-core.exe
+          if errorlevel 1 exit /b 1
+          dfl2-core.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src /external:I .deps\json\single_include /external:W0 tests\v3\test_dfl2_materials.cpp bcrypt.lib /Fe:dfl2-materials.exe
+          if errorlevel 1 exit /b 1
+          dfl2-materials.exe "%CD%"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\bench_dfl2_transport.cpp /Fe:dfl2-bench.exe
+          if errorlevel 1 exit /b 1
+          dfl2-bench.exe
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++20 /EHsc /W4 /WX /I native\src /external:I .deps\json\single_include /external:W0 tests\v3\test_checkpoint.cpp bcrypt.lib /Fe:v3-checkpoint.exe
           if errorlevel 1 exit /b 1
