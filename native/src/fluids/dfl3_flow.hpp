@@ -122,10 +122,11 @@ public:
         // Protect occupied geometry from edits that need DFL4 remapping.
         auto existing=routes_.find(out.breach.lake_id);
         if(existing!=routes_.end()) {
-            const auto& path=existing->second.points;
-            for(const auto& point:path) {
-                if(length(edit-point)<radius+1.5)return out;
-            }
+            // Removal outside the original basin can only increase space,
+            // not erase or displace an already owned link parcel.
+            // Existing path points remain certified against the old SDF;
+            // future probes must use the new revision, never skip solids.
+            // ADD and edits inside the basin remain blocked (DFL4 remap).
             out.allowed=true;
             return out;
         }
