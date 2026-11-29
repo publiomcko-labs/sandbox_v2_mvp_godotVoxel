@@ -319,7 +319,115 @@ void test_dfl21_sill_reproduction() {
     // Legacy bug: transfers 250 L although only 1 L is above the opening.
     assert(c.reservoir("sill_dam").litres>=500);
     assert(c.link("sill_gate").last_admitted_litres==1);
-    std::cout<<"DFL21_SILL_BOUND_PASS\n";
+    c.set_portal_open("sill_gate",false);
+    for(int i=0;i<100;++i) {
+        c.tick();c.audit();
+        assert(c.reservoir("sill_dam").litres==500);
+    }
+    assert(c.link("sill_gate").volume_litres==0);
+    assert(c.reservoir("sill_receiver").litres==1);
+    std::cout<<"DFL21_SILL_BOUND_AND_INFLIGHT_DRAIN_PASS\n";
+}
+
+void test_dfl21_multi_sill_head_bands() {
+    auto c=make_core(); Geometry g;
+    c.add_finite("dam","hydro:water",curve(1000,20),501);
+    c.add_finite("high_receiver","hydro:water",curve(100000,30),0);
+    c.add_finite("low_receiver","hydro:water",curve(100000,30),0);
+    auto high=gate("high","dam","high_receiver","hydro:water",10);
+    auto low=gate("low","dam","low_receiver","hydro:water",9);
+    high.area_m2=100;low.area_m2=100;
+    high.coefficient=1;low.coefficient=1;
+    high.max_lps=100000000;low.max_lps=100000000;
+    c.add_link("high",high,g);
+    c.add_link("low",low,g);
+    c.tick();c.audit();
+    const auto hi=c.link("high").last_admitted_litres;
+    const auto lo=c.link("low").last_admitted_litres;
+    assert(hi>=0 && hi<=1);
+    assert(lo>0 && lo<=51);
+    assert(hi+lo==51);
+    assert(c.reservoir("dam").litres==450);
+    assert(c.ledger("hydro:water").in_flight==51);
+    assert(c.reservoir("high_receiver").litres==0);
+    assert(c.reservoir("low_receiver").litres==0);
+    // Once the head drops below both openings, the water already in transit
+    // must still arrive after its causal delay without another source debit.
+    const auto admitted_total=c.link("high").lifetime_admitted+
+                              c.link("low").lifetime_admitted;
+    for(int i=0;i<100;++i) {
+        c.tick();c.audit();
+        assert(c.reservoir("dam").litres==450);
+        assert(c.link("high").lifetime_admitted+
+               c.link("low").lifetime_admitted==admitted_total);
+    }
+    assert(c.link("high").volume_litres==0 && c.link("low").volume_litres==0);
+    assert(c.reservoir("high_receiver").litres+
+           c.reservoir("low_receiver").litres==51);
+    std::cout<<"DFL21_DIFFERENT_SILLS_BANDS_PASS high="<<hi<<" low="<<lo<<"\n";
+}
+void test_dfl21_order_independent_fairness() {
+    Geometry g;
+    auto make=[&](bool reversed) {
+        auto c=make_core();
+        c.add_finite("source","hydro:water",curve(1000,20),3);
+        c.add_finite("west","hydro:water",curve(1000000000,1),0);
+        c.add_finite("east","hydro:water",curve(1000000000,1),0);
+        auto w=gate(reversed?"z":"a","source","west","hydro:water",0);
+        auto e=gate(reversed?"a":"z","source","east","hydro:water",0);
+        // Equal hydraulic requests competing for exactly 3 integer litres.
+        w.area_m2=0.2;e.area_m2=0.2;
+        if(reversed) {c.add_link(e.id,e,g);c.add_link(w.id,w,g);}
+        else {c.add_link(w.id,w,g);c.add_link(e.id,e,g);}
+        return c;
+    };
+    auto a=make(false),b=make(true);
+    for(int i=0;i<40;++i) {
+        if(i>0) {a.inject("source",3);b.inject("source",3);}
+        auto ra=a.tick(),rb=b.tick();
+        a.audit();b.audit();
+        assert(ra.admitted==3 && rb.admitted==3);
+        assert(a.reservoir("source").litres==0);
+        assert(b.reservoir("source").litres==0);
+        const auto aw=a.link("a").lifetime_admitted;
+        const auto ae=a.link("z").lifetime_admitted;
+        const auto bw=b.link("z").lifetime_admitted;
+        const auto be=b.link("a").lifetime_admitted;
+        assert(std::abs(aw-ae)<=1);
+        assert(std::abs(bw-be)<=1);
+        assert(std::abs(aw-bw)<=1);
+        assert(std::abs(ae-be)<=1);
+        assert(a.ledger("hydro:water").initial+a.ledger("hydro:water").injected==
+               a.ledger("hydro:water").finite_reservoirs+
+               a.ledger("hydro:water").in_flight);
+        assert(b.ledger("hydro:water").initial+b.ledger("hydro:water").injected==
+               b.ledger("hydro:water").finite_reservoirs+
+               b.ledger("hydro:water").in_flight);
+    }
+    assert(a.link("a").lifetime_admitted==60);
+    assert(a.link("z").lifetime_admitted==60);
+    std::cout<<"DFL21_ORDER_INDEPENDENT_FAIRNESS_PASS litres=120\n";
+}
+void test_dfl21_blocked_fractional_residue() {
+    Geometry g; auto c=make_core();
+    c.add_fixed_head("boundary","hydro:lava",40);
+    c.add_finite("lake","hydro:lava",curve(100000,10),0);
+    auto p=gate("slow","boundary","lake","hydro:lava",0);
+    p.max_lps=1.0;
+    c.add_link("slow",p,g);
+    for(int i=0;i<7;++i){c.tick();c.audit();}
+    assert(c.link("slow").lifetime_admitted==0);
+    assert(c.link("slow").discharge_remainder>0.3);
+    c.set_portal_open("slow",false);
+    for(int i=0;i<100;++i){c.tick();c.audit();}
+    assert(c.link("slow").lifetime_admitted==0);
+    assert(c.link("slow").discharge_remainder==0);
+    c.set_portal_open("slow",true);
+    for(int i=0;i<13;++i){c.tick();c.audit();}
+    assert(c.link("slow").lifetime_admitted==0); // no blocked credit burst
+    for(int i=0;i<8;++i){c.tick();c.audit();}
+    assert(c.link("slow").lifetime_admitted>=1);
+    std::cout<<"DFL21_BLOCKED_FRACTION_RESET_PASS\n";
 }
 
 void test_stable_scaling_and_invalid() {
@@ -351,6 +459,9 @@ int main() {
     test_determinism_and_debt();
     test_fractional_lava_and_fifo_budget();
     test_dfl21_sill_reproduction();
+    test_dfl21_multi_sill_head_bands();
+    test_dfl21_order_independent_fairness();
+    test_dfl21_blocked_fractional_residue();
     test_stable_scaling_and_invalid();
     std::cout<<"DFL2_CORE_PASS\n";
 }
