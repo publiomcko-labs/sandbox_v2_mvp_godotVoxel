@@ -135,6 +135,8 @@ func _build_mesh_arrays(key: Vector2i,kind: String) -> Array:
     var vertices := PackedVector3Array()
     var normals := PackedVector3Array()
     var uv := PackedVector2Array()
+    var indices := PackedInt32Array()
+    var unique: Dictionary = {}
     var level := float(profile["ocean_head_m"]) if kind == "ocean" else float(profile["lake_head_m"])
     var x0 := float(key.x*TILE_M)
     var z0 := float(key.y*TILE_M)
@@ -153,17 +155,26 @@ func _build_mesh_arrays(key: Vector2i,kind: String) -> Array:
             if poly.size()<3:
                 continue
             for j in range(1,poly.size()-1):
-                # Up-facing winding. Global UVs are stable across tile boundaries.
+                # Up-facing winding; index vertices at shared tile edges.
                 for p in [poly[0],poly[j+1],poly[j]]:
                     var xy: Vector2 = p
-                    vertices.append(Vector3(xy.x,level+0.035,xy.y))
-                    normals.append(Vector3.UP)
-                    uv.append(Vector2((x0+xy.x)/16.0,(z0+xy.y)/16.0))
+                    var vkey := Vector2i(roundi(xy.x*10000.0),roundi(xy.y*10000.0))
+                    var index: int
+                    if unique.has(vkey):
+                        index = int(unique[vkey])
+                    else:
+                        index = vertices.size()
+                        unique[vkey] = index
+                        vertices.append(Vector3(xy.x,level+0.035,xy.y))
+                        normals.append(Vector3.UP)
+                        uv.append(Vector2((x0+xy.x)/16.0,(z0+xy.y)/16.0))
+                    indices.append(index)
     var arrays: Array = []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = vertices
     arrays[Mesh.ARRAY_NORMAL] = normals
     arrays[Mesh.ARRAY_TEX_UV] = uv
+    arrays[Mesh.ARRAY_INDEX] = indices
     return arrays
 
 func _create_tile(key: Vector2i) -> void:
