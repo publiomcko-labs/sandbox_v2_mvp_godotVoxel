@@ -341,26 +341,54 @@ public:
         }
         StepReport report; report.tick=clock_;
         while (report.processed_link_ticks<work_budget_ && !active_.empty()) {
+            // One causal substep per link per batch. A second batch may
+            // discharge bounded scheduler debt if budget remains available.
+            const auto limit=std::min(work_budget_-report.processed_link_ticks,
+                                      active_.size());
+            std::vector<Id> batch;
+            batch.reserve(limit);
             auto it=active_.lower_bound(cursor_);
-            if(it==active_.end()) it=active_.begin();
-            const auto id=*it;
-            cursor_=id+std::string(1,'\0');
-            auto& l=links_.at(id);
-            if(l.due_ticks==0) break;
-            --l.due_ticks;
-            advance(l,report);
-            ++report.processed_link_ticks;
-            if(!can_feed(l) && !has_progress(l)) {
-                l.phase=LinkPhase::Dormant;
-                if(l.volume_litres==0)l.ever_reached_destination=false;
-                l.due_ticks=0;
-                active_.erase(id);
-                refresh_activity(l.portal.source);
-                refresh_activity(l.portal.destination);
+            if(it==active_.end())it=active_.begin();
+            const auto population=active_.size();
+            for(std::size_t visited=0;visited<population && batch.size()<limit;++visited) {
+                const Id id=*it;
+                if(++it==active_.end())it=active_.begin();
+                if(links_.at(id).due_ticks>0)batch.push_back(id);
+            }
+            if(batch.empty())break;
+            cursor_=batch.back()+std::string(1,'\0');
+            // Phase 1a: progress already-owned parcels; every head snapshot
+            // for new admission is taken AFTER these deliveries.
+            for(const auto& id:batch) {
+                auto& link=links_.at(id);
+                --link.due_ticks;
+                advance_delivery(link,report);
+                ++report.processed_link_ticks;
+            }
+            // Phases 1b and 2: immutable source-head demands, followed by
+            // integer conservative allocation and atomic source debits.
+            allocate_and_admit(batch,report);
+            for(const auto& id:batch) {
+                auto& link=links_.at(id);
+                if(link.last_admitted_litres>0)
+                    link.phase=link.ever_reached_destination ?
+                        LinkPhase::Transfer : LinkPhase::Advance;
+                else if(link.volume_litres>0)
+                    link.phase=LinkPhase::Drain;
+                else link.phase=LinkPhase::Dormant;
+                if(!can_feed(link) && !has_progress(link)) {
+                    link.phase=LinkPhase::Dormant;
+                    if(link.volume_litres==0)link.ever_reached_destination=false;
+                    link.due_ticks=0;
+                    active_.erase(id);
+                    refresh_activity(link.portal.source);
+                    refresh_activity(link.portal.destination);
+                }
             }
         }
         report.active_links=active_.size();
-        for (const auto& id:active_) report.pending_link_ticks+=links_.at(id).due_ticks;
+        for(const auto& id:active_)
+            report.pending_link_ticks+=links_.at(id).due_ticks;
         return report;
     }
 private:
@@ -415,7 +443,8 @@ private:
         if(!l.portal.open)return false;
         const auto& src=reservoir(l.portal.source);
         const auto& dst=reservoir(l.portal.destination);
-        if(src.type==ReservoirType::Finite && src.litres==0)return false;
+        if(src.type==ReservoirType::Finite &&
+           src.litres<=src.capacity.volume_at(l.portal.sill_m))return false;
         if(src.head()<=l.portal.sill_m || src.head()<=dst.head()+1e-7)return false;
         return l.segments.front().litres<l.segments.front().maximum &&
                room_for_batch(l.segments.front(),
@@ -437,47 +466,177 @@ private:
         }
         return false;
     }
-    Litres attempt_input(Link& l) {
-        if(!can_feed(l))return 0;
-        auto& src=reservoir_mut(l.portal.source);
-        const auto& dest=reservoir(l.portal.destination);
-        const auto& m=material(l.material_id);
-        const double head=src.head();
-        const double delta=std::min(head-l.portal.sill_m,head-dest.head());
-        if(delta<=0.0)return 0;
-        const double lps=std::min(l.portal.max_lps,
-            l.portal.coefficient*l.portal.area_m2*1000.0*
-            std::sqrt(2.0*9.81*delta)/std::sqrt(m.viscosity_ratio));
-        const double exact=lps*kTickSeconds+l.discharge_remainder;
-        ensure(std::isfinite(exact) && exact>=0 && exact<1000000000,
-               "flow computation overflow");
-        const auto requested=static_cast<Litres>(std::floor(exact));
-        const auto& first=l.segments.front();
-        const auto space=first.maximum-first.litres;
-        Litres allowed=std::min(requested,space);
-        if(src.type==ReservoirType::Finite)allowed=std::min(allowed,src.litres);
-        if(allowed<=0) {
-            if(requested==0 && space>0 &&
-               (src.type==ReservoirType::FixedHead || src.litres>0)) {
-                // Sub-litre flow accumulates deterministically. In particular
-                // viscous lava must not stall at Q*dt < 1 litre.
-                l.discharge_remainder=exact;
-            } else {
-                // No phantom credit while physically blocked or out of water.
-                l.discharge_remainder=0;
+    struct Admission {
+        Id link_id;
+        Litres demand=0;
+        Litres granted=0;
+        Litres sill_volume=0;
+        double next_fraction=0;
+    };
+    // Portable exact integer floor(a*b/d) and remainder, no compiler-specific
+    // 128-bit integer: the per-link Q*dt is capped at <1e9 L, and
+    // b<d<=4096*1e9. A 64-bit shift/add remainder cannot overflow.
+    static std::pair<Litres,Litres> scaled_share(Litres a,Litres b,Litres d) {
+        ensure(a>=0 && a<1000000000 && b>=0 && b<d &&
+               d<=4096000000000LL,"invalid bounded apportionment");
+        std::uint64_t q=0,rem=0;
+        const auto mul=static_cast<std::uint64_t>(b);
+        const auto den=static_cast<std::uint64_t>(d);
+        for(int bit=31;bit>=0;--bit) {
+            q*=2;
+            rem*=2;
+            if((static_cast<std::uint64_t>(a)>>bit)&1ULL)rem+=mul;
+            if(rem>=den){rem-=den;++q;}
+            if(rem>=den){rem-=den;++q;}
+        }
+        return {static_cast<Litres>(q),static_cast<Litres>(rem)};
+    }
+    void apportion_band(std::vector<Admission>& requests,Litres band,
+                        Litres boundary) const {
+        std::vector<std::size_t> eligible;
+        Litres total=0;
+        for(std::size_t i=0;i<requests.size();++i) {
+            const auto& v=requests[i];
+            if(v.sill_volume<=boundary && v.demand>v.granted) {
+                total=checked_sum(total,v.demand-v.granted);
+                eligible.push_back(i);
             }
-            return 0;
         }
-        if(src.type==ReservoirType::FixedHead) {
-            auto& ledger=accounting_.at(l.material_id);
-            ledger.injected=checked_sum(ledger.injected,allowed);
-        } else {
-            src.litres-=allowed; ++src.revision;
-            wake(src.id);
+        if(total==0 || band==0)return;
+        if(total<=band) {
+            for(auto idx:eligible)requests[idx].granted=requests[idx].demand;
+            return;
         }
-        l.discharge_remainder=exact-static_cast<double>(requested);
-        if(l.discharge_remainder<0)l.discharge_remainder=0;
-        return allowed;
+        struct Rank {std::size_t idx;Litres remainder;};
+        std::vector<Rank> ranks;
+        ranks.reserve(eligible.size());
+        Litres committed=0;
+        for(const auto idx:eligible) {
+            auto& v=requests[idx];
+            auto [quotient,remainder]=scaled_share(v.demand-v.granted,band,total);
+            v.granted=checked_sum(v.granted,quotient);
+            committed=checked_sum(committed,quotient);
+            ranks.push_back({idx,remainder});
+        }
+        const auto rotation=static_cast<std::size_t>(clock_%requests.size());
+        std::sort(ranks.begin(),ranks.end(),[&](const Rank& a,const Rank& b) {
+            if(a.remainder!=b.remainder)return a.remainder>b.remainder;
+            return ((a.idx+requests.size()-rotation)%requests.size()) <
+                   ((b.idx+requests.size()-rotation)%requests.size());
+        });
+        const auto spare=band-committed; // < number of eligible candidates
+        ensure(spare>=0 && spare<=static_cast<Litres>(ranks.size()),
+               "apportionment roundoff error");
+        for(Litres n=0;n<spare;++n)
+            ++requests[ranks[static_cast<std::size_t>(n)].idx].granted;
+    }
+    void allocate_and_admit(const std::vector<Id>& batch,StepReport& report) {
+        std::map<Id,std::vector<Admission>> grouped;
+        for(const auto& id:batch) {
+            auto& link=links_.at(id);
+            const auto& src=reservoir(link.portal.source);
+            const auto& dst=reservoir(link.portal.destination);
+            link.last_head_difference_m=src.head()-dst.head();
+            link.effective_area_m2=(link.portal.open &&
+                src.head()>link.portal.sill_m) ? link.portal.area_m2 : 0;
+            link.last_admitted_litres=0;
+            link.last_admitted_lps=0;
+            if(!can_feed(link)) {
+                // Blocked ports cannot accumulate discharge credits.
+                link.discharge_remainder=0;
+                continue;
+            }
+            const auto sill=src.type==ReservoirType::Finite ?
+                src.capacity.volume_at(link.portal.sill_m) : 0;
+            if(src.type==ReservoirType::Finite && src.litres<=sill) {
+                link.discharge_remainder=0;
+                continue;
+            }
+            const auto difference=std::min(src.head()-link.portal.sill_m,
+                                            src.head()-dst.head());
+            if(difference<=0) {
+                link.discharge_remainder=0;
+                continue;
+            }
+            const auto& mat=material(link.material_id);
+            const double lps=std::min(link.portal.max_lps,
+                link.portal.coefficient*link.portal.area_m2*1000.0*
+                std::sqrt(2.0*9.81*difference)/std::sqrt(mat.viscosity_ratio));
+            const double exact=lps*kTickSeconds+link.discharge_remainder;
+            ensure(std::isfinite(exact) && exact>=0 && exact<1000000000,
+                   "flow computation overflow");
+            const Litres whole=static_cast<Litres>(std::floor(exact));
+            const auto& first=link.segments.front();
+            const Litres requested=std::min(whole,first.maximum-first.litres);
+            if(requested==0) {
+                // Real sub-litre demand carries until a whole litre is
+                // transferable; no credit if segment capacity is exhausted.
+                link.discharge_remainder=(whole==0)?exact:0;
+                continue;
+            }
+            grouped[src.id].push_back({id,requested,0,sill,exact-static_cast<double>(whole)});
+        }
+        for(auto& [source_id, requests]:grouped) {
+            // Stable ID ordering is used only for deterministic remainder ties,
+            // never for sequential source debit.
+            std::sort(requests.begin(),requests.end(),[](const auto& a,const auto& b) {
+                return a.link_id<b.link_id;
+            });
+            auto& src=reservoir_mut(source_id);
+            if(src.type==ReservoirType::FixedHead) {
+                for(auto& request:requests)request.granted=request.demand;
+            } else {
+                const Litres snapshot_volume=src.litres;
+                std::vector<Litres> levels;
+                levels.reserve(requests.size());
+                for(const auto& request:requests)levels.push_back(request.sill_volume);
+                std::sort(levels.begin(),levels.end(),std::greater<Litres>());
+                levels.erase(std::unique(levels.begin(),levels.end()),levels.end());
+                Litres upper=snapshot_volume;
+                // Descend through head bands. An upper-sill outlet competes
+                // only for litres actually above its sill; lower outlets may
+                // receive the remaining bands. No per-ID first-come debit.
+                for(const Litres floor:levels) {
+                    if(upper>floor)apportion_band(requests,upper-floor,floor);
+                    upper=std::min(upper,floor);
+                }
+            }
+            Litres total=0;
+            for(const auto& request:requests) {
+                total=checked_sum(total,request.granted);
+                const auto& link=links_.at(request.link_id);
+                ensure(request.granted>=0 && request.granted<=request.demand &&
+                       request.granted<=link.segments.front().maximum-
+                                        link.segments.front().litres,
+                       "admission exceeds demand/segment capacity");
+                if(request.granted>0) {
+                    (void)checked_sum(link.volume_litres,request.granted);
+                    (void)checked_sum(link.lifetime_admitted,request.granted);
+                }
+            }
+            if(src.type==ReservoirType::Finite) {
+                ensure(total<=src.litres,"group debit exceeds finite source");
+                if(total>0){src.litres-=total;++src.revision;wake(src.id);}
+            } else if(total>0) {
+                auto& ledger=accounting_.at(src.material_id);
+                ledger.injected=checked_sum(ledger.injected,total);
+            }
+            for(const auto& request:requests) {
+                auto& link=links_.at(request.link_id);
+                const auto admitted=request.granted;
+                // A positive physical transfer preserves only its sub-litre
+                // residue; a denied transfer never banks a new credit.
+                link.discharge_remainder=admitted>0?request.next_fraction:0;
+                if(admitted==0)continue;
+                auto& first=link.segments.front();
+                push(first,admitted,link.local_tick+first.travel_ticks);
+                link.volume_litres=checked_sum(link.volume_litres,admitted);
+                link.lifetime_admitted=checked_sum(link.lifetime_admitted,admitted);
+                link.last_admitted_litres=admitted;
+                link.last_admitted_lps=static_cast<double>(admitted)/kTickSeconds;
+                report.admitted=checked_sum(report.admitted,admitted);
+            }
+        }
     }
     void push(WetSegment& s,Litres volume,std::uint64_t ready) {
         if(volume<=0)return;
@@ -488,7 +647,7 @@ private:
             s.fifo.back().litres=checked_sum(s.fifo.back().litres,volume);
         else s.fifo.push_back({volume,ready});
     }
-    void advance(Link& l,StepReport& report) {
+    void advance_delivery(Link& l,StepReport& report) {
         ++l.local_tick;
         Litres delivered_local=0;
         // Process downstream first: no parcel may traverse multiple stages
@@ -528,26 +687,9 @@ private:
                 if(!seg.fifo.front().litres)seg.fifo.pop_front();
             }
         }
-        l.last_head_difference_m=reservoir(l.portal.source).head()-
-                                 reservoir(l.portal.destination).head();
-        l.effective_area_m2=(l.portal.open &&
-            reservoir(l.portal.source).head()>l.portal.sill_m) ? l.portal.area_m2 : 0.0;
-        const Litres input=attempt_input(l);
-        if(input) {
-            auto& first=l.segments.front();
-            push(first,input,l.local_tick+first.travel_ticks);
-            l.volume_litres=checked_sum(l.volume_litres,input);
-            l.lifetime_admitted=checked_sum(l.lifetime_admitted,input);
-            report.admitted=checked_sum(report.admitted,input);
-        }
-        l.last_admitted_litres=input;
         l.last_delivered_litres=delivered_local;
-        l.last_admitted_lps=static_cast<double>(input)/kTickSeconds;
         l.last_delivered_lps=static_cast<double>(delivered_local)/kTickSeconds;
-        if(input>0) l.phase=l.ever_reached_destination ?
-            LinkPhase::Transfer : LinkPhase::Advance;
-        else if(l.volume_litres>0) l.phase=LinkPhase::Drain;
-        else l.phase=LinkPhase::Dormant;
     }
+
 };
 } // namespace sandbox::fluids
