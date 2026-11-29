@@ -58,6 +58,15 @@ int main() {
     }
     assert(flow.routes().at(id).certified);
     assert(flow.core().link(l).endpoint_certified);
+    const auto bottom=flow.routes().at(id).receiver;
+    assert(bottom.x>119.0); // do not materialize the intermediate brush crater
+    auto overlapping_add=flow.preflight(bottom,2.0,true,1,terrain);
+    assert(overlapping_add.touches_water && !overlapping_add.allowed);
+    auto overlapping_remove=flow.preflight(bottom,2.0,false,1,terrain);
+    assert(overlapping_remove.touches_water && !overlapping_remove.allowed);
+    auto far_solid=flow.preflight({170.0,30.0,20.0},1.0,true,1,terrain);
+    assert(far_solid.allowed && !far_solid.touches_water);
+
     assert(flow.core().link(l).segments.size()>=4);
     assert(flow.core().ledger("hydro:water").exact());
     // The path now contains ~20 causal segments; allow every FIFO delay to elapse.

@@ -99,6 +99,36 @@ public:
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
                std::isfinite(edit.y) && std::isfinite(edit.z),
                "invalid DFL3 preflight brush");
+        // DFL3 protects all owned hydraulic geometry, even outside the
+        // original lake's radial influence. Adding solid across a wet link
+        // could teleport water through terrain; basin remapping is DFL4.
+        for(const auto& [owner,route]:routes_) {
+            (void)owner;
+            const auto& points=route.points;
+            if(add) {
+                for(std::size_t i=1;i<points.size();++i) {
+                    const WorldPoint delta=points[i]-points[i-1];
+                    const auto from=edit-points[i-1];
+                    const auto norm=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
+                    if(norm<1e-9)continue;
+                    const auto fraction=std::clamp(
+                        (from.x*delta.x+from.y*delta.y+from.z*delta.z)/norm,0.0,1.0);
+                    const auto nearest=points[i-1]+delta*fraction;
+                    if(length(edit-nearest)<radius+0.5) {
+                        out.touches_water=true;
+                        return out; // BLOCK until conservative remap DFL4
+                    }
+                }
+            }
+            if(route.certified) {
+                const auto center=route.receiver;
+                if(std::hypot(edit.x-center.x,edit.z-center.z)<radius+6.0 &&
+                   std::abs(edit.y-center.y)<radius+7.0) {
+                    out.touches_water=true;
+                    return out; // no modification to live capacity C(h)
+                }
+            }
+        }
         const auto cx=StaticRecipe::cell(edit.x,recipe_.period)*recipe_.period+recipe_.center_x;
         const auto cz=StaticRecipe::cell(edit.z,recipe_.period)*recipe_.period+recipe_.center_z;
         const double dx=edit.x-cx,dz=edit.z-cz,dist=std::hypot(dx,dz);
@@ -265,7 +295,9 @@ private:
         // crater: require a travelled descent, a closed downstream boundary,
         // an actual lower SDF floor and solid lateral boundaries. If still
         // open downstream, keep advancing without creating a false basin.
-        constexpr double min_travel_m=24.0;
+        // The first controlled ED-DFL domain uses a channel with a distinct
+        // descending reach, not the cavity of a single intermediate brush.
+        constexpr double min_travel_m=30.0;
         if(length(next-route.points.front())<min_travel_m ||
            next.y>recipe_.head-5.0)return;
         const WorldPoint ahead={
