@@ -194,11 +194,11 @@ func _finish(exit_code: int) -> void:
     if exit_code==0 and _next_edit<edits.size():
         exit_code=7
     if exit_code==0 and mode=="gate":
-        if _first_transfer_ms<=0 or _first_transfer_ms>250 or
+        if (_first_transfer_ms<=0 or _first_transfer_ms>250 or
            _first_visual_ms<=0 or _first_visual_ms>500 or
            not _saw_certified or _max_receiver<=0 or not _after_closed_upstream_dry or
            source_volume>=int(runtime.fluid_config["initial_volume_litres"]) or
-           float(render["publication_p95_ms"])>2 or _screenshots<2:
+           float(render["publication_p95_ms"])>2 or _screenshots<2):
             exit_code=8
     if exit_code==0 and (mode=="survey_off" or mode=="survey_on") and _frames.size()<1000:
         exit_code=9

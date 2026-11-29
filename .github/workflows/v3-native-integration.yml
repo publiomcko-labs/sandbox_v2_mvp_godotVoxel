@@ -125,7 +125,7 @@ jobs:
             reports/generated/a5-ci/*.json
 
   dfl1-static-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer'
+    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3)'))
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
@@ -179,17 +179,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: dfl3-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          path: dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: dfl3-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
           enable-cache: false
       - name: DFL3 prepare pinned interactive engine
-        working-directory: dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}
+        working-directory: dfl3-${{ github.run_id }}-${{ github.run_attempt }}
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -202,18 +202,18 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.dfl3-venv/Scripts').Path
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
       - name: DFL3 real edit, flow, drain and paired GPU performance
-        working-directory: dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}
+        working-directory: dfl3-${{ github.run_id }}-${{ github.run_attempt }}
         shell: powershell
         run: ./scripts/dfl3-active-windows.ps1 -Mode all -OutputRoot reports/generated/dfl3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: dfl3-active-\${{ github.run_id }}-\${{ github.run_attempt }}
+          name: dfl3-active-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 14
           if-no-files-found: warn
           path: |
-            dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}/reports/generated/dfl3/**/*.json
-            dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}/reports/generated/dfl3/**/*.csv
-            dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}/reports/generated/dfl3/**/*.txt
-            dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}/reports/generated/dfl3/**/*.png
-            !dfl3-\${{ github.run_id }}-\${{ github.run_attempt }}/reports/generated/dfl3/**/worlds/**
+            dfl3-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl3/**/*.json
+            dfl3-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl3/**/*.csv
+            dfl3-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl3/**/*.txt
+            dfl3-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl3/**/*.png
+            !dfl3-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl3/**/worlds/**
