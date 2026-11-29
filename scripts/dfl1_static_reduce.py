@@ -25,7 +25,7 @@ def main():
         assert obj["generator_version"]=="v3_4_dfl_static_v1"
         profiles[path.parent.name]=obj
     assert on["frames"]>1000 and off["frames"]>1000
-    assert len(profiles)==8, f"expected 8 profiles, got {list(profiles)}"
+    assert len(profiles)==9, f"expected 9 profiles, got {list(profiles)}"
     assert len({m["seed"] for m in profiles.values()})==1
     assert len({m["profile"] for m in profiles.values()})==1
     assert all(m["surface"]["individual_hydraulic_ticks"]==0 for m in profiles.values() if m["visible"])
