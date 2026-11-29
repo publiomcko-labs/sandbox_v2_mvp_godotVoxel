@@ -374,6 +374,11 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["owner"]=String::utf8(owner.c_str());
             data["certified"]=route.certified;
             data["unknown"]=route.unavailable;
+            data["certificate_state"]=String::utf8(route.certificate_state.c_str());
+            data["certificate_probe_sdf"]=route.certificate_probe_sdf;
+            data["certificate_bottom_m"]=route.certificate_bottom_m;
+            data["certificate_position"]=Vector3(route.certificate_position.x,
+                 route.certificate_position.y,route.certificate_position.z);
             PackedVector3Array points;
             for(const auto& p:route.points)
                 points.push_back(Vector3(p.x,p.y,p.z));

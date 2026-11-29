@@ -50,6 +50,10 @@ struct Route {
     std::uint64_t revision=0;
     std::size_t discovery_probes=0;
     bool certified=false,unavailable=false;
+    std::string certificate_state="not_evaluated";
+    double certificate_probe_sdf=0;
+    double certificate_bottom_m=0;
+    WorldPoint certificate_position;
     WorldPoint receiver;
 };
 struct Frame {
@@ -267,6 +271,7 @@ private:
     }
     void discover_one(Route& route,SdfAuthority& authority,std::uint64_t rev) {
         ensure(rev>=route.revision,"DFL3 discovery snapshot went backwards");
+        route.certificate_state="advance";
         const auto end=route.points.back();
         const auto next=WorldPoint{end.x+1.5*route.direction.x,
                                    end.y-0.45,
@@ -274,16 +279,18 @@ private:
         double air=0;
         ++route.discovery_probes;
         if(!authority.sample(next,rev,air)) {
+            route.certificate_state="next_unknown";
             route.unavailable=true;
             return;
         }
         route.unavailable=false;
-        if(air<=0.1) return; // unknown/solid cannot be treated as water.
+        if(air<=0.1) {route.certificate_state="next_solid";return;} // solid barrier
         // Below the front, a legitimate solid floor should eventually stop
         // a descent. Never step through unprobed solid.
         double floor_sdf=0;
         ++route.discovery_probes;
         if(!authority.sample({next.x,next.y-1.2,next.z},rev,floor_sdf)) {
+            route.certificate_state="floor_check_unknown";
             route.unavailable=true;
             return;
         }
@@ -299,16 +306,18 @@ private:
         // descending reach, not the cavity of a single intermediate brush.
         constexpr double min_travel_m=30.0;
         if(length(next-route.points.front())<min_travel_m ||
-           next.y>recipe_.head-5.0)return;
+           next.y>recipe_.head-5.0) {route.certificate_state="short_path";return;}
+        route.certificate_position=next;
         const WorldPoint ahead={
             next.x+route.direction.x*1.5,next.y-0.45,
             next.z+route.direction.z*1.5};
         double ahead_sdf=0;
         ++route.discovery_probes;
         if(!authority.sample(ahead,rev,ahead_sdf)) {
-            route.unavailable=true;return;
+            route.certificate_state="terminal_unknown";route.unavailable=true;return;
         }
-        if(ahead_sdf>0.1)return; // still a channel, not a closed basin
+        route.certificate_probe_sdf=ahead_sdf;
+        if(ahead_sdf>0.1) {route.certificate_state="downstream_open";return;} // still a channel
         // One-metre downward scan, bounded to 12 metres at the verified
         // terminal centre. Never equate UNKNOWN to either solid or liquid.
         bool has_floor=false;
@@ -318,7 +327,7 @@ private:
             double v=0;
             ++route.discovery_probes;
             if(!authority.sample(below,rev,v)) {
-                route.unavailable=true;return;
+                route.certificate_state="floor_scan_unknown";route.unavailable=true;return;
             }
             if(v<=-0.1) {
                 // The previous 1m sample was confirmed AIR. Use that
@@ -330,31 +339,37 @@ private:
                 break;
             }
         }
-        if(!has_floor)return;
+        if(!has_floor) {route.certificate_state="no_floor";return;}
+        route.certificate_bottom_m=bottom;
         const double test_y=bottom+0.75;
         double pocket_air=0;
         ++route.discovery_probes;
         if(!authority.sample({next.x,test_y,next.z},rev,pocket_air)) {
-            route.unavailable=true;return;
+            route.certificate_state="pool_air_unknown";route.unavailable=true;return;
         }
-        if(pocket_air<=0.1)return;
+        route.certificate_probe_sdf=pocket_air;
+        if(pocket_air<=0.1) {route.certificate_state="pool_solid";return;}
         // Two perpendicular walls plus a solid downstream termination.
         // The upstream channel remains deliberately OPEN.
         const WorldPoint lateral{-route.direction.z,0,route.direction.x};
+        int wall_index=0;
         for(const auto& offset: {
                 lateral*8.0,lateral*(-8.0),route.direction*8.0}) {
             double wall=0;
             ++route.discovery_probes;
             if(!authority.sample({next.x+offset.x,test_y,
                                   next.z+offset.z},rev,wall)) {
+                route.certificate_state="wall_unknown_"+std::to_string(wall_index);
                 route.unavailable=true;return;
             }
-            if(wall>=-0.1)return;
+            route.certificate_probe_sdf=wall;
+            if(wall>=-0.1) {route.certificate_state="wall_open_"+std::to_string(wall_index);return;}
+            ++wall_index;
         }
         // A short final fall into the certified pocket is owned by the
         // same link: its parcels retain causal travel delay and FIFO mass.
         const double drop=next.y-(bottom+0.5);
-        if(drop<=0.2)return;
+        if(drop<=0.2) {route.certificate_state="fall_too_short";return;}
         core_.append_segment(route.id,{drop,0.7,drop});
         route.points.push_back({next.x,bottom+0.5,next.z});
         route.revision=rev;
@@ -368,6 +383,7 @@ private:
                            {bottom+3.0,max_litres}}),0,rev);
         core_.certify_endpoint(route.id,receiver);
         route.receiver=next;route.certified=true;
+        route.certificate_state="certified";
     }
 };
 } // namespace sandbox::fluids
