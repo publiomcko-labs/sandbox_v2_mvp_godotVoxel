@@ -152,6 +152,42 @@ void test_scarce_origin_splits_without_double_debit() {
     std::cout<<"DFL2_SCARCE_MULTI_EXIT_PASS\n";
 }
 
+void test_blocked_link_sleeps_without_losing_owned_mass() {
+    auto c=make_core();Geometry geom;
+    c.add_finite("source","hydro:water",curve(120000,20),120000);
+    c.add_finite("receiver","hydro:water",curve(100,2),0);
+    c.add_link("pipe",gate("pipe","source","receiver"),geom);
+    bool slept=false;
+    for(int i=0;i<250;++i) {
+        c.tick();all(c);
+        if(c.active_link_count()==0 && c.link("pipe").volume_litres>0) {
+            slept=true;break;
+        }
+    }
+    assert(slept);
+    assert(c.reservoir("source").activity==Activity::Stable);
+    assert(c.reservoir("receiver").activity==Activity::Stable);
+    assert(c.link("pipe").phase==LinkPhase::Dormant);
+    const auto held=c.link("pipe").volume_litres;
+    assert(held>0);
+    for(int i=0;i<50;++i) {
+        auto r=c.tick();
+        assert(r.processed_link_ticks==0 && r.individual_reservoir_ticks==0);
+        assert(c.link("pipe").volume_litres==held);
+    }
+    c.set_portal_open("pipe",false);
+    c.drain("receiver",100);
+    bool delivered=false;
+    for(int i=0;i<100;++i) {
+        c.tick();all(c);
+        if(c.reservoir("receiver").litres>0){delivered=true;break;}
+    }
+    assert(delivered);
+    assert(c.link("pipe").lifetime_delivered>=100);
+    assert(c.ledger("hydro:water").exact());
+    std::cout<<"DFL2_BLOCKED_SLEEP_AND_WAKE_PASS\n";
+}
+
 void test_fixed_boundaries() {
     auto c=make_core();Geometry geom;
     c.add_fixed_head("ocean_in","hydro:water",19);
@@ -294,6 +330,7 @@ int main() {
     test_causal_channel_and_pause();
     test_parallel_sharing_and_capacity();
     test_scarce_origin_splits_without_double_debit();
+    test_blocked_link_sleeps_without_losing_owned_mass();
     test_fixed_boundaries();
     test_viscosity_and_incompatibility();
     test_determinism_and_debt();
