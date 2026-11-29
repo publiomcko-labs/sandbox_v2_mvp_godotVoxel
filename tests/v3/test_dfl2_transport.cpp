@@ -307,6 +307,21 @@ void test_fractional_lava_and_fifo_budget() {
              <<segment.fifo.size()<<"\n";
 }
 
+void test_dfl21_sill_reproduction() {
+    auto c=make_core();Geometry geom;
+    c.add_finite("sill_dam","hydro:water",curve(1000,20),501);
+    c.add_finite("sill_receiver","hydro:water",curve(100000,20),0);
+    auto portal=gate("sill_gate","sill_dam","sill_receiver","hydro:water",10);
+    portal.area_m2=100; portal.coefficient=1;portal.max_lps=100000000;
+    c.add_link("sill_gate",portal,geom);
+    assert(c.reservoir("sill_dam").capacity.volume_at(10)==500);
+    c.tick();c.audit();
+    // Legacy bug: transfers 250 L although only 1 L is above the opening.
+    assert(c.reservoir("sill_dam").litres>=500);
+    assert(c.link("sill_gate").last_admitted_litres==1);
+    std::cout<<"DFL21_SILL_BOUND_PASS\n";
+}
+
 void test_stable_scaling_and_invalid() {
     auto c=make_core();Geometry geom;
     for(int i=0;i<4000;++i){
@@ -335,6 +350,7 @@ int main() {
     test_viscosity_and_incompatibility();
     test_determinism_and_debt();
     test_fractional_lava_and_fifo_budget();
+    test_dfl21_sill_reproduction();
     test_stable_scaling_and_invalid();
     std::cout<<"DFL2_CORE_PASS\n";
 }
