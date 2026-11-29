@@ -321,9 +321,11 @@ private:
                 route.unavailable=true;return;
             }
             if(v<=-0.1) {
-                // Conservative bottom is just above the first solid sample;
-                // quantised capacity cannot claim the solid voxel as liquid.
-                bottom=below.y+0.25;
+                // The previous 1m sample was confirmed AIR. Use that
+                // verified point as the conservative receiving floor: an
+                // interpolated position just above a solid voxel may still
+                // lie inside solid SDF, especially with sharp edits.
+                bottom=below.y+1.0;
                 has_floor=true;
                 break;
             }

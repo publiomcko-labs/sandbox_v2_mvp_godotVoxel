@@ -59,6 +59,12 @@ int main() {
     assert(flow.routes().at(id).certified);
     assert(flow.core().link(l).endpoint_certified);
     const auto bottom=flow.routes().at(id).receiver;
+    const auto& receiving=flow.core().reservoir(flow.core().link(l).portal.destination);
+    const auto lowest=receiving.capacity.points.front().head_m;
+    double lower_sdf=0;
+    assert(terrain.sample({bottom.x,lowest,bottom.z},1,lower_sdf));
+    assert(lower_sdf>0.1); // receiving surface cannot start within terrain solid
+
     assert(bottom.x>119.0); // do not materialize the intermediate brush crater
     auto overlapping_add=flow.preflight(bottom,2.0,true,1,terrain);
     assert(overlapping_add.touches_water && !overlapping_add.allowed);
