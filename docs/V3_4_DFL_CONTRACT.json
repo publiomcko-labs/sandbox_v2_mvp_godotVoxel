@@ -31,11 +31,19 @@
     {
       "id": "DFL2",
       "status": "PASS",
-      "commit": "6c0b1c29a8cd3c056828781a6d2ec22cc7b3aae3",
-      "core": "PASS GCC/MSVC DFL2 fixtures, DFL1 bootstrap and 8-link benchmark run 46306746195",
+      "commit": "5ac383b6c8f4ab4e975accbadf9d21782133461e",
+      "core": "PASS initial DFL2 GCC/MSVC 46306746195; DFL2.1 discharge and two-phase apportionment GCC/MSVC 46309850835",
       "native": "PASS A5/V3.1-V3.3 + DFL1 headless on identical runtime 6021506a5bf1ac87c549e9d01890c483de69f24c, run 46306231386",
       "gpu": "PASS DFL1 static GPU regression on identical runtime 6021506a5bf1ac87c549e9d01890c483de69f24c, run 46306231386",
-      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46306231386/artifacts/15328710200"
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46306231386/artifacts/15328710200",
+      "dfl21": {
+        "status": "PASS",
+        "validated_commit": "5ac383b6c8f4ab4e975accbadf9d21782133461e",
+        "core_runtime_commit": "214efdbf05c5b19ff351c4106af43720681787b4",
+        "run_id": 46309850835,
+        "reproduced_bug_run": 46309396280,
+        "message": "Sill C(h) safe debit and two-phase integer, deterministic fair allocation; Windows negative assertion exit guard fixed"
+      }
     },
     {
       "id": "DFL3",
@@ -387,7 +395,60 @@
         "4096 packets per segment; backpressure suspends admission with every litre retained in the link.",
         "Orifice and speed laws are bounded approximations, not CFD/pressurized full cavities.",
         "GPU evidence is DFL1 stability regression only, not visual proof of DFL2 channel or fall."
-      ]
+      ],
+      "dfl21": {
+        "status": "PASS",
+        "date": "2026-11-29",
+        "validated_commit": "5ac383b6c8f4ab4e975accbadf9d21782133461e",
+        "hydraulic_commit": "214efdbf05c5b19ff351c4106af43720681787b4",
+        "reproduced_bug": {
+          "run_id": 46309396280,
+          "assertion": "501L source, 500L below 10m sill, legacy source overdraws into sub-sill volume",
+          "gcc": "FAIL reproduced as expected",
+          "windows": "Assertion reported but previous positive-only errorlevel guard marked job successful; fixed"
+        },
+        "verification": {
+          "run_id": 46309850835,
+          "gcc": "PASS",
+          "msvc": "PASS",
+          "negative_exit_guard": "PASS"
+        },
+        "limits": {
+          "single_sill_initial_litres": 501,
+          "single_sill_below_litres": 500,
+          "single_sill_admitted_litres": 1,
+          "unequal_sills_source_litres": 501,
+          "unequal_sills_above_low_sill": 51,
+          "unequal_sills_admitted_total": 51,
+          "competing_equal_outlets_litres_each": 60,
+          "competing_equal_outlets_total": 120,
+          "blocked_fractional_discharge_credit": "RESET_WHEN_BLOCKED"
+        },
+        "microbenchmark": {
+          "reference": "8 active links, 6000 static basins, 160 warmup ticks, 4096 timed samples, 20Hz, budget8",
+          "gcc": {
+            "p95_ms": 0.005451,
+            "p99_ms": 0.005992,
+            "max_ms": 0.029108
+          },
+          "msvc": {
+            "p95_ms": 0.0127,
+            "p99_ms": 0.0176,
+            "max_ms": 0.0548
+          },
+          "pass_limit_p95_ms": 2
+        },
+        "architecture": [
+          "C++20 header-only kernel and tests only; no Godot runtime or graphics touched",
+          "Demand snapshot after downstream parcel progression; integer head band allocation per origin; 64-bit portable quotient/remainder; rotating tie breaker",
+          "No source may transfer below any portal sill C(h); fractional remainder kept only for physically eligible sublitre discharge; blocked transfers have no carry",
+          "No extra full GPU campaign requested; DFL1 graphics unchanged"
+        ],
+        "provenance": {
+          "core_workflow_run": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46309850835",
+          "reproduction_workflow_run": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46309396280"
+        }
+      }
     }
   ]
 }
