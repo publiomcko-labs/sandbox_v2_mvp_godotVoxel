@@ -23,8 +23,8 @@ func _boot() -> void:
     runtime.dfl_flow_enabled = active
     runtime.dfl_benchmark_wet_edits = not active
     root.add_child(runtime)
-    if not runtime.running or runtime.world.has_node("Water") or
-        runtime.fluid_config.is_empty() or runtime.terrain==null:
+    if (not runtime.running or runtime.world.has_node("Water")
+            or runtime.fluid_config.is_empty() or runtime.terrain==null):
         push_error("DFL3_SCENE_BOOT_FAIL")
         quit(4)
         return
