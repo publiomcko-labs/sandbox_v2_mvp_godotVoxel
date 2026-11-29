@@ -430,6 +430,30 @@ void test_dfl21_blocked_fractional_residue() {
     std::cout<<"DFL21_BLOCKED_FRACTION_RESET_PASS\n";
 }
 
+void test_dfl3_adjacent_fifo_saturation() {
+    struct TwoSegments : GeometryProvider {
+        std::vector<SegmentGeometry> describe(const Id&) const override {
+            return {{1.0,10.0,0.0},{1000.0,10.0,0.0}};
+        }
+    } path;
+    auto core=make_core();
+    core.add_fixed_head("source","hydro:water",40);
+    core.add_finite("receiver","hydro:water",curve(1000000,15),0);
+    auto gate_value=gate("fifo_pair","source","receiver");
+    gate_value.max_lps=1000;
+    core.add_link("fifo_pair",gate_value,path);
+    for(int tick=0;tick<4650;++tick) {
+        core.tick();
+        core.audit();
+        const auto& l=core.link("fifo_pair");
+        assert(l.segments[0].litres>=0 && l.segments[1].litres>=0);
+        assert(l.segments[1].fifo.size()<=kMaxParcelsPerSegment);
+        assert(l.volume_litres==l.segments[0].litres+l.segments[1].litres);
+    }
+    assert(core.ledger("hydro:water").exact());
+    std::cout<<"DFL3_ADJACENT_FIFO_BACKPRESSURE_PASS\n";
+}
+
 void test_stable_scaling_and_invalid() {
     auto c=make_core();Geometry geom;
     for(int i=0;i<4000;++i){
@@ -462,6 +486,7 @@ int main() {
     test_dfl21_multi_sill_head_bands();
     test_dfl21_order_independent_fairness();
     test_dfl21_blocked_fractional_residue();
+    test_dfl3_adjacent_fifo_saturation();
     test_stable_scaling_and_invalid();
     std::cout<<"DFL2_CORE_PASS\n";
 }
