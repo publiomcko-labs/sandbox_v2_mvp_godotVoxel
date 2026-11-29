@@ -21,12 +21,12 @@
     },
     {
       "id": "DFL1",
-      "status": "IN_PROGRESS",
-      "commit": null,
-      "core": null,
-      "native": null,
-      "gpu": null,
-      "evidence": null
+      "status": "PASS",
+      "commit": "5c52b951e767013975a839cbf51ae68721e59aea",
+      "core": "PASS GCC/MSVC C++20 registry, ID and capacity fixture, run 46300683683",
+      "native": "PASS A5/V3.1–3.3 regressions, DFL mod/SDF real-sample and SQLite clean close, run 46303182407",
+      "gpu": "PASS 6 cold starts, paired GL 1080p ON/OFF, 130m and screenshots, run 46303182407",
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46303182407/artifacts/15326781917"
     },
     {
       "id": "DFL2",
@@ -123,7 +123,7 @@
       "limitations_require_explicit_owner_acceptance": true
     }
   },
-  "next_stage": "DFL1",
+  "next_stage": "DFL2",
   "results": [
     {
       "stage": "DFL0",
@@ -180,6 +180,124 @@
         "Frame-start intervals do not establish pixel presentation time or PERF-60 qualification",
         "Single cold run; not a statistical startup p95",
         "DFL1+ physics, water visuals and conservation are not yet implemented"
+      ]
+    },
+    {
+      "stage": "DFL1",
+      "date": "2026-11-29",
+      "status": "PASS",
+      "validated_commit": "5c52b951e767013975a839cbf51ae68721e59aea",
+      "functional_gates": {
+        "procedural_shared_sdf": "PASS native generated SDF sample and renderer mask, compatible with V3.3",
+        "first_patch_after_terrain": "PASS 6/6 <=1000ms",
+        "wet_coverage_130m": "PASS 5/5 sampled wet points, all outside LOD0 in GPU visual test",
+        "real_lake_island_rim_ocean": "PASS native smoke, GPU screenshots; coastal shoreline not individually imaged",
+        "initially_resting_no_global_fill": "PASS 0 individual hydraulic ticks",
+        "cplusplus_registry_deterministic": "PASS GCC/MSVC",
+        "gpu_p95_publication": "PASS",
+        "paired_static_fps_p95_p99": "PASS",
+        "native_a5_v31_v32_v33": "PASS"
+      },
+      "run_ids": {
+        "core": 46300683683,
+        "native": 46303182407,
+        "gpu": 46303182407
+      },
+      "artifact_id": 15326781917,
+      "native_artifact_id": 15327111225,
+      "environment": {
+        "host": "DESKTOP-SAFGO15",
+        "cpu": "Intel Xeon E5-2690 v4",
+        "gpu": "NVIDIA GeForce GTX 1050 Ti",
+        "driver": "32.0.15.8157",
+        "render": "GL Compatibility",
+        "resolution": "1920x1080",
+        "vsync": "on",
+        "seed": 20261119,
+        "profile": "hydro:static_water",
+        "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+        "native_sha256": "928F6F34268C2F28DEE5B545A0FEB39C24298C02BACDB26780005EC7CDA729B8"
+      },
+      "cold": [
+        {
+          "case": "lake",
+          "boot_to_water_ms": [
+            1930.743,
+            1703.318,
+            1718.382
+          ],
+          "after_terrain_ms": [
+            7.112,
+            8.658,
+            11.895
+          ]
+        },
+        {
+          "case": "ocean",
+          "boot_to_water_ms": [
+            1688.446,
+            1691.065,
+            1689.073
+          ],
+          "after_terrain_ms": [
+            5.687,
+            5.438,
+            5.659
+          ]
+        }
+      ],
+      "static_renderer": {
+        "publication_p95_ms_survey": 0.174,
+        "publication_p95_ms_cold_range": [
+          0.188,
+          0.267
+        ],
+        "publication_p95_ms_visual": 0.211,
+        "packing_p95_ms_survey": 5.996,
+        "packing_p95_ms_cold_range": [
+          5.903,
+          8.039
+        ],
+        "published_tiles_survey": 113,
+        "individual_hydraulic_ticks": 0,
+        "sampled_130m_wet_covered": 5,
+        "sampled_130m_outside_lod0_covered": 5
+      },
+      "paired": {
+        "warmup_s": 12,
+        "measured_s": 34,
+        "off": {
+          "frames": 2039,
+          "mean_fps": 59.966184253465215,
+          "p95_ms": 17.566999,
+          "p99_ms": 18.127001,
+          "max_ms": 30.535,
+          "over_20ms": 2,
+          "over_33ms": 0
+        },
+        "on": {
+          "frames": 2039,
+          "mean_fps": 59.96712422201726,
+          "p95_ms": 17.617001,
+          "p99_ms": 18.312,
+          "max_ms": 32.908001,
+          "over_20ms": 13,
+          "over_33ms": 0
+        },
+        "delta": {
+          "fps_loss_pct": -0.0015674976884860724,
+          "p95_ms": 0.050001999999999214,
+          "p99_ms": 0.18499900000000125
+        }
+      },
+      "limits": [
+        "First mesh publication time is a CPU proxy, not the first displayed pixel timestamp",
+        "Packing is measured separately from scene publication: about 6ms p95 per active tile; DFL ON showed 13 >20ms intervals versus 2 OFF",
+        "Lake rim retains a narrow dark contact-shadow band on steep shore; functional seam and coverage checks pass, cosmetic review is advised",
+        "Static ocean screenshot shows sea surface, not a separate coastal cross-section",
+        "Dry isolated caverns are protected by a localized SDF shell and spatial water mask, but no 3D cave-fill simulation exists in DFL1",
+        "No reservoir solver, portal/link, wet-terrain edits or midflow save until DFL2–DFL5",
+        "Full 360-degree VIEW-130, PERF-60 and first-presented-pixel timing not qualified"
       ]
     }
   ]
