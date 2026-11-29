@@ -81,7 +81,7 @@ $environment=[ordered]@{
     warmup_s=12
     measured_s=34
     seed=20261119
-    workload='five matching finite SDF removal brushes at the lake rim and downstream trench'
+    workload='four matching finite SDF removal brushes ending at the locally sealed receiving pocket'
     notes='Frame-start intervals; dynamic flow volatile and disposable, no DFL5 journal.'
 }
 $environment | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $report 'environment.json') -Encoding UTF8

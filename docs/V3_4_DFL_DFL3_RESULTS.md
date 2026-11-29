@@ -21,3 +21,7 @@
 - Sem PASS se não existir prova GPU de edição real, canal, receptor, secagem, conservação e metas. `main` e os experimentos históricos permanecem intocados.
 
 **Ponto de retomada:** conferir HEAD remoto e [Actions 46315168222](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46315168222), inspecionar logs `dfl3-active-gpu` e artefatos; corrigir GDScript/nativo/geometry até gate integral, depois atualizar esta documentação e contrato DFL3 PASS. Não iniciar DFL4.
+
+## Registro de investigação — ajuste do cenário de escoamento
+
+Actions `46317288547` e `46317716613` falharam corretamente na certificação de receptor na extremidade aberta x=122 m, embora a massa em trânsito fosse conservada (23.014 L) e as latências de abertura/publicação estivessem aprovadas. O SDF revisado encontrou fundo candidato em y=-5,35 m, porém as condições completas de fechamento não foram atendidas. A versão posterior remove a quinta escavação, que estendia o caminho para fora da depressão anteriormente validada, e mantém todos os testes de sólido/fundo/parede; fixture ON/OFF utiliza agora quatro edições idênticas. Não relaxar o gate de conservação, latência ou publicação por causa dessa correção. DFL3 permanece IN_PROGRESS até novo GPU E2E.

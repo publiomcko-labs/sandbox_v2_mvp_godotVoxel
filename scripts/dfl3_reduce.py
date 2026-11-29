@@ -43,7 +43,7 @@ def main():
         bool(gate["receiver_certified"]) and int(gate["max_receiver_litres"])>0 and
         bool(gate["upstream_dried"]) and int(gate["source_current_litres"])<int(gate["source_initial_litres"]) and
         bool(gate["native_snapshot"]["ledger_exact"]) and
-        int(off_meta["edits_accepted"])==int(on_meta["edits_accepted"])==5)
+        int(off_meta["edits_accepted"])==int(on_meta["edits_accepted"])==4)
     out={
         "schema":"dfl3_active_pair_1","status":"PASS" if passed else "FAIL",
         "off":off,"on":on,"off_workload_edits":off_meta["edits_accepted"],

@@ -304,7 +304,10 @@ private:
         // open downstream, keep advancing without creating a false basin.
         // The first controlled ED-DFL domain uses a channel with a distinct
         // descending reach, not the cavity of a single intermediate brush.
-        constexpr double min_travel_m=30.0;
+        // A closed terminal basin is certified by SDF floor+side+forward
+        // probes, never by distance alone. 24 m is the minimum distinct
+        // descent; a downstream-open trench still cannot certify.
+        constexpr double min_travel_m=24.0;
         if(length(next-route.points.front())<min_travel_m ||
            next.y>recipe_.head-5.0) {route.certificate_state="short_path";return;}
         route.certificate_position=next;

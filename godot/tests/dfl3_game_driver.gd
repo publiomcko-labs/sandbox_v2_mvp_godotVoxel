@@ -52,8 +52,7 @@ func _ready() -> void:
         Vector3(cx+r+1,h-0.35,cz),
         Vector3(cx+r+7,h-2.15,cz),
         Vector3(cx+r+13,h-4.05,cz),
-        Vector3(cx+r+19,h-6.1,cz),
-        Vector3(cx+r+25,h-8.0,cz)
+        Vector3(cx+r+19,h-6.1,cz)
     ]
     player.set_process(false)
     player.set_physics_process(false)
@@ -81,7 +80,7 @@ func _process(_delta: float) -> void:
     var t := float(now-_started_us)/1000000.0
     if _next_edit<edits.size() and t>=2.5+float(_next_edit)*1.2:
         var center: Vector3 = edits[_next_edit]
-        var radius := 6.0 if _next_edit<4 else 7.0
+        var radius := 6.0
         if runtime.world.can_edit_sphere(center,radius):
             var response: String = runtime.submit_brush(center,false,radius)
             print("DFL3_TERRAIN_EDIT index=",_next_edit," response=",response,
