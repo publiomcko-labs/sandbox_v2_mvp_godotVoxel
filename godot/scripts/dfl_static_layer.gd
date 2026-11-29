@@ -229,6 +229,34 @@ func intersects_edit(center: Vector3,radius: float) -> bool:
     return (wet_lake and absf(center.y-float(profile["lake_head_m"]))<radius+8.0) or \
         (wet_ocean and absf(center.y-float(profile["ocean_head_m"]))<radius+20.0)
 
+func sample_coverage(radius_m: float = 130.0) -> Dictionary:
+    # Event-driven diagnostic only; never used by the per-frame renderer.
+    var expected := 0
+    var covered := 0
+    var outside_lod0 := 0
+    var covered_outside_lod0 := 0
+    var origin := player.global_position
+    for i in range(8):
+        var a := float(i)*TAU/8.0
+        var x := origin.x+cos(a)*radius_m
+        var z := origin.z+sin(a)*radius_m
+        var kind := "ocean" if Recipe.ocean_mask(x,z,profile)>0.0 else "lake"
+        if _field(x,z,kind) <= 0.0:
+            continue
+        expected += 1
+        var key := Vector2i(floori(x/float(TILE_M)),floori(z/float(TILE_M)))
+        var present := _tiles.has(key)
+        if present:
+            covered += 1
+        var bounds := AABB(Vector3(x-2.0,-12.0,z-2.0),Vector3(4.0,26.0,4.0))
+        if not terrain.is_area_meshed(bounds,0):
+            outside_lod0 += 1
+            if present:
+                covered_outside_lod0 += 1
+    return {"sample_radius_m":radius_m,"expected_wet_points":expected,
+        "covered_wet_points":covered,"outside_lod0_wet_points":outside_lod0,
+        "covered_outside_lod0":covered_outside_lod0}
+
 func get_report() -> Dictionary:
     return {
         "schema":"dfl1_static_1",

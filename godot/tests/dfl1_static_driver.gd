@@ -96,6 +96,12 @@ func _process(_delta: float) -> void:
         elif _visual_phase==1:
             camera.look_at(Vector3(0,0,-260),Vector3.UP)
             if int(layer.get_report()["published_tiles"])>_origin_published+1 and now-_visual_stage_us>=3000000:
+                var coverage: Dictionary = layer.sample_coverage(130.0)
+                print("DFL1_COVERAGE_130 ",JSON.stringify(coverage))
+                if int(coverage["expected_wet_points"])<4 or int(coverage["covered_wet_points"])!=int(coverage["expected_wet_points"]):
+                    push_error("DFL1_130M_LIQUID_COVERAGE_FAIL")
+                    get_tree().quit(13)
+                    return
                 _snapshot("ocean")
                 _end()
         if t>27:
