@@ -18,6 +18,13 @@ $run=[long]$approved.run_ids.native
 $hash=[string]$approved.environment.native_sha256
 if($candidate -notmatch '^[a-f0-9]{40}$' -or $run -lt 1 -or
    $hash -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid DFL3 runtime pin' }
+# A clean shallow checkout may not contain the immutable approved runtime
+# commit. Fetch that exact object without changing branch or worktree.
+& git -C $root cat-file -e "$candidate^{commit}" 2>$null
+if($LASTEXITCODE -ne 0) {
+    & git -C $root fetch --no-tags --no-recurse-submodules origin $candidate
+    if($LASTEXITCODE -ne 0) { throw 'Cannot fetch pinned DFL3 runtime commit' }
+}
 & git -C $root diff --quiet $candidate HEAD -- godot native third_party.lock
 if($LASTEXITCODE -ne 0) { throw 'Source differs from approved DFL3 runtime' }
 & git -C $root diff --quiet HEAD -- godot native third_party.lock
