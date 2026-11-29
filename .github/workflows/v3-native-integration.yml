@@ -22,6 +22,13 @@ on:
       - 'godot/tests/v3_geology_smoke.gd'
       - 'godot/tests/v3_caves_smoke.gd'
       - 'godot/tests/dfl0*.gd'
+      - 'godot/tests/dfl1*.gd'
+      - 'godot/scripts/dfl_*.gd'
+      - 'godot/scenes/v3_dfl*.tscn'
+      - 'godot/mods/dfl/**'
+      - 'scripts/dfl1*.ps1'
+      - 'scripts/dfl1*.py'
+      - 'native/src/fluids/**'
       - 'scripts/dfl0-reference-windows.ps1'
       - 'godot/scenes/v3_caves_main.tscn'
       - 'godot/mods/**'
@@ -112,3 +119,49 @@ jobs:
             reports/generated/v3-session-*/*.log
             reports/generated/a5-ci/*.json
 
+  dfl1-static-gpu:
+    if: github.ref == 'refs/heads/v3/fluid-layer'
+    needs: native-headless
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          path: dfl1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Prepare pinned V3.4 runtime and validation environment
+        working-directory: dfl1-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive desktop required' }
+          if (@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count) { throw 'Concurrent Godot process' }
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python unavailable' }
+          uv venv .dfl-venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python venv failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.dfl-venv/Scripts').Path
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+      - name: DFL1 cold, paired ON/OFF, lake and ocean screenshots
+        working-directory: dfl1-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: powershell
+        run: ./scripts/dfl1-static-windows.ps1 -Mode all -OutputRoot reports/generated/dfl1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl1-static-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/*.json
+            dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/*.csv
+            dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/*.txt
+            dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/*.png
+            !dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/worlds/**
