@@ -1,0 +1,7 @@
+# Sandbox — handoff geral do avaliador (linha ED-DFL)
+
+Linha ativa V3.4: v3/fluid-layer, base checkpoint/v3-3-20261126 (1872e5dcd8d064ffc0881d5d191e662b695f5b4d). Estado PLANNED, DFL0 pendente. O [handoff completo da trajetória anterior](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/blob/5d2990e20c5247b2c296354b91d4105dc67a75cf/docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md) permanece referência histórica para os MVP A/B, comparação, V3.0–V3.3 e arquitetura geral. Seus estados V3.4 não são mais metas da linha ativa. Não copiar runtime ou gate hidráulico antigo.
+
+Fontes atuais: V3_PROJETO.md (roadmap), V3_4_DFL_BLUEPRINT.md (arquitetura), V3_4_DFL_STAGES.md (etapas/aceitação), V3_4_DFL_CONTRACT.json (estado), V3_4_DFL_CONTINUATION.md (retomada), V3_4_FLUID_HISTORY.md (encerramento histórico). V3.5–V3.9 permanecem planejadas conforme V3_PROJETO.md. Avaliar por evidência e SHA, não por relato de conclusão. Core/headless/GPU e teste visual humano são distintos; verificar logs reais, commits, artefatos, limitações. Gates gerais PERF-60/STREAM-18/VIEW-130/EDIT-100 permanecem não qualificados, sem reabrir campanhas antigas. Usuário prefere uma etapa inteira por interação, autonomia dentro da etapa, acompanhamento de Actions, testes mínimos decisivos e saída clara da V3.4.
+
+Não implementar ao avaliar sem pedido. Atualizar handoff ao final de cada etapa executada; sempre confirmar HEAD. Não modificar históricos, main ou Bevy. Próxima etapa DFL0. Nenhum resultado de execução ED-DFL ainda.

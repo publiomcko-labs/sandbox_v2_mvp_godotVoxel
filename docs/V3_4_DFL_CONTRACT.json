@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "architecture": "ED-DFL",
+  "status": "PLANNED",
+  "branch": "v3/fluid-layer",
+  "base": "1872e5dcd8d064ffc0881d5d191e662b695f5b4d",
+  "history_only": [
+    "v3/development",
+    "v3/hydraulic",
+    "exp/v3-hydraulic-hybrid"
+  ],
+  "stages": [
+    {
+      "id": "DFL0",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL1",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL2",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL3",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL4",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL5",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    },
+    {
+      "id": "DFL6",
+      "status": "PENDING",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": null
+    }
+  ],
+  "execution": {
+    "one_complete_stage_per_interaction": true,
+    "repeat_only_failed_or_decision_relevant_tests": true,
+    "require_user_visual_final": true,
+    "automatic_merge": false
+  },
+  "gates": {
+    "startup": {
+      "after_terrain_ready_max_ms": 1000,
+      "cold_repetitions": 3,
+      "absolute_launch_times_report": true
+    },
+    "response": {
+      "accepted_edit_to_first_transfer_ms": 250,
+      "accepted_edit_to_visual_publication_ms": 500
+    },
+    "simulation": {
+      "tick_hz": 20,
+      "active_links_fixture": 8,
+      "solver_p95_ms": 2,
+      "exact_integer_ledger": true,
+      "stable_individual_ticks": 0
+    },
+    "render": {
+      "publication_static_p95_ms": 1,
+      "publication_active_p95_ms": 2,
+      "view_sample_m": 130
+    },
+    "performance": {
+      "baseline": "DFL-off same terrain recipe",
+      "warmup_s": 12,
+      "measurement_s": 34,
+      "static_p95_delta_ms": 2,
+      "active_p95_delta_ms": 4,
+      "static_p99_delta_ms": 4,
+      "active_p99_delta_ms": 8,
+      "static_mean_fps_loss_pct": 5,
+      "active_mean_fps_loss_pct": 10
+    },
+    "scale": {
+      "static_outside_interest_ratio": 10
+    },
+    "final": {
+      "all_functional_gates": true,
+      "launcher_exact": true,
+      "human_acceptance": true,
+      "limitations_require_explicit_owner_acceptance": true
+    }
+  },
+  "next_stage": "DFL0",
+  "results": []
+}

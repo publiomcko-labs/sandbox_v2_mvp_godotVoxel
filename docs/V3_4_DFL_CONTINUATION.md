@@ -1,0 +1,2 @@
+# ED-DFL — continuidade
+Estado PLANNED; primeira etapa DFL0. Branch v3/fluid-layer, base 1872e5dcd8d064ffc0881d5d191e662b695f5b4d. Nenhum runtime novo foi implementado. Leia blueprint, etapas, contrato JSON e histórico. Execute somente DFL0 nesta interação até seu gate e checkpoint; depois informe resultados e próxima etapa. Se limite técnico real, documente ponto de retomada. Não iniciar DFL1 antes de DFL0 qualificado. Atualize este arquivo e o contrato ao finalizar.
