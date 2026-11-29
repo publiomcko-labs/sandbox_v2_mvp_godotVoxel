@@ -18,6 +18,7 @@ using Litres = std::int64_t;
 using Id = std::string;
 constexpr double kTickSeconds = 0.05;
 constexpr std::uint64_t kTickHz = 20;
+constexpr std::size_t kMaxParcelsPerSegment = 4096;
 inline void ensure(bool ok, const char* why) {
     if (!ok) throw std::invalid_argument(why);
 }
@@ -404,13 +405,19 @@ private:
         if(it==adjacency_.end())return;
         for (const auto& id:it->second) activate(id);
     }
+    static bool room_for_batch(const WetSegment& s,std::uint64_t ready_tick) {
+        return s.fifo.size()<kMaxParcelsPerSegment ||
+            (!s.fifo.empty() && s.fifo.back().ready_tick==ready_tick);
+    }
     bool can_feed(const Link& l) const {
         if(!l.portal.open)return false;
         const auto& src=reservoir(l.portal.source);
         const auto& dst=reservoir(l.portal.destination);
         if(src.type==ReservoirType::Finite && src.litres==0)return false;
         if(src.head()<=l.portal.sill_m || src.head()<=dst.head()+1e-7)return false;
-        return l.segments.front().litres<l.segments.front().maximum;
+        return l.segments.front().litres<l.segments.front().maximum &&
+               room_for_batch(l.segments.front(),
+                   l.local_tick+l.segments.front().travel_ticks);
     }
     bool has_progress(const Link& l) const {
         // A fully backpressured link owns its parcels while dormant. Wake
@@ -422,7 +429,9 @@ private:
             const auto space=(i+1==l.segments.size()) ?
                 reservoir(l.portal.destination).free_litres() :
                 l.segments[i+1].maximum-l.segments[i+1].litres;
-            if(space>0)return true;
+            if(space>0 && (i+1==l.segments.size() ||
+                room_for_batch(l.segments[i+1],
+                    l.local_tick+l.segments[i+1].travel_ticks)))return true;
         }
         return false;
     }
@@ -446,8 +455,15 @@ private:
         Litres allowed=std::min(requested,space);
         if(src.type==ReservoirType::Finite)allowed=std::min(allowed,src.litres);
         if(allowed<=0) {
-            // Do not accumulate a burst of credit while physically blocked.
-            l.discharge_remainder=0;
+            if(requested==0 && space>0 &&
+               (src.type==ReservoirType::FixedHead || src.litres>0)) {
+                // Sub-litre flow accumulates deterministically. In particular
+                // viscous lava must not stall at Q*dt < 1 litre.
+                l.discharge_remainder=exact;
+            } else {
+                // No phantom credit while physically blocked or out of water.
+                l.discharge_remainder=0;
+            }
             return 0;
         }
         if(src.type==ReservoirType::FixedHead) {
@@ -465,6 +481,7 @@ private:
         if(volume<=0)return;
         ensure(s.litres<=s.maximum-volume,"segment overflow");
         s.litres+=volume;
+        ensure(room_for_batch(s,ready),"DFL2 segment parcel budget exhausted");
         if(!s.fifo.empty() && s.fifo.back().ready_tick==ready)
             s.fifo.back().litres=checked_sum(s.fifo.back().litres,volume);
         else s.fifo.push_back({volume,ready});

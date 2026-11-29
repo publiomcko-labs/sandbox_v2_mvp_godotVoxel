@@ -235,6 +235,40 @@ void test_determinism_and_debt() {
     std::cout<<"DFL2_BOUNDED_SCHEDULER_DETERMINISM_PASS debt="
              <<a.tick().pending_link_ticks<<"\n";
 }
+void test_fractional_lava_and_fifo_budget() {
+    Geometry geom;
+    auto lava=make_core();
+    lava.add_fixed_head("lava_spring","hydro:lava",40);
+    lava.add_finite("lava_receiver","hydro:lava",curve(10000,15),0);
+    auto p=gate("lava_trickle","lava_spring","lava_receiver","hydro:lava");
+    p.max_lps=1.0; // only 0.05L every 50ms: MUST eventually transfer
+    lava.add_link("lava_trickle",p,geom);
+    for(int i=0;i<60;++i){lava.tick();lava.audit();}
+    assert(lava.link("lava_trickle").lifetime_admitted>=2);
+    assert(lava.ledger("hydro:lava").injected>=2);
+    assert(lava.ledger("hydro:lava").exact());
+    struct LongGeometry : GeometryProvider {
+        std::vector<SegmentGeometry> describe(const Id&) const override {
+            return {{1000.0,10.0,0.0}};
+        }
+    } long_geometry;
+    auto many=make_core();
+    many.add_fixed_head("source","hydro:lava",40);
+    many.add_finite("destination","hydro:lava",curve(1000000,15),0);
+    auto q=gate("long_pipe","source","destination","hydro:lava");
+    q.max_lps=10000;
+    many.add_link("long_pipe",q,long_geometry);
+    for(int i=0;i<4600;++i)many.tick();
+    many.audit();
+    const auto& segment=many.link("long_pipe").segments.front();
+    assert(segment.fifo.size()==kMaxParcelsPerSegment);
+    assert(segment.litres>0);
+    assert(many.link("long_pipe").volume_litres==segment.litres);
+    assert(many.ledger("hydro:lava").injected==segment.litres);
+    std::cout<<"DFL2_FRACTIONAL_LAVA_FIFO_BUDGET_PASS parcels="
+             <<segment.fifo.size()<<"\n";
+}
+
 void test_stable_scaling_and_invalid() {
     auto c=make_core();Geometry geom;
     for(int i=0;i<4000;++i){
@@ -261,6 +295,7 @@ int main() {
     test_fixed_boundaries();
     test_viscosity_and_incompatibility();
     test_determinism_and_debt();
+    test_fractional_lava_and_fifo_budget();
     test_stable_scaling_and_invalid();
     std::cout<<"DFL2_CORE_PASS\n";
 }
