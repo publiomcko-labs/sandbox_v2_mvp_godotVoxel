@@ -1,0 +1,75 @@
+#include "fluids/dfl3_flow.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+using namespace sandbox::fluids;
+struct Terrain : SdfAuthority {
+    bool available=true;
+    bool sample(WorldPoint p,std::uint64_t,double& sdf) override {
+        if(!available)return false;
+        // A bounded, pre-carved lake exit and descending narrow trench.
+        if (p.x<90 && p.x>45 && std::abs(p.z-20)<40) {
+            sdf=1; return true; // inside the lake
+        }
+        if(p.x>=90 && p.x<=98 && std::abs(p.z-20)<1.5) {
+            sdf=p.y-(4.2-0.3*(p.x-91));
+            return true;
+        }
+        sdf=-2;return true; // solid
+    }
+};
+int main() {
+    StaticRecipe recipe; recipe.seed=20261119;
+    FlowRuntime flow(recipe);
+    flow.add_material({"hydro:water",1000,1});
+    Terrain terrain;
+    const WorldPoint edit{92.0,4.65,20.0};
+    auto bad=flow.preflight({45.0,5.0,20},5.0,false,0,terrain);
+    assert(bad.touches_water && !bad.allowed);
+    auto intent=flow.preflight(edit,6.0,false,0,terrain);
+    assert(intent.touches_water && intent.allowed && intent.creates_link);
+    const auto id=intent.breach.lake_id;
+    flow.on_edit(intent,1);
+    assert(flow.has_dynamic_water());
+    assert(flow.core().reservoir_count()==2); // finite lake + unknown fixed-head endpoint
+    assert(flow.core().active_link_count()==1);
+    auto frame=flow.step(50000000,0,terrain,1);
+    assert(frame.admitted>0 && frame.delivered==0 && frame.in_flight>0);
+    flow.audit();
+    const auto l=flow.routes().at(id).id;
+    assert(!flow.core().link(l).endpoint_certified);
+    assert(flow.core().link(l).segments.size()==1);
+    // Even if acquisition becomes unknown, the first wet segment advances;
+    // no fabricated destination or mass loss is permitted.
+    terrain.available=false;
+    for(int i=0;i<10;++i) {
+        frame=flow.step(50000000,1,terrain,1);
+        assert(frame.delivered==0);
+        flow.audit();
+    }
+    assert(flow.routes().at(id).unavailable);
+    terrain.available=true;
+    for(int i=0;i<12 && !flow.routes().at(id).certified;++i) {
+        frame=flow.step(50000000,1,terrain,1);
+        flow.audit();
+    }
+    assert(flow.routes().at(id).certified);
+    assert(flow.core().link(l).endpoint_certified);
+    assert(flow.core().link(l).segments.size()>=4);
+    assert(flow.core().ledger("hydro:water").exact());
+    for(int i=0;i<60;++i) {
+        frame=flow.step(50000000,0,terrain,1);
+        flow.audit();
+    }
+    assert(flow.core().link(l).lifetime_delivered>0);
+    assert(flow.lake_head(id)<recipe.head);
+    assert(flow.lake_volume(id)<recipe.capacity_litres(recipe.head));
+    assert(flow.core().ledger("hydro:water").exact());
+    // A second edit outside the already wet geometry cannot reinitialize
+    // the same reservoir, so its initial litres remain uniquely owned.
+    auto after=flow.preflight({99,3,20},4.0,false,1,terrain);
+    if(after.allowed && !after.creates_link)flow.on_edit(after,2);
+    assert(flow.core().reservoir_count()==3);
+    std::cout<<"DFL3_INCREMENTAL_CAUSAL_SOURCE_RECEIVER_PASS admitted="<<flow.total_admitted()
+             <<" delivered="<<flow.total_delivered()<<"\n";
+}
