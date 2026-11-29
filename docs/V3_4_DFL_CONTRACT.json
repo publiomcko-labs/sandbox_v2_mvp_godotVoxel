@@ -474,7 +474,8 @@
       "run_ids": {
         "core": 46318099092,
         "native": 46319033942,
-        "gpu": 46319033942
+        "gpu": 46319033942,
+        "launcher": 46324442931
       },
       "artifacts": {
         "gpu": 15332744738,
@@ -522,7 +523,14 @@
         "Dynamic ribbon has thin segment seams and narrow dark terrain contact geometry; visual polish and wider topological behavior not qualified.",
         "No real first-presented-pixel measurement: elapsed to mesh publication is CPU-side proxy.",
         "Paired 1080p result on one physical GTX 1050 Ti with VSync; not a general multi-hardware performance claim."
-      ]
+      ],
+      "launcher_validation": {
+        "status": "PASS",
+        "run_id": 46324442931,
+        "method": "Windows runner preflight of launcher, exact approved native artifact, sha256 DLL and Godot, runtime source pin",
+        "manual_interactive_session": "PENDING USER EVALUATION (preflight does not simulate user clicks)"
+      },
+      "checkpoint_documentation": "final documentation-only commit following 4a829911... without native/Godot change"
     }
   ]
 }

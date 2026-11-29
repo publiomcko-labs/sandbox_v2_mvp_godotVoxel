@@ -43,3 +43,10 @@ Benchmark pareado com mesmo gerador de terreno, seed 20261119, **quatro escavaç
 ## Launcher pinado para avaliação humana
 
 `scripts/launch-dfl3-visual.ps1` exige contrato DFL3 PASS, código `d21be9aaedae5d50ac11601c731358851c8278f9` em `godot/native/third_party.lock`, artefato nativo da run **46319033942**, SHA-256 da DLL **043B8B8A103B932637CCE78BDF050A322FF1508918EA5DC4F1705182C72A720B**, Godot **4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3**; gera pasta isolada e usa GL Compatibility. Tecla G alterna a alimentação. A verificação automatizada de bootstrap encontra-se no workflow dedicado `dfl3-launcher-smoke.yml`; nenhum novo survey de física é necessário. A observação humana é etapa posterior, não autorização para iniciar DFL4.
+
+## Encerramento do launcher e checkpoints de CI
+
+- Preflight do launcher Windows [run 46324442931](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46324442931): **PASS**, executado no runner com `-ArtifactRoot` e `-PreflightOnly`. Buscou/descompactou artefato nativo do Actions aprovado `46319033942` e validou o HEAD funcional, as diferenças `godot/native/third_party.lock`, hash da DLL `043B8B8A103B932637CCE78BDF050A322FF1508918EA5DC4F1705182C72A720B` e hash de Godot `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. Corrigido caso de checkout Git raso (`4a829911`). Isso **não substitui** a sessão manual com o jogo.
+- Contratos de consolidação [run 46324363058](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46324363058): GCC/MSVC **PASS**, após commit documental `79126a95`. Nenhuma modificação no runtime desde `d21be9aaedae5d50ac11601c731358851c8278f9`.
+- Artefato `15332744738` contém `paired.json`, `gate/metadata.json` e quatro PNGs. `15332774300` contém DLL aprovada e extensão.
+- **Estado final DFL3:** PASS no cenário limitado, aberto para avaliação humana; DFL4 PENDING e não iniciado. Manter `V3_4_DFL_CONTRACT.json.status=IN_PROGRESS` até o fim da arquitetura.
