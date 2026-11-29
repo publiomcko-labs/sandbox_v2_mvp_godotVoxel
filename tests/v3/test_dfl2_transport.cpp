@@ -48,11 +48,15 @@ void test_causal_channel_and_pause() {
     const auto initial=c.ledger("hydro:water").initial;
     const auto delay=c.link("channel").segments[0].travel_ticks;
     assert(delay>=2);
+    assert(c.link("channel").segments.front().velocity_mps>0);
     bool saw_front=false,arrived=false,draining=false,upper_dried=false;
     Litres previous_dam=c.reservoir("dam").litres;
     for(int i=0;i<100;++i) {
         auto report=c.tick();all(c);
         assert(report.individual_reservoir_ticks==0);
+        assert(c.link("channel").last_admitted_litres>=0);
+        assert(c.link("channel").last_delivered_litres>=0);
+        assert(c.link("channel").effective_area_m2>=0);
         assert(report.processed_link_ticks<=8);
         assert(c.reservoir("dam").litres<=previous_dam);
         previous_dam=c.reservoir("dam").litres;
@@ -120,6 +124,32 @@ void test_parallel_sharing_and_capacity() {
     assert(c.ledger("hydro:water").drained==before);
     std::cout<<"DFL2_PARALLEL_BACKPRESSURE_PASS\n";
 }
+void test_scarce_origin_splits_without_double_debit() {
+    auto c=make_core();Geometry geom;
+    c.add_finite("scarce","hydro:water",curve(1000,30),1000);
+    c.add_finite("left","hydro:water",curve(2000,15),0);
+    c.add_finite("right","hydro:water",curve(2000,15),0);
+    auto a=gate("left_branch","scarce","left");
+    auto b=gate("right_branch","scarce","right");
+    a.max_lps=2000;b.max_lps=2000;
+    c.add_link("left_branch",a,geom);
+    c.add_link("right_branch",b,geom);
+    for(int t=0;t<150;++t){
+        c.tick();c.audit();
+        auto mass=c.ledger("hydro:water");
+        assert(mass.initial==1000 && mass.injected==0 && mass.drained==0);
+        assert(mass.finite_reservoirs+mass.in_flight==1000);
+        assert(c.reservoir("scarce").litres>=0);
+        assert(c.link("left_branch").last_head_difference_m<=30.0);
+        assert(c.link("right_branch").effective_area_m2>=0);
+    }
+    assert(c.link("left_branch").lifetime_admitted>0);
+    assert(c.link("right_branch").lifetime_admitted>0);
+    assert(c.link("left_branch").lifetime_delivered>0);
+    assert(c.link("right_branch").lifetime_delivered>0);
+    std::cout<<"DFL2_SCARCE_MULTI_EXIT_PASS\n";
+}
+
 void test_fixed_boundaries() {
     auto c=make_core();Geometry geom;
     c.add_fixed_head("ocean_in","hydro:water",19);
@@ -153,6 +183,8 @@ void test_viscosity_and_incompatibility() {
     c.add_link("lava",gate("lava","lava_dam","lava_out","hydro:lava"),geom);
     assert(c.link("lava").segments[0].travel_ticks >
            c.link("water").segments[0].travel_ticks);
+    assert(c.link("lava").segments[0].velocity_mps <
+           c.link("water").segments[0].velocity_mps);
     assert(rejects([&]{
         c.add_link("mix",gate("mix","water_dam","lava_out"),geom);
     }));
@@ -225,6 +257,7 @@ int main() {
     test_curves();
     test_causal_channel_and_pause();
     test_parallel_sharing_and_capacity();
+    test_scarce_origin_splits_without_double_debit();
     test_fixed_boundaries();
     test_viscosity_and_incompatibility();
     test_determinism_and_debt();

@@ -124,6 +124,7 @@ struct WetSegment {
     Litres maximum = 0;
     Litres litres = 0;
     std::uint32_t travel_ticks = 1;
+    double velocity_mps = 0; // deterministic geometry/material-derived approximate velocity
     std::deque<Parcel> fifo;
 };
 struct Link {
@@ -136,6 +137,12 @@ struct Link {
     Litres lifetime_delivered = 0;
     Litres lifetime_admitted = 0;
     double discharge_remainder = 0;
+    double last_head_difference_m = 0;
+    double effective_area_m2 = 0;
+    double last_admitted_lps = 0;
+    double last_delivered_lps = 0;
+    Litres last_admitted_litres = 0;
+    Litres last_delivered_litres = 0;
     LinkPhase phase = LinkPhase::Discover;
     bool ever_reached_destination = false;
     std::size_t wet_start() const {
@@ -232,7 +239,7 @@ public:
             const double ticks = std::ceil(part.length_m/(speed*kTickSeconds));
             ensure(ticks>=1 && ticks<1000000,"unbounded segment latency");
             link.segments.push_back(WetSegment{static_cast<Litres>(std::floor(cap)),
-                                               0,static_cast<std::uint32_t>(ticks),{}});
+                                               0,static_cast<std::uint32_t>(ticks),speed,{}});
         }
         const auto source_id=link.portal.source, dest_id=link.portal.destination;
         links_.emplace(id,std::move(link));
@@ -464,6 +471,7 @@ private:
     }
     void advance(Link& l,StepReport& report) {
         ++l.local_tick;
+        Litres delivered_local=0;
         // Process downstream first: no parcel may traverse multiple stages
         // on a single fixed tick, regardless of geometry or queue budget.
         for (std::size_t rev=l.segments.size();rev>0;--rev) {
@@ -490,6 +498,7 @@ private:
                     l.ever_reached_destination=true;
                     l.lifetime_delivered=checked_sum(l.lifetime_delivered,moved);
                     report.delivered=checked_sum(report.delivered,moved);
+                    delivered_local=checked_sum(delivered_local,moved);
                 } else {
                     auto& next=l.segments[i+1];
                     push(next,moved,l.local_tick+next.travel_ticks);
@@ -500,6 +509,10 @@ private:
                 if(!seg.fifo.front().litres)seg.fifo.pop_front();
             }
         }
+        l.last_head_difference_m=reservoir(l.portal.source).head()-
+                                 reservoir(l.portal.destination).head();
+        l.effective_area_m2=(l.portal.open &&
+            reservoir(l.portal.source).head()>l.portal.sill_m) ? l.portal.area_m2 : 0.0;
         const Litres input=attempt_input(l);
         if(input) {
             auto& first=l.segments.front();
@@ -508,6 +521,10 @@ private:
             l.lifetime_admitted=checked_sum(l.lifetime_admitted,input);
             report.admitted=checked_sum(report.admitted,input);
         }
+        l.last_admitted_litres=input;
+        l.last_delivered_litres=delivered_local;
+        l.last_admitted_lps=static_cast<double>(input)/kTickSeconds;
+        l.last_delivered_lps=static_cast<double>(delivered_local)/kTickSeconds;
         if(input>0) l.phase=l.ever_reached_destination ?
             LinkPhase::Transfer : LinkPhase::Advance;
         else if(l.volume_litres>0) l.phase=LinkPhase::Drain;
