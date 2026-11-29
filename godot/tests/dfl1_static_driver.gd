@@ -25,6 +25,13 @@ func _ready() -> void:
     terrain = get_parent().get_node("Terrain")
     layer = runtime.fluid_layer
     _mode = OS.get_environment("DFL1_MODE")
+    if _mode=="visual":
+        # Evaluate the constructed lake and exposed island from a useful overhead angle.
+        var cfg: Dictionary = runtime.fluid_config
+        player.global_position=Vector3(float(cfg["lake_center_x_m"]),float(cfg["lake_head_m"])+38.0,
+            float(cfg["lake_center_z_m"])+43.0)
+        camera.look_at(Vector3(float(cfg["lake_center_x_m"]),float(cfg["lake_head_m"]),
+            float(cfg["lake_center_z_m"])),Vector3.UP)
     _origin = player.global_position
     _started_us = Time.get_ticks_usec()
     _previous_us = _started_us
@@ -79,15 +86,15 @@ func _process(_delta: float) -> void:
             _end()
     elif _mode=="visual":
         if _visual_phase==0:
-            camera.look_at(Vector3(45,3,20),Vector3.UP)
+            camera.look_at(Vector3(float(runtime.fluid_config["lake_center_x_m"]),float(runtime.fluid_config["lake_head_m"]),float(runtime.fluid_config["lake_center_z_m"])),Vector3.UP)
             if layer!=null and int(layer.get_report()["published_tiles"])>=2 and t>5.0:
                 _snapshot("lake")
                 _origin_published=int(layer.get_report()["published_tiles"])
-                player.global_position=Vector3(0,22,-230)
+                player.global_position=Vector3(0,30,-230)
                 _visual_stage_us=now
                 _visual_phase=1
         elif _visual_phase==1:
-            camera.look_at(Vector3(0,1,-320),Vector3.UP)
+            camera.look_at(Vector3(0,0,-260),Vector3.UP)
             if int(layer.get_report()["published_tiles"])>_origin_published+1 and now-_visual_stage_us>=3000000:
                 _snapshot("ocean")
                 _end()

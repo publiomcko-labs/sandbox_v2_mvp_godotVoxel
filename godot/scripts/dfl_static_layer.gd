@@ -37,7 +37,9 @@ func _ready() -> void:
     for kind in ["lake","ocean"]:
         var mat := StandardMaterial3D.new()
         mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-        mat.albedo_color = Color(0.13, 0.40, 0.67, 0.81) if kind == "lake" else Color(0.12, 0.30, 0.51, 0.83)
+        mat.albedo_color = Color(0.06, 0.47, 0.75, 0.86) if kind == "lake" else Color(0.07, 0.36, 0.67, 0.86)
+        # Static water must remain legible even where the terrain is fully shadowed.
+        mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
         mat.roughness = 0.18
         mat.metallic = 0.05
         mat.cull_mode = BaseMaterial3D.CULL_DISABLED
