@@ -126,6 +126,7 @@ struct WetSegment {
     Litres litres = 0;
     std::uint32_t travel_ticks = 1;
     double velocity_mps = 0; // deterministic geometry/material-derived approximate velocity
+    SegmentGeometry geometry; // retain bounded abstract path for DFL3 renderer adapter
     std::deque<Parcel> fifo;
 };
 struct Link {
@@ -240,7 +241,7 @@ public:
             const double ticks = std::ceil(part.length_m/(speed*kTickSeconds));
             ensure(ticks>=1 && ticks<1000000,"unbounded segment latency");
             link.segments.push_back(WetSegment{static_cast<Litres>(std::floor(cap)),
-                                               0,static_cast<std::uint32_t>(ticks),speed,{}});
+                                               0,static_cast<std::uint32_t>(ticks),speed,part,{}});
         }
         const auto source_id=link.portal.source, dest_id=link.portal.destination;
         links_.emplace(id,std::move(link));
@@ -351,6 +352,7 @@ public:
             ++report.processed_link_ticks;
             if(!can_feed(l) && !has_progress(l)) {
                 l.phase=LinkPhase::Dormant;
+                if(l.volume_litres==0)l.ever_reached_destination=false;
                 l.due_ticks=0;
                 active_.erase(id);
                 refresh_activity(l.portal.source);

@@ -98,6 +98,8 @@ void test_causal_channel_and_pause() {
     c.set_portal_open("channel",true);
     c.tick();all(c);
     assert(c.link("channel").lifetime_admitted>admitted);
+    assert(c.link("channel").phase==LinkPhase::Advance);
+    assert(c.link("channel").segments.at(2).geometry.drop_m==1.0);
     std::cout<<"DFL2_CAUSAL_DRAIN_RESTART_PASS\n";
 }
 void test_parallel_sharing_and_capacity() {
