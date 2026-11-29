@@ -454,6 +454,41 @@ void test_dfl3_adjacent_fifo_saturation() {
     std::cout<<"DFL3_ADJACENT_FIFO_BACKPRESSURE_PASS\n";
 }
 
+void test_dfl3_provisional_segmented_front() {
+    struct One : GeometryProvider {
+        std::vector<SegmentGeometry> describe(const Id&) const override {
+            return {{1.0,1.0,0}};
+        }
+    } first;
+    auto c=make_core();
+    c.add_finite("source","hydro:water",curve(100000,20),100000);
+    c.add_fixed_head("uncertified","hydro:water",-100);
+    c.add_finite("receiver","hydro:water",curve(100000,12),0);
+    auto p=gate("route","source","uncertified","hydro:water",15.0);
+    c.add_link("route",p,first,false);
+    assert(!c.link("route").endpoint_certified);
+    for(int i=0;i<20;++i) {
+        c.tick();c.audit();
+        assert(c.link("route").lifetime_delivered==0);
+        assert(c.link("route").volume_litres>0);
+    }
+    auto held=c.link("route").volume_litres;
+    c.append_segment("route",{1,1,0});
+    for(int i=0;i<15;++i) {
+        c.tick();c.audit();
+        assert(c.link("route").lifetime_delivered==0);
+    }
+    c.certify_endpoint("route","receiver");
+    assert(c.link("route").endpoint_certified);
+    assert(rejects([&]{c.certify_endpoint("route","receiver");}));
+    assert(rejects([&]{c.append_segment("route",{1,1,0});}));
+    for(int i=0;i<100;++i) {c.tick();c.audit();}
+    assert(c.link("route").lifetime_delivered>=held);
+    assert(c.reservoir("receiver").litres>0);
+    assert(c.ledger("hydro:water").exact());
+    std::cout<<"DFL3_PROVISIONAL_FRONT_AND_CERTIFIED_RECEIVER_PASS\n";
+}
+
 void test_stable_scaling_and_invalid() {
     auto c=make_core();Geometry geom;
     for(int i=0;i<4000;++i){
@@ -487,6 +522,7 @@ int main() {
     test_dfl21_order_independent_fairness();
     test_dfl21_blocked_fractional_residue();
     test_dfl3_adjacent_fifo_saturation();
+    test_dfl3_provisional_segmented_front();
     test_stable_scaling_and_invalid();
     std::cout<<"DFL2_CORE_PASS\n";
 }
