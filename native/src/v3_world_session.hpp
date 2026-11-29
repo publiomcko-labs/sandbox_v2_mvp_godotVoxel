@@ -39,6 +39,7 @@ public:
     Dictionary dfl3_step(WorldBootstrap *world,int64_t elapsed_ns);
     Dictionary dfl3_snapshot() const;
     bool dfl3_has_flow() const;
+    bool dfl3_set_gate(const String &owner,bool open);
     String get_fluid_json() const;
     String get_geology_json() const;
     String get_cave_json() const;

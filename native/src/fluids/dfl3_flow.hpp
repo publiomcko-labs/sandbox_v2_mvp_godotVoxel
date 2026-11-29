@@ -79,6 +79,12 @@ public:
     }
     void add_material(const Material& material) {core_.register_material(material);}
     const Core& core() const {return core_;}
+    bool set_gate(const Id& source,bool open) {
+        const auto it=routes_.find(source);
+        if(it==routes_.end())return false;
+        core_.set_portal_open(it->second.id,open);
+        return true;
+    }
     const std::map<Id,Route>& routes() const {return routes_;}
     std::uint64_t terrain_revision() const {return current_revision_;}
     bool has_dynamic_water() const {return !routes_.empty();}

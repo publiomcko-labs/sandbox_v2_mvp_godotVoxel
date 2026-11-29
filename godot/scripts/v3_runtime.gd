@@ -13,6 +13,7 @@ const TICK_BUDGET := 4
 @export var dfl_reference_off := false
 @export var dfl_enabled := false
 @export var dfl_flow_enabled := false
+@export var dfl_benchmark_wet_edits := false
 @export var dfl_water_visible := true
 var cave_config: Dictionary = {}
 var fluid_config: Dictionary = {}
@@ -32,6 +33,7 @@ var closing := false
 var last_revision := 0
 var _last_usec := 0
 var _next_command := 1
+var _dfl3_gate_open := true
 
 func _ready() -> void:
     get_tree().auto_accept_quit = false
@@ -190,7 +192,7 @@ func _process(_delta: float) -> void:
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if not running or saving or closing:
         return "deferred"
-    if dfl_enabled and not dfl_flow_enabled and not fluid_config.is_empty():
+    if dfl_enabled and not dfl_flow_enabled and not dfl_benchmark_wet_edits and not fluid_config.is_empty():
         # Until DFL3, wet edits must not corrupt the implicit initial fluid state.
         var wet := false
         if fluid_layer != null:
@@ -241,6 +243,16 @@ func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S and event.ctrl_pressed:
         get_viewport().set_input_as_handled()
         request_flush()
+    elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
+        if session.dfl3_has_flow():
+            var r: Dictionary = session.dfl3_snapshot()
+            var routes: Array = r.get("routes",[])
+            if not routes.is_empty():
+                var owner := String(routes[0]["owner"])
+                _dfl3_gate_open = not _dfl3_gate_open
+                session.dfl3_set_gate(owner,_dfl3_gate_open)
+                _set_status("DFL3 gate toggled | owner=" + owner)
+                get_viewport().set_input_as_handled()
     elif closing:
         get_viewport().set_input_as_handled()
     elif geology_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_6:

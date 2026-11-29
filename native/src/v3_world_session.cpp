@@ -164,6 +164,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
     ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
     ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
+    ClassDB::bind_method(D_METHOD("dfl3_set_gate","owner","open"), &V3WorldSession::dfl3_set_gate);
     ClassDB::bind_method(D_METHOD("open_dfl","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile","fluid_root","fluid_profile"), &V3WorldSession::open_dfl);
     ClassDB::bind_method(D_METHOD("get_geology_json"), &V3WorldSession::get_geology_json);
     ClassDB::bind_method(D_METHOD("submit_material","world","command","center","add","radius","material_id"), &V3WorldSession::submit_material);
@@ -301,6 +302,10 @@ bool V3WorldSession::enable_dfl3(WorldBootstrap *world) {
         return true;
     }catch(const std::exception& e){last_error_=String::utf8(e.what());return false;}
 }
+bool V3WorldSession::dfl3_set_gate(const String &owner,bool open) {
+    if(!state_ || !state_->hydro_enabled || !state_->hydro)return false;
+    return state_->hydro->set_gate(narrow(owner),open);
+}
 bool V3WorldSession::dfl3_has_flow() const {
     return state_ && state_->hydro_enabled && state_->hydro &&
            state_->hydro->has_dynamic_water();
@@ -366,6 +371,10 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["delivered_litres"]=static_cast<int64_t>(l.lifetime_delivered);
             data["source_head_m"]=flow.lake_head(owner);
             data["source_volume_litres"]=static_cast<int64_t>(flow.lake_volume(owner));
+            data["receiver_volume_litres"]=static_cast<int64_t>(
+                route.certified?flow.core().reservoir(l.portal.destination).litres:0);
+            data["receiver_head_m"]=route.certified?
+                flow.core().reservoir(l.portal.destination).head():0.0;
             routes.push_back(data);
             lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
         }
