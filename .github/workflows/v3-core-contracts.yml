@@ -76,6 +76,7 @@ jobs:
           cmd /c exit /b -1
           if "%ERRORLEVEL%"=="0" exit /b 1
           echo DFL21_CMD_NEGATIVE_STATUS_GUARD_PASS
+          exit /b 0
       - name: Build and run MSVC contracts
         shell: cmd
         run: |
