@@ -1,7 +1,15 @@
-# Sandbox — handoff geral do avaliador (linha ED-DFL)
+# Sandbox — avaliador geral (linha canônica ED-DFL)
 
-Linha ativa V3.4: v3/fluid-layer, base checkpoint/v3-3-20261126 (1872e5dcd8d064ffc0881d5d191e662b695f5b4d). Estado PLANNED, DFL0 pendente. O [handoff completo da trajetória anterior](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/blob/5d2990e20c5247b2c296354b91d4105dc67a75cf/docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md) permanece referência histórica para os MVP A/B, comparação, V3.0–V3.3 e arquitetura geral. Seus estados V3.4 não são mais metas da linha ativa. Não copiar runtime ou gate hidráulico antigo.
+Base canônica: V3.3 commit \`1872e5dcd8d064ffc0881d5d191e662b695f5b4d\`, branch exclusiva \`v3/fluid-layer\`. O handoff histórico completo está em \`5d2990e20c5247b2c296354b91d4105dc67a75cf:docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md\`. Não importar implementações celulares, H14 ou híbridas.
 
-Fontes atuais: V3_PROJETO.md (roadmap), V3_4_DFL_BLUEPRINT.md (arquitetura), V3_4_DFL_STAGES.md (etapas/aceitação), V3_4_DFL_CONTRACT.json (estado), V3_4_DFL_CONTINUATION.md (retomada), V3_4_FLUID_HISTORY.md (encerramento histórico). V3.5–V3.9 permanecem planejadas conforme V3_PROJETO.md. Avaliar por evidência e SHA, não por relato de conclusão. Core/headless/GPU e teste visual humano são distintos; verificar logs reais, commits, artefatos, limitações. Gates gerais PERF-60/STREAM-18/VIEW-130/EDIT-100 permanecem não qualificados, sem reabrir campanhas antigas. Usuário prefere uma etapa inteira por interação, autonomia dentro da etapa, acompanhamento de Actions, testes mínimos decisivos e saída clara da V3.4.
+## Estado verificado da DFL0
 
-Não implementar ao avaliar sem pedido. Atualizar handoff ao final de cada etapa executada; sempre confirmar HEAD. Não modificar históricos, main ou Bevy. Próxima etapa DFL0. Nenhum resultado de execução ED-DFL ainda.
+**DFL0 PASS, não pendente.** Checkpoint documental \`bb35f9cdbf7a3a2de537cb787dd49dabbc17ed01\`; implementação funcional \`9798eb5efda2331163441bef2ed967bea72eecf8\`. Core Linux/Windows PASS Actions \`46281418618\`; Native/A5/V3.1–V3.3 PASS \`46281151045\`; GPU interativa GTX 1050 Ti GL 1080p PASS \`46281151075\`, artefato \`15318391199\`. Referência V3.3 sem água: 2036 frames após warmup 12s, FPS por intervalos ~59.878, frame p95 17.568 ms, p99 18.203 ms; não é baseline DFL ON/OFF. Consultar \`docs/V3_4_DFL_DFL0_RESULTS.md\`.
+
+## V3.4 ED-DFL
+
+**DFL1 em implementação/validação; não declarar PASS antecipadamente.** Escopo somente receita procedural de água/lago/ilha/costa, caverna seca, malha esparsa e benchmark ON/OFF, sem solver de links/ticks volumétricos. Fonte de verdade do status: \`docs/V3_4_DFL_CONTRACT.json\` e \`docs/V3_4_DFL_CONTINUATION.md\`. Fases DFL2–DFL6 permanecem pendentes.
+
+Critérios DFL1: três cold locais e remotos, água <=1000 ms após terreno disponível, superfícies coerentes até 130 m e fora do LOD0, sem inundar cavidades isoladas, IDs/volumes determinísticos, zero tick hidráulico por lago estável, publicação p95 <=1 ms, custo FPS <=5%, p95 delta <=2 ms, p99 delta <=4 ms na comparação DFL ON/OFF com mesma nova receita. Evidência de captura GPU real e launcher pinado; logs headless não substituem visuais. Não reivindicar primeiro pixel apresentado apenas por montagem de mesh. V3.5–V3.9 são futuros.
+
+Ponto de saída DFL6, não iniciar DFL2 antes de aceite/revisão DFL1. Manter main, demais branches e checkpoints imutáveis. Gates globais PERF-60, STREAM-18, VIEW-130 e EDIT-100 não se consideram qualificados automaticamente pela DFL1.
