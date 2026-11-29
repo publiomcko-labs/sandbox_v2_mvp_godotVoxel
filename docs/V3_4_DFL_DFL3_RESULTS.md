@@ -25,3 +25,7 @@
 ## Registro de investigação — ajuste do cenário de escoamento
 
 Actions `46317288547` e `46317716613` falharam corretamente na certificação de receptor na extremidade aberta x=122 m, embora a massa em trânsito fosse conservada (23.014 L) e as latências de abertura/publicação estivessem aprovadas. O SDF revisado encontrou fundo candidato em y=-5,35 m, porém as condições completas de fechamento não foram atendidas. A versão posterior remove a quinta escavação, que estendia o caminho para fora da depressão anteriormente validada, e mantém todos os testes de sólido/fundo/parede; fixture ON/OFF utiliza agora quatro edições idênticas. Não relaxar o gate de conservação, latência ou publicação por causa dessa correção. DFL3 permanece IN_PROGRESS até novo GPU E2E.
+
+## Correção metodológica — benchmark realmente ativo
+
+O survey DFL3 ON mantém a alimentação aberta durante os 12 s de warmup e os 34 s medidos, enquanto o gate separado de drenagem fecha o portal. O redutor `dfl3_reduce.py` exige >=1000 frames com água em trânsito e admissão positiva de litros durante a janela medida, além das mesmas quatro escavações ON/OFF. A comparação anterior podia registrar frames pós-drenagem; não utilizá-la como prova definitiva do overhead ativo. Métricas finais serão extraídas do novo Action.

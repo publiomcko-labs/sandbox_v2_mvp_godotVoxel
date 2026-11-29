@@ -19,6 +19,9 @@ var _first_visual_ms := -1.0
 var _first_source_volume := 0
 var _last_snap: Dictionary = {}
 var _frames: Array[Vector2] = []
+var _survey_active_frames := 0
+var _survey_begin_admitted := -1
+var _survey_last_admitted := -1
 var _solver_samples: Array[float] = []
 var _acquisition_samples: Array[float] = []
 var _discovery_samples: Array[float] = []
@@ -126,7 +129,7 @@ func _process(_delta: float) -> void:
             if _first_visual_ms<0 and int(visual["published_surfaces"])>0:
                 _first_visual_ms=float(visual["edit_to_first_surface_ms"])
                 print("DFL3_E2E_VISUAL first_ms=",_first_visual_ms)
-            if _next_edit>=edits.size() and _saw_certified and _max_receiver>0 and not _closed and t>10:
+            if mode=="gate" and _next_edit>=edits.size() and _saw_certified and _max_receiver>0 and not _closed and t>10:
                 _snapshot("active")
                 if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
                     _fail("cannot close source portal")
@@ -135,6 +138,13 @@ func _process(_delta: float) -> void:
                 _closed_us=now
                 print("DFL3_INLET_CLOSED inflight=",route["volume_litres"],
                     " receiver=",route["receiver_volume_litres"])
+            if mode=="survey_on" and t>=WARMUP_S and t<=SURVEY_S:
+                var lifetime_admitted := int(route["admitted_litres"])
+                if _survey_begin_admitted<0:
+                    _survey_begin_admitted=lifetime_admitted
+                _survey_last_admitted=lifetime_admitted
+                if int(route["volume_litres"])>0:
+                    _survey_active_frames+=1
             if _closed:
                 var wet: Array=route["wet"]
                 if not wet.is_empty() and float(wet[0])<0.00001 and int(route["volume_litres"])>0:
@@ -193,6 +203,10 @@ func _finish(exit_code: int) -> void:
         "gate_closed":_closed,
         "upstream_dried":_after_closed_upstream_dry,
         "screenshots":_screenshots,
+        "survey_active_frames":_survey_active_frames,
+        "survey_window_admitted_litres":
+            maxi(0,_survey_last_admitted-_survey_begin_admitted)
+            if _survey_begin_admitted>=0 else 0,
         "max_full_length_wet_segments":_full_length_wet_segments,
         "dynamic_render":render,
         "solver_p95_ms":_sample_p95(_solver_samples),

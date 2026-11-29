@@ -43,11 +43,15 @@ def main():
         bool(gate["receiver_certified"]) and int(gate["max_receiver_litres"])>0 and
         bool(gate["upstream_dried"]) and int(gate["source_current_litres"])<int(gate["source_initial_litres"]) and
         bool(gate["native_snapshot"]["ledger_exact"]) and
-        int(off_meta["edits_accepted"])==int(on_meta["edits_accepted"])==4)
+        int(off_meta["edits_accepted"])==int(on_meta["edits_accepted"])==4 and
+        int(on_meta["survey_active_frames"])>=1000 and
+        int(on_meta["survey_window_admitted_litres"])>0)
     out={
         "schema":"dfl3_active_pair_1","status":"PASS" if passed else "FAIL",
         "off":off,"on":on,"off_workload_edits":off_meta["edits_accepted"],
         "on_workload_edits":on_meta["edits_accepted"],
+        "active_survey_frames":on_meta["survey_active_frames"],
+        "active_window_admitted_litres":on_meta["survey_window_admitted_litres"],
         "fps_loss_pct":loss,"frame_p95_delta_ms":d95,"frame_p99_delta_ms":d99,
         "dynamic_publication_p95_ms":publication,
         "dynamic_packing_p95_ms":gate["dynamic_render"].get("packing_p95_ms"),
