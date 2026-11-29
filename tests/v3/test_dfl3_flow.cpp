@@ -60,7 +60,8 @@ int main() {
     assert(flow.core().link(l).endpoint_certified);
     assert(flow.core().link(l).segments.size()>=4);
     assert(flow.core().ledger("hydro:water").exact());
-    for(int i=0;i<60;++i) {
+    // The path now contains ~20 causal segments; allow every FIFO delay to elapse.
+    for(int i=0;i<200;++i) {
         frame=flow.step(50000000,0,terrain,1);
         flow.audit();
     }
