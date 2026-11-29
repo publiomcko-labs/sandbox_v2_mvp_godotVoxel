@@ -109,6 +109,8 @@ func _ready() -> void:
     terrain.set("cave_config", cave_config)
     terrain.set("fluid_config", fluid_config)
     player = world.get_node("Player") as Node3D
+    if dfl_enabled:
+        player.set("a5_water_physics_enabled",false)
     # Optional explicit exploratory spawn from validated fixture coordinates.
     if caves_enabled:
         var spawn := OS.get_environment("V3_CAVE_SPAWN").split(",")

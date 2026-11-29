@@ -11,6 +11,7 @@ const MOUSE_SENSITIVITY := 0.0025
 var pitch := deg_to_rad(-22.0)
 var body_mode := false
 var _was_in_water := false
+@export var a5_water_physics_enabled := true
 
 func _ready() -> void:
     collision_layer = 2
@@ -63,7 +64,7 @@ func _physics_process(delta: float) -> void:
         return
     var local := _movement()
     var horizontal := global_basis * Vector3(local.x, 0.0, local.z)
-    var immersed := clampf((WATER_LEVEL_Y + CHARACTER_HEIGHT_M * 0.5 - global_position.y) / CHARACTER_HEIGHT_M, 0.0, 1.0)
+    var immersed := clampf((WATER_LEVEL_Y + CHARACTER_HEIGHT_M * 0.5 - global_position.y) / CHARACTER_HEIGHT_M, 0.0, 1.0) if a5_water_physics_enabled else 0.0
     var in_water := immersed > 0.0
     if in_water != _was_in_water:
         print("A5_PLAYER_WATER_EVENT=", "ENTER" if in_water else "EXIT", " y=", global_position.y)
