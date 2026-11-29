@@ -51,25 +51,35 @@ static func add_to_graph(g: VoxelGraphFunction, x: int, y: int, z: int, original
     var floor_height := _scalar(g, VoxelGraphFunction.NODE_ADD,
         _scalar(g, VoxelGraphFunction.NODE_MULTIPLY, radius_sq, depth/(basin_r*basin_r)), head-depth)
     var floor_sdf := _op(g, VoxelGraphFunction.NODE_SUBTRACT, y, floor_height)
-    # Thin re-solidified shell protects the wet basin from the old cave system
-    # without destroying deep galleries. Above it the basin floor is carved.
+    # Continuous constructive SDF: no SELECT jump along a steep shoreline.
+    # Protect only the local 3m floor shell, preserving deep external caverns.
     var shell_base := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, floor_height, 3.0)
     var shell_low := _op(g, VoxelGraphFunction.NODE_SUBTRACT, shell_base, y)
-    var shell := _op(g, VoxelGraphFunction.NODE_MAX, floor_sdf, shell_low)
-    var inside := _op(g, VoxelGraphFunction.NODE_MAX,
-        _op(g, VoxelGraphFunction.NODE_MIN, original, shell), floor_sdf)
-    # Solid interior island rising through the surface, no water on its top.
+    var shell_band := _op(g, VoxelGraphFunction.NODE_MAX, floor_sdf, shell_low)
+    var outer_limit := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, radius,
+        basin_r+float(cfg["rim_width_m"]))
+    var bounded_shell := _op(g, VoxelGraphFunction.NODE_MAX, shell_band, outer_limit)
+    var terrain_sealed := _op(g, VoxelGraphFunction.NODE_MIN, original, bounded_shell)
+    # Air is carved only above the parabolic floor and inside the finite basin.
+    # min(floorSDF, basin_r-radius) changes continuously at the rim.
+    var inner_distance := _from(g, basin_r, radius)
+    var carve := _op(g, VoxelGraphFunction.NODE_MIN, floor_sdf, inner_distance)
+    var lake := _op(g, VoxelGraphFunction.NODE_MAX, terrain_sealed, carve)
+    # The island is a solid truncated vertical SDF; its dry cap sits above head.
     var island_wall := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, radius, island_r)
     var island_top := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, y, head+3.0)
     var island_sdf := _op(g, VoxelGraphFunction.NODE_MAX, island_wall, island_top)
-    inside = _op(g, VoxelGraphFunction.NODE_MIN, inside, island_sdf)
-    # Rim is a finite height band rather than a solid column through caves.
+    lake = _op(g, VoxelGraphFunction.NODE_MIN, lake, island_sdf)
+    # Continuous finite ring seal: solid only in [r, r+rim] and
+    # [head-5,head+2.5]. This does not eliminate caverns beyond the ring.
     var upper := _scalar(g, VoxelGraphFunction.NODE_SUBTRACT, y, head+2.5)
     var lower := _from(g, head-5.0, y)
-    var rim_sdf := _op(g, VoxelGraphFunction.NODE_MIN, original,
-        _op(g, VoxelGraphFunction.NODE_MAX, upper, lower))
-    var ring := _sel(g, rim_sdf, original, radius, basin_r+float(cfg["rim_width_m"]))
-    var lake := _sel(g, inside, ring, radius, basin_r)
+    var band := _op(g, VoxelGraphFunction.NODE_MAX, upper, lower)
+    var ring_inside := _from(g, basin_r, radius)
+    var ring_outside := outer_limit
+    var ring_radial := _op(g, VoxelGraphFunction.NODE_MAX, ring_inside, ring_outside)
+    var rim_sdf := _op(g, VoxelGraphFunction.NODE_MAX, band, ring_radial)
+    lake = _op(g, VoxelGraphFunction.NODE_MIN, lake, rim_sdf)
     # No lakes in the explicit ocean domain or adjacent protected coastline.
     lake = _sel(g, original, lake, z, float(cfg["coast_z_m"])+40.0)
     # Open ocean; ramp to the shore at z=coast_z without enumerating the ocean.
