@@ -52,7 +52,9 @@ func _geometry(points: PackedVector3Array, wet: Array) -> Array:
     return arrays
 
 func update_snapshot(snapshot: Dictionary) -> void:
-    if _material==null:
+    if _material==null or snapshot.get("routes",[]).is_empty():
+        return
+    if _last_update_us>0 and Time.get_ticks_usec()-_last_update_us<50000:
         return
     var routes: Array = snapshot.get("routes",[])
     for r in routes:
