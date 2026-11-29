@@ -267,7 +267,7 @@ inline Registry initial_registry() {
                 std::abs(j.at("lake_center_z_m").get<double>())+radius+rim<period*0.5,
                 "static basin cell boundary");
         require(j.at("coast_z_m").get<double>() < -120 &&
-                j.at("lake_center_z_m").get<double()-radius-rim > j.at("coast_z_m").get<double>()+40,
+                j.at("lake_center_z_m").get<double>()-radius-rim > j.at("coast_z_m").get<double>()+40,
                 "ocean/lake overlap");
         positive(j.at("ocean_depth_m"),40);
         return std::vector<Reference>{{str(j.at("liquid")),"liquid"}};
