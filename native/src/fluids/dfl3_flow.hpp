@@ -735,7 +735,18 @@ private:
             volume=checked_sum(volume,added);
             capacity.push_back({y,volume});
         }
-        if(volume<500) {route.certificate_state="receiver_too_small";return false;}
+        // A transient brush notch is a conduit, not a separate basin. The
+        // terminal SDF section must expand beyond the measured inlet width;
+        // otherwise certifying it would freeze normal subsequent excavation
+        // as a protected finite owner. This criterion is relative to the
+        // local hydraulic aperture, never a minimum path distance.
+        const double inlet_halfwidth=route.half_widths.empty()?0.3:
+            route.half_widths.front();
+        if(min_radius<std::max(0.9,inlet_halfwidth*1.25) ||
+           volume<500) {
+            route.certificate_state="receiver_still_conduit";
+            return false;
+        }
         if(core_.reservoir_count()>=128) {
             route.certificate_state="receiver_budget";return false;
         }
