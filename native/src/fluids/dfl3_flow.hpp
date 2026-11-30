@@ -351,7 +351,7 @@ private:
         const auto mouth=route.points[1];
         double lowest=recipe_.head;
         std::size_t open_bands=0;
-        for(int band=0;band<4;++band) {
+        for(int band=0;band<6;++band) {
             auto p=mouth;
             p.y=recipe_.head-0.35-0.4*static_cast<double>(band);
             double value=0;

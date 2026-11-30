@@ -1,0 +1,130 @@
+#include "fluids/dfl3_flow.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <vector>
+using namespace sandbox::fluids;
+
+struct EditableShore : SdfAuthority {
+    struct Brush {WorldPoint p;double radius;};
+    std::vector<Brush> edits;
+    std::uint64_t revision=0;
+    bool unknown=false;
+    bool sample(WorldPoint p,std::uint64_t rev,double& sdf) override {
+        if(rev!=revision || unknown)return false;
+        if(p.x>45 && p.x<89 && std::abs(p.z-20)<40) {
+            sdf=2; // pristine lake water-side air
+        } else if(p.x>=93 && p.x<98 && std::abs(p.z-20)<6.5) {
+            sdf=p.y-(4.65-0.3*(p.x-92)-3.5);
+        } else if(p.x>=102 && p.x<=122 && std::abs(p.z-20)<6.5) {
+            sdf=p.y-(4.65-0.3*(p.x-92)-3.5);
+        } else {
+            sdf=-2; // solid shoreline and isolated downstream barrier
+        }
+        for(const auto& brush:edits) {
+            const auto clearance=brush.radius-length(p-brush.p);
+            sdf=std::max(sdf,clearance);
+        }
+        return true;
+    }
+    void remove(WorldPoint p,double r) {edits.push_back({p,r});++revision;}
+};
+
+int main() {
+    StaticRecipe recipe;
+    recipe.seed=20261119;
+    FlowRuntime flow(recipe);
+    flow.add_material({"hydro:water",1000,1});
+    EditableShore terrain;
+    const WorldPoint edits[]={
+        {89.5,4.65,20},{91.0,4.65,20},{92.5,4.65,20}
+    };
+    // The player has a fixed 1.5-metre brush. The first two legal strokes
+    // do NOT make an opening, so not one litre can leave the source.
+    for(int i=0;i<3;++i) {
+        const auto attempt=flow.preflight(edits[i],1.5,false,terrain.revision,terrain);
+        assert(attempt.allowed && attempt.touches_water && attempt.candidate);
+        assert(!attempt.creates_link);
+        terrain.remove(edits[i],1.5);
+        flow.on_edit(attempt,terrain.revision);
+        for(int j=0;j<8;++j) {
+            flow.step(50000000,2,terrain,terrain.revision);
+            flow.audit();
+        }
+        if(i<2) {
+            assert(!flow.has_dynamic_water());
+            assert(flow.total_admitted()==0);
+            assert(flow.core().reservoir_count()==0);
+        }
+    }
+    assert(flow.has_dynamic_water());
+    assert(flow.activation_count()==1);
+    assert(flow.total_admitted()>0);
+    const Id lake=recipe.reservoir_id(91,20);
+    const Id link_id=flow.routes().at(lake).id;
+    auto initial_area=flow.core().link(link_id).portal.area_m2;
+    auto initial_sill=flow.core().link(link_id).portal.sill_m;
+    // A deeper subsequent player brush cannot discard parcels or reset owner.
+    const WorldPoint deepen{91,2.7,20};
+    const auto permission=flow.preflight(deepen,1.5,false,terrain.revision,terrain);
+    assert(permission.allowed);
+    const Litres before_inflight=flow.core().link(link_id).volume_litres;
+    terrain.remove(deepen,1.5);
+    flow.on_edit(permission,terrain.revision);
+    auto t=flow.step(50000000,2,terrain,terrain.revision);
+    assert(t.activation_count==0);
+    assert(flow.core().reservoir_count()==2);
+    assert(flow.core().link(link_id).portal.area_m2>=initial_area);
+    assert(flow.core().link(link_id).portal.sill_m<=initial_sill);
+    assert(flow.core().ledger("hydro:water").exact());
+    assert(before_inflight>=0);
+    // Advance until an explicitly solid downstream wall halts discovery.
+    for(int i=0;i<22;++i) {
+        flow.step(50000000,2,terrain,terrain.revision);
+        flow.audit();
+    }
+    assert(!flow.routes().at(lake).certified);
+    const auto blocked_size=flow.routes().at(lake).points.size();
+    // Extension is built by further normal brush strokes, without any
+    // re-materialization or loss of the FIFO's original ownership.
+    const WorldPoint extension[]={
+        {98.5,2.1,20},{100.0,1.65,20},{101.5,1.2,20}
+    };
+    for(const auto& p:extension) {
+        auto a=flow.preflight(p,1.5,false,terrain.revision,terrain);
+        assert(a.allowed);
+        terrain.remove(p,1.5);
+        flow.on_edit(a,terrain.revision);
+        for(int i=0;i<5;++i) {
+            flow.step(50000000,2,terrain,terrain.revision);
+            flow.audit();
+        }
+    }
+    for(int i=0;i<110 && !flow.routes().at(lake).certified;++i) {
+        flow.step(50000000,2,terrain,terrain.revision);
+        flow.audit();
+    }
+    assert(flow.routes().at(lake).points.size()>blocked_size);
+    if(!flow.routes().at(lake).certified) {
+        const auto& route=flow.routes().at(lake);
+        const auto& p=route.points.back();
+        std::cerr<<"DFL31_RECEIVER_DIAG state="<<route.certificate_state
+                 <<" x="<<p.x<<" y="<<p.y<<" z="<<p.z<<"\n";
+    }
+    assert(flow.routes().at(lake).certified);
+    for(int i=0;i<300;++i) {
+        flow.step(50000000,2,terrain,terrain.revision);
+        flow.audit();
+    }
+    const auto& link=flow.core().link(link_id);
+    assert(link.lifetime_delivered>0);
+    assert(flow.lake_volume(lake)<recipe.capacity_litres(recipe.head));
+    assert(flow.core().ledger("hydro:water").exact());
+    assert(flow.core().reservoir_count()==3);
+    auto add=flow.preflight({102,0,20},1.5,true,terrain.revision,terrain);
+    assert(!add.allowed && add.reason.find("DFL4_REQUIRED")!=std::string::npos);
+    std::cout<<"DFL31_SMALL_STROKE_CAUSAL_SHORE_PASS admitted="<<flow.total_admitted()
+             <<" delivered="<<flow.total_delivered()
+             <<" portal_area="<<link.portal.area_m2
+             <<" sill="<<link.portal.sill_m<<"\n";
+}
