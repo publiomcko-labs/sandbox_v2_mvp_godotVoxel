@@ -2126,14 +2126,49 @@ private:
                 route.certificate_state="domain_shallow_unresolved";
                 return false;
             }
+            // G3: exclude only previously owned 3D source capacity, not
+            // a procedural 45m disc around any spill opening.
+            // The 0.25m SDF quantization is a cached geometric ownership
+            // query. It carries NO fluid state and never gets ticked.
+            std::set<std::tuple<int,int,int>> source_cells;
+            constexpr double quant=4.0;
+            for(const auto& [key,known]:routes_) {
+                (void)key;
+                if(!known.certified||known.domain_slices.empty())continue;
+                if(core_.link(known.id).portal.destination!=route.source)
+                    continue;
+                for(const auto& slice:known.domain_slices)
+                    for(const auto& [x,z]:slice.centers_xz)
+                        source_cells.emplace(
+                            static_cast<int>(std::llround(x*quant)),
+                            static_cast<int>(std::llround(slice.head*quant)),
+                            static_cast<int>(std::llround(z*quant)));
+            }
+            const bool pristine_owner=route.source==
+                recipe_.reservoir_id(route.lake_center.x,
+                                     route.lake_center.z);
             const auto upstream=[&](double x,double y,double z) {
                 const WorldPoint p{x,y,z};
-                if(std::hypot(x-route.lake_center.x,
-                              z-route.lake_center.z)<recipe_.radius+0.20)
-                    return true;
-                // The only permitted open edge at a bounded catchment is
-                // the causally certified incoming link. Do not invent a
-                // sealed wall across its upstream end.
+                if(pristine_owner) {
+                    const double layer=y-(recipe_.head-recipe_.depth);
+                    const double dx=x-route.lake_center.x;
+                    const double dz=z-route.lake_center.z;
+                    const double r2=dx*dx+dz*dz;
+                    if(layer>0&&layer<=recipe_.depth&&
+                       r2>=recipe_.island_radius*recipe_.island_radius&&
+                       r2<=recipe_.radius*recipe_.radius*
+                         std::clamp(layer/recipe_.depth,0.0,1.0))
+                        return true;
+                }
+                const int qx=static_cast<int>(std::llround(x*quant));
+                const int qy=static_cast<int>(std::llround(y*quant));
+                const int qz=static_cast<int>(std::llround(z*quant));
+                for(int dy=-2;dy<=2;++dy)
+                    for(int dx=-2;dx<=2;++dx)
+                        for(int dz=-2;dz<=2;++dz)
+                            if(source_cells.contains({
+                                qx+dx,qy+dy,qz+dz}))
+                                return true;
                 if(length(p-end)<4.8)return false;
                 for(std::size_t i=1;i<route.points.size();++i) {
                     const auto a=route.points[i-1],b=route.points[i];
