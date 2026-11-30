@@ -55,6 +55,7 @@ struct Preflight {
 struct Route {
     Id id,source,placeholder;
     std::vector<WorldPoint> points;
+    std::vector<WorldPoint> visual_points;
     WorldPoint direction;
     std::uint64_t revision=0;
     std::size_t discovery_probes=0;
@@ -521,6 +522,7 @@ private:
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
         route.direction=p.direction;route.lake_center=p.center;route.revision=revision;
         route.points=p.certified_path;
+        route.visual_points=route.points;
         route.half_widths.assign(route.points.size()-1,0.30);
         route.portal_dirty=true;
         routes_.emplace(route.source,std::move(route));
@@ -581,13 +583,36 @@ private:
             }
         }
         core_.set_portal_geometry(route.id,bottom, std::max(0.01,count*0.25));
+        // Raise visual vertices inside the excavated SDF only; no arbitrary
+        // ribbon elevation through a remaining solid roof. Each intermediate
+        // upward sample is checked, and the hydraulic path stays unchanged.
+        if(route.visual_points.size()!=route.points.size())
+            route.visual_points=route.points;
+        std::size_t refreshed_points=0;
+        for(std::size_t i=0;i<route.points.size() &&
+                refreshed_points<20;++i) {
+            const auto p=route.points[i];
+            if(route.revision<rev && length(p-route.last_edit)>4.0)
+                continue;
+            auto visible=p;
+            for(double dz:{0.25,0.50,0.75}) {
+                if(p.y+dz>=recipe_.head-0.08)break;
+                double value=0;
+                ++probes;
+                if(!sdf.sample({p.x,p.y+dz,p.z},rev,value) ||
+                   value<=0.18)break;
+                visible.y=p.y+dz;
+            }
+            route.visual_points[i]=visible;
+            ++refreshed_points;
+        }
         // The visual cross-section is individually capped by the *actual*
         // SDF along each local path segment, not widened to the mouth area.
         if(route.half_widths.size()!=route.points.size()-1)
             route.half_widths.resize(route.points.size()-1,0.25);
         std::size_t renewed=0;
         for(std::size_t i=0;i+1<route.points.size() && renewed<16;++i) {
-            const auto a=route.points[i],b=route.points[i+1];
+            const auto a=route.visual_points[i],b=route.visual_points[i+1];
             const auto middle=(a+b)*0.5;
             if(route.half_widths[i]>0.01 &&
                length(middle-route.last_edit)>4.0 &&
@@ -776,6 +801,16 @@ private:
             core_.append_segment(route.id,
                 {dist,0.70,std::max(0.0,end.y-best->y)});
             route.points.push_back(*best);
+            auto visible=*best;
+            for(double dz:{0.25,0.50,0.75}) {
+                if(best->y+dz>=recipe_.head-0.08)break;
+                double value=0;
+                ++route.discovery_probes;
+                if(!sdf.sample({best->x,best->y+dz,best->z},rev,value) ||
+                   value<=0.18)break;
+                visible.y=best->y+dz;
+            }
+            route.visual_points.push_back(visible);
             route.half_widths.push_back(0.25);
             route.revision=rev;
             route.certificate_state="adaptive_advance";
