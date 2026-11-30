@@ -31,7 +31,7 @@ int main(){
     assert(!no_basin.certified());
     assert(no_basin.open_boundary && !no_basin.physical_sill);
     // Unknown at the crest must not be interpreted as rock or air.
-    auto lost=[](double x,double y,double z,double& sdf) {
+    auto lost=[&](double x,double y,double z,double& sdf) {
         if(x>2.25 &&y>0.25)return false;
         return rock(x,y,z,sdf);
     };
