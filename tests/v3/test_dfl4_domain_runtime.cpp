@@ -1,4 +1,5 @@
 #include "fluids/dfl3_flow.hpp"
+#include "fluids/dfl4_spill.hpp"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -30,6 +31,70 @@ static void stroke(FlowRuntime& fluid,IndependentTerrain& terrain,
         fluid.audit();
     }
 }
+
+// Independent physical two-cavity corridor: player-size excavations must
+// prove every air half-edge before a finite-to-finite spill is permitted.
+static void spill_real_csg_gate() {
+    struct CarvedAir {
+        std::vector<SpillPoint> brushes={{2.5,0.4,0},{6.5,0.4,0}};
+        bool sample(double x,double y,double z,double& v) const {
+            const auto sphere=[&](SpillPoint p,double radius){
+                return radius-std::sqrt((x-p.x)*(x-p.x)+
+                                        (y-p.y)*(y-p.y)+
+                                        (z-p.z)*(z-p.z));
+            };
+            v=std::max(sphere({0,0.5,0},2.3),
+                       sphere({8,0.1,0},2.3));
+            for(const auto& p:brushes)v=std::max(v,sphere(p,1.5));
+            return true;
+        }
+    } terrain;
+    const auto sample=[&](double x,double y,double z,double& v){
+        return terrain.sample(x,y,z,v);
+    };
+    const auto closed=certify_spill_corridor({0,0.5,0},
+        {8,0.1,0},1.55,sample);
+    assert(!closed.certified());
+    terrain.brushes.push_back({4.5,0.4,0});
+    const auto open=certify_spill_corridor({0,0.5,0},
+        {8,0.1,0},1.55,sample);
+    assert(open.certified() && open.path.size()>2);
+    assert(open.sill_m<1.55);
+    for(std::size_t i=1;i<open.path.size();++i){
+        const auto a=open.path[i-1],b=open.path[i];
+        double middle=0;
+        assert(sample((a.x+b.x)*0.5,(a.y+b.y)*0.5,
+                      (a.z+b.z)*0.5,middle) && middle>0.16);
+    }
+    struct Segments:GeometryProvider {
+        std::vector<SegmentGeometry> g;
+        std::vector<SegmentGeometry> describe(const Id&) const override {
+            return g;
+        }
+    } geometry;
+    for(std::size_t i=1;i<open.path.size();++i){
+        const auto a=open.path[i-1],b=open.path[i];
+        geometry.g.push_back({std::sqrt((a.x-b.x)*(a.x-b.x)+
+                                        (a.y-b.y)*(a.y-b.y)+
+                                        (a.z-b.z)*(a.z-b.z)),
+                              0.24,std::max(0.0,a.y-b.y)});
+    }
+    Core core(8);
+    core.register_material({"hydro:water",1000,1});
+    core.add_finite("upstream","hydro:water",
+        CapacityCurve({{-1,0},{2,50000}}),44000);
+    core.add_finite("downstream","hydro:water",
+        CapacityCurve({{-2,0},{1.5,80000}}),0);
+    core.add_link("spill",{"spill","upstream","downstream",
+        "hydro:water",open.sill_m,0.24,0.62,12000,true},geometry);
+    for(int i=0;i<400;++i){core.tick();core.audit();}
+    assert(core.reservoir("downstream").litres>0);
+    assert(core.ledger("hydro:water").exact());
+    std::cout<<"DFL4_C_CAUSAL_FINITE_SPILL_PASS recipient_litres="
+             <<core.reservoir("downstream").litres
+             <<" segments="<<open.path.size()-1<<"\\n";
+}
+
 int main() {
     IndependentTerrain terrain;
     FlowRuntime fluid(terrain.recipe);
@@ -78,4 +143,5 @@ int main() {
     std::cout<<"DFL4_C_REAL_WET_DOMAIN_PASS volume="<<
         revised.capacity.maximum()<<" slices="<<
         fluid.routes().at(lake).domain_slices.size()<<"\\n";
+    spill_real_csg_gate();
 }
