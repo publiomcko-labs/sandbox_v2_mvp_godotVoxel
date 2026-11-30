@@ -110,6 +110,14 @@ func _prepare(next_phase:String) -> void:
             _strokes.append(_position(angle,r+3.0,head-float(depth)))
         for side in [-1.0,0.0,1.0]:
             _strokes.append(_position(angle,r+3.0,head-3.3,float(side)))
+        # VoxelTool 1.5m path through the intermediate throat:
+        # on the prior real-GPU trace, route:14 stopped at
+        # (89.25,3.0,40.5) while the distal excavation began
+        # >3m away. A physical passage, not a solver parameter,
+        # must join the two. Keep the first/second approved fixture.
+        for intermediate in [1.5,2.25]:
+            _strokes.append(_position(
+                angle,r+intermediate,head-2.6))
     elif phase=="lower_fourth":
         for side in [-1.2,0.0,1.2]:
             _strokes.append(_position(0.62,r+3.0,head-5.55,float(side)))
