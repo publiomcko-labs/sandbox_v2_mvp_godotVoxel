@@ -327,7 +327,7 @@ func _finish(code: int) -> void:
     if code==0 and scenario in [
             "short","curve","drop","north","south","widen",
             "open_sky","drain"] and _receiver_litres>0:
-        if _receiver_horizontal_error_m>2.25:
+        if _receiver_horizontal_error_m>BRUSH_RADIUS+0.25:
             code=22
         if scenario=="drop" and _receiver_certified_bottom_m>float(cfg["lake_head_m"])-3.5:
             code=23
