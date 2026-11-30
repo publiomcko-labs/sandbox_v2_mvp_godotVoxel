@@ -175,9 +175,12 @@ public:
                     return out;
                 }
             }
+            // Protect the *measured* receiving pocket, not a 6m/7m
+            // spherical exclusion that blocks unrelated inlet widening.
             if(route.certified && std::hypot(edit.x-route.receiver.x,
-                    edit.z-route.receiver.z)<radius+6.0 &&
-                    std::abs(edit.y-route.receiver.y)<radius+7.0) {
+                    edit.z-route.receiver.z) <
+                    radius+route.receiver_radius_m+0.30 &&
+                    std::abs(edit.y-route.receiver.y)<radius+2.0) {
                 out.touches_water=true;
                 out.reason="DFL4_REQUIRED: receiving basin capacity would change";
                 return out;
