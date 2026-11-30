@@ -5,6 +5,7 @@
 #include "transport_core.hpp"
 #include "static_adapter.hpp"
 #include "dfl4_domain.hpp"
+#include "dfl4_edit_preview.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -53,6 +54,8 @@ struct Preflight {
     std::string reason="edit permitted";
     BreachPlan breach;
     WorldPoint edit;
+    bool has_topology_patch=false;
+    TopologyPatch topology_patch;
 };
 struct Route {
     Id id,source,placeholder;
@@ -63,6 +66,7 @@ struct Route {
     std::size_t discovery_probes=0;
     bool certified=false,unavailable=false,portal_dirty=false;
     bool capacity_dirty=false;
+    bool capacity_shrink_pending=false;
     std::uint64_t capacity_survey_revision=0;
     std::uint64_t blocked_revision=0;
     std::string certificate_state="not_evaluated";
@@ -180,7 +184,7 @@ public:
     }
 
     Preflight preflight(WorldPoint edit,double radius,bool add,
-                        std::uint64_t revision,SdfAuthority&) const {
+                        std::uint64_t revision,SdfAuthority& authority) const {
         Preflight out;
         out.edit=edit;
         out.carving=!add;
@@ -218,7 +222,8 @@ public:
                 if(add) {
                     // Filling occupied space needs a proved displacement,
                     // split and endpoint re-map, not a removed preflight.
-                    out.reason="DFL4_B: solid displaces wet capacity; conservative split plan pending";
+                    preview_wet_construction(
+                        route,edit,radius,revision,authority,out);
                     return out;
                 }
                 // Removing solid cannot reduce existing geometric capacity
@@ -275,15 +280,22 @@ public:
     void on_edit(const Preflight& plan,std::uint64_t revision) {
         ensure(plan.allowed && revision>current_revision_,
                "stale/unaccepted DFL3 edit");
+        if(plan.has_topology_patch) {
+            auto patch=plan.topology_patch;
+            patch.terrain_revision=revision;
+            core_.apply_topology(patch);
+        }
         current_revision_=revision;
         for(auto& [id,route]:routes_) {
             (void)id;
-            if(plan.carving && route.certified &&
+            if((plan.carving || plan.has_topology_patch) &&
+               route.certified &&
                std::hypot(plan.edit.x-route.receiver.x,
                           plan.edit.z-route.receiver.z) <
                     1.5+route.receiver_radius_m+0.30 &&
                std::abs(plan.edit.y-route.receiver.y)<3.5) {
                 route.capacity_dirty=true;
+                route.capacity_shrink_pending=plan.has_topology_patch;
                 route.capacity_survey_revision=0;
                 route.revision=revision;
                 route.last_edit_tick=tick_counter_;
@@ -759,6 +771,113 @@ private:
         }
         return true;
     }
+    // Non-mutating virtual VoxelTool CSG: reject UNKNOWN, severed wet
+    // components, covered live endpoint or insufficient displacement space
+    // BEFORE the real terrain command. Successful preparation transfers only
+    // already-owned integer litres after the accepted terrain revision.
+    void preview_wet_construction(const Route& route,WorldPoint edit,
+                                  double radius,std::uint64_t rev,
+                                  SdfAuthority& sdf,Preflight& out) const {
+        if(!domain_survey_mode_ || route.domain_slices.empty() ||
+           route.capacity_dirty) {
+            out.reason="DFL4_B: wet construction awaits current SDF domain";
+            return;
+        }
+        const auto& edge=core_.link(route.id);
+        const auto& basin=core_.reservoir(edge.portal.destination);
+        if(basin.type!=ReservoirType::Finite) {
+            out.reason="DFL4_B: finite basin required";return;
+        }
+        const auto raw=[&](double x,double y,double z,double& value) {
+            return sdf.sample({x,y,z},rev,value);
+        };
+        VirtualPostEditSdf post(raw,
+            VirtualBrush{edit.x,edit.y,edit.z,radius,true});
+        const WorldPoint tip=route.points.back();
+        double tip_sdf=0;
+        if(!post(tip.x,tip.y,tip.z,tip_sdf) || tip_sdf<=0.16) {
+            out.reason="DFL4_B: occupied inlet endpoint would be solid";
+            return;
+        }
+        const auto upstream=[&](double x,double y,double z) {
+            const WorldPoint p{x,y,z};
+            if(std::hypot(x-route.lake_center.x,
+                          z-route.lake_center.z)<recipe_.radius+0.20)
+                return true;
+            if(length(p-tip)<4.8)return false;
+            for(std::size_t i=1;i<route.points.size();++i) {
+                const auto a=route.points[i-1],b=route.points[i],v=b-a;
+                const auto offset=p-a;
+                const double norm=v.x*v.x+v.y*v.y+v.z*v.z;
+                if(norm<1e-9)continue;
+                const double t=std::clamp(
+                    (offset.x*v.x+offset.y*v.y+offset.z*v.z)/norm,0.0,1.0);
+                if(length(p-(a+v*t))<1.05)return true;
+            }
+            return false;
+        };
+        const double spacing=route.domain_spacing_m;
+        auto next=survey_local_domain(
+            route.receiver.x,route.receiver.z,
+            route.certificate_bottom_m,recipe_.head-0.08,
+            spacing,11,4096,post,upstream);
+        if(!next.certified() || next.open_boundary) {
+            out.reason="DFL4_B: post-CSG basin unresolved "+next.state;
+            return;
+        }
+        // A wet cell still free but no longer connected to the saved basin
+        // would require a real split owner. Never teleport its litres away.
+        std::set<std::tuple<int,int,int>> connected;
+        const auto key=[&](double x,double z,double h) {
+            return std::make_tuple(
+                static_cast<int>(std::llround(
+                    (x-route.receiver.x)/spacing)),
+                static_cast<int>(std::llround(
+                    (h-route.certificate_bottom_m)/spacing)),
+                static_cast<int>(std::llround(
+                    (z-route.receiver.z)/spacing)));
+        };
+        for(const auto& layer:next.slices)
+            for(const auto& [x,z]:layer.centers_xz)
+                connected.insert(key(x,z,layer.head));
+        for(const auto& layer:route.domain_slices) {
+            if(layer.head>basin.head()+spacing*0.5)break;
+            for(const auto& [x,z]:layer.centers_xz) {
+                double value=0;
+                if(!post(x,layer.head-spacing*0.5,z,value)) {
+                    out.reason="DFL4_B: disconnected wet cell UNKNOWN";return;
+                }
+                if(value>0.16 &&
+                   !connected.contains(key(x,z,layer.head))) {
+                    out.reason="DFL4_B: connected basin split requires partition";
+                    return;
+                }
+            }
+        }
+        const auto displaced=classify_capacity_displacement(
+            basin.litres,next);
+        TopologyPatch transaction;
+        transaction.expected_epoch=core_.topology_epoch();
+        transaction.terrain_revision=rev+1;
+        transaction.resizes.push_back({
+            basin.id,CapacityCurve(next.capacity)});
+        if(displaced.required_relocation>0) {
+            const auto& source=core_.reservoir(route.source);
+            if(source.type!=ReservoirType::Finite ||
+               source.material_id!=basin.material_id ||
+               source.free_litres()<displaced.required_relocation) {
+                out.reason="DFL4_B: displaced water has no safe capacity";
+                return;
+            }
+            transaction.transfers.push_back({
+                basin.id,source.id,displaced.required_relocation});
+        }
+        out.topology_patch=std::move(transaction);
+        out.has_topology_patch=true;
+        out.allowed=true;
+        out.reason="DFL4_B: post-CSG capacity/continuity proven";
+    }
+
     bool source_exists(const Id& id) const {
         try {(void)core_.reservoir(id);return true;}
         catch(const std::out_of_range&){return false;}
@@ -1022,11 +1141,13 @@ private:
             tx.expected_epoch=core_.topology_epoch();
             tx.terrain_revision=rev;
             tx.resizes.push_back({receiver,
+                route.capacity_shrink_pending?latest:
                 conservative_capacity_union(old.capacity,latest)});
             core_.apply_topology(tx);
             route.receiver_radius_m=std::max(route.receiver_radius_m,
                                               min_radius*0.9);
             route.certificate_bottom_m=std::min(route.certificate_bottom_m,bottom);
+            route.capacity_shrink_pending=false;
             route.certificate_state="receiver_resized_conservative";
             return true;
         }
