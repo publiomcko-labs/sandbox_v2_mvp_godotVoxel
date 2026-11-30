@@ -1,4 +1,7 @@
-param([string]$OutputRoot='reports/generated/dfl4-benchmark')
+param(
+    [string]$OutputRoot='reports/generated/dfl4-benchmark',
+    [ValidateSet('normal','legacy')][string]$BrushMode='normal'
+)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-StrictMode -Version Latest
@@ -34,6 +37,8 @@ foreach($case in @('off','on')){
     # Flow stays enabled for both runs. Only the DFL4 *domain classifier*
     # toggles; geometry, seed, brush positions and timing remain identical.
     $env:DFL3_MODE='survey_on'
+    $env:DFL4_NORMAL_BRUSH=$(if($BrushMode -eq 'normal'){'1'}else{'0'})
+    $expectedEdits=$(if($BrushMode -eq 'normal'){13}else{4})
     $env:DFL3_JSON=Join-Path $dir 'metadata.json'
     $env:DFL3_CSV=Join-Path $dir 'frames.csv'
     $env:DFL3_SCREENSHOT_ROOT=$dir
@@ -62,7 +67,9 @@ foreach($case in @('off','on')){
     }
     $meta=Get-Content -LiteralPath $env:DFL3_JSON -Raw|ConvertFrom-Json
     if($meta.status -ne 'PASS' -or $meta.frames -lt 1000 -or
-       $meta.edits_accepted -ne 4 -or
+       $meta.edits_accepted -ne $expectedEdits -or
+       $meta.edits_actually_accepted -le 0 -or
+       ($meta.edits_actually_accepted+$meta.edits_legitimate_no_effect) -ne $expectedEdits -or
        !$meta.native_snapshot.ledger_exact) {
        throw "DFL4_PAIR_EVIDENCE_FAIL case=$case report=$dir"
     }
@@ -81,8 +88,9 @@ $environment=[ordered]@{
   seed=20261119
   scenarios=@($completed)
   comparison='same finite-fluid workload, DFL4_DOMAIN_MODE only difference'
-  workload='four matched 6 m remove-only SDF edits, legacy DFL3 survey fixture'
-  limitations=@('benchmark brushes are 6 m for historical paired reproducibility; gameplay feature gate independently uses 1.5 m brushes','frame-start intervals, not true present timestamps')
+  workload=$(if($BrushMode -eq 'normal'){'13 matched normal 1.5m player remove-only VoxelTool edits forming actual finite recipient'}else{'four historical matched 6m remove-only SDF edits'})
+  brush_radius_m=$(if($BrushMode -eq 'normal'){1.5}else{6.0})
+  limitations=@('frame-start intervals, not true DXGI present timestamps','domain classifier ON/OFF only: identical active DFL3 flow on both sides; no mouse hardware raycast')
 }
 $environment|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $report 'environment.json') -Encoding UTF8
 & python.exe (Join-Path $root 'scripts/dfl4_reduce.py') --root $report

@@ -19,11 +19,17 @@ def load(root, name):
     assert min(t for t,_ in pairs)>=11.9 and max(t for t,_ in pairs)<=46.2
     intervals=[ms for _,ms in pairs]
     meta=json.loads((directory/"metadata.json").read_text(encoding="utf-8-sig"))
-    assert meta["status"]=="PASS" and meta["edits_accepted"]==4
+    expected=13 if meta.get("brush_radius_m")==1.5 else 4
+    assert meta["status"]=="PASS" and meta["edits_accepted"]==expected
+    assert meta.get("edits_actually_accepted",0)>0
+    assert meta.get("edits_actually_accepted",0)+meta.get("edits_legitimate_no_effect",0)==expected
     assert meta["native_snapshot"]["ledger_exact"],f"{name}: mass ledger"
     assert meta["receiver_certified"] and meta["max_receiver_litres"]>0
     worst_1pct=sorted(intervals,reverse=True)[:max(1,math.ceil(.01*len(intervals)))]
     return {
+      "brush_radius_m":meta.get("brush_radius_m"),
+      "edits_actually_accepted":meta.get("edits_actually_accepted"),
+      "edits_legitimate_no_effect":meta.get("edits_legitimate_no_effect"),
       "frames":len(intervals),
       "mean_fps":1000*len(intervals)/sum(intervals),
       "one_percent_low_fps":1000*len(worst_1pct)/sum(worst_1pct),
@@ -53,7 +59,9 @@ def main():
     delta99=on["p99_ms"]-off["p99_ms"]
     passed=(
       off["renderer"]==on["renderer"]=="gl_compatibility"
-      and off["gpu"]==on["gpu"] and loss<=10.0
+      and off["gpu"]==on["gpu"]
+      and off["brush_radius_m"]==on["brush_radius_m"]
+      and loss<=10.0
       and delta95<=4.0 and delta99<=8.0
       and on["render_publication_p95_ms"]<=2.0
     )
@@ -68,7 +76,7 @@ def main():
                      "p95_delta_ms_max":4,
                      "p99_delta_ms_max":8,
                      "publication_p95_ms_max":2},
-       "limitations":["6m historical paired-brush workload, not full 1.5m DFL4 scenario","Frame-start timing, not DXGI present intervals"],
+       "limitations":["Frame-start timing, not DXGI present intervals","ON/OFF isolates DFL4 domain classifier with DFL3 active in both"],
     }
     (root/"paired.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
     print("DFL4_DOMAIN_PAIRED_BENCHMARK",json.dumps(result))

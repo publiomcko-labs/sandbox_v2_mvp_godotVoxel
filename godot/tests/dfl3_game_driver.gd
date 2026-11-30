@@ -36,6 +36,9 @@ var _full_length_wet_segments := 0
 var _stopped := false
 var _focused_capture_running := false
 var _focused_capture_litres := 0
+var _dfl4_normal_brush:=false
+var _accepted_strokes:=0
+var _no_effect_strokes:=0
 
 func _ready() -> void:
     runtime = get_parent().get_parent()
@@ -59,6 +62,21 @@ func _ready() -> void:
         Vector3(cx+r+13,h-4.05,cz),
         Vector3(cx+r+19,h-6.1,cz)
     ]
+    _dfl4_normal_brush=OS.get_environment("DFL4_NORMAL_BRUSH")=="1"
+    if _dfl4_normal_brush:
+        # Independent, identical OFF/ON normal 1.5m VoxelTool strokes.
+        # 7 shore throat + 3 distinct depths + 3 lateral basin flanks.
+        # These positions are authored in world coordinates from recipe;
+        # they do NOT follow solver nodes, capacities or runtime results.
+        edits.clear()
+        for i in range(7):
+            edits.append(Vector3(cx+r-1.8+float(i)*0.85,
+                h-0.8-float(i)*0.14,cz))
+        for depth in [2.4,3.25,4.1]:
+            edits.append(Vector3(cx+r+3.0,h-float(depth),cz))
+        for side in [-1.0,0.0,1.0]:
+            edits.append(Vector3(cx+r+3.0,h-3.3,cz+float(side)))
+        print("DFL4_NORMAL_1_5M_PAIRED_INPUTS strokes=",edits.size())
     player.set_process(false)
     player.set_physics_process(false)
     player.set_process_input(false)
@@ -85,16 +103,18 @@ func _process(_delta: float) -> void:
     var t := float(now-_started_us)/1000000.0
     if _next_edit<edits.size() and t>=2.5+float(_next_edit)*1.2:
         var center: Vector3 = edits[_next_edit]
-        var radius := 6.0
+        var radius := 1.5 if _dfl4_normal_brush else 6.0
         if runtime.world.can_edit_sphere(center,radius):
             var response: String = runtime.submit_brush(center,false,radius)
             print("DFL3_TERRAIN_EDIT index=",_next_edit," response=",response,
                 " center=",center, " revision=",runtime.last_revision)
             if response=="accepted":
+                _accepted_strokes+=1
                 if _first_accepted_us<0:
                     _first_accepted_us=now
                 _next_edit+=1
             elif response=="no_effect":
+                _no_effect_strokes+=1
                 _next_edit+=1
             elif response=="rejected":
                 _fail("brush permanently rejected: "+runtime.session.get_last_error())
@@ -226,6 +246,10 @@ func _finish(exit_code: int) -> void:
         "mode":mode,"scene":"v3_dfl_flow_main",
         "status":"PASS" if exit_code==0 else "FAIL",
         "edits_accepted":_next_edit,
+        "edits_actually_accepted":_accepted_strokes,
+        "edits_legitimate_no_effect":_no_effect_strokes,
+        "planned_strokes":edits.size(),
+        "brush_radius_m":1.5 if _dfl4_normal_brush else 6.0,
         "first_transfer_ms":_first_transfer_ms,
         "first_visual_ms":_first_visual_ms,
         "max_inflight_litres":_max_inflight,
