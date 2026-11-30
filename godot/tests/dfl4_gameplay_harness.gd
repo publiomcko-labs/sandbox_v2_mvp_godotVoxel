@@ -21,4 +21,13 @@ func _start() -> void:
         push_error("DFL4_BOOT_FAILED")
         quit(4)
         return
-    runtime.world.add_child(DRIVER.new())
+    if DRIVER==null or not DRIVER.can_instantiate():
+        push_error("DFL4_DRIVER_SCRIPT_PARSE_FAILED")
+        quit(5)
+        return
+    var driver=DRIVER.new()
+    if driver==null:
+        push_error("DFL4_DRIVER_INSTANTIATION_FAILED")
+        quit(5)
+        return
+    runtime.world.add_child(driver)

@@ -121,7 +121,7 @@ func _route_source(routes:Array) -> String:
 func _finish(exit_code:int,why:String="") -> void:
     if _stopped:return
     _stopped=true
-    var snap:=runtime.session.dfl3_snapshot()
+    var snap:Dictionary=runtime.session.dfl3_snapshot()
     var report={
         "status":"PASS" if exit_code==0 else "FAIL",
         "reason":why,"phase":phase,
