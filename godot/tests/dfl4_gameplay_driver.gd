@@ -80,12 +80,12 @@ func _ready() -> void:
         Vector2(0.1,0.5),Vector2(0.0,0.0)])
     var joined:PackedVector2Array=runtime.dynamic_layer.call(
         "_continuous_wet_spans",synthetic,[0.4,0.4,0.0,0.0])
-    if absf(joined[0].y-1.0)>0.00001 or
+    if (absf(joined[0].y-1.0)>0.00001 or
         absf(joined[1].x)>0.00001 or
         absf(joined[1].y-0.83)>0.00001 or
         absf(joined[2].x-0.1)>0.00001 or
         absf(joined[2].y-0.5)>0.00001 or
-        joined[3].length_squared()>0.00001:
+        joined[3].length_squared()>0.00001):
         _fail("DFL4_D_VISUAL_JOIN_OR_DRY_GAP_CONTRACT")
         return
     print("DFL4_D_VISUAL_JOIN_PRESERVE_DRY_PASS")
