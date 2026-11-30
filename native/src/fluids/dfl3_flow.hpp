@@ -50,6 +50,7 @@ struct Preflight {
     bool touches_water=false, allowed=false, creates_link=false, candidate=false;
     std::string reason="edit permitted";
     BreachPlan breach;
+    WorldPoint edit;
 };
 struct Route {
     Id id,source,placeholder;
@@ -64,6 +65,9 @@ struct Route {
     double certificate_bottom_m=0;
     WorldPoint certificate_position;
     WorldPoint receiver;
+    WorldPoint last_edit;
+    std::vector<double> half_widths;
+    double receiver_radius_m=0;
 };
 struct Frame {
     std::uint64_t completed_ticks=0,backlog_ticks=0;
@@ -144,6 +148,7 @@ public:
     Preflight preflight(WorldPoint edit,double radius,bool add,
                         std::uint64_t revision,SdfAuthority&) const {
         Preflight out;
+        out.edit=edit;
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
                std::isfinite(edit.y) && std::isfinite(edit.z),
                "invalid DFL3 brush");
@@ -228,7 +233,7 @@ public:
                 route.revision=revision;
                 route.blocked_revision=0;
             }
-            if(plan.touches_water)route.portal_dirty=true;
+            if(plan.touches_water) {route.portal_dirty=true;route.last_edit=plan.edit;}
         }
         if(!plan.candidate)return;
         const auto& intent=plan.breach;
@@ -515,31 +520,95 @@ private:
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
         route.direction=p.direction;route.revision=revision;
         route.points=p.certified_path;
+        route.half_widths.assign(route.points.size()-1,0.30);
         route.portal_dirty=true;
         routes_.emplace(route.source,std::move(route));
     }
+    // A verified section at the real shoreline crossing, not at a fixed
+    // radial test point. The connected component controls sill and area;
+    // disconnected air beyond rock must not enlarge the portal.
     bool refresh_portal(Route& route,SdfAuthority& sdf,
                         std::uint64_t rev,std::size_t& probes) {
-        // Recompute only at edited openings. The flow capacity and sill
-        // follow verified SDF open bands, without touching link parcels.
-        const auto mouth=route.points[1];
-        double lowest=recipe_.head;
-        std::size_t open_bands=0;
-        for(int band=0;band<6;++band) {
-            auto p=mouth;
-            p.y=recipe_.head-0.35-0.4*static_cast<double>(band);
+        if(route.points.size()<2)return false;
+        const auto horizontal=[&](WorldPoint p) {
+            return std::hypot(p.x-recipe_.center_x,p.z-recipe_.center_z);
+        };
+        WorldPoint mouth=(route.points[0]+route.points[1])*0.5;
+        WorldPoint direction=route.points[1]-route.points[0];
+        for(std::size_t i=1;i<route.points.size();++i) {
+            const auto a=route.points[i-1],b=route.points[i];
+            const double r0=horizontal(a),r1=horizontal(b);
+            if(r0<=recipe_.radius && r1>=recipe_.radius) {
+                const double t=(recipe_.radius-r0)/std::max(0.001,r1-r0);
+                mouth=a+(b-a)*std::clamp(t,0.0,1.0);
+                direction=b-a;break;
+            }
+        }
+        const double horiz=std::hypot(direction.x,direction.z);
+        if(horiz<0.001)return false;
+        const WorldPoint side{-direction.z/horiz,0,direction.x/horiz};
+        constexpr int N=9;
+        std::array<std::array<bool,N>,N> open{};
+        for(int u=0;u<N;++u)for(int h=0;h<N;++h) {
+            auto q=mouth+side*(0.5*(u-4));
+            q.y+=0.5*(h-4);
+            if(q.y>=recipe_.head-0.08)continue;
             double value=0;
             ++probes;
-            if(!sdf.sample(p,rev,value))return false;
-            if(value>0.15) {++open_bands;lowest=p.y;}
+            if(!sdf.sample(q,rev,value))return false;
+            open[u][h]=value>0.16;
         }
-        if(open_bands==0) {
-            // An UNKNOWN-free, newly plugged mouth must not admit more
-            // liquid. Preserve all in-flight parcels and let them drain.
+        if(!open[4][4]) {
             core_.set_portal_geometry(route.id,recipe_.head,0.01);
-        } else {
-            core_.set_portal_geometry(route.id,lowest-0.15,
-                std::max(0.08,0.14*static_cast<double>(open_bands)));
+            return true;
+        }
+        std::array<std::array<bool,N>,N> seen{};
+        std::deque<std::pair<int,int>> q{{4,4}};
+        seen[4][4]=true;
+        double bottom=recipe_.head;
+        std::size_t count=0;
+        while(!q.empty()) {
+            const auto [u,h]=q.front();q.pop_front();
+            ++count;
+            bottom=std::min(bottom,mouth.y+0.5*(h-4));
+            for(const auto [du,dh]:{
+                    std::pair{1,0},std::pair{-1,0},
+                    std::pair{0,1},std::pair{0,-1}}) {
+                const int x=u+du,y=h+dh;
+                if(x<0||x>=N||y<0||y>=N||seen[x][y]||!open[x][y])continue;
+                seen[x][y]=true;q.emplace_back(x,y);
+            }
+        }
+        core_.set_portal_geometry(route.id,bottom, std::max(0.01,count*0.25));
+        // The visual cross-section is individually capped by the *actual*
+        // SDF along each local path segment, not widened to the mouth area.
+        if(route.half_widths.size()!=route.points.size()-1)
+            route.half_widths.resize(route.points.size()-1,0.25);
+        std::size_t renewed=0;
+        for(std::size_t i=0;i+1<route.points.size() && renewed<16;++i) {
+            const auto a=route.points[i],b=route.points[i+1];
+            const auto middle=(a+b)*0.5;
+            if(route.half_widths[i]>0.01 &&
+               length(middle-route.last_edit)>4.0 &&
+               route.revision<rev)continue;
+            const auto d=b-a;
+            const double hlen=std::hypot(d.x,d.z);
+            if(hlen<0.001) {route.half_widths[i]=0.25;continue;}
+            const WorldPoint lateral{-d.z/hlen,0,d.x/hlen};
+            double width=0.0;
+            bool known=true;
+            for(double offset=0.25;offset<=1.75;offset+=0.25) {
+                double left=0,right=0;
+                probes+=2;
+                if(!sdf.sample(middle+lateral*offset,rev,left)||
+                   !sdf.sample(middle-lateral*offset,rev,right)) {
+                    known=false;break;
+                }
+                if(left<=0.16||right<=0.16)break;
+                width=offset;
+            }
+            if(known)route.half_widths[i]=std::max(0.08,width*0.90);
+            ++renewed;
         }
         return true;
     }
