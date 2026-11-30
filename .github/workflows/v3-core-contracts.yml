@@ -54,6 +54,8 @@ jobs:
           /tmp/dfl4-topology
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_domain.cpp -o /tmp/dfl4-domain
           /tmp/dfl4-domain
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_gravity.cpp -o /tmp/dfl4r-gravity
+          /tmp/dfl4r-gravity
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_domain_runtime.cpp -o /tmp/dfl4-domain-runtime
           /tmp/dfl4-domain-runtime
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_edit_preview.cpp -o /tmp/dfl4-edit-preview

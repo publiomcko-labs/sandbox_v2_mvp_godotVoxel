@@ -8,6 +8,7 @@
 #include "dfl4_edit_preview.hpp"
 #include "dfl4_partition.hpp"
 #include "dfl4_spill.hpp"
+#include "dfl4r_gravity.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -2163,282 +2164,75 @@ private:
     // All candidate nodes and every edge midpoint are checked against the
     // current VoxelTool SDF. The search only keeps its local frontier for
     // this event; it neither streams terrain nor simulates grid-cell liquid.
+    // DFL4-R: the new wet tip follows local gravity and verified support.
+    // A dry SDF probe never becomes water or a virtual receiving owner.
     void discover_one(Route& route,SdfAuthority& sdf,std::uint64_t rev) {
-        ensure(rev>=route.revision,"DFL3.2 snapshot went backwards");
+        ensure(rev>=route.revision,"DFL4-R terrain revision rollback");
         route.unavailable=false;
-        if(route.points.size()>=62) {
-            route.certificate_state="bounded_path_limit";
+        const auto& link=core_.link(route.id);
+        if(link.segments.empty() || link.segments.back().litres==0) {
+            route.certificate_state="gravity_awaiting_wet_front";
+            return;
+        }
+        // Legacy FIFO has a hard segment limit. Expose the missing reach
+        // continuation instead of declaring an invented terminal basin.
+        if(link.segments.size()>=64) {
+            route.certificate_state="gravity_continuation_required";
             route.blocked_revision=rev;
             return;
         }
-        const auto end=route.points.back();
-        const auto radial=[&](WorldPoint p) {
-            return std::hypot(p.x-route.lake_center.x,
-                              p.z-route.lake_center.z);
-        };
-        const auto consider_receiver=[&]() {
-            if(radial(end)<recipe_.radius+0.8 ||
-               end.y>=recipe_.head-0.8)return false;
-            return certify_local_receiver(route,sdf,rev);
-        };
-        // An enclosed receiver may be close to the mouth. Check it before
-        // extending, but never take finite ownership during a brush gesture.
-        // A locally enclosed inlet notch is not the final basin if a
-        // later, nearby SDF-compatible player edit has exposed continuation.
-        // Search that reachable new air first, while preserving the already
-        // debited link. No minimum path length or manufactured capacity.
-        // Whether the latest accepted terrain brush added an extension is
-        // decided by overlap with *existing owned link geometry*, not by
-        // radial distance or an expected downhill direction. A bend can be
-        // lateral, horizontal, re-entrant, or vertical.
-        bool edit_already_on_link=false;
-        for(std::size_t i=1;i<route.points.size();++i) {
-            const auto a=route.points[i-1],b=route.points[i],delta=b-a;
-            const double n=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
-            if(n<1e-9)continue;
-            const auto v=route.last_edit-a;
-            const double t=std::clamp(
-                (v.x*delta.x+v.y*delta.y+v.z*delta.z)/n,0.0,1.0);
-            if(length(route.last_edit-(a+delta*t))<0.90) {
-                edit_already_on_link=true;break;
+        const auto tip=route.points.back();
+        const auto prev=route.points.size()>=2?
+            route.points[route.points.size()-2]:tip;
+        const auto& src=core_.reservoir(route.source);
+        const auto occupied=[&](GravityPoint p) {
+            const WorldPoint q{p.x,p.y,p.z};
+            for(std::size_t i=1;i<route.points.size();++i) {
+                const auto a=route.points[i-1],b=route.points[i];
+                const auto axis=b-a,v=q-a;
+                const double length2=axis.x*axis.x+
+                    axis.y*axis.y+axis.z*axis.z;
+                if(length2<1.0e-9)continue;
+                const double t=std::clamp((v.x*axis.x+v.y*axis.y+
+                    v.z*axis.z)/length2,0.0,1.0);
+                if(length(q-(a+axis*t))<0.65)return true;
             }
-        }
-        const double edit_distance_m=length(route.last_edit-end);
-        const bool recent_downstream_edit=!edit_already_on_link &&
-            edit_distance_m>0.90 && edit_distance_m<13.5;
-        if(route.points.size()>=3 && !recent_downstream_edit) {
-            if(consider_receiver())return;
-            if(route.unavailable ||
-               route.certificate_state=="receiver_stabilizing")return;
-        }
-
-        constexpr double cell_m=0.75;
-        struct Cell {
-            int x,y,z;
-            bool operator<(const Cell& c) const {
-                return std::tie(x,y,z)<std::tie(c.x,c.y,c.z);
-            }
+            return false;
         };
-        struct Node {
-            Cell cell;
-            std::size_t parent;
-            int steps;
-            double clearance;
-        };
-        const auto quantize=[](WorldPoint p)->Cell {
-            return {static_cast<int>(std::llround(p.x/cell_m)),
-                    static_cast<int>(std::llround(p.y/cell_m)),
-                    static_cast<int>(std::llround(p.z/cell_m))};
-        };
-        const auto world=[](Cell c)->WorldPoint {
-            return {cell_m*c.x,cell_m*c.y,cell_m*c.z};
-        };
-        const std::array<Cell,6> offsets={
-            Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
-            Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0}};
-        constexpr std::size_t max_search_nodes=240;
-        constexpr int lookahead_steps=18;
-        constexpr double clearance_sdf=0.16;
-        std::vector<Node> nodes;
-        nodes.reserve(max_search_nodes);
-        std::map<Cell,std::size_t> discovered;
-        struct SearchCandidate {
-            double cost;
-            std::size_t index,serial;
-        };
-        struct MinCost {
-            bool operator()(const SearchCandidate& a,
-                            const SearchCandidate& b) const {
-                if(a.cost!=b.cost)return a.cost>b.cost;
-                return a.serial>b.serial;
-            }
-        };
-        // When a normal player edit opened a new downstream cavity, first
-        // prove that cavity is reachable via SDF. Do not debit parcels into
-        // an invented detour simply because an unrelated point scored high.
-        const bool targeted=recent_downstream_edit &&
-            route.last_edit.y<=recipe_.head-0.16;
-        std::priority_queue<SearchCandidate,
-            std::vector<SearchCandidate>,MinCost> frontier;
-        nodes.push_back({quantize(end),0,0,1.0});
-        discovered[nodes.front().cell]=0;
-        std::size_t sequence=0;
-        frontier.push({targeted?length(route.last_edit-end):0.0,0,sequence++});
-        double highest_score=-1.0e9;
-        std::size_t highest_idx=0;
-        bool any_unknown=false;
-        bool reached_edit=false;
-        while(!frontier.empty() && nodes.size()<max_search_nodes) {
-            const auto idx=frontier.top().index;frontier.pop();
-            const auto current=nodes[idx];
-            if(current.steps>=lookahead_steps)continue;
-            const auto at=world(current.cell);
-            for(const auto& d:offsets) {
-                const Cell next{current.cell.x+d.x,
-                                current.cell.y+d.y,
-                                current.cell.z+d.z};
-                if(discovered.contains(next))continue;
-                const auto p=world(next);
-                if(p.y>=recipe_.head-0.16 ||
-                   p.y<recipe_.head-18.0 ||
-                   radial(p)<recipe_.radius-0.20 ||
-                   length(p-end)>13.5)continue;
-                // Backtrack and self-cross protection applies to *all* links
-                // already owned by this route, not just its last point.
-                bool reused=false;
-                // Every historical segment already owns liquid. Do not
-                // revisit its interior, even if a long first segment has no
-                // interior vertices. A backwards first step previously
-                // made water curl into the shoreline and never reach the pit.
-                for(std::size_t i=1;i<route.points.size();++i) {
-                    const auto a=route.points[i-1],b=route.points[i];
-                    const auto seg=b-a;
-                    const double norm=seg.x*seg.x+seg.y*seg.y+seg.z*seg.z;
-                    if(norm<1e-9)continue;
-                    const auto v=p-a;
-                    const double t=std::clamp(
-                        (v.x*seg.x+v.y*seg.y+v.z*seg.z)/norm,0.0,1.0);
-                    if(length(p-(a+seg*t))<0.70) {
-                        reused=true;break;
-                    }
-                }
-                if(reused)continue;
-                // Following the link straight backwards is never forward
-                // discovery. Orthogonal bends and vertical drops are valid.
-                if(idx==0 && route.points.size()>1) {
-                    const auto incoming=end-route.points[route.points.size()-2];
-                    const auto step=p-end;
-                    if(incoming.x*step.x+incoming.y*step.y+
-                       incoming.z*step.z < -0.05*length(incoming)*length(step))
-                        continue;
-                }
-                double mid_sdf=0,dest_sdf=0;
-                route.discovery_probes+=2;
-                if(!sdf.sample((at+p)*0.5,rev,mid_sdf) ||
-                   !sdf.sample(p,rev,dest_sdf)) {
-                    any_unknown=true;
-                    continue;
-                }
-                if(mid_sdf<=clearance_sdf ||
-                   dest_sdf<=clearance_sdf)continue;
-                const std::size_t ni=nodes.size();
-                discovered.emplace(next,ni);
-                nodes.push_back({next,idx,current.steps+1,dest_sdf});
-                const double edit_distance=length(route.last_edit-p);
-                frontier.push({targeted?edit_distance+
-                    0.06*static_cast<double>(current.steps+1):
-                    static_cast<double>(current.steps+1),ni,sequence++});
-                if(targeted && edit_distance<=1.05) {
-                    // A certified continuous 3-D path to the actual edit
-                    // wins over all radial or gravity-based heuristics.
-                    highest_idx=ni;highest_score=1.0;
-                    reached_edit=true;break;
-                }
-                if(targeted)continue;
-                const double displacement=length(p-end);
-                const double outward=radial(p)-radial(end);
-                const double drop=end.y-p.y;
-                const double rise=std::max(0.0,-drop);
-                // Follow newly excavated, SDF-confirmed air rather than
-                // a predefined radial direction. Once a front passes the
-                // latest edit, this hint drops out; long natural routes may
-                // continue descending without requiring new brush events.
-                const double to_edit=length(route.last_edit-end);
-                const bool edit_ahead=to_edit>1.0 && to_edit<12.0 &&
-                    radial(route.last_edit)>radial(end)+0.20;
-                const double edit_progress=edit_ahead ?
-                    (to_edit-length(route.last_edit-p)) : 0.0;
-                const double score=displacement+
-                    0.9*std::max(0.0,drop)+
-                    0.7*std::max(0.0,outward)+
-                    3.2*edit_progress-
-                    2.0*rise-
-                    0.12*cell_m*static_cast<double>(current.steps+1)+
-                    0.1*std::min(1.0,dest_sdf);
-                if(score>highest_score+1e-9) {
-                    highest_score=score;
-                    highest_idx=ni;
-                }
-                if(nodes.size()>=max_search_nodes)break;
-            }
-            if(reached_edit)break;
-        }
-        if(targeted && !reached_edit) {
-            route.unavailable=any_unknown;
-            route.blocked_revision=rev;
-            route.certificate_state=any_unknown?
-                "edited_target_unknown":"awaiting_edited_air_connection";
-            return; // preserve provisional litres until another terrain event
-        }
-        if(!targeted && highest_idx!=0) {
-            const auto candidate=world(nodes[highest_idx].cell);
-            if(radial(candidate)-radial(end)<0.8 &&
-               end.y-candidate.y<0.6) {
-                route.blocked_revision=rev;
-                route.certificate_state="awaiting_outlet";
-                return; // no local loop is a valid downhill continuation
-            }
-        }
-
-        if(highest_idx!=0 && highest_score>0.4) {
-            std::vector<WorldPoint> backwards;
-            for(auto idx=highest_idx;idx!=0;idx=nodes[idx].parent) {
-                backwards.push_back(world(nodes[idx].cell));
-                if(backwards.size()>lookahead_steps)break;
-            }
-            std::reverse(backwards.begin(),backwards.end());
-            // Append at most 8 0.75m edges per invocation. Straight, already
-            // SDF-checked edges may be combined into <=1.5m link segments;
-            // bends retain intermediate vertices and preserve causal travel.
-            constexpr std::size_t append_nodes=8;
-            WorldPoint base=end;
-            std::size_t committed=0;
-            for(std::size_t i=0;i<backwards.size() &&
-                    i<append_nodes && route.points.size()<62;++i) {
-                const auto p=backwards[i];
-                const auto d=p-base;
-                if(length(d)<0.001)continue;
-                // When a node is separated by >1m from an older vertex,
-                // do not allow a straight shortcut to cross intervening rock;
-                // each shortest-path edge was individually checked.
-                if(committed>0 && length(d)>0.85)break;
-                core_.append_segment(route.id,
-                    {length(d),0.70,std::max(0.0,base.y-p.y)});
-                route.points.push_back(p);
-                auto visible=p;
-                for(double above:{0.25,0.50,0.75}) {
-                    if(p.y+above>=recipe_.head-0.08)break;
-                    double value=0;
-                    ++route.discovery_probes;
-                    if(!sdf.sample({p.x,p.y+above,p.z},rev,value) ||
-                       value<=0.18)break;
-                    visible.y=p.y+above;
-                }
-                route.visual_points.push_back(visible);
-                route.half_widths.push_back(0.25);
-                base=p;++committed;
-            }
-            if(committed>0) {
-                core_.set_fixed_head(route.placeholder,route.points.back().y);
-                route.revision=rev;
-                route.certificate_state="adaptive_lookahead";
-                return;
-            }
-        }
-        if(any_unknown) {
+        const auto proposal=propose_gravity_front(
+            GravityPoint{tip.x,tip.y,tip.z},
+            GravityPoint{prev.x,prev.y,prev.z},src.head(),
+            [&](GravityPoint p,double& v) {
+                return sdf.sample({p.x,p.y,p.z},rev,v);
+            },occupied);
+        route.discovery_probes+=proposal.probes;
+        if(proposal.mode==GravityMode::Unknown) {
             route.unavailable=true;
-            route.certificate_state="adaptive_unknown";
+            route.certificate_state="gravity_sdf_unknown";
             return;
         }
-        if(consider_receiver())return;
-        if(route.certificate_state=="receiver_stabilizing")return;
-        if(!route.unavailable) {
+        if(proposal.mode==GravityMode::Pond ||
+           proposal.mode==GravityMode::Blocked) {
+            if(certify_local_receiver(route,sdf,rev))return;
+            route.certificate_state=route.unavailable?
+                "gravity_receiver_unknown":"gravity_awaiting_basin";
             route.blocked_revision=rev;
-            if(route.certificate_state=="adaptive_lookahead" ||
-               route.certificate_state=="not_evaluated")
-                route.certificate_state="adaptive_terminal_solid";
+            return;
         }
+        const WorldPoint next{proposal.next.x,proposal.next.y,
+                              proposal.next.z};
+        const auto delta=next-tip;
+        core_.append_segment(route.id,
+            {length(delta),proposal.area_m2,std::max(0.0,-delta.y)});
+        route.points.push_back(next);
+        route.visual_points.push_back(next);
+        route.half_widths.push_back(proposal.width_m*0.5);
+        core_.set_fixed_head(route.placeholder,next.y);
+        route.revision=rev;
+        route.certificate_state=proposal.mode==GravityMode::Fall?
+            "gravity_fall":"gravity_supported";
     }
+
 
 };
 } // namespace sandbox::fluids
