@@ -1,5 +1,35 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Checkpoint final candidato — parser, cadeia GPU e benchmark (2026-11-30 18h BRT)
+
+```yaml
+objective: fechar DFL4 A-D automatizável, não iniciar DFL5
+branch: v3/fluid-layer
+status: IN_PROGRESS
+baseline_runtime: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+latest_code: 8743ce06a573eae29e148000660d0dda481c1f31
+godot_parser_fix: e7978dba568eb4cdf928af297705d0ab1adb8055, multiline if grouped in parentheses without weakening six wet-wet/dry assertions
+core: 46498531916 PASS GCC/MSVC
+native_original_gpu: 46498744199 PASS
+native_artifact: 15415651598
+native_sha256: 6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759
+godot_sha256: 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+chain_gpu_after_sdf_smoothing_and_visual_join: 46512174077 PASS; 88 accepted, 4 legitimate no_effect; 6 links, 4 finite receivers, successive spill 1638L +16L at decision; split detached 3014L and rejoin; 4 SDF-certified camera views, exact ledger; capture artifact 15423832240
+chain_gpu_runtime: e7978dba568eb4cdf928af297705d0ab1adb8055 (diff from d140 runtime restricted to test scripts/workflows)
+benchmark_gpu: 46512686917 PASS on pinned d140 runtime
+benchmark_artifact: 15423613051
+benchmark_metric_fps_loss_pct: 0.0013049533902855413
+benchmark_metric_delta_p95_ms: 0.18299999999999983
+benchmark_metric_delta_p99_ms: 1.1800009999999972
+benchmark_metric_active_publication_p95_ms: 0.209
+benchmark_limit: 12s warmup, 34s paired GL1080p with historical four 6m brush inputs; 1.5m gameplay independently proven, not performance-paired
+visual_inspection: five PNGs from 15423832240 actually opened; successive spill ribbon now connected, prior per-segment hole removed; severe low-angle near-water perspective and stepped SDF triangulated basin edges remain, no unqualified human visual PASS
+additional_gpu_gate: 46513359543 IN_PROGRESS at 8743ce06; tests 1.5m real solid brush on occupied FIFO spill route fail-closed without mutating revision/litres, plus bounded SDF samples of rendered basin triangle centroids
+remaining_gates: verify 46513359543, investigate any actual geometry/occupied-link failure, inspect final artifacts, launcher pinned preflight, stage contract/report/continuation/handoff; no DFL5
+human_dependency: owner visual acceptance remains pending after automated gates
+```
+
+
 ## DFL4-C/D — checkpoint de cadeia e continuidade (2026-11-30)
 
 ```yaml
