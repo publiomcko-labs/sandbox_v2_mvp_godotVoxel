@@ -239,8 +239,15 @@ public:
                 route.revision=revision;
                 route.blocked_revision=0;
                 route.last_edit_tick=tick_counter_;
+                // Terrain changes at a curved downstream tip may lie beyond
+                // the lake-rim edit mask. Keep their position as a local
+                // SDF search hint; the physical path still requires samples.
+                if(plan.touches_water ||
+                   (!route.points.empty() &&
+                    length(route.points.back()-plan.edit)<9.0))
+                    route.last_edit=plan.edit;
             }
-            if(plan.touches_water) {route.portal_dirty=true;route.last_edit=plan.edit;}
+            if(plan.touches_water)route.portal_dirty=true;
         }
         if(!plan.candidate)return;
         const auto& intent=plan.breach;
@@ -526,6 +533,7 @@ private:
         Route route;
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
         route.direction=p.direction;route.lake_center=p.center;route.revision=revision;
+        route.last_edit=p.mouth;
         route.last_edit_tick=tick_counter_;
         route.points=p.certified_path;
         route.visual_points=route.points;
@@ -875,13 +883,12 @@ private:
                 if(p.y>=recipe_.head-0.16 ||
                    p.y<recipe_.head-18.0 ||
                    radial(p)<recipe_.radius-0.20 ||
-                   radial(p)<radial(end)-0.70 ||
                    length(p-end)>8.6)continue;
                 // Backtrack and self-cross protection applies to *all* links
                 // already owned by this route, not just its last point.
                 bool reused=false;
                 for(std::size_t i=0;i+1<route.points.size();++i) {
-                    if(length(p-route.points[i])<0.69) {
+                    if(length(p-route.points[i])<0.85) {
                         reused=true;break;
                     }
                 }
@@ -903,12 +910,19 @@ private:
                 const double outward=radial(p)-radial(end);
                 const double drop=end.y-p.y;
                 const double rise=std::max(0.0,-drop);
-                // Prefer a reachable distant/descending exit over wandering
-                // within a spacious cavity. This is a ranking, not a forced
-                // radial direction: a sideways bend may score by displacement.
+                // Follow newly excavated, SDF-confirmed air rather than
+                // a predefined radial direction. Once a front passes the
+                // latest edit, this hint drops out; long natural routes may
+                // continue descending without requiring new brush events.
+                const double to_edit=length(route.last_edit-end);
+                const bool edit_ahead=to_edit>1.0 && to_edit<12.0 &&
+                    radial(route.last_edit)>radial(end)+0.20;
+                const double edit_progress=edit_ahead ?
+                    (to_edit-length(route.last_edit-p)) : 0.0;
                 const double score=displacement+
-                    1.5*std::max(0.0,drop)+
-                    1.2*std::max(0.0,outward)-
+                    0.9*std::max(0.0,drop)+
+                    0.7*std::max(0.0,outward)+
+                    3.2*edit_progress-
                     2.0*rise-
                     0.12*cell_m*static_cast<double>(current.steps+1)+
                     0.1*std::min(1.0,dest_sdf);
