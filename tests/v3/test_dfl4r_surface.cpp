@@ -1,0 +1,47 @@
+#include "fluids/dfl4r_surface.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+using namespace sandbox::fluids;
+int main() {
+    auto air=[](SurfacePoint,double& value){value=2.0;return true;};
+    const auto a=sample_water_surface_tile(0.0,0.0,2.0,0.75,air);
+    const auto b=sample_water_surface_tile(0.75,0.0,2.0,0.75,air);
+    assert(a.state==SurfaceTileState::Clipped &&a.probes==5);
+    assert(b.state==SurfaceTileState::Clipped);
+    assert(a.triangles.size()==6 &&b.triangles.size()==6);
+    bool edge_a=false,edge_b=false;
+    for(auto p:a.triangles)if(std::abs(p.x-0.375)<1e-9)edge_a=true;
+    for(auto p:b.triangles)if(std::abs(p.x-0.375)<1e-9)edge_b=true;
+    assert(edge_a &&edge_b &&"adjacent known tiles cannot have seams");
+    auto bank=[](SurfacePoint p,double& value) {
+        value=p.x+0.2;return true;
+    };
+    const auto clip=sample_water_surface_tile(0,0,2,0.75,bank);
+    assert(clip.state==SurfaceTileState::Clipped);
+    assert(!clip.triangles.empty());
+    for(auto p:clip.triangles){
+        assert(p.x+0.2>=0.16-1e-9);
+        assert(std::abs(p.y-2.025)<1e-9);
+    }
+    for(std::size_t i=0;i<clip.triangles.size();i+=3){
+        const auto p=clip.triangles[i],q=clip.triangles[i+1],
+                   r=clip.triangles[i+2];
+        const double up=(q.z-p.z)*(r.x-p.x)-
+                        (q.x-p.x)*(r.z-p.z);
+        assert(up>0 &&"water must have up-facing triangles");
+    }
+    auto unknown=[](SurfacePoint p,double& value) {
+        if(p.x>0.2)return false;
+        value=2;return true;
+    };
+    const auto pending=sample_water_surface_tile(0,0,2,0.75,unknown);
+    assert(pending.state==SurfaceTileState::Unknown);
+    assert(pending.triangles.empty());
+    auto rock=[](SurfacePoint,double& value){value=-2;return true;};
+    const auto blocked=sample_water_surface_tile(0,0,2,0.75,rock);
+    assert(blocked.state==SurfaceTileState::Solid);
+    assert(blocked.triangles.empty());
+    std::cout<<"DFL4R_SURFACE_SDF_CLIP_PASS samples="<<clip.probes
+             <<" vertices="<<clip.triangles.size()<<"\n";
+}

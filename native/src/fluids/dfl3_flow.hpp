@@ -10,6 +10,7 @@
 #include "dfl4_spill.hpp"
 #include "dfl4r_gravity.hpp"
 #include "dfl4r_annex.hpp"
+#include "dfl4r_surface.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -2549,7 +2550,9 @@ private:
                 job.revision=rev;job.head=head;
                 std::set<std::pair<int,int>> unique;
                 for(const auto& [cell,volume]:cells)
-                    if(volume>0)unique.emplace(cell.x,cell.z);
+                    if(volume>0 &&
+                       cell.y*spacing-spacing*0.5<head)
+                        unique.emplace(cell.x,cell.z);
                 job.sites.assign(unique.begin(),unique.end());
                 annex_surfaces_.erase(owner);
                 job_it=annex_mesh_jobs_.insert_or_assign(
@@ -2558,33 +2561,15 @@ private:
             auto& job=job_it->second;
             while(job.next<job.sites.size() && remaining) {
                 const auto [x,z]=job.sites[job.next];
-                const WorldPoint center{x*spacing,head-0.04,z*spacing};
-                const double half=spacing*0.45;
-                const std::array<WorldPoint,4> corners={{
-                    {center.x-half,center.y,center.z-half},
-                    {center.x+half,center.y,center.z-half},
-                    {center.x+half,center.y,center.z+half},
-                    {center.x-half,center.y,center.z+half}
-                }};
-                double v=0;
-                ++used;
-                if(!sdf.sample(center,rev,v))return;
-                bool can_draw=v>0.16;
-                if(can_draw)for(const auto& q:corners) {
-                    ++used;
-                    if(!sdf.sample(q,rev,v))return;
-                    if(v<=0.16){can_draw=false;break;}
-                }
-                if(can_draw) {
-                    const WorldPoint at{center.x,head+0.025,center.z};
-                    for(std::size_t i=0;i<4;++i) {
-                        auto a=corners[i],b=corners[(i+1)%4];
-                        a.y=at.y;b.y=at.y;
-                        job.triangles.push_back(at);
-                        job.triangles.push_back(a);
-                        job.triangles.push_back(b);
-                    }
-                }
+                const auto clipped=sample_water_surface_tile(
+                    x*spacing,z*spacing,head,spacing,
+                    [&](SurfacePoint p,double& v) {
+                        return sdf.sample({p.x,p.y,p.z},rev,v);
+                    });
+                used+=clipped.probes;
+                if(clipped.state==SurfaceTileState::Unknown)return;
+                for(const auto& p:clipped.triangles)
+                    job.triangles.push_back({p.x,p.y,p.z});
                 ++job.next;--remaining;
             }
             if(job.next==job.sites.size()) {

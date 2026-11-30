@@ -97,3 +97,7 @@ O survey antes limitado a raio de 11 células era falsamente interpretado como `
 ## Regressão DFL3.1 — reclassificação assíncrona de annex
 
 O teste de margem verificava a remoção legítima da rota só imediatamente após os três strokes. Uma reabsorção assíncrona G1 durante um dos 40/550/300 ticks posteriores apagava a rota, causando `std::out_of_range map::at` apesar de conservação. Contrato atualizado: a ausência da rota apenas é aceitável se fonte conserva a quantidade original inteira, head reduzido por C(h) expandida, nenhum outlet ativo, mapa vazio, ledger exato e annex_count positivo. Não é aprovação R3 de fluxo independente quando a cavidade é um anexo fechado.
+
+## G5.1 — recorte local de superfície com malha contígua
+
+Novo `dfl4r_surface.hpp` cria triângulos a partir de cinco amostras de SDF por tile conhecido, recortando onde o sólido cruza bordas, sem renderizar pixels na região SDF-negativa, emitindo `Unknown` sem criar água. Tiles adjacentes compartilham exatamente a aresta de grade em vez de lacuna de 10%; winding é Y positivo. Apenas células anexadas com piso abaixo do head geram superfície, sempre subordinadas ao único owner material Core. Teste GCC/MSVC independente cobre 0,75m sem fissura, margem parcial, normal para cima, UNKNOWN e rocha. Ainda faltam unificação do lago/reaches e visual GPU: G5 não aprovado.
