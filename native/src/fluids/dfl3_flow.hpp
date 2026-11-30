@@ -691,6 +691,7 @@ private:
         std::vector<CapacityPoint> capacity{{bottom,0}};
         Litres volume=0;
         double min_radius=7.0;
+        double upper_area=0.0;
         for(int h=1;h<=levels;++h) {
             const double y=bottom+(upper-bottom)*h/levels;
             double central=0;
@@ -729,6 +730,7 @@ private:
             for(int k=0;k<sectors;++k)
                 area+=0.5*std::sin(2*pi/sectors)*
                       radii[k]*radii[(k+1)%sectors];
+            if(h==levels)upper_area=area;
             const double dh=(upper-bottom)/levels;
             const Litres added=static_cast<Litres>(
                 std::llround(std::max(0.0,area)*dh*1000.0));
@@ -745,7 +747,12 @@ private:
         // local hydraulic aperture, never a minimum path distance.
         const double inlet_halfwidth=route.half_widths.empty()?0.3:
             route.half_widths.front();
-        if(min_radius<std::max(0.9,inlet_halfwidth*1.25) ||
+        // An irregular basin may have one narrow direction (its entrance).
+        // Use its measured cross-sectional area, not the smallest radial
+        // ray, to distinguish it from a transient narrow brush notch.
+        constexpr double pi_area=3.14159265358979323846;
+        const double effective_radius=std::sqrt(std::max(0.0,upper_area)/pi_area);
+        if(effective_radius<std::max(1.05,inlet_halfwidth*1.40) ||
            volume<500) {
             route.certificate_state="receiver_still_conduit";
             return false;
@@ -816,10 +823,20 @@ private:
             const auto p=end+step;
             if(p.y>=recipe_.head-0.16 || p.y<recipe_.head-18.0 ||
                radial(p)<recipe_.radius-2.5)continue;
+            // Reject trajectories that revisit their own wet corridor.
+            // The old greedy extender wrapped 60 times around a 4m pit,
+            // filling a provisional link instead of finding the endpoint.
             bool seen=false;
             for(std::size_t i=0;i+1<route.points.size();++i)
-                if(length(route.points[i]-p)<0.55) {seen=true;break;}
+                if(length(route.points[i]-p)<1.16) {seen=true;break;}
             if(seen)continue;
+            if(radial(p)<recipe_.radius-0.20 ||
+               radial(p)<radial(end)-0.65)continue;
+            const auto prev=route.points[route.points.size()-2];
+            const auto incoming=end-prev;
+            if(incoming.x*step.x+incoming.y*step.y+
+               incoming.z*step.z < -0.10*length(incoming)*length(step))
+                continue;
             double first_sdf=0,mid_sdf=0,dest_sdf=0;
             route.discovery_probes+=3;
             if(!sdf.sample(end+step*0.25,rev,first_sdf)||
@@ -834,9 +851,13 @@ private:
             // sideways or vertical path remains eligible when it is open.
             const double outward=radial(p)-radial(end);
             const double drop=end.y-p.y;
-            const double score=outward*2.0+drop*2.5+
-                std::min(0.7,dest_sdf)*0.12 -
-                (drop<0?0.8:0);
+            const double alignment=(incoming.x*step.x+incoming.y*step.y+
+                incoming.z*step.z)/
+                std::max(0.01,length(incoming)*length(step));
+            const double score=outward*3.0+drop*2.0+
+                std::min(1.0,dest_sdf)*0.35+
+                std::max(0.0,alignment)*0.55 -
+                (drop<0?1.0:0);
             if(score>best_score) {best_score=score;best=p;}
         }
         if(best) {
