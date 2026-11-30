@@ -121,14 +121,18 @@ func _commit_surface(view: MeshInstance3D, arrays: Array) -> void:
     view.visible=true
 
 func update_snapshot(snapshot: Dictionary) -> void:
-    if _material==null or snapshot.get("routes",[]).is_empty():
+    if _material==null:
         return
     if _last_update_us>0 and Time.get_ticks_usec()-_last_update_us<50000:
         return
+    # An empty route array is authoritative: it must evict obsolete ribbons
+    # while detached finite owners may still have SDF-proved surfaces.
     var routes: Array = snapshot.get("routes",[])
+    var route_observed:Dictionary={}
     var fringe_observed:Dictionary={}
     for r in routes:
         var id := String(r["id"])
+        route_observed[id]=true
         var points: PackedVector3Array = r.get("visual_points",r["points"])
         var spans: PackedVector2Array = r["wet_spans"]
         var widths: PackedFloat32Array = r.get("segment_half_widths",PackedFloat32Array())
@@ -161,7 +165,7 @@ func update_snapshot(snapshot: Dictionary) -> void:
                 print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
                     float(_first_publish_us-_source_accept_us)/1000.0,
                     " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
-        if bool(snapshot.get("dfl4_domains",false)):
+        if bool(snapshot.get("dfl4_domains",false)) and not bool(r.get("is_spill",false)):
             # A local SDF-certified connection between the inherited
             # lake mask and an edited opening, owned by the source lake.
             # Never create a second liquid volume or draw unknown SDF.
@@ -250,6 +254,16 @@ func update_snapshot(snapshot: Dictionary) -> void:
                     _worst_pub_us=maxi(_worst_pub_us,pool_ms)
                     if _pub_us.size()<512:
                         _pub_us.append(pool_ms)
+    # The route set is an authoritative snapshot, not an append-only cache.
+    # Old transport meshes must be removed after a split/merge/re-route,
+    # including when the last route disappears. Never keep ghost water.
+    for old_id in _meshes.keys():
+        if route_observed.has(old_id):
+            continue
+        var stale_link:MeshInstance3D=_meshes[old_id]
+        _meshes.erase(old_id)
+        if is_instance_valid(stale_link):
+            stale_link.queue_free()
     if bool(snapshot.get("dfl4_domains",false)):
         for old_fringe in _lake_fringes.keys():
             if fringe_observed.has(old_fringe):
