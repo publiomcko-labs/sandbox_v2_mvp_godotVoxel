@@ -59,3 +59,7 @@ A pesquisa SDF ainda usa um raio de trabalho, mas não publica mais a borda arbi
 ## Infra CI — cache MSVC contaminado
 
 Native Windows run 46531492678 falhou com `LNK1136 invalid or corrupt file` em um `godot-cpp gen/src/classes/*.obj` restaurado/gerado na cache SCons v1. O workflow passa a usar namespace de cache v2 sem fallback para v1, mantendo Godot e versões de compilador pinadas; primeiro build limpo obrigatório. Ainda não há DLL nem launcher validado nesta revisão.
+
+## Port da regressão DFL3.1 — sem falsificar água de anexo
+
+Com modo SDF DFL4-R ativado, duas escavações ainda desconectadas podem aumentar/representar água do mesmo source antes de abrirem qualquer saída. O teste exige zero outlets, zero massa admitida no FIFO e ledger exato, em vez de exigir zero geometria dinâmica/zero reservatórios. A terceira escavação e a progressão subsequente continuam sujeitas a todas as verificações de fluxo físico.

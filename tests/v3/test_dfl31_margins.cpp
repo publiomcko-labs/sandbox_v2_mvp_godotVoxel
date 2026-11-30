@@ -69,9 +69,13 @@ int main() {
             flow.audit();
         }
         if(i<2) {
-            assert(!flow.has_dynamic_water());
+            // A submerged connected annex may already be *wet* in G1,
+            // without constituting a distinct outlet or transferring one
+            // parcel. The old "no dynamic water" assertion was therefore
+            // architecture-specific, not the intended disjoint-breach gate.
+            assert(flow.outlet_count(recipe.reservoir_id(91,20))==0);
             assert(flow.total_admitted()==0);
-            assert(flow.core().reservoir_count()==0);
+            assert(flow.core().ledger("hydro:water").exact());
         }
     }
     assert(flow.has_dynamic_water());
