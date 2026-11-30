@@ -124,6 +124,48 @@ static void test_sdf_bounded_segment_shrink_preserves_fifo() {
              <<segment_before-new_cap<<"\\n";
 }
 
+// DFL4-B: a constriction in the middle of a still-open SDF corridor
+// can push its youngest FIFO mass back to a finite connected upstream owner.
+static void test_midlink_partial_displacement() {
+    struct LongPath final:GeometryProvider {
+        std::vector<SegmentGeometry> describe(const Id&) const override {
+            return std::vector<SegmentGeometry>(12,{0.5,0.8,0.0});
+        }
+    } geometry;
+    Core core(8);
+    core.register_material({"hydro:water",1000,1});
+    core.add_finite("source","hydro:water",curve(150000),100000);
+    core.add_finite("receiver","hydro:water",curve(30000),0);
+    core.add_link("long",{"long","source","receiver","hydro:water",
+                          0.1,0.8,0.62,10000,true},geometry);
+    for(int i=0;i<35;++i)core.tick();
+    core.audit();
+    const auto& edge=core.link("long");
+    assert(edge.segments.size()==12);
+    assert(edge.segments[6].litres>100);
+    const auto original=edge.segments[6].litres;
+    const Litres reduced=original-50;
+    const auto previous=core.ledger("hydro:water");
+    const auto src=core.reservoir("source").litres;
+    TopologyPatch patch;
+    patch.expected_epoch=core.topology_epoch();
+    patch.terrain_revision=2;
+    patch.segment_resizes.push_back({"long",6,reduced,"source"});
+    patch.fail_before_commit=true;
+    expect_fail(core,patch);
+    assert(core.link("long").segments[6].litres==original);
+    patch.fail_before_commit=false;
+    core.apply_topology(patch);
+    assert(core.link("long").segments[6].maximum==reduced);
+    assert(core.link("long").segments[6].litres==reduced);
+    assert(core.reservoir("source").litres==src+50);
+    assert(core.ledger("hydro:water").in_flight==previous.in_flight-50);
+    assert(core.ledger("hydro:water").initial==previous.initial);
+    for(int i=0;i<45;++i){core.tick();core.audit();}
+    assert(core.ledger("hydro:water").exact());
+    std::cout<<"DFL4_B_MIDLINK_PARTIAL_DISPLACEMENT_FIFO_PASS moved=50\\n";
+}
+
 int main() {
     Core core(8);
     core.register_material({"hydro:water",1000,1});
@@ -198,6 +240,7 @@ int main() {
     assert(core.ledger("hydro:water").exact());
     test_empty_bridge_equilibrium_merge();
     test_sdf_bounded_segment_shrink_preserves_fifo();
+    test_midlink_partial_displacement();
     std::cout<<"DFL4_A_ATOMIC_SPLIT_MERGE_MULTIOUTLET_PASS initial=30000 epoch="
              <<core.topology_epoch()<<"\n";
 }

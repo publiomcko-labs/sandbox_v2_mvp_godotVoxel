@@ -858,18 +858,65 @@ private:
                 static_cast<Litres>(std::floor(
                     static_cast<double>(segment.maximum)*worst_fraction)));
             if(new_capacity>=segment.maximum)continue;
-            const bool near_destination=
-                i+4>=transport.segments.size();
-            const bool near_source=i<4;
-            if(!near_destination && !near_source) {
-                out.reason="DFL4_B: internal link needs midpoint split ownership";
-                return false;
-            }
-            const Id refuge=near_destination?
-                transport.portal.destination:transport.portal.source;
-            const auto& receiver=core_.reservoir(refuge);
-            if(receiver.type!=ReservoirType::Finite) {
-                out.reason="DFL4_B: narrowed segment refuge not finite";
+            // A partly narrowed *interior* section is not a severed
+            // link. A displaced incompressible column may push water back
+            // along its existing open upstream corridor, provided the
+            // entire centreline is still authoritative SDF-certified.
+            // Moving youngest FIFO parcels upstream is a terrain
+            // displacement event, never a normal solver shortcut.
+            const auto path_open=[&](bool upstream)->bool {
+                const std::size_t begin=upstream?0:i+1;
+                const std::size_t end=upstream?i+1:
+                                               transport.segments.size();
+                for(std::size_t j=begin;j<end;++j) {
+                    const auto origin=route.points[j];
+                    const auto direction=route.points[j+1]-origin;
+                    for(const double t:{0.0,0.25,0.5,0.75,1.0}) {
+                        const auto point=origin+direction*t;
+                        double value=0;
+                        if(!after(point.x,point.y,point.z,value)) {
+                            out.reason="DFL4_B: remap corridor SDF UNKNOWN";
+                            return false;
+                        }
+                        if(value<=cutoff)return false;
+                    }
+                }
+                return true;
+            };
+            const Litres displaced=std::max<Litres>(
+                0,segment.litres-new_capacity);
+            const auto can_refuge=[&](const Id& id)->bool {
+                const auto& reservoir=core_.reservoir(id);
+                if(reservoir.type!=ReservoirType::Finite ||
+                   reservoir.material_id!=transport.material_id)
+                    return false;
+                Litres already=displaced;
+                for(const auto& spec:out.topology_patch.segment_resizes) {
+                    if(spec.refuge!=id)continue;
+                    const auto& previous=core_.link(spec.link_id)
+                        .segments.at(spec.index);
+                    already=checked_sum(already,std::max<Litres>(
+                        0,previous.litres-spec.capacity));
+                }
+                return reservoir.free_litres()>=already;
+            };
+            const auto& destination=transport.portal.destination;
+            const auto& source=transport.portal.source;
+            Id refuge;
+            // Prefer the physically downstream basin when nearby and it
+            // has spare capacity. Otherwise use the upstream finite owner
+            // after proving a continuous still-open SDF connection.
+            if(i+4>=transport.segments.size() &&
+               can_refuge(destination) && path_open(false))
+                refuge=destination;
+            else if(can_refuge(source) && path_open(true))
+                refuge=source;
+            else if(can_refuge(destination) && path_open(false))
+                refuge=destination;
+            if(refuge.empty()) {
+                if(out.reason.empty() ||
+                   out.reason=="edit permitted")
+                    out.reason="DFL4_B: partial link displacement has no certified finite refuge";
                 return false;
             }
             if(!out.has_topology_patch) {
