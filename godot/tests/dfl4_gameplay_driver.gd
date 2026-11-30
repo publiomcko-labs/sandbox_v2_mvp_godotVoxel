@@ -1,0 +1,260 @@
+extends Node
+# DFL4 integrated gameplay: immutable scenario-authored 1.5m brushes,
+# not chosen from solver waypoints. All operations in one world/session.
+const RADIUS:=1.5
+var runtime:Node
+var controller:Node
+var player:Node3D
+var camera:Camera3D
+var cfg:Dictionary
+var phase:="initial"
+var _phase_us:=0
+var _start_us:=0
+var _attempted:=0
+var _accepted:=0
+var _no_effect:=0
+var _strokes:Array[Vector3]=[]
+var _next:=0
+var _last_brush_us:=0
+var _stopped:=false
+var _last_snapshot:Dictionary={}
+var _first_owner:String=""
+var _first_receiver:String=""
+var _initial_capacity:=0
+var _expanded_capacity:=0
+var _first_owner_litres:=0
+var _first_receiver_litres:=0
+var _simultaneous_seen:=false
+var _first_outlets:=0
+var _screenshots:Array[String]=[]
+var _op_events:Array[Dictionary]=[]
+var _max_routes:=0
+var _first_transfer_ms:=-1.0
+var _last_frame_us:=0
+var _frame_ms:Array[float]=[]
+var _solver_ms:Array[float]=[]
+var _last_routes:Array=[]
+func _ready() -> void:
+    runtime=get_parent().get_parent()
+    controller=get_parent().get_node("EditController")
+    player=get_parent().get_node("Player")
+    camera=player.get_node("Camera3D")
+    cfg=runtime.fluid_config
+    player.set_process(false)
+    player.set_physics_process(false)
+    player.set_process_input(false)
+    player.set_process_unhandled_input(false)
+    controller.set_process(false)
+    controller.set_process_unhandled_input(false)
+    _start_us=Time.get_ticks_usec()
+    _phase_us=_start_us
+    _last_frame_us=_start_us
+    _prepare("initial")
+    print("DFL4_GAMEPLAY_START scenario=one_world radius=",RADIUS,
+        " gpu=",RenderingServer.get_video_adapter_name())
+func _position(angle:float,r:float,h:float,tangent:float=0.0) -> Vector3:
+    var d:=Vector3(cos(angle),0,sin(angle))
+    var lateral:=Vector3(-d.z,0,d.x)
+    return Vector3(float(cfg["lake_center_x_m"]),0,
+        float(cfg["lake_center_z_m"]))+d*r+lateral*tangent+Vector3(0,h,0)
+func _prepare(next_phase:String) -> void:
+    phase=next_phase
+    _phase_us=Time.get_ticks_usec()
+    _last_brush_us=_phase_us
+    _next=0
+    _strokes.clear()
+    var r:=float(cfg["lake_radius_m"])
+    var head:=float(cfg["lake_head_m"])
+    if phase=="initial" or phase=="second":
+        var a:=0.0 if phase=="initial" else PI/2.0
+        for i in range(7):
+            _strokes.append(_position(a,r-1.8+float(i)*0.85,
+                head-0.8-0.14*float(i)))
+        for depth in [2.4,3.25,4.1]:
+            _strokes.append(_position(a,r+3.0,head-depth))
+        for side in [-1.0,0.0,1.0]:
+            _strokes.append(_position(a,r+3.0,head-3.3,side))
+    elif phase=="wet":
+        # Expand a previously filled 1.5m receiver on its real two flanks
+        # and deepen the bottom. These points never depend on solver output.
+        for side in [-2.2,2.2]:
+            _strokes.append(_position(0.0,r+3.0,head-3.3,side))
+        for depth in [4.7,5.4]:
+            _strokes.append(_position(0.0,r+3.0,head-depth))
+        _strokes.append(_position(0.0,r+4.5,head-4.5))
+    print("DFL4_PHASE_START name=",phase," strokes=",_strokes.size())
+func _try_edit(point:Vector3) -> bool:
+    if not runtime.world.can_edit_sphere(point,RADIUS):
+        return false
+    var before:=int(runtime.last_revision)
+    var start:=Time.get_ticks_usec()
+    controller.call("_do_edit",point,false)
+    var result:=String(controller.get("last_edit_result"))
+    var after:=int(runtime.last_revision)
+    if result=="deferred" and after==before:
+        return false
+    _attempted+=1
+    if result=="accepted" and after==before+1:
+        _accepted+=1
+    elif result=="no_effect" and after==before:
+        _no_effect+=1
+    else:
+        _fail("brush_"+result+"_at_"+str(point)+
+            "_before_"+str(before)+"_after_"+str(after))
+        return true
+    _op_events.append({
+        "phase":phase,"point":point,"status":result,
+        "revision":after,
+        "latency_ms":float(Time.get_ticks_usec()-start)/1000.0})
+    print("DFL4_PLAYER_EDIT phase=",phase," status=",result,
+        " revision=",after," point=",point)
+    return true
+func _fail(why:String) -> void:
+    if _stopped:return
+    push_error("DFL4_GAMEPLAY_FAIL "+why)
+    _finish(1,why)
+func _route_source(routes:Array) -> String:
+    for item in routes:
+        if bool(item.get("certified",false)):
+            return String(item.get("owner",""))
+    return ""
+func _finish(exit_code:int,why:String="") -> void:
+    if _stopped:return
+    _stopped=true
+    var snap:=runtime.session.dfl3_snapshot()
+    var report={
+        "status":"PASS" if exit_code==0 else "FAIL",
+        "reason":why,"phase":phase,
+        "attempted":_attempted,"accepted":_accepted,
+        "no_effect":_no_effect,"op_events":_op_events,
+        "first_owner":_first_owner,
+        "initial_capacity_litres":_initial_capacity,
+        "expanded_capacity_litres":_expanded_capacity,
+        "first_receiver_initial_litres":_first_receiver_litres,
+        "first_outlets":_first_outlets,"max_routes":_max_routes,
+        "simultaneous_flow":_simultaneous_seen,
+        "last_snapshot":snap,
+        "screenshots":_screenshots,
+        "frames_ms":_frame_ms,"solver_ms":_solver_ms,
+        "renderer":RenderingServer.get_current_rendering_method(),
+        "gpu":RenderingServer.get_video_adapter_name(),
+        "dynamic_render":runtime.dynamic_layer.get_report()
+    }
+    var path:=OS.get_environment("DFL4_JSON")
+    var file:=FileAccess.open(path,FileAccess.WRITE)
+    if file!=null:
+        file.store_string(JSON.stringify(report,"  "))
+        file.close()
+    if exit_code==0:
+        print("DFL4_GAMEPLAY_PASS ",JSON.stringify({
+            "attempted":_attempted,"accepted":_accepted,
+            "no_effect":_no_effect,"outlets":_max_routes,
+            "initial_capacity":_initial_capacity,
+            "expanded_capacity":_expanded_capacity,
+            "ledger":snap.get("ledger_exact",false)}))
+    get_tree().quit(exit_code)
+func _capture(kind:String) -> void:
+    var p:Vector3
+    if kind=="overview":
+        p=_position(0.0,float(cfg["lake_radius_m"])+0.8,
+            float(cfg["lake_head_m"])+19.0,5.0)
+    else:
+        p=_position(0.0,float(cfg["lake_radius_m"])+3.0,
+            float(cfg["lake_head_m"])+1.6,2.6)
+    player.global_position=p
+    camera.fov=88.0
+    camera.look_at(_position(0.0,float(cfg["lake_radius_m"])+3.0,
+        float(cfg["lake_head_m"])-2.0),Vector3.UP)
+    var image_path:=OS.get_environment("DFL4_OUTPUT").path_join(
+        "dfl4_"+kind+".png")
+    if get_viewport().get_texture().get_image().save_png(image_path)!=OK:
+        _fail("PNG_SAVE_FAILED_"+kind)
+        return
+    _screenshots.append(image_path)
+func _process(_delta:float) -> void:
+    if _stopped:return
+    var now:=Time.get_ticks_usec()
+    var elapsed:=float(now-_start_us)/1000000.0
+    var phase_elapsed:=float(now-_phase_us)/1000000.0
+    if elapsed>=12.0 and elapsed<=46.0:
+        _frame_ms.append(float(now-_last_frame_us)/1000.0)
+        _solver_ms.append(float(runtime.last_dfl3_step.get("solver_ms",0)))
+    _last_frame_us=now
+    var snap:Dictionary=runtime.session.dfl3_snapshot()
+    _last_snapshot=snap
+    if not bool(snap.get("ledger_exact",false)):
+        _fail("INTEGER_LEDGER_INVALID")
+        return
+    var routes:Array=snap.get("routes",[])
+    _last_routes=routes
+    _max_routes=maxi(_max_routes,routes.size())
+    if routes.size()>=2 and int(routes[0].get("flow_lps",0))>0 and int(routes[1].get("flow_lps",0))>0:
+        _simultaneous_seen=true
+    if _next<_strokes.size() and phase_elapsed>2.0+0.32*float(_next):
+        if _try_edit(_strokes[_next]):
+            if _stopped:return
+            _next+=1
+            _last_brush_us=now
+        elif phase_elapsed>25.0:
+            _fail("LOD0_BRUSH_NOT_EDITABLE")
+            return
+        return
+    if _next<_strokes.size():return
+    if phase=="initial":
+        for item in routes:
+            if bool(item.get("certified",false)) and int(item.get("receiver_volume_litres",0))>500:
+                _first_owner=String(item.get("owner",""))
+                _first_receiver=String(item.get("receiver_id",""))
+                _initial_capacity=int(item.get("receiver_capacity_litres",0))
+                _first_receiver_litres=int(item.get("receiver_volume_litres",0))
+                if _initial_capacity<=0:
+                    _fail("NO_GEOMETRIC_CAPACITY")
+                    return
+                print("DFL4_FIRST_RECEIVER_OK litres=",_first_receiver_litres,
+                    " capacity=",_initial_capacity)
+                _prepare("wet")
+                return
+        if phase_elapsed>32.0:_fail("INITIAL_RECEIVER_NOT_CERTIFIED")
+    elif phase=="wet":
+        for item in routes:
+            if String(item.get("receiver_id",""))==_first_receiver:
+                _expanded_capacity=int(item.get("receiver_capacity_litres",0))
+                if _expanded_capacity>_initial_capacity and phase_elapsed>4.0:
+                    print("DFL4_WET_RESIZE_OK old=",_initial_capacity,
+                        " new=",_expanded_capacity)
+                    _prepare("second")
+                    return
+        if phase_elapsed>30.0:_fail("WET_CAPACITY_NOT_EXPANDED")
+    elif phase=="second":
+        var count:=0
+        for item in routes:
+            if String(item.get("owner",""))==_first_owner:count+=1
+        if count>=2:
+            _first_outlets=count
+            print("DFL4_SECOND_INLET_OK outlets=",count)
+            _prepare("drain")
+            return
+        if phase_elapsed>30.0:_fail("SECOND_OUTLET_NOT_ACTIVATED")
+    elif phase=="drain":
+        if phase_elapsed<3.0:return
+        if not runtime.session.dfl3_set_gate(_first_owner,false):
+            _fail("CANNOT_CLOSE_GATE")
+            return
+        print("DFL4_DRAIN_GATE_CLOSED")
+        _prepare("review")
+    elif phase=="review":
+        if phase_elapsed>4.0 and _screenshots.is_empty():
+            _capture("overview")
+        if phase_elapsed>5.5 and _screenshots.size()==1:
+            _capture("receiver")
+        if phase_elapsed>7.0:
+            var render=runtime.dynamic_layer.get_report()
+            if not _simultaneous_seen:
+                _fail("NO_SIMULTANEOUS_OUTLETS_PROVED")
+            elif int(render.get("receiver_publications",0))<=0:
+                _fail("NO_RECEIVER_MESH")
+            elif _screenshots.size()<2:
+                _fail("MISSING_VISUAL_EVIDENCE")
+            else:
+                _finish(0)
+    if elapsed>145.0:_fail("SCENARIO_TIMEOUT")
