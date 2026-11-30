@@ -29,8 +29,10 @@ def main():
     on=json.loads((root/"open_sky"/"metadata.json").read_text(encoding="utf-8-sig"))
     if off["planned_strokes"]!=on["planned_strokes"]:
         raise AssertionError("ON/OFF different terrain workload")
-    if any(x["controller_accepted"]!=x["planned_strokes"] for x in (off,on)):
-        raise AssertionError("ON/OFF brush rejection")
+    if any(x["controller_accepted"]+x.get("controller_no_effect",0)!=x["planned_strokes"] or
+           x.get("controller_rejected",0)!=0 or
+           x.get("controller_attempted",0)!=x["planned_strokes"] for x in (off,on)):
+        raise AssertionError("ON/OFF rejected or unattempted normal player brush")
     off_stats=stats(off["frames_ms"])
     on_stats=stats(on["frames_ms"])
     loss=100*(off_stats["mean_fps"]-on_stats["mean_fps"])/off_stats["mean_fps"]
