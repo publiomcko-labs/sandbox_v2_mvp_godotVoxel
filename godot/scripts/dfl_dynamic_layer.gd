@@ -45,6 +45,29 @@ func _node_width(widths: PackedFloat32Array, node: int) -> float:
     var right := float(widths[mini(widths.size()-1,node)])
     return clampf(minf(left,right),0.06,2.0)
 
+# DFL4-D: neighbouring segments with real Core-owned FIFO litres
+# share one continuous visible wet front. The Core's 0.08-per-segment
+# timing envelope must not produce an artificial 0.17-length AIR GAP at
+# every full transport section when both adjacent sections are wet.
+# This is render geometry only; never change the Core, wet litres,
+# parcel order or an empty section's visible range.
+func _continuous_wet_spans(spans: PackedVector2Array,
+        fractions: Array) -> PackedVector2Array:
+    var joined:=spans.duplicate()
+    var n:=mini(joined.size(),fractions.size())
+    for i in range(n-1):
+        var a:Vector2=joined[i]
+        var b:Vector2=joined[i+1]
+        if float(fractions[i])<=0.0 or float(fractions[i+1])<=0.0:
+            continue
+        if a.y-a.x<=0.0001 or b.y-b.x<=0.0001:
+            continue
+        a.y=1.0
+        b.x=0.0
+        joined[i]=a
+        joined[i+1]=b
+    return joined
+
 func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
         half_widths: PackedFloat32Array) -> Array:
     var vertices := PackedVector3Array()
@@ -135,6 +158,8 @@ func update_snapshot(snapshot: Dictionary) -> void:
         route_observed[id]=true
         var points: PackedVector3Array = r.get("visual_points",r["points"])
         var spans: PackedVector2Array = r["wet_spans"]
+        var wet_fractions:Array=r.get("wet",[])
+        spans=_continuous_wet_spans(spans,wet_fractions)
         var widths: PackedFloat32Array = r.get("segment_half_widths",PackedFloat32Array())
         var packing_t0 := Time.get_ticks_usec()
         var arrays := _geometry(points,spans,widths)
