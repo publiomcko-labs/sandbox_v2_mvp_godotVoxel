@@ -8,12 +8,23 @@ using namespace sandbox::fluids;
 struct EditableShore : SdfAuthority {
     struct Brush {WorldPoint p;double radius;};
     std::vector<Brush> edits;
+    StaticRecipe recipe;
     std::uint64_t revision=0;
     bool unknown=false;
     bool sample(WorldPoint p,std::uint64_t rev,double& sdf) override {
         if(rev!=revision || unknown)return false;
-        if(p.x>45 && p.x<89 && std::abs(p.z-20)<40) {
-            sdf=2; // pristine lake water-side air
+        // DFL4-R regression portability: the old fixture treated every
+        // x<89 as open air at every depth, contradicting the finite lake's
+        // conical C(h) at the low pocket (x90.75,y1.5). Use the same known
+        // procedural 3-D solid boundary the owner actually accounts for.
+        const double h=p.y-(recipe.head-recipe.depth);
+        const double r=std::hypot(p.x-recipe.center_x,
+                                   p.z-recipe.center_z);
+        const double rim=recipe.radius*std::sqrt(
+            std::clamp(h/recipe.depth,0.0,1.0));
+        if(h>0 &&p.y<recipe.head &&r<rim &&
+           r>recipe.island_radius) {
+            sdf=std::min({2.0,rim-r,h,recipe.head-p.y});
         } else if(p.x>=93 && p.x<98 && std::abs(p.z-20)<6.5) {
             sdf=p.y-(4.65-0.3*(p.x-92)-3.5);
         } else if(p.x>=102 && p.x<=122 && std::abs(p.z-20)<6.5) {

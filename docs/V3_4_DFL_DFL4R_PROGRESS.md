@@ -47,3 +47,7 @@ Preflight autoriza remoções monotônicas dentro da margem procedural mesmo ant
 ## Contrato R1 parcial — brush natural 1.5m
 
 Adicionado `test_dfl4r_direct_annex.cpp`: terreno de lago com perfil procedural monotônico, brush normal fechado dentro da margem original, sem recipient/link prévio, volume inicial preservado, C(h) cresce, nível do mesmo owner desce, link count zero e ledger exato. Evidência GCC/MSVC pendente e R1 visual/GPU ainda obrigatório.
+
+## Regressão DFL3.1 — correção de fixture física
+
+A fixture anterior definia `x<89` como ar positivo em qualquer profundidade, porém a C(h) do lago procedimental é cônica. Isso cria volumes de origem ficticiamente abertos, sem owner, no fundo do corredor e torna impossível provar se poça é anexo ou receptora. O teste de margem agora deriva o interior original conhecido do mesmo perfil 3D do owner, preservando os três brushes 1.5m, asserções de progressão, conservação e reclassificação. A mudança exige revalidação, não substitui R3 independente.
