@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('all','short','curve','drop','north','south','barrier','widen')]
+    [ValidateSet('all','short','curve','drop','north','south','barrier','widen','open_sky','open_sky_off','drain')]
     [string]$Case='all',
     [string]$OutputRoot='reports/generated/dfl32'
 )
@@ -31,7 +31,7 @@ New-Item -ItemType Directory -Force $cache | Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     "res://sandbox_native.gdextension"+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
-$cases=@('short','curve','drop','north','south','barrier','widen')
+$cases=@('short','curve','drop','north','south','barrier','widen','open_sky','open_sky_off','drain')
 if($Case -ne 'all') {$cases=@($Case)}
 foreach($scenario in $cases) {
     $dir=Join-Path $report $scenario
@@ -79,8 +79,16 @@ $environment=[ordered]@{
     renderer='GL Compatibility'
     brush_radius_m=1.5
     cases=$cases
+    warmup_s=12
+    measured_s=34
     method='Real player EditController._do_edit with scenario-authored terrain strokes independent of solver path'
     persistence='volatile until DFL5'
 }
 $environment|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $report 'environment.json') -Encoding UTF8
+if($Case -eq 'all') {
+    & python.exe (Join-Path $root 'scripts/dfl32_reduce.py') --root $report
+    if($LASTEXITCODE -ne 0) {
+        throw "DFL32_GPU_PERFORMANCE_GATE_FAIL report=$report"
+    }
+}
 Write-Host "DFL32_GEOMETRY_PASS report=$report"
