@@ -72,8 +72,19 @@ int main() {
     // Dig an independent side lobe through a thin, normally excavated neck.
     // Brush locations are fixed in physical world coordinates and unrelated
     // to which graph path the solver happened to discover.
-    for(const double side:{2.5,3.5,4.5,5.5,6.5})
+    for(const double side:{2.5,3.5,4.5,5.5,6.5}) {
         edit(fluid,terrain,{x+radius+3,head-3.3,z+side},false);
+        const auto& live=fluid.routes().at(lake);
+        std::cerr<<"DFL4_C_SIDE_AFTER side="<<side
+                 <<" status="<<live.certificate_state
+                 <<" dirty="<<live.capacity_dirty
+                 <<" unavailable="<<live.unavailable
+                 <<" domain_revision="<<live.domain_revision
+                 <<" world_revision="<<terrain.revision
+                 <<" capacity="<<fluid.core().reservoir(owner.id).capacity.maximum()
+                 <<" slices="<<live.domain_slices.size()
+                 <<"\n";
+    }
     step(fluid,terrain,200);
     const auto initial=fluid.core().ledger("hydro:water");
     assert(initial.exact() && initial.initial>previous);
