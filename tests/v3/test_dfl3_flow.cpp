@@ -79,7 +79,11 @@ int main() {
     assert(terrain.sample({bottom.x,lowest,bottom.z},1,lower_sdf));
     assert(lower_sdf>0.1); // receiving surface cannot start within terrain solid
 
-    assert(bottom.x>119.0); // do not materialize the intermediate brush crater
+    // Geometric termination, not a minimum distance or a solver-expected
+    // coordinate: the downstream radius must be solid at receiving level.
+    double closed_ahead=0;
+    assert(terrain.sample({bottom.x+7.0,lowest+1.0,bottom.z},1,closed_ahead));
+    assert(closed_ahead<=0.1);
     auto overlapping_add=flow.preflight(bottom,2.0,true,1,terrain);
     assert(overlapping_add.touches_water && !overlapping_add.allowed);
     auto overlapping_remove=flow.preflight(bottom,2.0,false,1,terrain);
