@@ -98,6 +98,8 @@ int main() {
                      <<" terrain_rev="<<terrain.revision
                      <<" created_owners="<<fluid.detached_count()
                      <<"\n";
+            // A real UNKNOWN here is a correctly deferred edit, but means
+            // the split/rejoin gameplay gate has not been demonstrated.
             assert(pre.reason.find("UNKNOWN")==std::string::npos);
             continue;
         }
