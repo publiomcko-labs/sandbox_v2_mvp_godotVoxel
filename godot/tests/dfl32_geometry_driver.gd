@@ -188,19 +188,20 @@ func _brush(point: Vector3) -> bool:
 func _camera_view(tag: String) -> void:
     var player: Node3D=get_parent().get_node("Player")
     var camera: Camera3D=player.get_node("Camera3D")
+    camera.fov=105.0 # wider proof frame, no runtime or fixture modification
     if tag=="receiver" and bool(_last_route.get("certified",false)):
         var center: Vector3=_last_route["receiver_center"]
         var surface:=float(_last_route.get("receiver_head_m",center.y+0.6))
-        player.global_position=Vector3(center.x,surface+0.24,center.z+0.2)
-        camera.look_at(Vector3(center.x,surface-0.22,center.z),Vector3.UP)
+        player.global_position=Vector3(center.x,surface+1.05,center.z+0.25)
+        camera.look_at(Vector3(center.x,surface-0.20,center.z),Vector3.UP)
         return
     if tag=="flow" and _last_route.has("points"):
         var points: PackedVector3Array=_last_route["points"]
         var visible: PackedVector3Array=_last_route.get("visual_points",PackedVector3Array())
         if points.size()>4 and visible.size()==points.size():
             var mid:=clampi(int(points.size()/2),2,points.size()-3)
-            player.global_position=visible[mid]+Vector3(0,0.12,0)
-            camera.look_at(visible[mid+2]-Vector3(0,0.18,0),Vector3.UP)
+            player.global_position=visible[mid]+Vector3(0,0.95,0.8)
+            camera.look_at(visible[mid+2]-Vector3(0,0.20,0),Vector3.UP)
             return
     player.global_position=_focus+Vector3(0,19,13)
     camera.look_at(_focus,Vector3.UP)
