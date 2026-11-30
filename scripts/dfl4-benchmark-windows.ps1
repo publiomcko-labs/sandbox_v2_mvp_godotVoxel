@@ -30,7 +30,7 @@ foreach($case in @('off','on')){
     $env:V3_GEOLOGY_PROFILE='earth:temperate'
     $env:V3_CAVE_PROFILE='karst:natural'
     $env:V3_CAVE_SPAWN='90,22,20'
-    $env:DFL4_DOMAIN_MODE=if($case -eq 'on') {'1'} else {'0'}
+    if($case -eq 'on') {$env:DFL4_DOMAIN_MODE='1'} else {$env:DFL4_DOMAIN_MODE='0'}
     # Flow stays enabled for both runs. Only the DFL4 *domain classifier*
     # toggles; geometry, seed, brush positions and timing remain identical.
     $env:DFL3_MODE='survey_on'
