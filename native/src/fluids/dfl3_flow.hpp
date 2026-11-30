@@ -77,6 +77,10 @@ struct Route {
     // Immutable geometric slices, derived from revisioned authoritative SDF.
     // No cells tick, transport parcels, or own water.
     std::vector<DomainFootprint> domain_slices;
+    std::vector<WorldPoint> domain_surface_triangles;
+    double domain_spacing_m=0.75;
+    double domain_surface_head=1.0e9;
+    std::uint64_t domain_surface_revision=0;
     std::uint64_t domain_revision=0;
     double spill_head_m=0;
     double receiver_radius_m=0;
@@ -407,6 +411,16 @@ public:
                 if(certify_local_receiver(route,authority,revision))
                     route.capacity_dirty=false;
                 used+=route.discovery_probes-before;
+            }
+            if(route.certified && !route.domain_slices.empty()) {
+                const auto& owner=core_.reservoir(
+                    core_.link(route.id).portal.destination);
+                if(route.domain_surface_revision!=revision ||
+                   std::abs(route.domain_surface_head-owner.head())>0.22) {
+                    const auto before=route.discovery_probes;
+                    refresh_domain_surface(route,authority,revision);
+                    used+=route.discovery_probes-before;
+                }
             }
             if(route.portal_dirty) {
                 std::size_t samples=0;
@@ -749,6 +763,75 @@ private:
         try {(void)core_.reservoir(id);return true;}
         catch(const std::out_of_range&){return false;}
     }
+    // Geometry-only SDF contour clipping. Quads are drawn only on the
+    // connected air footprint at the current true basin head; no hard-coded
+    // disc, radially scaled fill or per-cell fluid simulation is involved.
+    bool refresh_domain_surface(Route& route,SdfAuthority& sdf,
+                                std::uint64_t rev) {
+        if(route.domain_slices.empty() || !route.certified)return false;
+        const auto& link=core_.link(route.id);
+        const auto& basin=core_.reservoir(link.portal.destination);
+        const auto head=basin.head();
+        std::vector<WorldPoint> triangles;
+        if(basin.litres>0) {
+            const DomainFootprint* slice=&route.domain_slices.front();
+            for(const auto& candidate:route.domain_slices) {
+                if(candidate.head<=head+0.25)
+                    slice=&candidate;
+                else break;
+            }
+            const double half=route.domain_spacing_m*0.5;
+            triangles.reserve(slice->centers_xz.size()*6);
+            struct Vertex {WorldPoint point;double sdf=0;};
+            for(const auto& [x,z]:slice->centers_xz) {
+                const std::array<WorldPoint,4> corners={{
+                    {x-half,head+0.025,z-half},
+                    {x+half,head+0.025,z-half},
+                    {x+half,head+0.025,z+half},
+                    {x-half,head+0.025,z+half}
+                }};
+                std::vector<Vertex> ring;
+                ring.reserve(4);
+                for(const auto& point:corners) {
+                    double value=0;
+                    ++route.discovery_probes;
+                    if(!sdf.sample({point.x,head-0.04,point.z},
+                                   rev,value)) {
+                        route.unavailable=true;
+                        route.certificate_state="surface_sdf_unknown";
+                        return false;
+                    }
+                    ring.push_back({point,value});
+                }
+                constexpr double cutoff=0.16;
+                std::vector<WorldPoint> clipped;
+                for(std::size_t i=0;i<ring.size();++i) {
+                    const auto& a=ring[i];
+                    const auto& b=ring[(i+1)%ring.size()];
+                    const bool inside_a=a.sdf>cutoff;
+                    const bool inside_b=b.sdf>cutoff;
+                    if(inside_a)clipped.push_back(a.point);
+                    if(inside_a!=inside_b) {
+                        const double denominator=b.sdf-a.sdf;
+                        if(std::abs(denominator)<1e-9)continue;
+                        const double t=std::clamp((cutoff-a.sdf)/denominator,
+                                                  0.0,1.0);
+                        clipped.push_back(a.point+(b.point-a.point)*t);
+                    }
+                }
+                for(std::size_t i=1;i+1<clipped.size();++i) {
+                    triangles.push_back(clipped[0]);
+                    triangles.push_back(clipped[i]);
+                    triangles.push_back(clipped[i+1]);
+                }
+            }
+        }
+        route.domain_surface_triangles.swap(triangles);
+        route.domain_surface_head=head;
+        route.domain_surface_revision=rev;
+        route.unavailable=false;
+        return true;
+    }
     // Confirm a local terminal depression by its SDF floor and measured
     // radial sections. The upstream direction is intentionally connected to
     // the link; a downstream or lateral opening is NOT a bounded receiver.
@@ -842,7 +925,9 @@ private:
             }
             capacity=result.capacity;
             route.domain_slices=result.slices;
+            route.domain_spacing_m=spacing;
             route.domain_revision=rev;
+            route.domain_surface_revision=0;
             route.spill_head_m=result.spill_head_m;
             for(const auto& slice:result.slices) {
                 for(const auto& [x,z]:slice.centers_xz)
