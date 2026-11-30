@@ -46,6 +46,10 @@ int main() {
     recipe.seed=20261119;
     FlowRuntime flow(recipe);
     flow.add_material({"hydro:water",1000,1});
+    // DFL4-R physical receiver/annex classification is now mandatory:
+    // the retired ring proxy could not fill a near-shore pocket before
+    // crossing its saddle, and classified any upstream air as "open".
+    flow.set_domain_survey_mode(true);
     EditableShore terrain;
     // Physically disjoint islands of excavated air remain separated by
     // a real solid gap until the third stroke. No solver-grid assumptions.
