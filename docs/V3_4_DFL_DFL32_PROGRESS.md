@@ -1,5 +1,25 @@
 # DFL3.2 — checkpoint de implementação em andamento
 
+## Recuperação atual — DFL3.2 (2026-11-29 UTC−3)
+
+```yaml
+objective: DFL3.2 adaptive geometric discovery / representative GPU gameplay
+branch: v3/fluid-layer
+baseline_approved: fb2432bdef10bcafa9f9477c864a288ad87514ad
+candidate: e9c02ae854c4913e695cbf098d77f9447ae8b8a2
+status: IN_PROGRESS
+implemented: revisioned trilinear VoxelTool SDF, local 3D inlet connectivity, bounded downstream BFS lookahead, geometry-derived receiver and portal, local visual cross-sections; independent test scenes including roof-open, drain, paired OFF/ON
+verified: GCC/MSVC core PASS 46338691340; native build PASS 46338908935; GPU short PASS on 46338908935, 12 normal 1.5m strokes, admitted 14622L and receiver publication
+pending_runs: GCC/MSVC 46339510483 and Native/GPU 46339510450, candidate e9c02ae
+last_failure: GPU 46338908935 curve scenario: 15 edits accepted, 6814L admitted, route reached an adaptive_terminal_solid dead end after backtracking; 0 receiver, lateral turn 0.967m (<1.5m gate), roof hides river in overhead screenshot
+next_action: validate edit-event-guided SDF lookahead in the unchanged curved fixture, then short/drop/angles/barrier/widen/roof-open/drain/paired GPU
+remaining_gates: seven diverse GPU scenarios, unobstructed visible river/pool, source closure/drain, same-edit 12+34s paired performance, launcher hash and artifacts
+human_dependency: NONE
+launcher: DFL3.1 approved pin unchanged; DFL3.2 NOT APPROVED
+```
+
+**Não marcar PASS:** o cenário curto GPU foi aprovado mas a curva GPU falhou. A correção de `e9c02ae` utiliza a posição real da edição local (não o caminho da fixture) na busca SDF e elimina veto radial de retrocesso, preservando a proteção contra reutilização de segmentos. `godot/tests/dfl32_geometry_driver.gd` adicionou casos `open_sky`, `open_sky_off`, `drain`; o comparador `scripts/dfl32_reduce.py` exige FPS, p95/p99, latência e 34 s ativos. Prints das versões anteriores mostram cobertura sólida do canal subterrâneo; captura sem oclusão ainda PENDENTE. Nenhum runtime DFL4 ou persistência DFL5 foi introduzido.
+
 Estado: **IN_PROGRESS / NÃO VALIDADO**. Objetivo autorizado: corrigir descoberta geométrica e visibilidade de líquidos no ramo exclusivo `v3/fluid-layer`. Base aprovada DFL3.1 `fb2432bdef10bcafa9f9477c864a288ad87514ad`; não iniciar DFL4/DFL5; V3.4 geral continua IN_PROGRESS. Este documento é ponto de retomada durável para interrupções.
 
 ## Checkpoint de core GCC/MSVC — 2026-11-29 (UTC−3)
