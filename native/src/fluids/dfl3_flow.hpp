@@ -9,6 +9,7 @@
 #include "dfl4_partition.hpp"
 #include "dfl4_spill.hpp"
 #include "dfl4r_gravity.hpp"
+#include "dfl4r_annex.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -145,6 +146,15 @@ class FlowRuntime {
     // IDs of physically opened, domain-level spills. An already opened
     // spill does not require any subsequent player edit to be reconsidered.
     std::set<Id> autonomous_spills_;
+    // Only geometry caches, never independent liquid owners or cell ticks.
+    std::map<Id,std::map<AnnexCell,Litres>> annex_cells_;
+    struct PendingAnnex {
+        Id link_id,source;
+        CapacityCurve capacity;
+        std::map<AnnexCell,Litres> geometry;
+    };
+    std::optional<PendingAnnex> pending_annex_;
+    std::size_t absorbed_annexes_=0;
     struct DetachedBasin {
         Id id,parent;
         PartitionComponent domain;
@@ -225,6 +235,8 @@ public:
     std::uint64_t total_delivered() const {return total_delivered_;}
     std::size_t pending_openings() const {return candidate_queue_.size();}
     std::size_t activation_count() const {return activations_;}
+    std::size_t annex_count() const {return absorbed_annexes_;}
+    const auto& annex_geometry() const {return annex_cells_;}
     struct OpeningDiagnostic {
         int failed_at=-1;
         double sdf=0;
@@ -614,6 +626,25 @@ public:
                 merge_dirty_=false;
                 try_merge_detached(authority,revision,used);
             }
+        }
+        // Apply after the route iteration: erasing its provisional reach
+        // inside the map traversal would invalidate the current iterator.
+        if(pending_annex_) {
+            auto patch=std::move(*pending_annex_);
+            pending_annex_.reset();
+            core_.absorb_provisional_annex(
+                patch.link_id,patch.capacity,revision);
+            auto& known=annex_cells_[patch.source];
+            for(const auto& [cell,volume]:patch.geometry) {
+                const auto previous=known.find(cell);
+                if(previous==known.end() ||previous->second<volume)
+                    known[cell]=volume;
+            }
+            for(auto it=routes_.begin();it!=routes_.end();++it)
+                if(it->second.id==patch.link_id) {
+                    routes_.erase(it);break;
+                }
+            ++absorbed_annexes_;
         }
         report.probes=used+report.aperture_probes;
         report.discovery_total_ms=std::chrono::duration<double,std::milli>(
@@ -2272,6 +2303,56 @@ private:
     // All candidate nodes and every edge midpoint are checked against the
     // current VoxelTool SDF. The search only keeps its local frontier for
     // this event; it neither streams terrain nor simulates grid-cell liquid.
+    // DFL4-R G1: test a same-owner annex with revisioned SDF before
+    // deciding that an open-to-source pit is a separate finite receiver.
+    // This is an event-only geometry survey; it owns no mass or liquid cells.
+    bool queue_connected_annex(Route& route,SdfAuthority& sdf,
+                               std::uint64_t rev) {
+        if(pending_annex_ ||route.is_spill ||!domain_survey_mode_)
+            return false;
+        if(route.certified ||route.points.empty())return false;
+        const auto& owner=core_.reservoir(route.source);
+        if(owner.type!=ReservoirType::Finite)return false;
+        const auto p=route.points.back();
+        // Recipe identifies which part of the existing lake's C(h) is
+        // already counted; SDF remains the authority for real free space.
+        const auto initially_owned=[&](double x,double y,double z) {
+            const double height=y-(recipe_.head-recipe_.depth);
+            if(height<=0 ||height>recipe_.depth)return false;
+            const double dx=x-route.lake_center.x;
+            const double dz=z-route.lake_center.z;
+            const double r2=dx*dx+dz*dz;
+            const double depth_fraction=std::clamp(
+                height/recipe_.depth,0.0,1.0);
+            return r2>=recipe_.island_radius*recipe_.island_radius &&
+                   r2<=recipe_.radius*recipe_.radius*depth_fraction;
+        };
+        const auto survey=survey_connected_annex(
+            p.x,p.y,p.z,owner.head(),
+            [&](double x,double y,double z,double& value) {
+                return sdf.sample({x,y,z},rev,value);
+            },initially_owned);
+        route.discovery_probes+=survey.probes;
+        if(!survey.certified()) {
+            route.certificate_state=survey.state;
+            route.unavailable=survey.unknown;
+            return false;
+        }
+        const auto previous=annex_cells_.find(route.source);
+        const std::map<AnnexCell,Litres> empty;
+        const auto capacity=enlarged_annex_curve(owner.capacity,
+            previous==annex_cells_.end()?empty:previous->second,survey);
+        const auto link_volume=core_.link(route.id).volume_litres;
+        if(link_volume>owner.free_litres()+
+                         capacity.maximum()-owner.capacity.maximum()) {
+            route.certificate_state="annex_refuge_capacity_pending";
+            return false;
+        }
+        pending_annex_=PendingAnnex{
+            route.id,route.source,capacity,survey.new_air};
+        route.certificate_state="annex_connected_same_owner";
+        return true;
+    }
     // DFL4-R: the new wet tip follows local gravity and verified support.
     // A dry SDF probe never becomes water or a virtual receiving owner.
     void discover_one(Route& route,SdfAuthority& sdf,std::uint64_t rev) {
@@ -2321,6 +2402,7 @@ private:
         }
         if(proposal.mode==GravityMode::Pond ||
            proposal.mode==GravityMode::Blocked) {
+            if(queue_connected_annex(route,sdf,rev))return;
             if(certify_local_receiver(route,sdf,rev))return;
             // Keep SDF failure diagnosis; it identifies unresolved
             // floor/capacity rather than disguising it as equilibrium.

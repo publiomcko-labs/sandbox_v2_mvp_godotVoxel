@@ -23,3 +23,7 @@ Next: compilar GCC/MSVC, revisar estrutura de reaches continuáveis, classificad
 ## G1.1 — geometria do anexo (a validar)
 
 Novo levantamento SDF de componente conectado, cercado por terreno, com conexão ao source sem varrer sua massa inicial, fail-closed em UNKNOWN, escape lateral/inferior, e delta de C(h) deduplicado por célula geométrica, sem litros locais. Contratos independentes adicionados GCC/MSVC. Ainda falta integrar com runtime/render, não há PASS humano.
+
+## G1.2 — runtime físico de reabsorção (a validar)
+
+No momento de estabilização de frente, o runtime tenta certificar por SDF a conexão fechada ao source, com deduplicação entre revisões e resize C(h) conservativo. O commit de absorção/retirada do link ocorre fora da iteração do mapa. Em caso de UNKNOWN/saída local a absorção é negada; não há criação de reservatório fantasma. **Ainda falta superfície e validação de gameplay.**
