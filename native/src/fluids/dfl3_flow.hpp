@@ -616,127 +616,182 @@ private:
         try {(void)core_.reservoir(id);return true;}
         catch(const std::out_of_range&){return false;}
     }
-    void discover_one(Route& route,SdfAuthority& authority,std::uint64_t rev) {
-        ensure(rev>=route.revision,"DFL3 discovery snapshot went backwards");
-        route.certificate_state="advance";
+    // Confirm a local terminal depression by its SDF floor and measured
+    // radial sections. The upstream direction is intentionally connected to
+    // the link; a downstream or lateral opening is NOT a bounded receiver.
+    // This is one finite, local catchment (DFL3), not DFL4 graph topology.
+    bool certify_local_receiver(Route& route,SdfAuthority& sdf,
+                                std::uint64_t rev) {
+        if(route.points.size()<2)return false;
         const auto end=route.points.back();
-        const auto next=WorldPoint{end.x+1.5*route.direction.x,
-                                   end.y-0.45,
-                                   end.z+1.5*route.direction.z};
-        double air=0;
-        ++route.discovery_probes;
-        if(!authority.sample(next,rev,air)) {
-            route.certificate_state="next_unknown";
-            route.unavailable=true;
-            return;
-        }
-        route.unavailable=false;
-        if(air<=0.1) {
-            route.certificate_state="next_solid";
-            route.blocked_revision=rev;return;
-        } // stop at solid, until a fresh terrain revision
-        // Below the front, a legitimate solid floor should eventually stop
-        // a descent. Never step through unprobed solid.
-        double floor_sdf=0;
-        ++route.discovery_probes;
-        if(!authority.sample({next.x,next.y-1.2,next.z},rev,floor_sdf)) {
-            route.certificate_state="floor_check_unknown";
-            route.unavailable=true;
-            return;
-        }
-        const double len=length(next-end);
-        core_.append_segment(route.id,{len,0.7,0.45});
-        route.points.push_back(next);
-        route.revision=rev;
-        // Certify a local *terminal* pocket, not an intermediate brush
-        // crater: require a travelled descent, a closed downstream boundary,
-        // an actual lower SDF floor and solid lateral boundaries. If still
-        // open downstream, keep advancing without creating a false basin.
-        // The first controlled ED-DFL domain uses a channel with a distinct
-        // descending reach, not the cavity of a single intermediate brush.
-        // A closed terminal basin is certified by SDF floor+side+forward
-        // probes, never by distance alone. 24 m is the minimum distinct
-        // descent; a downstream-open trench still cannot certify.
-        constexpr double min_travel_m=24.0;
-        if(length(next-route.points.front())<min_travel_m ||
-           next.y>recipe_.head-5.0) {route.certificate_state="short_path";return;}
-        route.certificate_position=next;
-        const WorldPoint ahead={
-            next.x+route.direction.x*1.5,next.y-0.45,
-            next.z+route.direction.z*1.5};
-        double ahead_sdf=0;
-        ++route.discovery_probes;
-        if(!authority.sample(ahead,rev,ahead_sdf)) {
-            route.certificate_state="terminal_unknown";route.unavailable=true;return;
-        }
-        route.certificate_probe_sdf=ahead_sdf;
-        if(ahead_sdf>0.1) {route.certificate_state="downstream_open";return;} // still a channel
-        // One-metre downward scan, bounded to 12 metres at the verified
-        // terminal centre. Never equate UNKNOWN to either solid or liquid.
-        bool has_floor=false;
-        double bottom=0;
-        for(int j=1;j<=12;++j) {
-            const WorldPoint below{next.x,next.y-static_cast<double>(j),next.z};
-            double v=0;
+        if(std::hypot(end.x-recipe_.center_x,end.z-recipe_.center_z)<
+           recipe_.radius+0.8)return false;
+        const auto sample=[&](WorldPoint p,double& value)->bool {
             ++route.discovery_probes;
-            if(!authority.sample(below,rev,v)) {
-                route.certificate_state="floor_scan_unknown";route.unavailable=true;return;
+            if(!sdf.sample(p,rev,value)) {
+                route.unavailable=true;
+                route.certificate_state="receiver_unknown";
+                return false;
             }
-            if(v<=-0.1) {
-                // The previous 1m sample was confirmed AIR. Use that
-                // verified point as the conservative receiving floor: an
-                // interpolated position just above a solid voxel may still
-                // lie inside solid SDF, especially with sharp edits.
-                bottom=below.y+1.0;
-                has_floor=true;
-                break;
-            }
+            return true;
+        };
+        double bottom=end.y;
+        bool solid_floor=false;
+        for(int j=1;j<=16;++j) {
+            const auto p=WorldPoint{end.x,end.y-0.5*j,end.z};
+            double value=0;
+            if(!sample(p,value))return false;
+            if(value<=-0.12) {bottom=end.y-0.5*(j-1);solid_floor=true;break;}
         }
-        if(!has_floor) {route.certificate_state="no_floor";return;}
+        if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
+        const double upper=std::min(recipe_.head-0.25,bottom+2.0);
+        if(upper-bottom<0.9) {
+            route.certificate_state="receiver_shallow";return false;
+        }
+        const auto delta=route.points.back()-route.points[route.points.size()-2];
+        const double hlen=std::hypot(delta.x,delta.z);
+        const WorldPoint forward=hlen>0.01?
+            WorldPoint{delta.x/hlen,0,delta.z/hlen} : route.direction;
+        const WorldPoint side{-forward.z,0,forward.x};
+        constexpr double pi=3.14159265358979323846;
+        constexpr int sectors=8;
+        constexpr int levels=4;
+        std::vector<CapacityPoint> capacity{{bottom,0}};
+        Litres volume=0;
+        double min_radius=7.0;
+        for(int h=1;h<=levels;++h) {
+            const double y=bottom+(upper-bottom)*h/levels;
+            double central=0;
+            if(!sample({end.x,y,end.z},central))return false;
+            if(central<=0.16) {
+                route.certificate_state="receiver_center_solid";
+                return false;
+            }
+            std::array<double,sectors> radii{};
+            int closed=0;
+            for(int k=0;k<sectors;++k) {
+                const double a=2*pi*static_cast<double>(k)/sectors;
+                const auto direction=forward*std::cos(a)+side*std::sin(a);
+                double furthest=0.25;
+                bool hit_solid=false;
+                for(int j=1;j<=7;++j) {
+                    const auto p=WorldPoint{end.x+direction.x*j,
+                                            y,end.z+direction.z*j};
+                    double value=0;
+                    if(!sample(p,value))return false;
+                    if(value<=0.12) {hit_solid=true;break;}
+                    furthest=static_cast<double>(j);
+                }
+                // k=4 is the upstream connection to the causal link.
+                if(k!=4 && hit_solid)++closed;
+                if(k==4)furthest=std::min(furthest,2.0);
+                radii[k]=furthest;
+                if(h==levels)min_radius=std::min(min_radius,furthest);
+            }
+            if(closed<6) {
+                route.certificate_state="receiver_open_boundary";
+                return false; // no artificial finite reservoir on open ground
+            }
+            double area=0;
+            for(int k=0;k<sectors;++k)
+                area+=0.5*std::sin(2*pi/sectors)*
+                      radii[k]*radii[(k+1)%sectors];
+            const double dh=(upper-bottom)/levels;
+            const Litres added=static_cast<Litres>(
+                std::llround(std::max(0.0,area)*dh*1000.0));
+            if(added<=0) {
+                route.certificate_state="receiver_zero_capacity";return false;
+            }
+            volume=checked_sum(volume,added);
+            capacity.push_back({y,volume});
+        }
+        if(volume<500) {route.certificate_state="receiver_too_small";return false;}
+        if(core_.reservoir_count()>=128) {
+            route.certificate_state="receiver_budget";return false;
+        }
         route.certificate_bottom_m=bottom;
-        const double test_y=bottom+0.75;
-        double pocket_air=0;
-        ++route.discovery_probes;
-        if(!authority.sample({next.x,test_y,next.z},rev,pocket_air)) {
-            route.certificate_state="pool_air_unknown";route.unavailable=true;return;
-        }
-        route.certificate_probe_sdf=pocket_air;
-        if(pocket_air<=0.1) {route.certificate_state="pool_solid";return;}
-        // Two perpendicular walls plus a solid downstream termination.
-        // The upstream channel remains deliberately OPEN.
-        const WorldPoint lateral{-route.direction.z,0,route.direction.x};
-        int wall_index=0;
-        for(const auto& offset: {
-                lateral*8.0,lateral*(-8.0),route.direction*8.0}) {
-            double wall=0;
-            ++route.discovery_probes;
-            if(!authority.sample({next.x+offset.x,test_y,
-                                  next.z+offset.z},rev,wall)) {
-                route.certificate_state="wall_unknown_"+std::to_string(wall_index);
-                route.unavailable=true;return;
-            }
-            route.certificate_probe_sdf=wall;
-            if(wall>=-0.1) {route.certificate_state="wall_open_"+std::to_string(wall_index);return;}
-            ++wall_index;
-        }
-        // A short final fall into the certified pocket is owned by the
-        // same link: its parcels retain causal travel delay and FIFO mass.
-        const double drop=next.y-(bottom+0.5);
-        if(drop<=0.2) {route.certificate_state="fall_too_short";return;}
-        core_.append_segment(route.id,{drop,0.7,drop});
-        route.points.push_back({next.x,bottom+0.5,next.z});
-        route.revision=rev;
+        route.certificate_position=end;
+        route.certificate_probe_sdf=1.0;
+        route.receiver=end;
+        route.receiver_radius_m=std::max(0.20,min_radius*0.9);
         const Id receiver=route.id+":receiver";
-        // bottom was measured from the authoritative SDF, not guessed
-        // Local 2.5m-radius pocket of height 3m. Topology beyond this
-        // certified fixture is not inferred; DFL4 will own split/merge.
-        const Litres max_litres=58000;
         core_.add_finite(receiver,"hydro:water",
-            CapacityCurve({{bottom,0},{bottom+1.5,max_litres/2},
-                           {bottom+3.0,max_litres}}),0,rev);
+            CapacityCurve(std::move(capacity)),0,rev);
         core_.certify_endpoint(route.id,receiver);
-        route.receiver=next;route.certified=true;
-        route.certificate_state="certified";
+        route.certified=true;route.unavailable=false;
+        route.certificate_state="certified_geometric_receiver";
+        return true;
     }
+    void discover_one(Route& route,SdfAuthority& sdf,std::uint64_t rev) {
+        ensure(rev>=route.revision,"DFL3.2 snapshot went backwards");
+        route.unavailable=false;
+        if(route.points.size()>=62) {
+            route.certificate_state="bounded_path_limit";
+            route.blocked_revision=rev;
+            return;
+        }
+        const auto end=route.points.back();
+        constexpr double unit=0.75;
+        constexpr std::array<WorldPoint,6> moves={
+            WorldPoint{unit,0,0},WorldPoint{-unit,0,0},
+            WorldPoint{0,0,unit},WorldPoint{0,0,-unit},
+            WorldPoint{0,-unit,0},WorldPoint{0,unit,0}};
+        const auto radial=[&](WorldPoint p) {
+            return std::hypot(p.x-recipe_.center_x,p.z-recipe_.center_z);
+        };
+        auto best_score=-1.0e9;
+        std::optional<WorldPoint> best;
+        bool any_unknown=false;
+        for(const auto step:moves) {
+            const auto p=end+step;
+            if(p.y>=recipe_.head-0.16 || p.y<recipe_.head-18.0 ||
+               radial(p)<recipe_.radius-2.5)continue;
+            bool seen=false;
+            for(std::size_t i=0;i+1<route.points.size();++i)
+                if(length(route.points[i]-p)<0.55) {seen=true;break;}
+            if(seen)continue;
+            double mid_sdf=0,dest_sdf=0;
+            route.discovery_probes+=2;
+            if(!sdf.sample((end+p)*0.5,rev,mid_sdf)||
+               !sdf.sample(p,rev,dest_sdf)) {
+                any_unknown=true;continue;
+            }
+            if(mid_sdf<=0.16 || dest_sdf<=0.16)continue;
+            // Gravitational potential plus actual outward progress. Outward
+            // is a preference, NEVER a prescribed direction: a curved,
+            // sideways or vertical path remains eligible when it is open.
+            const double outward=radial(p)-radial(end);
+            const double drop=end.y-p.y;
+            const double score=outward*2.0+drop*2.5+
+                std::min(0.7,dest_sdf)*0.12 -
+                (drop<0?0.8:0);
+            if(score>best_score) {best_score=score;best=p;}
+        }
+        if(best) {
+            const auto delta=*best-end;
+            const double dist=length(delta);
+            ensure(dist>0.01,"DFL3.2 zero length connection");
+            core_.append_segment(route.id,
+                {dist,0.70,std::max(0.0,end.y-best->y)});
+            route.points.push_back(*best);
+            route.half_widths.push_back(0.25);
+            route.revision=rev;
+            route.certificate_state="adaptive_advance";
+            return;
+        }
+        if(any_unknown) {
+            route.unavailable=true;
+            route.certificate_state="adaptive_unknown";
+            return;
+        }
+        if(certify_local_receiver(route,sdf,rev))return;
+        if(!route.unavailable) {
+            route.blocked_revision=rev;
+            if(route.certificate_state=="adaptive_advance" ||
+               route.certificate_state=="not_evaluated")
+                route.certificate_state="adaptive_terminal_solid";
+        }
+    }
+
 };
 } // namespace sandbox::fluids
