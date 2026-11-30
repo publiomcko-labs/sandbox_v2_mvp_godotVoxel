@@ -1,5 +1,26 @@
 # ED-DFL — encerramento automatizado DFL4 com comparador normal 1,5 m (2026-11-30)
 
+## DFL4-R — reabertura autorizada, implementação pendente
+
+```yaml
+objective: DFL4-R G1-G5 e R1-R7 completos; DFL5 proibida
+branch: v3/fluid-layer
+status: IN_PROGRESS
+human_acceptance: FAIL
+historical_runtime: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+historical_automated: PASS (não vigente)
+baseline_doc: 2db3cd51537fb83767ebded639d9712c6cd293fb
+candidate: NONE (projeto apenas)
+verified: diagnóstico humano F9 revisão 32, ledger exato mas 50838L presos em links, route0 47.25m horizontal cap 62 pontos, receptores cheios abaixo da soleira registrada
+pending_runs: NONE
+next_action: novo executor ler especificação revisada e redesenhar descoberta/propagação/domínios/render; escolher implementação pelos invariantes, não preservar arquitetura defeituosa
+remaining_gates: R1-R7 + gates contratuais originais compatíveis + novo launcher preflight e aceite humano
+human_dependency: NONE para implementação e validação automatizada; aceite final proprietário
+launcher: BLOCKED enquanto DFL4 IN_PROGRESS
+```
+
+[Especificação normativa DFL4-R](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md); [evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). Contrato atualizado atomicamente; histórico abaixo não representa status vigente. Reaproveitar Core/ledger quando adequado, substituir inclusive representação de links se incompatível. Não repetir tuning da busca em ar ou aumentar cap de pontos. Nenhum código funcional foi alterado pelo avaliador.
+
 **DFL4 A–D PASS automatizado; gameplay visual humano PENDENTE.** C++ runtime pinado `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3`. Core GCC/MSVC `46498531916` e recheck documental `46514197199` PASS; Native/GPU inicial `46498744199` PASS; cadeia física com 88 pinceladas aceitas + quatro no_effect, 4 receptores, 6 saídas, 2 spills finitos sucessivos, split/rejoin, proteção FIFO de 1313 L e 91 sondagens de superfície: `46513359543` PASS. Ledger exato. Relatório detalhado: [DFL4_RESULTS](V3_4_DFL_DFL4_RESULTS.md). Após inclusão do benchmark 1,5m, regressão Native/headless + DFL4 GPU original `46514873438` PASS, runtime de produção inalterado.
 
 **Benchmark principal pareado com pincel de 1,5 m:** `46514869191` PASS: 13 operações idênticas OFF/ON (12 aceitas + 1 no_effect legítimo em cada), 12s+34s GL1080p, perda FPS −0,000009%, Δp95 −0,053ms, Δp99 +0,165ms, publicação ON p95 0,218ms. Benchmark anterior de 6 m `46512686917` permanece apenas comparador histórico. Medição por início de frame, não DXGI.

@@ -1,5 +1,7 @@
 # V3.4 — Event-Driven Dynamic Fluid Layer (ED-DFL)
 
+> **Revisão normativa 2026-11-30 — DFL4 reaberta (DFL4-R).** O proprietário reprovou o gameplay de `d1403e73` e autorizou substituir a descoberta de escoamento. [DFL4-R — nova especificação](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md) prevalece sobre mecanismos incompatíveis deste documento; invariantes e gates originais compatíveis permanecem. [Evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). PASS anterior é histórico. Não iniciar DFL5.
+
 Estado: PLANNED, nova linha canônica de desenvolvimento V3.4. Data: 2026-11-29.
 Branch: v3/fluid-layer. Base direta e exclusiva: checkpoint/v3-3-20261126, `1872e5dcd8d064ffc0881d5d191e662b695f5b4d`.
 Nenhum merge, cherry-pick de runtime, dependência, formato de save ou gate herdado das tentativas celulares, Volume Graph H14 e híbrida. Suas referências históricas estão em V3_4_FLUID_HISTORY.md. O propósito é sair de V3.4 com um módulo utilizável e continuar V3.5, não vencer os antigos experimentos.

@@ -56,12 +56,32 @@
     },
     {
       "id": "DFL4",
-      "status": "PASS",
-      "commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
-      "core": "PASS GCC/MSVC 46498531916; exact FIFO/owner topology, scalar C(h), adversarial UNKNOWN/rollback and partial link resize",
-      "native": "PASS 46498744199, approved source d1403e73, DLL 6CD48BC9",
-      "gpu": "PASS 46513359543: 88 accepted, 4 legitimate no_effect, 4 finite basin owners, 6 routes, 2 successive SDF spills, exact ledger; 91 SDF samples, 0 UNKNOWN and occupied-link fail-closed; normal 1.5m ON/OFF performance PASS 46514869191",
-      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46513359543/artifacts/15423873206"
+      "status": "IN_PROGRESS",
+      "commit": null,
+      "core": null,
+      "native": null,
+      "gpu": null,
+      "evidence": "docs/V3_4_DFL_DFL4_HUMAN_EVIDENCE.md",
+      "reopening": {
+        "revision": "DFL4-R",
+        "reason": "HUMAN_GAMEPLAY_FAIL",
+        "human_acceptance": "FAIL",
+        "historical_runtime": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
+        "previous_result": "historical_results",
+        "normative_spec": "docs/V3_4_DFL_DFL4_GRAVITY_REDESIGN.md",
+        "authorization": "OWNER_APPROVED",
+        "implementation": "PENDING",
+        "launcher": "BLOCKED",
+        "required_gates": [
+          "R1_ANNEX",
+          "R2_OPEN_TERRAIN",
+          "R3_DESCENT_POOL",
+          "R4_AUTONOMOUS_SPILL",
+          "R5_WET_EDITS_TOPOLOGY",
+          "R6_VISUAL_DIAGNOSTICS",
+          "R7_REGRESSIONS_PERFORMANCE"
+        ]
+      }
     },
     {
       "id": "DFL5",
@@ -131,7 +151,7 @@
       "limitations_require_explicit_owner_acceptance": true
     }
   },
-  "next_stage": "DFL5",
+  "next_stage": "DFL4",
   "results": [
     {
       "stage": "DFL0",
@@ -765,108 +785,124 @@
           ]
         }
       }
-    },
+    }
+  ],
+  "historical_results": [
     {
       "stage": "DFL4",
+      "disposition": "SUPERSEDED_BY_HUMAN_FAIL",
       "date": "2026-11-30",
-      "status": "PASS",
-      "approval_scope": "AUTOMATED_ONLY",
-      "validated_commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
-      "validated_test_commit": "8743ce06a573eae29e148000660d0dda481c1f31",
-      "functional_gates": {
-        "A_atomic_multiple_outputs": "PASS Core GCC/MSVC + six routes in one GPU world, exact ledger",
-        "B_wet_terrain_capacity": "PASS 88 accepted 1.5m strokes + 4 true no_effect; capacity 33133->40554L, conservatively reclassified solid placement",
-        "B_split_merge": "PASS detached 3014L and conservative reunion in same world",
-        "B_partial_wet_link_shrink": "PASS GCC/MSVC FIFO displacement to certified finite refuge; failure rollback and UNKNOWN blocked",
-        "B_full_occupied_link_interception": "PASS GPU attempted real 1.5m build on occupied finite-spill link with 1313L in transit; rejected before terrain commit, revision=88 unchanged and FIFO/ledger intact",
-        "C_successive_spills": "PASS GPU 4 finite receiver owners, two SDF-proved finite-to-finite links; 1638+16L delivered at acceptance, no imaginary sink",
-        "C_receivers": "PASS normal-brush third/fourth outlets and staged deepening, post-CSG certified basins and conservative old-C(h) handling when floor opens",
-        "D_renderer_join": "PASS adjacent occupied segment spans joined, dry spans never bridged (explicit Godot test), SDF-certified diagonal smoothing",
-        "D_owner_surface": "PASS owner-based mesh cache/revision; renderer 4 visible pools, 4 shore fragments, 91 SDF-probed triangle interior samples known and no sample below -0.1",
-        "D_visual_screenshots": "PASS automated five real-GPU captures reviewed; physically connected visible spill; stepped polygonal bank tessellation and near-surface camera limitations remain; human review PENDING",
-        "exact_ledger": "PASS all Core and GPU stages",
-        "core_eight_link_p95_under_2ms": "PASS 46498531916",
-        "native_A5_V3_regressions": "PASS 46498744199",
-        "gpu_paired_performance": "PASS 46514869191 normal 1.5m matched 13 strokes, OFF/ON 12 accepted+1 legitimate no_effect each, GL1080p 12s/34s, ΔFPS -0.000009%, Δp95 -0.053ms, Δp99 +0.165ms, render ON p95 0.218ms",
-        "human_visual_confirmation": "PENDING_OWNER",
-        "native_optional_benchmark_driver_regression": "PASS 46514873438 native-headless and original 37 accepted/2 no_effect DFL4 GPU using unchanged runtime after optional 1.5m benchmark driver"
-      },
-      "run_ids": {
-        "core": 46498531916,
-        "native": 46498744199,
-        "gpu": 46513359543,
-        "chain_first": 46497459047,
-        "benchmark": 46514869191,
-        "launcher": 46514604092,
-        "benchmark_legacy": 46512686917,
-        "native_extra_normal_benchmark_regression": 46514873438
-      },
-      "artifacts": {
-        "native": 15415651598,
-        "gpu": 15423873206,
-        "benchmark": 15425585465,
-        "benchmark_legacy": 15423613051
-      },
-      "environment": {
-        "host": "DESKTOP-SAFGO15",
-        "gpu": "NVIDIA GeForce GTX 1050 Ti",
-        "render": "GL Compatibility",
-        "resolution": "1920x1080",
-        "seed": 20261119,
-        "brush_radius_m": 1.5,
-        "native_sha256": "6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759",
-        "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3"
-      },
-      "metrics": {
-        "accepted_edits": 88,
-        "legitimate_no_effect": 4,
-        "finite_basin_owners": 4,
-        "route_count": 6,
-        "detached_child_litres": 3014,
-        "first_causal_spill_delivered_gate_litres": 1638,
-        "second_causal_spill_delivered_gate_litres": 16,
-        "occupied_link_rejected_inflight_litres": 1313,
-        "sdf_surface_samples_known": 91,
-        "sdf_surface_samples_unknown": 0,
-        "edit_to_first_render_publication_ms": 83.438,
-        "publication_p95_ms": 0.199,
-        "packing_p95_ms": 0.133,
-        "benchmark_fps_off": 59.93852150788122,
-        "benchmark_fps_on": 59.938526828071275,
-        "benchmark_fps_loss_pct": -0.000008876078224441514,
-        "benchmark_delta_p95_ms": -0.052998999999999796,
-        "benchmark_delta_p99_ms": 0.16500100000000018,
-        "benchmark_on_one_percent_low_fps": 49.284321364951154,
-        "benchmark_off_one_percent_low_fps": 52.04783508331167,
-        "benchmark_on_frame_max_ms": 38.915001,
-        "benchmark_on_frames_gt20ms": 7,
-        "benchmark_on_frames_gt33ms": 1,
-        "benchmark_brush_radius_m": 1.5,
-        "benchmark_planned_edits_per_mode": 13,
-        "benchmark_accepted_edits_per_mode": 12,
-        "benchmark_legitimate_no_effect_per_mode": 1,
-        "benchmark_on_frames_gt50ms": 0,
-        "benchmark_on_publication_p95_ms": 0.218
-      },
-      "methodology": "Real controller 1.5m VoxelTool strokes in single-world functional GPU chain; separate matched ON/OFF DFL4 classifier benchmark with identical 13 recipe-authored normal 1.5m edits in each run (12 accepted + 1 legitimate no_effect), DFL3 active in both, 12s warmup +34s 1080p GL; frame-start intervals not DXGI present. Historical 4x6m comparison archived as run 46512686917.",
-      "limitations": [
-        "Visual edges still coarse/angular and SDF-certificated camera close-ups do not replace owner visual judgment of arbitrary gameplay, shoreline aesthetics or terrain occlusion.",
-        "GPU scenario uses actual edit controller method but not mouse hardware raycast.",
-        "No dynamic hydraulic persist/save/reopen until DFL5. Post-edit ocean finite exchange also deferred.",
-        "Automated PASS is scoped to finite-domain DFL4 scenarios; user visual and interactive approval is still pending.",
-        "Paired ON/OFF keeps the DFL3 flow active in both modes and isolates DFL4 domain classifier; this is not an entire DFL-off no-water baseline or hardware-present timestamp. Historical 6m run is preserved for separate workload comparison."
-      ],
-      "launcher_validation": {
+      "stage_record": {
+        "id": "DFL4",
         "status": "PASS",
-        "script": "scripts/launch-dfl4-visual.ps1",
-        "native_run": 46498744199,
-        "native_artifact_id": 15415651598,
+        "commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
+        "core": "PASS GCC/MSVC 46498531916; exact FIFO/owner topology, scalar C(h), adversarial UNKNOWN/rollback and partial link resize",
+        "native": "PASS 46498744199, approved source d1403e73, DLL 6CD48BC9",
+        "gpu": "PASS 46513359543: 88 accepted, 4 legitimate no_effect, 4 finite basin owners, 6 routes, 2 successive SDF spills, exact ledger; 91 SDF samples, 0 UNKNOWN and occupied-link fail-closed; normal 1.5m ON/OFF performance PASS 46514869191",
+        "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46513359543/artifacts/15423873206"
+      },
+      "result": {
+        "stage": "DFL4",
+        "date": "2026-11-30",
+        "status": "PASS",
+        "approval_scope": "AUTOMATED_ONLY",
         "validated_commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
-        "native_sha256": "6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759",
-        "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
-        "human_review": "PENDING_OWNER",
-        "run_id": 46514604092,
-        "method": "Interactive Windows pinned artifact source/DLL/Godot SHA256 preflight on final launcher with expected volatile-hydraulic shutdown interpretation"
+        "validated_test_commit": "8743ce06a573eae29e148000660d0dda481c1f31",
+        "functional_gates": {
+          "A_atomic_multiple_outputs": "PASS Core GCC/MSVC + six routes in one GPU world, exact ledger",
+          "B_wet_terrain_capacity": "PASS 88 accepted 1.5m strokes + 4 true no_effect; capacity 33133->40554L, conservatively reclassified solid placement",
+          "B_split_merge": "PASS detached 3014L and conservative reunion in same world",
+          "B_partial_wet_link_shrink": "PASS GCC/MSVC FIFO displacement to certified finite refuge; failure rollback and UNKNOWN blocked",
+          "B_full_occupied_link_interception": "PASS GPU attempted real 1.5m build on occupied finite-spill link with 1313L in transit; rejected before terrain commit, revision=88 unchanged and FIFO/ledger intact",
+          "C_successive_spills": "PASS GPU 4 finite receiver owners, two SDF-proved finite-to-finite links; 1638+16L delivered at acceptance, no imaginary sink",
+          "C_receivers": "PASS normal-brush third/fourth outlets and staged deepening, post-CSG certified basins and conservative old-C(h) handling when floor opens",
+          "D_renderer_join": "PASS adjacent occupied segment spans joined, dry spans never bridged (explicit Godot test), SDF-certified diagonal smoothing",
+          "D_owner_surface": "PASS owner-based mesh cache/revision; renderer 4 visible pools, 4 shore fragments, 91 SDF-probed triangle interior samples known and no sample below -0.1",
+          "D_visual_screenshots": "PASS automated five real-GPU captures reviewed; physically connected visible spill; stepped polygonal bank tessellation and near-surface camera limitations remain; human review PENDING",
+          "exact_ledger": "PASS all Core and GPU stages",
+          "core_eight_link_p95_under_2ms": "PASS 46498531916",
+          "native_A5_V3_regressions": "PASS 46498744199",
+          "gpu_paired_performance": "PASS 46514869191 normal 1.5m matched 13 strokes, OFF/ON 12 accepted+1 legitimate no_effect each, GL1080p 12s/34s, ΔFPS -0.000009%, Δp95 -0.053ms, Δp99 +0.165ms, render ON p95 0.218ms",
+          "human_visual_confirmation": "PENDING_OWNER",
+          "native_optional_benchmark_driver_regression": "PASS 46514873438 native-headless and original 37 accepted/2 no_effect DFL4 GPU using unchanged runtime after optional 1.5m benchmark driver"
+        },
+        "run_ids": {
+          "core": 46498531916,
+          "native": 46498744199,
+          "gpu": 46513359543,
+          "chain_first": 46497459047,
+          "benchmark": 46514869191,
+          "launcher": 46514604092,
+          "benchmark_legacy": 46512686917,
+          "native_extra_normal_benchmark_regression": 46514873438
+        },
+        "artifacts": {
+          "native": 15415651598,
+          "gpu": 15423873206,
+          "benchmark": 15425585465,
+          "benchmark_legacy": 15423613051
+        },
+        "environment": {
+          "host": "DESKTOP-SAFGO15",
+          "gpu": "NVIDIA GeForce GTX 1050 Ti",
+          "render": "GL Compatibility",
+          "resolution": "1920x1080",
+          "seed": 20261119,
+          "brush_radius_m": 1.5,
+          "native_sha256": "6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759",
+          "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3"
+        },
+        "metrics": {
+          "accepted_edits": 88,
+          "legitimate_no_effect": 4,
+          "finite_basin_owners": 4,
+          "route_count": 6,
+          "detached_child_litres": 3014,
+          "first_causal_spill_delivered_gate_litres": 1638,
+          "second_causal_spill_delivered_gate_litres": 16,
+          "occupied_link_rejected_inflight_litres": 1313,
+          "sdf_surface_samples_known": 91,
+          "sdf_surface_samples_unknown": 0,
+          "edit_to_first_render_publication_ms": 83.438,
+          "publication_p95_ms": 0.199,
+          "packing_p95_ms": 0.133,
+          "benchmark_fps_off": 59.93852150788122,
+          "benchmark_fps_on": 59.938526828071275,
+          "benchmark_fps_loss_pct": -0.000008876078224441514,
+          "benchmark_delta_p95_ms": -0.052998999999999796,
+          "benchmark_delta_p99_ms": 0.16500100000000018,
+          "benchmark_on_one_percent_low_fps": 49.284321364951154,
+          "benchmark_off_one_percent_low_fps": 52.04783508331167,
+          "benchmark_on_frame_max_ms": 38.915001,
+          "benchmark_on_frames_gt20ms": 7,
+          "benchmark_on_frames_gt33ms": 1,
+          "benchmark_brush_radius_m": 1.5,
+          "benchmark_planned_edits_per_mode": 13,
+          "benchmark_accepted_edits_per_mode": 12,
+          "benchmark_legitimate_no_effect_per_mode": 1,
+          "benchmark_on_frames_gt50ms": 0,
+          "benchmark_on_publication_p95_ms": 0.218
+        },
+        "methodology": "Real controller 1.5m VoxelTool strokes in single-world functional GPU chain; separate matched ON/OFF DFL4 classifier benchmark with identical 13 recipe-authored normal 1.5m edits in each run (12 accepted + 1 legitimate no_effect), DFL3 active in both, 12s warmup +34s 1080p GL; frame-start intervals not DXGI present. Historical 4x6m comparison archived as run 46512686917.",
+        "limitations": [
+          "Visual edges still coarse/angular and SDF-certificated camera close-ups do not replace owner visual judgment of arbitrary gameplay, shoreline aesthetics or terrain occlusion.",
+          "GPU scenario uses actual edit controller method but not mouse hardware raycast.",
+          "No dynamic hydraulic persist/save/reopen until DFL5. Post-edit ocean finite exchange also deferred.",
+          "Automated PASS is scoped to finite-domain DFL4 scenarios; user visual and interactive approval is still pending.",
+          "Paired ON/OFF keeps the DFL3 flow active in both modes and isolates DFL4 domain classifier; this is not an entire DFL-off no-water baseline or hardware-present timestamp. Historical 6m run is preserved for separate workload comparison."
+        ],
+        "launcher_validation": {
+          "status": "PASS",
+          "script": "scripts/launch-dfl4-visual.ps1",
+          "native_run": 46498744199,
+          "native_artifact_id": 15415651598,
+          "validated_commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
+          "native_sha256": "6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759",
+          "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+          "human_review": "PENDING_OWNER",
+          "run_id": 46514604092,
+          "method": "Interactive Windows pinned artifact source/DLL/Godot SHA256 preflight on final launcher with expected volatile-hydraulic shutdown interpretation"
+        }
       }
     }
   ]

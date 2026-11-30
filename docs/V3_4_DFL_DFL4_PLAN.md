@@ -1,5 +1,7 @@
 # DFL4 — Topologia dinâmica, edição de volumes molhados e continuidade da superfície
 
+> **Revisão normativa 2026-11-30 — DFL4 reaberta (DFL4-R).** O proprietário reprovou o gameplay de `d1403e73` e autorizou substituir a descoberta de escoamento. [DFL4-R — nova especificação](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md) prevalece sobre mecanismos incompatíveis deste documento; invariantes e gates originais compatíveis permanecem. [Evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). PASS anterior é histórico. Não iniciar DFL5.
+
 Estado: PLANNED — especificação de correção após avaliação humana da DFL3.2, 2026-11-30. A execução depende de autorização do proprietário; não iniciar DFL5. Branch exclusiva `v3/fluid-layer`. Base documental `15b426e5862d1469771341ec3ac7b809ec59fc9c`, runtime DFL3.2 validado `e93ef6676888047e3f335bff204c455add2bf54a`. Preservar PASS automatizado histórico da DFL3.2 nos cenários testados; não confundir com aprovação visual irrestrita. Consultar BLUEPRINT, STAGES, CONTRACT, CONTINUATION, DFL32_RESULTS e protocolo do orquestrador. Esta especificação detalha os gates DFL4 existentes e acrescenta regressões dos sintomas observados, sem alterar metas quantitativas.
 
 ## 1. Relato humano e diagnóstico verificável

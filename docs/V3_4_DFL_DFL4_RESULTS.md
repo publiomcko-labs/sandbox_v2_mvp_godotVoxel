@@ -1,5 +1,7 @@
 # DFL4 — resultados automatizados e passagem para avaliação humana
 
+> **HISTÓRICO / SUPERADO:** PASS automatizado do candidato d1403e73 mantido abaixo para auditoria. Avaliação humana FAIL; DFL4 voltou a IN_PROGRESS. Não usar estes resultados para liberar launcher atual ou próxima etapa. Ver [DFL4-R](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md).
+
 **Status:** DFL4 A–D e desempenho pareado normal 1,5 m automatizáveis **PASS** em 2026-11-30, launcher Windows pinado/preflight **PASS**; **avaliação humana PENDENTE**. Não iniciar DFL5, não alterar `main`. Branch `v3/fluid-layer`, source runtime imutável `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3`.
 
 ## Identidade e evidência

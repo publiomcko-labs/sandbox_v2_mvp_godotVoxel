@@ -1,5 +1,26 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## DFL4-R — reabertura autorizada, implementação pendente
+
+```yaml
+objective: DFL4-R G1-G5 e R1-R7 completos; DFL5 proibida
+branch: v3/fluid-layer
+status: IN_PROGRESS
+human_acceptance: FAIL
+historical_runtime: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+historical_automated: PASS (não vigente)
+baseline_doc: 2db3cd51537fb83767ebded639d9712c6cd293fb
+candidate: NONE (projeto apenas)
+verified: diagnóstico humano F9 revisão 32, ledger exato mas 50838L presos em links, route0 47.25m horizontal cap 62 pontos, receptores cheios abaixo da soleira registrada
+pending_runs: NONE
+next_action: novo executor ler especificação revisada e redesenhar descoberta/propagação/domínios/render; escolher implementação pelos invariantes, não preservar arquitetura defeituosa
+remaining_gates: R1-R7 + gates contratuais originais compatíveis + novo launcher preflight e aceite humano
+human_dependency: NONE para implementação e validação automatizada; aceite final proprietário
+launcher: BLOCKED enquanto DFL4 IN_PROGRESS
+```
+
+[Especificação normativa DFL4-R](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md); [evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). Contrato atualizado atomicamente; histórico abaixo não representa status vigente. Reaproveitar Core/ledger quando adequado, substituir inclusive representação de links se incompatível. Não repetir tuning da busca em ar ou aumentar cap de pontos. Nenhum código funcional foi alterado pelo avaliador.
+
 ## Fechamento final de todos os gates automatizáveis — 2026-11-30
 
 ```yaml

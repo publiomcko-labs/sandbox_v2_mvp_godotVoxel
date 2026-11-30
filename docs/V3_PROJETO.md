@@ -1,5 +1,7 @@
 > **Atualização 2026-11-29:** A linha canônica de V3.4 é ED-DFL em v3/fluid-layer, a partir de V3.3. As abordagens celulares, Volume Graph e híbrida são históricas. Consulte [arquitetura](V3_4_DFL_BLUEPRINT.md), [etapas e saída](V3_4_DFL_STAGES.md), [contrato](V3_4_DFL_CONTRACT.json) e [histórico](V3_4_FLUID_HISTORY.md). V3.0–V3.3 foram encerradas com os limites registrados nos documentos de cada etapa; V3.5–V3.9 continuam planejadas. O cabeçalho original abaixo é histórico.
 
+> **Revisão normativa 2026-11-30 — DFL4 reaberta (DFL4-R).** O proprietário reprovou o gameplay de `d1403e73` e autorizou substituir a descoberta de escoamento. [DFL4-R — nova especificação](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md) prevalece sobre mecanismos incompatíveis deste documento; invariantes e gates originais compatíveis permanecem. [Evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). PASS anterior é histórico. Não iniciar DFL5.
+
 # Sandbox V3 — projeto de evolução pós-MVP
 Data: 2026-11-26 | Estado: PLANNED | Escopo: planejamento aprovado pelo proprietário; nenhuma implementação iniciada.
 Base: Godot 4.7.2 + Voxel Tools 1.7 + C++20 (versões fixadas no lockfile do A5). Referência funcional: checkpoint/mvp-a-functional-final-20261125, código A5/CPU16 0c3fee959576d0a1faec9ceecffb4b132a65558b; main documental c60e9fb33e7ce229d666496e2583d7c9f9ceaaba. Preservar Rust/Bevy B17 como referência, sem fusão de código.

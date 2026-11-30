@@ -1,5 +1,26 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## DFL4-R — reabertura autorizada, implementação pendente
+
+```yaml
+objective: DFL4-R G1-G5 e R1-R7 completos; DFL5 proibida
+branch: v3/fluid-layer
+status: IN_PROGRESS
+human_acceptance: FAIL
+historical_runtime: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+historical_automated: PASS (não vigente)
+baseline_doc: 2db3cd51537fb83767ebded639d9712c6cd293fb
+candidate: NONE (projeto apenas)
+verified: diagnóstico humano F9 revisão 32, ledger exato mas 50838L presos em links, route0 47.25m horizontal cap 62 pontos, receptores cheios abaixo da soleira registrada
+pending_runs: NONE
+next_action: novo executor ler especificação revisada e redesenhar descoberta/propagação/domínios/render; escolher implementação pelos invariantes, não preservar arquitetura defeituosa
+remaining_gates: R1-R7 + gates contratuais originais compatíveis + novo launcher preflight e aceite humano
+human_dependency: NONE para implementação e validação automatizada; aceite final proprietário
+launcher: BLOCKED enquanto DFL4 IN_PROGRESS
+```
+
+[Especificação normativa DFL4-R](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md); [evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). Contrato atualizado atomicamente; histórico abaixo não representa status vigente. Reaproveitar Core/ledger quando adequado, substituir inclusive representação de links se incompatível. Não repetir tuning da busca em ar ou aumentar cap de pontos. Nenhum código funcional foi alterado pelo avaliador.
+
 ## Avaliação humana DFL4 — REPROVADA funcionalmente (2026-11-30)
 
 Runtime d1403e73, HEAD observado acacb7134978c08a7df5050434d7b881e61174ae. Proprietário relatou três escavações: anexo que vira link de cor distinta; abertura ampla gera linha azul longa e para; descida com desnível não continua escoando. Duas imagens e ZIP dfl4-human-20261130-214203-956.zip inspecionados pelo avaliador (F9 revisão 32, metadata confirma DLL pinada). Ledger exato: 84686L admitidos, 33848L entregues, 50838L em trânsito; três saídas. Route0: 33014L inteiramente retidos, 0 entregues, 61 segmentos horizontais em y=4.5, bounded_path_limit, vazão zero; route6: 11684/11684L receptor, head4.75, spill4.92, 10485L trânsito; route34: 22164/22164L receptor, head4.25, spill4.92, 7339L trânsito. Lago head4.986m. spill_last_state=no_local_geometric_pair, probes=0. F9 edits_last_128 vazio e hashes internos vazios, metadata externo confirma identidade; não mapear com certeza ordem manual a IDs. Shutdown volátil esperado, não causa da falha.

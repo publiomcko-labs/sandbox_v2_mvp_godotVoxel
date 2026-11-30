@@ -1,5 +1,7 @@
 # V3.4 ED-DFL — etapas executáveis e saída independente
 
+> **Revisão normativa 2026-11-30 — DFL4 reaberta (DFL4-R).** O proprietário reprovou o gameplay de `d1403e73` e autorizou substituir a descoberta de escoamento. [DFL4-R — nova especificação](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md) prevalece sobre mecanismos incompatíveis deste documento; invariantes e gates originais compatíveis permanecem. [Evidência humana](V3_4_DFL_DFL4_HUMAN_EVIDENCE.md). PASS anterior é histórico. Não iniciar DFL5.
+
 Cada interação do executor implementa **uma etapa completa**, não uma subtarefa ou planejamento. Inicie DFL0; depois de cumprir o gate, registre resultado/artefato/checkpoint e pare para revisão. Próxima interação continua a primeira etapa não aprovada. Dentro de cada etapa, loop implementar → publicar → acompanhar Actions → corrigir → revalidar → documentar. Se falhar gate, não avançar nem rebaixá-lo. Limite de contexto real: checkpoint de retomada; não confundir com conclusão. Priorizar demonstrações pequenas e decisivas, usar runners Windows GPU existentes. Evitar campanhas de medições redundantes.
 
 | Etapa | Entrega e evidência de saída |
