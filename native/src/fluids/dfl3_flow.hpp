@@ -116,13 +116,28 @@ public:
     }
     void add_material(const Material& material) {core_.register_material(material);}
     const Core& core() const {return core_;}
-    bool set_gate(const Id& source,bool open) {
-        const auto it=routes_.find(source);
-        if(it==routes_.end())return false;
-        core_.set_portal_open(it->second.id,open);
-        return true;
+    // A source gate controls all its outlets; callers may also select one
+    // specific route ID without affecting independent outflows.
+    bool set_gate(const Id& source_or_route,bool open) {
+        bool changed=false;
+        for(const auto& [key,route]:routes_) {
+            (void)key;
+            if(route.source==source_or_route || route.id==source_or_route) {
+                core_.set_portal_open(route.id,open);
+                changed=true;
+            }
+        }
+        return changed;
     }
     const std::map<Id,Route>& routes() const {return routes_;}
+    std::size_t outlet_count(const Id& source) const {
+        std::size_t n=0;
+        for(const auto& [key,route]:routes_) {
+            (void)key;
+            if(route.source==source)++n;
+        }
+        return n;
+    }
     std::uint64_t terrain_revision() const {return current_revision_;}
     bool has_dynamic_water() const {return !routes_.empty();}
     std::uint64_t total_admitted() const {return total_admitted_;}
@@ -214,7 +229,7 @@ public:
         out.allowed=true;
         out.reason="shore edit accepted; flow waits for certified SDF opening";
         if(dist<=recipe_.radius+recipe_.rim+radius && dist>1e-3 &&
-           !routes_.contains(recipe_.reservoir_id(edit.x,edit.z))) {
+           outlet_count(recipe_.reservoir_id(edit.x,edit.z))<16) {
             out.candidate=true;
             out.breach.center={cx,recipe_.head,cz};
             out.breach.direction={dx/dist,0,dz/dist};
@@ -254,7 +269,7 @@ public:
         }
         if(!plan.candidate)return;
         const auto& intent=plan.breach;
-        if(routes_.contains(intent.lake_id))return;
+        if(mouth_claimed(intent))return;
         // The angular 1m bins track ordinary 1.5m player brushes. Each
         // accepted shoreline edit rechecks nearby and previously edited
         // candidates; nothing is polled without an event, except UNKNOWN.
@@ -303,7 +318,8 @@ public:
             auto it=candidates_.find(key);
             if(it!=candidates_.end()) {
                 it->second.queued=false;
-                if(!routes_.contains(it->second.plan.lake_id)) {
+                if(!mouth_claimed(it->second.plan) &&
+                   outlet_count(it->second.plan.lake_id)<16) {
                     bool unknown=false;
                     std::size_t probes=0;
                     int bad=-1;double value=0;
@@ -318,8 +334,7 @@ public:
                     it->second.checked_revision=revision;
                     ++it->second.checks;
                     report.aperture_probes+=probes;
-                    if(open) {
-                        create_route(it->second.plan,revision);
+                    if(open && create_route(it->second.plan,revision)) {
                         ++activations_;
                         ++report.activation_count;
                     }else if(unknown && !it->second.queued) {
@@ -509,13 +524,34 @@ private:
         bad=-1;last_value=1;
         return certified_path.size()>=2 && certified_path.size()<=48;
     }
-    void create_route(const BreachPlan& p,std::uint64_t revision) {
-        if(routes_.contains(p.lake_id))return;
+    // Do not duplicate two apertures whose radial entry footprints touch.
+    // The angular comparison is only identity/coalescing, never a route path
+    // or SDF connection shortcut.
+    bool mouth_claimed(const BreachPlan& p) const {
+        for(const auto& [key,route]:routes_) {
+            (void)key;
+            if(route.source!=p.lake_id)continue;
+            const double dot=p.direction.x*route.direction.x+
+                             p.direction.z*route.direction.z;
+            const double cross=p.direction.x*route.direction.z-
+                               p.direction.z*route.direction.x;
+            const double arc=recipe_.radius*std::abs(std::atan2(cross,dot));
+            if(arc<3.2)return true; // overlapping normal 1.5m inlet brushes
+        }
+        return false;
+    }
+    bool create_route(const BreachPlan& p,std::uint64_t revision) {
+        if(mouth_claimed(p) || outlet_count(p.lake_id)>=16)return false;
         if(core_.reservoir_count()>128)
             throw std::length_error("bounded DFL3 reservoirs");
         if(!source_exists(p.lake_id))
             add_pristine_lake(core_,recipe_,p.center.x,p.center.z);
-        const Id id=p.lake_id+":route:0",pending=id+":unresolved";
+        const int bin=static_cast<int>(std::llround(
+            std::atan2(p.direction.z,p.direction.x)*recipe_.radius));
+        const Id id=p.lake_id+":route:"+std::to_string(
+            outlet_count(p.lake_id)==0?0:bin);
+        const Id pending=id+":unresolved";
+        ensure(!source_exists(pending),"duplicate geometric outlet identity");
         core_.add_fixed_head(pending,"hydro:water",-100);
         Portal portal;
         portal.id=id;portal.source=p.lake_id;
@@ -542,7 +578,11 @@ private:
         route.visual_points=route.points;
         route.half_widths.assign(route.points.size()-1,0.30);
         route.portal_dirty=true;
-        routes_.emplace(route.source,std::move(route));
+        const Id route_key=outlet_count(p.lake_id)==0?
+            p.lake_id:p.lake_id+"#"+std::to_string(bin);
+        ensure(routes_.emplace(route_key,std::move(route)).second,
+               "duplicate geometric route key");
+        return true;
     }
     // A verified section at the real shoreline crossing, not at a fixed
     // radial test point. The connected component controls sill and area;
