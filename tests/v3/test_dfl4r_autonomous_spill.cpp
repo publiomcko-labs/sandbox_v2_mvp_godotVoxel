@@ -44,7 +44,9 @@ int main(){
     FlowRuntime world(terrain.recipe);
     world.add_material({"hydro:water",1000,1});
     world.set_domain_survey_mode(true);
-    const WorldPoint brush{90.2,4.5,20.0};
+    // Offset within shore enough for 0.75m quantized SDF midpoints
+    // to have >0.16m clearance through the normal 1.5m brush.
+    const WorldPoint brush{89.9,4.5,20.0};
     auto plan=world.preflight(brush,1.5,false,0,terrain);
     assert(plan.allowed &&plan.touches_water &&plan.candidate);
     terrain.opened=brush;terrain.revision=1;
