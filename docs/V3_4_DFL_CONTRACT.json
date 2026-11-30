@@ -48,11 +48,11 @@
     {
       "id": "DFL3",
       "status": "PASS",
-      "commit": "d21be9aaedae5d50ac11601c731358851c8278f9",
-      "core": "PASS GCC/MSVC 46318099092, adjacent FIFO saturation, provisional routes, exact mass, eight-link p95 GCC 0.005366ms / MSVC 0.0128ms",
-      "native": "PASS new native DLL, A5, V3.1–V3.3, isolated SQLite and DFL1 native regression on run 46319033942",
-      "gpu": "PASS real Godot 1080p GL GTX 1050 Ti, four accepted edits, verified SDF receiver, draining, paired active 2039 frames; run 46319033942",
-      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46319033942/artifacts/15332744738"
+      "commit": "a0448fd9b07958f894bf31796b367506a11185e2",
+      "core": "PASS DFL3.1 GCC/MSVC 46332520041 normal 1.5m repeated edit, revisioned SDF and exact ledger; 8-link p95 0.004086/0.0129ms",
+      "native": "PASS updated DLL and A5/V3.1–V3.3/DFL1 Native run 46333339518",
+      "gpu": "PASS 34 real V3EditController brushes radius1.5m, 0 deferred, delayed opening, widening, receiver/drain, paired active 34s run 46333339518",
+      "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46333339518/artifacts/15338882361"
     },
     {
       "id": "DFL4",
@@ -454,7 +454,7 @@
       "stage": "DFL3",
       "date": "2026-11-29",
       "status": "PASS",
-      "validated_commit": "d21be9aaedae5d50ac11601c731358851c8278f9",
+      "validated_commit": "a0448fd9b07958f894bf31796b367506a11185e2",
       "functional_gates": {
         "native_and_core_regressions": "PASS",
         "edited_shoreline_and_incremental_debit": "PASS 4/4 remove-only edits; first debit before full discovery",
@@ -472,14 +472,13 @@
         "human_visual_confirmation": "PENDING human evaluation, not a claim of strict DFL6 acceptance"
       },
       "run_ids": {
-        "core": 46318099092,
-        "native": 46319033942,
-        "gpu": 46319033942,
-        "launcher": 46324442931
+        "core": 46332520041,
+        "native": 46333339518,
+        "gpu": 46333339518
       },
       "artifacts": {
-        "gpu": 15332744738,
-        "native": 15332774300
+        "gpu": 15338882361,
+        "native": 15338898190
       },
       "environment": {
         "host": "DESKTOP-SAFGO15",
@@ -491,10 +490,10 @@
         "seed": 20261119,
         "profile": "karst:natural",
         "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
-        "native_sha256": "043B8B8A103B932637CCE78BDF050A322FF1508918EA5DC4F1705182C72A720B"
+        "native_sha256": "F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334"
       },
       "metrics": {
-        "first_transfer_ms": 129.189,
+        "first_transfer_ms": 34.205,
         "first_dynamic_publication_ms": 25.358,
         "solver_p95_ms": 0.0239,
         "publication_p95_ms": 0.184,
@@ -508,12 +507,45 @@
         "frame_p95_delta_ms": 0.279001,
         "frame_p99_delta_ms": 0.447999,
         "active_frames": 2039,
-        "active_window_admitted_litres": 24025,
+        "active_window_admitted_litres": 74061,
         "receiver_first_litres": 3296,
         "receiver_late_litres": 27010,
         "initial_source_litres": 26383346,
         "source_after_drain_gate_litres": 26378031,
-        "drain_gate_inflight_litres": 2019
+        "drain_gate_inflight_litres": 2019,
+        "normal_player_brush_radius_m": 1.5,
+        "accepted_edits": 34,
+        "deferred_edits": 0,
+        "dry_barrier_precludes_flow": "PASS",
+        "post_edit_revisioned_sdf_face_connected_opening": "PASS",
+        "first_render_publication_ms": 83.321,
+        "progressive_channel_and_receiver": "PASS",
+        "one_time_owner": "PASS",
+        "widened_portal_area_m2": [
+          0.7,
+          0.84
+        ],
+        "lowered_portal_sill_m": [
+          2.9,
+          2.5
+        ],
+        "draining_upstream_to_downstream": "PASS",
+        "ledger_exact": "PASS",
+        "source_debited_litres": 19582,
+        "receiver_received_litres": 7121,
+        "in_transit_litres": 12461,
+        "game_solver_p95_ms": 0.0172,
+        "render_publication_p95_ms": 0.167,
+        "core_eight_links_6000_static_gcc_p95_ms": 0.004086,
+        "core_eight_links_6000_static_msvc_p95_ms": 0.0129,
+        "paired_off_mean_fps": 59.96812604633722,
+        "paired_on_mean_fps": 59.67434862105217,
+        "fps_loss_pct": 0.4898892872824626,
+        "p95_delta_ms": 0.2519990000000014,
+        "p99_delta_ms": 0.3739980000000003,
+        "active_window_frames": 2029,
+        "max_on_interval_ms": 194.561005,
+        "max_off_interval_ms": 17.981001
       },
       "methodology": "paired same 4 remove-only terrain edits and seed; 12s warmup +34s active; frame-start deltas not GPU-present",
       "limitations": [
@@ -522,15 +554,120 @@
         "Two close-up receiver captures are foreground-occluded: C(h)/mesh counts prove in-game fill but they are not visual confirmation of pool surface; human review outstanding.",
         "Dynamic ribbon has thin segment seams and narrow dark terrain contact geometry; visual polish and wider topological behavior not qualified.",
         "No real first-presented-pixel measurement: elapsed to mesh publication is CPU-side proxy.",
-        "Paired 1080p result on one physical GTX 1050 Ti with VSync; not a general multi-hardware performance claim."
+        "Paired 1080p result on one physical GTX 1050 Ti with VSync; not a general multi-hardware performance claim.",
+        "Viewer sees a narrow dark trench and limited blue ribbon from one camera, not photographic proof of entire connected water surface; human camera evaluation remains outstanding",
+        "One isolated ON 194.561ms frame-start interval at t=38.995s; p95/p99 and FPS gates PASS, cause uncertain",
+        "Receiving capacity 58000L saturates in long feed; 25282L remains conservatively in-flight",
+        "Test invokes real EditController._do_edit fixed gameplay radius but does not simulate mouse raycast",
+        "DFL4 split/merge/overflow, basin remapping and wet-solid add blocked; DFL5 hydraulic persistence not implemented"
       ],
       "launcher_validation": {
-        "status": "PASS",
-        "run_id": 46324442931,
-        "method": "Windows runner preflight of launcher, exact approved native artifact, sha256 DLL and Godot, runtime source pin",
-        "manual_interactive_session": "PENDING USER EVALUATION (preflight does not simulate user clicks)"
+        "status": "PENDING",
+        "native_run": 46333339518,
+        "expected_native_sha256": "F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334"
       },
-      "checkpoint_documentation": "final documentation-only commit following 4a829911... without native/Godot change"
+      "checkpoint_documentation": "final documentation-only commit following 4a829911... without native/Godot change",
+      "before_dfl31": {
+        "validated_commit": "d21be9aaedae5d50ac11601c731358851c8278f9",
+        "run_ids": {
+          "core": 46318099092,
+          "native": 46319033942,
+          "gpu": 46319033942,
+          "launcher": 46324442931
+        },
+        "artifacts": {
+          "gpu": 15332744738,
+          "native": 15332774300
+        },
+        "metrics": {
+          "first_transfer_ms": 129.189,
+          "first_dynamic_publication_ms": 25.358,
+          "solver_p95_ms": 0.0239,
+          "publication_p95_ms": 0.184,
+          "packing_p95_ms": 0.087,
+          "sdf_acquisition_p95_ms": 0.042,
+          "discovery_cpu_p95_ms": 0.0023,
+          "preflight_ms": 0.001,
+          "mean_fps_off": 59.967842801604284,
+          "mean_fps_on": 59.967106643851736,
+          "mean_fps_loss_pct": 0.001227587517170045,
+          "frame_p95_delta_ms": 0.279001,
+          "frame_p99_delta_ms": 0.447999,
+          "active_frames": 2039,
+          "active_window_admitted_litres": 24025,
+          "receiver_first_litres": 3296,
+          "receiver_late_litres": 27010,
+          "initial_source_litres": 26383346,
+          "source_after_drain_gate_litres": 26378031,
+          "drain_gate_inflight_litres": 2019
+        },
+        "note": "DFL3 original controlled large-brush validation before ordinary 1.5m gameplay correction"
+      },
+      "dfl31": {
+        "status": "PASS",
+        "date": "2026-11-29",
+        "validated_commit": "a0448fd9b07958f894bf31796b367506a11185e2",
+        "run_ids": {
+          "core": 46332520041,
+          "native": 46333339518,
+          "gpu": 46333339518
+        },
+        "artifact_ids": {
+          "gpu": 15338882361,
+          "native": 15338898190
+        },
+        "gates": {
+          "normal_player_brush_radius_m": 1.5,
+          "accepted_edits": 34,
+          "deferred_edits": 0,
+          "dry_barrier_precludes_flow": "PASS",
+          "post_edit_revisioned_sdf_face_connected_opening": "PASS",
+          "first_transfer_ms": 34.205,
+          "first_render_publication_ms": 83.321,
+          "progressive_channel_and_receiver": "PASS",
+          "one_time_owner": "PASS",
+          "widened_portal_area_m2": [
+            0.7,
+            0.84
+          ],
+          "lowered_portal_sill_m": [
+            2.9,
+            2.5
+          ],
+          "draining_upstream_to_downstream": "PASS",
+          "ledger_exact": "PASS",
+          "source_debited_litres": 19582,
+          "receiver_received_litres": 7121,
+          "in_transit_litres": 12461,
+          "game_solver_p95_ms": 0.0172,
+          "render_publication_p95_ms": 0.167,
+          "core_eight_links_6000_static_gcc_p95_ms": 0.004086,
+          "core_eight_links_6000_static_msvc_p95_ms": 0.0129,
+          "paired_off_mean_fps": 59.96812604633722,
+          "paired_on_mean_fps": 59.67434862105217,
+          "fps_loss_pct": 0.4898892872824626,
+          "p95_delta_ms": 0.2519990000000014,
+          "p99_delta_ms": 0.3739980000000003,
+          "active_window_frames": 2029,
+          "active_window_admitted_litres": 74061,
+          "max_on_interval_ms": 194.561005,
+          "max_off_interval_ms": 17.981001
+        },
+        "limitations": [
+          "Viewer sees a narrow dark trench and limited blue ribbon from one camera, not photographic proof of entire connected water surface; human camera evaluation remains outstanding",
+          "One isolated ON 194.561ms frame-start interval at t=38.995s; p95/p99 and FPS gates PASS, cause uncertain",
+          "Receiving capacity 58000L saturates in long feed; 25282L remains conservatively in-flight",
+          "Test invokes real EditController._do_edit fixed gameplay radius but does not simulate mouse raycast",
+          "DFL4 split/merge/overflow, basin remapping and wet-solid add blocked; DFL5 hydraulic persistence not implemented"
+        ],
+        "environment": {
+          "native_sha256": "F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334",
+          "original_engine_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+          "renderer": "GL Compatibility",
+          "gpu": "NVIDIA GeForce GTX 1050 Ti",
+          "seed": 20261119
+        }
+      }
     }
   ]
 }

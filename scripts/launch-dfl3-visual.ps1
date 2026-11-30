@@ -10,6 +10,9 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $contract=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_CONTRACT.json') -Raw | ConvertFrom-Json
 $stage=@($contract.stages | Where-Object {$_.id -eq 'DFL3'})[0]
 if($stage.status -ne 'PASS') { throw 'DFL3 is not approved. This launcher refuses an unvalidated build.' }
+if(@($contract.results | Where-Object {$_.stage -eq 'DFL3' -and $_.dfl31.status -eq 'PASS'}).Count -ne 1) {
+    throw 'DFL3.1 is not approved for 1.5m normal player edits.'
+}
 $record=@($contract.results | Where-Object {$_.stage -eq 'DFL3'})
 if($record.Count -ne 1) { throw 'Missing unique DFL3 approved runtime record' }
 $approved=$record[0]
@@ -31,7 +34,7 @@ if($LASTEXITCODE -ne 0) { throw 'Source differs from approved DFL3 runtime' }
 if($LASTEXITCODE -ne 0) { throw 'Uncommitted runtime source changes' }
 if((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive desktop required' }
 if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count) { throw 'Concurrent Godot process' }
-$runRoot=Join-Path $root ("reports/generated/dfl3-human-"+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+$runRoot=Join-Path $root ("reports/generated/dfl31-human-"+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 $stageDir=Join-Path $runRoot 'native'
 New-Item -ItemType Directory -Force $stageDir | Out-Null
 if($ArtifactZip -and $ArtifactRoot) { throw 'Use only one of -ArtifactZip or -ArtifactRoot' }
@@ -66,12 +69,12 @@ New-Item -ItemType Directory -Force $cache | Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     "res://sandbox_native.gdextension"+[Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
 if($PreflightOnly) {
-    Write-Host "DFL3_LAUNCHER_PREFLIGHT_PASS commit=$candidate native_run=$run dll_sha256=$hash godot_sha256=$godotHash"
+    Write-Host "DFL31_LAUNCHER_PREFLIGHT_PASS commit=$candidate native_run=$run dll_sha256=$hash godot_sha256=$godotHash"
     return
 }
 $env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
 $env:V3_MOD_ROOT=Join-Path $root 'examples/v3/mods'
-$env:V3_WORLD_ID='dfl3_human'
+$env:V3_WORLD_ID='dfl31_human'
 $env:V3_WORLD_SEED='20261119'
 $env:V3_GEOLOGY_PROFILE='earth:temperate'
 $env:V3_CAVE_PROFILE='karst:natural'
@@ -81,8 +84,10 @@ $stdout=Join-Path $runRoot 'stdout.txt'
 $stderr=Join-Path $runRoot 'stderr.txt'
 $editor=Join-Path $root '.tools/godot.exe'
 $project=Join-Path $root 'godot'
-Write-Host "DFL3_VISUAL_START commit=$candidate native_run=$run"
-Write-Host 'Travel to lake rim and use mouse to excavate a descending route. Press G to toggle the inlet.'
+Write-Host "DFL31_VISUAL_START commit=$candidate native_run=$run"
+Write-Host 'DFL3.1: use normal mouse-controlled 1.5m brushes, excavating the lake shore progressively.'
+Write-Host 'The water activates only after physical SDF continuity below lake level, including repeated submerged strokes.'
+Write-Host 'Press G to toggle the inlet and inspect upstream-to-downstream draining.'
 Write-Host 'DFL3 is volatile until DFL5: edits containing moving water cannot be safely saved/reopened.'
 $p=Start-Process -FilePath $editor -ArgumentList @('--path',('"'+$project+'"'),
     '--rendering-method','gl_compatibility','res://scenes/v3_dfl_flow_main.tscn') -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
@@ -102,4 +107,4 @@ if(Select-String -LiteralPath @($stdout,$stderr) -Pattern 'SCRIPT ERROR:|SHADER 
 if($p.ExitCode -ne 0) {
     Write-Warning 'DFL3 flow session ended without a clean checkpoint (expected until DFL5).'
 }
-Write-Host "DFL3_VISUAL_EVIDENCE=$runRoot"
+Write-Host "DFL31_VISUAL_EVIDENCE=$runRoot"

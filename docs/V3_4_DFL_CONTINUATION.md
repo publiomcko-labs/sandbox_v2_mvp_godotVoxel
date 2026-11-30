@@ -1,3 +1,17 @@
+# ED-DFL — DFL3.1 PASS (29-11-2026)
+
+**DFL0/DFL1/DFL2/DFL2.1/DFL3/DFL3.1 PASS (escopo controlado); DFL4–DFL6 PENDING.** V3.4 geral IN_PROGRESS, branch exclusiva `v3/fluid-layer`; runtime `a0448fd9b07958f894bf31796b367506a11185e2`. Não iniciar DFL4 até avaliação humana. O registro anterior de DFL3 está preservado abaixo como histórico.
+
+A DFL3.1 corrige o preflight que bloqueava o gameplay normal da margem. Voxel Tools permanece autoridade SDF; edição remove-only é autorizada sem exigir abertura imediata, enquanto um corredor 8×6 de células SDF positivas e conectadas é certificado incrementalmente. A vazão só inicia quando houver conectividade física; novas escavações atualizam portal/rota sem perda de volume. Alterações de capacidade/split/merge/overflow exigem DFL4 e operações mid-flow de save/reopen exigem DFL5.
+
+**Actions PASS:** Core GCC/MSVC `46332520041`; Native, A5/V3 e GPU `46333339518` (GPU `15338882361`, DLL `15338898190`). 34 pinceladas reais de 1,5m aceitas, 0 bloqueadas. Primeira transferência 34,205ms, publicação 83,321ms, área do portal 0,70→0,84m², soleira 2,9→2,5m, origem -19.582L, receptor +7.121L, 12.461L em trânsito após fechar inlet, montante seco. Solver p95 0,0172ms, publicação p95 0,167ms; perda FPS 0,4899%, delta frame p95 +0,252ms, p99 +0,374ms, comparador ativo 2.029 frames e 74.061L admitidos. Limite receptor 58.000L, 25.282L conservados no link sob contrapressão no survey.
+
+**Limites para avaliador:** um frame longo ON 194,561ms aos 39s (sem causa demonstrada); screenshots não deixam visualizar toda a fita do canal escavado e exigem inspeção manual. O E2E chamou o controlador real por método, sem simular raycast de mouse. A linha DFL3 foi mantida separada dos experimentos hidráulicos encerrados. Launcher `scripts/launch-dfl3-visual.ps1` deve obter run `46333339518`, DLL SHA `F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334`; `gh` autenticado. Após atualizar, executar no Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File ".\\scripts\\launch-dfl3-visual.ps1"`. Não esperar save/reopen da água antes da DFL5.
+
+Consultar `docs/V3_4_DFL_DFL3_RESULTS.md` e o contrato JSON para toda a evidência. **Ponto de parada: DFL3.1 para avaliação humana, DFL4 não iniciada.**
+
+---
+
 # ED-DFL — Continuidade após checkpoint DFL3 (2026-11-29)
 
 **Status canônico: DFL0 PASS · DFL1 PASS · DFL2 PASS · DFL2.1 PASS · DFL3 PASS (cenário controlado) · DFL4/DFL5/DFL6 PENDING.** V3.4 inteira ainda não concluída. Branch `v3/fluid-layer` a partir da V3.3 `1872e5dcd8d064ffc0881d5d191e662b695f5b4d`. HEAD DFL3 de runtime e GPU `d21be9aaedae5d50ac11601c731358851c8278f9`; checkpoint documental posterior sem alterar `native/` ou `godot/`.

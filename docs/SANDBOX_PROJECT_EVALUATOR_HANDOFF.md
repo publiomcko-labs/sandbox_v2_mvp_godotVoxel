@@ -4,7 +4,11 @@
 
 Leia primeiro [SANDBOX_PROJECT_ORCHESTRATOR.md](SANDBOX_PROJECT_ORCHESTRATOR.md). Define o comportamento permanente de novos avaliadores/orquestradores e executores, inclusive recuperação sem aviso de limite de contexto, verificação de HEAD/Actions, papéis, critérios de parada, prompts e checkpoints incrementais. Não dependa do histórico do chat.
 
-## Correção em andamento — DFL3.1 (fotografia de coordenação)
+## DFL3.1 — status atual PASS (29-11-2026)
+
+**Escavações normais e hidráulica integrada aprovadas no cenário controlado.** Runtime `a0448fd9b07958f894bf31796b367506a11185e2`, Core GCC/MSVC [46332520041](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46332520041), Native/GPU [46333339518](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46333339518), evidências GPU `15338882361` e DLL `15338898190`. 34 cortes de raio1,5m pelo controlador real sem bloqueio, abertura após SDF 8×6 conectado, transferência 34,205ms, publicação 83,321ms, área portal 0,70→0,84m², soleira 2,9→2,5m. Fechamento e drenagem: 19.582L debitados = 7.121L receptor +12.461L no link, ledger exato. FPS ON perda0,49%, deltas p95 +0,252ms e p99 +0,374ms; solver p95 0,0172ms, publicação 0,167ms. Um frame ON isolado 194,561ms e visibilidade incompleta da fita nas fotos permanecem ressalvas. Sem DFL4/DFL5 e sem merge em main. Launcher pinado via contrato à DLL SHA `F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334` da run `46333339518`; avaliação manual pendente. Veja `docs/V3_4_DFL_DFL3_RESULTS.md` e `docs/V3_4_DFL_CONTINUATION.md`.
+
+## Fotografia histórica de coordenação — DFL3.1 ainda IN_PROGRESS naquele momento
 
 **DFL3.1 IN_PROGRESS, DFL4 NÃO AUTORIZADA.** A DFL3 original permanece aprovada somente no cenário controlado do runtime `d21be9aa`. Após teste humano, escavações normais próximas à margem ficaram bloqueadas. Correção autorizada: permitir escavações sucessivas e ativar o fluxo só após abertura SDF certificada; validar ampliação/aprofundamento durante fluxo, enchimento, drenagem, conservação e gates DFL3. Não avançar para topologia DFL4.
 

@@ -18,11 +18,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46319033942
+          run-id: 46333339518
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl3-launcher-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
-      - name: Verify DFL3 launcher, pinned DLL and Godot without rerunning hydraulic benchmarks
+      - name: Verify DFL3.1 pinned runtime, real gameplay DLL and Godot hashes (no hydraulic rerun)
         shell: powershell
         working-directory: dfl3-launcher-${{ github.run_id }}-${{ github.run_attempt }}
         run: |

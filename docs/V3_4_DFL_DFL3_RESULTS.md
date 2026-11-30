@@ -50,3 +50,31 @@ Benchmark pareado com mesmo gerador de terreno, seed 20261119, **quatro escavaç
 - Contratos de consolidação [run 46324363058](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46324363058): GCC/MSVC **PASS**, após commit documental `79126a95`. Nenhuma modificação no runtime desde `d21be9aaedae5d50ac11601c731358851c8278f9`.
 - Artefato `15332744738` contém `paired.json`, `gate/metadata.json` e quatro PNGs. `15332774300` contém DLL aprovada e extensão.
 - **Estado final DFL3:** PASS no cenário limitado, aberto para avaliação humana; DFL4 PENDING e não iniciado. Manter `V3_4_DFL_CONTRACT.json.status=IN_PROGRESS` até o fim da arquitetura.
+
+
+---
+
+## DFL3.1 — escavação livre e ativação acumulada (PASS, 2026-11-29)
+
+**Checkpoint runtime `a0448fd9b07958f894bf31796b367506a11185e2`**. A implementação DFL3 original permanece no histórico, mas a correção DFL3.1 é agora a referência de gameplay. [Core GCC/MSVC 46332520041](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46332520041) PASS, [Native+GPU 46333339518](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46333339518) PASS. Artefatos [GPU 15338882361](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46333339518/artifacts/15338882361) e [DLL 15338898190](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46333339518/artifacts/15338898190).
+
+**Correção:** `FlowRuntime::preflight` autoriza remoção de margem independentemente da criação do portal; o `V3EditController` comunica a razão de bloqueio apenas nos casos de remapeamento hidráulico complexo. Após cada edição aceita, candidatos limitados por evento verificam no Voxel Tools uma faixa SDF **8×6** revisionada, somente por faces contíguas e em sentido horizontal/descendente, impedindo atravessar sólido ou assumir UNKNOWN como ar. A rota só surge após o caminho estar certificado. O link debitado causalmente inicia com os trechos SDF comprovados e estende-se após novas edições sem perda de parcelas; área/soleira do portal são reamostradas e a largura gráfica acompanha a área. Mantidos C++20, mod-first, GL Compatibility, um único streamer e nenhum scan global.
+
+**Teste normal de jogo:** o harness invocou o método verdadeiro `V3EditController._do_edit` (sem chamadas diretas ao Core) em **34/34 pinceladas de 1,5m**, zero indeferimentos. Primeiro ficou sólido, **zero fluxo**; após cortes submersos cumulativos certificou a abertura automaticamente. Duas pinceladas adicionais na garganta elevaram a área **0,70→0,84m²** e baixaram a soleira **2,9→2,5m**, mantendo litro já em trânsito. Escavação adicional prolongou o canal; o receptor encheu progressivamente e a origem diminuiu. Na interrupção: **19.582L debitados = 7.121L no receptor + 12.461L em trânsito**, com os segmentos superiores secos e downstream ainda molhado. No survey prolongado: receptor atingiu 58.000L e o link conservou 25.282L sob contrapressão.
+
+| Medida pareada / gate | Obtido | Meta |
+|---|---:|---:|
+| Primeira transferência após abertura | 34,205ms | ≤250ms |
+| Primeira publicação da malha (CPU) | 83,321ms | ≤500ms |
+| Solver Godot p95 | 0,0172ms | ≤2ms |
+| Publicação dinâmica p95 | 0,167ms | ≤2ms |
+| FPS OFF → ON | 59,9681 → 59,6743 | perda ≤10% |
+| Perda FPS | 0,4899% | ≤10% |
+| Delta de frame p95 / p99 | +0,252ms / +0,374ms | ≤4 / ≤8ms |
+| Core oito links+6000 estáticos p95 GCC / MSVC | 0,004086 / 0,0129ms | ≤2ms |
+
+Comparador: mesmo SDF/seed 20261119 e 34 edições iguais OFF/ON, 12s warmup +34s medidos, 2.029 frames ON com 74.061L admitidos dentro da janela. GPU NVIDIA GTX 1050 Ti, GL Compatibility, 1920×1080. FPS por intervalos entre frames, não tempo de pixel apresentado.
+
+**Ressalvas explícitas:** um pico ON de **194,561ms** ocorreu em t≈38,995s (3 intervalos >20ms; OFF nenhum, máximo 17,981ms); gates de p95/p99/média foram aprovados, mas investigar se o pico reaparecer. As screenshots `gate/dfl31_flow.png`/`dfl31_draining.png` mostram lago e vala estreita escura com um trecho azul perto da margem: **não comprovam visualmente toda a fita líquida**, enquanto a geometria foi publicada e o ledger do fluxo/drenagem passou. Avaliação humana de ângulo e encontro água/terreno permanece. O harness usa o método real de edição e raio real, mas não reproduz o raycast do mouse. Topologia arbitrária e remapeamento são DFL4; persistência de estado hidráulico é DFL5. Nenhum código DFL4 foi iniciado.
+
+**Launcher Windows:** `scripts/launch-dfl3-visual.ps1` atualizado para buscar a DLL da run `46333339518` e conferir SHA-256 `F036C350444F7997AAD92A4A490B42B20C909C17EC99C1EA40A01A6265B65334`, engine `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. A validação pinada do launcher consta no job separado de preflight; sua aprovação será registrada após a execução.
