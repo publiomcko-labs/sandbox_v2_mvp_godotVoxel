@@ -60,6 +60,9 @@ var _chain_first_spill_litres:=0
 var _chain_second_spill_litres:=0
 var _chain_evidence_requested:=false
 var _sdf_verified_camera_views:=0
+var _mesh_sdf_checked:=0
+var _mesh_sdf_unknown:=0
+var _occupied_link_guard:="NOT_EXECUTED"
 func _ready() -> void:
     runtime=get_parent().get_parent()
     controller=get_parent().get_node("EditController")
@@ -267,6 +270,9 @@ func _finish(exit_code:int,why:String="") -> void:
         "screenshots":_screenshots,
         "camera_viewpoints":_camera_viewpoints,
         "sdf_verified_camera_views":_sdf_verified_camera_views,
+        "mesh_sdf_checked":_mesh_sdf_checked,
+        "mesh_sdf_unknown":_mesh_sdf_unknown,
+        "occupied_link_guard":_occupied_link_guard,
         "frames_ms":_frame_ms,"solver_ms":_solver_ms,
         "renderer":RenderingServer.get_current_rendering_method(),
         "gpu":RenderingServer.get_video_adapter_name(),
@@ -430,6 +436,114 @@ func _capture(kind:String) -> void:
         "frame_gpu_synchronized":true
     })
     _capture_in_flight=false
+
+# DFL4-D: Sample actual authoritative Voxel Tool SDF below the
+# triangles published by the native basin owner. Mesh volume is never a
+# replacement for this external solid/air proof. Skip UNKNOWN samples
+# rather than treating unloaded terrain as air, but require real coverage.
+func _audit_surface_sdf() -> bool:
+    var checked:=0
+    var unknown:=0
+    var wet_basin_count:=0
+    for basin in _last_snapshot.get("basins",[]):
+        if int(basin.get("litres",0))<=0:
+            continue
+        var triangles:PackedVector3Array=basin.get(
+            "surface_triangles",PackedVector3Array())
+        if triangles.size()<3 or triangles.size()%3!=0:
+            _fail("DFL4_D_WET_OWNER_MISSING_TRIANGULATED_SURFACE")
+            return false
+        wet_basin_count+=1
+        var triangle_count:int=triangles.size()/3
+        var stride:=maxi(1,ceili(float(triangle_count)/24.0))
+        for i in range(0,triangle_count,stride):
+            var a:Vector3=triangles[i*3]
+            var b:Vector3=triangles[i*3+1]
+            var d:Vector3=triangles[i*3+2]
+            # Sample just below the material surface, as in the same
+            # authoritative head-level SDF clipper used to build it.
+            var probe_at:Vector3=(a+b+d)/3.0
+            probe_at.y-=0.05
+            var probe:Dictionary=runtime.session.dfl4_sdf_probe(
+                runtime.world,probe_at)
+            if not bool(probe.get("known",false)):
+                unknown+=1
+                continue
+            checked+=1
+            if float(probe.get("sdf",-999.0))< -0.10:
+                _fail("DFL4_D_SURFACE_INTERSECTS_SOLID "+str(probe_at))
+                return false
+    _mesh_sdf_checked=checked
+    _mesh_sdf_unknown=unknown
+    print("DFL4_D_SURFACE_SDF_AUDIT owners=",wet_basin_count,
+        " known=",checked," unknown=",unknown)
+    if wet_basin_count<3 or checked<16:
+        _fail("DFL4_D_SDF_SURFACE_COVERAGE_INSUFFICIENT")
+        return false
+    return true
+
+# Build one normal 1.5m solid brush across an ACTUALLY occupied,
+# SDF-air-proved finite-to-finite link. A fully severed FIFO corridor
+# must be rejected before mutation unless a conservative split/remap
+# has been pre-certified. The Core's separate partial-section fixture
+# proves the positive remap case on both GCC and MSVC.
+func _audit_occupied_link_guard() -> bool:
+    var chosen:Vector3=Vector3.ZERO
+    var chosen_id:=""
+    var selected_distance:float=-1.0
+    var source_volume:=0
+    for r in _last_routes:
+        if not bool(r.get("is_spill",false)) or int(
+            r.get("volume_litres",0))<=0:
+            continue
+        var points:PackedVector3Array=r.get(
+            "points",PackedVector3Array())
+        if points.size()<5:
+            continue
+        for i in range(1,points.size()-2):
+            var midpoint:Vector3=points[i].lerp(points[i+1],0.5)
+            var separation:=minf(
+                midpoint.distance_to(points[0]),
+                midpoint.distance_to(points[points.size()-1]))
+            if separation<3.0 or separation<=selected_distance:
+                continue
+            if not runtime.world.can_edit_sphere(midpoint,RADIUS):
+                continue
+            var probe:Dictionary=runtime.session.dfl4_sdf_probe(
+                runtime.world,midpoint)
+            if not bool(probe.get("known",false)) or float(
+                probe.get("sdf",-999.0))<=0.25:
+                continue
+            chosen=midpoint
+            chosen_id=String(r.get("id",""))
+            source_volume=int(r.get("volume_litres",0))
+            selected_distance=separation
+    if chosen_id.is_empty():
+        _fail("DFL4_B_NO_OCCUPIED_CERTIFIED_LINK_BRUSH_TARGET")
+        return false
+    var before_revision:=int(runtime.last_revision)
+    controller.call("_do_edit",chosen,true)
+    var outcome:=String(controller.get("last_edit_result"))
+    var after:Dictionary=runtime.session.dfl3_snapshot()
+    var conserved:=bool(after.get("ledger_exact",false))
+    var after_volume:=-1
+    for r in after.get("routes",[]):
+        if String(r.get("id",""))==chosen_id:
+            after_volume=int(r.get("volume_litres",0))
+            break
+    _occupied_link_guard=outcome
+    if (outcome!="deferred" or not conserved or
+        before_revision!=int(runtime.last_revision) or
+        after_volume!=source_volume):
+        _fail("DFL4_B_OCCUPIED_LINK_NONATOMIC_EDIT "+
+            JSON.stringify({"status":outcome,"old_volume":source_volume,
+            "new_volume":after_volume,"revision":int(runtime.last_revision)}))
+        return false
+    print("DFL4_B_OCCUPIED_LINK_GUARD_PASS link=",chosen_id,
+        " in_flight_litres=",source_volume," status=",outcome,
+        " revision=",before_revision,
+        " reason=",runtime.session.get_last_error())
+    return true
 
 func _process(_delta:float) -> void:
     if _stopped:return
@@ -655,6 +769,10 @@ func _process(_delta:float) -> void:
                 _fail("CHAIN_NO_CAUSAL_DELIVERY")
             elif not _screenshots.any(func(path:String):return path.ends_with("dfl4_chain.png")):
                 _fail("CHAIN_VISUAL_NOT_CAPTURED")
+            elif not _audit_surface_sdf():
+                return
+            elif not _audit_occupied_link_guard():
+                return
             else:
                 print("DFL4_CHAIN_SPILL_GPU_PASS first=",
                     _chain_first_spill_litres," second=", _chain_second_spill_litres,
