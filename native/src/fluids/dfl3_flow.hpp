@@ -162,6 +162,9 @@ class FlowRuntime {
     };
     std::optional<PendingAnnex> pending_annex_;
     std::size_t absorbed_annexes_=0;
+    std::string annex_last_state_="not_surveyed";
+    std::size_t annex_last_probes_=0;
+    std::uint64_t annex_last_revision_=0;
     std::map<Id,std::vector<WorldPoint>> annex_surfaces_;
     struct AnnexMeshJob {
         std::vector<std::pair<int,int>> sites;
@@ -255,6 +258,15 @@ public:
     std::size_t pending_openings() const {return candidate_queue_.size();}
     std::size_t activation_count() const {return activations_;}
     std::size_t annex_count() const {return absorbed_annexes_;}
+    const std::string& annex_last_state() const {
+        return annex_last_state_;
+    }
+    std::size_t annex_last_probes() const {
+        return annex_last_probes_;
+    }
+    std::uint64_t annex_last_revision() const {
+        return annex_last_revision_;
+    }
     const auto& annex_geometry() const {return annex_cells_;}
     const auto& annex_surfaces() const {return annex_surfaces_;}
     struct OpeningDiagnostic {
@@ -686,6 +698,8 @@ public:
                     routes_.erase(it);break;
                 }
             ++absorbed_annexes_;
+            annex_last_state_="connected_annex_reabsorbed";
+            annex_last_revision_=revision;
             annex_mesh_stamps_.erase(patch.source);
         }
         // SDF-verified surface tiles are extracted from geometric ownership,
@@ -2436,6 +2450,9 @@ private:
                 return sdf.sample({x,y,z},rev,result);
             },original);
         unknown=shape.unknown;
+        annex_last_state_=shape.state;
+        annex_last_probes_=shape.probes+candidate_probes;
+        annex_last_revision_=rev;
         if(!shape.certified())return shape.probes+candidate_probes;
         // Do not materialize pristine mass before geometry proves the
         // added volume is connected and outside the old static domain.
@@ -2454,6 +2471,8 @@ private:
             core_.validate_topology(tx);
             core_.apply_topology(tx);
             ++absorbed_annexes_;
+            annex_last_state_="direct_annex_committed";
+            annex_last_revision_=rev;
             annex_mesh_stamps_.erase(source);
         }
         auto& saved=annex_cells_[source];
@@ -2564,6 +2583,9 @@ private:
                 return sdf.sample({x,y,z},rev,value);
             },initially_owned);
         route.discovery_probes+=survey.probes;
+        annex_last_state_=survey.state;
+        annex_last_probes_=survey.probes;
+        annex_last_revision_=rev;
         if(!survey.certified()) {
             route.certificate_state=survey.state;
             route.unavailable=survey.unknown;
@@ -2581,6 +2603,7 @@ private:
         }
         pending_annex_=PendingAnnex{
             route.id,route.source,capacity,survey.new_air};
+        annex_last_state_="connected_annex_queued";
         route.certificate_state="annex_connected_same_owner";
         return true;
     }

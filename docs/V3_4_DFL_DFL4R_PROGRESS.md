@@ -71,3 +71,7 @@ Criado `test_dfl4r_autonomous_spill.cpp`: lago inicial, brush único 1.5m de mar
 ## G3.2 — source cut físico em B→C (a validar)
 
 A sondagem de recipiente SDF remove o falso disco `recipe.radius` centrado na boca de qualquer transbordamento. Células certificadas de um owner B passam a identificar sua capacidade própria no nível, enquanto o lago procedimental utiliza a máscara física cônica. O reach de entrada conserva o acesso causal. Cache quantizado é apenas prova geométrica; não há atualização de litros por célula. Exige prova A→B→C e overlap zero.
+
+## R6 parcial — diagnóstico de G1
+
+O estado, revisão e quantidade de sondagens do último anexo SDF passam a ser publicados via `dfl3_snapshot` (`annex_last_state`, `annex_last_revision`, `annex_last_probes`), além do count e mesh; permite distinguir `connected_annex`, `annex_open_lower_or_lateral_boundary`, `annex_unknown` e reabsorção. Não representa aprovação R6 visual ou performance.

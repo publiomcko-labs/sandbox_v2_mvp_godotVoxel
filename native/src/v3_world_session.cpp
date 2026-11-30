@@ -598,6 +598,11 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         }
         out["annexes"]=annexes;
         out["annex_count"]=static_cast<int64_t>(flow.annex_count());
+        out["annex_last_state"]=String::utf8(flow.annex_last_state().c_str());
+        out["annex_last_revision"]=static_cast<int64_t>(
+            flow.annex_last_revision());
+        out["annex_last_probes"]=static_cast<int64_t>(
+            flow.annex_last_probes());
         out["dfl4_domains"]=flow.domain_survey_mode();
         out["spill_last_state"]=String::utf8(flow.spill_last_state().c_str());
         out["spill_last_probes"]=static_cast<int64_t>(flow.spill_last_probes());

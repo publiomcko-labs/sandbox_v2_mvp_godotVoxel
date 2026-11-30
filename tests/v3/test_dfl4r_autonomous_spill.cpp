@@ -74,6 +74,8 @@ int main(){
              <<" transferred="<<world.total_delivered()
              <<" admitted="<<world.total_admitted()
              <<" annex_count="<<world.annex_count()
+             <<" annex_last="<<world.annex_last_state()
+             <<" probes="<<world.annex_last_probes()
              <<" ledger="<<ledger.exact()<<"\n";
     for(const auto& opening:world.opening_diagnostics())
         std::cerr<<"DFL4R_NATURAL_APERTURE checks="<<opening.checks
