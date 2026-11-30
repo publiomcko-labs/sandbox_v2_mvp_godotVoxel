@@ -70,7 +70,7 @@ func _ready() -> void:
     # then open the upstream shoreline and progressively connect the channel.
     # The receiver stays closed until the actual SDF opening is present.
     var receiving_x:=cx+radius+26.5
-    for depth in [3.75,4.95,6.15,7.35]:
+    for depth in [9.0,10.2,11.4,12.6]:
         _edits.append(Vector3(receiving_x,head-depth,cz))
     # Normal 1.5m gameplay strokes; no 6m artificial test brush.
     # Centre positions follow a manually carvable descending channel.
