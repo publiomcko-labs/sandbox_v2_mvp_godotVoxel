@@ -11,6 +11,11 @@ var scenario: String
 var _strokes: Array[Vector3]=[]
 var _index:=0
 var _accepted:=0
+var _idempotent:=0
+var _attempted:=0
+var _rejected:=0
+var _brush_outcomes: Array[Dictionary]=[]
+var _capture_ms: Array[float]=[]
 var _start_us:=0
 var _stopped:=false
 var _route_seen:=false
@@ -144,18 +149,38 @@ func _brush(point: Vector3) -> bool:
     if not runtime.world.can_edit_sphere(point,BRUSH_RADIUS):
         return false
     var before:=int(runtime.last_revision)
+    # Exactly the same normal player controller as the interactive game.
     control.call("_do_edit",point,false)
     var after:=int(runtime.last_revision)
-    if after<=before:
-        _fail("normal gameplay brush rejected/no-effect at "+str(point)+
-            " status="+str(status.text))
+    var result:=String(control.get("last_edit_result"))
+    if result=="deferred" and after==before:
+        return false
+    _attempted+=1
+    _brush_outcomes.append({
+        "point":point,"result":result,
+        "before_revision":before,"after_revision":after})
+    if result=="accepted" and after==before+1:
+        _accepted+=1
+        print("DFL32_BRUSH_ACCEPTED scenario=",scenario,
+            " rev=",after," at=",point)
         return true
-    _accepted+=1
-    print("DFL32_BRUSH_ACCEPTED scenario=",scenario,
-        " rev=",after," at=",point)
+    if result=="no_effect" and after==before:
+        # The C++ VoxelTools adapter scanned the complete 1.5m brush and
+        # proved no SDF/material voxel changes. It is an idempotent stroke,
+        # never a fabricated accepted revision or a reason to skip the
+        # remaining physically authored strokes.
+        _idempotent+=1
+        print("DFL32_BRUSH_NO_EFFECT scenario=",scenario,
+            " revision=",after," at=",point)
+        return true
+    _rejected+=1
+    _fail("normal gameplay brush rejected or revision invariant failed "+
+        " result="+result+" before="+str(before)+" after="+str(after)+
+        " at="+str(point)+" status="+str(status.text))
     return true
 
 func _capture(tag: String) -> void:
+    var capture_started:=Time.get_ticks_usec()
     var path:=OS.get_environment("DFL32_SCREENSHOT_ROOT").path_join(
         "dfl32_"+scenario+"_"+tag+".png")
     if get_viewport().get_texture().get_image().save_png(path)!=OK:
@@ -163,7 +188,9 @@ func _capture(tag: String) -> void:
         return
     _screenshots.append(path)
     _screenshot_count+=1
-    print("DFL32_SCREENSHOT_PASS ",path)
+    var ms:=float(Time.get_ticks_usec()-capture_started)/1000.0
+    _capture_ms.append(ms)
+    print("DFL32_SCREENSHOT_PASS ",path," sync_capture_ms=",ms)
 
 func _process(_delta: float) -> void:
     if _stopped:return
@@ -246,14 +273,28 @@ func _process(_delta: float) -> void:
                 _area_before=float(route.get("portal_area_m2",0))
             if _index>=_strokes.size() and _area_before>=0:
                 _area_after=float(route.get("portal_area_m2",0))
-    if elapsed>16.0 and _screenshot_count==0:
-        _capture("flow")
-    if elapsed>25.0 and _screenshot_count==1:
-        _capture("result")
-    if _receiver_litres>0 and _screenshot_count==2 and elapsed>26.0:
-        _capture("receiver")
-    if (elapsed>48.0 and scenario in ["open_sky","open_sky_off"]) or (elapsed>30.0 and scenario not in ["open_sky","open_sky_off"]):
-        _finish(0)
+    # Keep screenshot readback/PNG encode *outside* the 12..46s
+    # performance window. Report capture duration separately, so apparent
+    # 600-700ms frame spikes cannot be mistaken for hydraulic runtime cost.
+    var paired:=scenario in ["open_sky","open_sky_off"]
+    if paired:
+        if elapsed>46.3 and _screenshot_count==0:
+            _capture("flow")
+        if elapsed>47.0 and _screenshot_count==1:
+            _capture("result")
+        if _receiver_litres>0 and elapsed>47.6 and _screenshot_count==2:
+            _capture("receiver")
+        if elapsed>49.0:
+            _finish(0)
+    else:
+        if elapsed>26.0 and _screenshot_count==0:
+            _capture("flow")
+        if elapsed>28.0 and _screenshot_count==1:
+            _capture("result")
+        if _receiver_litres>0 and elapsed>29.0 and _screenshot_count==2:
+            _capture("receiver")
+        if elapsed>31.0:
+            _finish(0)
 
 func _p95(values: Array[float]) -> float:
     if values.is_empty():return -1.0
@@ -269,7 +310,10 @@ func _finish(code: int) -> void:
     var fields={
         "scenario":scenario,"status":"PASS" if code==0 else "FAIL",
         "radius_m":BRUSH_RADIUS,"planned_strokes":_strokes.size(),
-        "controller_accepted":_accepted,"route_seen":_route_seen,
+        "controller_accepted":_accepted,"controller_no_effect":_idempotent,
+        "controller_attempted":_attempted,"controller_rejected":_rejected,
+        "brush_outcomes":_brush_outcomes,"capture_ms":_capture_ms,
+        "route_seen":_route_seen,
         "admitted_litres":_flow_litres,"receiver_litres":_receiver_litres,
         "inflight_peak_litres":_max_inflight,"min_route_y":_min_route_y,
         "turn_extent_m":_max_turn_m,
@@ -288,7 +332,9 @@ func _finish(code: int) -> void:
         "gpu":RenderingServer.get_video_adapter_name(),
         "renderer":RenderingServer.get_current_rendering_method()
     }
-    if code==0 and (_accepted!=_strokes.size() or _screenshot_count<2):
+    if code==0 and (_attempted!=_strokes.size() or
+            _accepted+_idempotent!=_attempted or _rejected!=0 or
+            _screenshot_count<2):
         code=10
     if code==0 and scenario=="barrier" and (_route_seen or _flow_litres!=0):
         code=11
