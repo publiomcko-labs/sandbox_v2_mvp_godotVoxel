@@ -1,3 +1,4 @@
+# DFL3.2 camera evidence, v2: wider elevated SDF corridor and receiver viewpoints
 name: DFL3.2 certified-air camera evidence (reuse approved native runtime)
 on:
   push:
