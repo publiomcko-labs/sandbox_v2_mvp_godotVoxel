@@ -135,10 +135,12 @@ func _process(_delta: float) -> void:
             return
     # Same extra inlet-deepening brush in OFF/ON and in the drain fixture.
     # Do not alter the paired terrain workload based on hydraulic feedback.
-    if _index>=_edits.size() and not _widened and t>=11.0:
+    if _index>=_edits.size() and not _widened and t>=10.0:
+        # The inner edge of the certified portal is at r-1m. Deepen it,
+        # not an arbitrary point further down the already open channel.
         var inlet:=Vector3(float(cfg["lake_center_x_m"])+
-            float(cfg["lake_radius_m"])+1.0,
-            float(cfg["lake_head_m"])-2.3,
+            float(cfg["lake_radius_m"])-1.0,
+            float(cfg["lake_head_m"])-1.9,
             float(cfg["lake_center_z_m"]))
         if _perform_edit(inlet):
             if _stopped:return
@@ -176,10 +178,15 @@ func _process(_delta: float) -> void:
             if _widened:
                 _portal_after=float(route["portal_area_m2"])
                 _sill_after=float(route["portal_sill_m"])
+                if _portal_after>_portal_before or _sill_after<_sill_before:
+                    if not _closed:
+                        print("DFL31_PORTAL_EDIT_UPDATE area=",_portal_before,
+                            "->",_portal_after," sill=",_sill_before,
+                            "->",_sill_after)
             if (mode=="gate" and _index>=_edits.size() and _max_receiver>0
                     and _widened and
                     (_portal_after>_portal_before or _sill_after<_sill_before)
-                    and not _closed and t>13):
+                    and not _closed):
                 _snapshot("flow")
                 if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
                     _fail("cannot close flow gate")
