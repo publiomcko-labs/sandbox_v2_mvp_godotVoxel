@@ -1737,6 +1737,28 @@ private:
             solid_floor=true;break;
         }
         if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
+        if(route.certified && !route.capacity_shrink_pending &&
+           route.certificate_bottom_m<bottom) {
+            // Removal-only CSG cannot turn a previously certified clear
+            // sample into solid. The next SDF ray sometimes crosses a
+            // different thin pocket and chooses a HIGHER floor, silently
+            // dropping older wet arms from the sampled domain. Preserve
+            // the deeper, independently rechecked original floor when
+            // surveying connected excavations; solid construction must
+            // always use the newly measured post-CSG floor instead.
+            double old_floor_sdf=0;
+            if(!sample({end.x,route.certificate_bottom_m,end.z},
+                       old_floor_sdf))
+                return false;
+            if(old_floor_sdf>0.16)
+                bottom=route.certificate_bottom_m;
+            else {
+                route.certificate_state=
+                    "receiver_prior_floor_ambiguous_after_carve";
+                route.unavailable=true;
+                return false;
+            }
+        }
         std::vector<CapacityPoint> capacity{{bottom,0}};
         double min_radius=0.25;
         std::vector<DomainFootprint> pending_slices;
