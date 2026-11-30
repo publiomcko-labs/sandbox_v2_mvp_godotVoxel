@@ -19,6 +19,8 @@
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <cmath>
 #include <optional>
+#include <map>
+#include <tuple>
 
 #include <godot_cpp/classes/voxel_buffer.hpp>
 #include <godot_cpp/classes/voxel_tool.hpp>
@@ -95,11 +97,32 @@ public:
             ? sc::ApplyResult::applied : sc::ApplyResult::deferred;
     }
 };
+// Main-thread, revision-pinned local SDF reads. This is a short-lived cache
+// of VoxelTool samples, not a terrain copy, streamer, or simulation grid.
+// Fractional world positions interpolate the authoritative eight voxel corners.
 class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     WorldBootstrap *world_;
     std::uint64_t revision_;
     std::int64_t elapsed_us_=0;
     std::size_t count_=0;
+    static constexpr int kTile=8, kSize=10, kMaxTiles=24;
+    std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
+    static int tile_axis(int v) {
+        return static_cast<int>(std::floor(static_cast<double>(v)/kTile));
+    }
+    static double lerp(double a,double b,double t) {return a+(b-a)*t;}
+    static double interpolated(const Ref<VoxelBuffer>& b,
+                               int x,int y,int z,double fx,double fy,double fz) {
+        constexpr int channel=VoxelBuffer::CHANNEL_SDF;
+        const auto c=[&](int dx,int dy,int dz) {
+            return b->get_voxel_f(x+dx,y+dy,z+dz,channel);
+        };
+        const double c00=lerp(c(0,0,0),c(1,0,0),fx);
+        const double c10=lerp(c(0,1,0),c(1,1,0),fx);
+        const double c01=lerp(c(0,0,1),c(1,0,1),fx);
+        const double c11=lerp(c(0,1,1),c(1,1,1),fx);
+        return lerp(lerp(c00,c10,fy),lerp(c01,c11,fy),fz);
+    }
 public:
     double acquisition_ms() const {return static_cast<double>(elapsed_us_)/1000.0;}
     std::size_t sample_count() const {return count_;}
@@ -108,25 +131,46 @@ public:
     bool sample(sandbox::fluids::WorldPoint p,std::uint64_t rev,double& result) override {
         const auto started=Time::get_singleton()->get_ticks_usec();
         const bool valid=[&]() ->bool {
-        if(!world_ || rev!=revision_ || !world_->is_voxel_ready() ||
-           !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return false;
-        auto *terrain=Object::cast_to<VoxelLodTerrain>(
-            world_->get_node_or_null(NodePath("Terrain")));
-        if(!terrain)return false;
-        const auto tool=terrain->get_voxel_tool();
-        if(tool.is_null())return false;
-        const Vector3i origin(static_cast<int>(std::floor(p.x)),
-                              static_cast<int>(std::floor(p.y)),
-                              static_cast<int>(std::floor(p.z)));
-        // A 3x3x3 resident authoritative snapshot, no global read or new streamer.
-        const Vector3i corner=origin-Vector3i(1,1,1);
-        if(!tool->is_area_editable(AABB(Vector3(corner),Vector3(3,3,3))))
-            return false; // UNKNOWN is not empty air.
-        Ref<VoxelBuffer> buffer;buffer.instantiate();
-        buffer->create(3,3,3);
-        tool->copy(corner,buffer,1<<VoxelBuffer::CHANNEL_SDF,false);
-        result=buffer->get_voxel_f(1,1,1,VoxelBuffer::CHANNEL_SDF);
-        return std::isfinite(result);
+            if(!world_ || rev!=revision_ || !world_->is_voxel_ready() ||
+               !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
+                return false;
+            auto *terrain=Object::cast_to<VoxelLodTerrain>(
+                world_->get_node_or_null(NodePath("Terrain")));
+            if(!terrain)return false;
+            const auto tool=terrain->get_voxel_tool();
+            if(tool.is_null())return false;
+            const Vector3i voxel(static_cast<int>(std::floor(p.x)),
+                                 static_cast<int>(std::floor(p.y)),
+                                 static_cast<int>(std::floor(p.z)));
+            const double fx=p.x-voxel.x,fy=p.y-voxel.y,fz=p.z-voxel.z;
+            const int tx=tile_axis(voxel.x),ty=tile_axis(voxel.y),
+                      tz=tile_axis(voxel.z);
+            const auto key=std::make_tuple(tx,ty,tz);
+            const Vector3i corner(tx*kTile-1,ty*kTile-1,tz*kTile-1);
+            auto it=tiles_.find(key);
+            if(it==tiles_.end() && tiles_.size()<kMaxTiles) {
+                const Vector3 size(kSize,kSize,kSize);
+                if(tool->is_area_editable(AABB(Vector3(corner),size))) {
+                    Ref<VoxelBuffer> tile;tile.instantiate();
+                    tile->create(kSize,kSize,kSize);
+                    tool->copy(corner,tile,1<<VoxelBuffer::CHANNEL_SDF,false);
+                    it=tiles_.emplace(key,tile).first;
+                }
+            }
+            if(it!=tiles_.end()) {
+                const Vector3i o=voxel-corner;
+                result=interpolated(it->second,o.x,o.y,o.z,fx,fy,fz);
+                return std::isfinite(result);
+            }
+            // A larger tile may straddle unavailable LOD0. A two-voxel
+            // fallback still only reads a valid, local 2x2x2 resident area.
+            if(!tool->is_area_editable(AABB(Vector3(voxel),Vector3(2,2,2))))
+                return false; // UNKNOWN never means air.
+            Ref<VoxelBuffer> small;small.instantiate();
+            small->create(2,2,2);
+            tool->copy(voxel,small,1<<VoxelBuffer::CHANNEL_SDF,false);
+            result=interpolated(small,0,0,0,fx,fy,fz);
+            return std::isfinite(result);
         }();
         elapsed_us_+=Time::get_singleton()->get_ticks_usec()-started;
         ++count_;
