@@ -424,7 +424,9 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
     try {
         const auto &flow=*state_->hydro;
         Array routes;Dictionary lakes;
-        for(const auto &[owner,route]:flow.routes()) {
+        for(const auto &[route_key,route]:flow.routes()) {
+            (void)route_key;
+            const auto& owner=route.source;
             Dictionary data;
             data["id"]=String::utf8(route.id.c_str());
             data["owner"]=String::utf8(owner.c_str());
@@ -498,6 +500,14 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         }
         out["opening_diagnostics"]=opening_debug;
         out["activation_count"]=static_cast<int64_t>(flow.activation_count());
+        Dictionary outlets_per_source;
+        for(const auto& [source_id,head]:lakes) {
+            (void)head;
+            const String id=source_id;
+            outlets_per_source[id]=static_cast<int64_t>(
+                flow.outlet_count(narrow(id)));
+        }
+        out["outlets_per_source"]=outlets_per_source;
         out["routes"]=routes;
         out["lake_heads"]=lakes;
         out["total_admitted"]=static_cast<int64_t>(flow.total_admitted());
