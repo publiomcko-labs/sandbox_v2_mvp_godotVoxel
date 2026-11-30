@@ -49,6 +49,16 @@ var _split_child_litres:=0
 var _split_baseline_capacity:=0
 var _side_capacity:=0
 var _review_screenshots:Array[String]=[]
+# Optional extension in the same un-reloaded WorldBootstrap and VoxelTool session.
+var _chain_test:=false
+var _original_outlet_ids:Array[String]=[]
+var _chain_third_route:=""
+var _chain_third_owner:=""
+var _chain_fourth_route:=""
+var _chain_fourth_owner:=""
+var _chain_first_spill_litres:=0
+var _chain_second_spill_litres:=0
+var _chain_evidence_requested:=false
 var _sdf_verified_camera_views:=0
 func _ready() -> void:
     runtime=get_parent().get_parent()
@@ -62,6 +72,7 @@ func _ready() -> void:
     player.set_process_unhandled_input(false)
     controller.set_process(false)
     controller.set_process_unhandled_input(false)
+    _chain_test=OS.get_environment("DFL4_GAMEPLAY_CASE")=="chain"
     _start_us=Time.get_ticks_usec()
     _phase_us=_start_us
     _last_frame_us=_start_us
@@ -90,6 +101,25 @@ func _prepare(next_phase:String) -> void:
             _strokes.append(_position(a,r+3.0,head-depth))
         for side in [-1.0,0.0,1.0]:
             _strokes.append(_position(a,r+3.0,head-3.3,side))
+    elif phase=="third" or phase=="fourth":
+        var angle:=0.31 if phase=="third" else 0.62
+        for i in range(7):
+            _strokes.append(_position(angle,r-1.8+float(i)*0.85,
+                head-0.8-0.14*float(i)))
+        for depth in [2.4,3.25,4.1]:
+            _strokes.append(_position(angle,r+3.0,head-float(depth)))
+        for side in [-1.0,0.0,1.0]:
+            _strokes.append(_position(angle,r+3.0,head-3.3,float(side)))
+    elif phase=="lower_fourth":
+        for side in [-1.2,0.0,1.2]:
+            _strokes.append(_position(0.62,r+3.0,head-5.55,float(side)))
+    elif phase=="bridge_first_third" or phase=="bridge_third_fourth":
+        var from_angle:=0.0 if phase=="bridge_first_third" else 0.31
+        var to_angle:=0.31 if phase=="bridge_first_third" else 0.62
+        # Geometry-authored arc. Not based on the discovered link waypoints.
+        for i in range(1,9):
+            _strokes.append(_position(
+                lerpf(from_angle,to_angle,float(i)/9.0),r+3.0,head-3.3))
     elif phase=="side":
         # Use exactly the normal 1.5 m player brush positions from the
         # physical GCC/MSVC gate; not generated from a solver path.
@@ -184,6 +214,11 @@ func _finish(exit_code:int,why:String="") -> void:
         "split_child_litres":_split_child_litres,
         "split_baseline_capacity":_split_baseline_capacity,
         "side_capacity":_side_capacity,
+        "chain_requested":_chain_test,
+        "chain_third_owner":_chain_third_owner,
+        "chain_fourth_owner":_chain_fourth_owner,
+        "chain_first_spill_litres":_chain_first_spill_litres,
+        "chain_second_spill_litres":_chain_second_spill_litres,
         "simultaneous_flow":_simultaneous_seen,
         "last_snapshot":snap,
         "screenshots":_screenshots,
@@ -247,6 +282,13 @@ func _capture(kind:String) -> void:
                 head=float(basin.get("head_m",head))
                 split_surface=basin.get("surface_triangles",PackedVector3Array())
                 break
+    if kind=="chain":
+        for basin in _last_snapshot.get("basins",[]):
+            if String(basin.get("id",""))==_chain_fourth_owner:
+                center=basin.get("center",center)
+                head=float(basin.get("head_m",head))
+                split_surface=basin.get("surface_triangles",PackedVector3Array())
+                break
     var eye:Vector3
     var target:Vector3
     if kind=="overview":
@@ -275,8 +317,8 @@ func _capture(kind:String) -> void:
             target=Vector3(center.x-0.55,head+0.01,center.z-0.35)
         else:
             target=Vector3(center.x,head+0.01,center.z)
-    elif kind=="split":
-        # Directly inspect a measured child-water triangle from the
+    elif kind=="split" or kind=="chain":
+        # Directly inspect a measured owner-water triangle from the
         # detached owner's authoritative SDF surface. This camera has
         # a genuine SDF-air reference even under a cave ceiling.
         if split_surface.size()>=3:
@@ -293,7 +335,7 @@ func _capture(kind:String) -> void:
         # The Godot side does not infer terrain occupancy from static
         # mesh or camera height. Ask the C++ Voxel Tools SDF authority.
         # Target a measured wet triangle when available.
-        var wet_triangles:PackedVector3Array=split_surface if kind=="split" else receiver_surface
+        var wet_triangles:PackedVector3Array=split_surface if kind=="split" or kind=="chain" else receiver_surface
         if wet_triangles.size()>=3:
             var tri_index:int=3*int(floor(
                 float(wet_triangles.size()-3)/6.0))
@@ -503,6 +545,76 @@ func _process(_delta:float) -> void:
                 _fail("MISSING_VISUAL_EVIDENCE")
             elif _sdf_verified_camera_views<1:
                 _fail("NO_UNOBSTRUCTED_VOXEL_SDF_CAMERA")
+            elif _chain_test:
+                for item in routes:
+                    if not bool(item.get("is_spill",false)):
+                        _original_outlet_ids.append(String(item.get("id","")))
+                _prepare("third")
             else:
                 _finish(0)
-    if elapsed>145.0:_fail("SCENARIO_TIMEOUT")
+    elif phase=="third" or phase=="fourth":
+        var found:Dictionary={}
+        for item in routes:
+            if bool(item.get("is_spill",false)):continue
+            if String(item.get("owner",""))!=_first_owner:continue
+            var candidate:=String(item.get("id",""))
+            if _original_outlet_ids.has(candidate) or candidate==_chain_third_route:
+                continue
+            if not bool(item.get("certified",false)):continue
+            found=item
+            break
+        if not found.is_empty() and phase_elapsed>7.0:
+            var route_id:=String(found.get("id",""))
+            var owner_id:=String(found.get("receiver_id",""))
+            if owner_id.is_empty() or not runtime.session.dfl3_set_gate(route_id,false):
+                _fail("CHAIN_FAILED_TO_ISOLATE_RECEIVER_"+phase)
+                return
+            if phase=="third":
+                _chain_third_route=route_id
+                _chain_third_owner=owner_id
+                _prepare("fourth")
+            else:
+                _chain_fourth_route=route_id
+                _chain_fourth_owner=owner_id
+                _prepare("lower_fourth")
+        elif phase_elapsed>38.0:
+            _fail("CHAIN_NEW_RECEIVER_NOT_CERTIFIED_"+phase)
+    elif phase=="lower_fourth":
+        if phase_elapsed>5.0:
+            _prepare("bridge_first_third")
+    elif phase=="bridge_first_third" or phase=="bridge_third_fourth":
+        if phase_elapsed>7.0:
+            for item in routes:
+                if not bool(item.get("is_spill",false)):continue
+                var source_owner:=String(item.get("owner",""))
+                var receiver_owner:=String(item.get("receiver_id",""))
+                var delivered:=int(item.get("delivered_litres",0))
+                if (source_owner==_first_receiver and receiver_owner==_chain_third_owner) or (
+                    source_owner==_chain_third_owner and receiver_owner==_first_receiver):
+                    _chain_first_spill_litres=maxi(_chain_first_spill_litres,delivered)
+                if (source_owner==_chain_third_owner and receiver_owner==_chain_fourth_owner) or (
+                    source_owner==_chain_fourth_owner and receiver_owner==_chain_third_owner):
+                    _chain_second_spill_litres=maxi(_chain_second_spill_litres,delivered)
+            if phase=="bridge_first_third" and _chain_first_spill_litres>0:
+                _prepare("bridge_third_fourth")
+                return
+            if phase=="bridge_third_fourth" and _chain_first_spill_litres>0 and _chain_second_spill_litres>0:
+                _prepare("chain_visual")
+                return
+        if phase_elapsed>50.0:
+            _fail("CHAIN_SPILL_NOT_DELIVERED "+phase+" "+str(_chain_first_spill_litres)+" "+str(_chain_second_spill_litres))
+    elif phase=="chain_visual":
+        if phase_elapsed>2.0 and not _chain_evidence_requested:
+            _chain_evidence_requested=true
+            _capture("chain")
+        if phase_elapsed>5.0 and not _capture_in_flight:
+            if _chain_first_spill_litres<=0 or _chain_second_spill_litres<=0:
+                _fail("CHAIN_NO_CAUSAL_DELIVERY")
+            elif not _screenshots.any(func(path:String):return path.ends_with("dfl4_chain.png")):
+                _fail("CHAIN_VISUAL_NOT_CAPTURED")
+            else:
+                print("DFL4_CHAIN_SPILL_GPU_PASS first=",
+                    _chain_first_spill_litres," second=", _chain_second_spill_litres,
+                    " ledger=",snap.get("ledger_exact",false))
+                _finish(0)
+    if elapsed>(280.0 if _chain_test else 145.0):_fail("SCENARIO_TIMEOUT")

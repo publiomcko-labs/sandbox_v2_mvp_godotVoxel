@@ -1,4 +1,7 @@
-param([string]$OutputRoot='reports/generated/dfl4')
+param(
+    [string]$OutputRoot='reports/generated/dfl4',
+    [ValidateSet('base','chain')][string]$Scenario='base'
+)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-StrictMode -Version Latest
@@ -36,6 +39,7 @@ $env:V3_GEOLOGY_PROFILE='earth:temperate'
 $env:V3_CAVE_PROFILE='karst:natural'
 $env:V3_CAVE_SPAWN='90,22,20'
 $env:DFL4_DOMAIN_MODE='1'
+$env:DFL4_GAMEPLAY_CASE=$Scenario
 $env:DFL4_OUTPUT=$dir
 $env:DFL4_JSON=Join-Path $dir 'metadata.json'
 $stdout=Join-Path $dir 'stdout.txt'
@@ -47,7 +51,7 @@ $p=Start-Process -FilePath $godot -ArgumentList @(
     '--script','res://tests/dfl4_gameplay_harness.gd'
     ) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $null=$p.Handle
-if(!$p.WaitForExit(200000)) {
+if(!$p.WaitForExit($(if($Scenario -eq 'chain'){350000}else{200000}))) {
     $p.Kill();$p.WaitForExit()
     throw "DFL4_GAMEPLAY_TIMEOUT dir=$dir"
 }
@@ -61,7 +65,11 @@ if($p.ExitCode -ne 0 -or
     throw "DFL4_GAMEPLAY_FAIL code=$($p.ExitCode) dir=$dir"
 }
 $meta=Get-Content -LiteralPath $env:DFL4_JSON -Raw|ConvertFrom-Json
-if($meta.status -ne 'PASS' -or @($meta.screenshots).Count -lt 2) {
+if($meta.status -ne 'PASS' -or @($meta.screenshots).Count -lt 2 -or
+   ($Scenario -eq 'chain' -and (
+    !$meta.chain_requested -or
+    $meta.chain_first_spill_litres -le 0 -or
+    $meta.chain_second_spill_litres -le 0))) {
     throw "DFL4_GAMEPLAY_EVIDENCE_FAIL dir=$dir"
 }
 $build=[ordered]@{
@@ -72,6 +80,7 @@ $build=[ordered]@{
     viewport='1920x1080'
     stroke_radius_m=1.5
     single_world=$true
+    scenario=$Scenario
     hydro_persistence='NOT_IMPLEMENTED until DFL5'
 }
 $build|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $dir 'build.json') -Encoding UTF8
