@@ -30,8 +30,14 @@ int main() {
     flow.add_material({"hydro:water",1000,1});
     Terrain terrain;
     const WorldPoint edit{92.0,4.65,20.0};
-    auto bad=flow.preflight({70.0,5.0,20},5.0,false,0,terrain);
-    assert(bad.touches_water && !bad.allowed);
+    // DFL4-R supersedes the old blanket rejection of monotone source
+    // excavation. The brush is allowed, but this read-only preflight
+    // must neither debit mass nor synthesize a shoreline link.
+    auto inside=flow.preflight({70.0,5.0,20},5.0,false,0,terrain);
+    assert(inside.touches_water && inside.allowed &&
+           !inside.candidate && !inside.has_topology_patch);
+    assert(flow.core().reservoir_count()==0);
+    assert(flow.total_admitted()==0);
     auto intent=flow.preflight(edit,6.0,false,0,terrain);
     assert(intent.touches_water && intent.allowed && intent.candidate && !intent.creates_link);
     const auto id=intent.breach.lake_id;
