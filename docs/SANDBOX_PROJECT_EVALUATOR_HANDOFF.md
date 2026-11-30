@@ -1,11 +1,12 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
-## Estado vivo do avaliador — DFL4 automatizada A–D PASS (2026-11-30)
+## Estado vivo do avaliador — DFL4 AUTOMATED PASS FINAL (2026-11-30)
 
-**Decisão:** encerramento dos gates automatizáveis A–D após revalidação final. Source runtime `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3` é idêntico à DLL do run `46498744199`; HEAD subsequentes são testes, workflows e documentação. Parser corrigido em `e7978dba`. Core `46498531916` GCC/MSVC PASS; GPU cadeia `46513359543` PASS, 88/92 normais (4 no_effect), 6 saídas, 4 proprietários, dois spills 1638L+16L, split/merge 3014L, ledger exato; ocupação FIFO 1313L interrompida conservativamente antes de alterar revisão; 91 sondagens SDF conhecidas das superfícies sem interseções profundas. Benchmark `46512686917` PASS: perda FPS 0,001305%, p95 +0,183ms, p99 +1,180ms; **metodologia comparativa histórica de 6m**, não confundir com 1,5m funcional. Artefatos: native 15415651598, GPU 15423873206, benchmark 15423613051. Relatório [DFL4_RESULTS](V3_4_DFL_DFL4_RESULTS.md).
+**Decisão definitiva do escopo solicitado:** gates DFL4-A–D automatizáveis e comparador normal de 1,5 m **PASS**; aprovação visual do proprietário **PENDING**. Runtime imutável `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3`, DLL pinada `6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759`, engine `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`.
 
-**Status:** DFL4 PASS **automatizado** no contrato. Human visual review = PENDING, com irregularidades angulares em close-up e perspetiva baixa; o proprietário não aprovou estética/gameplay livre. DFL5 **não iniciado**, main intocada. Próxima ação de orquestração: verificar workflow preflight pinado do launcher e registrar run; encaminhar o comando ao proprietário. Se a avaliação revelar regressão, retomar DFL4 com vídeo/snapshot e não mascarar pela aprovação CI. Sem migração para DFL5 sem autorização.
+Evidências: Core GCC/MSVC `46498531916` e `46514197199` PASS; Native/GPU `46498744199` PASS; cadeia GPU `46513359543` PASS (88 aceitas, 4 no_effect, 4 receptores, 6 saídas, dois spills, ledger exato); preflight de barreira sobre link ocupado com 1313L e 91 amostras SDF de malha PASS; benchmark 1,5 m pareado `46514869191` PASS (12 aceitas +1 no_effect legítimo em cada modo, perda FPS −0,000009%, Δp95 −0,053ms, Δp99 +0,165ms). Benchmark 6m `46512686917` arquivado. Launcher preflight pinado `46514604092` PASS. Relatório [DFL4_RESULTS](V3_4_DFL_DFL4_RESULTS.md), contrato JSON e PROGRESS atualizados.
 
+Próxima ação: proprietário executa `powershell -NoProfile -ExecutionPolicy Bypass -File ".\\scripts\\launch-dfl4-visual.ps1"` em checkout limpo `v3/fluid-layer`, avalia borda/volume/margem/duas saídas/split e fluidez; F9 diagnóstico. Não declarar aprovação humana; reportar possíveis defeitos com logs e screenshots e reabrir DFL4 somente se fundamentado. DFL5 não implementada; main não alterada; fins de sessão não salvam fluido. Nenhuma execução automática pendente neste escopo.
 
 ## Estado vivo do avaliador — DFL4 após segunda execução (2026-11-30)
 

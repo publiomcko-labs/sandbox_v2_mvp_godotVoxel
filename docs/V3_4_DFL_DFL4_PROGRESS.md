@@ -1,5 +1,34 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Fechamento final de todos os gates automatizáveis — 2026-11-30
+
+```yaml
+stage: DFL4
+automated_status: PASS
+human_visual_status: PENDING_OWNER
+runtime_immutable: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+native_artifact: 15415651598
+native_run: 46498744199 PASS
+core_run: 46498531916 PASS GCC/MSVC
+core_repeat_after_contract: 46514197199 PASS GCC/MSVC
+gpu_chain_final: 46513359543 PASS
+gpu_artifact: 15423873206
+benchmark_normal_1_5m: 46514869191 PASS
+benchmark_artifact: 15425585465
+benchmark_off_on_edits: 13 per mode; 12 accepted + 1 legitimate no_effect each
+benchmark_fps_loss_pct: -0.000008876
+benchmark_p95_delta_ms: -0.052999
+benchmark_p99_delta_ms: +0.165001
+benchmark_publication_on_p95_ms: 0.218
+benchmark_historical_6m: 46512686917 PASS retained separately
+launcher_final_preflight: 46514604092 PASS
+launcher_runtime: scripts/launch-dfl4-visual.ps1
+remaining_automated_gates: NONE
+remaining_external: owner human visual/free-gameplay approval, nonpersisted fluids until DFL5
+next_action: STOP; provide launcher command for owner review; await explicit authorization for future stage
+```
+
+
 ## Complemento de aceite — comparador 1,5 m (2026-11-30)
 
 ```yaml

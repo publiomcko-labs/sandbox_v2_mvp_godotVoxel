@@ -60,7 +60,7 @@
       "commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
       "core": "PASS GCC/MSVC 46498531916; exact FIFO/owner topology, scalar C(h), adversarial UNKNOWN/rollback and partial link resize",
       "native": "PASS 46498744199, approved source d1403e73, DLL 6CD48BC9",
-      "gpu": "PASS 46513359543: 88 accepted, 4 legitimate no_effect, 4 finite basin owners, 6 routes, 2 successive SDF spills, exact ledger; 91 SDF samples, 0 UNKNOWN and occupied-link fail-closed",
+      "gpu": "PASS 46513359543: 88 accepted, 4 legitimate no_effect, 4 finite basin owners, 6 routes, 2 successive SDF spills, exact ledger; 91 SDF samples, 0 UNKNOWN and occupied-link fail-closed; normal 1.5m ON/OFF performance PASS 46514869191",
       "evidence": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46513359543/artifacts/15423873206"
     },
     {
@@ -787,7 +787,7 @@
         "exact_ledger": "PASS all Core and GPU stages",
         "core_eight_link_p95_under_2ms": "PASS 46498531916",
         "native_A5_V3_regressions": "PASS 46498744199",
-        "gpu_paired_performance": "PASS 46512686917 historic 6m paired workload, 1920x1080 GL, 12s warmup+34s",
+        "gpu_paired_performance": "PASS 46514869191 normal 1.5m matched 13 strokes, OFF/ON 12 accepted+1 legitimate no_effect each, GL1080p 12s/34s, ΔFPS -0.000009%, Δp95 -0.053ms, Δp99 +0.165ms, render ON p95 0.218ms",
         "human_visual_confirmation": "PENDING_OWNER"
       },
       "run_ids": {
@@ -795,13 +795,15 @@
         "native": 46498744199,
         "gpu": 46513359543,
         "chain_first": 46497459047,
-        "benchmark": 46512686917,
-        "launcher": null
+        "benchmark": 46514869191,
+        "launcher": 46514604092,
+        "benchmark_legacy": 46512686917
       },
       "artifacts": {
         "native": 15415651598,
         "gpu": 15423873206,
-        "benchmark": 15423613051
+        "benchmark": 15425585465,
+        "benchmark_legacy": 15423613051
       },
       "environment": {
         "host": "DESKTOP-SAFGO15",
@@ -827,34 +829,42 @@
         "edit_to_first_render_publication_ms": 83.438,
         "publication_p95_ms": 0.199,
         "packing_p95_ms": 0.133,
-        "benchmark_fps_off": 59.9686774481743,
-        "benchmark_fps_on": 59.96789488488483,
-        "benchmark_fps_loss_pct": 0.0013049533902855413,
-        "benchmark_delta_p95_ms": 0.18299999999999983,
-        "benchmark_delta_p99_ms": 1.1800009999999972,
-        "benchmark_on_one_percent_low_fps": 45.11937248492398,
-        "benchmark_off_one_percent_low_fps": 50.90872103409227,
-        "benchmark_on_frame_max_ms": 26.895,
-        "benchmark_on_frames_gt20ms": 15,
-        "benchmark_on_frames_gt33ms": 0
+        "benchmark_fps_off": 59.93852150788122,
+        "benchmark_fps_on": 59.938526828071275,
+        "benchmark_fps_loss_pct": -0.000008876078224441514,
+        "benchmark_delta_p95_ms": -0.052998999999999796,
+        "benchmark_delta_p99_ms": 0.16500100000000018,
+        "benchmark_on_one_percent_low_fps": 49.284321364951154,
+        "benchmark_off_one_percent_low_fps": 52.04783508331167,
+        "benchmark_on_frame_max_ms": 38.915001,
+        "benchmark_on_frames_gt20ms": 7,
+        "benchmark_on_frames_gt33ms": 1,
+        "benchmark_brush_radius_m": 1.5,
+        "benchmark_planned_edits_per_mode": 13,
+        "benchmark_accepted_edits_per_mode": 12,
+        "benchmark_legitimate_no_effect_per_mode": 1,
+        "benchmark_on_frames_gt50ms": 0,
+        "benchmark_on_publication_p95_ms": 0.218
       },
-      "methodology": "Normal 1.5m V3EditController._do_edit in one un-reloaded real VoxelTools/Godot world, SDF proof on edited mesh and occupied FIFO link; independently pinned 12s/34s ON/OFF paired legacy 4x6m workload; Godot frame-start intervals not DXGI present timings.",
+      "methodology": "Real controller 1.5m VoxelTool strokes in single-world functional GPU chain; separate matched ON/OFF DFL4 classifier benchmark with identical 13 recipe-authored normal 1.5m edits in each run (12 accepted + 1 legitimate no_effect), DFL3 active in both, 12s warmup +34s 1080p GL; frame-start intervals not DXGI present. Historical 4x6m comparison archived as run 46512686917.",
       "limitations": [
         "Visual edges still coarse/angular and SDF-certificated camera close-ups do not replace owner visual judgment of arbitrary gameplay, shoreline aesthetics or terrain occlusion.",
-        "Paired performance source uses historical 6m brush workload; 1.5m feature is separately covered in 88-stroke GPU chain. No claim of perfectly paired 1.5m 34s performance.",
         "GPU scenario uses actual edit controller method but not mouse hardware raycast.",
         "No dynamic hydraulic persist/save/reopen until DFL5. Post-edit ocean finite exchange also deferred.",
-        "Automated PASS is scoped to finite-domain DFL4 scenarios; user visual and interactive approval is still pending."
+        "Automated PASS is scoped to finite-domain DFL4 scenarios; user visual and interactive approval is still pending.",
+        "Paired ON/OFF keeps the DFL3 flow active in both modes and isolates DFL4 domain classifier; this is not an entire DFL-off no-water baseline or hardware-present timestamp. Historical 6m run is preserved for separate workload comparison."
       ],
       "launcher_validation": {
-        "status": "PENDING_PREFLIGHT",
+        "status": "PASS",
         "script": "scripts/launch-dfl4-visual.ps1",
         "native_run": 46498744199,
         "native_artifact_id": 15415651598,
         "validated_commit": "d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3",
         "native_sha256": "6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759",
         "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
-        "human_review": "PENDING"
+        "human_review": "PENDING_OWNER",
+        "run_id": 46514604092,
+        "method": "Interactive Windows pinned artifact source/DLL/Godot SHA256 preflight on final launcher with expected volatile-hydraulic shutdown interpretation"
       }
     }
   ]
