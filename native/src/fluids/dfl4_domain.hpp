@@ -157,9 +157,18 @@ DomainCertificate survey_local_domain(
                 queue.push_back(next);
             }
         }
-        // The last bounded wet layer belongs to the same owner up to the
-        // physically certified saddle. Not integrating it would cap C(h)
-        // *below* the spill lip and make release unreachable by head.
+        if(breached && layer==0) {
+            // An opening at the very first vertical slice has NO
+            // measured lower closed contour and therefore no proven
+            // saddle or finite depression. Do not invent capacity for
+            // an unbounded air region at the survey floor.
+            out.open_boundary=true;
+            out.state="domain_unbounded_at_floor";
+            return out;
+        }
+        // Only a new opening ABOVE independently bounded lower
+        // contours can certify a transition to the outside domain.
+        // Integrate the bounded cells up to that measured opening.
         Litres volume=0;
         DomainFootprint footprint;
         footprint.head=height;
