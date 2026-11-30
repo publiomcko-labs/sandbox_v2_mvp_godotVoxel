@@ -152,6 +152,7 @@ class FlowRuntime {
     struct AnnexCarve {
         WorldPoint center;
         Id source;
+        double radius;
     };
     std::deque<AnnexCarve> annex_carves_;
     struct PendingAnnex {
@@ -441,7 +442,7 @@ public:
             // Bounded candidates are retried only when SDF is UNKNOWN.
             if(annex_carves_.size()<128) {
                 const Id lake=recipe_.reservoir_id(plan.edit.x,plan.edit.z);
-                annex_carves_.push_back({plan.edit,lake});
+                annex_carves_.push_back({plan.edit,lake,plan.radius});
             }
             spill_dirty_=true;
             spill_last_edit_tick_=tick_counter_;
@@ -594,7 +595,7 @@ public:
             annex_carves_.pop_front();
             bool unknown=false;
             used+=survey_direct_annex(job.center,job.source,
-                                      authority,revision,unknown);
+                                      job.radius,authority,revision,unknown);
             if(unknown && annex_carves_.size()<128)
                 annex_carves_.push_back(job);
         }
@@ -2352,8 +2353,8 @@ private:
     // air, connection to source, closed bounds, non-overlap, C(h), and integer
     // ownership are checked before the Core topology commit.
     std::size_t survey_direct_annex(WorldPoint edit,const Id& source,
-                                    SdfAuthority& sdf,std::uint64_t rev,
-                                    bool& unknown) {
+                                    double brush_radius,SdfAuthority& sdf,
+                                    std::uint64_t rev,bool& unknown) {
         const double cx=StaticRecipe::cell(edit.x,recipe_.period)*
                          recipe_.period+recipe_.center_x;
         const double cz=StaticRecipe::cell(edit.z,recipe_.period)*
@@ -2370,13 +2371,37 @@ private:
             return r2>=recipe_.island_radius*recipe_.island_radius &&
                    r2<=recipe_.radius*recipe_.radius*portion;
         };
+        // The edit centre can already lie inside pristine water. Probe
+        // the six local brush directions for NEW air beyond the old
+        // capacity mask, without treating the old source as a giant
+        // annex component. UNKNOWN remains fail-closed.
+        const std::array<WorldPoint,6> axes={{
+            {1,0,0},{-1,0,0},{0,-1,0},{0,1,0},
+            {0,0,1},{0,0,-1}
+        }};
+        WorldPoint seed=edit;
+        bool outside=false;
+        std::size_t candidate_probes=0;
+        for(const auto& axis:axes) {
+            const auto p=edit+axis*(brush_radius*0.75);
+            if(original(p.x,p.y,p.z))continue;
+            double v=0;
+            ++candidate_probes;
+            if(!sdf.sample(p,rev,v)) {
+                unknown=true;return candidate_probes;
+            }
+            if(v>0.16) {
+                seed=p;outside=true;break;
+            }
+        }
+        if(!outside)return candidate_probes;
         const auto shape=survey_connected_annex(
-            edit.x,edit.y,edit.z,current_head,
+            seed.x,seed.y,seed.z,current_head,
             [&](double x,double y,double z,double& result) {
                 return sdf.sample({x,y,z},rev,result);
             },original);
         unknown=shape.unknown;
-        if(!shape.certified())return shape.probes;
+        if(!shape.certified())return shape.probes+candidate_probes;
         // Do not materialize pristine mass before geometry proves the
         // added volume is connected and outside the old static domain.
         if(!source_exists(source))
@@ -2401,7 +2426,7 @@ private:
             auto i=saved.find(cell);
             if(i==saved.end() ||i->second<volume)saved[cell]=volume;
         }
-        return shape.probes;
+        return shape.probes+candidate_probes;
     }
     // DFL4-R G5: bounded per-frame meshing from SDF-certified annex
     // occupancy. Geometry has no water state; Core remains sole ledger.
