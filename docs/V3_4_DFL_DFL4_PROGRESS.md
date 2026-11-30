@@ -1,5 +1,29 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Retomada após primeira integração Godot — 2026-11-30
+
+```yaml
+branch: v3/fluid-layer
+head_at_checkpoint: 835e9a0ffd7b8a8e1fe6040a5a4f3e1e4ff6a36e
+status: IN_PROGRESS
+A_core: PASS GCC/MSVC 46417406456, double independent source outlet and atomic split/merge transfer fixture
+B_core: PASS GCC/MSVC 46418087245, monotone wet carve, no added mass; construction in occupied water still intentionally blocked
+C_core: PASS GCC/MSVC 46418864420 including independently carved real 1.5m SDF 3D receiver, enlargement and exact ledger
+D_implemented: SDF-clipped basin surface triangles by certified owner; render without arbitrary circular disk in DFL4 mode; GPU visual NOT certified
+native: PASS build + A5, V3.1-3.3, DFL1 on run 46419575891, source d5ffd2b45ee209b45f79e8a94da421721f2c8587
+native_artifact_id: 15379065585
+native_sha256: 6E64A1F0B6484775F0FCE7773385914EA4D27CA5CE938BBCBF05B60B354AB0AA
+gpu_first_run: 46419575891 FAILED only because GDScript driver line 124 had ambiguous inferred native snapshot and harness did not fail fast; process timed out after 200s
+gpu_second_run: 46421247670 FAILED because invalid static call DRIVER.can_instantiate(); runtime source validated correctly against approved DLL
+gpu_next_run: 46421476999 (queued on 835e9a after typed Script.can_instantiate repair)
+next_action: inspect next GPU case stdout/stderr and latest hydraulic snapshot, correct only actual causal failure, then implement DFL4-B safe wet add and DFL4-C full spill/split/merge; core retirement/merge patch prepared but not published
+runner_policy: dedicated fast GPU job reuses 46419575891 DLL/engine with strict source diff; test-only changes no longer trigger full native rebuild
+launcher: DFL4 BLOCKED, historical DFL3.2 only
+human_dependency: NONE
+```
+
+Do NOT report integrated gameplay PASS from these first two attempts: both failed instrumentation, without reaching physical assertions. DFL4-A native/GPU and B/C/D integrated gates still require validation; no DFL5. The history below remains a checkpoint of earlier source states.
+
 ## Incremental checkpoint — topology transactions and wet carve (2026-11-30)
 
 ```yaml
