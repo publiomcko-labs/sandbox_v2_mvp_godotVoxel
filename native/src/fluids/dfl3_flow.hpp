@@ -155,6 +155,16 @@ class FlowRuntime {
     };
     std::optional<PendingAnnex> pending_annex_;
     std::size_t absorbed_annexes_=0;
+    std::map<Id,std::vector<WorldPoint>> annex_surfaces_;
+    struct AnnexMeshJob {
+        std::vector<std::pair<int,int>> sites;
+        std::size_t next=0;
+        std::vector<WorldPoint> triangles;
+        double head=0;
+        std::uint64_t revision=0;
+    };
+    std::map<Id,AnnexMeshJob> annex_mesh_jobs_;
+    std::map<Id,std::pair<std::uint64_t,double>> annex_mesh_stamps_;
     struct DetachedBasin {
         Id id,parent;
         PartitionComponent domain;
@@ -230,13 +240,16 @@ public:
     const std::string& spill_last_state() const {return spill_last_state_;}
     std::size_t spill_last_probes() const {return spill_last_probes_;}
     std::uint64_t spill_last_revision() const {return spill_last_revision_;}
-    bool has_dynamic_water() const {return !routes_.empty();}
+    bool has_dynamic_water() const {
+        return !routes_.empty()||!annex_cells_.empty()||!detached_.empty();
+    }
     std::uint64_t total_admitted() const {return total_admitted_;}
     std::uint64_t total_delivered() const {return total_delivered_;}
     std::size_t pending_openings() const {return candidate_queue_.size();}
     std::size_t activation_count() const {return activations_;}
     std::size_t annex_count() const {return absorbed_annexes_;}
     const auto& annex_geometry() const {return annex_cells_;}
+    const auto& annex_surfaces() const {return annex_surfaces_;}
     struct OpeningDiagnostic {
         int failed_at=-1;
         double sdf=0;
@@ -645,7 +658,11 @@ public:
                     routes_.erase(it);break;
                 }
             ++absorbed_annexes_;
+            annex_mesh_stamps_.erase(patch.source);
         }
+        // SDF-verified surface tiles are extracted from geometric ownership,
+        // never from transport ribbons or a second liquid volume.
+        refresh_annex_surfaces(authority,revision,used);
         report.probes=used+report.aperture_probes;
         report.discovery_total_ms=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-discovery_started).count();
@@ -2303,6 +2320,77 @@ private:
     // All candidate nodes and every edge midpoint are checked against the
     // current VoxelTool SDF. The search only keeps its local frontier for
     // this event; it neither streams terrain nor simulates grid-cell liquid.
+    // DFL4-R G5: bounded per-frame meshing from SDF-certified annex
+    // occupancy. Geometry has no water state; Core remains sole ledger.
+    // On a terrain/head change the stale mesh is evicted immediately and
+    // newly SDF-probed tiles publish only when the local job is complete.
+    void refresh_annex_surfaces(SdfAuthority& sdf,std::uint64_t rev,
+                               std::size_t& used) {
+        constexpr double spacing=0.75;
+        constexpr std::size_t max_sites_per_frame=24;
+        std::size_t remaining=max_sites_per_frame;
+        for(const auto& [owner,cells]:annex_cells_) {
+            if(!remaining)break;
+            const auto& reservoir=core_.reservoir(owner);
+            const double head=reservoir.head();
+            const auto prior=annex_mesh_stamps_.find(owner);
+            const bool fresh=prior!=annex_mesh_stamps_.end() &&
+                prior->second.first==rev &&
+                std::abs(prior->second.second-head)<0.15;
+            if(fresh && !annex_mesh_jobs_.contains(owner))continue;
+            auto job_it=annex_mesh_jobs_.find(owner);
+            if(job_it==annex_mesh_jobs_.end() ||
+               job_it->second.revision!=rev ||
+               std::abs(job_it->second.head-head)>=0.15) {
+                AnnexMeshJob job;
+                job.revision=rev;job.head=head;
+                std::set<std::pair<int,int>> unique;
+                for(const auto& [cell,volume]:cells)
+                    if(volume>0)unique.emplace(cell.x,cell.z);
+                job.sites.assign(unique.begin(),unique.end());
+                annex_surfaces_.erase(owner);
+                job_it=annex_mesh_jobs_.insert_or_assign(
+                    owner,std::move(job)).first;
+            }
+            auto& job=job_it->second;
+            while(job.next<job.sites.size() && remaining) {
+                const auto [x,z]=job.sites[job.next];
+                const WorldPoint center{x*spacing,head-0.04,z*spacing};
+                const double half=spacing*0.45;
+                const std::array<WorldPoint,4> corners={{
+                    {center.x-half,center.y,center.z-half},
+                    {center.x+half,center.y,center.z-half},
+                    {center.x+half,center.y,center.z+half},
+                    {center.x-half,center.y,center.z+half}
+                }};
+                double v=0;
+                ++used;
+                if(!sdf.sample(center,rev,v))return;
+                bool can_draw=v>0.16;
+                if(can_draw)for(const auto& q:corners) {
+                    ++used;
+                    if(!sdf.sample(q,rev,v))return;
+                    if(v<=0.16){can_draw=false;break;}
+                }
+                if(can_draw) {
+                    const WorldPoint at{center.x,head+0.025,center.z};
+                    for(std::size_t i=0;i<4;++i) {
+                        auto a=corners[i],b=corners[(i+1)%4];
+                        a.y=at.y;b.y=at.y;
+                        job.triangles.push_back(at);
+                        job.triangles.push_back(a);
+                        job.triangles.push_back(b);
+                    }
+                }
+                ++job.next;--remaining;
+            }
+            if(job.next==job.sites.size()) {
+                annex_surfaces_[owner]=std::move(job.triangles);
+                annex_mesh_stamps_[owner]={rev,head};
+                annex_mesh_jobs_.erase(owner);
+            }
+        }
+    }
     // DFL4-R G1: test a same-owner annex with revisioned SDF before
     // deciding that an open-to-source pit is a separate finite receiver.
     // This is an event-only geometry survey; it owns no mass or liquid cells.

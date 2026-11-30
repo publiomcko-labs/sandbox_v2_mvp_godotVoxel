@@ -27,3 +27,7 @@ Novo levantamento SDF de componente conectado, cercado por terreno, com conexão
 ## G1.2 — runtime físico de reabsorção (a validar)
 
 No momento de estabilização de frente, o runtime tenta certificar por SDF a conexão fechada ao source, com deduplicação entre revisões e resize C(h) conservativo. O commit de absorção/retirada do link ocorre fora da iteração do mapa. Em caso de UNKNOWN/saída local a absorção é negada; não há criação de reservatório fantasma. **Ainda falta superfície e validação de gameplay.**
+
+## G5.0 — superfície do anexo (a validar)
+
+O owner original exporta malha de ocupação anexa: sondagem por célula geométrica certificada, triangulação apenas quando centro e quatro cantos estão em ar no nível atual, orçamento de 24 tiles por frame, cache por revisão/head e retirada imediata em mudança. Godot publica uma malha por owner, sem volume próprio. As seções de front/ribbon e o recorte exato solo–água ainda dependem de mais trabalho; não é G5 PASS.

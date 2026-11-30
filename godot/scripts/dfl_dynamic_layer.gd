@@ -9,6 +9,9 @@ var _lake_fringe_versions: Dictionary = {}
 var _lake_fringe_publications := 0
 var _lake_fringe_unknown := 0
 var _receiver_versions: Dictionary = {}
+var _annex_views: Dictionary = {}
+var _annex_versions: Dictionary = {}
+var _annex_publications := 0
 var _material: StandardMaterial3D
 var _pub_us: Array[int] = []
 var _packing_us: Array[int] = []
@@ -355,6 +358,52 @@ func update_snapshot(snapshot: Dictionary) -> void:
             _receiver_versions.erase(old)
             if is_instance_valid(obsolete):
                 obsolete.queue_free()
+    # G5: annex patches belong to the original lake's material/ledger.
+    # They are SDF-probed mesh triangles, never additional water bodies.
+    var annex_seen:Dictionary={}
+    for body in snapshot.get("annexes",[]):
+        var owner_id:=String(body.get("owner",""))
+        if owner_id.is_empty():
+            continue
+        annex_seen[owner_id]=true
+        var triangles:PackedVector3Array=body.get(
+            "surface_triangles",PackedVector3Array())
+        var annex_view:MeshInstance3D
+        if _annex_views.has(owner_id):
+            annex_view=_annex_views[owner_id]
+        else:
+            annex_view=MeshInstance3D.new()
+            annex_view.name="DFL4R_ConnectedAnnex_%d" % _annex_views.size()
+            annex_view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            add_child(annex_view)
+            _annex_views[owner_id]=annex_view
+        if triangles.size()<3:
+            annex_view.visible=false
+            _annex_versions.erase(owner_id)
+            continue
+        var key:=Vector2(float(body.get("revision",0)),
+            float(body.get("head_m",0)))
+        if _annex_versions.get(owner_id,Vector2(-1,-9999))==key                 and annex_view.visible:
+            continue
+        var arrays:Array=[]
+        arrays.resize(Mesh.ARRAY_MAX)
+        arrays[Mesh.ARRAY_VERTEX]=triangles
+        var indices:=PackedInt32Array()
+        indices.resize(triangles.size())
+        for j in range(triangles.size()):
+            indices[j]=j
+        arrays[Mesh.ARRAY_INDEX]=indices
+        _commit_surface(annex_view,arrays)
+        _annex_versions[owner_id]=key
+        _annex_publications+=1
+    for old_id in _annex_views.keys():
+        if annex_seen.has(old_id):
+            continue
+        var stale:MeshInstance3D=_annex_views[old_id]
+        _annex_views.erase(old_id)
+        _annex_versions.erase(old_id)
+        if is_instance_valid(stale):
+            stale.queue_free()
     _last_update_us=Time.get_ticks_usec()
 
 func get_report() -> Dictionary:
@@ -376,6 +425,9 @@ func get_report() -> Dictionary:
         "publication_max_ms":float(_worst_pub_us)/1000.0,
         "published_surfaces":_published_surfaces,
         "receiver_publications":_receiver_publications,
+        "annex_publications":_annex_publications,
+        "visible_annex_meshes":_annex_views.values().filter(
+            func(v): return is_instance_valid(v) and v.visible).size(),
         "lake_fringe_publications":_lake_fringe_publications,
         "active_lake_fringe_meshes":_lake_fringes.values().filter(
             func(v): return is_instance_valid(v) and v.visible).size(),

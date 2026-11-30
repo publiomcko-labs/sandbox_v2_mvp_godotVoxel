@@ -584,6 +584,20 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             basin_by_id[name]=basin;
         }
         out["basins"]=basin_by_id.values();
+        Array annexes;
+        for(const auto& [owner,triangles]:flow.annex_surfaces()) {
+            Dictionary annex;
+            annex["owner"]=String::utf8(owner.c_str());
+            annex["head_m"]=flow.core().reservoir(owner).head();
+            annex["revision"]=static_cast<int64_t>(flow.terrain_revision());
+            PackedVector3Array mesh;
+            for(const auto& p:triangles)
+                mesh.push_back(Vector3(p.x,p.y,p.z));
+            annex["surface_triangles"]=mesh;
+            annexes.push_back(annex);
+        }
+        out["annexes"]=annexes;
+        out["annex_count"]=static_cast<int64_t>(flow.annex_count());
         out["dfl4_domains"]=flow.domain_survey_mode();
         out["spill_last_state"]=String::utf8(flow.spill_last_state().c_str());
         out["spill_last_probes"]=static_cast<int64_t>(flow.spill_last_probes());
