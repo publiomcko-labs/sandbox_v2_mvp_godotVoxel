@@ -60,6 +60,8 @@ jobs:
           /tmp/dfl4-edit-preview
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_wet_add.cpp -o /tmp/dfl4-wet-add
           /tmp/dfl4-wet-add
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_partition.cpp -o /tmp/dfl4-partition
+          /tmp/dfl4-partition
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl2_bootstrap.cpp -o /tmp/dfl2-bootstrap
           /tmp/dfl2-bootstrap
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src -I .deps/json/single_include tests/v3/test_dfl2_materials.cpp -lcrypto -o /tmp/dfl2-materials
@@ -153,6 +155,10 @@ jobs:
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_wet_add.cpp /Fe:dfl4-wet-add.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl4-wet-add.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_partition.cpp /Fe:dfl4-partition.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4-partition.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl2_bootstrap.cpp /Fe:dfl2-bootstrap.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1

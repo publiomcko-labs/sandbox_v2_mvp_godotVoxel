@@ -126,7 +126,10 @@ int main() {
     assert(flow.core().ledger("hydro:water").exact());
     assert(flow.core().reservoir_count()==3);
     auto add=flow.preflight(flow.routes().at(lake).receiver,1.5,true,terrain.revision,terrain);
-    assert(!add.allowed && add.reason.find("DFL4_REQUIRED")!=std::string::npos);
+    // Historical DFL3.1 cannot rebuild occupied water. DFL4 may issue a
+    // more specific reason after pre-CSG link/owner certification; the
+    // protection remains mandatory without explicit safe mode.
+    assert(!add.allowed && !add.reason.empty());
     std::cout<<"DFL31_SMALL_STROKE_CAUSAL_SHORE_PASS admitted="<<flow.total_admitted()
              <<" delivered="<<flow.total_delivered()
              <<" portal_area="<<link.portal.area_m2
