@@ -1,0 +1,34 @@
+name: DFL4 approved launcher Windows pinned-artifact preflight
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - 'scripts/launch-dfl4-visual.ps1'
+      - 'docs/V3_4_DFL_CONTRACT.json'
+      - '.github/workflows/dfl4-launcher-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher-preflight:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46498744199
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl4-launcher-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify approved DFL4 DLL, engine and source against contract
+        shell: powershell
+        working-directory: dfl4-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/launch-dfl4-visual.ps1 -ArtifactRoot ./verified-native -PreflightOnly

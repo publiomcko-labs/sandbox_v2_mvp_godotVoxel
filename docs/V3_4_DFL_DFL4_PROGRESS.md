@@ -1,5 +1,31 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Fechamento automatizado — A–D PASS, launcher CI pendente (2026-11-30)
+
+```yaml
+status: AUTOMATED_A_D_PASS_HUMAN_PENDING
+runtime_pin: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3
+core_run: 46498531916 PASS
+native_run: 46498744199 PASS
+native_artifact: 15415651598
+gpu_final_run: 46513359543 PASS
+gpu_final_artifact: 15423873206
+gpu_final_source: 8743ce06a573eae29e148000660d0dda481c1f31
+gpu_A: six exits, four finite owners
+gpu_B: wet carve + build and split/merge 3014L, 1.5m full-sever 1313L FIFO deferred before mutation
+gpu_C: two SDF certified spills 1638+16L delivered at gate; ledger exact
+gpu_D: sampled basin SDF 91 known/0 unknown, no deeply-solid samples; FIFO dry-gap contract and five screenshots, publication p95 0.199ms
+benchmark_run: 46512686917 PASS
+benchmark_fps_loss_pct: 0.001305
+benchmark_p95_delta_ms: 0.183
+benchmark_p99_delta_ms: 1.180001
+benchmark_limitation: old 6m ON/OFF fixture; GPU feature uses 1.5m
+launcher: pinned preflight workflow pending
+human_review: PENDING, close-up angular bank surfaces; no claim of human PASS
+next_action: verify DFL4 launcher positive preflight and record run_id; provide manual command; STOP before DFL5
+```
+
+
 ## Checkpoint final candidato — parser, cadeia GPU e benchmark (2026-11-30 18h BRT)
 
 ```yaml

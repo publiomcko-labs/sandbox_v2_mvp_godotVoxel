@@ -1,5 +1,12 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Estado vivo do avaliador — DFL4 automatizada A–D PASS (2026-11-30)
+
+**Decisão:** encerramento dos gates automatizáveis A–D após revalidação final. Source runtime `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3` é idêntico à DLL do run `46498744199`; HEAD subsequentes são testes, workflows e documentação. Parser corrigido em `e7978dba`. Core `46498531916` GCC/MSVC PASS; GPU cadeia `46513359543` PASS, 88/92 normais (4 no_effect), 6 saídas, 4 proprietários, dois spills 1638L+16L, split/merge 3014L, ledger exato; ocupação FIFO 1313L interrompida conservativamente antes de alterar revisão; 91 sondagens SDF conhecidas das superfícies sem interseções profundas. Benchmark `46512686917` PASS: perda FPS 0,001305%, p95 +0,183ms, p99 +1,180ms; **metodologia comparativa histórica de 6m**, não confundir com 1,5m funcional. Artefatos: native 15415651598, GPU 15423873206, benchmark 15423613051. Relatório [DFL4_RESULTS](V3_4_DFL_DFL4_RESULTS.md).
+
+**Status:** DFL4 PASS **automatizado** no contrato. Human visual review = PENDING, com irregularidades angulares em close-up e perspetiva baixa; o proprietário não aprovou estética/gameplay livre. DFL5 **não iniciado**, main intocada. Próxima ação de orquestração: verificar workflow preflight pinado do launcher e registrar run; encaminhar o comando ao proprietário. Se a avaliação revelar regressão, retomar DFL4 com vídeo/snapshot e não mascarar pela aprovação CI. Sem migração para DFL5 sem autorização.
+
+
 ## Estado vivo do avaliador — DFL4 após segunda execução (2026-11-30)
 
 ### Decisão de orquestração — prompt de continuação emitido

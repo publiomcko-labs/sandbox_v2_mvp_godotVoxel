@@ -8,9 +8,14 @@ $ProgressPreference='SilentlyContinue'
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $branch=(& git -C $root branch --show-current).Trim()
-if($LASTEXITCODE -ne 0 -or $branch -ne 'v3/fluid-layer') {
+$onPinnedRunner=($env:GITHUB_ACTIONS -eq 'true' -and
+    $env:GITHUB_REF -eq 'refs/heads/v3/fluid-layer')
+if($LASTEXITCODE -ne 0 -or
+    ($branch -ne 'v3/fluid-layer' -and -not $onPinnedRunner)) {
     throw 'DFL4 human evaluation requires the authorized v3/fluid-layer branch'
 }
+# Actions checkout is intentionally detached at the exact triggering SHA.
+# Accept it only on a trusted branch event; humans still need the real branch.
 $contract=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_CONTRACT.json') -Raw | ConvertFrom-Json
 $stage=@($contract.stages | Where-Object {$_.id -eq 'DFL4'})
 if($stage.Count -ne 1 -or $stage[0].status -ne 'PASS') {

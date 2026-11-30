@@ -1,3 +1,13 @@
+# ED-DFL — DFL4 automatizada PASS, revisão humana pendente (2026-11-30)
+
+**Escopo autorizado encerrado em gates automatizáveis A–D.** Branch `v3/fluid-layer`, source runtime `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3`, Core GCC/MSVC `46498531916` PASS, Native+GPU `46498744199` PASS, cadeia GPU final `46513359543` PASS, benchmark pareado `46512686917` PASS. 88 edições aceitas, 4 no_effect, 4 proprietários finitos, 6 saídas, 2 spills causais, split/merge 3.014 L, 1.313 L em um link interceptado protegido por preflight, 91 amostras SDF de superfície sem interseção profunda, ledger inteiro exato. Relatório e ressalvas em [DFL4_RESULTS](V3_4_DFL_DFL4_RESULTS.md). 
+
+**Aprovação humana NÃO emitida.** Os PNGs mostram ligação física, mas triangulação grosseira e visão lateral baixa; avaliação livre pelo proprietário é a próxima decisão. O benchmark ON/OFF mede quatro pinceladas históricas de 6 m; o gameplay funcional usou 1,5 m. Nenhum journal, save/reopen de água ou oceano editado até DFL5. `main` permanece intocada e `DFL5` ainda PENDING; uma marca `next_stage=DFL5` no JSON é apenas ponteiro documental, **não autorização de implementação**.
+
+**Launcher:** `scripts/launch-dfl4-visual.ps1`, pin no contrato por SHA/DLL/Godot e artefato Native `15415651598` do run `46498744199`; preflight CI a conferir em workflow DFL4 launcher. Após o preflight, iniciar manualmente pelo PowerShell de um checkout limpo em `v3/fluid-layer`: `powershell -NoProfile -ExecutionPolicy Bypass -File ".\\scripts\\launch-dfl4-visual.ps1"`. É possível fornecer `-ArtifactZip` se o GitHub CLI autenticado não estiver instalado. Captura diagnóstica F9; controle de alimentação G. A sessão é descartável por não haver persistência hidráulica.
+
+---
+
 # ED-DFL — fechamento DFL3.2 (2026-11-30)
 
 ## Avaliação humana DFL3.2 — 2026-11-30: correção estrutural prevista na DFL4
