@@ -1,0 +1,79 @@
+name: DFL3.2 certified-air camera evidence (reuse approved native runtime)
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl32-camera-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dfl32-camera-proof
+  cancel-in-progress: true
+jobs:
+  gpu-camera-proof:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46408654644
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify exact approved runtime sources and reuse locked binary
+        shell: powershell
+        working-directory: dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --quiet e93ef6676888047e3f335bff204c455add2bf54a HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if ($LASTEXITCODE -ne 0) { throw 'Source runtime differs from validated DFL3.2 GPU PASS e93ef667' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
+          Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
+          Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
+          $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
+          if ($sha -ne '004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52') { throw "Validated DLL mismatch $sha" }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (!$?) { throw 'Locked Godot bootstrap failed' }
+          $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw "Pinned Godot mismatch $engine" }
+          Write-Host "DFL32_CAMERA_NATIVE_REUSE_PASS source=e93ef667 dll=$sha engine=$engine"
+      - name: Independently photograph water inside SDF-certified corridor, bend, and pit
+        shell: powershell
+        working-directory: dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach ($scenario in @('open_sky','curve','drop')) {
+            ./scripts/dfl32-geometry-windows.ps1 -Case $scenario -OutputRoot 'reports/generated/dfl32/visual-proof'
+            if (!$?) { throw "DFL32_VISUAL_CAMERA_FAIL $scenario" }
+          }
+          $metadata=[ordered]@{
+            validated_runtime='e93ef6676888047e3f335bff204c455add2bf54a'
+            validated_native_run=46408654644
+            approved_dll_sha256='004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52'
+            visual_harness_commit=((& git rev-parse HEAD).Trim())
+            terrain_fixture='UNCHANGED'
+            camera_only='SDF-certified path and receiver viewpoints'
+            original_gpu_pass_run=46408654644
+          }
+          $root='reports/generated/dfl32/visual-proof'
+          $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'camera_provenance.json') -Encoding UTF8
+          Write-Host "DFL32_CAMERA_PROOF_PASS $root"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl32-camera-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/visual-proof/**/*.png
+            dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/visual-proof/**/*.json
+            dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/visual-proof/**/*.txt
+            !dfl32-camera-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/visual-proof/**/worlds/**
