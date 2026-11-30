@@ -44,6 +44,7 @@ int main(){
     std::cerr<<"DFL4R_B_TO_C_TRACE ticks="<<last_tick
              <<" source_b="<<source_b
              <<" spill_started="<<spill_started
+             <<" spill_outlets="<<active_spills
              <<" second_owned="<<second_owned
              <<" in_c="<<in_c
              <<" routes="<<world.routes().size()
