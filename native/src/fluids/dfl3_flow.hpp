@@ -668,12 +668,42 @@ private:
             return true;
         };
         double bottom=end.y;
+        double above_sdf=0;
+        if(!sample(end,above_sdf) || above_sdf<=0.16) {
+            route.certificate_state="receiver_floor_not_air";
+            return false;
+        }
         bool solid_floor=false;
         for(int j=1;j<=32;++j) {
             const auto p=WorldPoint{end.x,end.y-0.5*j,end.z};
             double value=0;
             if(!sample(p,value))return false;
-            if(value<=-0.12) {bottom=end.y-0.5*(j-1);solid_floor=true;break;}
+            if(value<=-0.12) {
+                // Interpolate the physical SDF crossing between a confirmed
+                // air sample and the solid floor. Keep the first C(h) plane
+                // strictly on the air side; neither a floor shell nor UNKNOWN
+                // can own liquid.
+                const double last_y=end.y-0.5*(j-1);
+                const double frac=std::clamp(
+                    above_sdf/(above_sdf-value),0.0,1.0);
+                const double crossing=last_y-0.5*frac;
+                bottom=crossing+0.20;
+                double confirmed=0;
+                if(!sample({end.x,bottom,end.z},confirmed))return false;
+                if(confirmed<=0.16)bottom=last_y;
+                double final_air=0;
+                if(!sample({end.x,bottom,end.z},final_air))return false;
+                if(final_air<=0.16) {
+                    route.certificate_state="receiver_floor_clearance";
+                    return false;
+                }
+                solid_floor=true;break;
+            }
+            if(value<=0.16) {
+                route.certificate_state="receiver_floor_transition";
+                return false;
+            }
+            above_sdf=value;
         }
         if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
         const double upper=std::min(recipe_.head-0.25,bottom+2.0);
