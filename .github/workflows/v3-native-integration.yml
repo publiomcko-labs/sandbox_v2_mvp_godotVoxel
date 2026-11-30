@@ -31,8 +31,6 @@ on:
       - 'scripts/dfl31*.py'
       - 'scripts/dfl32*.ps1'
       - 'scripts/dfl32*.py'
-      - 'scripts/dfl4*.ps1'
-      - 'godot/tests/dfl4*.gd'
       - 'godot/scripts/dfl_*.gd'
       - 'godot/scenes/v3_dfl*.tscn'
       - 'godot/mods/dfl/**'
@@ -179,7 +177,7 @@ jobs:
             !dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/worlds/**
 
   dfl3-active-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)'))
+    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, '(dfl4)'))
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
