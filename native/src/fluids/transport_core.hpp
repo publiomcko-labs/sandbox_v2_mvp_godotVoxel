@@ -190,6 +190,23 @@ struct Ledger {
                checked_sum(checked_sum(finite_reservoirs,in_flight),inactive_owned);
     }
 };
+// DFL4-A: bounded local topology transaction. Edits name only affected owners
+// and links. Existing parcels remain on their causal link in FIFO order.
+// Creation of an owner is NOT external water injection: owned litres must
+// come from explicit transfers from existing finite reservoirs.
+struct TopologyPatch {
+    struct Create {Id id,material;CapacityCurve capacity;};
+    struct Resize {Id id;CapacityCurve capacity;};
+    struct Transfer {Id from,to;Litres litres;};
+    struct Redirect {Id link_id,source,destination;};
+    std::uint64_t expected_epoch=0, terrain_revision=0;
+    std::vector<Create> creates;
+    std::vector<Resize> resizes;
+    std::vector<Transfer> transfers;
+    std::vector<Redirect> redirects;
+    std::vector<Id> retires;
+    bool fail_before_commit=false; // deterministic rollback fixture
+};
 struct StepReport {
     std::uint64_t tick = 0;
     std::size_t active_links = 0;
@@ -336,6 +353,129 @@ public:
     std::size_t material_count() const {return materials_.size();}
     std::size_t reservoir_count() const {return reservoirs_.size();}
     std::size_t active_link_count() const {return active_.size();}
+    std::uint64_t topology_epoch() const {return topology_epoch_;}
+    // Prepare all touched state locally, check invariants and revision,
+    // then commit once. No global reservoir scan/copy, and no mutation on
+    // invalid, unknown, capacity-conflicting or injected-failure plans.
+    void apply_topology(const TopologyPatch& patch) {
+        ensure(patch.expected_epoch==topology_epoch_,"stale topology epoch");
+        ensure(patch.terrain_revision>0,"missing terrain revision");
+        ensure(patch.creates.size()+patch.resizes.size()+
+               patch.transfers.size()+patch.redirects.size()+
+               patch.retires.size()<=128,"unbounded topology patch");
+        ensure(reservoirs_.size()+patch.creates.size()<=8192,
+               "too many hydraulic owners");
+        std::map<Id,Reservoir> prepared;
+        std::set<Id> fresh,retire;
+        auto get=[&](const Id& id)->Reservoir& {
+            auto it=prepared.find(id);
+            if(it!=prepared.end())return it->second;
+            return prepared.emplace(id,reservoir(id)).first->second;
+        };
+        for(const auto& item:patch.creates) {
+            id_ok(item.id);require_material(item.material);
+            ensure(!reservoirs_.contains(item.id) &&
+                   !prepared.contains(item.id),"created owner already exists");
+            prepared.emplace(item.id,Reservoir{
+                item.id,item.material,ReservoirType::Finite,
+                item.capacity,0,0,Activity::Stable,patch.terrain_revision});
+            fresh.insert(item.id);
+        }
+        for(const auto& item:patch.resizes) {
+            auto& owner=get(item.id);
+            ensure(owner.type==ReservoirType::Finite,
+                   "resize requires finite owner");
+            owner.capacity=item.capacity;
+        }
+        for(const auto& item:patch.transfers) {
+            ensure(item.litres>0 && item.from!=item.to,
+                   "invalid conservative owner transfer");
+            auto& from=get(item.from);
+            auto& to=get(item.to);
+            ensure(from.type==ReservoirType::Finite &&
+                   to.type==ReservoirType::Finite &&
+                   from.material_id==to.material_id,
+                   "incompatible topology owners");
+            ensure(item.litres<=from.litres,"transfer exceeds owned mass");
+            from.litres-=item.litres;
+            to.litres=checked_sum(to.litres,item.litres);
+        }
+        std::map<Id,Link> changed_links;
+        std::map<Id,std::set<Id>> affected_adjacency;
+        auto neighbors=[&](const Id& owner)->std::set<Id>& {
+            auto it=affected_adjacency.find(owner);
+            if(it!=affected_adjacency.end())return it->second;
+            auto old=adjacency_.find(owner);
+            return affected_adjacency.emplace(owner,
+                old==adjacency_.end()?std::set<Id>{}:old->second).first->second;
+        };
+        for(const auto& item:patch.redirects) {
+            ensure(!changed_links.contains(item.link_id),
+                   "duplicate link redirect");
+            auto old=link(item.link_id);
+            const auto& from=get(item.source);
+            const auto& to=get(item.destination);
+            ensure(item.source!=item.destination &&
+                   from.material_id==old.material_id &&
+                   to.material_id==old.material_id,
+                   "invalid topology link endpoint/material");
+            neighbors(old.portal.source).erase(item.link_id);
+            neighbors(old.portal.destination).erase(item.link_id);
+            neighbors(item.source).insert(item.link_id);
+            neighbors(item.destination).insert(item.link_id);
+            old.portal.source=item.source;
+            old.portal.destination=item.destination;
+            old.discharge_remainder=0;
+            changed_links.emplace(item.link_id,std::move(old));
+        }
+        for(const auto& id:patch.retires) {
+            ensure(retire.insert(id).second && !fresh.contains(id),
+                   "duplicate/created retirement");
+            const auto& owner=get(id);
+            ensure(owner.type==ReservoirType::Finite && owner.litres==0 &&
+                   neighbors(id).empty(),"cannot retire wet/connected owner");
+        }
+        for(auto& [id,owner]:prepared) {
+            (void)id;
+            if(retire.contains(owner.id))continue;
+            ensure(owner.litres>=0 && owner.litres<=owner.capacity.maximum(),
+                   "capacity insufficient for redistributed mass");
+            owner.revision=std::max(owner.revision,patch.terrain_revision);
+        }
+        ensure(!patch.fail_before_commit,"injected topology preparation failure");
+        // Staged nodes own their allocations. Existing values/sets are
+        // swapped only after every validation. New map entries use node
+        // handles and allocate nothing during commit.
+        for(const auto& id:fresh)reservoirs_.insert(prepared.extract(id));
+        for(auto& [id,owner]:prepared) {
+            if(!retire.contains(id))std::swap(reservoirs_.at(id),owner);
+        }
+        for(auto& [id,edge]:changed_links)
+            std::swap(links_.at(id),edge);
+        for(const auto& [id,neighbors_unused]:affected_adjacency) {
+            (void)neighbors_unused;
+            if(!adjacency_.contains(id)) {
+                adjacency_.insert(affected_adjacency.extract(id));
+            }
+        }
+        for(auto& [id,neighbors_new]:affected_adjacency)
+            std::swap(adjacency_.at(id),neighbors_new);
+        for(const auto& id:retire) {
+            adjacency_.erase(id);
+            reservoirs_.erase(id);
+        }
+        ++topology_epoch_;
+        for(const auto& [id,edge]:changed_links) {
+            (void)edge;
+            activate(id);
+        }
+        for(const auto& [id,owner]:prepared) {
+            (void)owner;
+            if(!retire.contains(id))wake(id);
+        }
+        for(const auto& id:fresh)wake(id);
+        audit();
+    }
     std::uint64_t clock() const {return clock_;}
     Ledger ledger(const Id& material_id) const {
         require_material(material_id);
@@ -439,6 +579,7 @@ private:
     std::set<Id> active_;
     std::size_t work_budget_;
     std::uint64_t clock_=0;
+    std::uint64_t topology_epoch_=0;
     Id cursor_;
     WetSegment make_segment(const Id& material_id,const SegmentGeometry& part) const {
         ensure(std::isfinite(part.length_m) && part.length_m>0 && part.length_m<=1000 &&
