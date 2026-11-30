@@ -1,5 +1,9 @@
 # ED-DFL — fechamento DFL3.2 (2026-11-30)
 
+## Avaliação humana DFL3.2 — 2026-11-30: correção estrutural prevista na DFL4
+
+O proprietário confirmou escoamento na primeira abertura, mas a escavação não se incorporou/preencheu integralmente; edições seguintes junto ao receptor foram deferidas com `DFL4_REQUIRED: receiving basin capacity would change`; outra abertura no mesmo lago não escoou. As imagens apresentam segmentos azuis angulosos e cavidade parcialmente seca. O código confirma uma única rota por lago, receptor com curva fixa após certificação e máscara estática pristine; a causa específica da parada do enchimento manual não foi confirmada por telemetria. O PASS automatizado DFL3.2 (runtime `e93ef667`) permanece histórico, não aprovação irrestrita de gameplay. **DFL4 PENDING, planejada para resolver esses sintomas, sem execução autorizada neste checkpoint.** Leia [plano detalhado e critérios DFL4](V3_4_DFL_DFL4_PLAN.md) antes de implementar; A→B→C→D na mesma etapa. Não iniciar DFL5. Não liberar edição removendo preflight sem remap conservativo. 
+
 ## DFL3.2 encerramento automatizado — 2026-11-30
 
 **Status automatizado PASS; revisão humana visual pendente.** Runtime e93ef6676888047e3f335bff204c455add2bf54a. Core [46340543437](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46340543437) GCC/MSVC PASS. Native + 10 cenários GPU, ledger exato e pareado ON/OFF [46408654644](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46408654644) PASS. [Evidência visual suplementar 46412777379](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46412777379) PASS sem rebuild do runtime, fotos do corredor hídrico e da piscina receptora; artefato #15375292626. As imagens de superfície exibem algumas faixas/trechos visuais angulosos e o enquadramento interno é próximo; não substituir inspeção humana da qualidade visual por esses screenshots.

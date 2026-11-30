@@ -1,5 +1,9 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Avaliação humana DFL3.2 — 2026-11-30: correção estrutural prevista na DFL4
+
+O proprietário confirmou escoamento na primeira abertura, mas a escavação não se incorporou/preencheu integralmente; edições seguintes junto ao receptor foram deferidas com `DFL4_REQUIRED: receiving basin capacity would change`; outra abertura no mesmo lago não escoou. As imagens apresentam segmentos azuis angulosos e cavidade parcialmente seca. O código confirma uma única rota por lago, receptor com curva fixa após certificação e máscara estática pristine; a causa específica da parada do enchimento manual não foi confirmada por telemetria. O PASS automatizado DFL3.2 (runtime `e93ef667`) permanece histórico, não aprovação irrestrita de gameplay. **DFL4 PENDING, planejada para resolver esses sintomas, sem execução autorizada neste checkpoint.** Leia [plano detalhado e critérios DFL4](V3_4_DFL_DFL4_PLAN.md) antes de implementar; A→B→C→D na mesma etapa. Não iniciar DFL5. Não liberar edição removendo preflight sem remap conservativo. 
+
 ## Protocolo de orquestração e retomada — obrigatório
 
 Leia primeiro [SANDBOX_PROJECT_ORCHESTRATOR.md](SANDBOX_PROJECT_ORCHESTRATOR.md). Define o comportamento permanente de novos avaliadores/orquestradores e executores, inclusive recuperação sem aviso de limite de contexto, verificação de HEAD/Actions, papéis, critérios de parada, prompts e checkpoints incrementais. Não dependa do histórico do chat.

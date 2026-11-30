@@ -27,3 +27,7 @@ Definir cenário de referência desde DFL0. Usar 1080p se viável no runner alvo
 ## Política de encerramento
 
 DFL6 é a saída arquitetural e funcional da V3.4; não comparar com H14/híbrido como critério, nem voltar a eles para salvar etapa. Não modificar metas sem autorização. Se uma etapa apresentar regressão, corrigir ou reverter e conservar checkpoint; após duas intervenções focais sem benefício, documentar causa/alternativas, escolher abordagem estrutural nova ou HOLD explícito. Não prolongar indefinidamente a V3.4. Gates gerais do projeto não mudam; V3.5 inicia somente após aceite DFL6 ou decisão explícita do proprietário.
+
+## Detalhamento DFL4 — após avaliação humana DFL3.2
+
+A especificação executável de DFL4 está em [V3_4_DFL_DFL4_PLAN.md](V3_4_DFL_DFL4_PLAN.md). A DFL3.2 passou nos cenários automatizados, porém a avaliação humana de 2026-11-30 constatou enchimento incompleto, bloqueio do receptor molhado e ausência de fluxo na segunda abertura do mesmo lago. O runtime possui limitações deliberadas de owner/rota/capacidade e renderização que DFL4 deve superar. Executar A (core e múltiplas saídas), B (remapeamento de edições), C (fill/spill/merge e split), D (superfície contínua) como subgates de uma etapa DFL4 completa. Os critérios quantitativos e invariantes acima permanecem; DFL5 não autorizada. Não repetir DFL3.x por ajuste de fixture. DFL4 permanece PENDING até autorização e implementação.
