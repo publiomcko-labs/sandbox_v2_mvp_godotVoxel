@@ -213,16 +213,20 @@ func _capture(kind:String) -> void:
     _capture_in_flight=true
     var center:=_position(0.0,float(cfg["lake_radius_m"])+3.0,0.0)
     var head:=float(cfg["lake_head_m"])-1.0
+    var proven_route:PackedVector3Array=PackedVector3Array()
+    var split_surface:PackedVector3Array=PackedVector3Array()
     for item in _last_routes:
-        if String(item.get("receiver_id",""))==_first_receiver:
+        if String(item.get("receiver_id",""))==_first_receiver and not bool(item.get("is_spill",false)):
             center=item.get("receiver_center",center)
             head=float(item.get("receiver_head_m",head))
+            proven_route=item.get("points",PackedVector3Array())
             break
     if kind=="split":
         for basin in _last_snapshot.get("basins",[]):
             if String(basin.get("component",""))=="detached_partition":
                 center=basin.get("center",center)
                 head=float(basin.get("head_m",head))
+                split_surface=basin.get("surface_triangles",PackedVector3Array())
                 break
     var eye:Vector3
     var target:Vector3
@@ -232,18 +236,38 @@ func _capture(kind:String) -> void:
         eye=Vector3(center.x-4.0,
             float(cfg["lake_head_m"])+25.0,center.z-3.8)
         target=Vector3(center.x,head-0.12,center.z)
-    elif kind=="receiver":
-        eye=Vector3(center.x-1.4,
-            float(cfg["lake_head_m"])+20.0,center.z+1.6)
-        target=Vector3(center.x,head-0.10,center.z)
+    elif kind=="receiver" or kind=="lateral":
+        # Use the verified SDF-air input trajectory, not a guessed high
+        # point which may be behind solid cave roof or a cliff.
+        eye=center+Vector3(0.0,0.30,0.0)
+        if not proven_route.is_empty():
+            var selected:int=proven_route.size()-1
+            var closest:=1.0e12
+            for i in range(proven_route.size()):
+                var point:Vector3=proven_route[i]
+                var penalty:=maxf(0.0,head-point.y)*3.0
+                var score:=absf(point.y-head-0.30)+penalty+0.02*point.distance_to(center)
+                if score<closest:
+                    selected=i
+                    closest=score
+            eye=proven_route[selected]+Vector3(0.0,0.12,0.0)
+        if kind=="lateral":
+            eye+=Vector3(0.12,0.10,-0.10)
+            target=Vector3(center.x-0.55,head+0.01,center.z-0.35)
+        else:
+            target=Vector3(center.x,head+0.01,center.z)
     elif kind=="split":
-        eye=Vector3(center.x-2.5,
-            float(cfg["lake_head_m"])+22.0,center.z-2.0)
-        target=Vector3(center.x,head-0.10,center.z)
-    else:
-        # Oblique view remains as a separate true in-pocket perspective.
-        eye=Vector3(center.x+0.10,head+0.40,center.z+0.32)
-        target=Vector3(center.x-0.85,head-0.13,center.z-0.60)
+        # Directly inspect a measured child-water triangle from the
+        # detached owner's authoritative SDF surface. This camera has
+        # a genuine SDF-air reference even under a cave ceiling.
+        if split_surface.size()>=3:
+            var middle:int=3*int(floor(float(split_surface.size()-3)/6.0))
+            var pivot:Vector3=(split_surface[middle]+split_surface[middle+1]+split_surface[middle+2])/3.0
+            eye=pivot+Vector3(-0.18,0.30,-0.18)
+            target=pivot+Vector3(0.7,-0.10,0.55)
+        else:
+            eye=Vector3(center.x+0.10,head+0.30,center.z+0.10)
+            target=Vector3(center.x-0.50,head-0.10,center.z-0.50)
     player.global_position=eye
     camera.fov=75.0
     camera.make_current()
@@ -268,6 +292,7 @@ func _capture(kind:String) -> void:
     _camera_viewpoints.append({
         "kind":kind,"eye":eye,"target":target,"head_m":head,
         "water_visible_candidate":kind!="overview",
+        "view_provenance":"certified SDF link nodes or detached SDF water triangle" if kind!="overview" else "high terrain overview",
         "frame_gpu_synchronized":true
     })
     _capture_in_flight=false
