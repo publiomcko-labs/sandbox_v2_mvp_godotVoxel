@@ -145,6 +145,11 @@ func _ready() -> void:
         if not dfl_enabled or not session.enable_dfl3(world):
             _fatal("DFL3 enable: " + session.get_last_error())
             return
+        if OS.get_environment("DFL4_DOMAIN_MODE") == "1":
+            if not session.dfl4_enable_domains(true):
+                _fatal("DFL4 domain enable: " + session.get_last_error())
+                return
+            print("DFL4_REAL_SDF_DOMAIN_MODE_ENABLED")
         dynamic_layer = DFL_DYNAMIC.new()
         dynamic_layer.configure()
         world.add_child(dynamic_layer)

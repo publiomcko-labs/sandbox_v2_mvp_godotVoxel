@@ -220,6 +220,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_cave_json"), &V3WorldSession::get_cave_json);
     ClassDB::bind_method(D_METHOD("get_fluid_json"), &V3WorldSession::get_fluid_json);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
+    ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
     ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
     ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
     ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
@@ -360,6 +361,19 @@ bool V3WorldSession::enable_dfl3(WorldBootstrap *world) {
         last_error_=String();
         return true;
     }catch(const std::exception& e){last_error_=String::utf8(e.what());return false;}
+}
+bool V3WorldSession::dfl4_enable_domains(bool enabled) {
+    if(!state_ || !state_->hydro_enabled || !state_->hydro) {
+        last_error_="DFL4 domain runtime not initialized";
+        return false;
+    }
+    if(state_->hydro->has_dynamic_water()) {
+        last_error_="DFL4 domain mode must be set before first terrain edit";
+        return false;
+    }
+    state_->hydro->set_domain_survey_mode(enabled);
+    last_error_=String();
+    return true;
 }
 bool V3WorldSession::dfl3_set_gate(const String &owner,bool open) {
     if(!state_ || !state_->hydro_enabled || !state_->hydro)return false;

@@ -36,6 +36,7 @@ public:
                   const String &cave_root,const String &cave_profile,
                   const String &fluid_root,const String &fluid_profile);
     bool enable_dfl3(WorldBootstrap *world);
+    bool dfl4_enable_domains(bool enabled);
     Dictionary dfl3_step(WorldBootstrap *world,int64_t elapsed_ns);
     Dictionary dfl3_snapshot() const;
     bool dfl3_has_flow() const;
