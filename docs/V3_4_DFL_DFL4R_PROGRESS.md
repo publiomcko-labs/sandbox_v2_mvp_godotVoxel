@@ -43,3 +43,7 @@ Em vez de parar no limite estrutural de 64 segmentos do FIFO, um reach completam
 ## G1.3 — escavação direta sem link (a validar)
 
 Preflight autoriza remoções monotônicas dentro da margem procedural mesmo antes de abrir um canal. O commit do terreno enfileira levantamento SDF local; se for anexo conectado/fechado, a C(h) do source original recebe delta deduplicado via TopologyPatch; sem recipiente ou link. UNKNOWN é reavaliado; saída aberta não é tratada como anexo. Falta cenário E2E com brush 1.5m, screenshot e orçamento R7.
+
+## Contrato R1 parcial — brush natural 1.5m
+
+Adicionado `test_dfl4r_direct_annex.cpp`: terreno de lago com perfil procedural monotônico, brush normal fechado dentro da margem original, sem recipient/link prévio, volume inicial preservado, C(h) cresce, nível do mesmo owner desce, link count zero e ledger exato. Evidência GCC/MSVC pendente e R1 visual/GPU ainda obrigatório.
