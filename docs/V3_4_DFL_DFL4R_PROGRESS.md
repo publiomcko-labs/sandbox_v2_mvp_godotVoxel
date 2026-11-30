@@ -31,3 +31,7 @@ No momento de estabilização de frente, o runtime tenta certificar por SDF a co
 ## G5.0 — superfície do anexo (a validar)
 
 O owner original exporta malha de ocupação anexa: sondagem por célula geométrica certificada, triangulação apenas quando centro e quatro cantos estão em ar no nível atual, orçamento de 24 tiles por frame, cache por revisão/head e retirada imediata em mudança. Godot publica uma malha por owner, sem volume próprio. As seções de front/ribbon e o recorte exato solo–água ainda dependem de mais trabalho; não é G5 PASS.
+
+## G2.1 — reaches continuáveis (a validar)
+
+Em vez de parar no limite estrutural de 64 segmentos do FIFO, um reach completamente certificado recebe endpoint de trânsito finito, geometricamente limitado e inicialmente vazio; o próximo link causal começa em seguida, sem duplicar litros. O placeholder não referenciado é retirado. O relé não aparece como falsa bacia. Requer caso independente de mais de 47m com água real, regressão GCC/MSVC e GPU para validar desempenho/fairness; R2 ainda pendente.

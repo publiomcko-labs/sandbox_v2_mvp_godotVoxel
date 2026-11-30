@@ -369,6 +369,20 @@ public:
         link.portal.open=open; 
         activate(id);
     }
+    // An endpoint placeholder is not a permanent reservoir. Remove it
+    // after its last provisional link is certified against an actual owner.
+    void retire_unlinked_boundary(const Id& id) {
+        const auto& r=reservoir(id);
+        ensure(r.type==ReservoirType::FixedHead,
+               "cannot retire finite water as unresolved boundary");
+        const auto adjacent=adjacency_.find(id);
+        ensure(adjacent==adjacency_.end() ||adjacent->second.empty(),
+               "cannot retire referenced boundary");
+        if(adjacent!=adjacency_.end())adjacency_.erase(adjacent);
+        reservoirs_.erase(id);
+        ++topology_epoch_;
+        audit();
+    }
     void set_fixed_head(const Id& id,double h) {
         ensure(std::isfinite(h) && std::abs(h)<100000, "invalid boundary level");
         auto& r=reservoir_mut(id);

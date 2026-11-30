@@ -541,7 +541,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 route.certified ?
                     flow.core().reservoir(l.portal.destination).capacity.maximum():0);
 
-            if(route.certified && !route.is_spill) {
+            if(route.certified && !route.is_spill && !route.reach_relay) {
                 const auto& receiver=flow.core().reservoir(
                     l.portal.destination);
                 Dictionary basin;

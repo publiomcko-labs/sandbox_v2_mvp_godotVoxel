@@ -72,6 +72,7 @@ struct Route {
     Id id,source,placeholder;
     bool is_spill=false;
     bool autonomous=false;
+    bool reach_relay=false; // bounded physical transit stage, not a pond
     std::vector<WorldPoint> points;
     std::vector<WorldPoint> visual_points;
     WorldPoint direction;
@@ -594,6 +595,7 @@ public:
                 }
             }
             if(domain_survey_mode_ && route.certified &&
+               !route.is_spill && !route.reach_relay &&
                (route.lake_fringe_revision!=revision ||
                 std::abs(route.lake_fringe_head-
                          core_.reservoir(route.source).head())>0.22)) {
@@ -2441,6 +2443,66 @@ private:
         route.certificate_state="annex_connected_same_owner";
         return true;
     }
+    // DFL4-R G2: a 64-segment FIFO capacity is a bounded *reach*,
+    // never a physical end of the water body. Certify a small, known
+    // transit cross-section and open a downstream causal continuation.
+    // The intermediate owner starts at zero litres and is fed only from
+    // the already-wet upstream FIFO: exact ledger is unchanged.
+    void continue_long_reach(Route& route,std::uint64_t rev,
+                             GravityProposal proposal,WorldPoint next) {
+        const auto tip=route.points.back();
+        const auto area=proposal.area_m2;
+        ensure(area>0.01 &&area<=128.0,"invalid SDF reach area");
+        std::uint64_t code=14695981039346656037ULL;
+        const Id identity=route.id+"@"+std::to_string(rev);
+        for(const unsigned char c:identity) {
+            code^=c;code*=1099511628211ULL;
+        }
+        const Id relay="dfl4r:reach:"+std::to_string(code);
+        const Id new_link="dfl4r:continuation:"+std::to_string(code);
+        const Id pending="dfl4r:pending:"+std::to_string(code);
+        ensure(!routes_.contains(new_link),"reach continuation collision");
+        const auto& old=core_.link(route.id);
+        const Id material=old.material_id;
+        const auto previous=old.portal.destination;
+        const Litres stage_capacity=std::max<Litres>(
+            1,static_cast<Litres>(std::llround(area*0.75*1000.0)));
+        core_.add_finite(relay,material,
+            CapacityCurve({{tip.y-0.15,0},{tip.y+0.60,stage_capacity}}),
+            0,rev);
+        core_.certify_endpoint(route.id,relay);
+        core_.retire_unlinked_boundary(previous);
+        core_.add_fixed_head(pending,material,next.y-0.5,rev);
+        Portal gate;
+        gate.id=new_link;
+        gate.source=relay;
+        gate.destination=pending;
+        gate.material_id=material;
+        gate.sill_m=tip.y-0.10;
+        gate.area_m2=area;
+        gate.max_lps=12000.0;
+        OneSegment first({length(next-tip),area,
+            std::max(0.0,tip.y-next.y)});
+        core_.add_link(new_link,gate,first,false);
+        route.certified=true;
+        route.reach_relay=true;
+        route.certificate_state="gravity_reach_continued";
+        route.receiver=tip;
+        Route following;
+        following.id=new_link;
+        following.source=relay;
+        following.placeholder=pending;
+        following.is_spill=true; // no pristine-source fringe on the relay
+        following.autonomous=true;
+        following.revision=rev;
+        following.lake_center=tip;
+        following.last_edit=route.last_edit;
+        following.points={tip,next};
+        following.visual_points=following.points;
+        following.half_widths={proposal.width_m*0.5};
+        following.certificate_state="gravity_downstream_reach";
+        routes_.emplace(new_link,std::move(following));
+    }
     // DFL4-R: the new wet tip follows local gravity and verified support.
     // A dry SDF probe never becomes water or a virtual receiving owner.
     void discover_one(Route& route,SdfAuthority& sdf,std::uint64_t rev) {
@@ -2449,13 +2511,6 @@ private:
         const auto& link=core_.link(route.id);
         if(link.segments.empty() || link.segments.back().litres==0) {
             route.certificate_state="gravity_awaiting_wet_front";
-            return;
-        }
-        // Legacy FIFO has a hard segment limit. Expose the missing reach
-        // continuation instead of declaring an invented terminal basin.
-        if(link.segments.size()>=64) {
-            route.certificate_state="gravity_continuation_required";
-            route.blocked_revision=rev;
             return;
         }
         const auto tip=route.points.back();
@@ -2503,6 +2558,10 @@ private:
         const WorldPoint next{proposal.next.x,proposal.next.y,
                               proposal.next.z};
         const auto delta=next-tip;
+        if(link.segments.size()>=64) {
+            continue_long_reach(route,rev,proposal,next);
+            return;
+        }
         core_.append_segment(route.id,
             {length(delta),proposal.area_m2,std::max(0.0,-delta.y)});
         route.points.push_back(next);
