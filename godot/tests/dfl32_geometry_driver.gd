@@ -29,6 +29,18 @@ var _last_snapshot: Dictionary={}
 var _direction:=Vector3.RIGHT
 var _focus:=Vector3.ZERO
 var _widen_boundary_index:=7
+var _gate_closed:=false
+var _closed_at_us:=0
+var _upstream_dry:=false
+var _first_transfer_ms:=-1.0
+var _first_visual_ms:=-1.0
+var _last_frame_us:=0
+var _frames_ms: Array[float]=[]
+var _solver_ms: Array[float]=[]
+var _admitted_at_start:=-1
+var _admitted_at_end:=-1
+var _active_frames:=0
+var _off:=false
 
 func _position(r: float, h: float, tangent: float=0.0) -> Vector3:
     var cx:=float(cfg["lake_center_x_m"])
@@ -45,6 +57,21 @@ func _build_geometry() -> void:
     if scenario=="south": angle=-PI/2.0
     _direction=Vector3(cos(angle),0,sin(angle))
     _focus=_position(radius+2.5,head-1.6)
+    if scenario in ["open_sky","open_sky_off","drain"]:
+        # Visual roof removal is a separate scenario, not a change to the
+        # underground short-channel regression. Same ordinary 1.5m brushes.
+        for i in range(7):
+            var r:=radius-1.8+float(i)*0.85
+            for ceiling_y in [head+3.0,head+1.65,head+0.30]:
+                _strokes.append(_position(r,ceiling_y))
+        for i in range(7):
+            _strokes.append(_position(radius-1.8+float(i)*0.85,
+                head-0.80-0.14*float(i)))
+        for depth in [2.4,3.25,4.1]:
+            _strokes.append(_position(radius+3.0,head-depth))
+        for side in [-1.0,0.0,1.0]:
+            _strokes.append(_position(radius+3.0,head-3.3,side))
+        return
     if scenario=="barrier":
         # An unconnected 1.5m cavity beyond the solid rim must stay dry.
         _strokes.append(_position(radius+4.0,head-0.9))
@@ -84,6 +111,7 @@ func _ready() -> void:
     status=get_parent().get_node("HUD/Status")
     cfg=runtime.fluid_config
     scenario=OS.get_environment("DFL32_CASE")
+    _off=scenario=="open_sky_off"
     _build_geometry()
     var player: Node3D=get_parent().get_node("Player")
     player.global_position=_focus+Vector3(0,19,13)
@@ -95,6 +123,7 @@ func _ready() -> void:
     control.set_process(false)
     control.set_process_unhandled_input(false)
     _start_us=Time.get_ticks_usec()
+    _last_frame_us=_start_us
     print("DFL32_SCENARIO_START name=",scenario," strokes=",_strokes.size(),
         " radius=",BRUSH_RADIUS," gpu=",RenderingServer.get_video_adapter_name())
 
@@ -142,12 +171,21 @@ func _process(_delta: float) -> void:
         elif elapsed>24.0:
             _fail("LOD0 unavailable to real player brush "+str(_index))
             return
-    var snapshot: Dictionary=runtime.session.dfl3_snapshot()
-    _last_snapshot=snapshot
-    if not bool(snapshot.get("ledger_exact",false)):
-        _fail("exact integer mass ledger violated")
-        return
-    var routes: Array=snapshot.get("routes",[])
+    if elapsed>=12.0 and elapsed<=46.0:
+        _frames_ms.append(float(now-_last_frame_us)/1000.0)
+    _last_frame_us=now
+    var snapshot: Dictionary={}
+    var routes: Array=[]
+    if not _off:
+        snapshot=runtime.session.dfl3_snapshot()
+        _last_snapshot=snapshot
+        if not bool(snapshot.get("ledger_exact",false)):
+            _fail("exact integer mass ledger violated")
+            return
+        routes=snapshot.get("routes",[])
+        var timings: Dictionary=runtime.last_dfl3_step
+        if not timings.is_empty():
+            _solver_ms.append(float(timings.get("solver_ms",0.0)))
     if scenario=="barrier" and not routes.is_empty():
         _fail("hydraulic route crosses incomplete solid barrier")
         return
@@ -158,6 +196,30 @@ func _process(_delta: float) -> void:
         _flow_litres=maxi(_flow_litres,int(route.get("admitted_litres",0)))
         _receiver_litres=maxi(_receiver_litres,int(route.get("receiver_volume_litres",0)))
         _max_inflight=maxi(_max_inflight,int(route.get("volume_litres",0)))
+        if int(route.get("admitted_litres",0))>0 and _first_transfer_ms<0:
+            var accept_usec:=int(snapshot.get("accepted_usec",0))
+            if accept_usec>0:
+                _first_transfer_ms=float(now-accept_usec)/1000.0
+        if elapsed>=12.0 and elapsed<=46.0:
+            var admitted:=int(route.get("admitted_litres",0))
+            if _admitted_at_start<0:
+                _admitted_at_start=admitted
+            _admitted_at_end=admitted
+            if int(route.get("volume_litres",0))>0:
+                _active_frames+=1
+        if scenario=="drain":
+            if not _gate_closed and _receiver_litres>0 and _max_inflight>0:
+                if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
+                    _fail("cannot close flow gate")
+                    return
+                _gate_closed=true
+                _closed_at_us=now
+                print("DFL32_GATE_CLOSED admitted=",_flow_litres,
+                    " receiver=",_receiver_litres," inflight=",_max_inflight)
+            if _gate_closed:
+                var wet: Array=route.get("wet",[])
+                if not wet.is_empty() and float(wet[0])<0.00001 and int(route.get("volume_litres",0))>0:
+                    _upstream_dry=true
         _portal_sill=float(route.get("portal_sill_m",0))
         var points: PackedVector3Array=route["points"]
         for point in points:
@@ -170,17 +232,24 @@ func _process(_delta: float) -> void:
                 _area_before=float(route.get("portal_area_m2",0))
             if _index>=_strokes.size() and _area_before>=0:
                 _area_after=float(route.get("portal_area_m2",0))
-    if elapsed>13.0 and _screenshot_count==0:
+    if elapsed>16.0 and _screenshot_count==0:
         _capture("flow")
-    if elapsed>22.0 and _screenshot_count==1:
+    if elapsed>25.0 and _screenshot_count==1:
         _capture("result")
-    if elapsed>30.0:
+    if (elapsed>48.0 and scenario in ["open_sky","open_sky_off"]) or (elapsed>30.0 and scenario not in ["open_sky","open_sky_off"]):
         _finish(0)
+
+func _p95(values: Array[float]) -> float:
+    if values.is_empty():return -1.0
+    var sorted:=values.duplicate()
+    sorted.sort()
+    return sorted[mini(sorted.size()-1,ceili(0.95*sorted.size())-1)]
 
 func _finish(code: int) -> void:
     if _stopped:return
     _stopped=true
-    var render: Dictionary=runtime.dynamic_layer.get_report()
+    var render: Dictionary=runtime.dynamic_layer.get_report() if runtime.dynamic_layer!=null else {}
+    if not _off:_first_visual_ms=float(render.get("edit_to_first_surface_ms",-1.0))
     var fields={
         "scenario":scenario,"status":"PASS" if code==0 else "FAIL",
         "radius_m":BRUSH_RADIUS,"planned_strokes":_strokes.size(),
@@ -191,6 +260,11 @@ func _finish(code: int) -> void:
         "portal_area_after":_area_after,"portal_sill_m":_portal_sill,
         "screenshots":_screenshots,"dynamic_render":render,
         "native_snapshot":_last_snapshot,
+        "first_transfer_ms":_first_transfer_ms,"first_visual_ms":_first_visual_ms,
+        "gate_closed":_gate_closed,"upstream_dry":_upstream_dry,
+        "frames_ms":_frames_ms,"solver_p95_ms":_p95(_solver_ms),
+        "active_frames":_active_frames,
+        "window_admitted_litres":maxi(0,_admitted_at_end-_admitted_at_start) if _admitted_at_start>=0 else 0,
         "gpu":RenderingServer.get_video_adapter_name(),
         "renderer":RenderingServer.get_current_rendering_method()
     }
@@ -198,7 +272,7 @@ func _finish(code: int) -> void:
         code=10
     if code==0 and scenario=="barrier" and (_route_seen or _flow_litres!=0):
         code=11
-    if code==0 and scenario!="barrier":
+    if code==0 and scenario not in ["barrier","open_sky_off"]:
         if not _route_seen or _flow_litres<=0 or _max_inflight<=0 or \
                 int(render.get("published_surfaces",0))<=0:
             code=12
@@ -209,9 +283,22 @@ func _finish(code: int) -> void:
     if code==0 and scenario=="widen" and (
             _area_before<=0 or _area_after<=_area_before):
         code=15
-    if code==0 and scenario in ["short","curve","drop","north","south"] \
+    if code==0 and scenario in ["short","curve","drop","north","south","open_sky","drain"] \
             and _receiver_litres<=0:
         code=16
+    if code==0 and scenario=="drain" and (not _gate_closed or not _upstream_dry or _receiver_litres<=0):
+        code=17
+    if code==0 and scenario=="open_sky" and (
+            _first_transfer_ms<=0 or _first_transfer_ms>250 or
+            _first_visual_ms<=0 or _first_visual_ms>500 or
+            _receiver_litres<=0 or
+            float(render.get("publication_p95_ms",99))>2 or
+            _p95(_solver_ms)>2 or _active_frames<1000):
+        code=18
+    if code==0 and scenario in ["open_sky","open_sky_off"] and _frames_ms.size()<1000:
+        code=19
+    if code==0 and scenario=="open_sky_off" and _route_seen:
+        code=20
     fields["status"]="PASS" if code==0 else "FAIL"
     var file=FileAccess.open(OS.get_environment("DFL32_JSON"),FileAccess.WRITE)
     if file!=null:
