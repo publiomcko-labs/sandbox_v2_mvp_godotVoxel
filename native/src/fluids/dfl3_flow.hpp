@@ -206,7 +206,7 @@ public:
         // candidates; nothing is polled without an event, except UNKNOWN.
         const double angle=std::atan2(intent.direction.z,intent.direction.x);
         const int central=static_cast<int>(std::llround(angle*recipe_.radius));
-        for(int offset=-1;offset<=1;++offset) {
+        for(const int offset:{0,-1,1}) {
             const int bin=central+offset;
             const Id key=intent.lake_id+"#"+std::to_string(bin);
             const double a=static_cast<double>(bin)/recipe_.radius;
@@ -219,6 +219,14 @@ public:
             if(!candidates_.contains(key) && candidates_.size()>=128)
                 continue; // capped pending event memory, no global sweep
             candidates_[key].plan=proposal;
+        }
+        // Most recently edited radial direction is the first candidate.
+        // Neighbour bins are fallbacks for irregular brush patterns and
+        // cannot preempt a straight, certified path.
+        const Id center_key=intent.lake_id+"#"+std::to_string(central);
+        auto main=candidates_.find(center_key);
+        if(main!=candidates_.end() && !main->second.queued) {
+            main->second.queued=true;candidate_queue_.push_front(center_key);
         }
         for(auto& [key,candidate]:candidates_) {
             if(candidate.plan.lake_id==intent.lake_id && !candidate.queued) {
