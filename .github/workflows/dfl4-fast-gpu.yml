@@ -1,0 +1,64 @@
+name: DFL4 isolated GPU revalidation using validated native build
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl4-fast-gpu.yml'
+      - 'godot/tests/dfl4*.gd'
+      - 'scripts/dfl4-gameplay-windows.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dfl4-fast-gpu
+  cancel-in-progress: true
+jobs:
+  single-world:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46419575891
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Validate native runtime identity and pinned compiler output
+        shell: powershell
+        working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --quiet d5ffd2b45ee209b45f79e8a94da421721f2c8587 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if ($LASTEXITCODE -ne 0) { throw 'DFL4 verified native source changed; full native rebuild required' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
+          Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
+          Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
+          $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
+          if ($sha -ne '6E64A1F0B6484775F0FCE7773385914EA4D27CA5CE938BBCBF05B60B354AB0AA') { throw "Native DLL mismatch $sha" }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (!$?) { throw 'Pinned Godot runtime bootstrap failed' }
+          $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw "Godot mismatch $engine" }
+          Write-Host "DFL4_NATIVE_REUSE_PASS runtime=d5ffd2b4 native_run=46419575891 dll=$sha"
+      - name: DFL4 one-world wet editing, two outlets and drain E2E
+        shell: powershell
+        working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.json
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.txt
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.png
+            !dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/worlds/**
