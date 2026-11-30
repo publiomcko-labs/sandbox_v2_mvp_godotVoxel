@@ -1,5 +1,26 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Retomada executora — recertificação geométrica do split (2026-11-30, 13:00 BRT)
+
+```yaml
+objective: DFL4-C physical split without artificial fixture changes; DFL4 A-D remain authorized
+branch: v3/fluid-layer
+baseline_approved: 2043a7dd6a5b01aad5004563c86e1d19fe1921ef (Native/GPU 46434279699 PASS, Core 46434279768 FAIL)
+candidate: ab04ed24681cd64ff02e301473f19f25c798ff28 (diagnostic-only; core pending)
+status: IN_PROGRESS
+implemented: reproducible diagnostics only, tests/v3/test_dfl4_runtime_split.cpp; no production code altered yet
+verified: GCC/MSVC diagnostic run 46455900266 confirms certified receiver x=91.5,z=20.25, old wet footprint z in [18.75,21], 38 samples; newly dug side pocket extends z=26.5 but is NOT included in owner footprint; post-build partition of current owned footprint is one component. Additional run 46456363714 confirms domain revisions advance on first three side edits, but owner Cmax stays 18972L and two slices; later edits do not trigger resurvey.
+pending_runs: fresh direct physical SDF recertification diagnostics on candidate ab04ed2
+last_failure: physical split assertion after two accepted builds; old owner footprint never includes lateral excavations, not a safe basis for creating detached owner
+next_action: inspect fresh survey status, post-SDF side probes and source-cut; repair structural bounded wet-domain growth/inlet ownership, then prove physical split/merge through GCC/MSVC and GPU
+remaining_gates: runtime split/merge, spill arms and sequential receivers, exact link remap, SDF visual continuity, paired ON/OFF, pinned launcher and full A-D acceptance
+human_dependency: NONE
+launcher: DFL4 BLOCKED; historical DFL3.2 remains available
+```
+
+Do not replace the split assertion with a fabricated owner or move the barrier simply to satisfy a fixture. Preserve the accepted native/GPU baseline and exact integer ledgers.
+
+
 ## Checkpoint — subgate C runtime e renderização por owner (2026-11-30)
 ```yaml
 runtime_checkpoint: d8a05643903d7a40b59a5f5ddb378e0dc0500683
