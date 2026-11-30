@@ -17,6 +17,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <cmath>
 #include <optional>
 #include <map>
@@ -438,6 +439,15 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             for(const auto& p:route.points)
                 points.push_back(Vector3(p.x,p.y,p.z));
             data["points"]=points;
+            PackedVector3Array visual_points;
+            for(const auto& p:route.visual_points)
+                visual_points.push_back(Vector3(p.x,p.y,p.z));
+            data["visual_points"]=visual_points;
+            PackedFloat32Array half_widths;
+            for(const auto half:route.half_widths)
+                half_widths.push_back(static_cast<float>(half));
+            data["segment_half_widths"]=half_widths;
+            data["receiver_radius_m"]=route.receiver_radius_m;
             Array wet;
             PackedVector2Array wet_spans;
             const auto& l=flow.core().link(route.id);
