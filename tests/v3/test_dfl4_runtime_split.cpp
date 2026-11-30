@@ -94,6 +94,10 @@ int main() {
                  <<" head="<<fluid.core().reservoir(owner.id).head()
                  <<"\n";
         if(!pre.allowed) {
+            std::cerr<<"DFL4_C_REJECTED_BARRIER reason="<<pre.reason
+                     <<" terrain_rev="<<terrain.revision
+                     <<" created_owners="<<fluid.detached_count()
+                     <<"\n";
             assert(pre.reason.find("UNKNOWN")==std::string::npos);
             continue;
         }
