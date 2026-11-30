@@ -1,5 +1,27 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Estado vivo do avaliador — DFL4 retomada após interrupção (2026-11-30)
+
+Proprietário autorizou finalizar DFL4 A–D por executor e determinou atualização durável do handoff após cada interação relevante do avaliador, inclusive avaliações, decisões, prompts e limites. Avaliador permanece read-only quanto ao runtime; atualizações administrativas isoladas autorizadas. Não iniciar DFL5. O registro abaixo substitui a fotografia DFL4 PENDING anterior, preservada como história.
+
+```yaml
+objective: finalizar DFL4 A-D, sem DFL5
+branch: v3/fluid-layer
+candidate_runtime: 0d5ddc43c59394505051f6d6db55396beaf1422d
+head_before_evaluator_docs: ed756c2644af63b65571ef6cc59601ab9ef0c610
+status: IN_PROGRESS
+verified: Core GCC/MSVC 46466887717 PASS; MSVC log confirms successive physical SDF spills owners=3 links=2 delivered=16569L third_capacity=55946L ledger=1; Native/headless + integrated real GPU 46466887866 PASS, 37 accepted + 2 no_effect, two outlets, capacity 33133->40554L, wet add and exact ledger; native artifact 15400753290, GPU artifact 15401497109
+last_failure: isolated GPU 46466887691 failed BEFORE gameplay at source identity guard (old native artifact); no hydraulic failure inferred; integrated GPU of same candidate passed
+historical_benchmark: 46462368070 PASS with runtime c35efb45, 6m matched brushes, FPS loss 0.0009283%, delta p95 0.003999ms, p99 0.031ms; not final candidate or complete 1.5m workload
+pending_runs: NONE observed in latest runs
+next_action: inspect existing GPU artifact and actual driver coverage first; close only missing A-D gates using latest approved native artifact, including GPU successive spill/new cavity if absent, full link interception/remap, continuous visual proof, final relevant paired benchmark and launcher preflight
+remaining_gates: reconcile plan/contract against actual evidence; inspect PNGs directly; verify same-world chained spill/new receiver and physical classification, visual continuity and solid exclusion, relevant remap edge cases; final performance and pinned launcher; consolidate report/contract/CONTINUATION/handoff
+human_dependency: NONE for automated closure; human gameplay acceptance remains distinct
+launcher: script added at ed756c26; fail-closed until final approved immutable pins and preflight
+```
+
+Do not rerun full Native merely because isolated GPU was red: latest Native already built and passed integrated GPU at 0d5ddc43. Reuse exact artifact only after verifying identity. Existing GPU PASS summary does not independently prove chained spill in GPU or every visual criterion. Evaluator has read job logs, not latest PNGs. Preserve all earlier evidence; do not loosen gates. New executor must recheck live HEAD/Actions, continue loop until DFL4 automated closure or genuine blocker, prepare pinned launcher for owner review, and stop before DFL5.
+
 ## Avaliação humana DFL3.2 — 2026-11-30: correção estrutural prevista na DFL4
 
 O proprietário confirmou escoamento na primeira abertura, mas a escavação não se incorporou/preencheu integralmente; edições seguintes junto ao receptor foram deferidas com `DFL4_REQUIRED: receiving basin capacity would change`; outra abertura no mesmo lago não escoou. As imagens apresentam segmentos azuis angulosos e cavidade parcialmente seca. O código confirma uma única rota por lago, receptor com curva fixa após certificação e máscara estática pristine; a causa específica da parada do enchimento manual não foi confirmada por telemetria. O PASS automatizado DFL3.2 (runtime `e93ef667`) permanece histórico, não aprovação irrestrita de gameplay. **DFL4 PENDING, planejada para resolver esses sintomas, sem execução autorizada neste checkpoint.** Leia [plano detalhado e critérios DFL4](V3_4_DFL_DFL4_PLAN.md) antes de implementar; A→B→C→D na mesma etapa. Não iniciar DFL5. Não liberar edição removendo preflight sem remap conservativo. 
