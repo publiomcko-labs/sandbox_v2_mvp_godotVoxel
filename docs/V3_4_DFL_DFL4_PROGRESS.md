@@ -1,5 +1,22 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Checkpoint — subgate C runtime e renderização por owner (2026-11-30)
+```yaml
+runtime_checkpoint: d8a05643903d7a40b59a5f5ddb378e0dc0500683
+core_stage_c_run: 46428921082
+core_stage_c: PASS GCC/MSVC
+native_stage_c_run: 46428921198
+native_stage_c: PASS
+gpu_stage_c: PASS historical one-world 32 edits, 2 outlets and wet solid, NOT split/merge
+native_snapshot_renderer_run: 46429624880
+native_snapshot_renderer: PASS native+Windows GPU; exposes per-owner basin geometry including detached tombstones and F9 diagnostic export
+native_dll_sha256: 96D1016A31F0F09CE948F9FFC8A2C812500A06E72751BE9940D865B8175036EB
+godot_sha256: 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+next: run independent physical 1.5m neck split/rejoin GCC/MSVC; compare with real GPU split, repair causal failures; review frame-synchronized eye-level screenshots; spill still missing; benchmark and launcher still BLOCKED.
+approval: DFL4 IN_PROGRESS
+```
+DFL4-C code physically prepares a local SDF partition, redistributes integer-owned litres and eventually reunites fragments on local edit events. The previous GPU scenario did not force that partition, so do not claim runtime split/merge proof yet. DFL4-D per-owner mesh is published but its unobstructed visibility remains unproven.
+
 ## Continuação executora — correlação de falhas 2026-11-30 10:24 BRT
 
 ```yaml

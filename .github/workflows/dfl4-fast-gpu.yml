@@ -25,7 +25,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46424799940
+          run-id: 46429624880
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
@@ -34,19 +34,19 @@ jobs:
         working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference='Stop'
-          & git diff --quiet 43a542621c736fdd52c1ba323e4a260d3a8656be HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          & git diff --quiet d8a05643903d7a40b59a5f5ddb378e0dc0500683 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
           if ($LASTEXITCODE -ne 0) { throw 'DFL4 verified native source changed; full native rebuild required' }
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
           Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
           Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
           $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
-          if ($sha -ne '88A91CDB893619AB881243D076AADBAAEFFFFFB12EDB7A45F7506AC22CB1B45D') { throw "Native DLL mismatch $sha" }
+          if ($sha -ne '96D1016A31F0F09CE948F9FFC8A2C812500A06E72751BE9940D865B8175036EB') { throw "Native DLL mismatch $sha" }
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if (!$?) { throw 'Pinned Godot runtime bootstrap failed' }
           $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
           if ($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw "Godot mismatch $engine" }
-          Write-Host "DFL4_NATIVE_REUSE_PASS runtime=43a54262 native_run=46424799940 dll=$sha"
+          Write-Host "DFL4_NATIVE_REUSE_PASS runtime=d8a05643 native_run=46429624880 dll=$sha"
       - name: DFL4 one-world wet editing, two outlets and drain E2E
         shell: powershell
         working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}

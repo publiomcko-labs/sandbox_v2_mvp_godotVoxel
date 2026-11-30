@@ -1,0 +1,120 @@
+#include "fluids/dfl3_flow.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <vector>
+using namespace sandbox::fluids;
+
+struct RealSdf final:SdfAuthority {
+    struct Brush {WorldPoint center;bool add;};
+    StaticRecipe recipe;
+    std::vector<Brush> edits;
+    std::uint64_t revision=0;
+    bool sample(WorldPoint p,std::uint64_t rev,double& value) override {
+        if(rev!=revision)return false;
+        const double radial=std::hypot(p.x-recipe.center_x,
+                                       p.z-recipe.center_z);
+        value=radial<recipe.radius-1.45 &&
+              p.y<recipe.head-0.08?2.5:-2.5;
+        for(const auto& brush:edits) {
+            const double sdf=length(p-brush.center)-1.5;
+            value=brush.add?std::min(value,sdf):
+                            std::max(value,-sdf);
+        }
+        return true;
+    }
+    void apply(WorldPoint p,bool add) {
+        edits.push_back({p,add});++revision;
+    }
+};
+static void step(FlowRuntime& fluid,RealSdf& terrain,int n) {
+    for(int i=0;i<n;++i) {
+        fluid.step(50000000ULL,2,terrain,terrain.revision);
+        fluid.audit();
+    }
+}
+static void edit(FlowRuntime& fluid,RealSdf& terrain,WorldPoint p,
+                 bool solid) {
+    const auto plan=fluid.preflight(p,1.5,solid,
+                                     terrain.revision,terrain);
+    if(!plan.allowed)
+        std::cerr<<"DFL4_C_EDIT_BLOCKED brush=("
+                 <<p.x<<","<<p.y<<","<<p.z<<") add="
+                 <<solid<<" reason="<<plan.reason<<"\n";
+    assert(plan.allowed);
+    terrain.apply(p,solid);
+    fluid.on_edit(plan,terrain.revision);
+    step(fluid,terrain,18);
+}
+int main() {
+    RealSdf terrain;
+    FlowRuntime fluid(terrain.recipe);
+    fluid.add_material({"hydro:water",1000,1});
+    fluid.set_domain_survey_mode(true);
+    const double x=terrain.recipe.center_x,
+                 z=terrain.recipe.center_z,
+                 radius=terrain.recipe.radius,
+                 head=terrain.recipe.head;
+    for(int i=0;i<7;++i)
+        edit(fluid,terrain,
+             {x+radius-1.8+i*0.85,head-0.8-i*0.14,z},false);
+    for(const double depth:{2.4,3.25,4.1})
+        edit(fluid,terrain,{x+radius+3,head-depth,z},false);
+    for(const double side:{-1.0,0.0,1.0})
+        edit(fluid,terrain,{x+radius+3,head-3.3,z+side},false);
+    step(fluid,terrain,200);
+    const Id lake=terrain.recipe.reservoir_id(x,z);
+    assert(fluid.outlet_count(lake)==1 &&
+           fluid.routes().at(lake).certified);
+    const auto& owner=fluid.core().reservoir(
+        fluid.core().link(fluid.routes().at(lake).id).portal.destination);
+    const Litres previous=owner.litres;
+    // Dig an independent side lobe through a thin, normally excavated neck.
+    // Brush locations are fixed in physical world coordinates and unrelated
+    // to which graph path the solver happened to discover.
+    for(const double side:{2.5,3.5,4.5,5.5,6.5})
+        edit(fluid,terrain,{x+radius+3,head-3.3,z+side},false);
+    step(fluid,terrain,200);
+    const auto initial=fluid.core().ledger("hydro:water");
+    assert(initial.exact() && initial.initial>previous);
+    std::cout<<"DFL4_C_SIDE_POCKET_GEOMETRY capacity="
+             <<fluid.core().reservoir(owner.id).capacity.maximum()
+             <<" litres="<<fluid.core().reservoir(owner.id).litres<<"\n";
+
+    // Sculpt a solid wall covering the whole wet cross-section of the
+    // narrow neck with ordinary 1.5m build brushes, not a fake SDF fixture.
+    bool split=false;
+    for(const double y:{head-3.3,head-1.8}) {
+        const WorldPoint barrier{x+radius+3,y,z+2.8};
+        const auto pre=fluid.preflight(
+            barrier,1.5,true,terrain.revision,terrain);
+        std::cout<<"DFL4_C_BARRIER_PREFLIGHT allowed="<<pre.allowed
+                 <<" reason="<<pre.reason
+                 <<" split_plan="<<pre.partition_delta.has_value()
+                 <<" head="<<fluid.core().reservoir(owner.id).head()
+                 <<"\n";
+        if(!pre.allowed) {
+            assert(pre.reason.find("UNKNOWN")==std::string::npos);
+            continue;
+        }
+        terrain.apply(barrier,true);
+        fluid.on_edit(pre,terrain.revision);
+        step(fluid,terrain,36);
+        if(fluid.detached_count()>0) {
+            split=true;break;
+        }
+    }
+    assert(fluid.core().ledger("hydro:water").exact());
+    assert(split && fluid.detached_count()>0);
+    const auto count=fluid.detached_count();
+    std::cout<<"DFL4_C_RUNTIME_SPLIT_PASS owner_children="<<count<<"\n";
+    // Restore exactly the accepted normal build strokes in reverse order.
+    // Rejoin is allowed only after a fresh SDF connection certification.
+    for(const double y:{head-1.8,head-3.3})
+        edit(fluid,terrain,{x+radius+3,y,z+2.8},false);
+    step(fluid,terrain,100);
+    assert(fluid.detached_count()==0);
+    assert(fluid.core().ledger("hydro:water").exact());
+    std::cout<<"DFL4_C_RUNTIME_REJOIN_PASS ledger="
+             <<fluid.core().ledger("hydro:water").initial<<"\n";
+}

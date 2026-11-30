@@ -32,6 +32,8 @@ var _first_receiver_litres:=0
 var _simultaneous_seen:=false
 var _first_outlets:=0
 var _screenshots:Array[String]=[]
+var _camera_viewpoints:Array[Dictionary]=[]
+var _capture_in_flight:=false
 var _op_events:Array[Dictionary]=[]
 var _max_routes:=0
 var _first_transfer_ms:=-1.0
@@ -157,6 +159,7 @@ func _finish(exit_code:int,why:String="") -> void:
         "simultaneous_flow":_simultaneous_seen,
         "last_snapshot":snap,
         "screenshots":_screenshots,
+        "camera_viewpoints":_camera_viewpoints,
         "frames_ms":_frame_ms,"solver_ms":_solver_ms,
         "renderer":RenderingServer.get_current_rendering_method(),
         "gpu":RenderingServer.get_video_adapter_name(),
@@ -178,23 +181,56 @@ func _finish(exit_code:int,why:String="") -> void:
             "ledger":snap.get("ledger_exact",false)}))
     get_tree().quit(exit_code)
 func _capture(kind:String) -> void:
-    var p:Vector3
+    if _capture_in_flight or _stopped:
+        return
+    _capture_in_flight=true
+    var center:=_position(0.0,float(cfg["lake_radius_m"])+3.0,0.0)
+    var head:=float(cfg["lake_head_m"])-1.0
+    for item in _last_routes:
+        if String(item.get("receiver_id",""))==_first_receiver:
+            center=item.get("receiver_center",center)
+            head=float(item.get("receiver_head_m",head))
+            break
+    var eye:Vector3
+    var target:Vector3
     if kind=="overview":
-        p=_position(0.0,float(cfg["lake_radius_m"])+0.8,
-            float(cfg["lake_head_m"])+19.0,5.0)
+        eye=Vector3(center.x-5.0,
+            float(cfg["lake_head_m"])+5.5,center.z-3.8)
+        target=Vector3(center.x,head-0.12,center.z)
+    elif kind=="receiver":
+        # Real eye position INSIDE a certified pocket above its water
+        # level, not in the obstructing hillside surface.
+        eye=Vector3(center.x-0.45,head+0.36,center.z-0.36)
+        target=Vector3(center.x+0.85,head-0.10,center.z+0.35)
     else:
-        p=_position(0.0,float(cfg["lake_radius_m"])+3.0,
-            float(cfg["lake_head_m"])+1.6,2.6)
-    player.global_position=p
-    camera.fov=88.0
-    camera.look_at(_position(0.0,float(cfg["lake_radius_m"])+3.0,
-        float(cfg["lake_head_m"])-2.0),Vector3.UP)
-    var image_path:=OS.get_environment("DFL4_OUTPUT").path_join(
+        eye=Vector3(center.x+0.10,head+0.40,center.z+0.32)
+        target=Vector3(center.x-0.85,head-0.13,center.z-0.60)
+    player.global_position=eye
+    camera.fov=89.0
+    camera.make_current()
+    camera.look_at(target,Vector3.UP)
+    # The previous harness read the frame buffer in the SAME _process
+    # callback that moved the eye, capturing the previous camera view.
+    # Wait for the GPU to render this actual pose before recording proof.
+    await RenderingServer.frame_post_draw
+    if _stopped:
+        _capture_in_flight=false
+        return
+    var path:=OS.get_environment("DFL4_OUTPUT").path_join(
         "dfl4_"+kind+".png")
-    if get_viewport().get_texture().get_image().save_png(image_path)!=OK:
+    var status:=get_viewport().get_texture().get_image().save_png(path)
+    if status!=OK:
+        _capture_in_flight=false
         _fail("PNG_SAVE_FAILED_"+kind)
         return
-    _screenshots.append(image_path)
+    _screenshots.append(path)
+    _camera_viewpoints.append({
+        "kind":kind,"eye":eye,"target":target,"head_m":head,
+        "water_visible_candidate":kind!="overview",
+        "frame_gpu_synchronized":true
+    })
+    _capture_in_flight=false
+
 func _process(_delta:float) -> void:
     if _stopped:return
     var now:=Time.get_ticks_usec()
@@ -295,17 +331,19 @@ func _process(_delta:float) -> void:
         print("DFL4_DRAIN_GATE_CLOSED")
         _prepare("review")
     elif phase=="review":
-        if phase_elapsed>4.0 and _screenshots.is_empty():
+        if phase_elapsed>4.0 and _screenshots.is_empty() and not _capture_in_flight:
             _capture("overview")
-        if phase_elapsed>5.5 and _screenshots.size()==1:
+        elif phase_elapsed>5.5 and _screenshots.size()==1 and not _capture_in_flight:
             _capture("receiver")
-        if phase_elapsed>7.0:
+        elif phase_elapsed>6.5 and _screenshots.size()==2 and not _capture_in_flight:
+            _capture("lateral")
+        if phase_elapsed>8.0:
             var render=runtime.dynamic_layer.get_report()
             if not _simultaneous_seen:
                 _fail("NO_SIMULTANEOUS_OUTLETS_PROVED")
             elif int(render.get("receiver_publications",0))<=0:
                 _fail("NO_RECEIVER_MESH")
-            elif _screenshots.size()<2:
+            elif _screenshots.size()<3:
                 _fail("MISSING_VISUAL_EVIDENCE")
             else:
                 _finish(0)
