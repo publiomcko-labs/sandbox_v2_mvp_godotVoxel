@@ -63,3 +63,7 @@ Native Windows run 46531492678 falhou com `LNK1136 invalid or corrupt file` em u
 ## Port da regressão DFL3.1 — sem falsificar água de anexo
 
 Com modo SDF DFL4-R ativado, duas escavações ainda desconectadas podem aumentar/representar água do mesmo source antes de abrirem qualquer saída. O teste exige zero outlets, zero massa admitida no FIFO e ledger exato, em vez de exigir zero geometria dinâmica/zero reservatórios. A terceira escavação e a progressão subsequente continuam sujeitas a todas as verificações de fluxo físico.
+
+## Contrato independente R3/R4 parcial — mundo natural
+
+Criado `test_dfl4r_autonomous_spill.cpp`: lago inicial, brush único 1.5m de margem, canal descendente e duas depressões SDF com soleira rochosa real. Não há destino artificial no Core; o teste exige formação de B e ativação de overflow de B sem outra edição por até 3.400 ticks, com auditoria de ledger exata. A execução é um gate efetivo: ainda PENDING até passar GCC/MSVC. Para R4 final faltam B→C completo e duas saídas concorrentes.

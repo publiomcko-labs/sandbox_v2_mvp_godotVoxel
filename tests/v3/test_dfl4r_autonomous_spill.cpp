@@ -1,0 +1,95 @@
+#include "fluids/dfl3_flow.hpp"
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <iostream>
+using namespace sandbox::fluids;
+struct NaturalDepressions final:SdfAuthority {
+    StaticRecipe recipe;
+    WorldPoint opened;
+    std::uint64_t revision=0;
+    bool sample(WorldPoint p,std::uint64_t rev,double& sdf)override{
+        if(rev!=revision)return false;
+        const double x=p.x,z=p.z,y=p.y;
+        const double r=std::hypot(x-recipe.center_x,
+                                  z-recipe.center_z);
+        const double depth=y-(recipe.head-recipe.depth);
+        const double radial=recipe.radius*std::sqrt(
+            std::clamp(depth/recipe.depth,0.0,1.0));
+        const double lake=std::min({radial-r,depth,recipe.head-y});
+        sdf=r>=recipe.island_radius?lake:-2.5;
+        const double side=std::abs(z-recipe.center_z);
+        auto cavity=[&](double x0,double x1,double floor,
+                         double half_width){
+            const double value=std::min({
+                x-x0,x1-x,half_width-side,y-floor,5.5-y});
+            sdf=std::max(sdf,value);
+        };
+        // A single opened shore supplies a naturally downward channel.
+        // The floor then drops into B, before a 2.1m rock sill gives
+        // access to a second depression. No receiver is pre-registered.
+        if(x>=90.5 && x<=95.2)
+            cavity(90.5,95.2,
+                4.0-0.65*(x-90.5),1.5);
+        if(x>=94.8 && x<=100.0)cavity(94.8,100.0,-1.0,3.0);
+        if(x>=100.0 && x<=101.5)cavity(100.0,101.5,2.1,1.5);
+        if(x>=101.5 && x<=119.0)cavity(101.5,119.0,-2.0,2.5);
+        if(revision>0)sdf=std::max(sdf,1.5-length(p-opened));
+        return true;
+    }
+};
+int main(){
+    NaturalDepressions terrain;
+    terrain.recipe.seed=20261130;
+    FlowRuntime world(terrain.recipe);
+    world.add_material({"hydro:water",1000,1});
+    world.set_domain_survey_mode(true);
+    const WorldPoint brush{90.2,4.5,20.0};
+    auto plan=world.preflight(brush,1.5,false,0,terrain);
+    assert(plan.allowed &&plan.touches_water &&plan.candidate);
+    terrain.opened=brush;terrain.revision=1;
+    world.on_edit(plan,1);
+    bool recipient=false,autonomous=false;
+    std::size_t initial_count=0;
+    const auto lake_id=terrain.recipe.reservoir_id(brush.x,brush.z);
+    for(int t=0;t<3400;++t){
+        const auto frame=world.step(50000000ULL,24,terrain,1);
+        (void)frame;
+        world.audit();
+        for(const auto& [id,r]:world.routes()){
+            (void)id;
+            if(!r.is_spill &&r.certified)recipient=true;
+            if(r.is_spill &&r.autonomous)autonomous=true;
+        }
+        if(autonomous &&t>50)break;
+    }
+    const auto ledger=world.core().ledger("hydro:water");
+    std::cerr<<"DFL4R_NATURAL_SPILL_TRACE recipient="<<recipient
+             <<" autonomous="<<autonomous<<" routes="
+             <<world.routes().size()<<" opened="<<world.activation_count()
+             <<" transferred="<<world.total_delivered()
+             <<" admitted="<<world.total_admitted()
+             <<" ledger="<<ledger.exact()<<"\n";
+    for(const auto& [id,r]:world.routes()){
+        const auto end=r.points.back();
+        std::cerr<<"DFL4R_NATURAL_ROUTE "<<id
+                 <<" state="<<r.certificate_state
+                 <<" cert="<<r.certified
+                 <<" auto="<<r.autonomous
+                 <<" end=("<<end.x<<","<<end.y<<","<<end.z<<")";
+        if(r.certified){
+            const auto& receiver=world.core().reservoir(
+                world.core().link(r.id).portal.destination);
+            std::cerr<<" head="<<receiver.head()
+                     <<" litres="<<receiver.litres;
+        }
+        std::cerr<<"\n";
+    }
+    assert(ledger.exact() &&world.activation_count()>0);
+    assert(recipient &&"the connected low depression must form B");
+    assert(autonomous &&
+           "B must overflow its natural rock sill without a second edit");
+    assert(world.core().reservoir(lake_id).litres<
+           terrain.recipe.capacity_litres(terrain.recipe.head));
+    std::cout<<"DFL4R_NATURAL_SPILL_NO_SECOND_EDIT_PASS\n";
+}
