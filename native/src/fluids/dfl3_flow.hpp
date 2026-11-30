@@ -1870,8 +1870,11 @@ private:
                                 std::uint64_t rev) {
         if(route.points.size()<2)return false;
         const auto end=route.points.back();
-        if(std::hypot(end.x-route.lake_center.x,end.z-route.lake_center.z)<
-           recipe_.radius+0.8)return false;
+        // DFL4-R: the receiving depression may start immediately inside
+        // the procedural shore band. Detect physical descent, not radius.
+        // A same-level submerged annex is not an independent basin.
+        const double source_head=core_.reservoir(route.source).head();
+        if(end.y>=source_head-0.65)return false;
         const auto sample=[&](WorldPoint p,double& value)->bool {
             ++route.discovery_probes;
             if(!sdf.sample(p,rev,value)) {
@@ -1942,7 +1945,7 @@ private:
         double pending_spill_head=route.spill_head_m;
         bool pending_domain=false;
         if(domain_survey_mode_) {
-            const double upper=recipe_.head-0.08;
+            const double upper=source_head-0.08;
             const double spacing=upper-bottom<2.0?0.50:0.75;
             if(upper-bottom<spacing) {
                 route.certificate_state="domain_shallow_unresolved";
@@ -1992,7 +1995,7 @@ private:
         } else {
             // Historical DFL3.2 local ring remains only while the new
             // event-driven domain classifier is separately under test.
-            const double upper=std::min(recipe_.head-0.25,bottom+2.0);
+            const double upper=std::min(source_head-0.25,bottom+2.0);
             if(upper-bottom<0.9) {
                 route.certificate_state="receiver_shallow";return false;
             }
@@ -2214,8 +2217,11 @@ private:
         if(proposal.mode==GravityMode::Pond ||
            proposal.mode==GravityMode::Blocked) {
             if(certify_local_receiver(route,sdf,rev))return;
-            route.certificate_state=route.unavailable?
-                "gravity_receiver_unknown":"gravity_awaiting_basin";
+            // Keep SDF failure diagnosis; it identifies unresolved
+            // floor/capacity rather than disguising it as equilibrium.
+            if(route.certificate_state=="gravity_fall" ||
+               route.certificate_state=="gravity_supported")
+                route.certificate_state="gravity_awaiting_basin";
             route.blocked_revision=rev;
             return;
         }
