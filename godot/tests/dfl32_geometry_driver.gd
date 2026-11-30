@@ -198,7 +198,7 @@ func _camera_view(tag: String) -> void:
         var points: PackedVector3Array=_last_route["points"]
         var visible: PackedVector3Array=_last_route.get("visual_points",PackedVector3Array())
         if points.size()>4 and visible.size()==points.size():
-            var mid:=clampi(points.size()/2,2,points.size()-3)
+            var mid:=clampi(int(points.size()/2),2,points.size()-3)
             player.global_position=visible[mid]+Vector3(0,0.12,0)
             camera.look_at(visible[mid+2]-Vector3(0,0.18,0),Vector3.UP)
             return
