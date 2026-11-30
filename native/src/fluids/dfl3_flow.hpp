@@ -665,9 +665,13 @@ private:
                     return sdf.sample({x,y,z},rev,value);
                 },1000);
             used+=proof.probes;
+            // A downhill recipient may have a rim BELOW the spill
+            // sill. Rejecting that geometry would suppress legitimate
+            // falling jets; only the finite upstream source must have
+            // head above the physically proven saddle. Core enforces
+            // destination capacity, backpressure and integer mass.
             if(!proof.certified() ||
-               proof.sill_m>=source.head()-0.08 ||
-               proof.sill_m>=destination.capacity.points.back().head_m)
+               proof.sill_m>=source.head()-0.08)
                 continue;
             // A conservative 0.12 m2 section, with the actual path
             // independently checked at every 0.75m edge midpoint.
