@@ -82,6 +82,23 @@ int main() {
     assert(flow.activation_count()==1);
     assert(flow.total_admitted()>0);
     const Id lake=recipe.reservoir_id(91,20);
+    // A closed connected brush pocket is now permitted to merge directly
+    // into its original owner. It has no fictitious destination route.
+    if(!flow.routes().contains(lake)) {
+        const auto summary=flow.core().ledger("hydro:water");
+        std::cerr<<"DFL4R_MARGINS_RECLASSIFIED anneces="
+                 <<flow.annex_count()
+                 <<" source_head="<<flow.lake_head(lake)
+                 <<" admitted="<<flow.total_admitted()
+                 <<" exact="<<summary.exact()<<"\n";
+        assert(flow.annex_count()>0 && summary.exact());
+        assert(flow.lake_volume(lake)==recipe.capacity_litres(recipe.head));
+        assert(flow.lake_head(lake)<recipe.head);
+        assert(flow.outlet_count(lake)==0);
+        assert(flow.core().active_link_count()==0);
+        std::cout<<"DFL4R_SHORE_SAME_OWNER_ANNEX_PASS\n";
+        return 0;
+    }
     const Id link_id=flow.routes().at(lake).id;
     auto initial_area=flow.core().link(link_id).portal.area_m2;
     auto initial_sill=flow.core().link(link_id).portal.sill_m;

@@ -41,6 +41,7 @@ struct NaturalDepressions final:SdfAuthority {
         return true;
     }
 };
+#ifndef DFL4R_NATURAL_FIXTURE_ONLY
 int main(){
     NaturalDepressions terrain;
     terrain.recipe.seed=20261130;
@@ -107,3 +108,4 @@ int main(){
            terrain.recipe.capacity_litres(terrain.recipe.head));
     std::cout<<"DFL4R_NATURAL_SPILL_NO_SECOND_EDIT_PASS\n";
 }
+#endif // DFL4R_NATURAL_FIXTURE_ONLY

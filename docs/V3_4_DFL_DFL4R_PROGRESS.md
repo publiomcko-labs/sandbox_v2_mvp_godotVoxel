@@ -79,3 +79,9 @@ O estado, revisão e quantidade de sondagens do último anexo SDF passam a ser p
 ## G1.4 — integração geométrica da C(h) abaixo do piso inicial
 
 Corrigida a ampliação de capacidade: cada célula SDF certificada contribui linearmente entre as cotas físicas inferior/superior, somando `Litres` inteiros determinísticos por camada. Anexos escavados abaixo do piso original mantêm C(h) inicial zero (sem exceção de primeiro knot positivo) e conservam volume; rerun idempotente não credita a mesma geometria duas vezes. Contrato independente foi estendido e aguarda CI atual.
+
+## R4 segundo salto independente — A→B→C (novo gate)
+
+`test_dfl4r_b_to_c.cpp` reutiliza o SDF físico do teste de único brush, sem introduzir outro edit, e exige B cadastrado, overflow disparado, criação do segundo owner C e pelo menos 1.000 L recebidos em C, com ledger exato em todos os ticks. O primeiro ensaio A→B e abertura autônoma de dois canais é PASS nos contratos GCC/MSVC anteriores, mas B→C permanece não comprovado até este teste passar.
+
+A regressão DFL3.1 `test_dfl31_margins.cpp` passa a reconhecer que, quando o receiver anterior vira anexo fechado do source, a rota foi removida intencionalmente e a capacidade original cresceu, conservando os litros sem segundo owner. Caso ainda exista rota independente, os asserts históricos de portal, FIFO, receiver e conservação permanecem inalterados.
