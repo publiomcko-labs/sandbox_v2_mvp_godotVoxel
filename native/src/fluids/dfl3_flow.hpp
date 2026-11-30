@@ -1224,11 +1224,42 @@ private:
                 route.domain_slices,route.receiver.x,route.receiver.z,
                 route.certificate_bottom_m,spacing,basin.head(),
                 8192,post);
-            if(!part.known() || part.components.size()<2 ||
+            if(!part.known() || part.components.empty() ||
                part.components.size()>16) {
-                out.reason="DFL4_B: split geometry UNKNOWN or over budget "+part.state;
+                out.reason="DFL4_B: SDF partition UNKNOWN or over budget "+part.state;
                 return;
             }
+            if(part.components.size()==1) {
+                // An old head-height SDF cell may drop outside the new
+                // tip-anchored flood grid because its floor shifted by
+                // construction, even though the post-CSG wet air remains
+                // ONE connected owner. Check an actual common 3D sample
+                // before treating this as a split. Never create an owner
+                // from a false-negative membership test.
+                bool common=false;
+                for(const auto& old_level:part.components.front().slices) {
+                    for(const auto& new_level:next.slices) {
+                        if(std::abs(old_level.head-new_level.head)>
+                           spacing*0.65)continue;
+                        for(const auto& [x,z]:old_level.centers_xz) {
+                            for(const auto& [xx,zz]:new_level.centers_xz) {
+                                if(std::hypot(x-xx,z-zz)<=spacing*0.51) {
+                                    common=true;break;
+                                }
+                            }
+                            if(common)break;
+                        }
+                        if(common)break;
+                    }
+                    if(common)break;
+                }
+                if(!common) {
+                    out.reason="DFL4_B: old wet component isolated from certified inlet";
+                    return;
+                }
+                splitting=false; // normal capacity/displacement transaction
+            }
+            if(splitting) {
             std::size_t keep=0;
             double nearest=std::numeric_limits<double>::infinity();
             for(std::size_t i=0;i<part.components.size();++i) {
@@ -1284,6 +1315,7 @@ private:
             out.allowed=true;
             out.reason="DFL4_B: SDF-connected partitions and exact integer split";
             return;
+            }
         }
         const auto displaced=classify_capacity_displacement(
             basin.litres,next);
