@@ -22,12 +22,17 @@ def load(root, name):
     assert meta["status"]=="PASS" and meta["edits_accepted"]==4
     assert meta["native_snapshot"]["ledger_exact"],f"{name}: mass ledger"
     assert meta["receiver_certified"] and meta["max_receiver_litres"]>0
+    worst_1pct=sorted(intervals,reverse=True)[:max(1,math.ceil(.01*len(intervals)))]
     return {
       "frames":len(intervals),
       "mean_fps":1000*len(intervals)/sum(intervals),
+      "one_percent_low_fps":1000*len(worst_1pct)/sum(worst_1pct),
       "p95_ms":percentile(intervals,.95),
       "p99_ms":percentile(intervals,.99),
+      "maximum_frame_ms":max(intervals),
       "over20_ms_frames":sum(ms>20 for ms in intervals),
+      "over33_ms_frames":sum(ms>33 for ms in intervals),
+      "over50_ms_frames":sum(ms>50 for ms in intervals),
       "solver_p95_ms":meta["solver_p95_ms"],
       "acquisition_p95_ms":meta["acquisition_p95_ms"],
       "discovery_p95_ms":meta["discovery_cpu_p95_ms"],
