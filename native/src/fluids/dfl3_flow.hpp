@@ -83,6 +83,8 @@ struct Route {
     bool capacity_shrink_pending=false;
     std::uint64_t capacity_survey_revision=0;
     std::uint64_t blocked_revision=0;
+    double blocked_head=std::numeric_limits<double>::quiet_NaN();
+    Litres blocked_tip_litres=-1;
     std::string certificate_state="not_evaluated";
     double certificate_probe_sdf=0;
     double certificate_bottom_m=0;
@@ -144,6 +146,7 @@ class FlowRuntime {
     StaticRecipe recipe_;
     Core core_{8};
     std::map<Id,Route> routes_;
+    Id discovery_cursor_; // round-robin fairness; independent of map order
     // IDs of physically opened, domain-level spills. An already opened
     // spill does not require any subsequent player edit to be reconsidered.
     std::set<Id> autonomous_spills_;
@@ -611,9 +614,21 @@ public:
             if(unknown && annex_carves_.size()<128)
                 annex_carves_.push_back(job);
         }
-        for(auto& [id,route]:routes_) {
-            if(route.is_spill && !route.autonomous)continue;
-            if(route.capacity_dirty && route.certified &&
+        // Iterate each nonterminal reach in round-robin order so a
+        // costly source fringe/domain scan never starves a newly opened
+        // autonomous downstream branch. No global terrain scan.
+        if(!routes_.empty() && used<discovery_budget) {
+            auto cursor=routes_.upper_bound(discovery_cursor_);
+            if(cursor==routes_.end())cursor=routes_.begin();
+            const std::size_t scheduled=routes_.size();
+            for(std::size_t examined=0;examined<scheduled; ++examined) {
+                if(cursor==routes_.end())cursor=routes_.begin();
+                auto at=cursor++;
+                const Id id=at->first;
+                Route& route=at->second;
+                discovery_cursor_=id;
+                if(route.is_spill && !route.autonomous)continue;
+                if(route.capacity_dirty && route.certified &&
                tick_counter_-route.last_edit_tick>=16 &&
                (route.capacity_survey_revision==0 || route.unavailable)) {
                 route.capacity_survey_revision=revision;
@@ -647,12 +662,25 @@ public:
                     route.portal_dirty=false;
                 used+=samples;
             }
-            (void)id;
-            if(used>=discovery_budget)break;
-            if(route.certified || route.blocked_revision==revision)continue;
-            const auto was=route.discovery_probes;
-            discover_one(route,authority,revision);
-            used+=route.discovery_probes-was;
+                (void)id;
+                if(used>=discovery_budget)break;
+                if(route.certified)continue;
+                if(route.blocked_revision==revision) {
+                    const auto& src=core_.reservoir(route.source);
+                    const auto& last=core_.link(route.id).segments.back();
+                    const bool head_changed=
+                        std::isfinite(route.blocked_head) &&
+                        std::abs(src.head()-route.blocked_head)>=0.08;
+                    const bool new_wet_front=
+                        last.litres>route.blocked_tip_litres;
+                    if(!head_changed &&!new_wet_front)continue;
+                    route.blocked_revision=0;
+                }
+                const auto was=route.discovery_probes;
+                discover_one(route,authority,revision);
+                used+=route.discovery_probes-was;
+                if(used>=discovery_budget)break;
+            }
         }
         // DFL4-R: a rising finite basin wakes its known outlets, even
         // with no terrain revision or new human action.
@@ -2716,7 +2744,12 @@ private:
             if(route.certificate_state=="gravity_fall" ||
                route.certificate_state=="gravity_supported")
                 route.certificate_state="gravity_awaiting_basin";
+            // Stay dormant while neither the source head nor water at
+            // the owned tip changes. Terrain revision alone is NOT the
+            // only event that can reopen a basin or a connected spill.
             route.blocked_revision=rev;
+            route.blocked_head=src.head();
+            route.blocked_tip_litres=link.segments.back().litres;
             return;
         }
         const WorldPoint next{proposal.next.x,proposal.next.y,

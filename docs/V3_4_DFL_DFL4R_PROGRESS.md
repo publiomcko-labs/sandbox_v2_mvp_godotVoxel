@@ -85,3 +85,7 @@ Corrigida a ampliação de capacidade: cada célula SDF certificada contribui li
 `test_dfl4r_b_to_c.cpp` reutiliza o SDF físico do teste de único brush, sem introduzir outro edit, e exige B cadastrado, overflow disparado, criação do segundo owner C e pelo menos 1.000 L recebidos em C, com ledger exato em todos os ticks. O primeiro ensaio A→B e abertura autônoma de dois canais é PASS nos contratos GCC/MSVC anteriores, mas B→C permanece não comprovado até este teste passar.
 
 A regressão DFL3.1 `test_dfl31_margins.cpp` passa a reconhecer que, quando o receiver anterior vira anexo fechado do source, a rota foi removida intencionalmente e a capacidade original cresceu, conservando os litros sem segundo owner. Caso ainda exista rota independente, os asserts históricos de portal, FIFO, receiver e conservação permanecem inalterados.
+
+## G2.2 — fairness física de reaches (a validar)
+
+O laço de descoberta deixa de reiniciar sempre no primeiro ID ordenado (starvation do downstream enquanto G5/refresh do root consume mais que o orçamento), usando cursor round-robin estável por frame entre reaches. Bloqueio de bacia conhecido também reabre se o head de origem ou a água na última seção muda, sem exigir revisão do terreno ou novo gesto; sem esses eventos, não desperta para sondar continuamente. O cenário B→C ainda está sob revalidação, não é PASS.
