@@ -5,20 +5,23 @@
 using namespace sandbox::fluids;
 struct Terrain : SdfAuthority {
     bool available=true;
+    struct Carve {WorldPoint center;double radius;};
+    std::vector<Carve> carves;
+    void dig(WorldPoint center,double radius=1.5) {
+        carves.push_back({center,radius});
+    }
     bool sample(WorldPoint p,std::uint64_t,double& sdf) override {
         if(!available)return false;
         // A bounded, pre-carved lake exit and descending narrow trench.
-        if (p.x<90 && p.x>45 && std::abs(p.z-20)<40) {
-            sdf=1; return true; // inside the lake
-        }
-        if(p.x>=90 && p.x<=122 && std::abs(p.z-20)<6.5) {
-            // 30m-long excavated channel ending in a finite cup.
-            // The walking surface is always above an SDF-certified floor.
+        if(p.x<90 && p.x>45 && std::abs(p.z-20)<40) {
+            sdf=1;
+        } else if(p.x>=90 && p.x<=122 && std::abs(p.z-20)<6.5) {
             const double foot=4.65-0.3*(p.x-92);
             sdf=p.y-(foot-3.5);
-            return true;
-        }
-        sdf=-2;return true; // solid
+        } else sdf=-2;
+        for(const auto& brush:carves)
+            sdf=std::max(sdf,brush.radius-length(p-brush.center));
+        return true;
     }
 };
 int main() {
@@ -114,6 +117,26 @@ int main() {
     assert(after.allowed);
     flow.on_edit(after,2);
     assert(flow.core().reservoir_count()==3);
+    // Remove actual solid in a previously certified wet pocket. An
+    // idempotent/monotone carve must NOT destroy the receiving owner, debit
+    // a phantom reservoir or decrease its certified C(h).
+    const auto receiver_id=flow.core().link(l).portal.destination;
+    const auto capacity_before=flow.core().reservoir(receiver_id).capacity.maximum();
+    const auto ledger_before=flow.core().ledger("hydro:water");
+    auto wet_carve=flow.preflight(bottom,2.0,false,2,terrain);
+    assert(wet_carve.allowed && wet_carve.carving);
+    terrain.dig({bottom.x,bottom.y-1.5,bottom.z},2.0);
+    flow.on_edit(wet_carve,3);
+    for(int tick=0;tick<60;++tick) {
+        flow.step(50000000,2,terrain,3);
+        flow.audit();
+    }
+    assert(flow.core().reservoir(receiver_id).capacity.maximum()>=capacity_before);
+    const auto ledger_after=flow.core().ledger("hydro:water");
+    assert(ledger_after.initial==ledger_before.initial);
+    assert(ledger_after.exact());
+    std::cout<<"DFL4_B_WET_CARVE_LEDGER_PASS capacity_l="<<
+        flow.core().reservoir(receiver_id).capacity.maximum()<<"\\n";
     std::cout<<"DFL3_INCREMENTAL_CAUSAL_SOURCE_RECEIVER_PASS admitted="<<flow.total_admitted()
              <<" delivered="<<flow.total_delivered()<<"\n";
 }

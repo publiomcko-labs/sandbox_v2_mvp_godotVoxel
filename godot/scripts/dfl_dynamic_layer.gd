@@ -142,19 +142,19 @@ func update_snapshot(snapshot: Dictionary) -> void:
             _meshes[id]=view
         if (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
             view.visible=false
-            continue
-        _commit_surface(view,arrays)
-        var elapsed := Time.get_ticks_usec()-t0
-        _published_surfaces+=1
-        _worst_pub_us=maxi(_worst_pub_us,elapsed)
-        if _pub_us.size()<512:
-            _pub_us.append(elapsed)
-        if _first_publish_us<0:
-            _first_publish_us=Time.get_ticks_usec()
-            _source_accept_us=int(snapshot.get("accepted_usec",0))
-            print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
-                float(_first_publish_us-_source_accept_us)/1000.0,
-                " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+        else:
+            _commit_surface(view,arrays)
+            var elapsed := Time.get_ticks_usec()-t0
+            _published_surfaces+=1
+            _worst_pub_us=maxi(_worst_pub_us,elapsed)
+            if _pub_us.size()<512:
+                _pub_us.append(elapsed)
+            if _first_publish_us<0:
+                _first_publish_us=Time.get_ticks_usec()
+                _source_accept_us=int(snapshot.get("accepted_usec",0))
+                print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
+                    float(_first_publish_us-_source_accept_us)/1000.0,
+                    " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
         if bool(r.get("certified",false)):
             var litres := int(r.get("receiver_volume_litres",0))
             if litres>0:
