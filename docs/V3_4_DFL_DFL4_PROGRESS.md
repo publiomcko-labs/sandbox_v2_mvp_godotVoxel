@@ -1,5 +1,30 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Retomada executora — validação da cadeia GPU em mundo único (2026-11-30)
+
+```yaml
+branch: v3/fluid-layer
+status: IN_PROGRESS
+head_at_resumption: 71f74a2b326d96abae64617417c2f9fc398dae6a
+validated_runtime: 0d5ddc43c59394505051f6d6db55396beaf1422d
+core: 46466887717 PASS GCC/MSVC, 3 owners, 2 physical spill links, 16569L transferred, exact ledger
+native_gpu: 46466887866 PASS native and integrated original-world GPU 37 accepted + 2 legitimate no_effect, split/merge 3014L, exact ledger
+native_artifact: 15400753290
+native_sha256: E618303870AC42CE58BCA46CDBD0FCE00ACC2A5D01B57DB793255CE21DC5CB7C
+gpu_artifact: 15401497109
+godot_engine_sha256: 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+latest_test_commit: 12fb9f90bd48523cb079b3db8ec638f257c1a697
+gpu_chain: 46494537712 IN_PROGRESS, isolated GPU using pinned native run 46466887866
+new_test: existing one-world 1.5m wet build/resize/split/merge/multioutlet PLUS fixed-position third and fourth outlets, two physically dug receptor corridors and positive delivered integer litres on each link
+visual_evidence: downloaded and inspected 15401497109 PNGs; cave camera sees blue stepped/overlarge polygon and obscured far region, overview shows only source lake shore; DFL4-D visual continuity NOT certified
+benchmark: 46462368070 PASS only on historical 5d8fa1ce native source, must re-pin/revalidate runtime 0d5ddc43
+launcher: scripts/launch-dfl4-visual.ps1 exists, correctly fail-closed until contract DFL4 PASS; final pins and positive preflight pending
+next_action: await 46494537712; if actual core/Godot failure correct without relaxing normal brush or ledger, then final relevant paired benchmark and targeted visual/remap gate; finalize only if A-D proven
+remaining: GPU successive spill, independent cavity recognition and occupied-link interception proof, visual surface and shore continuity, current-runtime benchmark, launcher preflight, contract/results/handoff/continuation
+DFL5: NOT STARTED
+```
+
+
 ## DFL4 — checkpoint executável: split/merge e ligação finito→finito (2026-11-30)
 
 ```yaml
