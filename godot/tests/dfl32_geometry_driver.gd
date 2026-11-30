@@ -236,6 +236,8 @@ func _process(_delta: float) -> void:
         _capture("flow")
     if elapsed>25.0 and _screenshot_count==1:
         _capture("result")
+    if _receiver_litres>0 and _screenshot_count==2 and elapsed>26.0:
+        _capture("receiver")
     if (elapsed>48.0 and scenario in ["open_sky","open_sky_off"]) or (elapsed>30.0 and scenario not in ["open_sky","open_sky_off"]):
         _finish(0)
 
@@ -299,6 +301,8 @@ func _finish(code: int) -> void:
         code=19
     if code==0 and scenario=="open_sky_off" and _route_seen:
         code=20
+    if code==0 and _receiver_litres>0 and int(render.get("receiver_publications",0))<=0:
+        code=21 # Native capacity alone is not visual proof.
     fields["status"]="PASS" if code==0 else "FAIL"
     var file=FileAccess.open(OS.get_environment("DFL32_JSON"),FileAccess.WRITE)
     if file!=null:
