@@ -1,5 +1,30 @@
 # DFL3.2 — checkpoint de implementação em andamento
 
+## Recuperação de execução — 30-11-2026 08h20 BRT
+
+```yaml
+objective: finalizar DFL3.2 — queda vertical, demais geometrias e benchmark
+branch: v3/fluid-layer
+baseline_approved: fb2432bdef10bcafa9f9477c864a288ad87514ad
+head_initial: ab3c81d6135f92d404e6f83ac09072284bbf6501
+candidate: e93ef6676888047e3f335bff204c455add2bf54a
+status: IN_PROGRESS
+core: PASS run 46340543437 (runtime 32fbca7)
+native: PASS before GPU run 46340543434 (runtime 32fbca7)
+gpu: PARTIAL — short PASS, curve PASS, drop FAIL, no subsequent cases
+last_failure: drop 12/14 actual accepted, next V3 edit no_effect; 8911L exactly in transit and route receiver_stabilizing, not preflight rejection
+new_fixes: read exact last_edit_result from real V3EditController; distinguish accepted/no_effect/deferred/rejected, record attempted/accepted/no_effect without fabricating revision; benchmark ON/OFF uses attempted+no_effect; synchronous screenshots moved after 12-46s measured window
+pending_runs: native/GPU 46408654644 for e93ef667 (old 46408609335 cancelled by concurrency)
+next_action: wait for 46408654644; analyze drop and then remaining unchanged geometry scenarios, fix confirmed algorithmic faults only
+remaining_gates: drop, north/south, barrier, widen, roof-open visual, drain, 12s+34s paired FPS, evidence, launcher pin/preflight, contract and reports
+human_dependency: NONE
+launcher: DFL3.1 pin remains, DFL3.2 NOT APPROVED
+```
+
+**Pico de frame — evidência causal:** o artefato GPU `15342422410` do run `46340543434` contém spikes maiores que 600ms exatamente em 16,6s/25,6s/26,6s no short e 16,7s/25,7s/26,8s no curve, correspondentes às três capturas PNG sincronizadas. Não alterar solver nem renderer sem provar spike fora da captura; novos casos `open_sky` e `open_sky_off` capturam somente após 46s e registram `capture_ms` isoladamente. Todas as geometrias/brushes mantidas no cenário, com raio 1,5m.
+
+**Diagnóstico vertical:** após o stroke 12 em (93.8,-0.5,26), o stroke seguinte em (93.8,-0.5,27) tentou escavar espaço já removido; o adaptador material devolveu `no_effect`, sem novo evento/revisão. O harness antigo confundia isto com `rejected` e abortava 14 strokes prematuramente. A correção mantém a operação honesta como idempotente, e exige mesmo assim fim do cenário, geométrica do poço, volume no receptor, malha e conservação.
+
 ## Retomada prioritária — busca SDF até edições reais (2026-11-29 UTC−3)
 
 ```yaml
