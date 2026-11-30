@@ -158,8 +158,8 @@ func _process(_delta: float) -> void:
             if _widened:
                 _portal_after=float(route["portal_area_m2"])
                 _sill_after=float(route["portal_sill_m"])
-            if mode=="gate" and _index>=_edits.size() and _max_receiver>0 and
-                    _widened and not _closed and t>13:
+            if (mode=="gate" and _index>=_edits.size() and _max_receiver>0
+                    and _widened and not _closed and t>13):
                 _snapshot("flow")
                 if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
                     _fail("cannot close flow gate")
@@ -175,8 +175,8 @@ func _process(_delta: float) -> void:
                 if int(route["volume_litres"])>0:_active_frames+=1
             if _closed:
                 var wet: Array=route["wet"]
-                if not wet.is_empty() and float(wet[0])<0.00001 and
-                        int(route["volume_litres"])>0:
+                if (not wet.is_empty() and float(wet[0])<0.00001
+                        and int(route["volume_litres"])>0):
                     _upstream_dry=true
         var timings: Dictionary=runtime.last_dfl3_step
         if not timings.is_empty():_solver.append(float(timings.get("solver_ms",0)))
