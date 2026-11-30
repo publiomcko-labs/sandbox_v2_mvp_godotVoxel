@@ -22,8 +22,26 @@ func configure() -> void:
     _material.cull_mode = BaseMaterial3D.CULL_DISABLED
     _material.roughness = 0.10
 
+func _node_lateral(points: PackedVector3Array, i: int) -> Vector3:
+    var prev: Vector3 = points[maxi(0,i-1)]
+    var next: Vector3 = points[mini(points.size()-1,i+1)]
+    var tangent := next-prev
+    var lateral := tangent.cross(Vector3.UP)
+    if lateral.length_squared()<0.0001:
+        lateral=tangent.cross(Vector3.FORWARD)
+    if lateral.length_squared()<0.0001:
+        lateral=Vector3.RIGHT
+    return lateral.normalized()
+
+func _node_width(widths: PackedFloat32Array, node: int) -> float:
+    if widths.is_empty():
+        return 0.12
+    var left := float(widths[maxi(0,node-1)])
+    var right := float(widths[mini(widths.size()-1,node)])
+    return clampf(minf(left,right),0.06,2.0)
+
 func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
-        portal_area: float) -> Array:
+        half_widths: PackedFloat32Array) -> Array:
     var vertices := PackedVector3Array()
     var uvs := PackedVector2Array()
     var indices := PackedInt32Array()
@@ -32,19 +50,26 @@ func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
         var span: Vector2 = spans[i]
         if span.y-span.x<=0.0001:
             continue
-        var a: Vector3 = points[i].lerp(points[i+1],clampf(span.x,0.0,1.0))
-        var b: Vector3 = points[i].lerp(points[i+1],clampf(span.y,0.0,1.0))
-        var delta := b-a
-        if delta.length_squared()<=0.0001:
+        var t0:=clampf(span.x,0.0,1.0)
+        var t1:=clampf(span.y,0.0,1.0)
+        var a: Vector3 = points[i].lerp(points[i+1],t0)
+        var b: Vector3 = points[i].lerp(points[i+1],t1)
+        if (b-a).length_squared()<=0.0001:
             continue
-        var lateral := delta.cross(Vector3.UP)
-        if lateral.length_squared()<0.0001:
-            lateral = delta.cross(Vector3.FORWARD)
-        lateral = lateral.normalized()*clampf(sqrt(maxf(0.01,portal_area)),
-            0.25,1.25)
-        var at := vertices.size()
+        # Each node is matched with its adjacent segment's SDF-certified
+        # width. Equal shared edges and continuous node tangents prevent
+        # artificial cracks at bends without extending through a solid wall.
+        var l0:=_node_lateral(points,i)
+        var l1:=_node_lateral(points,i+1)
+        var w0:=_node_width(half_widths,i)
+        var w1:=_node_width(half_widths,i+1)
+        var la: Vector3 = l0.lerp(l1,t0).normalized()
+        var lb: Vector3 = l0.lerp(l1,t1).normalized()
+        var wa:=lerpf(w0,w1,t0)
+        var wb:=lerpf(w0,w1,t1)
+        var at:=vertices.size()
         vertices.append_array(PackedVector3Array([
-            a-lateral,a+lateral,b+lateral,b-lateral]))
+            a-la*wa,a+la*wa,b+lb*wb,b-lb*wb]))
         uvs.append_array(PackedVector2Array([
             Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]))
         indices.append_array(PackedInt32Array([
@@ -57,7 +82,7 @@ func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
     return arrays
 
 func _receiver_surface(center: Vector3, head: float,
-        litres: int, capacity_litres: int) -> Array:
+        litres: int, capacity_litres: int, certified_radius: float) -> Array:
     var vertices := PackedVector3Array()
     var indices := PackedInt32Array()
     var arrays: Array=[]
@@ -66,10 +91,10 @@ func _receiver_surface(center: Vector3, head: float,
         arrays[Mesh.ARRAY_VERTEX]=vertices
         arrays[Mesh.ARRAY_INDEX]=indices
         return arrays
-    # A small disc entirely inside a locally certified 8m SDF ring.
-    # This visual cache owns zero litres. Its head is Core::C^-1(V).
+    # The capacity and visible footprint both originate from local SDF
+    # sections, never a hard-coded 58k L cup or four-metre visual disc.
     var frac := clampf(float(litres)/float(capacity_litres),0.0,1.0)
-    var radius := 0.65+3.35*sqrt(frac)
+    var radius := maxf(0.06,certified_radius*sqrt(frac))
     var middle := Vector3(center.x,head+0.035,center.z)
     vertices.append(middle)
     const EDGES := 24
@@ -98,10 +123,11 @@ func update_snapshot(snapshot: Dictionary) -> void:
     var routes: Array = snapshot.get("routes",[])
     for r in routes:
         var id := String(r["id"])
-        var points: PackedVector3Array = r["points"]
+        var points: PackedVector3Array = r.get("visual_points",r["points"])
         var spans: PackedVector2Array = r["wet_spans"]
+        var widths: PackedFloat32Array = r.get("segment_half_widths",PackedFloat32Array())
         var packing_t0 := Time.get_ticks_usec()
-        var arrays := _geometry(points,spans,float(r.get("portal_area_m2",0.28)))
+        var arrays := _geometry(points,spans,widths)
         if _packing_us.size()<512:
             _packing_us.append(Time.get_ticks_usec()-packing_t0)
         var t0 := Time.get_ticks_usec()
@@ -143,7 +169,8 @@ func update_snapshot(snapshot: Dictionary) -> void:
                     _receivers[id]=receiver_view
                 var pool_arrays := _receiver_surface(
                     r["receiver_center"],float(r["receiver_head_m"]),
-                    litres,int(r["receiver_capacity_litres"]))
+                    litres,int(r["receiver_capacity_litres"]),
+                    float(r.get("receiver_radius_m",0.5)))
                 var pool_t0 := Time.get_ticks_usec()
                 _commit_surface(receiver_view,pool_arrays)
                 var pool_ms := Time.get_ticks_usec()-pool_t0
