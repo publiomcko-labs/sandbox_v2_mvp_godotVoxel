@@ -48,6 +48,7 @@ struct BreachPlan {
 };
 struct Preflight {
     bool touches_water=false, allowed=false, creates_link=false, candidate=false;
+    bool carving=false;
     std::string reason="edit permitted";
     BreachPlan breach;
     WorldPoint edit;
@@ -60,6 +61,8 @@ struct Route {
     std::uint64_t revision=0;
     std::size_t discovery_probes=0;
     bool certified=false,unavailable=false,portal_dirty=false;
+    bool capacity_dirty=false;
+    std::uint64_t capacity_survey_revision=0;
     std::uint64_t blocked_revision=0;
     std::string certificate_state="not_evaluated";
     double certificate_probe_sdf=0;
@@ -167,6 +170,7 @@ public:
                         std::uint64_t revision,SdfAuthority&) const {
         Preflight out;
         out.edit=edit;
+        out.carving=!add;
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
                std::isfinite(edit.y) && std::isfinite(edit.z),
                "invalid DFL3 brush");
@@ -198,7 +202,18 @@ public:
                     radius+route.receiver_radius_m+0.30 &&
                     std::abs(edit.y-route.receiver.y)<radius+2.0) {
                 out.touches_water=true;
-                out.reason="DFL4_REQUIRED: receiving basin capacity would change";
+                if(add) {
+                    // Filling occupied space needs a proved displacement,
+                    // split and endpoint re-map, not a removed preflight.
+                    out.reason="DFL4_B: solid displaces wet capacity; conservative split plan pending";
+                    return out;
+                }
+                // Removing solid cannot reduce existing geometric capacity
+                // or displace a litre. Keep the exact owner and revise C(h)
+                // from post-edit authoritative SDF on an event, never from a
+                // guessed aperture/fixture. No external mass injection.
+                out.allowed=true;
+                out.reason="DFL4_B: safe wet-carve; capacity survey queued by terrain revision";
                 return out;
             }
         }
@@ -250,6 +265,17 @@ public:
         current_revision_=revision;
         for(auto& [id,route]:routes_) {
             (void)id;
+            if(plan.carving && route.certified &&
+               std::hypot(plan.edit.x-route.receiver.x,
+                          plan.edit.z-route.receiver.z) <
+                    1.5+route.receiver_radius_m+0.30 &&
+               std::abs(plan.edit.y-route.receiver.y)<3.5) {
+                route.capacity_dirty=true;
+                route.capacity_survey_revision=0;
+                route.revision=revision;
+                route.last_edit_tick=tick_counter_;
+                route.portal_dirty=true;
+            }
             if(!route.certified) {
                 route.revision=revision;
                 route.blocked_revision=0;
@@ -364,6 +390,15 @@ public:
         const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
         for(auto& [id,route]:routes_) {
+            if(route.capacity_dirty && route.certified &&
+               tick_counter_-route.last_edit_tick>=16 &&
+               (route.capacity_survey_revision==0 || route.unavailable)) {
+                route.capacity_survey_revision=revision;
+                const auto before=route.discovery_probes;
+                if(certify_local_receiver(route,authority,revision))
+                    route.capacity_dirty=false;
+                used+=route.discovery_probes-before;
+            }
             if(route.portal_dirty) {
                 std::size_t samples=0;
                 if(refresh_portal(route,authority,revision,samples))
@@ -817,7 +852,7 @@ private:
         // radius, 24m path, or fabricated fixed litre capacity. Its sampled
         // ring, floor and integral C(h) determine ownership. A short edit
         // quiescence (below) prevents claiming it mid-gesture.
-        if(core_.reservoir_count()>=128) {
+        if(!route.certified && core_.reservoir_count()>=128) {
             route.certificate_state="receiver_budget";return false;
         }
         // A normal user brush gesture is a sequence of 1.5m strokes.
@@ -829,6 +864,22 @@ private:
         if(tick_counter_-route.last_edit_tick<quiet_ticks) {
             route.certificate_state="receiver_stabilizing";
             return false;
+        }
+        if(route.certified) {
+            const Id receiver=core_.link(route.id).portal.destination;
+            const auto& old=core_.reservoir(receiver);
+            const CapacityCurve latest(std::move(capacity));
+            TopologyPatch tx;
+            tx.expected_epoch=core_.topology_epoch();
+            tx.terrain_revision=rev;
+            tx.resizes.push_back({receiver,
+                conservative_capacity_union(old.capacity,latest)});
+            core_.apply_topology(tx);
+            route.receiver_radius_m=std::max(route.receiver_radius_m,
+                                              min_radius*0.9);
+            route.certificate_bottom_m=std::min(route.certificate_bottom_m,bottom);
+            route.certificate_state="receiver_resized_conservative";
+            return true;
         }
         route.certificate_bottom_m=bottom;
         route.certificate_position=end;
