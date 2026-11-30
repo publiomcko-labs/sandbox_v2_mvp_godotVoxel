@@ -73,6 +73,26 @@ GravityProposal propose_gravity_front(GravityPoint p,GravityPoint previous,
             return out;
         }
         if(unknown)continue;
+        // A horizontal segment needs support throughout its footprint,
+        // not merely at the destination. For an unsupported midpoint
+        // propose the physically connected diagonal fall instead.
+        const GravityPoint middle_support{
+            mid.x,mid.y-step,mid.z};
+        if(free(middle_support)) {
+            const GravityPoint diagonal{
+                (p.x+middle_support.x)*0.5,
+                (p.y+middle_support.y)*0.5,
+                (p.z+middle_support.z)*0.5};
+            if(!occupied(middle_support) && free(diagonal)) {
+                out.mode=GravityMode::Fall;
+                out.next=middle_support;
+                out.width_m=0.35;
+                out.area_m2=0.12;
+                return out;
+            }
+            continue;
+        }
+        if(unknown)continue;
         const double dx=p.x-previous.x,dz=p.z-previous.z;
         const double score=dx*dir[0]+dz*dir[1];
         if(score>best) {

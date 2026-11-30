@@ -61,6 +61,11 @@ int main(){
                 double support=0;
                 assert(terrain.sample({mid.x,mid.y-0.75,mid.z},
                        1,support));
+                if(support>0.16)
+                    std::cerr<<"DFL4R_UNSUPPORTED_EDGE x="<<mid.x
+                             <<" y="<<mid.y<<" z="<<mid.z
+                             <<" sdf="<<support
+                             <<" route="<<r.id<<"\n";
                 assert(support<=0.16 &&
                     "horizontal wet link suspended over empty air");
             }
