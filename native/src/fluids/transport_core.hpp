@@ -452,11 +452,12 @@ public:
         }
         for(auto& [id,edge]:changed_links)
             std::swap(links_.at(id),edge);
-        for(const auto& [id,neighbors_unused]:affected_adjacency) {
-            (void)neighbors_unused;
-            if(!adjacency_.contains(id)) {
-                adjacency_.insert(affected_adjacency.extract(id));
-            }
+        for(auto it=affected_adjacency.begin();
+                it!=affected_adjacency.end();) {
+            if(!adjacency_.contains(it->first)) {
+                auto moved=it++;
+                adjacency_.insert(affected_adjacency.extract(moved));
+            } else ++it;
         }
         for(auto& [id,neighbors_new]:affected_adjacency)
             std::swap(adjacency_.at(id),neighbors_new);
