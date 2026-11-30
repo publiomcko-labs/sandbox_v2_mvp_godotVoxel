@@ -57,7 +57,10 @@ int main() {
     }
     assert(flow.routes().at(id).unavailable);
     terrain.available=true;
-    for(int i=0;i<48 && !flow.routes().at(id).certified;++i) {
+    // This historical 30m channel may take more incremental discovery
+    // steps than the retired fixed 1.5m radial walker. The response gate
+    // remains on first transfer; this horizon is only receiver discovery.
+    for(int i=0;i<110 && !flow.routes().at(id).certified;++i) {
         frame=flow.step(50000000,1,terrain,1);
         flow.audit();
     }
