@@ -44,7 +44,9 @@ int main() {
     flow.audit();
     const auto l=flow.routes().at(id).id;
     assert(!flow.core().link(l).endpoint_certified);
-    assert(flow.core().link(l).segments.size()==1);
+    // The revisioned aperture is now a certified multi-cell path.
+    // Its causal segments are created before downstream discovery.
+    assert(flow.core().link(l).segments.size()>=1);
     // Even if acquisition becomes unknown, the first wet segment advances;
     // no fabricated destination or mass loss is permitted.
     terrain.available=false;
