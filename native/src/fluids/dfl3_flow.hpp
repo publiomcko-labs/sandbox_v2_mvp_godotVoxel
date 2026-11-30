@@ -867,21 +867,40 @@ private:
         const std::array<Cell,6> offsets={
             Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
             Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0}};
-        constexpr std::size_t max_search_nodes=160;
-        constexpr int lookahead_steps=12;
+        constexpr std::size_t max_search_nodes=240;
+        constexpr int lookahead_steps=18;
         constexpr double clearance_sdf=0.16;
         std::vector<Node> nodes;
         nodes.reserve(max_search_nodes);
         std::map<Cell,std::size_t> discovered;
-        std::deque<std::size_t> frontier;
+        struct SearchCandidate {
+            double cost;
+            std::size_t index,serial;
+        };
+        struct MinCost {
+            bool operator()(const SearchCandidate& a,
+                            const SearchCandidate& b) const {
+                if(a.cost!=b.cost)return a.cost>b.cost;
+                return a.serial>b.serial;
+            }
+        };
+        // When a normal player edit opened a new downstream cavity, first
+        // prove that cavity is reachable via SDF. Do not debit parcels into
+        // an invented detour simply because an unrelated point scored high.
+        const bool targeted=recent_downstream_edit &&
+            route.last_edit.y<=recipe_.head-0.16;
+        std::priority_queue<SearchCandidate,
+            std::vector<SearchCandidate>,MinCost> frontier;
         nodes.push_back({quantize(end),0,0,1.0});
         discovered[nodes.front().cell]=0;
-        frontier.push_back(0);
+        std::size_t sequence=0;
+        frontier.push({targeted?length(route.last_edit-end):0.0,0,sequence++});
         double highest_score=-1.0e9;
         std::size_t highest_idx=0;
         bool any_unknown=false;
+        bool reached_edit=false;
         while(!frontier.empty() && nodes.size()<max_search_nodes) {
-            const auto idx=frontier.front();frontier.pop_front();
+            const auto idx=frontier.top().index;frontier.pop();
             const auto current=nodes[idx];
             if(current.steps>=lookahead_steps)continue;
             const auto at=world(current.cell);
@@ -894,7 +913,7 @@ private:
                 if(p.y>=recipe_.head-0.16 ||
                    p.y<recipe_.head-18.0 ||
                    radial(p)<recipe_.radius-0.20 ||
-                   length(p-end)>8.6)continue;
+                   length(p-end)>13.5)continue;
                 // Backtrack and self-cross protection applies to *all* links
                 // already owned by this route, not just its last point.
                 bool reused=false;
@@ -936,7 +955,17 @@ private:
                 const std::size_t ni=nodes.size();
                 discovered.emplace(next,ni);
                 nodes.push_back({next,idx,current.steps+1,dest_sdf});
-                frontier.push_back(ni);
+                const double edit_distance=length(route.last_edit-p);
+                frontier.push({targeted?edit_distance+
+                    0.06*static_cast<double>(current.steps+1):
+                    static_cast<double>(current.steps+1),ni,sequence++});
+                if(targeted && edit_distance<=1.05) {
+                    // A certified continuous 3-D path to the actual edit
+                    // wins over all radial or gravity-based heuristics.
+                    highest_idx=ni;highest_score=1.0;
+                    reached_edit=true;break;
+                }
+                if(targeted)continue;
                 const double displacement=length(p-end);
                 const double outward=radial(p)-radial(end);
                 const double drop=end.y-p.y;
@@ -962,6 +991,23 @@ private:
                     highest_idx=ni;
                 }
                 if(nodes.size()>=max_search_nodes)break;
+            }
+            if(reached_edit)break;
+        }
+        if(targeted && !reached_edit) {
+            route.unavailable=any_unknown;
+            route.blocked_revision=rev;
+            route.certificate_state=any_unknown?
+                "edited_target_unknown":"awaiting_edited_air_connection";
+            return; // preserve provisional litres until another terrain event
+        }
+        if(!targeted && highest_idx!=0) {
+            const auto candidate=world(nodes[highest_idx].cell);
+            if(radial(candidate)-radial(end)<0.8 &&
+               end.y-candidate.y<0.6) {
+                route.blocked_revision=rev;
+                route.certificate_state="awaiting_outlet";
+                return; // no local loop is a valid downhill continuation
             }
         }
 
