@@ -2,6 +2,8 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <set>
+#include <tuple>
 #include <vector>
 using namespace sandbox::fluids;
 struct Terrain final:SdfAuthority {
@@ -110,6 +112,30 @@ int main(){
         assert(link.portal.source!=link.portal.destination);
         assert(link.endpoint_certified);
     }
+    // Record physical owner intersection after CSG. Equal integer ledger
+    // does not by itself prove that two basin capacities do not double-own
+    // the same certified SDF cells.
+    const auto cells=[&](const Route& route){
+        std::set<std::tuple<int,int,int>> quantized;
+        for(const auto& layer:route.domain_slices){
+            const double y=layer.head-route.domain_spacing_m*0.5;
+            for(const auto& [x,z]:layer.centers_xz)
+                quantized.insert({static_cast<int>(std::llround(x/0.75)),
+                    static_cast<int>(std::llround(y/0.75)),
+                    static_cast<int>(std::llround(z/0.75))});
+        }
+        return quantized;
+    };
+    const auto c0=cells(source),c1=cells(target);
+    std::size_t shared=0;
+    for(const auto& cell:c0)
+        if(c1.contains(cell))++shared;
+    std::cerr<<"DFL4_C_SPILL_PHYSICAL_OWNERS overlap="<<shared
+             <<" first="<<c0.size()<<" second="<<c1.size()
+             <<" capacity0="<<src.capacity.maximum()
+             <<" capacity1="<<dst.capacity.maximum()
+             <<" head0="<<src.head()<<" head1="<<dst.head()
+             <<"\\n";
     std::cout<<"DFL4_C_GAMEPLAY_SDF_SPILL_ROUTE count="<<spilled
              <<" delivered="<<transferred
              <<" owner_litres="<<src.litres
