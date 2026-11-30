@@ -15,6 +15,7 @@
 #include <limits>
 #include <chrono>
 #include <deque>
+#include <array>
 #include <utility>
 
 namespace sandbox::fluids {
@@ -40,6 +41,7 @@ struct BreachPlan {
     Id lake_id;
     WorldPoint center,mouth,inside,direction;
     std::uint64_t terrain_revision=0;
+    std::vector<WorldPoint> certified_path;
 };
 struct Preflight {
     bool touches_water=false, allowed=false, creates_link=false, candidate=false;
@@ -278,8 +280,10 @@ public:
                     bool unknown=false;
                     std::size_t probes=0;
                     int bad=-1;double value=0;
+                    std::vector<WorldPoint> verified_path;
                     const bool open=opening_ready(it->second.plan,authority,revision,
-                                                  probes,unknown,bad,value);
+                        probes,unknown,bad,value,verified_path);
+                    if(open)it->second.plan.certified_path=std::move(verified_path);
                     it->second.last_failed_at=bad;
                     it->second.last_sdf=value;
                     it->second.checked_revision=revision;
@@ -346,23 +350,67 @@ public:
 private:
     bool opening_ready(const BreachPlan& plan,SdfAuthority& sdf,
                        std::uint64_t rev,std::size_t& probes,bool& unknown,
-                       int& bad,double& last_value) const {
-        // Six samples along the shore crossing (0.9–1m spacing). Testing
-        // post-edit data means individual brushes can be safely incomplete.
-        // A single solid or UNKNOWN voxel never becomes a phantom portal.
-        for(int i=0;i<=5;++i) {
-            WorldPoint p=plan.center+
-                plan.direction*(recipe_.radius-2.0+static_cast<double>(i));
-            p.y=recipe_.head-0.25-0.02*static_cast<double>(i);
-            double value=0;
-            ++probes;
-            if(!sdf.sample(p,rev,value)) {
-                unknown=true;bad=i;last_value=0;return false;
-            }
-            if(value<=0.15) {
-                bad=i;last_value=value;return false;
+                       int& bad,double& last_value,
+                       std::vector<WorldPoint>& certified_path) const {
+        // Finite 8x6 radial/vertical window, local to the last shoreline
+        // edit; NEVER a global flood-fill. Each vertex samples VoxelTool
+        // revisioned SDF. Positive air nodes form only a downhill or level
+        // four-neighbour chain from inside the lake to beyond the rim.
+        // Consecutive nodes are face-adjacent, so no diagonal shortcuts
+        // through a solid corner, and not one litre moves until certified.
+        constexpr int N=8,H=6;
+        std::array<std::array<bool,H>,N> free{};
+        std::array<std::array<int,H>,N> prev{};
+        std::array<std::array<bool,H>,N> seen{};
+        for(auto& line:prev)line.fill(-1);
+        auto location=[&](int col,int layer) {
+            WorldPoint p=plan.center+plan.direction*
+                (recipe_.radius-3.0+static_cast<double>(col));
+            p.y=recipe_.head-0.5-static_cast<double>(layer);
+            return p;
+        };
+        for(int col=0;col<N;++col) {
+            for(int layer=0;layer<H;++layer) {
+                double v=0;
+                ++probes;
+                if(!sdf.sample(location(col,layer),rev,v)) {
+                    unknown=true;
+                    if(bad<0)bad=col*H+layer;
+                    continue;
+                }
+                free[col][layer]=v>0.15;
+                if(!free[col][layer] && bad<0) {
+                    bad=col*H+layer;last_value=v;
+                }
             }
         }
+        std::deque<std::pair<int,int>> queue;
+        for(int layer=0;layer<H;++layer)if(free[0][layer]) {
+            queue.emplace_back(0,layer);seen[0][layer]=true;
+        }
+        int finish=-1;
+        while(!queue.empty()) {
+            const auto [col,layer]=queue.front();queue.pop_front();
+            if(col>=5) {finish=col*H+layer;break;}
+            for(const auto [c,l]:{
+                    std::pair{col+1,layer},std::pair{col,layer+1}}) {
+                if(c>=N || l>=H || !free[c][l] || seen[c][l])continue;
+                seen[c][l]=true;
+                prev[c][l]=col*H+layer;
+                queue.emplace_back(c,l);
+            }
+        }
+        if(finish<0)return false;
+        std::vector<WorldPoint> reversed;
+        int idx=finish;
+        while(idx>=0) {
+            const int col=idx/H,layer=idx%H;
+            reversed.push_back(location(col,layer));
+            idx=prev[col][layer];
+        }
+        certified_path.assign(reversed.rbegin(),reversed.rend());
+        if(certified_path.size()<2)return false;
+        bad=-1;last_value=1;
         return true;
     }
     void create_route(const BreachPlan& p,std::uint64_t revision) {
@@ -376,14 +424,23 @@ private:
         Portal portal;
         portal.id=id;portal.source=p.lake_id;
         portal.destination=pending;portal.material_id="hydro:water";
-        portal.sill_m=recipe_.head-0.85;
+        ensure(p.certified_path.size()>=2 && p.certified_path.size()<=48,
+               "unverified/oversized DFL3.1 aperture path");
+        portal.sill_m=p.certified_path.front().y-0.2;
         portal.area_m2=0.28;portal.max_lps=12000;
-        OneSegment first({length(p.mouth-p.inside),0.7,0.1});
+        const auto first_delta=p.certified_path[1]-p.certified_path[0];
+        OneSegment first({length(first_delta),0.7,
+                          std::max(0.0,-first_delta.y)});
         core_.add_link(id,portal,first,false);
+        for(std::size_t i=2;i<p.certified_path.size();++i) {
+            const auto delta=p.certified_path[i]-p.certified_path[i-1];
+            core_.append_segment(id,{length(delta),0.7,
+                                     std::max(0.0,-delta.y)});
+        }
         Route route;
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
         route.direction=p.direction;route.revision=revision;
-        route.points={p.inside,p.mouth};
+        route.points=p.certified_path;
         route.portal_dirty=true;
         routes_.emplace(route.source,std::move(route));
     }
