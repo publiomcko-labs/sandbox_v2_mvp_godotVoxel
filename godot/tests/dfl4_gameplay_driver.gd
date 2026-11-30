@@ -341,8 +341,7 @@ func _process(_delta:float) -> void:
                         " new=",_expanded_capacity)
                     _wet_build_litres_before=int(
                         item.get("receiver_volume_litres",0))
-                    _split_baseline_capacity=_expanded_capacity
-                    _prepare("side")
+                    _prepare("build")
                     return
         if phase_elapsed>30.0:_fail("WET_CAPACITY_NOT_EXPANDED")
     elif phase=="side":
@@ -368,7 +367,7 @@ func _process(_delta:float) -> void:
                     _expanded_capacity=int(item.get("receiver_capacity_litres",0))
             print("DFL4_GPU_SPLIT_MERGE_PASS separated=", _split_seen,
                 " merged=",_merge_seen," child_litres=", _split_child_litres)
-            _prepare("build")
+            _prepare("second")
             return
         if phase_elapsed>22.0:
             _fail("PHYSICAL_REJOIN_NOT_OBSERVED")
@@ -382,7 +381,8 @@ func _process(_delta:float) -> void:
                     print("DFL4_WET_ADD_CONSERVATIVE_PASS before=",
                         _expanded_capacity," after=",_built_capacity,
                         " litres=",item.get("receiver_volume_litres",0))
-                    _prepare("second")
+                    _split_baseline_capacity=_built_capacity
+                    _prepare("side")
                     return
         if phase_elapsed>28.0:
             _fail("WET_SOLID_CSG_NOT_CERTIFIED "+
