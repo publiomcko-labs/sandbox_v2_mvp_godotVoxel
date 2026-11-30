@@ -589,6 +589,10 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             Dictionary annex;
             annex["owner"]=String::utf8(owner.c_str());
             annex["head_m"]=flow.core().reservoir(owner).head();
+            annex["owner_litres"]=static_cast<int64_t>(
+                flow.core().reservoir(owner).litres);
+            annex["owner_capacity_litres"]=static_cast<int64_t>(
+                flow.core().reservoir(owner).capacity.maximum());
             annex["revision"]=static_cast<int64_t>(flow.terrain_revision());
             PackedVector3Array mesh;
             for(const auto& p:triangles)

@@ -105,3 +105,7 @@ Novo `dfl4r_surface.hpp` cria triângulos a partir de cinco amostras de SDF por 
 ## Regressão DFL4-C — substituir geometria infinita sem piso
 
 A fixture antiga `test_dfl4_domain_runtime.cpp` modelava um cilindro de ar procedural aberto até menos infinito, sem piso ou crista física, mas ainda exigia um reservatório separado após escavações. Era um contrato impossível sob a nova definição G3. Agora o ensaio de resize/edição de receiver usa `NaturalDepressions`, mesmo terreno SDF natural com piso e soleira do teste A→B→C, um brush normal e water head verdadeiro, mantendo asserções de domínio certificado, aumento de capacidade, Core audit e CSG de corredor independente. A classe de fixture suporta edições molhadas reais subsequentes; nenhum receptor preinjetado. A revalidação é obrigatória.
+
+## Gate GPU R1 — anexos submersos com evidência visual independente
+
+Adicionado `-Scenario annex` ao driver Godot e ao script pinado Windows, executado como etapa separada antes da suíte legada (que continua sem aprovação). Doze escavações reais raio 1,5m só podem passar como G1 se resultarem em owner único, curva C(h) com capacity > litros, head reduzido, ledger exato, nenhuma saída ou receiver fantasma, malha SDF publicada, >=8 triângulos amostrados na rocha sem intersecção, duas câmeras realmente validadas pelo Voxel Tools e duas screenshots GPU. Native exporta `annex.owner_litres` e `owner_capacity_litres` para a checagem externa. Teste não é substituto de R2–R7 nem aprovação humana.

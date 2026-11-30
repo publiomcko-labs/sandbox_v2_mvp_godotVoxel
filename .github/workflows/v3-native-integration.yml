@@ -347,7 +347,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python venv failed' }
           Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.dfl4-venv/Scripts').Path
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
-      - name: DFL4 integrated real-player edits without world restart
+      - name: DFL4-R G1 verified source annex and 2 live GPU SDF camera captures
+        shell: powershell
+        working-directory: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/dfl4-gameplay-windows.ps1 -Scenario annex -OutputRoot reports/generated/dfl4r-annex
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4r-annex-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.json
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.txt
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.png
+            !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/worlds/**
+      - name: DFL4 historical receiver/split suite (separate, never replaced)
         shell: powershell
         working-directory: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
         run: ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4

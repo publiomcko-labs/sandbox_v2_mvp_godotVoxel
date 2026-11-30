@@ -51,6 +51,11 @@ var _side_capacity:=0
 var _review_screenshots:Array[String]=[]
 # Optional extension in the same un-reloaded WorldBootstrap and VoxelTool session.
 var _chain_test:=false
+var _annex_mode:=false
+var _annex_proven:=false
+var _annex_owner_litres:=0
+var _annex_owner_capacity_litres:=0
+var _annex_owner_head:=0.0
 var _original_outlet_ids:Array[String]=[]
 var _chain_third_route:=""
 var _chain_third_owner:=""
@@ -76,6 +81,7 @@ func _ready() -> void:
     controller.set_process(false)
     controller.set_process_unhandled_input(false)
     _chain_test=OS.get_environment("DFL4_GAMEPLAY_CASE")=="chain"
+    _annex_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="annex"
     # Independent visual topology contract: adjacent occupied FIFO
     # sections must join; empty/dry sections must never be invented.
     var synthetic:=PackedVector2Array([
@@ -261,6 +267,11 @@ func _finish(exit_code:int,why:String="") -> void:
         "split_baseline_capacity":_split_baseline_capacity,
         "side_capacity":_side_capacity,
         "chain_requested":_chain_test,
+        "annex_case_requested":_annex_mode,
+        "annex_physical_proof":_annex_proven,
+        "annex_owner_litres":_annex_owner_litres,
+        "annex_owner_capacity_litres":_annex_owner_capacity_litres,
+        "annex_owner_head_m":_annex_owner_head,
         "chain_third_owner":_chain_third_owner,
         "chain_fourth_owner":_chain_fourth_owner,
         "chain_first_spill_litres":_chain_first_spill_litres,
@@ -324,6 +335,16 @@ func _capture(kind:String) -> void:
             receiver_surface=item.get(
                 "receiver_surface_triangles",PackedVector3Array())
             break
+    if kind in ["annex_oblique","annex_bank"]:
+        for body in _last_snapshot.get("annexes",[]):
+            receiver_surface=body.get(
+                "surface_triangles",PackedVector3Array())
+            if receiver_surface.size()>=3:
+                head=float(body.get("head_m",head))
+                var pivot:Vector3=(receiver_surface[0]+
+                    receiver_surface[1]+receiver_surface[2])/3.0
+                center=Vector3(pivot.x,head,pivot.z)
+                break
     if kind=="split":
         for basin in _last_snapshot.get("basins",[]):
             if String(basin.get("component",""))=="detached_partition":
@@ -346,7 +367,7 @@ func _capture(kind:String) -> void:
         eye=Vector3(center.x-4.0,
             float(cfg["lake_head_m"])+25.0,center.z-3.8)
         target=Vector3(center.x,head-0.12,center.z)
-    elif kind=="receiver" or kind=="lateral":
+    elif kind in ["receiver","lateral","annex_oblique","annex_bank"]:
         # Use the verified SDF-air input trajectory, not a guessed high
         # point which may be behind solid cave roof or a cliff.
         eye=center+Vector3(0.0,0.30,0.0)
@@ -361,7 +382,7 @@ func _capture(kind:String) -> void:
                     selected=i
                     closest=score
             eye=proven_route[selected]+Vector3(0.0,0.12,0.0)
-        if kind=="lateral":
+        if kind in ["lateral","annex_bank"]:
             eye+=Vector3(0.12,0.10,-0.10)
             target=Vector3(center.x-0.55,head+0.01,center.z-0.35)
         else:
@@ -425,7 +446,7 @@ func _capture(kind:String) -> void:
         _fail("PNG_SAVE_FAILED_"+kind)
         return
     _screenshots.append(path)
-    if kind=="overview" or kind=="receiver" or kind=="lateral":
+    if kind in ["overview","receiver","lateral","annex_oblique","annex_bank"]:
         _review_screenshots.append(path)
     _camera_viewpoints.append({
         "kind":kind,"eye":eye,"target":target,"head_m":head,
@@ -436,6 +457,35 @@ func _capture(kind:String) -> void:
         "frame_gpu_synchronized":true
     })
     _capture_in_flight=false
+
+# Independent R1 surface proof: triangle centroids are checked against
+# the currently authoritative world SDF, at the vertices' probe height.
+func _audit_annex_surface_sdf() -> bool:
+    var tested:=0
+    var unknown:=0
+    for body in _last_snapshot.get("annexes",[]):
+        var vertices:PackedVector3Array=body.get(
+            "surface_triangles",PackedVector3Array())
+        if vertices.size()<3 or vertices.size()%3!=0:
+            continue
+        var triangles:int=vertices.size()/3
+        var stride:int=maxi(1,ceili(float(triangles)/24.0))
+        for i in range(0,triangles,stride):
+            var p:Vector3=(vertices[i*3]+vertices[i*3+1]+
+                vertices[i*3+2])/3.0
+            p.y-=0.065
+            var proof:Dictionary=runtime.session.dfl4_sdf_probe(
+                runtime.world,p)
+            if not bool(proof.get("known",false)):
+                unknown+=1
+                continue
+            tested+=1
+            if float(proof.get("sdf",-999.0))<0.04:
+                _fail("DFL4R_G1_MESH_INTERSECTS_SOLID "+str(p))
+                return false
+    _mesh_sdf_checked=tested
+    _mesh_sdf_unknown=unknown
+    return tested>=8 and unknown==0
 
 # DFL4-D: Sample actual authoritative Voxel Tool SDF below the
 # triangles published by the native basin owner. Mesh volume is never a
@@ -596,6 +646,51 @@ func _process(_delta:float) -> void:
             return
         return
     if _next<_strokes.size():return
+    if phase=="initial" and _annex_mode:
+        if phase_elapsed<6.0:return
+        var annexes:Array=snap.get("annexes",[])
+        var stable_annex:bool=int(snap.get("annex_count",0))>0 and annexes.size()>0 and routes.is_empty()
+        if not stable_annex:
+            if phase_elapsed>32.0:
+                _fail("DFL4R_G1_NO_STABLE_SOURCE_ANNEX")
+            return
+        var body:Dictionary=annexes[0]
+        var volume:int=int(body.get("owner_litres",0))
+        var capacity:int=int(body.get("owner_capacity_litres",0))
+        var current_head:float=float(body.get("head_m",0.0))
+        if (volume<=0 or capacity<=volume or
+                current_head>=float(cfg["lake_head_m"]) or
+                int(snap.get("total_delivered",0))!=0 or
+                not snap.get("outlets_per_source",{}).is_empty()):
+            _fail("DFL4R_G1_SOURCE_OWNERSHIP_OR_CAPACITY_FAIL")
+            return
+        if not _audit_annex_surface_sdf():
+            if _stopped:return
+            if phase_elapsed>32.0:
+                _fail("DFL4R_G1_SDF_SURFACE_NOT_READY")
+            return
+        _annex_owner_litres=volume
+        _annex_owner_capacity_litres=capacity
+        _annex_owner_head=current_head
+        _annex_proven=true
+        if _screenshots.size()==0 and not _capture_in_flight:
+            _capture("annex_oblique")
+        elif _screenshots.size()==1 and not _capture_in_flight:
+            _capture("annex_bank")
+        elif _screenshots.size()==2 and not _capture_in_flight:
+            if _sdf_verified_camera_views<2:
+                _fail("DFL4R_G1_SDF_CAMERA_UNPROVEN")
+                return
+            var draw:Dictionary=runtime.dynamic_layer.get_report()
+            if int(draw.get("visible_annex_meshes",0))<=0:
+                _fail("DFL4R_G1_SOURCE_ANNEX_NOT_RENDERED")
+                return
+            print("DFL4R_G1_REAL_GPU_SOURCE_ANNEX_PASS owner=",volume,
+                " capacity=",capacity," head=",current_head,
+                " samples=",_mesh_sdf_checked,
+                " screenshots=",_screenshots.size())
+            _finish(0)
+        return
     if phase=="initial":
         for item in routes:
             if bool(item.get("certified",false)) and int(item.get("receiver_volume_litres",0))>500:
