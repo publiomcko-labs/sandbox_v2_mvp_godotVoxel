@@ -247,7 +247,10 @@ public:
                     length(route.points.back()-plan.edit)<9.0))
                     route.last_edit=plan.edit;
             }
-            if(plan.touches_water)route.portal_dirty=true;
+            if(plan.touches_water) {
+                route.portal_dirty=true;
+                route.last_edit=plan.edit; // also on already certified widening
+            }
         }
         if(!plan.candidate)return;
         const auto& intent=plan.breach;
@@ -826,7 +829,15 @@ private:
         };
         // An enclosed receiver may be close to the mouth. Check it before
         // extending, but never take finite ownership during a brush gesture.
-        if(route.points.size()>=3) {
+        // A locally enclosed inlet notch is not the final basin if a
+        // later, nearby SDF-compatible player edit has exposed continuation.
+        // Search that reachable new air first, while preserving the already
+        // debited link. No minimum path length or manufactured capacity.
+        const double edit_ahead_m=radial(route.last_edit)-radial(end);
+        const double edit_distance_m=length(route.last_edit-end);
+        const bool recent_downstream_edit=edit_ahead_m>0.20 &&
+            edit_distance_m>1.5 && edit_distance_m<10.0;
+        if(route.points.size()>=3 && !recent_downstream_edit) {
             if(consider_receiver())return;
             if(route.unavailable ||
                route.certificate_state=="receiver_stabilizing")return;
@@ -887,12 +898,32 @@ private:
                 // Backtrack and self-cross protection applies to *all* links
                 // already owned by this route, not just its last point.
                 bool reused=false;
-                for(std::size_t i=0;i+1<route.points.size();++i) {
-                    if(length(p-route.points[i])<0.85) {
+                // Every historical segment already owns liquid. Do not
+                // revisit its interior, even if a long first segment has no
+                // interior vertices. A backwards first step previously
+                // made water curl into the shoreline and never reach the pit.
+                for(std::size_t i=1;i<route.points.size();++i) {
+                    const auto a=route.points[i-1],b=route.points[i];
+                    const auto seg=b-a;
+                    const double norm=seg.x*seg.x+seg.y*seg.y+seg.z*seg.z;
+                    if(norm<1e-9)continue;
+                    const auto v=p-a;
+                    const double t=std::clamp(
+                        (v.x*seg.x+v.y*seg.y+v.z*seg.z)/norm,0.0,1.0);
+                    if(length(p-(a+seg*t))<0.70) {
                         reused=true;break;
                     }
                 }
                 if(reused)continue;
+                // Following the link straight backwards is never forward
+                // discovery. Orthogonal bends and vertical drops are valid.
+                if(idx==0 && route.points.size()>1) {
+                    const auto incoming=end-route.points[route.points.size()-2];
+                    const auto step=p-end;
+                    if(incoming.x*step.x+incoming.y*step.y+
+                       incoming.z*step.z < -0.05*length(incoming)*length(step))
+                        continue;
+                }
                 double mid_sdf=0,dest_sdf=0;
                 route.discovery_probes+=2;
                 if(!sdf.sample((at+p)*0.5,rev,mid_sdf) ||
