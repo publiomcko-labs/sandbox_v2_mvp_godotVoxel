@@ -761,6 +761,17 @@ private:
             return;
         }
         const auto end=route.points.back();
+        // A local enclosed depression can be certified even while some
+        // neighbouring air remains (e.g. a broad bowl next to the inlet).
+        // Do not require the explorer to march to a hardcoded 24m endpoint.
+        // The SDF ring must enclose the forward and lateral boundaries.
+        if(route.points.size()>=3 && route.points.size()%3==0 &&
+           std::hypot(end.x-route.lake_center.x,
+                      end.z-route.lake_center.z)>=recipe_.radius+1.0 &&
+           end.y<recipe_.head-0.8) {
+            if(certify_local_receiver(route,sdf,rev))return;
+            if(route.unavailable)return;
+        }
         // Try both short face steps for tight bends and longer straight
         // strokes where all intervening SDF samples are open; the 64-segment
         // causal link stays bounded without forcing a 24m fixed reach.
