@@ -842,7 +842,6 @@ private:
         constexpr std::size_t max_search_nodes=160;
         constexpr int lookahead_steps=12;
         constexpr double clearance_sdf=0.16;
-        const WorldPoint start=world(quantize(end));
         std::vector<Node> nodes;
         nodes.reserve(max_search_nodes);
         std::map<Cell,std::size_t> discovered;
