@@ -472,6 +472,16 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             for(const auto& v:route.domain_surface_triangles)
                 domain_tris.push_back(Vector3(v.x,v.y,v.z));
             data["receiver_surface_triangles"]=domain_tris;
+            PackedVector3Array fringe;
+            for(const auto& v:route.lake_fringe_triangles)
+                fringe.push_back(Vector3(v.x,v.y,v.z));
+            data["lake_fringe_triangles"]=fringe;
+            data["lake_fringe_revision"]=static_cast<int64_t>(
+                route.lake_fringe_revision);
+            data["lake_fringe_head_m"]=route.lake_fringe_head;
+            data["lake_fringe_unknown"]=route.lake_fringe_unknown;
+            data["lake_fringe_probes"]=static_cast<int64_t>(
+                route.lake_fringe_probes);
             Array wet;
             PackedVector2Array wet_spans;
             const auto& l=flow.core().link(route.id);

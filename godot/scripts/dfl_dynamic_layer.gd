@@ -4,6 +4,10 @@ extends Node3D
 # No fluid simulation or terrain snapshot occurs in this renderer.
 var _meshes: Dictionary = {}
 var _receivers: Dictionary = {}
+var _lake_fringes: Dictionary = {}
+var _lake_fringe_versions: Dictionary = {}
+var _lake_fringe_publications := 0
+var _lake_fringe_unknown := 0
 var _receiver_versions: Dictionary = {}
 var _material: StandardMaterial3D
 var _pub_us: Array[int] = []
@@ -122,6 +126,7 @@ func update_snapshot(snapshot: Dictionary) -> void:
     if _last_update_us>0 and Time.get_ticks_usec()-_last_update_us<50000:
         return
     var routes: Array = snapshot.get("routes",[])
+    var fringe_observed:Dictionary={}
     for r in routes:
         var id := String(r["id"])
         var points: PackedVector3Array = r.get("visual_points",r["points"])
@@ -156,6 +161,51 @@ func update_snapshot(snapshot: Dictionary) -> void:
                 print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
                     float(_first_publish_us-_source_accept_us)/1000.0,
                     " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+        if bool(snapshot.get("dfl4_domains",false)):
+            # A local SDF-certified connection between the inherited
+            # lake mask and an edited opening, owned by the source lake.
+            # Never create a second liquid volume or draw unknown SDF.
+            fringe_observed[id]=true
+            var shoreline:MeshInstance3D
+            if _lake_fringes.has(id):
+                shoreline=_lake_fringes[id]
+            else:
+                shoreline=MeshInstance3D.new()
+                shoreline.name="DFL4_SourceFringe_%d" % _lake_fringes.size()
+                shoreline.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+                add_child(shoreline)
+                _lake_fringes[id]=shoreline
+            var patch:PackedVector3Array=r.get(
+                "lake_fringe_triangles",PackedVector3Array())
+            if bool(r.get("lake_fringe_unknown",false)):
+                _lake_fringe_unknown+=1
+            if patch.size()<3:
+                shoreline.visible=false
+                _lake_fringe_versions.erase(id)
+            else:
+                var patch_revision:Vector2=Vector2(
+                    float(r.get("lake_fringe_revision",0)),
+                    float(r.get("lake_fringe_head_m",0)))
+                if _lake_fringe_versions.get(id,Vector2(-1,-9999))                         !=patch_revision or not shoreline.visible:
+                    var p0:=Time.get_ticks_usec()
+                    var patch_arrays:Array=[]
+                    patch_arrays.resize(Mesh.ARRAY_MAX)
+                    patch_arrays[Mesh.ARRAY_VERTEX]=patch
+                    var patch_indices:=PackedInt32Array()
+                    patch_indices.resize(patch.size())
+                    for index in range(patch.size()):
+                        patch_indices[index]=index
+                    patch_arrays[Mesh.ARRAY_INDEX]=patch_indices
+                    if _packing_us.size()<512:
+                        _packing_us.append(Time.get_ticks_usec()-p0)
+                    var t_fringe:=Time.get_ticks_usec()
+                    _commit_surface(shoreline,patch_arrays)
+                    var elapsed_fringe:=Time.get_ticks_usec()-t_fringe
+                    _lake_fringe_versions[id]=patch_revision
+                    _lake_fringe_publications+=1
+                    _worst_pub_us=maxi(_worst_pub_us,elapsed_fringe)
+                    if _pub_us.size()<512:
+                        _pub_us.append(elapsed_fringe)
         if bool(r.get("certified",false)) and not bool(snapshot.get("dfl4_domains",false)):
             var litres:=int(r.get("receiver_volume_litres",0))
             var owner_id:=String(r.get("receiver_id",id))
@@ -201,6 +251,14 @@ func update_snapshot(snapshot: Dictionary) -> void:
                     if _pub_us.size()<512:
                         _pub_us.append(pool_ms)
     if bool(snapshot.get("dfl4_domains",false)):
+        for old_fringe in _lake_fringes.keys():
+            if fringe_observed.has(old_fringe):
+                continue
+            var obsolete_fringe:MeshInstance3D=_lake_fringes[old_fringe]
+            _lake_fringes.erase(old_fringe)
+            _lake_fringe_versions.erase(old_fringe)
+            if is_instance_valid(obsolete_fringe):
+                obsolete_fringe.queue_free()
         var observed:Dictionary={}
         # DFL4: exactly one render mesh per *owner*, not one disk per link.
         # The snapshot is authoritative for tombstones, merges and splits.
@@ -279,6 +337,10 @@ func get_report() -> Dictionary:
         "publication_max_ms":float(_worst_pub_us)/1000.0,
         "published_surfaces":_published_surfaces,
         "receiver_publications":_receiver_publications,
+        "lake_fringe_publications":_lake_fringe_publications,
+        "active_lake_fringe_meshes":_lake_fringes.values().filter(
+            func(v): return is_instance_valid(v) and v.visible).size(),
+        "lake_fringe_unknown_samples":_lake_fringe_unknown,
         "visible_receiver_pools":_receivers.values().filter(
             func(view): return is_instance_valid(view) and view.visible).size(),
         "first_publication_us":_first_publish_us,

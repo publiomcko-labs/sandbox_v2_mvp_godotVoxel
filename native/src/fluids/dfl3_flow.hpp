@@ -89,6 +89,14 @@ struct Route {
     // No cells tick, transport parcels, or own water.
     std::vector<DomainFootprint> domain_slices;
     std::vector<WorldPoint> domain_surface_triangles;
+    // Local lake shore patch reconciles the inherited procedural mask
+    // with the current revisioned SDF at the actual lake head. It carries
+    // no litres and is never a second terrain streamer.
+    std::vector<WorldPoint> lake_fringe_triangles;
+    std::uint64_t lake_fringe_revision=0;
+    double lake_fringe_head=1.0e9;
+    bool lake_fringe_unknown=false;
+    std::size_t lake_fringe_probes=0;
     double domain_spacing_m=0.75;
     double domain_surface_head=1.0e9;
     std::uint64_t domain_surface_revision=0;
@@ -499,6 +507,14 @@ public:
                     used+=route.discovery_probes-before;
                 }
             }
+            if(domain_survey_mode_ && route.certified &&
+               (route.lake_fringe_revision!=revision ||
+                std::abs(route.lake_fringe_head-
+                         core_.reservoir(route.source).head())>0.22)) {
+                const auto before=route.lake_fringe_probes;
+                refresh_lake_fringe(route,authority,revision);
+                used+=route.lake_fringe_probes-before;
+            }
             if(route.portal_dirty) {
                 std::size_t samples=0;
                 if(refresh_portal(route,authority,revision,samples))
@@ -544,6 +560,126 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    // 2D connected free-space patch across a *local edited lake bank*,
+    // at the Core-owned finite source's actual head. Samples use only
+    // VoxelTool's revisioned SDF. This is mesh extraction, never a
+    // volumetric fluid solver, global traversal or liquid owner.
+    bool refresh_lake_fringe(Route& route,SdfAuthority& sdf,
+                             std::uint64_t rev) {
+        const auto& lake=core_.reservoir(route.source);
+        if(lake.type!=ReservoirType::Finite)return false;
+        const double head=lake.head();
+        constexpr int radial=16,lateral_count=24;
+        constexpr double unit=0.5,clearance=0.16;
+        const WorldPoint axis{route.direction.x,0,route.direction.z};
+        const double len=std::hypot(axis.x,axis.z);
+        if(len<0.1)return false;
+        const WorldPoint ahead{axis.x/len,0,axis.z/len};
+        const WorldPoint across{-ahead.z,0,ahead.x};
+        const auto center=[&](int i,int j,double y)->WorldPoint {
+            const double d=recipe_.radius-1.25+
+                (static_cast<double>(i)+0.5)*unit;
+            const double u=(static_cast<double>(j)-
+                lateral_count/2.0+0.5)*unit;
+            return {route.lake_center.x+ahead.x*d+across.x*u,y,
+                    route.lake_center.z+ahead.z*d+across.z*u};
+        };
+        const auto fetch=[&](WorldPoint p,double& val)->bool {
+            ++route.lake_fringe_probes;
+            return sdf.sample(p,rev,val);
+        };
+        struct Quad {
+            bool discovered=false,wet=false;
+        };
+        std::array<std::array<Quad,lateral_count>,radial> status{};
+        std::deque<std::pair<int,int>> queue;
+        std::vector<WorldPoint> triangles;
+        for(int j=0;j<lateral_count;++j) {
+            double value=0;
+            if(!fetch(center(0,j,head-0.05),value)) {
+                route.lake_fringe_unknown=true;
+                return false;
+            }
+            status[0][j].discovered=true;
+            if(value<=clearance)continue;
+            status[0][j].wet=true;
+            queue.push_back({0,j});
+        }
+        const std::array<std::pair<int,int>,4> offsets={{
+            {1,0},{-1,0},{0,1},{0,-1}
+        }};
+        while(!queue.empty()) {
+            const auto [i,j]=queue.front();queue.pop_front();
+            const auto origin=center(i,j,head-0.05);
+            for(const auto& [dx,dz]:offsets) {
+                const int ni=i+dx,nj=j+dz;
+                if(ni<0||ni>=radial||nj<0||nj>=lateral_count ||
+                   status[ni][nj].discovered)continue;
+                double value=0;
+                const auto p=center(ni,nj,head-0.05);
+                if(!fetch(p,value)) {
+                    route.lake_fringe_unknown=true;
+                    return false;
+                }
+                status[ni][nj].discovered=true;
+                if(value<=clearance)continue;
+                double midpoint=0;
+                if(!fetch((origin+p)*0.5,midpoint)) {
+                    route.lake_fringe_unknown=true;
+                    return false;
+                }
+                if(midpoint<=clearance)continue;
+                status[ni][nj].wet=true;
+                queue.push_back({ni,nj});
+            }
+        }
+        // Each connected quad is clipped by four authoritative corner
+        // SDFs, not by recipe circle. The small overlap with the pristine
+        // lake mesh is intentional; it closes the edited shore seam.
+        for(int i=0;i<radial;++i)
+            for(int j=0;j<lateral_count;++j) {
+                if(!status[i][j].wet)continue;
+                const auto mid=center(i,j,head+0.047);
+                const std::array<WorldPoint,4> points={{
+                    mid-ahead*(unit*0.5)-across*(unit*0.5),
+                    mid+ahead*(unit*0.5)-across*(unit*0.5),
+                    mid+ahead*(unit*0.5)+across*(unit*0.5),
+                    mid-ahead*(unit*0.5)+across*(unit*0.5)
+                }};
+                std::array<double,4> values{};
+                for(std::size_t k=0;k<4;++k) {
+                    if(!fetch({points[k].x,head-0.05,points[k].z},
+                              values[k])) {
+                        route.lake_fringe_unknown=true;
+                        return false;
+                    }
+                }
+                std::vector<WorldPoint> poly;
+                for(std::size_t k=0;k<4;++k) {
+                    const std::size_t l=(k+1)%4;
+                    const bool ka=values[k]>clearance;
+                    const bool kb=values[l]>clearance;
+                    if(ka)poly.push_back(points[k]);
+                    if(ka!=kb) {
+                        const double t=std::clamp(
+                            (clearance-values[k])/
+                            (values[l]-values[k]),0.0,1.0);
+                        poly.push_back(points[k]+(points[l]-points[k])*t);
+                    }
+                }
+                for(std::size_t k=1;k+1<poly.size();++k) {
+                    triangles.push_back(poly[0]);
+                    triangles.push_back(poly[k]);
+                    triangles.push_back(poly[k+1]);
+                }
+            }
+        route.lake_fringe_triangles.swap(triangles);
+        route.lake_fringe_revision=rev;
+        route.lake_fringe_head=head;
+        route.lake_fringe_unknown=false;
+        return true;
+    }
+
     void refresh_detached_surface(DetachedBasin& fragment,
                                   SdfAuthority& sdf,std::uint64_t rev,
                                   std::size_t& probe_budget) {
