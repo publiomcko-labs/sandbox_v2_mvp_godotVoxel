@@ -4,6 +4,7 @@ extends Node3D
 # No fluid simulation or terrain snapshot occurs in this renderer.
 var _meshes: Dictionary = {}
 var _receivers: Dictionary = {}
+var _receiver_versions: Dictionary = {}
 var _material: StandardMaterial3D
 var _pub_us: Array[int] = []
 var _packing_us: Array[int] = []
@@ -155,7 +156,7 @@ func update_snapshot(snapshot: Dictionary) -> void:
                 print("DFL3_FIRST_SEGMENT_PUBLISHED edit_to_mesh_ms=",
                     float(_first_publish_us-_source_accept_us)/1000.0,
                     " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
-        if bool(r.get("certified",false)):
+        if bool(r.get("certified",false)) and not bool(snapshot.get("dfl4_domains",false)):
             var litres:=int(r.get("receiver_volume_litres",0))
             var owner_id:=String(r.get("receiver_id",id))
             var receiver_view: MeshInstance3D
@@ -199,6 +200,64 @@ func update_snapshot(snapshot: Dictionary) -> void:
                     _worst_pub_us=maxi(_worst_pub_us,pool_ms)
                     if _pub_us.size()<512:
                         _pub_us.append(pool_ms)
+    if bool(snapshot.get("dfl4_domains",false)):
+        var observed:Dictionary={}
+        # DFL4: exactly one render mesh per *owner*, not one disk per link.
+        # The snapshot is authoritative for tombstones, merges and splits.
+        # These meshes are geometry only and contain no litres.
+        for body in snapshot.get("basins",[]):
+            var owner_id:=String(body.get("id",""))
+            if owner_id.is_empty():
+                continue
+            observed[owner_id]=true
+            var view:MeshInstance3D
+            if _receivers.has(owner_id):
+                view=_receivers[owner_id]
+            else:
+                view=MeshInstance3D.new()
+                view.name="DFL4_Basin_%d" % _receivers.size()
+                view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+                add_child(view)
+                _receivers[owner_id]=view
+            var amount:=int(body.get("litres",0))
+            var triangles:PackedVector3Array=body.get(
+                "surface_triangles",PackedVector3Array())
+            if amount<=0 or triangles.size()<3:
+                view.visible=false
+                _receiver_versions.erase(owner_id)
+                continue
+            var key:Vector2=Vector2(
+                float(body.get("revision",0)),
+                float(body.get("surface_head_m",body.get("head_m",0))))
+            if _receiver_versions.get(owner_id,Vector2(-1,-9999))==key                     and view.visible:
+                continue
+            var packing_started:=Time.get_ticks_usec()
+            var arrays:Array=[]
+            arrays.resize(Mesh.ARRAY_MAX)
+            arrays[Mesh.ARRAY_VERTEX]=triangles
+            var indices:=PackedInt32Array()
+            indices.resize(triangles.size())
+            for vertex_index in range(triangles.size()):
+                indices[vertex_index]=vertex_index
+            arrays[Mesh.ARRAY_INDEX]=indices
+            if _packing_us.size()<512:
+                _packing_us.append(Time.get_ticks_usec()-packing_started)
+            var publish_started:=Time.get_ticks_usec()
+            _commit_surface(view,arrays)
+            _receiver_versions[owner_id]=key
+            var publish_us:=Time.get_ticks_usec()-publish_started
+            _receiver_publications+=1
+            _worst_pub_us=maxi(_worst_pub_us,publish_us)
+            if _pub_us.size()<512:
+                _pub_us.append(publish_us)
+        for old in _receivers.keys():
+            if observed.has(old):
+                continue
+            var obsolete:MeshInstance3D=_receivers[old]
+            _receivers.erase(old)
+            _receiver_versions.erase(old)
+            if is_instance_valid(obsolete):
+                obsolete.queue_free()
     _last_update_us=Time.get_ticks_usec()
 
 func get_report() -> Dictionary:

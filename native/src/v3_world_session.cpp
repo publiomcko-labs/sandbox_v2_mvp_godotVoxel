@@ -437,7 +437,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
     if(!state_ || !state_->hydro_enabled || !state_->hydro)return out;
     try {
         const auto &flow=*state_->hydro;
-        Array routes;Dictionary lakes;
+        Array routes;Dictionary lakes;Dictionary basin_by_id;
         for(const auto &[route_key,route]:flow.routes()) {
             (void)route_key;
             const auto& owner=route.source;
@@ -506,9 +506,52 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 route.certified ?
                     flow.core().reservoir(l.portal.destination).capacity.maximum():0);
 
+            if(route.certified) {
+                const auto& receiver=flow.core().reservoir(
+                    l.portal.destination);
+                Dictionary basin;
+                const String id=String::utf8(receiver.id.c_str());
+                basin["id"]=id;
+                basin["head_m"]=receiver.head();
+                basin["litres"]=static_cast<int64_t>(receiver.litres);
+                basin["capacity_litres"]=static_cast<int64_t>(
+                    receiver.capacity.maximum());
+                basin["revision"]=static_cast<int64_t>(
+                    route.domain_revision);
+                basin["center"]=Vector3(route.receiver.x,
+                    receiver.head(),route.receiver.z);
+                basin["surface_triangles"]=domain_tris;
+                basin["component"]="connected_receiver";
+                basin_by_id[id]=basin;
+            }
             routes.push_back(data);
             lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
         }
+        for(const auto& [id,fragment]:flow.detached_basins()) {
+            const auto& receiver=flow.core().reservoir(id);
+            Dictionary basin;
+            const String name=String::utf8(id.c_str());
+            basin["id"]=name;
+            basin["head_m"]=receiver.head();
+            basin["litres"]=static_cast<int64_t>(receiver.litres);
+            basin["capacity_litres"]=static_cast<int64_t>(
+                receiver.capacity.maximum());
+            basin["revision"]=static_cast<int64_t>(
+                fragment.surface_revision);
+            basin["center"]=Vector3(fragment.domain.center_x,
+                receiver.head(),fragment.domain.center_z);
+            PackedVector3Array triangles;
+            for(const auto& v:fragment.surface)
+                triangles.push_back(Vector3(v.x,v.y,v.z));
+            basin["surface_triangles"]=triangles;
+            basin["component"]="detached_partition";
+            basin["parent"]=String::utf8(fragment.parent.c_str());
+            basin_by_id[name]=basin;
+        }
+        out["basins"]=basin_by_id.values();
+        out["dfl4_domains"]=flow.domain_survey_mode();
+        out["detached_basins"]=static_cast<int64_t>(
+            flow.detached_count());
         out["accepted_usec"]=state_->hydro_accepted_us;
         out["pending_openings"]=static_cast<int64_t>(flow.pending_openings());
         Array opening_debug;

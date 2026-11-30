@@ -35,9 +35,13 @@ var last_revision := 0
 var _last_usec := 0
 var _next_command := 1
 var _dfl3_gate_open := true
+# DFL4: in-memory diagnostic ring, not a DFL5 persistent hydraulic journal.
+var _dfl4_edits: Array[Dictionary] = []
+var _dfl4_diagnostics_enabled := false
 
 func _ready() -> void:
     get_tree().auto_accept_quit = false
+    _dfl4_diagnostics_enabled=OS.get_environment("DFL4_DIAGNOSTICS")=="1"
     var first := ProjectSettings.globalize_path("res://mods/first-party")
     var mods := OS.get_environment("V3_MOD_ROOT")
     var worlds := OS.get_environment("V3_WORLD_ROOT")
@@ -197,6 +201,8 @@ func _process(_delta: float) -> void:
             fluid_layer.apply_dynamic_heads(snapshot.get("lake_heads", {}))
 
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
+    var started:=Time.get_ticks_usec()
+    var command:=_next_command
     if not running or saving or closing:
         return "deferred"
     if dfl_enabled and not dfl_flow_enabled and not dfl_benchmark_wet_edits and not fluid_config.is_empty():
@@ -229,7 +235,60 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
         if not session.ack_terrain_event(last_revision):
             _fatal("terrain event acknowledgement failed")
             return "rejected"
+    if _dfl4_diagnostics_enabled:
+        _dfl4_edits.append({
+            "command":command,
+            "revision":last_revision,
+            "center":center,
+            "radius_m":radius,
+            "add":add,
+            "result":result,
+            "last_error":String(session.get_last_error()),
+            "latency_ms":float(Time.get_ticks_usec()-started)/1000.0
+        })
+        if _dfl4_edits.size()>128:
+            _dfl4_edits.pop_front()
     return result
+
+# Diagnostic export is intentionally volatile, independent of DFL5.
+# It must never write a serialized water state or claim a clean reopen.
+func export_dfl4_diagnostics() -> String:
+    if not dfl_flow_enabled or session == null or not running:
+        return ""
+    var dest:=OS.get_environment("DFL4_DIAGNOSTIC_ROOT")
+    if dest.is_empty():
+        dest=OS.get_environment("V3_WORLD_ROOT")
+    if dest.is_empty():
+        return ""
+    if DirAccess.make_dir_recursive_absolute(dest)!=OK:
+        _set_status("DFL4 diagnostics directory unavailable")
+        return ""
+    var name:="dfl4-hydraulic-"+Time.get_datetime_string_from_system(
+        true,true).replace(":","-")+".json"
+    var path:=dest.path_join(name)
+    var data:Dictionary={
+        "schema":"ed_dfl4_diagnostics_1",
+        "runtime_sha":OS.get_environment("DFL4_RUNTIME_SHA"),
+        "native_sha256":OS.get_environment("DFL4_NATIVE_SHA256"),
+        "godot_sha256":OS.get_environment("DFL4_GODOT_SHA256"),
+        "world_id":OS.get_environment("V3_WORLD_ID"),
+        "seed":OS.get_environment("V3_WORLD_SEED"),
+        "revision":last_revision,
+        "next_command":_next_command,
+        "edits_last_128":_dfl4_edits,
+        "flow":session.dfl3_snapshot(),
+        "last_step":last_dfl3_step,
+        "renderer":dynamic_layer.get_report() if dynamic_layer != null else {},
+        "persistence":"DIAGNOSTICS_ONLY_NOT_DFL5"
+    }
+    var file:=FileAccess.open(path,FileAccess.WRITE)
+    if file==null:
+        _set_status("DFL4 diagnostics write error: "+str(FileAccess.get_open_error()))
+        return ""
+    file.store_string(JSON.stringify(data,"  "))
+    file.close()
+    _set_status("DFL4 diagnostic JSON: "+path)
+    return path
 
 func selected_material_id() -> String:
     if not geology_enabled:
@@ -250,6 +309,9 @@ func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S and event.ctrl_pressed:
         get_viewport().set_input_as_handled()
         request_flush()
+    elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
+        export_dfl4_diagnostics()
+        get_viewport().set_input_as_handled()
     elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
         if session.dfl3_has_flow():
             var r: Dictionary = session.dfl3_snapshot()
