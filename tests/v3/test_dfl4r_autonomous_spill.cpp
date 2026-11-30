@@ -50,7 +50,6 @@ int main(){
     terrain.opened=brush;terrain.revision=1;
     world.on_edit(plan,1);
     bool recipient=false,autonomous=false;
-    std::size_t initial_count=0;
     const auto lake_id=terrain.recipe.reservoir_id(brush.x,brush.z);
     for(int t=0;t<3400;++t){
         const auto frame=world.step(50000000ULL,24,terrain,1);
