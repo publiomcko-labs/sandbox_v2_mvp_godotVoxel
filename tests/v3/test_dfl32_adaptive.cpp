@@ -140,9 +140,69 @@ static void test_vertical_pit() {
     assert(flow.core().ledger("hydro:water").exact());
     std::cout<<"DFL32_VERTICAL_DROP_PASS drop="<<(h-min_y)<<"\n";
 }
+// DFL4-A: a second independent exit cannot be suppressed by a first wet
+// link. All 1.5m radial brush coordinates preexist any route solution.
+static void test_multiple_independent_shores() {
+    CarvedTerrain world;
+    FlowRuntime flow(world.recipe);
+    flow.add_material({"hydro:water",1000,1});
+    const auto center=WorldPoint{world.recipe.center_x,0,world.recipe.center_z};
+    const auto lake=world.recipe.reservoir_id(center.x,center.z);
+    const auto shore=[&](double a) {
+        for(int i=0;i<7;++i) {
+            const double r=world.recipe.radius-1.8+i*0.82;
+            edit(flow,world,{
+                center.x+std::cos(a)*r,
+                world.recipe.head-0.75-i*0.12,
+                center.z+std::sin(a)*r});
+        }
+        for(int i=0;i<25;++i) {
+            flow.step(50000000,2,world,world.revision);
+            flow.audit();
+        }
+    };
+    shore(0.0);
+    assert(flow.outlet_count(lake)==1);
+    const auto previous=flow.total_admitted();
+    shore(1.57);
+    for(int i=0;i<100;++i) {
+        flow.step(50000000,2,world,world.revision);
+        flow.audit();
+    }
+    assert(flow.outlet_count(lake)>=2);
+    assert(flow.total_admitted()>previous);
+    const auto before=flow.core().ledger("hydro:water");
+    assert(before.exact());
+    int outlets=0;
+    Id selected;
+    for(const auto& [key,route]:flow.routes()) {
+        (void)key;
+        if(route.source!=lake)continue;
+        ++outlets;
+        if(selected.empty())selected=route.id;
+    }
+    assert(outlets>=2);
+    assert(flow.set_gate(selected,false));
+    assert(!flow.core().link(selected).portal.open);
+    assert(flow.set_gate(lake,false));
+    for(const auto& [key,route]:flow.routes()) {
+        (void)key;
+        if(route.source==lake)assert(!flow.core().link(route.id).portal.open);
+    }
+    assert(flow.set_gate(lake,true));
+    for(const auto& [key,route]:flow.routes()) {
+        (void)key;
+        if(route.source==lake)assert(flow.core().link(route.id).portal.open);
+    }
+    flow.audit();
+    std::cout<<"DFL4_A_TWO_SHORES_PASS outlets="<<outlets
+             <<" admitted="<<flow.total_admitted()<<"\\n";
+}
+
 int main() {
     test_closed_barrier();
     for(double angle:{0.0,0.75,1.57,2.36})test_short_opening(angle);
     test_curved_descending_route();
     test_vertical_pit();
+    test_multiple_independent_shores();
 }
