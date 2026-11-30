@@ -19,6 +19,20 @@ int main() {
     assert(revised.maximum()>source.maximum());
     const auto again=enlarged_annex_curve(revised,bounded.new_air,bounded);
     assert(again.maximum()==revised.maximum());
+    // A deep monotone carve BELOW the old lake floor is not a positive
+    // bottom-knot jump or a phantom additional parcel.
+    AnnexSurvey deep;
+    deep.state="connected_annex";
+    deep.source_connected=true;
+    deep.new_air.emplace(AnnexCell{0,-10,0},420);
+    const auto enlarged=enlarged_annex_curve(
+        CapacityCurve({{-4,0},{5,50000}}),{},deep);
+    assert(enlarged.points.front().head_m<-7.0);
+    assert(enlarged.points.front().litres==0);
+    assert(enlarged.maximum()==50420);
+    assert(enlarged.volume_at(-7.875)==0);
+    assert(enlarged.volume_at(-7.50)>0);
+    assert(enlarged.volume_at(-7.125)>=420);
     auto escape=[](double x,double y,double z,double& sdf){
         sdf=(x<20.0 && y>=-3.0 && y<5.0 &&
              std::abs(z)<=1.5)?1.0:-1.0;

@@ -135,31 +135,45 @@ inline CapacityCurve enlarged_annex_curve(
         const std::map<AnnexCell,Litres>& previous,
         const AnnexSurvey& survey,double spacing=0.75) {
     ensure(survey.certified(),"unknown/open annex cannot resize owner");
-    std::map<double,Litres> additions;
+    // Integrate each measured SDF layer over its *vertical volume*.
+    // Crediting the full cell at its centre (the retired implementation)
+    // made C(h) jump discontinuously and could make its very first
+    // bottom knot positive for deep excavations below the initial floor.
+    std::map<double,Litres> layer_delta;
     for(const auto& [cell,volume]:survey.new_air){
         const auto it=previous.find(cell);
         const Litres old=it==previous.end()?0:it->second;
-        if(volume>old)
-            additions[cell.y*spacing+spacing*0.5]=
-                checked_sum(additions[cell.y*spacing+spacing*0.5],
-                            volume-old);
+        if(volume>old) {
+            const double centre=cell.y*spacing;
+            layer_delta[centre]=checked_sum(
+                layer_delta[centre],volume-old);
+        }
     }
-    if(additions.empty())return existing;
+    if(layer_delta.empty())return existing;
     std::vector<double> levels;
+    levels.reserve(existing.points.size()+layer_delta.size()*2);
     for(const auto& knot:existing.points)levels.push_back(knot.head_m);
-    for(const auto& [h,v]:additions){(void)v;levels.push_back(h);}
+    for(const auto& [centre,volume]:layer_delta) {
+        (void)volume;
+        levels.push_back(centre-spacing*0.5);
+        levels.push_back(centre+spacing*0.5);
+    }
     std::sort(levels.begin(),levels.end());
     levels.erase(std::unique(levels.begin(),levels.end()),levels.end());
     ensure(levels.size()<=256,"annex local capacity knot budget");
     std::vector<CapacityPoint> revised;
-    Litres extra=0;
-    auto next=additions.begin();
+    revised.reserve(levels.size());
     for(const auto h:levels) {
-        while(next!=additions.end() && next->first<=h){
-            extra=checked_sum(extra,next->second);
-            ++next;
+        Litres addition=0;
+        for(const auto& [centre,volume]:layer_delta) {
+            const double f=std::clamp(
+                (h-(centre-spacing*0.5))/spacing,0.0,1.0);
+            const Litres partly=static_cast<Litres>(
+                std::llround(static_cast<double>(volume)*f));
+            addition=checked_sum(addition,partly);
         }
-        const Litres total=checked_sum(existing.volume_at(h),extra);
+        const Litres total=checked_sum(
+            existing.volume_at(h),addition);
         if(revised.empty()||total>revised.back().litres)
             revised.push_back({h,total});
     }

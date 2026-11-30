@@ -75,3 +75,7 @@ A sondagem de recipiente SDF remove o falso disco `recipe.radius` centrado na bo
 ## R6 parcial — diagnóstico de G1
 
 O estado, revisão e quantidade de sondagens do último anexo SDF passam a ser publicados via `dfl3_snapshot` (`annex_last_state`, `annex_last_revision`, `annex_last_probes`), além do count e mesh; permite distinguir `connected_annex`, `annex_open_lower_or_lateral_boundary`, `annex_unknown` e reabsorção. Não representa aprovação R6 visual ou performance.
+
+## G1.4 — integração geométrica da C(h) abaixo do piso inicial
+
+Corrigida a ampliação de capacidade: cada célula SDF certificada contribui linearmente entre as cotas físicas inferior/superior, somando `Litres` inteiros determinísticos por camada. Anexos escavados abaixo do piso original mantêm C(h) inicial zero (sem exceção de primeiro knot positivo) e conservam volume; rerun idempotente não credita a mesma geometria duas vezes. Contrato independente foi estendido e aguarda CI atual.
