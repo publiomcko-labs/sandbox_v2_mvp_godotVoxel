@@ -8,6 +8,12 @@ struct NaturalDepressions final:SdfAuthority {
     StaticRecipe recipe;
     WorldPoint opened;
     std::uint64_t revision=0;
+    std::vector<WorldPoint> wet_brushes;
+    void carve(WorldPoint p) {
+        if(revision==0)opened=p;
+        else wet_brushes.push_back(p);
+        ++revision;
+    }
     bool sample(WorldPoint p,std::uint64_t rev,double& sdf)override{
         if(rev!=revision)return false;
         const double x=p.x,z=p.z,y=p.y;
@@ -38,6 +44,8 @@ struct NaturalDepressions final:SdfAuthority {
         if(x>=99.9 && x<=102.0)cavity(99.9,102.0,2.1,1.5);
         if(x>=101.2 && x<=119.0)cavity(101.2,119.0,-2.0,2.5);
         if(revision>0)sdf=std::max(sdf,1.5-length(p-opened));
+        for(const auto& b:wet_brushes)
+            sdf=std::max(sdf,1.5-length(p-b));
         return true;
     }
 };

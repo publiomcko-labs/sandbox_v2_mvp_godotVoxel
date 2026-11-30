@@ -101,3 +101,7 @@ O teste de margem verificava a remoção legítima da rota só imediatamente ap�
 ## G5.1 — recorte local de superfície com malha contígua
 
 Novo `dfl4r_surface.hpp` cria triângulos a partir de cinco amostras de SDF por tile conhecido, recortando onde o sólido cruza bordas, sem renderizar pixels na região SDF-negativa, emitindo `Unknown` sem criar água. Tiles adjacentes compartilham exatamente a aresta de grade em vez de lacuna de 10%; winding é Y positivo. Apenas células anexadas com piso abaixo do head geram superfície, sempre subordinadas ao único owner material Core. Teste GCC/MSVC independente cobre 0,75m sem fissura, margem parcial, normal para cima, UNKNOWN e rocha. Ainda faltam unificação do lago/reaches e visual GPU: G5 não aprovado.
+
+## Regressão DFL4-C — substituir geometria infinita sem piso
+
+A fixture antiga `test_dfl4_domain_runtime.cpp` modelava um cilindro de ar procedural aberto até menos infinito, sem piso ou crista física, mas ainda exigia um reservatório separado após escavações. Era um contrato impossível sob a nova definição G3. Agora o ensaio de resize/edição de receiver usa `NaturalDepressions`, mesmo terreno SDF natural com piso e soleira do teste A→B→C, um brush normal e water head verdadeiro, mantendo asserções de domínio certificado, aumento de capacidade, Core audit e CSG de corredor independente. A classe de fixture suporta edições molhadas reais subsequentes; nenhum receptor preinjetado. A revalidação é obrigatória.

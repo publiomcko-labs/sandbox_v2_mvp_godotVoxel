@@ -1,5 +1,7 @@
 #include "fluids/dfl3_flow.hpp"
 #include "fluids/dfl4_spill.hpp"
+#define DFL4R_NATURAL_FIXTURE_ONLY
+#include "test_dfl4r_autonomous_spill.cpp"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -20,7 +22,8 @@ struct IndependentTerrain final : SdfAuthority {
     }
     void carve(WorldPoint p) {brushes.push_back({p,1.5});++revision;}
 };
-static void stroke(FlowRuntime& fluid,IndependentTerrain& terrain,
+template<class Terrain>
+static void stroke(FlowRuntime& fluid,Terrain& terrain,
                    WorldPoint p) {
     const auto plan=fluid.preflight(p,1.5,false,terrain.revision,terrain);
     assert(plan.allowed);
@@ -149,32 +152,34 @@ static void sdf_boundary_must_have_real_crossing_and_filled_lip() {
 }
 
 int main() {
-    IndependentTerrain terrain;
+    // DFL4-R G3: the previous synthetic terrain had an infinite
+    // vertical void (no floor) and a procedural radial exit, so it could
+    // never satisfy a physically bounded receiver certificate.
+    // Exercise the same domain resize/solid edit contract on a real
+    // independent rock-floored natural depression and proven spill lip.
+    NaturalDepressions terrain;
+    terrain.recipe.seed=20261130;
     FlowRuntime fluid(terrain.recipe);
     fluid.add_material({"hydro:water",1000,1});
     fluid.set_domain_survey_mode(true);
-    const double x=terrain.recipe.center_x;
-    const double z=terrain.recipe.center_z;
-    const double r=terrain.recipe.radius;
-    const double h=terrain.recipe.head;
-    for(int i=0;i<7;++i) {
-        stroke(fluid,terrain,{x+r-1.8+i*0.85,h-0.8-i*0.14,z});
-    }
-    for(double depth:{2.4,3.25,4.1})stroke(fluid,terrain,{x+r+3,h-depth,z});
-    for(double side:{-1.0,1.0})
-        stroke(fluid,terrain,{x+r+3,h-3.3,z+side});
-    for(int i=0;i<200;++i) {
-        fluid.step(50000000,2,terrain,terrain.revision);
-        fluid.audit();
-    }
+    const auto x=terrain.recipe.center_x;
+    const auto z=terrain.recipe.center_z;
+    const WorldPoint brush{89.9,4.5,20.0};
+    stroke(fluid,terrain,brush);
     const auto lake=terrain.recipe.reservoir_id(x,z);
+    for(int i=0;i<1800;++i) {
+        fluid.step(50000000,24,terrain,terrain.revision);
+        fluid.audit();
+        if(fluid.routes().contains(lake) &&
+           fluid.routes().at(lake).certified)break;
+    }
     assert(fluid.outlet_count(lake)==1);
     const auto& route=fluid.routes().at(lake);
     if(!route.certified)
         std::cerr<<"DFL4_C_DOMAIN_DIAGNOSTIC state="<<
             route.certificate_state<<" end=("<<route.points.back().x<<
             ","<<route.points.back().y<<","<<route.points.back().z<<
-            ") probes="<<route.discovery_probes<<"\\n";
+            ") probes="<<route.discovery_probes<<"\n";
     assert(route.certified);
     assert(!route.domain_slices.empty());
     const auto& receiver=fluid.core().reservoir(
