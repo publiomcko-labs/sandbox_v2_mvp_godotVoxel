@@ -9,9 +9,15 @@ func _do_edit(center: Vector3, add: bool) -> void:
     var result: String = coordinator.call("submit_brush", center, add, BRUSH_RADIUS_M)
     if result == "accepted":
         var selected: String = coordinator.call("selected_material_id")
-        _set_status("V3 edit accepted | revision %d | %s | Ctrl+S flush" % [coordinator.get("last_revision"), selected])
+        _set_status("V3 edit accepted | revision %d | %s | shoreline flow activates after SDF opens" % [coordinator.get("last_revision"), selected])
     else:
-        _set_status("V3 edit: " + result)
+        var detail := ""
+        var current_session = coordinator.get("session")
+        if current_session != null:
+            detail = String(current_session.get_last_error())
+        if detail.is_empty():
+            detail = "terrain not ready or current command rejected"
+        _set_status("V3 edit " + result + ": " + detail)
 
 func _save_requested() -> void:
     coordinator.call("request_flush")

@@ -30,13 +30,16 @@ int main() {
     auto bad=flow.preflight({70.0,5.0,20},5.0,false,0,terrain);
     assert(bad.touches_water && !bad.allowed);
     auto intent=flow.preflight(edit,6.0,false,0,terrain);
-    assert(intent.touches_water && intent.allowed && intent.creates_link);
+    assert(intent.touches_water && intent.allowed && intent.candidate && !intent.creates_link);
     const auto id=intent.breach.lake_id;
     flow.on_edit(intent,1);
-    assert(flow.has_dynamic_water());
+    assert(!flow.has_dynamic_water()); // authorized before post-edit certification
+    assert(flow.core().reservoir_count()==0);
+    auto first=flow.step(50000000,1,terrain,1);
+    assert(first.activation_count==1);
     assert(flow.core().reservoir_count()==2); // finite lake + unknown fixed-head endpoint
     assert(flow.core().active_link_count()==1);
-    auto frame=flow.step(50000000,0,terrain,1);
+    auto frame=first;
     assert(frame.admitted>0 && frame.delivered==0 && frame.in_flight>0);
     flow.audit();
     const auto l=flow.routes().at(id).id;
@@ -87,7 +90,8 @@ int main() {
     // A second edit outside the already wet geometry cannot reinitialize
     // the same reservoir, so its initial litres remain uniquely owned.
     auto after=flow.preflight({99,3,20},4.0,false,1,terrain);
-    if(after.allowed && !after.creates_link)flow.on_edit(after,2);
+    assert(after.allowed);
+    flow.on_edit(after,2);
     assert(flow.core().reservoir_count()==3);
     std::cout<<"DFL3_INCREMENTAL_CAUSAL_SOURCE_RECEIVER_PASS admitted="<<flow.total_admitted()
              <<" delivered="<<flow.total_delivered()<<"\n";

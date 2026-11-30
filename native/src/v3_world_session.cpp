@@ -158,6 +158,7 @@ struct V3WorldSession::State {
     bool hydro_enabled=false;
     sandbox::fluids::Frame hydro_frame{};
     std::int64_t hydro_accepted_us=0;
+    std::int64_t hydro_last_shore_edit_us=0;
     std::int64_t hydro_first_admitted_us=0;
     std::uint64_t hydro_first_revision=0;
     double hydro_preflight_ms=0;
@@ -335,6 +336,14 @@ Dictionary V3WorldSession::dfl3_step(WorldBootstrap *world,int64_t elapsed_ns) {
         state_->hydro_frame=state_->hydro->step(
             static_cast<std::uint64_t>(elapsed_ns),2,probe,state_->core->revision());
         const auto &frame=state_->hydro_frame;
+        if(frame.activation_count>0) {
+            state_->hydro_accepted_us=state_->hydro_last_shore_edit_us;
+            state_->hydro_first_admitted_us=0;
+            state_->hydro_first_revision=state_->core->revision();
+            UtilityFunctions::print("DFL31_CUMULATIVE_OPENING_PASS revision=",
+                static_cast<int64_t>(state_->core->revision()),
+                " post_edit_probes=",static_cast<int64_t>(frame.aperture_probes));
+        }
         if(frame.admitted>0 && state_->hydro_first_admitted_us==0) {
             state_->hydro_first_admitted_us=Time::get_singleton()->get_ticks_usec();
             UtilityFunctions::print("DFL3_FIRST_TRANSFER_PASS edit_to_debit_ms=",
@@ -344,6 +353,8 @@ Dictionary V3WorldSession::dfl3_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["ticks"]=static_cast<int64_t>(frame.completed_ticks);
         d["backlog_ticks"]=static_cast<int64_t>(frame.backlog_ticks);
         d["probes"]=static_cast<int64_t>(frame.probes);
+        d["aperture_probes"]=static_cast<int64_t>(frame.aperture_probes);
+        d["activations"]=static_cast<int64_t>(frame.activation_count);
         d["acquisition_ms"]=probe.acquisition_ms();
         d["discovery_cpu_ms"]=std::max(0.0,
             frame.discovery_total_ms-probe.acquisition_ms());
@@ -414,6 +425,8 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             lakes[String::utf8(owner.c_str())]=flow.lake_head(owner);
         }
         out["accepted_usec"]=state_->hydro_accepted_us;
+        out["pending_openings"]=static_cast<int64_t>(flow.pending_openings());
+        out["activation_count"]=static_cast<int64_t>(flow.activation_count());
         out["routes"]=routes;
         out["lake_heads"]=lakes;
         out["total_admitted"]=static_cast<int64_t>(flow.total_admitted());
@@ -499,7 +512,7 @@ String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const V
                 Time::get_singleton()->get_ticks_usec()-started)/1000.0;
             state_->hydro_preflight_acquisition_ms=probe.acquisition_ms();
             if(!fluid_preflight.allowed) {
-                last_error_="DFL3 preflight deferred: wet topology or unavailable SDF";
+                last_error_=String::utf8(fluid_preflight.reason.c_str());
                 return "deferred";
             }
         }
@@ -508,12 +521,11 @@ String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const V
         state_->adapter.world=nullptr;
         if(r==sc::CommandResult::accepted && state_->hydro_enabled) {
             state_->hydro->on_edit(fluid_preflight,state_->core->revision());
-            if(fluid_preflight.creates_link) {
-                state_->hydro_accepted_us=Time::get_singleton()->get_ticks_usec();
-                state_->hydro_first_admitted_us=0;
-                state_->hydro_first_revision=state_->core->revision();
-                UtilityFunctions::print("DFL3_BREACH_ACCEPTED revision=",
-                    static_cast<int64_t>(state_->core->revision()));
+            if(fluid_preflight.candidate) {
+                state_->hydro_last_shore_edit_us=Time::get_singleton()->get_ticks_usec();
+                UtilityFunctions::print("DFL31_SHORE_EDIT_ACCEPTED revision=",
+                    static_cast<int64_t>(state_->core->revision()),
+                    " radius=",radius);
             }
         }
         last_error_=String();
