@@ -199,8 +199,12 @@ public:
         for(const auto& [owner,route]:routes_) {
             (void)owner;
             if(add && !preview_link_sections(
-                    route,edit,radius,revision,authority,out))
+                    route,edit,radius,revision,authority,out)) {
+                out.touches_water=true;
+                if(out.reason.empty())
+                    out.reason="DFL4_B: uncertified occupied link cross-section";
                 return out;
+            }
             // Protect the *measured* receiving pocket, not a 6m/7m
             // spherical exclusion that blocks unrelated inlet widening.
             if(route.certified && std::hypot(edit.x-route.receiver.x,
