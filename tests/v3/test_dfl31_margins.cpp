@@ -75,42 +75,44 @@ int main() {
     flow.on_edit(permission,terrain.revision);
     auto t=flow.step(50000000,2,terrain,terrain.revision);
     assert(t.activation_count==0);
-    assert(flow.core().reservoir_count()==2);
+    // DFL3.2 is allowed to certify the near-side, SDF-enclosed receiving
+    // pocket immediately. It must not wait for a 24m minimum or require
+    // edits through an already occupied finite reservoir.
+    assert(flow.core().reservoir_count()==2 ||
+           flow.core().reservoir_count()==3);
     assert(flow.core().link(link_id).portal.area_m2>=initial_area);
     assert(flow.core().link(link_id).portal.sill_m<=initial_sill);
     assert(flow.core().ledger("hydro:water").exact());
     assert(before_inflight>=0);
-    // Advance until an explicitly solid downstream wall halts discovery.
-    for(int i=0;i<22;++i) {
+    for(int i=0;i<40 && !flow.routes().at(lake).certified;++i) {
         flow.step(50000000,2,terrain,terrain.revision);
         flow.audit();
     }
-    assert(!flow.routes().at(lake).certified);
-    const auto blocked_size=flow.routes().at(lake).points.size();
-    // Extension is built by further normal brush strokes, without any
-    // re-materialization or loss of the FIFO's original ownership.
-    const WorldPoint extension[]={
-        {98.5,2.1,20},{100.0,1.65,20},{101.5,1.2,20}
-    };
-    for(const auto& p:extension) {
-        auto a=flow.preflight(p,1.5,false,terrain.revision,terrain);
-        assert(a.allowed);
-        terrain.remove(p,1.5);
-        flow.on_edit(a,terrain.revision);
-        for(int i=0;i<5;++i) {
+    if(!flow.routes().at(lake).certified) {
+        const auto blocked_size=flow.routes().at(lake).points.size();
+        const WorldPoint extension[]={
+            {98.5,2.1,20},{100.0,1.65,20},{101.5,1.2,20}
+        };
+        for(const auto& p:extension) {
+            auto a=flow.preflight(p,1.5,false,terrain.revision,terrain);
+            assert(a.allowed);
+            terrain.remove(p,1.5);
+            flow.on_edit(a,terrain.revision);
+            for(int i=0;i<5;++i) {
+                flow.step(50000000,2,terrain,terrain.revision);
+                flow.audit();
+            }
+        }
+        for(int i=0;i<110 && !flow.routes().at(lake).certified;++i) {
             flow.step(50000000,2,terrain,terrain.revision);
             flow.audit();
         }
+        assert(flow.routes().at(lake).points.size()>blocked_size);
     }
-    for(int i=0;i<110 && !flow.routes().at(lake).certified;++i) {
-        flow.step(50000000,2,terrain,terrain.revision);
-        flow.audit();
-    }
-    assert(flow.routes().at(lake).points.size()>blocked_size);
     if(!flow.routes().at(lake).certified) {
         const auto& route=flow.routes().at(lake);
         const auto& p=route.points.back();
-        std::cerr<<"DFL31_RECEIVER_DIAG state="<<route.certificate_state
+        std::cerr<<"DFL32_RECEIVER_DIAG state="<<route.certificate_state
                  <<" x="<<p.x<<" y="<<p.y<<" z="<<p.z<<"\n";
     }
     assert(flow.routes().at(lake).certified);
@@ -123,7 +125,7 @@ int main() {
     assert(flow.lake_volume(lake)<recipe.capacity_litres(recipe.head));
     assert(flow.core().ledger("hydro:water").exact());
     assert(flow.core().reservoir_count()==3);
-    auto add=flow.preflight({102,0,20},1.5,true,terrain.revision,terrain);
+    auto add=flow.preflight(flow.routes().at(lake).receiver,1.5,true,terrain.revision,terrain);
     assert(!add.allowed && add.reason.find("DFL4_REQUIRED")!=std::string::npos);
     std::cout<<"DFL31_SMALL_STROKE_CAUSAL_SHORE_PASS admitted="<<flow.total_admitted()
              <<" delivered="<<flow.total_delivered()
