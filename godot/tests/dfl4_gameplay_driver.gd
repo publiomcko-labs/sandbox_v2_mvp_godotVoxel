@@ -22,6 +22,9 @@ var _first_owner:String=""
 var _first_receiver:String=""
 var _initial_capacity:=0
 var _expanded_capacity:=0
+var _built_capacity:=0
+var _wet_add_count:=0
+var _wet_build_litres_before:=0
 var _first_owner_litres:=0
 var _first_receiver_litres:=0
 var _simultaneous_seen:=false
@@ -74,6 +77,11 @@ func _prepare(next_phase:String) -> void:
             _strokes.append(_position(a,r+3.0,head-depth))
         for side in [-1.0,0.0,1.0]:
             _strokes.append(_position(a,r+3.0,head-3.3,side))
+    elif phase=="build":
+        # An independent side-wall sphere in the genuinely excavated
+        # receiver. Position is fixed by scenario geometry, not inferred
+        # from the solver's route/receiver or water surface.
+        _strokes.append(_position(0.0,r+3.0,head-2.8,2.3))
     elif phase=="wet":
         # Expand a previously filled 1.5m receiver on its real two flanks
         # and deepen the bottom. These points never depend on solver output.
@@ -88,7 +96,7 @@ func _try_edit(point:Vector3) -> bool:
         return false
     var before:=int(runtime.last_revision)
     var start:=Time.get_ticks_usec()
-    controller.call("_do_edit",point,false)
+    controller.call("_do_edit",point,phase=="build")
     var result:=String(controller.get("last_edit_result"))
     var after:=int(runtime.last_revision)
     if result=="deferred" and after==before:
@@ -131,6 +139,10 @@ func _finish(exit_code:int,why:String="") -> void:
         "initial_capacity_litres":_initial_capacity,
         "expanded_capacity_litres":_expanded_capacity,
         "first_receiver_initial_litres":_first_receiver_litres,
+        "wet_add_count":_wet_add_count,
+        "wet_build_capacity_after":_built_capacity,
+        "wet_build_capacity_before":_expanded_capacity,
+        "wet_build_litres_before":_wet_build_litres_before,
         "first_outlets":_first_outlets,"max_routes":_max_routes,
         "simultaneous_flow":_simultaneous_seen,
         "last_snapshot":snap,
@@ -151,6 +163,8 @@ func _finish(exit_code:int,why:String="") -> void:
             "no_effect":_no_effect,"outlets":_max_routes,
             "initial_capacity":_initial_capacity,
             "expanded_capacity":_expanded_capacity,
+            "wet_build_capacity_after":_built_capacity,
+            "wet_add_count":_wet_add_count,
             "ledger":snap.get("ledger_exact",false)}))
     get_tree().quit(exit_code)
 func _capture(kind:String) -> void:
@@ -222,9 +236,30 @@ func _process(_delta:float) -> void:
                 if _expanded_capacity>_initial_capacity and phase_elapsed>4.0:
                     print("DFL4_WET_RESIZE_OK old=",_initial_capacity,
                         " new=",_expanded_capacity)
-                    _prepare("second")
+                    _wet_build_litres_before=int(
+                        item.get("receiver_volume_litres",0))
+                    _prepare("build")
                     return
         if phase_elapsed>30.0:_fail("WET_CAPACITY_NOT_EXPANDED")
+    elif phase=="build":
+        for item in routes:
+            if String(item.get("receiver_id",""))!=_first_receiver:
+                continue
+            _built_capacity=int(item.get("receiver_capacity_litres",0))
+            if _next>=1 and _built_capacity<_expanded_capacity:
+                var built_edits:=_op_events.filter(
+                    func(e): return e.get("phase","")=="build"
+                        and e.get("status","")=="accepted")
+                _wet_add_count=built_edits.size()
+                if _wet_add_count==1:
+                    print("DFL4_WET_ADD_CONSERVATIVE_PASS before=",
+                        _expanded_capacity," after=",_built_capacity,
+                        " litres=",item.get("receiver_volume_litres",0))
+                    _prepare("second")
+                    return
+        if phase_elapsed>28.0:
+            _fail("WET_SOLID_CSG_NOT_CERTIFIED "+
+                String(runtime.session.get_last_error()))
     elif phase=="second":
         var count:=0
         for item in routes:
