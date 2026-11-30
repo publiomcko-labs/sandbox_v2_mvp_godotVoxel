@@ -49,7 +49,7 @@ AnnexSurvey survey_connected_annex(
                 static_cast<int>(std::llround(c/spacing))};
     };
     auto point=[&](AnnexCell c)->std::array<double,3>{
-        c.x*spacing,c.y*spacing,c.z*spacing
+        return {c.x*spacing,c.y*spacing,c.z*spacing};
     };
     const AnnexCell seed=quant(x,y,z);
     const double lower=std::min(y-2.25,head-8.0);
