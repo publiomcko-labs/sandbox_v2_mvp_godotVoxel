@@ -375,6 +375,46 @@ public:
         ensure(r.type==ReservoirType::FixedHead,"not a fixed-head boundary");
         r.fixed_head_m=h; ++r.revision; wake(id);
     }
+    // DFL4-R G1: merge a SDF-certified submerged annex into its source.
+    // Caller must certify a connected closed volume and revised C(h).
+    // No parcel can vanish, change material or become a second owner.
+    Litres absorb_provisional_annex(const Id& id,
+          const CapacityCurve& expanded,std::uint64_t revision) {
+        ensure(revision>0,"annex revision required");
+        const auto& l=link(id);
+        ensure(!l.endpoint_certified,"annex link must be provisional");
+        const auto& from=reservoir(l.portal.source);
+        const auto& to=reservoir(l.portal.destination);
+        ensure(from.type==ReservoirType::Finite &&
+               to.type==ReservoirType::FixedHead &&
+               from.material_id==l.material_id &&
+               to.material_id==l.material_id,"annex owners/material");
+        const auto a=adjacency_.find(from.id),b=adjacency_.find(to.id);
+        ensure(a!=adjacency_.end() && a->second.contains(id) &&
+               b!=adjacency_.end() && b->second.size()==1 &&
+               b->second.contains(id),"annex shared unresolved end");
+        const auto total=checked_sum(from.litres,l.volume_litres);
+        ensure(total<=expanded.maximum() &&
+               expanded.volume_at(from.head())>=from.litres,
+               "annex has no certified storage for conserved litres");
+        // Copy can allocate; complete all failure-prone preparation first.
+        CapacityCurve prepared=expanded;
+        const Id source=from.id,destination=to.id;
+        const Litres moved=l.volume_litres;
+        auto& owner=reservoir_mut(source);
+        std::swap(owner.capacity,prepared);
+        owner.litres=total;
+        owner.revision=std::max(owner.revision,revision);
+        active_.erase(id);
+        adjacency_.at(source).erase(id);
+        adjacency_.erase(destination);
+        links_.erase(id);
+        reservoirs_.erase(destination);
+        ++topology_epoch_;
+        wake(source);refresh_activity(source);
+        audit();
+        return moved;
+    }
     void inject(const Id& id,Litres volume) {
         ensure(volume>0, "injection must be positive");
         auto& r=reservoir_mut(id);
