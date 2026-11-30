@@ -27,6 +27,15 @@ struct CarvedTerrain final : SdfAuthority {
 };
 static void edit(FlowRuntime& fluid,CarvedTerrain& world,WorldPoint p) {
     const auto pre=fluid.preflight(p,1.5,false,world.revision,world);
+    if(!pre.allowed) {
+        std::cerr<<"DFL32_PREFLIGHT_FAIL p="<<p.x<<","<<p.y<<","<<p.z
+                 <<" reason="<<pre.reason<<" revision="<<world.revision
+                 <<" active="<<fluid.has_dynamic_water()<<"\n";
+        for(const auto& [owner,route]:fluid.routes())
+            std::cerr<<"DFL32_ROUTE owner="<<owner<<" certified="<<route.certified
+                     <<" receiver="<<route.receiver.x<<","<<route.receiver.y
+                     <<","<<route.receiver.z<<" state="<<route.certificate_state<<"\n";
+    }
     assert(pre.allowed);
     world.dig(p);
     fluid.on_edit(pre,world.revision);
