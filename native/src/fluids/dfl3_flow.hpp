@@ -833,10 +833,25 @@ private:
         // later, nearby SDF-compatible player edit has exposed continuation.
         // Search that reachable new air first, while preserving the already
         // debited link. No minimum path length or manufactured capacity.
-        const double edit_ahead_m=radial(route.last_edit)-radial(end);
+        // Whether the latest accepted terrain brush added an extension is
+        // decided by overlap with *existing owned link geometry*, not by
+        // radial distance or an expected downhill direction. A bend can be
+        // lateral, horizontal, re-entrant, or vertical.
+        bool edit_already_on_link=false;
+        for(std::size_t i=1;i<route.points.size();++i) {
+            const auto a=route.points[i-1],b=route.points[i],delta=b-a;
+            const double n=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
+            if(n<1e-9)continue;
+            const auto v=route.last_edit-a;
+            const double t=std::clamp(
+                (v.x*delta.x+v.y*delta.y+v.z*delta.z)/n,0.0,1.0);
+            if(length(route.last_edit-(a+delta*t))<0.90) {
+                edit_already_on_link=true;break;
+            }
+        }
         const double edit_distance_m=length(route.last_edit-end);
-        const bool recent_downstream_edit=edit_ahead_m>0.20 &&
-            edit_distance_m>1.5 && edit_distance_m<10.0;
+        const bool recent_downstream_edit=!edit_already_on_link &&
+            edit_distance_m>0.90 && edit_distance_m<13.5;
         if(route.points.size()>=3 && !recent_downstream_edit) {
             if(consider_receiver())return;
             if(route.unavailable ||
