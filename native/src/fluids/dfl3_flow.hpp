@@ -856,38 +856,11 @@ private:
                 else break;
             }
             const double half=fragment.spacing*0.5;
+            triangles.reserve(level->centers_xz.size()*24);
             for(const auto& [x,z]:level->centers_xz) {
-                const std::array<WorldPoint,4> quad={{{
-                    x-half,head+0.025,z-half},{
-                    x+half,head+0.025,z-half},{
-                    x+half,head+0.025,z+half},{
-                    x-half,head+0.025,z+half}}};
-                struct Edge {WorldPoint p;double sdf;};
-                std::vector<Edge> ring;
-                for(const auto& p:quad) {
-                    double value=0;
-                    ++probe_budget;
-                    if(!sdf.sample({p.x,head-0.04,p.z},rev,value))
-                        return; // retain previous correct mesh on UNKNOWN
-                    ring.push_back({p,value});
-                }
-                std::vector<WorldPoint> polygon;
-                for(std::size_t i=0;i<ring.size();++i) {
-                    const auto& a=ring[i];
-                    const auto& b=ring[(i+1)%ring.size()];
-                    const bool ia=a.sdf>0.16,ib=b.sdf>0.16;
-                    if(ia)polygon.push_back(a.p);
-                    if(ia!=ib) {
-                        const double t=std::clamp(
-                            (0.16-a.sdf)/(b.sdf-a.sdf),0.0,1.0);
-                        polygon.push_back(a.p+(b.p-a.p)*t);
-                    }
-                }
-                for(std::size_t i=1;i+1<polygon.size();++i) {
-                    triangles.push_back(polygon[0]);
-                    triangles.push_back(polygon[i]);
-                    triangles.push_back(polygon[i+1]);
-                }
+                if(!append_sdf_surface_quad(
+                        triangles,x,z,half,head,sdf,rev,probe_budget))
+                    return; // fail closed: never publish partially sampled mesh
             }
         }
         fragment.surface.swap(triangles);
@@ -1765,9 +1738,72 @@ private:
         try {(void)core_.reservoir(id);return true;}
         catch(const std::out_of_range&){return false;}
     }
-    // Geometry-only SDF contour clipping. Quads are drawn only on the
-    // connected air footprint at the current true basin head; no hard-coded
-    // disc, radially scaled fill or per-cell fluid simulation is involved.
+    // DFL4-D: interpolate from NINE independently certified SDF surface
+    // samples, not just four outer corners. Each 0.75m ownership cell is
+    // subdivided into four 0.375m contour patches. A rock sheet through the
+    // centre of a visually open corner-only quad must NOT be painted blue.
+    // Geometry-only on revision/head change, never solver cells or mass.
+    static bool append_sdf_surface_quad(
+            std::vector<WorldPoint>& result,double x,double z,
+            double half,double head,SdfAuthority& sdf,
+            std::uint64_t revision,std::size_t& probes) {
+        struct Sample {WorldPoint p;double sdf=0;};
+        std::array<Sample,9> nodes;
+        for(int j=0;j<3;++j)for(int i=0;i<3;++i) {
+            auto& node=nodes[static_cast<std::size_t>(j*3+i)];
+            node.p={x-half+half*i,head+0.025,z-half+half*j};
+            ++probes;
+            if(!sdf.sample({node.p.x,head-0.04,node.p.z},
+                           revision,node.sdf))
+                return false;
+        }
+        constexpr double cutoff=0.16;
+        for(int j=0;j<2;++j)for(int i=0;i<2;++i) {
+            const auto index=[&](int col,int row)->std::size_t {
+                return static_cast<std::size_t>(row*3+col);
+            };
+            const std::array<Sample,4> ring={{
+                nodes[index(i,j)],nodes[index(i+1,j)],
+                nodes[index(i+1,j+1)],nodes[index(i,j+1)]}};
+            std::vector<WorldPoint> poly;
+            for(std::size_t k=0;k<ring.size();++k) {
+                const auto& a=ring[k];
+                const auto& b=ring[(k+1)%ring.size()];
+                const bool inside_a=a.sdf>cutoff;
+                const bool inside_b=b.sdf>cutoff;
+                if(inside_a)poly.push_back(a.p);
+                if(inside_a!=inside_b) {
+                    const double div=b.sdf-a.sdf;
+                    if(std::abs(div)<1e-12)continue;
+                    const double t=std::clamp(
+                        (cutoff-a.sdf)/div,0.0,1.0);
+                    poly.push_back(a.p+(b.p-a.p)*t);
+                }
+            }
+            // Midpoint and centroid checks are a second independent
+            // proof against a thin rock sheet between air vertices.
+            for(std::size_t k=1;k+1<poly.size();++k) {
+                const auto a=poly[0],b=poly[k],d=poly[k+1];
+                const std::array<WorldPoint,4> checks={{
+                    (a+b+d)*(1.0/3.0),
+                    (a+b)*0.5,(b+d)*0.5,(d+a)*0.5}};
+                bool safe=true;
+                for(const auto& check:checks) {
+                    double solid=0;
+                    ++probes;
+                    if(!sdf.sample({check.x,head-0.04,check.z},
+                                   revision,solid))
+                        return false;
+                    if(solid<=cutoff) {safe=false;break;}
+                }
+                if(!safe)continue;
+                result.insert(result.end(),{a,b,d});
+            }
+        }
+        return true;
+    }
+    // Source-of-truth SDF at the actual owner head; no disc scaled by
+    // litres, no render cells owning fluid and no invisible patched source.
     bool refresh_domain_surface(Route& route,SdfAuthority& sdf,
                                 std::uint64_t rev) {
         if(route.domain_slices.empty() || !route.certified)return false;
@@ -1783,48 +1819,14 @@ private:
                 else break;
             }
             const double half=route.domain_spacing_m*0.5;
-            triangles.reserve(slice->centers_xz.size()*6);
-            struct Vertex {WorldPoint point;double sdf=0;};
+            triangles.reserve(slice->centers_xz.size()*24);
             for(const auto& [x,z]:slice->centers_xz) {
-                const std::array<WorldPoint,4> corners={{
-                    {x-half,head+0.025,z-half},
-                    {x+half,head+0.025,z-half},
-                    {x+half,head+0.025,z+half},
-                    {x-half,head+0.025,z+half}
-                }};
-                std::vector<Vertex> ring;
-                ring.reserve(4);
-                for(const auto& point:corners) {
-                    double value=0;
-                    ++route.discovery_probes;
-                    if(!sdf.sample({point.x,head-0.04,point.z},
-                                   rev,value)) {
-                        route.unavailable=true;
-                        route.certificate_state="surface_sdf_unknown";
-                        return false;
-                    }
-                    ring.push_back({point,value});
-                }
-                constexpr double cutoff=0.16;
-                std::vector<WorldPoint> clipped;
-                for(std::size_t i=0;i<ring.size();++i) {
-                    const auto& a=ring[i];
-                    const auto& b=ring[(i+1)%ring.size()];
-                    const bool inside_a=a.sdf>cutoff;
-                    const bool inside_b=b.sdf>cutoff;
-                    if(inside_a)clipped.push_back(a.point);
-                    if(inside_a!=inside_b) {
-                        const double denominator=b.sdf-a.sdf;
-                        if(std::abs(denominator)<1e-9)continue;
-                        const double t=std::clamp((cutoff-a.sdf)/denominator,
-                                                  0.0,1.0);
-                        clipped.push_back(a.point+(b.point-a.point)*t);
-                    }
-                }
-                for(std::size_t i=1;i+1<clipped.size();++i) {
-                    triangles.push_back(clipped[0]);
-                    triangles.push_back(clipped[i]);
-                    triangles.push_back(clipped[i+1]);
+                if(!append_sdf_surface_quad(
+                        triangles,x,z,half,head,sdf,rev,
+                        route.discovery_probes)) {
+                    route.unavailable=true;
+                    route.certificate_state="surface_sdf_unknown";
+                    return false;
                 }
             }
         }
