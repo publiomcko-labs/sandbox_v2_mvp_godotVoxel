@@ -81,6 +81,32 @@ int main() {
              <<fluid.core().reservoir(owner.id).capacity.maximum()
              <<" litres="<<fluid.core().reservoir(owner.id).litres<<"\n";
 
+    // Log measured geometry, not an assumed two-pocket arrangement.
+    {
+        const auto& live=fluid.routes().at(lake);
+        double xmin=1.0e9,xmax=-1.0e9,zmin=1.0e9,zmax=-1.0e9;
+        std::size_t points=0;
+        for(const auto& layer:live.domain_slices)
+            for(const auto& [px,pz]:layer.centers_xz) {
+                xmin=std::min(xmin,px);xmax=std::max(xmax,px);
+                zmin=std::min(zmin,pz);zmax=std::max(zmax,pz);
+                ++points;
+            }
+        const auto physical=partition_old_wet_footprint(
+            live.domain_slices,live.receiver.x,live.receiver.z,
+            live.certificate_bottom_m,live.domain_spacing_m,
+            fluid.core().reservoir(owner.id).head(),8192,
+            [&](double px,double py,double pz,double& sdf) {
+                return terrain.sample({px,py,pz},terrain.revision,sdf);
+            });
+        std::cerr<<"DFL4_C_PRE_GEOMETRY receiver=("
+                 <<live.receiver.x<<","<<live.receiver.y<<","
+                 <<live.receiver.z<<") bounds_x=("<<xmin<<","<<xmax
+                 <<") bounds_z=("<<zmin<<","<<zmax<<") points="<<points
+                 <<" partition="<<physical.state
+                 <<" parts="<<physical.components.size()
+                 <<"\n";
+    }
     // Sculpt a solid wall covering the whole wet cross-section of the
     // narrow neck with ordinary 1.5m build brushes, not a fake SDF fixture.
     bool split=false;
@@ -128,6 +154,22 @@ int main() {
                  <<" topology_epoch="<<fluid.core().topology_epoch()
                  <<" segment_count="<<fluid.core().link(fluid.routes().at(lake).id).segments.size()
                  <<"\n";
+        {
+            const auto& live=fluid.routes().at(lake);
+            const auto measured=partition_old_wet_footprint(
+                live.domain_slices,live.receiver.x,live.receiver.z,
+                live.certificate_bottom_m,live.domain_spacing_m,
+                fluid.core().reservoir(owner.id).head(),8192,
+                [&](double px,double py,double pz,double& sdf) {
+                    return terrain.sample({px,py,pz},terrain.revision,sdf);
+                });
+            std::cerr<<"DFL4_C_POST_GEOMETRY physical_partition="
+                     <<measured.state<<" components="
+                     <<measured.components.size()
+                     <<" cells="<<measured.old_wet_cells
+                     <<" wet_head="<<fluid.core().reservoir(owner.id).head()
+                     <<"\n";
+        }
         if(fluid.detached_count()>0) {
             split=true;break;
         }
