@@ -130,7 +130,7 @@ jobs:
             reports/generated/a5-ci/*.json
 
   dfl1-static-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3)') && !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, '(dfl4)'))
+    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3)') && !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, 'dfl4'))
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
@@ -177,7 +177,7 @@ jobs:
             !dfl1-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl1/**/worlds/**
 
   dfl3-active-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, '(dfl4)'))
+    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, 'dfl4'))
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
@@ -318,7 +318,7 @@ jobs:
             !dfl32-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/**/worlds/**
 
   dfl4-single-world-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer' && contains(github.event.head_commit.message, '(dfl4)')
+    if: github.ref == 'refs/heads/v3/fluid-layer' && contains(github.event.head_commit.message, 'dfl4')
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 20
