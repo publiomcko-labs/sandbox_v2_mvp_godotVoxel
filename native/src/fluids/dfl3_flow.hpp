@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <limits>
 #include <chrono>
+#include <deque>
+#include <utility>
 
 namespace sandbox::fluids {
 struct WorldPoint {
@@ -40,7 +42,8 @@ struct BreachPlan {
     std::uint64_t terrain_revision=0;
 };
 struct Preflight {
-    bool touches_water=false, allowed=false, creates_link=false;
+    bool touches_water=false, allowed=false, creates_link=false, candidate=false;
+    std::string reason="edit permitted";
     BreachPlan breach;
 };
 struct Route {
@@ -49,7 +52,8 @@ struct Route {
     WorldPoint direction;
     std::uint64_t revision=0;
     std::size_t discovery_probes=0;
-    bool certified=false,unavailable=false;
+    bool certified=false,unavailable=false,portal_dirty=false;
+    std::uint64_t blocked_revision=0;
     std::string certificate_state="not_evaluated";
     double certificate_probe_sdf=0;
     double certificate_bottom_m=0;
@@ -61,6 +65,8 @@ struct Frame {
     std::size_t active_links=0;
     Litres admitted=0,delivered=0,in_flight=0;
     std::size_t probes=0;
+    std::size_t aperture_probes=0;
+    std::size_t activation_count=0;
     double solver_ms=0;
     double discovery_total_ms=0;
 };
@@ -73,6 +79,10 @@ class FlowRuntime {
     StaticRecipe recipe_;
     Core core_{8};
     std::map<Id,Route> routes_;
+    struct Candidate {BreachPlan plan; bool queued=false;};
+    std::map<Id,Candidate> candidates_;
+    std::deque<Id> candidate_queue_;
+    std::size_t activations_=0;
     std::uint64_t accumulated_ns_=0;
     std::uint64_t current_revision_=0;
     std::uint64_t tick_counter_=0;
@@ -97,123 +107,124 @@ public:
     bool has_dynamic_water() const {return !routes_.empty();}
     std::uint64_t total_admitted() const {return total_admitted_;}
     std::uint64_t total_delivered() const {return total_delivered_;}
+    std::size_t pending_openings() const {return candidate_queue_.size();}
+    std::size_t activation_count() const {return activations_;}
     Preflight preflight(WorldPoint edit,double radius,bool add,
-                         std::uint64_t revision,SdfAuthority& sdf) const {
+                        std::uint64_t revision,SdfAuthority&) const {
         Preflight out;
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
                std::isfinite(edit.y) && std::isfinite(edit.z),
-               "invalid DFL3 preflight brush");
-        // DFL3 protects all owned hydraulic geometry, even outside the
-        // original lake's radial influence. Adding solid across a wet link
-        // could teleport water through terrain; basin remapping is DFL4.
+               "invalid DFL3 brush");
+        // Permission is independent of whether this particular stroke opens
+        // a portal. Certification uses the *post-edit* VoxelTool SDF.
+        // Removing solid alongside an owned route cannot destroy or move
+        // any litres; adding solid across an occupied route cannot be
+        // mapped safely until DFL4.
         for(const auto& [owner,route]:routes_) {
             (void)owner;
-            const auto& points=route.points;
-            if(add) {
-                for(std::size_t i=1;i<points.size();++i) {
-                    const WorldPoint delta=points[i]-points[i-1];
-                    const auto from=edit-points[i-1];
-                    const auto norm=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z;
-                    if(norm<1e-9)continue;
-                    const auto fraction=std::clamp(
-                        (from.x*delta.x+from.y*delta.y+from.z*delta.z)/norm,0.0,1.0);
-                    const auto nearest=points[i-1]+delta*fraction;
-                    if(length(edit-nearest)<radius+0.5) {
-                        out.touches_water=true;
-                        return out; // BLOCK until conservative remap DFL4
-                    }
+            for(std::size_t i=1;add && i<route.points.size();++i) {
+                const auto segment=route.points[i]-route.points[i-1];
+                const auto offset=edit-route.points[i-1];
+                const auto norm=segment.x*segment.x+
+                                segment.y*segment.y+segment.z*segment.z;
+                if(norm<1e-9)continue;
+                const auto t=std::clamp((offset.x*segment.x+
+                        offset.y*segment.y+offset.z*segment.z)/norm,0.0,1.0);
+                if(length(edit-(route.points[i-1]+segment*t))<radius+0.5) {
+                    out.touches_water=true;
+                    out.reason="DFL4_REQUIRED: adding solid across occupied liquid link";
+                    return out;
                 }
             }
-            if(route.certified) {
-                const auto center=route.receiver;
-                if(std::hypot(edit.x-center.x,edit.z-center.z)<radius+6.0 &&
-                   std::abs(edit.y-center.y)<radius+7.0) {
-                    out.touches_water=true;
-                    return out; // no modification to live capacity C(h)
-                }
+            if(route.certified && std::hypot(edit.x-route.receiver.x,
+                    edit.z-route.receiver.z)<radius+6.0 &&
+                    std::abs(edit.y-route.receiver.y)<radius+7.0) {
+                out.touches_water=true;
+                out.reason="DFL4_REQUIRED: receiving basin capacity would change";
+                return out;
             }
         }
         const auto cx=StaticRecipe::cell(edit.x,recipe_.period)*recipe_.period+recipe_.center_x;
         const auto cz=StaticRecipe::cell(edit.z,recipe_.period)*recipe_.period+recipe_.center_z;
-        const double dx=edit.x-cx,dz=edit.z-cz,dist=std::hypot(dx,dz);
+        const auto dx=edit.x-cx,dz=edit.z-cz,dist=std::hypot(dx,dz);
         if(edit.z<recipe_.coast_z+40) {
-            // DFL5 owns ocean-finite exchange. Reject underwater edits.
             out.touches_water=edit.z<recipe_.coast_z+radius &&
                 std::abs(edit.y-recipe_.ocean_head)<radius+10;
             out.allowed=!out.touches_water;
+            if(!out.allowed)out.reason="DFL5_REQUIRED: ocean/finite water exchange";
             return out;
         }
         out.touches_water=(dist<=recipe_.radius+recipe_.rim+radius+2 &&
-                            dist+radius>=recipe_.island_radius &&
-                            std::abs(edit.y-recipe_.head)<radius+8);
+              dist+radius>=recipe_.island_radius &&
+              std::abs(edit.y-recipe_.head)<radius+8);
         if(!out.touches_water) {out.allowed=true;return out;}
-        if(add || dist<recipe_.radius-2.0 || dist>recipe_.radius+recipe_.rim+radius) {
-            // Changes to capacity inside the basin or occupied channels are DFL4.
+        if(add) {
+            out.reason="DFL4_REQUIRED: adding terrain near liquid requires conservative remap";
             return out;
         }
-        out.breach.center={cx,recipe_.head,cz};
-        out.breach.direction={dx/dist,0,dz/dist};
-        out.breach.inside=out.breach.center+
-            out.breach.direction*(recipe_.radius-2.0);
-        out.breach.mouth=out.breach.center+
-            out.breach.direction*(recipe_.radius+1.0);
-        out.breach.inside.y=recipe_.head-0.25;
-        out.breach.mouth.y=recipe_.head-0.35;
-        out.breach.lake_id=recipe_.reservoir_id(edit.x,edit.z);
-        out.breach.terrain_revision=revision;
-        // Existing route: only permit excavation beyond its certified segments.
-        // Protect occupied geometry from edits that need DFL4 remapping.
-        auto existing=routes_.find(out.breach.lake_id);
-        if(existing!=routes_.end()) {
-            // Removal outside the original basin can only increase space,
-            // not erase or displace an already owned link parcel.
-            // Existing path points remain certified against the old SDF;
-            // future probes must use the new revision, never skip solids.
-            // ADD and edits inside the basin remain blocked (DFL4 remap).
-            out.allowed=true;
+        // Only the inner volume of a finite basin is protected. Excavating
+        // its OUTER shore is free, even if the water aperture is not yet open.
+        if(dist<recipe_.radius-2.0) {
+            out.reason="DFL4_REQUIRED: edit intersects owned reservoir capacity";
             return out;
-        }
-        // The actual tool must certify a local SDF region and a counterfactual
-        // opening. Unknown read => defer. No terrain mutation occurs here.
-        for(const auto& p:{out.breach.inside,out.breach.mouth}) {
-            double old=0;
-            if(!sdf.sample(p,revision,old))return out;
-            const double predicted=std::max(old,radius-length(p-edit));
-            if(!(std::isfinite(predicted) && predicted>0.15))return out;
         }
         out.allowed=true;
-        out.creates_link=true;
+        out.reason="shore edit accepted; flow waits for certified SDF opening";
+        if(dist<=recipe_.radius+recipe_.rim+radius && dist>1e-3 &&
+           !routes_.contains(recipe_.reservoir_id(edit.x,edit.z))) {
+            out.candidate=true;
+            out.breach.center={cx,recipe_.head,cz};
+            out.breach.direction={dx/dist,0,dz/dist};
+            out.breach.inside=out.breach.center+
+                out.breach.direction*(recipe_.radius-2.0);
+            out.breach.mouth=out.breach.center+
+                out.breach.direction*(recipe_.radius+1.0);
+            out.breach.inside.y=recipe_.head-0.25;
+            out.breach.mouth.y=recipe_.head-0.35;
+            out.breach.lake_id=recipe_.reservoir_id(edit.x,edit.z);
+            out.breach.terrain_revision=revision;
+        }
         return out;
     }
     void on_edit(const Preflight& plan,std::uint64_t revision) {
-        ensure(plan.allowed && revision>current_revision_,"stale/unaccepted DFL3 edit");
+        ensure(plan.allowed && revision>current_revision_,
+               "stale/unaccepted DFL3 edit");
         current_revision_=revision;
         for(auto& [id,route]:routes_) {
             (void)id;
-            if(!route.certified)route.revision=revision; // only pending probes invalidated
+            if(!route.certified) {
+                route.revision=revision;
+                route.blocked_revision=0;
+            }
+            if(plan.touches_water)route.portal_dirty=true;
         }
-        if(!plan.creates_link)return;
-        const auto& p=plan.breach;
-        ensure(!routes_.contains(p.lake_id),"duplicate DFL3 source");
-        // Only a finite, pristine, tightly bounded lake is materialized.
-        if(core_.reservoir_count()>128)throw std::length_error("bounded DFL3 reservoirs");
-        if(!source_exists(p.lake_id))
-            add_pristine_lake(core_,recipe_,p.center.x,p.center.z);
-        const Id id=p.lake_id+":route:0";
-        const Id pending=id+":unresolved";
-        core_.add_fixed_head(pending,"hydro:water",-100);
-        Portal portal;
-        portal.id=id; portal.source=p.lake_id;
-        portal.destination=pending; portal.material_id="hydro:water";
-        portal.sill_m=recipe_.head-0.85;
-        portal.area_m2=0.28;portal.max_lps=12000;
-        OneSegment first({3.0,0.7,0.1});
-        core_.add_link(id,portal,first,false);
-        Route route;
-        route.id=id; route.source=p.lake_id;route.placeholder=pending;
-        route.direction=p.direction;route.revision=revision;
-        route.points={p.inside,p.mouth};
-        routes_.emplace(route.source,std::move(route));
+        if(!plan.candidate)return;
+        const auto& intent=plan.breach;
+        if(routes_.contains(intent.lake_id))return;
+        // The angular 1m bins track ordinary 1.5m player brushes. Each
+        // accepted shoreline edit rechecks nearby and previously edited
+        // candidates; nothing is polled without an event, except UNKNOWN.
+        const double angle=std::atan2(intent.direction.z,intent.direction.x);
+        const int central=static_cast<int>(std::llround(angle*recipe_.radius));
+        for(int offset=-1;offset<=1;++offset) {
+            const int bin=central+offset;
+            const Id key=intent.lake_id+"#"+std::to_string(bin);
+            const double a=static_cast<double>(bin)/recipe_.radius;
+            BreachPlan proposal=intent;
+            proposal.direction={std::cos(a),0,std::sin(a)};
+            proposal.inside=proposal.center+proposal.direction*(recipe_.radius-2);
+            proposal.mouth=proposal.center+proposal.direction*(recipe_.radius+1);
+            proposal.inside.y=recipe_.head-0.25;
+            proposal.mouth.y=recipe_.head-0.35;
+            if(!candidates_.contains(key) && candidates_.size()>=128)
+                continue; // capped pending event memory, no global sweep
+            candidates_[key].plan=proposal;
+        }
+        for(auto& [key,candidate]:candidates_) {
+            if(candidate.plan.lake_id==intent.lake_id && !candidate.queued) {
+                candidate.queued=true;candidate_queue_.push_back(key);
+            }
+        }
     }
     Frame step(std::uint64_t elapsed_ns,std::size_t discovery_budget,
                SdfAuthority& authority,std::uint64_t revision) {
@@ -223,6 +234,30 @@ public:
             throw std::overflow_error("DFL3 scheduler time debt overflow");
         accumulated_ns_+=elapsed_ns;
         Frame report;
+        // One bounded post-edit SDF aperture certification per frame.
+        // Never debit a lake while the solid barrier is still intact.
+        if(discovery_budget && !candidate_queue_.empty()) {
+            const Id key=candidate_queue_.front();candidate_queue_.pop_front();
+            auto it=candidates_.find(key);
+            if(it!=candidates_.end()) {
+                it->second.queued=false;
+                if(!routes_.contains(it->second.plan.lake_id)) {
+                    bool unknown=false;
+                    std::size_t probes=0;
+                    const bool open=opening_ready(it->second.plan,authority,revision,
+                                                  probes,unknown);
+                    report.aperture_probes+=probes;
+                    if(open) {
+                        create_route(it->second.plan,revision);
+                        ++activations_;
+                        ++report.activation_count;
+                    }else if(unknown && !it->second.queued) {
+                        it->second.queued=true;
+                        candidate_queue_.push_back(key);
+                    }
+                }
+            }
+        }
         // Begin transferring in the very next 20Hz tick, without waiting
         // for discovery to identify a recipient or full route.
         constexpr std::uint64_t period_ns=50000000ULL;
@@ -243,14 +278,20 @@ public:
         const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
         for(auto& [id,route]:routes_) {
+            if(route.portal_dirty) {
+                std::size_t samples=0;
+                if(refresh_portal(route,authority,revision,samples))
+                    route.portal_dirty=false;
+                used+=samples;
+            }
             (void)id;
             if(used>=discovery_budget)break;
-            if(route.certified)continue;
+            if(route.certified || route.blocked_revision==revision)continue;
             const auto was=route.discovery_probes;
             discover_one(route,authority,revision);
             used+=route.discovery_probes-was;
         }
-        report.probes=used;
+        report.probes=used+report.aperture_probes;
         report.discovery_total_ms=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-discovery_started).count();
         report.backlog_ticks=accumulated_ns_/period_ns;
@@ -265,6 +306,69 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    bool opening_ready(const BreachPlan& plan,SdfAuthority& sdf,
+                       std::uint64_t rev,std::size_t& probes,bool& unknown) const {
+        // Six samples along the shore crossing (0.9–1m spacing). Testing
+        // post-edit data means individual brushes can be safely incomplete.
+        // A single solid or UNKNOWN voxel never becomes a phantom portal.
+        for(int i=0;i<=5;++i) {
+            WorldPoint p=plan.center+
+                plan.direction*(recipe_.radius-2.0+static_cast<double>(i));
+            p.y=recipe_.head-0.25-0.02*static_cast<double>(i);
+            double value=0;
+            ++probes;
+            if(!sdf.sample(p,rev,value)) {unknown=true;return false;}
+            if(value<=0.15)return false;
+        }
+        return true;
+    }
+    void create_route(const BreachPlan& p,std::uint64_t revision) {
+        if(routes_.contains(p.lake_id))return;
+        if(core_.reservoir_count()>128)
+            throw std::length_error("bounded DFL3 reservoirs");
+        if(!source_exists(p.lake_id))
+            add_pristine_lake(core_,recipe_,p.center.x,p.center.z);
+        const Id id=p.lake_id+":route:0",pending=id+":unresolved";
+        core_.add_fixed_head(pending,"hydro:water",-100);
+        Portal portal;
+        portal.id=id;portal.source=p.lake_id;
+        portal.destination=pending;portal.material_id="hydro:water";
+        portal.sill_m=recipe_.head-0.85;
+        portal.area_m2=0.28;portal.max_lps=12000;
+        OneSegment first({length(p.mouth-p.inside),0.7,0.1});
+        core_.add_link(id,portal,first,false);
+        Route route;
+        route.id=id;route.source=p.lake_id;route.placeholder=pending;
+        route.direction=p.direction;route.revision=revision;
+        route.points={p.inside,p.mouth};
+        route.portal_dirty=true;
+        routes_.emplace(route.source,std::move(route));
+    }
+    bool refresh_portal(Route& route,SdfAuthority& sdf,
+                        std::uint64_t rev,std::size_t& probes) {
+        // Recompute only at edited openings. The flow capacity and sill
+        // follow verified SDF open bands, without touching link parcels.
+        const auto mouth=route.points[1];
+        double lowest=recipe_.head;
+        std::size_t open_bands=0;
+        for(int band=0;band<4;++band) {
+            auto p=mouth;
+            p.y=recipe_.head-0.35-0.4*static_cast<double>(band);
+            double value=0;
+            ++probes;
+            if(!sdf.sample(p,rev,value))return false;
+            if(value>0.15) {++open_bands;lowest=p.y;}
+        }
+        if(open_bands==0) {
+            // An UNKNOWN-free, newly plugged mouth must not admit more
+            // liquid. Preserve all in-flight parcels and let them drain.
+            core_.set_portal_geometry(route.id,recipe_.head,0.01);
+        } else {
+            core_.set_portal_geometry(route.id,lowest-0.15,
+                std::max(0.08,0.14*static_cast<double>(open_bands)));
+        }
+        return true;
+    }
     bool source_exists(const Id& id) const {
         try {(void)core_.reservoir(id);return true;}
         catch(const std::out_of_range&){return false;}
@@ -284,7 +388,10 @@ private:
             return;
         }
         route.unavailable=false;
-        if(air<=0.1) {route.certificate_state="next_solid";return;} // solid barrier
+        if(air<=0.1) {
+            route.certificate_state="next_solid";
+            route.blocked_revision=rev;return;
+        } // stop at solid, until a fresh terrain revision
         // Below the front, a legitimate solid floor should eventually stop
         // a descent. Never step through unprobed solid.
         double floor_sdf=0;

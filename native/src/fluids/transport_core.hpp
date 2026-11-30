@@ -277,6 +277,17 @@ public:
         l.endpoint_certified=true;
         activate(id);
     }
+    void set_portal_geometry(const Id& id,double sill_m,double area_m2) {
+        ensure(std::isfinite(sill_m) && std::abs(sill_m)<100000 &&
+               std::isfinite(area_m2) && area_m2>0 && area_m2<=128,
+               "invalid edited portal geometry");
+        auto& link=link_mut(id);
+        if(link.portal.sill_m==sill_m && link.portal.area_m2==area_m2)return;
+        link.portal.sill_m=sill_m;
+        link.portal.area_m2=area_m2;
+        link.discharge_remainder=0; // never transfer fractional old-geometry credit
+        activate(id);
+    }
     void set_portal_open(const Id& id,bool open) {
         auto& link = link_mut(id);
         if (link.portal.open==open) return;
