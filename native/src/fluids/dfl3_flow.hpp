@@ -149,6 +149,11 @@ class FlowRuntime {
     std::set<Id> autonomous_spills_;
     // Only geometry caches, never independent liquid owners or cell ticks.
     std::map<Id,std::map<AnnexCell,Litres>> annex_cells_;
+    struct AnnexCarve {
+        WorldPoint center;
+        Id source;
+    };
+    std::deque<AnnexCarve> annex_carves_;
     struct PendingAnnex {
         Id link_id,source;
         CapacityCurve capacity;
@@ -371,10 +376,14 @@ public:
             out.reason="DFL4_REQUIRED: adding terrain near liquid requires conservative remap";
             return finish(std::move(out));
         }
-        // Only the inner volume of a finite basin is protected. Excavating
-        // its OUTER shore is free, even if the water aperture is not yet open.
+        // Monotone removal cannot displace existing water; an excavation
+        // inside the procedural rim can be a submerged connected annex.
+        // Classify its SDF AFTER the terrain edit, without a fictional
+        // radial route or premature volume credit.
         if(dist<recipe_.radius-2.0) {
-            out.reason="DFL4_REQUIRED: edit intersects owned reservoir capacity";
+            out.allowed=true;
+            out.reason="DFL4R: monotone carve; classify connected air post-edit";
+            out.candidate=false;
             return finish(std::move(out));
         }
         out.allowed=true;
@@ -428,6 +437,12 @@ public:
         }
         current_revision_=revision;
         if(plan.carving && plan.touches_water && domain_survey_mode_) {
+            // Source annexes are event work, not frame-wide source scans.
+            // Bounded candidates are retried only when SDF is UNKNOWN.
+            if(annex_carves_.size()<128) {
+                const Id lake=recipe_.reservoir_id(plan.edit.x,plan.edit.z);
+                annex_carves_.push_back({plan.edit,lake});
+            }
             spill_dirty_=true;
             spill_last_edit_tick_=tick_counter_;
             spill_last_edit_=plan.edit;
@@ -573,6 +588,16 @@ public:
         // Discovery is event-driven and bounded, not linked to player/camera.
         const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
+        if(domain_survey_mode_ && discovery_budget &&
+           !annex_carves_.empty()) {
+            const auto job=annex_carves_.front();
+            annex_carves_.pop_front();
+            bool unknown=false;
+            used+=survey_direct_annex(job.center,job.source,
+                                      authority,revision,unknown);
+            if(unknown && annex_carves_.size()<128)
+                annex_carves_.push_back(job);
+        }
         for(auto& [id,route]:routes_) {
             if(route.is_spill && !route.autonomous)continue;
             if(route.capacity_dirty && route.certified &&
@@ -2322,6 +2347,62 @@ private:
     // All candidate nodes and every edge midpoint are checked against the
     // current VoxelTool SDF. The search only keeps its local frontier for
     // this event; it neither streams terrain nor simulates grid-cell liquid.
+    // DFL4-R G1: ordinary 1.5m terrain carve can enlarge the *existing*
+    // lake without inventing a transport link or a second basin. Revisioned
+    // air, connection to source, closed bounds, non-overlap, C(h), and integer
+    // ownership are checked before the Core topology commit.
+    std::size_t survey_direct_annex(WorldPoint edit,const Id& source,
+                                    SdfAuthority& sdf,std::uint64_t rev,
+                                    bool& unknown) {
+        const double cx=StaticRecipe::cell(edit.x,recipe_.period)*
+                         recipe_.period+recipe_.center_x;
+        const double cz=StaticRecipe::cell(edit.z,recipe_.period)*
+                         recipe_.period+recipe_.center_z;
+        const double current_head=source_exists(source)?
+            core_.reservoir(source).head():recipe_.head;
+        const auto original=[&](double x,double y,double z) {
+            const double delta=y-(recipe_.head-recipe_.depth);
+            if(delta<=0 ||delta>recipe_.depth)return false;
+            const double dx=x-cx,dz=z-cz;
+            const double r2=dx*dx+dz*dz;
+            const double portion=std::clamp(
+                delta/recipe_.depth,0.0,1.0);
+            return r2>=recipe_.island_radius*recipe_.island_radius &&
+                   r2<=recipe_.radius*recipe_.radius*portion;
+        };
+        const auto shape=survey_connected_annex(
+            edit.x,edit.y,edit.z,current_head,
+            [&](double x,double y,double z,double& result) {
+                return sdf.sample({x,y,z},rev,result);
+            },original);
+        unknown=shape.unknown;
+        if(!shape.certified())return shape.probes;
+        // Do not materialize pristine mass before geometry proves the
+        // added volume is connected and outside the old static domain.
+        if(!source_exists(source))
+            add_pristine_lake(core_,recipe_,cx,cz);
+        const auto& owner=core_.reservoir(source);
+        const auto known=annex_cells_.find(source);
+        const std::map<AnnexCell,Litres> empty;
+        const auto enlarged=enlarged_annex_curve(owner.capacity,
+            known==annex_cells_.end()?empty:known->second,shape);
+        if(enlarged.maximum()>owner.capacity.maximum()) {
+            TopologyPatch tx;
+            tx.expected_epoch=core_.topology_epoch();
+            tx.terrain_revision=rev;
+            tx.resizes.push_back({source,enlarged});
+            core_.validate_topology(tx);
+            core_.apply_topology(tx);
+            ++absorbed_annexes_;
+            annex_mesh_stamps_.erase(source);
+        }
+        auto& saved=annex_cells_[source];
+        for(const auto& [cell,volume]:shape.new_air) {
+            auto i=saved.find(cell);
+            if(i==saved.end() ||i->second<volume)saved[cell]=volume;
+        }
+        return shape.probes;
+    }
     // DFL4-R G5: bounded per-frame meshing from SDF-certified annex
     // occupancy. Geometry has no water state; Core remains sole ledger.
     // On a terrain/head change the stale mesh is evicted immediately and

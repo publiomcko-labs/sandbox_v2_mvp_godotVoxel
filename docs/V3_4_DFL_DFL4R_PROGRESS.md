@@ -39,3 +39,7 @@ Em vez de parar no limite estrutural de 64 segmentos do FIFO, um reach completam
 ## Contrato independente R2 parcial — terreno inclinado conhecido
 
 `tests/v3/test_dfl4r_long_reach.cpp` usa corredor natural SDF de 115m, nenhuma lista de waypoints/receptores, verifica extensão além de 47m, continuidade de relés com no máximo 64 segmentos, apoio sob todo trecho horizontal, causalidade e ledger exato. Resultado PENDING até GCC/MSVC; o gate R2 exige ainda brush normal, plano, quedas e casos UNKNOWN + GPU.
+
+## G1.3 — escavação direta sem link (a validar)
+
+Preflight autoriza remoções monotônicas dentro da margem procedural mesmo antes de abrir um canal. O commit do terreno enfileira levantamento SDF local; se for anexo conectado/fechado, a C(h) do source original recebe delta deduplicado via TopologyPatch; sem recipiente ou link. UNKNOWN é reavaliado; saída aberta não é tratada como anexo. Falta cenário E2E com brush 1.5m, screenshot e orçamento R7.
