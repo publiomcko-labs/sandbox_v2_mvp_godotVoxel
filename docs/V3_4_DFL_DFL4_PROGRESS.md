@@ -1,5 +1,29 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Incremental checkpoint — topology transactions and wet carve (2026-11-30)
+
+```yaml
+objective: DFL4-A/B/C/D entire implementation; authorized by owner
+branch: v3/fluid-layer
+base: 05fac39b6d476d66f2b07f4b37e83fce96ec400d
+baseline_validated_runtime: e93ef6676888047e3f335bff204c455add2bf54a
+last_functional_change: 0df03f184428faa5c9e7f47303332077b4ec7127
+status: IN_PROGRESS
+A_implemented: bounded local atomic owner/portal patch (capacity, mass transfer, create/retire, redirect, fault injection), two independent source exits with angular coalescing and gate-selective/source-wide controls; true source IDs in snapshots
+A_verified: GCC/MSVC PASS 46417406456 for multioutlet and atomic patch, DFL2–DFL3.2 regressions preserved
+B_implemented: allow remove-only strokes near previously wet receiver, mark dirty, local C(h) re-survey after accepted voxel event, conservative max(old,new) capacity curve and unchanged owned litres via staged patch; add in occupied water still deliberately blocked, so B NOT PASS
+C_implemented: provisional outlet head now equals certified endpoint elevation (no -100m fake sink); C(h) remains legacy bounded eight-sector approximation; spill/split/merge not integrated, so C NOT PASS
+D_implemented: renderer no longer skips a certified receiver whenever its link ribbon is dry; mesh still an approximate circular pool, so D NOT PASS
+pending_runs: Core GCC/MSVC 46418087245 for 177a9ab; Native/GPU 46418275422 for 0df03f (queued at checkpoint)
+last_failure: older test_dfl3_flow assertion expected wet removal to be blocked, fixed by checking safe removal allowed and occupied add still denied
+next_action: inspect new CI, then implement SDF-linked basin domains and displacement-safe construction; integrate causal spill/merge/split and owner-based mesh before combined GPU
+remaining_gates: A native/GPU multioutlet, B true per-voxel wet edit incl add, C multi-basin fill/spill/merge/split integrated, D SDF-clipped continuous surface, original paired performance, launcher/diagnostics/handoff
+human_dependency: NONE
+launcher: DFL3.2 historical, DFL4 NOT APPROVED
+```
+
+**Safety boundary:** no false PASS: source and receiver mass are unchanged on safe carving; occupied-solid edits still protected because conservative displacement/split cannot yet be committed. A, B, C and D require further integration. The DFL3.2 runtime remains historically approved; its tests must be rerun if affected.
+
 ```yaml
 objective: DFL4-A/B/C/D implementation as explicitly authorized
 branch: v3/fluid-layer
