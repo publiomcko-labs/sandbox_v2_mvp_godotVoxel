@@ -203,6 +203,10 @@ public:
                 out.touches_water=true;
                 if(out.reason.empty())
                     out.reason="DFL4_B: uncertified occupied link cross-section";
+                // A rejected command must never export half-prepared
+                // transaction fields to callers/retry logic.
+                out.has_topology_patch=false;
+                out.topology_patch=TopologyPatch{};
                 return out;
             }
             // Protect the *measured* receiving pocket, not a 6m/7m
@@ -217,6 +221,10 @@ public:
                     // split and endpoint re-map, not a removed preflight.
                     preview_wet_construction(
                         route,edit,radius,revision,authority,out);
+                    if(!out.allowed) {
+                        out.has_topology_patch=false;
+                        out.topology_patch=TopologyPatch{};
+                    }
                     return out;
                 }
                 // Removing solid cannot reduce existing geometric capacity
