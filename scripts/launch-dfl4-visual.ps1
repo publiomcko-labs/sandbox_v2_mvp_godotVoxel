@@ -143,6 +143,18 @@ if(Select-String -LiteralPath @($stdout,$stderr) -Pattern 'SCRIPT ERROR:|SHADER 
     throw "DFL4 runtime reported script/shader errors; see $runRoot"
 }
 if($p.ExitCode -ne 0) {
-    throw "DFL4 visual process exited with code $($p.ExitCode); see $runRoot"
+    # DFL4 hydraulic state is intentionally volatile until DFL5. Closing
+    # a running fluid world invokes the legacy save path and exits 1.
+    # That exact documented stop is not a false launcher failure;
+    # unexpected fatal reasons and script/shader errors still throw.
+    $expected='DFL3 volatile hydraulic flow cannot be saved before DFL5'
+    $combined=(Get-Content -LiteralPath $stdout -Raw) +
+        (Get-Content -LiteralPath $stderr -Raw)
+    if($combined.Contains($expected) -and
+        $combined.Contains('V3_RUNTIME_FAIL: ' + $expected)) {
+        Write-Warning 'DFL4 evaluation closed with expected volatile-hydraulic save refusal; no hydraulic checkpoint was written (DFL5 required).'
+    } else {
+        throw "DFL4 visual process exited with code $($p.ExitCode); see $runRoot"
+    }
 }
 Write-Host "DFL4_VISUAL_REVIEW_LOGS=$runRoot"
