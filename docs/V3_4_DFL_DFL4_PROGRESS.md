@@ -1,5 +1,30 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## DFL4 — checkpoint executável: split/merge e ligação finito→finito (2026-11-30)
+
+```yaml
+branch: v3/fluid-layer
+status: IN_PROGRESS
+approved_physical_baseline: 2889e34d7fe2483625bed6306a5fa5076b29d976
+integrated_sdf_spill: c35efb4544c9a39b24171eb0608296a3fea68ad7
+integrated_spill_test: 3210376deba2234b08cf11fd516a23ea31fa0458
+benchmark_candidate: 5d8fa1ce033470a9440d1401fc51e5357aba2a9d
+core_full: 46461566580 (GCC PASS, MSVC PASS; physical 1.5m carve basin-to-basin: one automatically discovered spill route, 909L delivered, exact ledger)
+native_gpu: 46461311955 (Native PASS, one-world GPU PASS, source c35efb45)
+gpu_split_merge: 46459364389 (one-world PASS, 37 accepted + 2 no_effect, detached owner 3014L and reunion, exact ledger, 2 independent lake outlets)
+gpu_high_camera: 46460375587 (PASS; overhead/receiver/split photos, visible blue seams; NOT yet DFL4-D visual acceptance)
+native_dll_sha256: E0F3FA604A7B8D89B61A8BB0C337B40FB7B1173CD1130ED92ACE3B3F8C763317
+godot_engine_sha256: 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+benchmark_pair: 46462368070 (pending; 1080p 12s warmup +34s; DFL4_DOMAIN_MODE OFF/ON with same active flow and four 6m historical benchmark edits)
+```
+
+**Alterações efetivas:** `dfl3_flow.hpp` invalida o raio do levantamento inteiro quando edições expandem bacias e preserva o piso profundo revalidado após somente remoção CSG. `dfl4_spill.hpp` certifica conexões seis-adjacentes finitas em SDF de Voxel Tools, fail-closed, sem um segundo campo/simulador. `FlowRuntime::discover_local_spills` ativa um link Core conservativo somente após edição/carve, quiescência do certificado e corredor hidráulico, entre **dois receptores que já existem**. `v3_world_session.cpp` separa `is_spill` para não sobrescrever a superfície do dono com malha vazia. Novo `test_dfl4_runtime_spill.cpp` e `test_dfl4_domain_runtime.cpp` verificam caminho real, pressão e ledger. `dfl4_gameplay_driver.gd` testa split/merge, múltiplas margens, edição molhada no mesmo mundo.
+
+**Não confundir gates:** teste de conexão finito→finito do Core não equivale a spill sucessivo no GPU nem à **criação** automática de um reservatório a partir de cavidade totalmente nova. Ainda faltam descoberta de segundo receptor com soleira física, integridade/merge de domínios sobrepostos, remapeamento de link totalmente interceptado, screenshots que provem a cavidade/molhamento sem oclusão e benchmark pareado aprovado. Não liberar DFL4, launcher final, contrato aprovado nem DFL5 antes dessas provas.
+
+**Próximos passos:** concluir/verificar Action 46462368070, testar cadeia receptor→novo receptor por escavações normais GPU, corrigir propriedade conectada/soleira e malha contínua; capturar fotos desobstruídas, benchmark e liberar somente após gates A-D. Artefatos aprovados podem ser reutilizados se dependências imutáveis.
+
+
 ## Retomada executora — split físico Core aprovado, GPU expandido (2026-11-30)
 
 ```yaml
