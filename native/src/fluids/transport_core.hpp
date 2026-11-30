@@ -81,6 +81,29 @@ struct CapacityCurve {
                           a.litres, b.litres);
     }
 };
+// Union of two independently sampled subsets of the same *excavated* air
+// domain. Carving never destroys prior cells: max(C_old,C_new) is a lower
+// bound and never fabricates or duplicates litres. The true combined C(h)
+// needs the contiguous local-domain survey from DFL4-C.
+inline CapacityCurve conservative_capacity_union(const CapacityCurve& old_curve,
+                                                  const CapacityCurve& new_curve) {
+    std::vector<double> levels;
+    levels.reserve(old_curve.points.size()+new_curve.points.size());
+    for(const auto& p:old_curve.points)levels.push_back(p.head_m);
+    for(const auto& p:new_curve.points)levels.push_back(p.head_m);
+    std::sort(levels.begin(),levels.end());
+    levels.erase(std::unique(levels.begin(),levels.end()),levels.end());
+    ensure(levels.size()<=256,"capacity union exceeds local knot budget");
+    std::vector<CapacityPoint> merged{{levels.front(),0}};
+    for(std::size_t i=1;i<levels.size();++i) {
+        const Litres value=std::max(old_curve.volume_at(levels[i]),
+                                    new_curve.volume_at(levels[i]));
+        if(value>merged.back().litres)
+            merged.push_back({levels[i],value});
+    }
+    ensure(merged.size()>=2,"empty capacity union");
+    return CapacityCurve(std::move(merged));
+}
 enum class Activity : std::uint8_t { Stable, Active };
 enum class ReservoirType : std::uint8_t { Finite, FixedHead };
 struct Reservoir {
