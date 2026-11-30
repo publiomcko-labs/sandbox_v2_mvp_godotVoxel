@@ -29,6 +29,9 @@ var _last_snapshot: Dictionary={}
 var _direction:=Vector3.RIGHT
 var _focus:=Vector3.ZERO
 var _widen_boundary_index:=7
+var _excavated_pit_center:=Vector3.ZERO
+var _receiver_horizontal_error_m:=1.0e9
+var _receiver_certified_bottom_m:=1.0e9
 var _gate_closed:=false
 var _closed_at_us:=0
 var _upstream_dry:=false
@@ -57,10 +60,13 @@ func _build_geometry() -> void:
     if scenario=="south": angle=-PI/2.0
     _direction=Vector3(cos(angle),0,sin(angle))
     _focus=_position(radius+2.5,head-1.6)
+    _excavated_pit_center=_position(radius+3.0,head-3.3)
     if scenario in ["open_sky","open_sky_off","drain"]:
         # Visual roof removal is a separate scenario, not a change to the
         # underground short-channel regression. Same ordinary 1.5m brushes.
-        for i in range(7):
+        # The unmodified inner lake air is not a roof. The roof excavation
+        # starts only where the *solid terrain* shell actually begins.
+        for i in range(2,7):
             var r:=radius-1.8+float(i)*0.85
             for ceiling_y in [head+3.0,head+1.65,head+0.30]:
                 _strokes.append(_position(r,ceiling_y))
@@ -83,6 +89,7 @@ func _build_geometry() -> void:
         _strokes.append(_position(radius-1.8+float(i)*0.85,
             head-0.80-0.14*float(i)))
     if scenario=="curve":
+        _excavated_pit_center=_position(radius+3.3,head-3.3,4.2)
         # A quarter-turn after the rim, with a nearby lower terminal pocket.
         for j in range(1,6):
             _strokes.append(_position(radius+3.3,head-1.8-float(j)*0.18,
@@ -90,6 +97,7 @@ func _build_geometry() -> void:
         for side in [-1.0,0.0,1.0]:
             _strokes.append(_position(radius+3.3,head-3.3,4.2+side))
     elif scenario=="drop":
+        _excavated_pit_center=_position(radius+2.8,head-5.5)
         for depth in [2.2,3.3,4.4,5.5]:
             _strokes.append(_position(radius+2.8,head-depth))
         for side in [-1.0,0.0,1.0]:
@@ -221,6 +229,12 @@ func _process(_delta: float) -> void:
                 if not wet.is_empty() and float(wet[0])<0.00001 and int(route.get("volume_litres",0))>0:
                     _upstream_dry=true
         _portal_sill=float(route.get("portal_sill_m",0))
+        if bool(route.get("certified",false)):
+            var receiver: Vector3=route["receiver_center"]
+            var horizontal_delta:=Vector2(receiver.x-_excavated_pit_center.x,
+                receiver.z-_excavated_pit_center.z)
+            _receiver_horizontal_error_m=horizontal_delta.length()
+            _receiver_certified_bottom_m=float(route.get("certificate_bottom_m",1.0e9))
         var points: PackedVector3Array=route["points"]
         for point in points:
             _min_route_y=minf(_min_route_y,point.y)
@@ -258,7 +272,11 @@ func _finish(code: int) -> void:
         "controller_accepted":_accepted,"route_seen":_route_seen,
         "admitted_litres":_flow_litres,"receiver_litres":_receiver_litres,
         "inflight_peak_litres":_max_inflight,"min_route_y":_min_route_y,
-        "turn_extent_m":_max_turn_m,"portal_area_before":_area_before,
+        "turn_extent_m":_max_turn_m,
+        "excavated_pit_center":_excavated_pit_center,
+        "receiver_horizontal_error_m":_receiver_horizontal_error_m,
+        "receiver_certified_bottom_m":_receiver_certified_bottom_m,
+        "portal_area_before":_area_before,
         "portal_area_after":_area_after,"portal_sill_m":_portal_sill,
         "screenshots":_screenshots,"dynamic_render":render,
         "native_snapshot":_last_snapshot,
@@ -303,6 +321,16 @@ func _finish(code: int) -> void:
         code=20
     if code==0 and _receiver_litres>0 and int(render.get("receiver_publications",0))<=0:
         code=21 # Native capacity alone is not visual proof.
+    # The solver must reach the independently sculpted downstream depression,
+    # not merely declare an incidental inlet notch as the receiver. The
+    # tolerance measures the brush footprint, not an expected solver node.
+    if code==0 and scenario in [
+            "short","curve","drop","north","south","widen",
+            "open_sky","drain"] and _receiver_litres>0:
+        if _receiver_horizontal_error_m>2.25:
+            code=22
+        if scenario=="drop" and _receiver_certified_bottom_m>float(cfg["lake_head_m"])-3.5:
+            code=23
     fields["status"]="PASS" if code==0 else "FAIL"
     var file=FileAccess.open(OS.get_environment("DFL32_JSON"),FileAccess.WRITE)
     if file!=null:
