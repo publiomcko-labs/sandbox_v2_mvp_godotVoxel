@@ -107,6 +107,19 @@ struct Route {
     double spill_head_m=0;
     double receiver_radius_m=0;
 };
+// An excavation can open a bottom-height corridor without producing a
+// newly closed C(h) survey. In that case ONLY the previously certified,
+// smaller capacity remains valid until a later contiguous re-survey.
+// A separate six-neighbour SDF proof may safely create a causal link
+// between the two existing finite owners; this never owns new cells.
+inline bool eligible_existing_spill_owner(const Route& route) {
+    if(!route.certified || route.is_spill || route.unavailable ||
+       route.domain_slices.empty())return false;
+    if(!route.capacity_dirty)return true;
+    return !route.capacity_shrink_pending &&
+           route.certificate_state=="domain_unbounded_at_floor" &&
+           route.domain_revision>0;
+}
 struct Frame {
     std::uint64_t completed_ticks=0,backlog_ticks=0;
     std::size_t active_links=0;
@@ -142,6 +155,9 @@ class FlowRuntime {
     bool spill_dirty_=false;
     std::uint64_t spill_last_edit_tick_=0;
     WorldPoint spill_last_edit_;
+    std::string spill_last_state_="not_scanned";
+    std::size_t spill_last_probes_=0;
+    std::uint64_t spill_last_revision_=0;
     struct Candidate {
         BreachPlan plan;
         bool queued=false;
@@ -195,6 +211,9 @@ public:
         return n;
     }
     std::uint64_t terrain_revision() const {return current_revision_;}
+    const std::string& spill_last_state() const {return spill_last_state_;}
+    std::size_t spill_last_probes() const {return spill_last_probes_;}
+    std::uint64_t spill_last_revision() const {return spill_last_revision_;}
     bool has_dynamic_water() const {return !routes_.empty();}
     std::uint64_t total_admitted() const {return total_admitted_;}
     std::uint64_t total_delivered() const {return total_delivered_;}
@@ -607,15 +626,17 @@ private:
     // Each link retains normal Core parcel FIFO, budgets and exact ledger.
     void discover_local_spills(SdfAuthority& sdf,std::uint64_t rev,
                                std::size_t& used) {
+        spill_last_revision_=rev;
+        spill_last_probes_=0;
+        spill_last_state_="fewer_than_two_eligible_finite_owners";
         std::vector<const Route*> basins;
         for(const auto& [id,route]:routes_) {
             (void)id;
-            if(route.certified && !route.is_spill &&
-               !route.capacity_dirty && !route.unavailable &&
-               !route.domain_slices.empty())
+            if(eligible_existing_spill_owner(route))
                 basins.push_back(&route);
         }
         if(basins.size()<2)return;
+        spill_last_state_="no_local_geometric_pair";
         std::size_t attempted=0;
         for(std::size_t i=0;i<basins.size() && attempted<8;++i)
         for(std::size_t j=i+1;j<basins.size() && attempted<8;++j) {
@@ -665,6 +686,9 @@ private:
                     return sdf.sample({x,y,z},rev,value);
                 },1000);
             used+=proof.probes;
+            spill_last_probes_+=proof.probes;
+            if(spill_last_state_!="link_added")
+                spill_last_state_=proof.state;
             // A downhill recipient may have a rim BELOW the spill
             // sill. Rejecting that geometry would suppress legitimate
             // falling jets; only the finite upstream source must have
@@ -721,6 +745,7 @@ private:
             link.half_widths.assign(
                 geometry.segments.size(),0.12);
             routes_.emplace(name,std::move(link));
+            spill_last_state_="link_added";
         }
     }
     // 2D connected free-space patch across a *local edited lake bank*,

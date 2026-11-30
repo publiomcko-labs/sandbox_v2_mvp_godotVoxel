@@ -53,7 +53,36 @@ static void outlet(FlowRuntime& flow,Terrain& terrain,double angle){
         brush(flow,terrain,location(terrain,r+3,angle,h-3.3,side));
     step(flow,terrain,180);
 }
+static void carve_only_open_floor_retains_safe_spill_eligibility(){
+    Route r;
+    r.certified=true;
+    r.domain_revision=7;
+    r.domain_slices.push_back(DomainFootprint{});
+    assert(eligible_existing_spill_owner(r));
+    r.capacity_dirty=true;
+    r.certificate_state="domain_unbounded_at_floor";
+    assert(eligible_existing_spill_owner(r));
+    // A newly opened corridor still needs an independent SDF route proof.
+    // The retained C(h) is a conservative, previously certified capacity.
+    r.capacity_shrink_pending=true;
+    assert(!eligible_existing_spill_owner(r));
+    r.capacity_shrink_pending=false;
+    r.unavailable=true;
+    assert(!eligible_existing_spill_owner(r));
+    r.unavailable=false;
+    r.certificate_state="receiver_no_floor";
+    assert(!eligible_existing_spill_owner(r));
+    r.certificate_state="domain_unbounded_at_floor";
+    r.domain_revision=0;
+    assert(!eligible_existing_spill_owner(r));
+    r.domain_revision=7;
+    r.domain_slices.clear();
+    assert(!eligible_existing_spill_owner(r));
+    std::cout<<"DFL4_C_SAFE_OLD_CAPACITY_SPILL_ADMISSION_PASS\\n";
+}
+
 int main(){
+    carve_only_open_floor_retains_safe_spill_eligibility();
     Terrain terrain;
     FlowRuntime flow(terrain.recipe);
     flow.add_material({"hydro:water",1000,1});

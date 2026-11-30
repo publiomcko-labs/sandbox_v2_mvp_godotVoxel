@@ -467,6 +467,10 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["owner"]=String::utf8(owner.c_str());
             data["certified"]=route.certified;
             data["unknown"]=route.unavailable;
+            data["capacity_dirty"]=route.capacity_dirty;
+            data["capacity_shrink_pending"]=route.capacity_shrink_pending;
+            data["spill_old_capacity_provisional"]=
+                route.capacity_dirty && eligible_existing_spill_owner(route);
             data["certificate_state"]=String::utf8(route.certificate_state.c_str());
             data["certificate_probe_sdf"]=route.certificate_probe_sdf;
             data["certificate_bottom_m"]=route.certificate_bottom_m;
@@ -581,6 +585,9 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         }
         out["basins"]=basin_by_id.values();
         out["dfl4_domains"]=flow.domain_survey_mode();
+        out["spill_last_state"]=String::utf8(flow.spill_last_state().c_str());
+        out["spill_last_probes"]=static_cast<int64_t>(flow.spill_last_probes());
+        out["spill_last_revision"]=static_cast<int64_t>(flow.spill_last_revision());
         out["detached_basins"]=static_cast<int64_t>(
             flow.detached_count());
         out["accepted_usec"]=state_->hydro_accepted_us;
