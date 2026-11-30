@@ -666,7 +666,7 @@ private:
         };
         double bottom=end.y;
         bool solid_floor=false;
-        for(int j=1;j<=16;++j) {
+        for(int j=1;j<=32;++j) {
             const auto p=WorldPoint{end.x,end.y-0.5*j,end.z};
             double value=0;
             if(!sample(p,value))return false;
@@ -761,11 +761,16 @@ private:
             return;
         }
         const auto end=route.points.back();
-        constexpr double unit=0.75;
-        constexpr std::array<WorldPoint,6> moves={
-            WorldPoint{unit,0,0},WorldPoint{-unit,0,0},
-            WorldPoint{0,0,unit},WorldPoint{0,0,-unit},
-            WorldPoint{0,-unit,0},WorldPoint{0,unit,0}};
+        // Try both short face steps for tight bends and longer straight
+        // strokes where all intervening SDF samples are open; the 64-segment
+        // causal link stays bounded without forcing a 24m fixed reach.
+        constexpr std::array<WorldPoint,12> moves={
+            WorldPoint{1.5,0,0},WorldPoint{-1.5,0,0},
+            WorldPoint{0,0,1.5},WorldPoint{0,0,-1.5},
+            WorldPoint{0,-1.5,0},WorldPoint{0,1.5,0},
+            WorldPoint{0.75,0,0},WorldPoint{-0.75,0,0},
+            WorldPoint{0,0,0.75},WorldPoint{0,0,-0.75},
+            WorldPoint{0,-0.75,0},WorldPoint{0,0.75,0}};
         const auto radial=[&](WorldPoint p) {
             return std::hypot(p.x-recipe_.center_x,p.z-recipe_.center_z);
         };
@@ -780,13 +785,15 @@ private:
             for(std::size_t i=0;i+1<route.points.size();++i)
                 if(length(route.points[i]-p)<0.55) {seen=true;break;}
             if(seen)continue;
-            double mid_sdf=0,dest_sdf=0;
-            route.discovery_probes+=2;
-            if(!sdf.sample((end+p)*0.5,rev,mid_sdf)||
+            double first_sdf=0,mid_sdf=0,dest_sdf=0;
+            route.discovery_probes+=3;
+            if(!sdf.sample(end+step*0.25,rev,first_sdf)||
+               !sdf.sample((end+p)*0.5,rev,mid_sdf)||
                !sdf.sample(p,rev,dest_sdf)) {
                 any_unknown=true;continue;
             }
-            if(mid_sdf<=0.16 || dest_sdf<=0.16)continue;
+            if(first_sdf<=0.16 || mid_sdf<=0.16 ||
+               dest_sdf<=0.16)continue;
             // Gravitational potential plus actual outward progress. Outward
             // is a preference, NEVER a prescribed direction: a curved,
             // sideways or vertical path remains eligible when it is open.
