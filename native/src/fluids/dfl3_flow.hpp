@@ -814,7 +814,8 @@ private:
             WorldPoint{0,0,0.75},WorldPoint{0,0,-0.75},
             WorldPoint{0,-0.75,0},WorldPoint{0,0.75,0}};
         const auto radial=[&](WorldPoint p) {
-            return std::hypot(p.x-recipe_.center_x,p.z-recipe_.center_z);
+            return std::hypot(p.x-route.lake_center.x,
+                              p.z-route.lake_center.z);
         };
         auto best_score=-1.0e9;
         std::optional<WorldPoint> best;
