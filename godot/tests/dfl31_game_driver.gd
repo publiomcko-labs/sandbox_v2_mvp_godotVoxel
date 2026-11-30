@@ -122,6 +122,16 @@ func _process(_delta: float) -> void:
         elif t>28.0:
             _fail("editable LOD0 unavailable for normal brush "+str(_index))
             return
+    # Same extra inlet-deepening brush in OFF/ON and in the drain fixture.
+    # Do not alter the paired terrain workload based on hydraulic feedback.
+    if _index>=_edits.size() and not _widened and t>=11.0:
+        var inlet:=Vector3(float(cfg["lake_center_x_m"])+
+            float(cfg["lake_radius_m"])+1.0,
+            float(cfg["lake_head_m"])-2.3,
+            float(cfg["lake_center_z_m"]))
+        if _perform_edit(inlet):
+            if _stopped:return
+            _widened=true
     var snapshot: Dictionary={}
     var routes: Array=[]
     if mode!="survey_off":
@@ -152,20 +162,13 @@ func _process(_delta: float) -> void:
             if _first_visual_ms<0 and int(render.get("published_surfaces",0))>0:
                 _first_visual_ms=float(render.get("edit_to_first_surface_ms",-1))
                 print("DFL31_FIRST_VISUAL_MS ",_first_visual_ms)
-            if _index>=_edits.size() and not _widened and _max_receiver>0:
-                # A separate ordinary brush deepens the existing mouth.
-                var center:=Vector3(float(cfg["lake_center_x_m"])+
-                    float(cfg["lake_radius_m"])+1.0,
-                    float(cfg["lake_head_m"])-2.3,
-                    float(cfg["lake_center_z_m"]))
-                if _perform_edit(center):
-                    if _stopped:return
-                    _widened=true
             if _widened:
                 _portal_after=float(route["portal_area_m2"])
                 _sill_after=float(route["portal_sill_m"])
             if (mode=="gate" and _index>=_edits.size() and _max_receiver>0
-                    and _widened and not _closed and t>13):
+                    and _widened and
+                    (_portal_after>_portal_before or _sill_after<_sill_before)
+                    and not _closed and t>13):
                 _snapshot("flow")
                 if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
                     _fail("cannot close flow gate")
