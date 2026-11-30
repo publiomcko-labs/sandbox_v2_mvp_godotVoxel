@@ -70,6 +70,7 @@ struct Preflight {
 struct Route {
     Id id,source,placeholder;
     bool is_spill=false;
+    bool autonomous=false;
     std::vector<WorldPoint> points;
     std::vector<WorldPoint> visual_points;
     WorldPoint direction;
@@ -106,6 +107,7 @@ struct Route {
     std::uint64_t domain_surface_revision=0;
     std::uint64_t domain_revision=0;
     double spill_head_m=0;
+    std::vector<std::array<WorldPoint,2>> spill_edges;
     double receiver_radius_m=0;
 };
 // An excavation can open a bottom-height corridor without producing a
@@ -140,6 +142,9 @@ class FlowRuntime {
     StaticRecipe recipe_;
     Core core_{8};
     std::map<Id,Route> routes_;
+    // IDs of physically opened, domain-level spills. An already opened
+    // spill does not require any subsequent player edit to be reconsidered.
+    std::set<Id> autonomous_spills_;
     struct DetachedBasin {
         Id id,parent;
         PartitionComponent domain;
@@ -543,7 +548,7 @@ public:
         const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
         for(auto& [id,route]:routes_) {
-            if(route.is_spill)continue;
+            if(route.is_spill && !route.autonomous)continue;
             if(route.capacity_dirty && route.certified &&
                tick_counter_-route.last_edit_tick>=16 &&
                (route.capacity_survey_revision==0 || route.unavailable)) {
@@ -584,6 +589,10 @@ public:
             discover_one(route,authority,revision);
             used+=route.discovery_probes-was;
         }
+        // DFL4-R: a rising finite basin wakes its known outlets, even
+        // with no terrain revision or new human action.
+        if(domain_survey_mode_ && discovery_budget>used)
+            wake_autonomous_spills(authority,revision,used,discovery_budget);
         if(spill_dirty_ && domain_survey_mode_ &&
            tick_counter_-spill_last_edit_tick_>=16) {
             spill_dirty_=false;
@@ -621,6 +630,95 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    // DFL4-R: wake on head crossing a geometrically certified outlet,
+    // never on pair discovery, receiver positions or terrain edit events.
+    void wake_autonomous_spills(SdfAuthority& sdf,std::uint64_t rev,
+                                std::size_t& used,std::size_t budget) {
+        struct Wake {
+            Id key,owner;
+            std::size_t index;
+            WorldPoint inside,outside;
+            double sill;
+        };
+        std::vector<Wake> pending;
+        for(const auto& [key,route]:routes_) {
+            if(!route.certified ||route.capacity_dirty||
+               route.spill_edges.empty() ||route.unavailable)continue;
+            const Id receiver=core_.link(route.id).portal.destination;
+            const auto& source=core_.reservoir(receiver);
+            if(source.type!=ReservoirType::Finite ||
+               source.head()<=route.spill_head_m+0.08 ||
+               source.litres<=source.capacity.volume_at(
+                   route.spill_head_m+0.04))continue;
+            // Select distinct openings by physical separation to avoid
+            // allocating a link for every cell on one continuous spill lip.
+            std::vector<WorldPoint> selected;
+            for(std::size_t k=0;k<route.spill_edges.size();++k) {
+                const auto& edge=route.spill_edges[k];
+                bool same=false;
+                for(const auto& p:selected)
+                    if(length(p-edge[0])<1.75){same=true;break;}
+                if(same)continue;
+                selected.push_back(edge[0]);
+                const Id id=receiver+":auto:"+std::to_string(k);
+                if(autonomous_spills_.contains(id))continue;
+                pending.push_back({id,receiver,k,edge[0],edge[1],
+                                   route.spill_head_m});
+                if(selected.size()>=3)break;
+            }
+        }
+        std::size_t started=0;
+        for(const auto& item:pending) {
+            if(used>=budget ||started>=2)break;
+            double a=0,b=0,m=0;
+            const auto midpoint=(item.inside+item.outside)*0.5;
+            used+=3;
+            if(!sdf.sample(item.inside,rev,a) ||
+               !sdf.sample(item.outside,rev,b) ||
+               !sdf.sample(midpoint,rev,m))
+                continue; // UNKNOWN owns no water and is resumable
+            if(a<=0.16||b<=0.16||m<=0.16)continue;
+            const double distance=length(item.outside-item.inside);
+            if(distance<=0.1)continue;
+            // A local edge is the entire initial owned transport section.
+            // Subsequent expansion uses exactly the same gravity front
+            // mechanism as an edited shoreline opening.
+            const Id unresolved=item.key+":unresolved";
+            core_.add_fixed_head(unresolved,
+                core_.reservoir(item.owner).material_id,
+                item.outside.y-0.5,rev);
+            Portal portal;
+            portal.id=item.key;
+            portal.source=item.owner;
+            portal.destination=unresolved;
+            portal.material_id=core_.reservoir(item.owner).material_id;
+            portal.sill_m=item.sill;
+            portal.area_m2=0.18;
+            portal.max_lps=12000.0;
+            OneSegment section({distance,0.18,
+                 std::max(0.0,item.inside.y-item.outside.y)});
+            core_.add_link(item.key,portal,section,false);
+            Route continuation;
+            continuation.id=item.key;
+            continuation.source=item.owner;
+            continuation.placeholder=unresolved;
+            continuation.is_spill=true;
+            continuation.autonomous=true;
+            continuation.revision=rev;
+            continuation.points={item.inside,item.outside};
+            continuation.visual_points=continuation.points;
+            continuation.half_widths={0.20};
+            continuation.direction=item.outside-item.inside;
+            continuation.lake_center=item.inside;
+            continuation.portal_dirty=false;
+            continuation.certificate_state="autonomous_spill_reach";
+            routes_.emplace(item.key,std::move(continuation));
+            autonomous_spills_.insert(item.key);
+            ++started;
+            spill_last_state_="autonomous_spill_activated";
+            spill_last_revision_=rev;
+        }
+    }
     // DFL4-C: link *existing* finite receivers only when a recent ordinary
     // player carve opened an SDF-proved six-connected corridor. This cannot
     // claim a new basin, and it is NOT an implicit ocean or invented sink.
@@ -1941,6 +2039,7 @@ private:
         std::vector<CapacityPoint> capacity{{bottom,0}};
         double min_radius=0.25;
         std::vector<DomainFootprint> pending_slices;
+        std::vector<std::array<WorldPoint,2>> pending_spill_edges;
         double pending_spacing=route.domain_spacing_m;
         double pending_spill_head=route.spill_head_m;
         bool pending_domain=false;
@@ -1984,6 +2083,10 @@ private:
             }
             capacity=result.capacity;
             pending_slices=result.slices;
+            for(const auto& edge:result.spill_edges)
+                pending_spill_edges.push_back({
+                    WorldPoint{edge[0],edge[1],edge[2]},
+                    WorldPoint{edge[3],edge[4],edge[5]}});
             pending_spacing=spacing;
             pending_spill_head=result.spill_head_m;
             pending_domain=true;
@@ -2127,6 +2230,7 @@ private:
             }
             if(pending_domain) {
                 route.domain_slices=std::move(pending_slices);
+                route.spill_edges=std::move(pending_spill_edges);
                 route.domain_spacing_m=pending_spacing;
                 route.spill_head_m=pending_spill_head;
                 route.domain_revision=rev;
@@ -2143,6 +2247,7 @@ private:
         }
         if(pending_domain) {
             route.domain_slices=std::move(pending_slices);
+            route.spill_edges=std::move(pending_spill_edges);
             route.domain_spacing_m=pending_spacing;
             route.spill_head_m=pending_spill_head;
             route.domain_revision=rev;

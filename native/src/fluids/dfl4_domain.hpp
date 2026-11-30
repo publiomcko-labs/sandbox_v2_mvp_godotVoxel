@@ -41,6 +41,9 @@ struct DomainCertificate {
     // Revisioned, bounded air midpoints through the first outward
     // sill. Geometry metadata only: no owner, parcels or fluid cells.
     std::vector<std::array<double,3>> spill_frontier;
+    // The actual directed SDF-known crossing of the surveyed boundary:
+    // inside x/y/z and outside x/y/z. No dry point owns water.
+    std::vector<std::array<double,6>> spill_edges;
     bool certified() const {return capacity.size()>=2 && !unknown;}
 };
 // SDF sampler(x,y,z, sdf) is true only for known authoritative terrain;
@@ -146,11 +149,15 @@ DomainCertificate survey_local_domain(
                     // open spill corridor. Only the certified midpoint
                     // can register a real open boundary.
                     breached=true;
-                    if(out.spill_frontier.size()<64)
+                    if(out.spill_frontier.size()<64) {
                         out.spill_frontier.push_back({
                             (origin[0]+dest[0])*0.5,
                             (origin[1]+dest[1])*0.5,
                             (origin[2]+dest[2])*0.5});
+                        out.spill_edges.push_back({
+                            origin[0],origin[1],origin[2],
+                            dest[0],dest[1],dest[2]});
+                    }
                     continue;
                 }
                 visited.insert(next);

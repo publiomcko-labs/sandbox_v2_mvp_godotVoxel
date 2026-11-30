@@ -10,3 +10,8 @@ Baseline: `8156f5577da24a6ba3fa82246e37a116e7a383e1`. Nova arquitetura após FAI
 - G1 anexo, G3 bacia/spill autônomo, G4 topologia transacional e G5 render baseado em ocupação ainda não concluídos.
 
 Next: compilar GCC/MSVC, revisar estrutura de reaches continuáveis, classificador de anexo/bacia, fill-spill-merge sem edições sucessivas, e renderer físico; validar R1–R7 em GPU antes de liberar launcher.
+
+## Checkpoint G3.0 — eventos de soleira (a validar)
+
+- O levantamento local exporta arestas de fronteira SDF certificadas, preservando interior/exterior. `FlowRuntime::wake_autonomous_spills` inicia reaches a partir de reservatórios finitos quando o head ultrapassa a soleira, sem editar terreno ou parear recipientes preexistentes. A adição é causal e sem volume inicial no novo link.
+- Requer validação GCC/MSVC, core e GPU. Não afirmar R4 PASS antes do cenário A→B→C com mundo natural e bacias não pré-cadastradas.
