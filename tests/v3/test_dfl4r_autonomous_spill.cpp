@@ -31,9 +31,12 @@ struct NaturalDepressions final:SdfAuthority {
         if(x>=90.5 && x<=95.2)
             cavity(90.5,95.2,
                 4.0-0.65*(x-90.5),1.5);
-        if(x>=94.8 && x<=100.0)cavity(94.8,100.0,-1.0,3.0);
-        if(x>=100.0 && x<=101.5)cavity(100.0,101.5,2.1,1.5);
-        if(x>=101.5 && x<=119.0)cavity(101.5,119.0,-2.0,2.5);
+        // Volumes overlap in free air above the sill. Sharing only a
+        // mathematical SDF=0 boundary at x=100 was an unintended solid
+        // sheet and turned the whole run into a closed G1 annex.
+        if(x>=94.5 && x<=100.7)cavity(94.5,100.7,-1.0,3.0);
+        if(x>=99.9 && x<=102.0)cavity(99.9,102.0,2.1,1.5);
+        if(x>=101.2 && x<=119.0)cavity(101.2,119.0,-2.0,2.5);
         if(revision>0)sdf=std::max(sdf,1.5-length(p-opened));
         return true;
     }
@@ -70,6 +73,7 @@ int main(){
              <<world.routes().size()<<" opened="<<world.activation_count()
              <<" transferred="<<world.total_delivered()
              <<" admitted="<<world.total_admitted()
+             <<" annex_count="<<world.annex_count()
              <<" ledger="<<ledger.exact()<<"\n";
     for(const auto& opening:world.opening_diagnostics())
         std::cerr<<"DFL4R_NATURAL_APERTURE checks="<<opening.checks
