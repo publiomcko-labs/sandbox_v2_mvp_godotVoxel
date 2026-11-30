@@ -104,6 +104,8 @@ func _try_edit(point:Vector3) -> bool:
     _attempted+=1
     if result=="accepted" and after==before+1:
         _accepted+=1
+        if phase=="build":
+            _wet_add_count+=1
     elif result=="no_effect" and after==before:
         _no_effect+=1
     else:
@@ -247,10 +249,6 @@ func _process(_delta:float) -> void:
                 continue
             _built_capacity=int(item.get("receiver_capacity_litres",0))
             if _next>=1 and _built_capacity<_expanded_capacity:
-                var built_edits:=_op_events.filter(
-                    func(e): return e.get("phase","")=="build"
-                        and e.get("status","")=="accepted")
-                _wet_add_count=built_edits.size()
                 if _wet_add_count==1:
                     print("DFL4_WET_ADD_CONSERVATIVE_PASS before=",
                         _expanded_capacity," after=",_built_capacity,
