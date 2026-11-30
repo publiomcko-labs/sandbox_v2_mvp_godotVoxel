@@ -2,6 +2,10 @@
 
 ## Estado vivo do avaliador — DFL4 após segunda execução (2026-11-30)
 
+### Decisão de orquestração — prompt de continuação emitido
+
+Novo executor deve retomar DFL4 no HEAD documental `adb2af77`, confirmar HEAD vivo, corrigir primeiro o parser do driver (run `46499661148`), reutilizar artefato `15415651598` se identidade preservada, revalidar cadeia GPU e continuidade wet-wet/wet-dry, inspecionar screenshots, completar interceptação de links ocupados e gates A–D restantes, benchmark final, documentação e launcher pinado/preflight. Loop autônomo até encerramento automatizado ou bloqueio real; sem DFL5, sem main, sem repetição de provas válidas. Nenhuma nova evidência funcional nesta interação de formulação do prompt.
+
 DFL4 IN_PROGRESS; executor encerrou interação, não etapa. HEAD observado 9c1cf6675781d6d3143eb7b46578214a6496cb47; runtime mais recente d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3. Core 46498531916 PASS em 675a25cc; Native e GPU original 37 accepted +2 no_effect PASS 46498744199 em d1403e73, artefato nativo 15415651598, DLL SHA256 6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759. Cadeia GPU 46497459047 PASS em runtime 69def1d5: 88 accepted +4 no_effect, seis saídas, quatro receptores finitos, dois spills SDF, 1810L+16L no gate, ledger exato; preservar evidência histórica. Correções posteriores suavizam caminho SDF e unem spans FIFO molhados adjacentes; não comprovadas na cadeia final.
 
 Último Action 46499661148 FAIL (job 142133879988): identidade do runtime/DLL/engine PASS; Godot iniciou em GTX1050Ti, mas harness não compilou: Parse Error: Could not preload/resolve res://tests/dfl4_gameplay_driver.gd, Cannot infer type of DRIVER constant. Falha anterior 46498787600 era identidade de artefato antigo e foi superada. A última falha ocorre antes de qualquer edição/fluxo; não atribuir regressão hidráulica. Suspeita focal: novo teste de continuidade 12fead34; obter erro primário do parser diretamente no driver e corrigir sem afrouxar gate. Reusar artefato 15415651598 se identidade preservada.
