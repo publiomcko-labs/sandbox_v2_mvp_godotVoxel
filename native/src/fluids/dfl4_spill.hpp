@@ -140,6 +140,53 @@ SpillProof certify_spill_corridor(SpillPoint a,SpillPoint b,
     if(out.sill_m>=source_head-0.06){
         out.path.clear();out.state="source_below_sill";return out;
     }
+    // The 6-face search is a TOPOLOGICAL certificate, not the water
+    // surface's render polyline. Drawing its X/Z stair steps causes
+    // disconnected terraces at every grid turn. Collapse only shortcuts
+    // whose complete straight segment is independently shown to be air
+    // by the SAME Voxel Tools SDF. The first and last points and the
+    // original maximum (conservative spill sill) never change.
+    constexpr double max_shortcut_m=3.0*step;
+    constexpr double shortcut_probe_m=step/6.0;
+    const auto safe_diagonal=[&](SpillPoint p,SpillPoint q) {
+        const double dx=q.x-p.x,dy=q.y-p.y,dz=q.z-p.z;
+        const double distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+        if(distance>max_shortcut_m+1e-9)return false;
+        const auto samples=std::max(2,static_cast<int>(
+            std::ceil(distance/shortcut_probe_m)));
+        for(int i=1;i<samples;++i){
+            const double fraction=static_cast<double>(i)/samples;
+            const SpillPoint test{p.x+dx*fraction,
+                p.y+dy*fraction,p.z+dz*fraction};
+            if(!bounded(test))return false;
+            double value=0;
+            ++out.probes;
+            // Unknown on an OPTIONAL shortcut rejects that shortcut,
+            // not the already certified, face-connected original path.
+            if(!sample(test.x,test.y,test.z,value) ||
+               value<=clearance)return false;
+        }
+        return true;
+    };
+    std::vector<SpillPoint> smoothed;
+    smoothed.reserve(out.path.size());
+    for(std::size_t i=0;i<out.path.size();) {
+        smoothed.push_back(out.path[i]);
+        if(i+1==out.path.size())break;
+        std::size_t next=i+1;
+        for(std::size_t j=i+2;j<out.path.size();++j) {
+            const auto& a=out.path[i];
+            const auto& b=out.path[j];
+            const double dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+            if(dx*dx+dy*dy+dz*dz>
+               max_shortcut_m*max_shortcut_m+1e-9)
+                continue;
+            if(safe_diagonal(a,b))next=j;
+        }
+        i=next;
+    }
+    if(smoothed.size()>=2 && smoothed.size()<=out.path.size())
+        out.path.swap(smoothed);
     out.state="certified";
     return out;
 }

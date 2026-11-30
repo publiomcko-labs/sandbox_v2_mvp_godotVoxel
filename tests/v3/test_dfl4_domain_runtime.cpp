@@ -59,6 +59,21 @@ static void spill_real_csg_gate() {
     const auto open=certify_spill_corridor({0,0.5,0},
         {8,0.1,0},1.55,sample);
     assert(open.certified() && open.path.size()>2);
+    // The VoxelTool SDF also proves each simplified diagonal interior,
+    // so a visual shortcut cannot jump through a real rock sheet.
+    for(std::size_t i=1;i<open.path.size();++i) {
+        const auto a=open.path[i-1],b=open.path[i];
+        const double dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+        const auto len=std::sqrt(dx*dx+dy*dy+dz*dz);
+        assert(len<=2.25+1e-6);
+        const int n=std::max(2,static_cast<int>(std::ceil(len/0.125)));
+        for(int s=1;s<n;++s){
+            double value=0;
+            const double f=static_cast<double>(s)/n;
+            assert(sample(a.x+dx*f,a.y+dy*f,a.z+dz*f,value));
+            assert(value>0.16);
+        }
+    }
     assert(open.sill_m<1.55);
     for(std::size_t i=1;i<open.path.size();++i){
         const auto a=open.path[i-1],b=open.path[i];
