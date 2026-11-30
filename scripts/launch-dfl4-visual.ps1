@@ -1,0 +1,143 @@
+param(
+    [string]$ArtifactZip='',
+    [string]$ArtifactRoot='',
+    [switch]$PreflightOnly
+)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+Set-StrictMode -Version Latest
+$root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$branch=(& git -C $root branch --show-current).Trim()
+if($LASTEXITCODE -ne 0 -or $branch -ne 'v3/fluid-layer') {
+    throw 'DFL4 human evaluation requires the authorized v3/fluid-layer branch'
+}
+$contract=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_CONTRACT.json') -Raw | ConvertFrom-Json
+$stage=@($contract.stages | Where-Object {$_.id -eq 'DFL4'})
+if($stage.Count -ne 1 -or $stage[0].status -ne 'PASS') {
+    throw 'DFL4 not approved; launcher rejects unvalidated work'
+}
+$records=@($contract.results | Where-Object {$_.stage -eq 'DFL4'})
+if($records.Count -ne 1 -or $records[0].status -ne 'PASS') {
+    throw 'DFL4 validation result is incomplete or not approved'
+}
+$approved=$records[0]
+$candidate=[string]$approved.validated_commit
+$run=[long]$approved.run_ids.native
+$hash=[string]$approved.environment.native_sha256
+$godotHashExpected=[string]$approved.environment.godot_sha256
+if($candidate -notmatch '^[a-f0-9]{40}$' -or
+   $run -lt 1 -or $hash -notmatch '^[A-Fa-f0-9]{64}$' -or
+   $godotHashExpected -notmatch '^[A-Fa-f0-9]{64}$') {
+    throw 'DFL4 approved pin missing native commit, run ID, DLL and engine hashes'
+}
+if([string]$stage[0].commit -ne $candidate) {
+    throw 'DFL4 approved stage and result pin disagree'
+}
+# An immutable approved source may not exist in a shallow checkout.
+& git -C $root cat-file -e "$candidate^{commit}" 2>$null
+if($LASTEXITCODE -ne 0) {
+    & git -C $root fetch --no-tags --no-recurse-submodules origin $candidate
+    if($LASTEXITCODE -ne 0) {throw 'Pinned DFL4 source cannot be verified'}
+}
+$sourcePaths=@('native','third_party.lock','godot/scripts','godot/scenes','godot/mods')
+& git -C $root diff --quiet $candidate HEAD -- $sourcePaths
+if($LASTEXITCODE -ne 0) {
+    throw 'Runtime source differs from approved DFL4 DLL source'
+}
+& git -C $root diff --quiet HEAD -- $sourcePaths
+if($LASTEXITCODE -ne 0) {
+    throw 'Uncommitted runtime changes; no non-reproducible human evaluation'
+}
+if((Get-Process -Id $PID).SessionId -eq 0) {
+    throw 'Interactive Windows GPU session is required'
+}
+if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count) {
+    throw 'Concurrent Godot process'
+}
+if($ArtifactZip -and $ArtifactRoot) {
+    throw 'Only one of -ArtifactZip or -ArtifactRoot is supported'
+}
+$runRoot=Join-Path $root (
+    'reports/generated/dfl4-human-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+$stageDir=Join-Path $runRoot 'approved-native'
+New-Item -ItemType Directory -Force $stageDir | Out-Null
+if($ArtifactRoot) {
+    $stageDir=(Resolve-Path -LiteralPath $ArtifactRoot).Path
+} elseif($ArtifactZip) {
+    $ArtifactZip=(Resolve-Path -LiteralPath $ArtifactZip).Path
+    Expand-Archive -LiteralPath $ArtifactZip -DestinationPath $stageDir
+} elseif(Get-Command gh.exe -ErrorAction SilentlyContinue) {
+    & gh.exe run download $run --repo 'publiomcko-labs/sandbox_v2_mvp_godotVoxel' --name 'v3-native-integration-evidence' --dir $stageDir
+    if($LASTEXITCODE -ne 0) {throw 'Approved DFL4 native artifact is unavailable'}
+} else {
+    throw 'Install authenticated GitHub CLI or pass -ArtifactZip from approved run'
+}
+$dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+foreach($relative in @($dll,'extension_api.json')) {
+    $source=Join-Path $stageDir $relative
+    if(!(Test-Path -LiteralPath $source)) {
+        throw "Approved DFL4 artifact missing $relative"
+    }
+    $dest=Join-Path $root $relative
+    New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+    Copy-Item -LiteralPath $source -Destination $dest -Force
+}
+$actualHash=(Get-FileHash -LiteralPath (Join-Path $root $dll) -Algorithm SHA256).Hash
+if($actualHash -ne $hash) {
+    throw "DFL4 native DLL SHA256 mismatch; expected=$hash actual=$actualHash"
+}
+& (Join-Path $root 'scripts/bootstrap-windows.ps1') -RuntimeOnly
+if(!$?) {throw 'Pinned Godot bootstrap failed'}
+$engine=Join-Path $root '.tools/godot.exe'
+$godotHash=(Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash
+if($godotHash -ne $godotHashExpected) {
+    throw "DFL4 engine SHA256 mismatch expected=$godotHashExpected actual=$godotHash"
+}
+$cache=Join-Path $root 'godot/.godot'
+New-Item -ItemType Directory -Force $cache | Out-Null
+[IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
+    'res://sandbox_native.gdextension'+[Environment]::NewLine,
+    (New-Object Text.UTF8Encoding($false)))
+if($PreflightOnly) {
+    Write-Host "DFL4_LAUNCH_PREFLIGHT_PASS source=$candidate native_run=$run dll=$hash godot=$godotHash"
+    return
+}
+$env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
+$env:V3_MOD_ROOT=Join-Path $root 'examples/v3/mods'
+$env:V3_WORLD_ID='dfl4_human'
+$env:V3_WORLD_SEED='20261119'
+$env:V3_GEOLOGY_PROFILE='earth:temperate'
+$env:V3_CAVE_PROFILE='karst:natural'
+$env:V3_CAVE_SPAWN='90,22,20'
+$env:DFL3_MODE='survey_on'
+$env:DFL4_DOMAIN_MODE='1'
+New-Item -ItemType Directory -Force $env:V3_WORLD_ROOT | Out-Null
+$stdout=Join-Path $runRoot 'stdout.txt'
+$stderr=Join-Path $runRoot 'stderr.txt'
+Write-Host "DFL4_VISUAL_START source=$candidate native_run=$run"
+Write-Host 'Escave e construa com pincel normal de 1,5 m; teste divisão, reunião, braços e transbordamento.'
+Write-Host 'Use F9 para diagnóstico hidráulico e G para controlar alimentação.'
+Write-Host 'Líquidos móveis são voláteis até DFL5; não confiar em persistência de água.'
+$p=Start-Process -FilePath $engine -ArgumentList @('--path',
+    ('"'+(Join-Path $root 'godot')+'"'),
+    '--rendering-method','gl_compatibility',
+    'res://scenes/v3_dfl_flow_main.tscn') -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+$null=$p.Handle
+$p.WaitForExit()
+$p.WaitForExit()
+@{
+    approved_commit=$candidate
+    native_run=$run
+    native_sha256=$actualHash
+    godot_sha256=$godotHash
+    exit_code=$p.ExitCode
+    observation='human visual evaluation; does not auto-approve DFL4'
+    persistence='BLOCKED_UNTIL_DFL5'
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runRoot 'metadata.json') -Encoding UTF8
+if(Select-String -LiteralPath @($stdout,$stderr) -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parser Error:') {
+    throw "DFL4 runtime reported script/shader errors; see $runRoot"
+}
+if($p.ExitCode -ne 0) {
+    throw "DFL4 visual process exited with code $($p.ExitCode); see $runRoot"
+}
+Write-Host "DFL4_VISUAL_REVIEW_LOGS=$runRoot"
