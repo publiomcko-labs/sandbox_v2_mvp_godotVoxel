@@ -1,5 +1,11 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Parecer independente do avaliador — DFL4, 2026-11-30
+
+HEAD inspecionado 9ca71e739cd2efa9acdfd58a7dd588328c520d11; contrato DFL4 PASS / AUTOMATED_ONLY, next_stage DFL5 sem autorização, V3.4 IN_PROGRESS. Confirmados jobs e logs: Core GCC/MSVC 46514197199 PASS; GPU 46513359543 PASS (88 aceitas +4 no_effect, 6 saídas, 2 spills 1638L+16L, ledger exato, 91 amostras SDF conhecidas; interrupção total de link com 1313L foi DEFERRED sem mutação, não remapeamento integral aceito); benchmark normal 1,5m 46514869191 PASS (59,93852 FPS ambos modos, delta p95 -0,053ms, p99 +0,165ms, publicação ON p95 0,218ms); regressão Native/GPU 46514873438 PASS; launcher 46514604092 PASS com runtime d1403e73 e hashes pinados. Nenhuma run final pendente observada.
+
+Parecer: aprovação dos testes automatizados publicados, apto para avaliação humana, não aprovação irrestrita. Ressalva adicional do avaliador: log do benchmark registra first_transfer_ms=3654,992 OFF e 3654,302 ON; não confundir tempo agregado de edição/abertura com latência após abertura disponível (gate <=250ms); este último não foi comprovado isoladamente por esse benchmark. Se atraso perceptível após abertura real, coletar F9 e verificar timestamps antes de avançar. A rejeição total do link prova segurança fail-closed, não edição integral com remap. Bordas angulares e ausência de inspeção independente dos PNGs nesta interação permanecem explícitas. Próxima ação: proprietário testar launcher scripts/launch-dfl4-visual.ps1 em checkout limpo da branch, reproduzir sintomas DFL3.2, avaliar fluidez e reportar F9/screenshots; DFL5 somente após decisão explícita. Avaliador não alterou runtime nem disparou Actions.
+
 ## Estado vivo do avaliador — DFL4 AUTOMATED PASS FINAL (2026-11-30)
 
 **Decisão definitiva do escopo solicitado:** gates DFL4-A–D automatizáveis e comparador normal de 1,5 m **PASS**; aprovação visual do proprietário **PENDING**. Runtime imutável `d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3`, DLL pinada `6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759`, engine `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`.
