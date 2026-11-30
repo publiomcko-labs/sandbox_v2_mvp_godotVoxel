@@ -50,6 +50,8 @@ jobs:
           /tmp/dfl4r-annex
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_annex_geometry.cpp -o /tmp/dfl4r-annex-geometry
           /tmp/dfl4r-annex-geometry
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_long_reach.cpp -o /tmp/dfl4r-long
+          /tmp/dfl4r-long
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl3_flow.cpp -o /tmp/dfl3-flow
           /tmp/dfl3-flow
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl31_margins.cpp -o /tmp/dfl31-margins
@@ -145,6 +147,10 @@ jobs:
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_annex_geometry.cpp /Fe:dfl4r-annex-geometry.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl4r-annex-geometry.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_long_reach.cpp /Fe:dfl4r-long.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4r-long.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl3_flow.cpp /Fe:dfl3-flow.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1

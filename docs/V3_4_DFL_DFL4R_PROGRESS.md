@@ -35,3 +35,7 @@ O owner original exporta malha de ocupação anexa: sondagem por célula geomét
 ## G2.1 — reaches continuáveis (a validar)
 
 Em vez de parar no limite estrutural de 64 segmentos do FIFO, um reach completamente certificado recebe endpoint de trânsito finito, geometricamente limitado e inicialmente vazio; o próximo link causal começa em seguida, sem duplicar litros. O placeholder não referenciado é retirado. O relé não aparece como falsa bacia. Requer caso independente de mais de 47m com água real, regressão GCC/MSVC e GPU para validar desempenho/fairness; R2 ainda pendente.
+
+## Contrato independente R2 parcial — terreno inclinado conhecido
+
+`tests/v3/test_dfl4r_long_reach.cpp` usa corredor natural SDF de 115m, nenhuma lista de waypoints/receptores, verifica extensão além de 47m, continuidade de relés com no máximo 64 segmentos, apoio sob todo trecho horizontal, causalidade e ledger exato. Resultado PENDING até GCC/MSVC; o gate R2 exige ainda brush normal, plano, quedas e casos UNKNOWN + GPU.
