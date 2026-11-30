@@ -38,6 +38,9 @@
 
 A perda média ON relativa a OFF foi −0,0000089%; delta p95 −0,053 ms e p99 +0,165 ms. Todos os limites ≤10% de perda FPS, ≤4 ms em p95, ≤8 ms em p99 e ≤2 ms de publicação passaram. Medimos início de frame, não o timestamp DXGI de apresentação; não há claim de ausência total de stutter. A campanha histórica pareada de quatro pinceladas de 6 m também passou no Action `46512686917`, preservada sem substituir esta comparação normal de 1,5 m.
 
+
+**Regressão final pós-comparador de 1,5 m:** [46514873438](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46514873438) PASS para compilação/integração Native headless e gameplay GPU original (37 accepted + 2 no_effect legítimos), após alteração opcional do driver de benchmark, sem mudança da DLL pinada.
+
 ## Encerramento controlado
 
 A evidência automatizada foi consolidada com ressalvas transparentes, sem alterar critérios. **Human visual acceptance = PENDING**: o proprietário deve avaliar a escavação de novas margens, anexação/poça, estabilidade do preenchimento, mudança de volume, aparência e fluidez após launcher pinado. O cenário não executa raycast físico de mouse e não representa todas as geometrias reais; bordas angularizadas permanecem. Não permitir save/reopen hidráulico até DFL5. Se a inspeção humana revelar falhas funcionais, reabrir DFL4 por evidência e não invocar o PASS de testes como refutação.

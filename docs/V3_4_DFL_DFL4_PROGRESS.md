@@ -11,6 +11,7 @@ native_artifact: 15415651598
 native_run: 46498744199 PASS
 core_run: 46498531916 PASS GCC/MSVC
 core_repeat_after_contract: 46514197199 PASS GCC/MSVC
+native_optional_benchmark_driver_regression: 46514873438 PASS native-headless + original DFL4 37-edit GPU
 gpu_chain_final: 46513359543 PASS
 gpu_artifact: 15423873206
 benchmark_normal_1_5m: 46514869191 PASS
