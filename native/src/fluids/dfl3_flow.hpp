@@ -267,6 +267,7 @@ public:
                 out.topology_patch=TopologyPatch{};
                 return finish(std::move(out));
             }
+            if(route.is_spill)continue;
             // Protect the *measured* receiving pocket, not a 6m/7m
             // spherical exclusion that blocks unrelated inlet widening.
             // The affected survey horizon extends beyond the last

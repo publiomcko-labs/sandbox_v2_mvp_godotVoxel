@@ -443,6 +443,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             const auto& owner=route.source;
             Dictionary data;
             data["id"]=String::utf8(route.id.c_str());
+            data["is_spill"]=route.is_spill;
             data["owner"]=String::utf8(owner.c_str());
             data["certified"]=route.certified;
             data["unknown"]=route.unavailable;
@@ -516,7 +517,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 route.certified ?
                     flow.core().reservoir(l.portal.destination).capacity.maximum():0);
 
-            if(route.certified) {
+            if(route.certified && !route.is_spill) {
                 const auto& receiver=flow.core().reservoir(
                     l.portal.destination);
                 Dictionary basin;
