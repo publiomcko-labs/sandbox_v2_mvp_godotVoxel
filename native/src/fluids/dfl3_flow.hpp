@@ -66,6 +66,7 @@ struct Route {
     WorldPoint certificate_position;
     WorldPoint receiver;
     WorldPoint last_edit;
+    WorldPoint lake_center;
     std::vector<double> half_widths;
     double receiver_radius_m=0;
 };
@@ -518,7 +519,7 @@ private:
         }
         Route route;
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
-        route.direction=p.direction;route.revision=revision;
+        route.direction=p.direction;route.lake_center=p.center;route.revision=revision;
         route.points=p.certified_path;
         route.half_widths.assign(route.points.size()-1,0.30);
         route.portal_dirty=true;
@@ -531,7 +532,7 @@ private:
                         std::uint64_t rev,std::size_t& probes) {
         if(route.points.size()<2)return false;
         const auto horizontal=[&](WorldPoint p) {
-            return std::hypot(p.x-recipe_.center_x,p.z-recipe_.center_z);
+            return std::hypot(p.x-route.lake_center.x,p.z-route.lake_center.z);
         };
         WorldPoint mouth=(route.points[0]+route.points[1])*0.5;
         WorldPoint direction=route.points[1]-route.points[0];
@@ -624,7 +625,7 @@ private:
                                 std::uint64_t rev) {
         if(route.points.size()<2)return false;
         const auto end=route.points.back();
-        if(std::hypot(end.x-recipe_.center_x,end.z-recipe_.center_z)<
+        if(std::hypot(end.x-route.lake_center.x,end.z-route.lake_center.z)<
            recipe_.radius+0.8)return false;
         const auto sample=[&](WorldPoint p,double& value)->bool {
             ++route.discovery_probes;
@@ -682,13 +683,14 @@ private:
                     if(value<=0.12) {hit_solid=true;break;}
                     furthest=static_cast<double>(j);
                 }
-                // k=4 is the upstream connection to the causal link.
-                if(k!=4 && hit_solid)++closed;
-                if(k==4)furthest=std::min(furthest,2.0);
+                // The three back-facing sectors are part of the already
+                // certified incoming link, not new outgoing branches.
+                if((k<3 || k>5) && hit_solid)++closed;
+                if(k>=3 && k<=5)furthest=std::min(furthest,2.0);
                 radii[k]=furthest;
                 if(h==levels)min_radius=std::min(min_radius,furthest);
             }
-            if(closed<6) {
+            if(closed<5) {
                 route.certificate_state="receiver_open_boundary";
                 return false; // no artificial finite reservoir on open ground
             }
