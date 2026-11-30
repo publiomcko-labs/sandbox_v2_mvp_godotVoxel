@@ -1,5 +1,27 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Checkpoint transacional pós-evidência GPU — 2026-11-30
+
+```yaml
+branch: v3/fluid-layer
+latest_candidate: 2368bc626df04676d3cc1cbfa7c68f210dfc9380
+status: IN_PROGRESS
+A_core: PASS 46421997962 GCC/MSVC, atomic owner/empty-link transaction and equilibrated finite basin merge with fault-injection; busy FIFO cannot retire
+A_gpu: PASS 46421997940 after A Core change, existing one-world first/second outlet, grouped gate and exact ledger; does not cover automated merge
+B_carve_gpu: PASS 46421476999 and 46421997940; wet receptor Cmax 33133->56234L, 5 consecutive normal brushes, all exact volume
+B_add_candidate: 2368bc626 implements pre-CSG SDF preview, attached finite C(h) + integer displacement transfer through real connected inlet only when no orphan wet cells, live-link occupied add remains blocked; new GCC/MSVC tests; NOT APPROVED
+C_domain_gpu: PASS 46421476999 and 46421997940 for initial basin survey and 2 outlets, not spill/split/merge complete
+D_domain_renderer: mesh publication PASS, two visible owner pools after gate/dry, but roof-obstructed photographs do NOT demonstrate visible shore continuity; D NOT APPROVED
+current_core_run: 46422617263 queued (new B additive test)
+current_native_gpu_run: 46422617303 in_progress (new B additive preview source)
+last_outcome: PASS one-world GPU 46421997940, independent fixed 1.5m sculpture; water transfer + local basin resize and two source portals
+next_action: inspect new B preflight Core failure/success and then validate actual normal solid brushes in wet basin on GPU; implement physical split/spill/merge and owner-keyed boundary meshes before visual acceptance
+launcher: BLOCKED until DFL4 A-D integrated gates PASS
+human_dependency: NONE
+```
+
+Previous DFL4 gameplay snapshots/screenshots: [GPU run 46421476999](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46421476999), artifact 15379876121, 31 normal brush attempts, 29 accepted and 2 verified no_effect, first receiver capacity 33133→56234 L, two simultaneous source outlets, full drain and exact mass. Automated screenshots were largely obstructed by solid terrain despite published water meshes; do not count them as D PASS. [GCC/MSVC 46421997962](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46421997962) and [Native+GPU 46421997940](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46421997940) PASS after empty-link retirement and sum-capacity additions. No persistent hydraulic save/reopen.
+
 ## Retomada após primeira integração Godot — 2026-11-30
 
 ```yaml
