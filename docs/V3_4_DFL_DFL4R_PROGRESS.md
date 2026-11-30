@@ -19,3 +19,7 @@ Next: compilar GCC/MSVC, revisar estrutura de reaches continuáveis, classificad
 ## G1.0 — propriedade do anexo (implementação parcial)
 
 `Core::absorb_provisional_annex` adiciona a transação de reabsorção do reach provisório ao reservatório conectado, com curva C(h) preparada, FIFO conservado, placeholder retirado e sem ticks estáveis. Teste independente GCC/MSVC cobre rejeição antes do commit e ledger exato depois. O classificador SDF conectado e a renderização contínua ainda não estão integrados; G1 e R1 permanecem pendentes.
+
+## G1.1 — geometria do anexo (a validar)
+
+Novo levantamento SDF de componente conectado, cercado por terreno, com conexão ao source sem varrer sua massa inicial, fail-closed em UNKNOWN, escape lateral/inferior, e delta de C(h) deduplicado por célula geométrica, sem litros locais. Contratos independentes adicionados GCC/MSVC. Ainda falta integrar com runtime/render, não há PASS humano.
