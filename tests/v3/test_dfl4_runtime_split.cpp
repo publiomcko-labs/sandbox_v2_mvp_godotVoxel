@@ -84,10 +84,25 @@ int main() {
     // Sculpt a solid wall covering the whole wet cross-section of the
     // narrow neck with ordinary 1.5m build brushes, not a fake SDF fixture.
     bool split=false;
+    const auto& route=fluid.routes().at(lake);
+    std::cerr<<"DFL4_C_PHYSICAL_LANDSCAPE old_cmax="
+             <<fluid.core().reservoir(owner.id).capacity.maximum()
+             <<" water_head="<<fluid.core().reservoir(owner.id).head()
+             <<" water_litres="<<fluid.core().reservoir(owner.id).litres
+             <<" surveyed_layers="<<route.domain_slices.size()
+             <<" bottom="<<route.certificate_bottom_m
+             <<" spacing="<<route.domain_spacing_m
+             <<"\n";
     for(const double y:{head-3.3,head-1.8}) {
         const WorldPoint barrier{x+radius+3,y,z+2.8};
         const auto pre=fluid.preflight(
             barrier,1.5,true,terrain.revision,terrain);
+        std::cerr<<"DFL4_C_BARRIER_PREDICTION brush_height="<<y
+                 <<" accepted="<<pre.allowed
+                 <<" owner_preparations="<<pre.has_topology_patch
+                 <<" splits="<<pre.partition_delta.has_value()
+                 <<" state="<<pre.reason
+                 <<" revision="<<terrain.revision<<"\n";
         std::cout<<"DFL4_C_BARRIER_PREFLIGHT allowed="<<pre.allowed
                  <<" reason="<<pre.reason
                  <<" split_plan="<<pre.partition_delta.has_value()
@@ -106,6 +121,13 @@ int main() {
         terrain.apply(barrier,true);
         fluid.on_edit(pre,terrain.revision);
         step(fluid,terrain,36);
+        std::cerr<<"DFL4_C_POST_SOLID geometry_rev="<<terrain.revision
+                 <<" owner_litres="<<fluid.core().reservoir(owner.id).litres
+                 <<" owner_capacity="<<fluid.core().reservoir(owner.id).capacity.maximum()
+                 <<" children="<<fluid.detached_count()
+                 <<" topology_epoch="<<fluid.core().topology_epoch()
+                 <<" segment_count="<<fluid.core().link(fluid.routes().at(lake).id).segments.size()
+                 <<"\n";
         if(fluid.detached_count()>0) {
             split=true;break;
         }
