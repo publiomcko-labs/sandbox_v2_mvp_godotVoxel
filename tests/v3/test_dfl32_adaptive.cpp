@@ -76,7 +76,64 @@ static void test_short_opening(double angle) {
     std::cout<<"DFL32_SHORT_ANGLE_PASS angle="<<angle
              <<" admitted="<<fluid.total_admitted()<<"\n";
 }
+
+static void test_curved_descending_route() {
+    CarvedTerrain world;
+    FlowRuntime flow(world.recipe);
+    flow.add_material({"hydro:water",1000,1});
+    const double r=world.recipe.radius,x=world.recipe.center_x,z=world.recipe.center_z,h=world.recipe.head;
+    // Downstream construction, before opening: no route through the rim.
+    for(int j=5;j>=0;--j) {
+        edit(flow,world,{x+r+2.4,h-1.6-j*0.25,z+j*0.80});
+    }
+    assert(!flow.has_dynamic_water());
+    for(int i=0;i<7;++i)
+        edit(flow,world,{x+r-1.8+i*0.75,h-0.70-i*0.12,z});
+    for(int i=0;i<130;++i) {
+        flow.step(50000000,2,world,world.revision);
+        flow.audit();
+    }
+    assert(flow.has_dynamic_water() && flow.total_admitted()>0);
+    const auto& route=flow.routes().begin()->second;
+    double max_turn=0;
+    for(const auto& p:route.points)
+        max_turn=std::max(max_turn,std::abs(p.z-z));
+    if(max_turn<1.5)
+        std::cerr<<"DFL32_CURVE_DIAG state="<<route.certificate_state
+                 <<" end="<<route.points.back().x<<","
+                 <<route.points.back().y<<","
+                 <<route.points.back().z<<"\n";
+    assert(max_turn>=1.5);
+    assert(flow.core().ledger("hydro:water").exact());
+    std::cout<<"DFL32_BEND_PASS turn="<<max_turn<<"\n";
+}
+static void test_vertical_pit() {
+    CarvedTerrain world;
+    FlowRuntime flow(world.recipe);
+    flow.add_material({"hydro:water",1000,1});
+    const double r=world.recipe.radius,x=world.recipe.center_x,z=world.recipe.center_z,h=world.recipe.head;
+    for(double depth:{5.0,4.0,3.0,2.0})
+        edit(flow,world,{x+r+2.2,h-depth,z});
+    assert(!flow.has_dynamic_water());
+    for(int i=0;i<7;++i)
+        edit(flow,world,{x+r-1.8+i*0.73,h-0.75-i*0.10,z});
+    for(int i=0;i<130;++i) {
+        flow.step(50000000,2,world,world.revision);
+        flow.audit();
+    }
+    assert(flow.has_dynamic_water() && flow.total_admitted()>0);
+    double min_y=h;
+    for(const auto& p:flow.routes().begin()->second.points)
+        min_y=std::min(min_y,p.y);
+    if(min_y>h-2.0)
+        std::cerr<<"DFL32_PIT_DIAG min_y="<<min_y<<"\n";
+    assert(min_y<=h-2.0);
+    assert(flow.core().ledger("hydro:water").exact());
+    std::cout<<"DFL32_VERTICAL_DROP_PASS drop="<<(h-min_y)<<"\n";
+}
 int main() {
     test_closed_barrier();
     for(double angle:{0.0,0.75,1.57,2.36})test_short_opening(angle);
+    test_curved_descending_route();
+    test_vertical_pit();
 }
