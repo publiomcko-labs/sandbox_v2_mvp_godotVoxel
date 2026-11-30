@@ -244,11 +244,21 @@ struct TopologyPatch {
     struct Resize {Id id;CapacityCurve capacity;};
     struct Transfer {Id from,to;Litres litres;};
     struct Redirect {Id link_id,source,destination;};
+    // A proved SDF edit may reduce a wet link segment without erasing its
+    // FIFO. Excess owned parcels move only to the physically adjacent
+    // finite endpoint, with exact integer accounting.
+    struct SegmentResize {
+        Id link_id;
+        std::size_t index=0;
+        Litres capacity=0;
+        Id refuge;
+    };
     std::uint64_t expected_epoch=0, terrain_revision=0;
     std::vector<Create> creates;
     std::vector<Resize> resizes;
     std::vector<Transfer> transfers;
     std::vector<Redirect> redirects;
+    std::vector<SegmentResize> segment_resizes;
     std::vector<Id> retires;
     // Links may be retired only AFTER their owned FIFO parcels have drained.
     // A link with one litre in transit is never silently collapsed.
@@ -410,7 +420,8 @@ public:
         ensure(patch.terrain_revision>0,"missing terrain revision");
         ensure(patch.creates.size()+patch.resizes.size()+
                patch.transfers.size()+patch.redirects.size()+
-               patch.retires.size()+patch.retire_links.size()<=128,"unbounded topology patch");
+               patch.retires.size()+patch.retire_links.size()+
+               patch.segment_resizes.size()<=128,"unbounded topology patch");
         ensure(reservoirs_.size()+patch.creates.size()<=8192,
                "too many hydraulic owners");
         std::map<Id,Reservoir> prepared;
@@ -475,6 +486,55 @@ public:
             old.portal.destination=item.destination;
             old.discharge_remainder=0;
             changed_links.emplace(item.link_id,std::move(old));
+        }
+        std::set<std::pair<Id,std::size_t>> resized_segments;
+        for(const auto& spec:patch.segment_resizes) {
+            ensure(resized_segments.insert({spec.link_id,spec.index}).second,
+                   "duplicate segment resize");
+            ensure(spec.capacity>=1 && spec.capacity<100000000000LL,
+                   "invalid SDF-certified segment capacity");
+            auto it=changed_links.find(spec.link_id);
+            if(it==changed_links.end())
+                it=changed_links.emplace(spec.link_id,link(spec.link_id)).first;
+            auto& affected=it->second;
+            ensure(spec.index<affected.segments.size(),
+                   "segment index outside physical link");
+            auto& segment=affected.segments[spec.index];
+            const auto old_litres=segment.litres;
+            if(old_litres>spec.capacity) {
+                const Litres displaced=old_litres-spec.capacity;
+                ensure(spec.refuge==affected.portal.source ||
+                       spec.refuge==affected.portal.destination,
+                       "displaced water refuge not on connected link");
+                auto& refuge=get(spec.refuge);
+                ensure(refuge.type==ReservoirType::Finite &&
+                       refuge.material_id==affected.material_id,
+                       "displaced water refuge not finite compatible");
+                Litres remaining=displaced;
+                const bool to_source=spec.refuge==affected.portal.source;
+                while(remaining>0 && !segment.fifo.empty()) {
+                    auto& parcel=to_source?segment.fifo.back():
+                                           segment.fifo.front();
+                    const Litres taken=std::min(remaining,parcel.litres);
+                    parcel.litres-=taken;
+                    remaining-=taken;
+                    if(parcel.litres==0) {
+                        if(to_source)segment.fifo.pop_back();
+                        else segment.fifo.pop_front();
+                    }
+                }
+                ensure(remaining==0,"orphan segment litres without FIFO");
+                segment.litres-=displaced;
+                ensure(affected.volume_litres>=displaced,
+                       "segment relocation exceeds link ownership");
+                affected.volume_litres-=displaced;
+                refuge.litres=checked_sum(refuge.litres,displaced);
+            }
+            segment.maximum=spec.capacity;
+            segment.geometry.area_m2=
+                static_cast<double>(spec.capacity)/
+                (segment.geometry.length_m*1000.0);
+            affected.discharge_remainder=0;
         }
         std::set<Id> retiring_links;
         for(const auto& id:patch.retire_links) {

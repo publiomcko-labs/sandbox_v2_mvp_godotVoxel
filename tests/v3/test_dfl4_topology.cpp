@@ -70,6 +70,60 @@ static void test_empty_bridge_equilibrium_merge() {
     std::cout<<"DFL4_C_OCCUPIED_LINK_CANNOT_RETIRE_PASS\n";
 }
 
+static void test_sdf_bounded_segment_shrink_preserves_fifo() {
+    Core model(8);
+    model.register_material({"hydro:water",1000,1});
+    model.add_finite("source","hydro:water",curve(60000),34000,1);
+    model.add_finite("receiver","hydro:water",curve(40000),1000,1);
+    One path;
+    model.add_link("wet",{"wet","source","receiver","hydro:water",
+        0.5,0.7,0.62,9000,true},path);
+    bool filled=false;
+    for(int i=0;i<15;++i) {
+        model.tick();model.audit();
+        if(model.link("wet").segments[0].litres>4) {
+            filled=true;break;
+        }
+    }
+    assert(filled);
+    const auto before=model.ledger("hydro:water");
+    const auto segment_before=model.link("wet").segments[0].litres;
+    const auto receiver_before=model.reservoir("receiver").litres;
+    const Litres new_cap=segment_before/2;
+    assert(new_cap>0 && new_cap<segment_before);
+    TopologyPatch patch;
+    patch.expected_epoch=model.topology_epoch();
+    patch.terrain_revision=2;
+    patch.segment_resizes.push_back({"wet",0,new_cap,"receiver"});
+    patch.fail_before_commit=true;
+    expect_fail(model,patch);
+    assert(model.link("wet").segments[0].litres==segment_before);
+    assert(model.reservoir("receiver").litres==receiver_before);
+    patch.fail_before_commit=false;
+    model.apply_topology(patch);
+    model.audit();
+    assert(model.link("wet").segments[0].maximum==new_cap);
+    assert(model.link("wet").segments[0].litres==new_cap);
+    assert(model.reservoir("receiver").litres==
+           receiver_before+segment_before-new_cap);
+    auto after=model.ledger("hydro:water");
+    assert(after.exact() && after.initial==before.initial);
+    assert(after.in_flight==before.in_flight-segment_before+new_cap);
+    // Incompatible destination or non-physical segment index never mutates.
+    TopologyPatch bad;
+    bad.expected_epoch=model.topology_epoch();
+    bad.terrain_revision=3;
+    bad.segment_resizes.push_back({"wet",3,100,"receiver"});
+    expect_fail(model,bad);
+    bad.segment_resizes.clear();
+    bad.segment_resizes.push_back({"wet",0,1,"missing-refuge"});
+    expect_fail(model,bad);
+    for(int i=0;i<20;++i){model.tick();model.audit();}
+    assert(model.ledger("hydro:water").exact());
+    std::cout<<"DFL4_B_LINK_FIFO_RESIZE_CONSERVATIVE_PASS moved="
+             <<segment_before-new_cap<<"\\n";
+}
+
 int main() {
     Core core(8);
     core.register_material({"hydro:water",1000,1});
@@ -143,6 +197,7 @@ int main() {
     for(int i=0;i<25;++i){core.tick();core.audit();}
     assert(core.ledger("hydro:water").exact());
     test_empty_bridge_equilibrium_merge();
+    test_sdf_bounded_segment_shrink_preserves_fifo();
     std::cout<<"DFL4_A_ATOMIC_SPLIT_MERGE_MULTIOUTLET_PASS initial=30000 epoch="
              <<core.topology_epoch()<<"\n";
 }

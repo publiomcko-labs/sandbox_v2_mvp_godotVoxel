@@ -198,20 +198,9 @@ public:
         // mapped safely until DFL4.
         for(const auto& [owner,route]:routes_) {
             (void)owner;
-            for(std::size_t i=1;add && i<route.points.size();++i) {
-                const auto segment=route.points[i]-route.points[i-1];
-                const auto offset=edit-route.points[i-1];
-                const auto norm=segment.x*segment.x+
-                                segment.y*segment.y+segment.z*segment.z;
-                if(norm<1e-9)continue;
-                const auto t=std::clamp((offset.x*segment.x+
-                        offset.y*segment.y+offset.z*segment.z)/norm,0.0,1.0);
-                if(length(edit-(route.points[i-1]+segment*t))<radius+0.5) {
-                    out.touches_water=true;
-                    out.reason="DFL4_REQUIRED: adding solid across occupied liquid link";
-                    return out;
-                }
-            }
+            if(add && !preview_link_sections(
+                    route,edit,radius,revision,authority,out))
+                return out;
             // Protect the *measured* receiving pocket, not a 6m/7m
             // spherical exclusion that blocks unrelated inlet widening.
             if(route.certified && std::hypot(edit.x-route.receiver.x,
@@ -771,6 +760,126 @@ private:
         }
         return true;
     }
+    // SDF-certified CSG link cross-sections, not a fixed 2m exclusion
+    // around a centreline. An edge that is dry/solid AFTER the brush can
+    // only be changed through a causal parcel remap. Here we permit
+    // *partial* narrowing if an adjacent finite endpoint can rehome every
+    // excess FIFO litre. Complete severing remains separately protected.
+    bool preview_link_sections(const Route& route,WorldPoint edit,
+                               double radius,std::uint64_t rev,
+                               SdfAuthority& sdf,Preflight& out) const {
+        const auto& transport=core_.link(route.id);
+        if(route.points.size()!=transport.segments.size()+1)return false;
+        const auto raw=[&](double x,double y,double z,double& v) {
+            return sdf.sample({x,y,z},rev,v);
+        };
+        VirtualPostEditSdf after(raw,
+            VirtualBrush{edit.x,edit.y,edit.z,radius,true});
+        constexpr double cutoff=0.16;
+        constexpr double sample_step=0.125;
+        const auto transverse=[&](const WorldPoint& a,const WorldPoint& b) {
+            const auto delta=b-a;
+            const double norm=std::hypot(delta.x,delta.z);
+            return norm>0.001?WorldPoint{-delta.z/norm,0,delta.x/norm}:
+                              WorldPoint{1,0,0};
+        };
+        for(std::size_t i=0;i<transport.segments.size();++i) {
+            const auto a=route.points[i],b=route.points[i+1],dir=b-a;
+            const auto rel=edit-a;
+            const double n=dir.x*dir.x+dir.y*dir.y+dir.z*dir.z;
+            if(n<1e-10)continue;
+            const double projected=std::clamp(
+                (rel.x*dir.x+rel.y*dir.y+rel.z*dir.z)/n,0.0,1.0);
+            const auto closest=a+dir*projected;
+            const double old_width=i<route.half_widths.size()?
+                route.half_widths[i]:0.25;
+            if(length(edit-closest)>radius+old_width+0.18)continue;
+            if(!route.certified) {
+                out.reason="DFL4_B: provisional link lacks finite parcel refuge";
+                return false;
+            }
+            const auto& segment=transport.segments[i];
+            const auto lateral=transverse(a,b);
+            double worst_fraction=1.0;
+            for(double alpha:{0.25,0.50,0.75}) {
+                const auto middle=a+dir*alpha;
+                double centre_after=0;
+                if(!after(middle.x,middle.y,middle.z,centre_after)) {
+                    out.reason="DFL4_B: link SDF UNKNOWN";
+                    return false;
+                }
+                if(centre_after<=cutoff) {
+                    out.reason="DFL4_B: link fully severed, FIFO cut transaction required";
+                    return false;
+                }
+                for(int side:{-1,1}) {
+                    double initial=0,remaining=0;
+                    const double max_width=std::max(0.25,old_width*1.25);
+                    for(double offset=sample_step;
+                            offset<=max_width+1e-6;offset+=sample_step) {
+                        const auto p=middle+lateral*(offset*side);
+                        double old_sdf=0,post_sdf=0;
+                        if(!raw(p.x,p.y,p.z,old_sdf) ||
+                           !after(p.x,p.y,p.z,post_sdf)) {
+                            out.reason="DFL4_B: link section UNKNOWN";
+                            return false;
+                        }
+                        if(old_sdf>cutoff)initial=offset;
+                        else break;
+                    }
+                    for(double offset=sample_step;
+                            offset<=max_width+1e-6;offset+=sample_step) {
+                        const auto p=middle+lateral*(offset*side);
+                        double post_sdf=0;
+                        if(!after(p.x,p.y,p.z,post_sdf)) {
+                            out.reason="DFL4_B: link section UNKNOWN";
+                            return false;
+                        }
+                        if(post_sdf>cutoff)remaining=offset;
+                        else break;
+                    }
+                    if(initial>=sample_step &&
+                       remaining<initial-sample_step*0.5) {
+                        worst_fraction=std::min(worst_fraction,
+                            remaining/initial);
+                    }
+                }
+            }
+            if(worst_fraction>=0.999)continue;
+            if(worst_fraction<=0.03) {
+                out.reason="DFL4_B: link full barrier requires split remap";
+                return false;
+            }
+            const auto new_capacity=std::max<Litres>(1,
+                static_cast<Litres>(std::floor(
+                    static_cast<double>(segment.maximum)*worst_fraction)));
+            if(new_capacity>=segment.maximum)continue;
+            const bool near_destination=
+                i+4>=transport.segments.size();
+            const bool near_source=i<4;
+            if(!near_destination && !near_source) {
+                out.reason="DFL4_B: internal link needs midpoint split ownership";
+                return false;
+            }
+            const Id refuge=near_destination?
+                transport.portal.destination:transport.portal.source;
+            const auto& receiver=core_.reservoir(refuge);
+            if(receiver.type!=ReservoirType::Finite) {
+                out.reason="DFL4_B: narrowed segment refuge not finite";
+                return false;
+            }
+            if(!out.has_topology_patch) {
+                out.has_topology_patch=true;
+                out.topology_patch.expected_epoch=core_.topology_epoch();
+                out.topology_patch.terrain_revision=rev+1;
+            }
+            out.topology_patch.segment_resizes.push_back(
+                {route.id,i,new_capacity,refuge});
+            out.touches_water=true;
+        }
+        return true;
+    }
+
     // Non-mutating virtual VoxelTool CSG: reject UNKNOWN, severed wet
     // components, covered live endpoint or insufficient displacement space
     // BEFORE the real terrain command. Successful preparation transfers only
@@ -871,6 +980,38 @@ private:
             }
             transaction.transfers.push_back({
                 basin.id,source.id,displaced.required_relocation});
+        }
+        // Combine basin CSG capacity with any local link-section changes:
+        // together they must fit and be committed in one topology epoch.
+        if(out.has_topology_patch) {
+            for(const auto& section:out.topology_patch.segment_resizes)
+                transaction.segment_resizes.push_back(section);
+            Litres added_to_basin=0;
+            for(const auto& section:transaction.segment_resizes) {
+                if(section.refuge!=basin.id)continue;
+                const auto& old=core_.link(section.link_id)
+                    .segments.at(section.index);
+                if(old.litres>section.capacity)
+                    added_to_basin=checked_sum(added_to_basin,
+                        old.litres-section.capacity);
+            }
+            const Litres needed=std::max<Litres>(0,
+                checked_sum(basin.litres,added_to_basin)-
+                next.capacity.back().litres);
+            if(needed>displaced.required_relocation) {
+                const Litres extra=needed-displaced.required_relocation;
+                auto& source=core_.reservoir(route.source);
+                if(source.type!=ReservoirType::Finite ||
+                   source.free_litres()<
+                       checked_sum(needed,static_cast<Litres>(0))) {
+                    out.reason="DFL4_B: combined receiver+FIFO remap overflows";
+                    return;
+                }
+                if(transaction.transfers.empty())
+                    transaction.transfers.push_back({basin.id,source.id,extra});
+                else transaction.transfers.front().litres=
+                    checked_sum(transaction.transfers.front().litres,extra);
+            }
         }
         out.topology_patch=std::move(transaction);
         out.has_topology_patch=true;
