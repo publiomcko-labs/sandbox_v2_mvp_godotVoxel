@@ -70,6 +70,11 @@ launcher: versão, artefato/hashes aprovados ou BLOCKED
 
 Se um agente novo descobrir commits sem checkpoint, reconstruir pelo protocolo da seção 2 e escrever a síntese antes de prosseguir, desde que não dispute arquivos com outro executor. Ao atualizar ref, usar fast-forward e conferir HEAD imediatamente antes; se houver concorrência, reler e reaplicar somente sua alteração sem force-push, revert ou perda do trabalho alheio. Nunca registrar PASS para uma etapa interrompida. O avaliador não depende de o executor manter essa disciplina: sempre verificar HEAD/Actions ao assumir.
 
+
+### Registro obrigatório do avaliador por interação
+
+Por determinação do proprietário em 2026-11-30, após cada interação relevante de avaliação/orquestração, atualizar o estado vivo no início de `SANDBOX_PROJECT_EVALUATOR_HANDOFF.md` com HEAD observado, objetivo autorizado, evidências verificadas, decisão, pendências e próxima ação/prompt suficiente para retomada. Fazer a atualização antes de encerrar a interação, mesmo se o executor tiver sido interrompido. Consolidar o registro corrente sem duplicar histórico irrelevante. Alterar este protocolo somente quando a regra operacional mudar; não tocar runtime, contrato ou relatório em disputa. Se concorrência ou indisponibilidade impedir a escrita segura, comunicar explicitamente a limitação. Revalidar HEAD antes de publicar e confirmar o readback.
+
 ## 7. Saída e passagem de etapa
 
 Para concluir: verificar cada gate do contrato, código testado, regressões pertinentes e artefatos; consolidar relatório, contrato JSON, CONTINUATION e handoff; pin do launcher por SHA/DLL/engine/artefato e preflight quando aplicável. Identificar limites explicitamente, sem convertê-los em aprovação implícita. Se o proprietário aceitar limites, registrar COMPLETE_WITH_LIMITATIONS conforme contrato. Não modificar o status geral da V3.4 antes da saída DFL6.
