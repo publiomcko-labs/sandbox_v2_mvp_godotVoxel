@@ -90,7 +90,10 @@ int main() {
     auto overlapping_add=flow.preflight(bottom,2.0,true,1,terrain);
     assert(overlapping_add.touches_water && !overlapping_add.allowed);
     auto overlapping_remove=flow.preflight(bottom,2.0,false,1,terrain);
-    assert(overlapping_remove.touches_water && !overlapping_remove.allowed);
+    // DFL4-B: only removal is provably monotone in geometric capacity.
+    // Adding occupied solid remains blocked until displacement is certified.
+    assert(overlapping_remove.touches_water &&
+           overlapping_remove.allowed && overlapping_remove.carving);
     auto far_solid=flow.preflight({170.0,30.0,20.0},1.0,true,1,terrain);
     assert(far_solid.allowed && !far_solid.touches_water);
 
