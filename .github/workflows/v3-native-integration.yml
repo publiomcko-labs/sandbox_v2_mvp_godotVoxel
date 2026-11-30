@@ -31,6 +31,8 @@ on:
       - 'scripts/dfl31*.py'
       - 'scripts/dfl32*.ps1'
       - 'scripts/dfl32*.py'
+      - 'scripts/dfl4*.ps1'
+      - 'godot/tests/dfl4*.gd'
       - 'godot/scripts/dfl_*.gd'
       - 'godot/scenes/v3_dfl*.tscn'
       - 'godot/mods/dfl/**'
@@ -130,7 +132,7 @@ jobs:
             reports/generated/a5-ci/*.json
 
   dfl1-static-gpu:
-    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3)') && !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)'))
+    if: github.ref == 'refs/heads/v3/fluid-layer' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '(dfl3)') && !contains(github.event.head_commit.message, '(dfl3.1)') && !contains(github.event.head_commit.message, '(dfl3.2)') && !contains(github.event.head_commit.message, '(dfl4)'))
     needs: native-headless
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
@@ -316,3 +318,49 @@ jobs:
             dfl32-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/**/*.txt
             dfl32-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/**/*.png
             !dfl32-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl32/**/worlds/**
+
+  dfl4-single-world-gpu:
+    if: github.ref == 'refs/heads/v3/fluid-layer' && contains(github.event.head_commit.message, '(dfl4)')
+    needs: native-headless
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          path: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Prepare DFL4 engine, isolated GPU and source-native handshake
+        shell: powershell
+        working-directory: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'DFL4 interactive GPU required' }
+          if (@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count) { throw 'Concurrent Godot' }
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python unavailable' }
+          uv venv .dfl4-venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python venv failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.dfl4-venv/Scripts').Path
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+      - name: DFL4 integrated real-player edits without world restart
+        shell: powershell
+        working-directory: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4-one-world-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.json
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.txt
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.png
+            !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/worlds/**
