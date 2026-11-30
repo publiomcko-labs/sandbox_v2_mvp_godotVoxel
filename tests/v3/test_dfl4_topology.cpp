@@ -32,7 +32,7 @@ int main() {
     core.add_finite("pit-b","hydro:water",curve(60000),0);
     core.add_finite("oil","hydro:oil",curve(1000),0);
     One geometry;
-    for(const auto id:{Id("outlet-a"),Id("outlet-b")}) {
+    for(const auto& id:{Id("outlet-a"),Id("outlet-b")}) {
         const Id dest=id=="outlet-a"?"pit-a":"pit-b";
         core.add_link(id,{id,"lake",dest,"hydro:water",2.0,0.8,0.62,9000,true},geometry);
     }
