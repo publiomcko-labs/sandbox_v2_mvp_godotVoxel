@@ -415,7 +415,15 @@ public:
     // Prepare all touched state locally, check invariants and revision,
     // then commit once. No global reservoir scan/copy, and no mutation on
     // invalid, unknown, capacity-conflicting or injected-failure plans.
-    void apply_topology(const TopologyPatch& patch) {
+    struct TopologyPreparation {
+        std::map<Id,Reservoir> prepared;
+        std::map<Id,Link> changed_links;
+        std::map<Id,std::set<Id>> affected_adjacency;
+        std::set<Id> fresh,retire,retiring_links;
+    };
+    // A pre-commit, read-only prepare step: two-phase terrain/hydraulic
+    // transaction without copying the entire live world/ledger.
+    TopologyPreparation prepare_topology(const TopologyPatch& patch) const {
         ensure(patch.expected_epoch==topology_epoch_,"stale topology epoch");
         ensure(patch.terrain_revision>0,"missing terrain revision");
         ensure(patch.creates.size()+patch.resizes.size()+
@@ -565,6 +573,28 @@ public:
             owner.revision=std::max(owner.revision,patch.terrain_revision);
         }
         ensure(!patch.fail_before_commit,"injected topology preparation failure");
+        return TopologyPreparation{
+            std::move(prepared),
+            std::move(changed_links),
+            std::move(affected_adjacency),
+            std::move(fresh),
+            std::move(retire),
+            std::move(retiring_links)
+        };
+    }
+    void validate_topology(const TopologyPatch& patch) const {
+        // Prepare exactly the locally touched owners, links and adjacency.
+        // This must succeed before any VoxelTool mutation occurs.
+        (void)prepare_topology(patch);
+    }
+    void apply_topology(const TopologyPatch& patch) {
+        auto state=prepare_topology(patch);
+        auto& prepared=state.prepared;
+        auto& changed_links=state.changed_links;
+        auto& affected_adjacency=state.affected_adjacency;
+        auto& fresh=state.fresh;
+        auto& retire=state.retire;
+        auto& retiring_links=state.retiring_links;
         // Staged nodes own their allocations. Existing values/sets are
         // swapped only after every validation. New map entries use node
         // handles and allocate nothing during commit.

@@ -15,6 +15,11 @@ static CapacityCurve curve(Litres maximum) {
 static void expect_fail(Core& core, const TopologyPatch& p) {
     const auto epoch=core.topology_epoch();
     const auto before=core.ledger("hydro:water");
+    bool preflight_rejected=false;
+    try {core.validate_topology(p);}catch(const std::exception&){
+        preflight_rejected=true;
+    }
+    assert(preflight_rejected);
     bool rejected=false;
     try {core.apply_topology(p);}catch(const std::exception&){rejected=true;}
     assert(rejected && core.topology_epoch()==epoch);
@@ -192,6 +197,12 @@ int main() {
     tx.resizes.push_back({"lake",curve(70000)});
     tx.transfers.push_back({"lake","lake-child",1500});
     tx.redirects.push_back({"outlet-b","lake-child","pit-b"});
+    tx.fail_before_commit=false;
+    const auto preview_volume=core.ledger("hydro:water");
+    core.validate_topology(tx);
+    assert(core.topology_epoch()==0);
+    assert(core.ledger("hydro:water").finite_reservoirs==
+           preview_volume.finite_reservoirs);
     tx.fail_before_commit=true;
     expect_fail(core,tx);
     assert(core.reservoir("lake").capacity.maximum()==60000);

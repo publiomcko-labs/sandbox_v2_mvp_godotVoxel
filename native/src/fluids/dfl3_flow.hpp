@@ -206,6 +206,27 @@ public:
     Preflight preflight(WorldPoint edit,double radius,bool add,
                         std::uint64_t revision,SdfAuthority& authority) const {
         Preflight out;
+        // DFL4 two-phase admission: a failed topology preparation must be
+        // rejected while terrain is still unchanged. Post-edit commits no
+        // longer discover an overfilled finite owner after VoxelTools edited.
+        const auto finish=[this](Preflight result)->Preflight {
+            if(result.allowed && result.has_topology_patch) {
+                try {
+                    core_.validate_topology(result.topology_patch);
+                } catch(const std::exception& e) {
+                    result.allowed=false;
+                    result.reason=std::string(
+                        "DFL4_B: precommit hydraulic capacity/topology ")+
+                        e.what();
+                }
+            }
+            if(!result.allowed) {
+                result.has_topology_patch=false;
+                result.topology_patch=TopologyPatch{};
+                result.partition_delta.reset();
+            }
+            return result;
+        };
         out.edit=edit;
         out.carving=!add;
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
@@ -227,7 +248,7 @@ public:
                 // transaction fields to callers/retry logic.
                 out.has_topology_patch=false;
                 out.topology_patch=TopologyPatch{};
-                return out;
+                return finish(std::move(out));
             }
             // Protect the *measured* receiving pocket, not a 6m/7m
             // spherical exclusion that blocks unrelated inlet widening.
@@ -245,7 +266,7 @@ public:
                         out.has_topology_patch=false;
                         out.topology_patch=TopologyPatch{};
                     }
-                    return out;
+                    return finish(std::move(out));
                 }
                 // Removing solid cannot reduce existing geometric capacity
                 // or displace a litre. Keep the exact owner and revise C(h)
@@ -253,7 +274,7 @@ public:
                 // guessed aperture/fixture. No external mass injection.
                 out.allowed=true;
                 out.reason="DFL4_B: safe wet-carve; capacity survey queued by terrain revision";
-                return out;
+                return finish(std::move(out));
             }
         }
         const auto cx=StaticRecipe::cell(edit.x,recipe_.period)*recipe_.period+recipe_.center_x;
@@ -264,21 +285,21 @@ public:
                 std::abs(edit.y-recipe_.ocean_head)<radius+10;
             out.allowed=!out.touches_water;
             if(!out.allowed)out.reason="DFL5_REQUIRED: ocean/finite water exchange";
-            return out;
+            return finish(std::move(out));
         }
         out.touches_water=(dist<=recipe_.radius+recipe_.rim+radius+2 &&
               dist+radius>=recipe_.island_radius &&
               std::abs(edit.y-recipe_.head)<radius+8);
-        if(!out.touches_water) {out.allowed=true;return out;}
+        if(!out.touches_water) {out.allowed=true;return finish(std::move(out));}
         if(add) {
             out.reason="DFL4_REQUIRED: adding terrain near liquid requires conservative remap";
-            return out;
+            return finish(std::move(out));
         }
         // Only the inner volume of a finite basin is protected. Excavating
         // its OUTER shore is free, even if the water aperture is not yet open.
         if(dist<recipe_.radius-2.0) {
             out.reason="DFL4_REQUIRED: edit intersects owned reservoir capacity";
-            return out;
+            return finish(std::move(out));
         }
         out.allowed=true;
         out.reason="shore edit accepted; flow waits for certified SDF opening";
@@ -296,7 +317,7 @@ public:
             out.breach.lake_id=recipe_.reservoir_id(edit.x,edit.z);
             out.breach.terrain_revision=revision;
         }
-        return out;
+        return finish(std::move(out));
     }
     void on_edit(const Preflight& plan,std::uint64_t revision) {
         ensure(plan.allowed && revision>current_revision_,
