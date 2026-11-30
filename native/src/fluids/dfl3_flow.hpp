@@ -17,6 +17,9 @@
 #include <deque>
 #include <array>
 #include <utility>
+#include <set>
+#include <queue>
+#include <tuple>
 
 namespace sandbox::fluids {
 struct WorldPoint {
@@ -352,72 +355,137 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    // Local 3-D air connectivity is searched in Cartesian world space, not
+    // along a prescribed radial section. The lake boundary determines only
+    // the source and exit condition; every intermediate voxel is authoritative.
+    // A bounded A* search is restarted by an edit event (or UNKNOWN retry).
+    // A node and each connecting half-edge must both be open. Six-face
+    // neighbours forbid corner tunnelling through a narrow solid diagonal.
     bool opening_ready(const BreachPlan& plan,SdfAuthority& sdf,
                        std::uint64_t rev,std::size_t& probes,bool& unknown,
                        int& bad,double& last_value,std::uint64_t& open_mask,
                        std::vector<WorldPoint>& certified_path) const {
-        // Finite 8x6 radial/vertical window, local to the last shoreline
-        // edit; NEVER a global flood-fill. Each vertex samples VoxelTool
-        // revisioned SDF. Positive air nodes form only a downhill or level
-        // four-neighbour chain from inside the lake to beyond the rim.
-        // Consecutive nodes are face-adjacent, so no diagonal shortcuts
-        // through a solid corner, and not one litre moves until certified.
-        constexpr int N=8,H=6;
-        std::array<std::array<bool,H>,N> free{};
-        std::array<std::array<int,H>,N> prev{};
-        std::array<std::array<bool,H>,N> seen{};
-        for(auto& line:prev)line.fill(-1);
-        auto location=[&](int col,int layer) {
-            WorldPoint p=plan.center+plan.direction*
-                (recipe_.radius-3.0+static_cast<double>(col));
-            p.y=recipe_.head-0.5-static_cast<double>(layer);
-            return p;
+        constexpr double spacing=0.75,clearance=0.16;
+        struct Cell {
+            int x,y,z;
+            bool operator<(const Cell& b) const {
+                return std::tie(x,y,z)<std::tie(b.x,b.y,b.z);
+            }
         };
-        for(int col=0;col<N;++col) {
-            for(int layer=0;layer<H;++layer) {
-                double v=0;
-                ++probes;
-                if(!sdf.sample(location(col,layer),rev,v)) {
-                    unknown=true;
-                    if(bad<0)bad=col*H+layer;
-                    continue;
-                }
-                free[col][layer]=v>0.15;
-                if(free[col][layer])
-                    open_mask|=std::uint64_t{1}<<(col*H+layer);
-                if(!free[col][layer] && bad<0) {
-                    bad=col*H+layer;last_value=v;
-                }
+        const auto cell=[](WorldPoint p)->Cell {
+            return {static_cast<int>(std::llround(p.x/spacing)),
+                    static_cast<int>(std::llround(p.y/spacing)),
+                    static_cast<int>(std::llround(p.z/spacing))};
+        };
+        const auto world=[](Cell c)->WorldPoint {
+            return {spacing*c.x,spacing*c.y,spacing*c.z};
+        };
+        const auto radius_at=[&](WorldPoint p) {
+            return std::hypot(p.x-plan.center.x,p.z-plan.center.z);
+        };
+        const auto within=[&](WorldPoint p) {
+            const double r=radius_at(p);
+            return r>=recipe_.radius-3.2 && r<=recipe_.radius+4.0 &&
+                std::hypot(p.x-plan.mouth.x,p.z-plan.mouth.z)<=9.0 &&
+                p.y<=recipe_.head-0.18 && p.y>=recipe_.head-6.0;
+        };
+        const auto open=[&](WorldPoint p)->bool {
+            double value=0;
+            ++probes;
+            if(!sdf.sample(p,rev,value)) {unknown=true;return false;}
+            if(value<=clearance) {
+                if(bad<0)bad=static_cast<int>(probes);
+                last_value=value;
+                return false;
+            }
+            return true;
+        };
+        struct Item {double priority,g;Cell c;std::uint64_t serial;};
+        struct Compare {
+            bool operator()(const Item& a,const Item& b) const {
+                if(a.priority!=b.priority)return a.priority>b.priority;
+                return a.serial>b.serial;
+            }
+        };
+        std::priority_queue<Item,std::vector<Item>,Compare> frontier;
+        std::map<Cell,double> distance;
+        std::map<Cell,Cell> parent;
+        std::uint64_t serial=0;
+        const WorldPoint tangent{-plan.direction.z,0,plan.direction.x};
+        const WorldPoint inside=plan.center+plan.direction*(recipe_.radius-2.0);
+        const auto heuristic=[&](WorldPoint p) {
+            return 1.25*std::max(0.0,recipe_.radius+1.1-radius_at(p))+
+                   0.10*std::hypot(p.x-plan.mouth.x,p.z-plan.mouth.z);
+        };
+        for(double side:{-0.75,0.0,0.75})for(double below:{0.45,1.20}) {
+            const auto start=cell({inside.x+tangent.x*side,
+                                   recipe_.head-below,inside.z+tangent.z*side});
+            const auto p=world(start);
+            if(!within(p)||distance.contains(start)||!open(p))continue;
+            distance.emplace(start,0.0);
+            frontier.push({heuristic(p),0,start,serial++});
+        }
+        int visited=0;
+        bool found=false;
+        Cell finish{};
+        constexpr std::array<Cell,6> offsets={
+            Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
+            Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0}};
+        while(!frontier.empty() && visited<320) {
+            const auto item=frontier.top();frontier.pop();
+            if(item.g>distance[item.c]+1e-8)continue;
+            ++visited;
+            if(visited<=64)open_mask|=std::uint64_t{1}<<(visited-1);
+            const auto p=world(item.c);
+            if(radius_at(p)>=recipe_.radius+1.1) {
+                found=true;finish=item.c;break;
+            }
+            for(const auto& d:offsets) {
+                const Cell next{item.c.x+d.x,item.c.y+d.y,item.c.z+d.z};
+                const auto q=world(next);
+                if(!within(q))continue;
+                const double ng=item.g+spacing+(q.y>p.y?0.35:0);
+                if(auto it=distance.find(next);it!=distance.end() &&
+                        ng>=it->second-1e-8)continue;
+                const auto mid=(p+q)*0.5;
+                if(!open(mid)||!open(q))continue;
+                distance[next]=ng;parent[next]=item.c;
+                frontier.push({ng+heuristic(q),ng,next,serial++});
             }
         }
-        std::deque<std::pair<int,int>> queue;
-        for(int layer=0;layer<H;++layer)if(free[0][layer]) {
-            queue.emplace_back(0,layer);seen[0][layer]=true;
+        if(!found) {
+            if(!frontier.empty())unknown=true; // bounded work continuation
+            return false;
         }
-        int finish=-1;
-        while(!queue.empty()) {
-            const auto [col,layer]=queue.front();queue.pop_front();
-            if(col>=5) {finish=col*H+layer;break;}
-            for(const auto [c,l]:{
-                    std::pair{col+1,layer},std::pair{col,layer+1}}) {
-                if(c>=N || l>=H || !free[c][l] || seen[c][l])continue;
-                seen[c][l]=true;
-                prev[c][l]=col*H+layer;
-                queue.emplace_back(c,l);
-            }
+        std::vector<WorldPoint> reverse;
+        for(auto node=finish;;) {
+            reverse.push_back(world(node));
+            const auto it=parent.find(node);
+            if(it==parent.end())break;
+            node=it->second;
+            if(reverse.size()>64)return false;
         }
-        if(finish<0)return false;
-        std::vector<WorldPoint> reversed;
-        int idx=finish;
-        while(idx>=0) {
-            const int col=idx/H,layer=idx%H;
-            reversed.push_back(location(col,layer));
-            idx=prev[col][layer];
+        if(reverse.size()<2)return false;
+        certified_path.assign(reverse.rbegin(),reverse.rend());
+        // Compress only straight collinear spans; never bridge around a
+        // corner or through a wall. Every kept straight edge was probed.
+        std::vector<WorldPoint> compact;
+        compact.reserve(certified_path.size());
+        for(const auto& p:certified_path) {
+            if(compact.size()<2) {compact.push_back(p);continue;}
+            const auto a=compact[compact.size()-2];
+            const auto b=compact.back();
+            const auto v=b-a,w=p-b;
+            const double cross_len=length({v.y*w.z-v.z*w.y,
+                                           v.z*w.x-v.x*w.z,
+                                           v.x*w.y-v.y*w.x});
+            if(cross_len<1e-7 && v.x*w.x+v.y*w.y+v.z*w.z>0)
+                compact.back()=p;
+            else compact.push_back(p);
         }
-        certified_path.assign(reversed.rbegin(),reversed.rend());
-        if(certified_path.size()<2)return false;
+        certified_path=std::move(compact);
         bad=-1;last_value=1;
-        return true;
+        return certified_path.size()>=2 && certified_path.size()<=48;
     }
     void create_route(const BreachPlan& p,std::uint64_t revision) {
         if(routes_.contains(p.lake_id))return;
