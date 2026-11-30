@@ -1264,7 +1264,7 @@ private:
             return;
         }
         const auto belongs=[&](WorldPoint p)->bool {
-            const DomainCell near{
+            const DomainCell grid_anchor{
                 static_cast<int>(std::llround(
                     (p.x-route.receiver.x)/spacing)),
                 static_cast<int>(std::llround(
@@ -1276,7 +1276,7 @@ private:
                 for(int dy=-1;dy<=1;++dy)
                     for(int dz=-1;dz<=1;++dz) {
                         const DomainCell cell{
-                            near.x+dx,near.y+dy,near.z+dz};
+                            grid_anchor.x+dx,grid_anchor.y+dy,grid_anchor.z+dz};
                         if(!connected.contains(cell))continue;
                         const WorldPoint center{
                             route.receiver.x+spacing*cell.x,
@@ -1588,6 +1588,10 @@ private:
         if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
         std::vector<CapacityPoint> capacity{{bottom,0}};
         double min_radius=0.25;
+        std::vector<DomainFootprint> pending_slices;
+        double pending_spacing=route.domain_spacing_m;
+        double pending_spill_head=route.spill_head_m;
+        bool pending_domain=false;
         if(domain_survey_mode_) {
             const double upper=recipe_.head-0.08;
             const double spacing=upper-bottom<2.0?0.50:0.75;
@@ -1627,11 +1631,10 @@ private:
                 return false;
             }
             capacity=result.capacity;
-            route.domain_slices=result.slices;
-            route.domain_spacing_m=spacing;
-            route.domain_revision=rev;
-            route.domain_surface_revision=0;
-            route.spill_head_m=result.spill_head_m;
+            pending_slices=result.slices;
+            pending_spacing=spacing;
+            pending_spill_head=result.spill_head_m;
+            pending_domain=true;
             for(const auto& slice:result.slices) {
                 for(const auto& [x,z]:slice.centers_xz)
                     min_radius=std::max(min_radius,
@@ -1721,19 +1724,77 @@ private:
             const Id receiver=core_.link(route.id).portal.destination;
             const auto& old=core_.reservoir(receiver);
             const CapacityCurve latest(std::move(capacity));
+            const bool built_solid=route.capacity_shrink_pending;
             TopologyPatch tx;
             tx.expected_epoch=core_.topology_epoch();
             tx.terrain_revision=rev;
-            tx.resizes.push_back({receiver,
-                route.capacity_shrink_pending?latest:
-                conservative_capacity_union(old.capacity,latest)});
-            core_.apply_topology(tx);
+            const CapacityCurve resized=built_solid?latest:
+                conservative_capacity_union(old.capacity,latest);
+            tx.resizes.push_back({receiver,resized});
+            if(old.litres>resized.maximum()) {
+                // Any water admitted during the post-brush quiet period is
+                // still owned by the receiver. Re-home the exact surplus
+                // through its SDF-certified link, never erase or clamp it.
+                // If the source lacks space, defer this capacity revision:
+                // the integer ledger stays intact and admission pauses.
+                const Litres displaced=old.litres-resized.maximum();
+                const auto& source=core_.reservoir(route.source);
+                bool path_open=true;
+                for(std::size_t i=1;i<route.points.size();++i) {
+                    const auto a=route.points[i-1],b=route.points[i];
+                    for(const double t:{0.0,0.25,0.5,0.75,1.0}) {
+                        const auto p=a+(b-a)*t;
+                        double v=0;
+                        if(!sample(p,v) || v<=0.16) {
+                            path_open=false;break;
+                        }
+                    }
+                    if(!path_open)break;
+                }
+                if(!path_open || source.type!=ReservoirType::Finite ||
+                   source.material_id!=old.material_id ||
+                   source.free_litres()<displaced) {
+                    route.certificate_state=
+                        "receiver_resize_waits_for_conservative_refuge";
+                    route.unavailable=true;
+                    core_.set_portal_open(route.id,false);
+                    return false;
+                }
+                tx.transfers.push_back({
+                    receiver,route.source,displaced});
+            }
+            try {
+                core_.validate_topology(tx);
+                core_.apply_topology(tx);
+            } catch(const std::exception&) {
+                route.certificate_state=
+                    "receiver_resize_rejected_before_owner_commit";
+                route.unavailable=true;
+                core_.set_portal_open(route.id,false);
+                return false;
+            }
+            if(pending_domain) {
+                route.domain_slices=std::move(pending_slices);
+                route.domain_spacing_m=pending_spacing;
+                route.spill_head_m=pending_spill_head;
+                route.domain_revision=rev;
+                route.domain_surface_revision=0;
+            }
             route.receiver_radius_m=std::max(route.receiver_radius_m,
                                               min_radius*0.9);
-            route.certificate_bottom_m=std::min(route.certificate_bottom_m,bottom);
+            route.certificate_bottom_m=built_solid?
+                bottom:std::min(route.certificate_bottom_m,bottom);
             route.capacity_shrink_pending=false;
+            route.unavailable=false;
             route.certificate_state="receiver_resized_conservative";
             return true;
+        }
+        if(pending_domain) {
+            route.domain_slices=std::move(pending_slices);
+            route.domain_spacing_m=pending_spacing;
+            route.spill_head_m=pending_spill_head;
+            route.domain_revision=rev;
+            route.domain_surface_revision=0;
         }
         route.certificate_bottom_m=bottom;
         route.certificate_position=end;
