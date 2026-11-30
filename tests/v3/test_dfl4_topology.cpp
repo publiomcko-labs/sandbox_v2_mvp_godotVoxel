@@ -23,6 +23,53 @@ static void expect_fail(Core& core, const TopologyPatch& p) {
     assert(before.finite_reservoirs==after.finite_reservoirs);
     assert(before.in_flight==after.in_flight);
 }
+static void test_empty_bridge_equilibrium_merge() {
+    Core fluid(8);
+    fluid.register_material({"hydro:water",1000,1});
+    fluid.add_finite("left","hydro:water",curve(10000),5000,1);
+    fluid.add_finite("right","hydro:water",curve(10000),5000,1);
+    One geometry;
+    fluid.add_link("bridge",{"bridge","left","right","hydro:water",
+                   2.0,0.5,0.62,9000,false},geometry);
+    fluid.audit();
+    auto transaction=plan_equilibrated_merge(
+        fluid,"left","right","bridge",{},2);
+    transaction.fail_before_commit=true;
+    expect_fail(fluid,transaction);
+    assert(fluid.reservoir("right").litres==5000);
+    transaction.fail_before_commit=false;
+    fluid.apply_topology(transaction);
+    fluid.audit();
+    assert(fluid.reservoir("left").litres==10000);
+    assert(fluid.reservoir("left").capacity.maximum()==20000);
+    assert(fluid.ledger("hydro:water").initial==10000);
+    bool removed=false;
+    try{(void)fluid.reservoir("right");}catch(const std::out_of_range&){removed=true;}
+    assert(removed);
+    removed=false;
+    try{(void)fluid.link("bridge");}catch(const std::out_of_range&){removed=true;}
+    assert(removed);
+    assert(fluid.active_link_count()==0);
+    std::cout<<"DFL4_C_EMPTY_BRIDGE_EQUIBRIUM_MERGE_PASS head="
+             <<fluid.reservoir("left").head()<<"\\n";
+
+    Core live(8);
+    live.register_material({"hydro:water",1000,1});
+    live.add_finite("a","hydro:water",curve(10000),9000,1);
+    live.add_finite("b","hydro:water",curve(10000),2000,1);
+    live.add_link("link",{"link","a","b","hydro:water",
+                  1.0,0.5,0.62,9000,true},geometry);
+    for(int i=0;i<3;++i)live.tick();
+    assert(live.link("link").volume_litres>0);
+    TopologyPatch invalid;
+    invalid.expected_epoch=live.topology_epoch();
+    invalid.terrain_revision=2;
+    invalid.retire_links.push_back("link");
+    expect_fail(live,invalid);
+    live.audit();
+    std::cout<<"DFL4_C_OCCUPIED_LINK_CANNOT_RETIRE_PASS\n";
+}
+
 int main() {
     Core core(8);
     core.register_material({"hydro:water",1000,1});
@@ -95,6 +142,7 @@ int main() {
     assert(retired);
     for(int i=0;i<25;++i){core.tick();core.audit();}
     assert(core.ledger("hydro:water").exact());
+    test_empty_bridge_equilibrium_merge();
     std::cout<<"DFL4_A_ATOMIC_SPLIT_MERGE_MULTIOUTLET_PASS initial=30000 epoch="
              <<core.topology_epoch()<<"\n";
 }

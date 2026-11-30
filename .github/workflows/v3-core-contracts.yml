@@ -56,6 +56,8 @@ jobs:
           /tmp/dfl4-domain
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_domain_runtime.cpp -o /tmp/dfl4-domain-runtime
           /tmp/dfl4-domain-runtime
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_edit_preview.cpp -o /tmp/dfl4-edit-preview
+          /tmp/dfl4-edit-preview
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl2_bootstrap.cpp -o /tmp/dfl2-bootstrap
           /tmp/dfl2-bootstrap
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src -I .deps/json/single_include tests/v3/test_dfl2_materials.cpp -lcrypto -o /tmp/dfl2-materials
@@ -141,6 +143,10 @@ jobs:
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_domain_runtime.cpp /Fe:dfl4-domain-runtime.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl4-domain-runtime.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_edit_preview.cpp /Fe:dfl4-edit-preview.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4-edit-preview.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl2_bootstrap.cpp /Fe:dfl2-bootstrap.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1

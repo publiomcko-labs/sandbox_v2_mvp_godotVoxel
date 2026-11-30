@@ -104,6 +104,28 @@ inline CapacityCurve conservative_capacity_union(const CapacityCurve& old_curve,
     ensure(merged.size()>=2,"empty capacity union");
     return CapacityCurve(std::move(merged));
 }
+// Add disjoint SDF-certified capacity domains at a shared equilibrium
+// head. Unlike max-union for a carved sample of the SAME domain, their
+// independent connected free-space sets own non-overlapping capacity.
+inline CapacityCurve summed_disjoint_capacity(const CapacityCurve& a,
+                                              const CapacityCurve& b) {
+    std::vector<double> levels;
+    levels.reserve(a.points.size()+b.points.size());
+    for(const auto& p:a.points)levels.push_back(p.head_m);
+    for(const auto& p:b.points)levels.push_back(p.head_m);
+    std::sort(levels.begin(),levels.end());
+    levels.erase(std::unique(levels.begin(),levels.end()),levels.end());
+    ensure(levels.size()<=256,"combined basin knot budget");
+    std::vector<CapacityPoint> combined{{levels.front(),0}};
+    for(std::size_t i=1;i<levels.size();++i) {
+        const auto litres=checked_sum(a.volume_at(levels[i]),
+                                      b.volume_at(levels[i]));
+        if(litres>combined.back().litres)
+            combined.push_back({levels[i],litres});
+    }
+    ensure(combined.size()>=2,"nonempty combined basin capacity");
+    return CapacityCurve(std::move(combined));
+}
 enum class Activity : std::uint8_t { Stable, Active };
 enum class ReservoirType : std::uint8_t { Finite, FixedHead };
 struct Reservoir {
@@ -228,6 +250,9 @@ struct TopologyPatch {
     std::vector<Transfer> transfers;
     std::vector<Redirect> redirects;
     std::vector<Id> retires;
+    // Links may be retired only AFTER their owned FIFO parcels have drained.
+    // A link with one litre in transit is never silently collapsed.
+    std::vector<Id> retire_links;
     bool fail_before_commit=false; // deterministic rollback fixture
 };
 struct StepReport {
@@ -385,7 +410,7 @@ public:
         ensure(patch.terrain_revision>0,"missing terrain revision");
         ensure(patch.creates.size()+patch.resizes.size()+
                patch.transfers.size()+patch.redirects.size()+
-               patch.retires.size()<=128,"unbounded topology patch");
+               patch.retires.size()+patch.retire_links.size()<=128,"unbounded topology patch");
         ensure(reservoirs_.size()+patch.creates.size()<=8192,
                "too many hydraulic owners");
         std::map<Id,Reservoir> prepared;
@@ -451,6 +476,20 @@ public:
             old.discharge_remainder=0;
             changed_links.emplace(item.link_id,std::move(old));
         }
+        std::set<Id> retiring_links;
+        for(const auto& id:patch.retire_links) {
+            ensure(retiring_links.insert(id).second &&
+                   !changed_links.contains(id),
+                   "duplicate or redirected link retirement");
+            const auto& link_to_retire=link(id);
+            ensure(link_to_retire.volume_litres==0,
+                   "cannot retire occupied FIFO link");
+            for(const auto& segment:link_to_retire.segments)
+                ensure(segment.litres==0 && segment.fifo.empty(),
+                       "cannot retire occupied segment");
+            neighbors(link_to_retire.portal.source).erase(id);
+            neighbors(link_to_retire.portal.destination).erase(id);
+        }
         for(const auto& id:patch.retires) {
             ensure(retire.insert(id).second && !fresh.contains(id),
                    "duplicate/created retirement");
@@ -484,6 +523,10 @@ public:
         }
         for(auto& [id,neighbors_new]:affected_adjacency)
             std::swap(adjacency_.at(id),neighbors_new);
+        for(const auto& id:retiring_links) {
+            active_.erase(id);
+            links_.erase(id);
+        }
         for(const auto& id:retire) {
             adjacency_.erase(id);
             reservoirs_.erase(id);
@@ -498,6 +541,10 @@ public:
             if(!retire.contains(id))wake(id);
         }
         for(const auto& id:fresh)wake(id);
+        for(const auto& [id,neighbors_updated]:affected_adjacency) {
+            (void)neighbors_updated;
+            if(reservoirs_.contains(id))refresh_activity(id);
+        }
         audit();
     }
     std::uint64_t clock() const {return clock_;}
@@ -914,4 +961,45 @@ private:
     }
 
 };
+inline TopologyPatch plan_equilibrated_merge(
+        const Core& core,const Id& keep,const Id& absorb,
+        const Id& bridge,const std::vector<Id>& absorb_external_edges,
+        std::uint64_t terrain_revision) {
+    const auto& a=core.reservoir(keep);
+    const auto& b=core.reservoir(absorb);
+    ensure(keep!=absorb && a.type==ReservoirType::Finite &&
+           b.type==ReservoirType::Finite &&
+           a.material_id==b.material_id,"invalid finite merge domains");
+    // The caller must first prove the two SDF domains are connected by
+    // submerged free space. This second gate forbids transporting remote
+    // water across a live link merely because centres are near.
+    ensure(std::abs(a.head()-b.head())<=0.15,
+           "merge requires equilibrated hydraulic heads");
+    const auto& crossing=core.link(bridge);
+    ensure(crossing.volume_litres==0 &&
+           ((crossing.portal.source==keep &&
+             crossing.portal.destination==absorb) ||
+            (crossing.portal.source==absorb &&
+             crossing.portal.destination==keep)),
+           "merge requires empty physically connecting link");
+    TopologyPatch tx;
+    tx.expected_epoch=core.topology_epoch();
+    tx.terrain_revision=terrain_revision;
+    tx.resizes.push_back({
+        keep,summed_disjoint_capacity(a.capacity,b.capacity)});
+    if(b.litres)tx.transfers.push_back({absorb,keep,b.litres});
+    tx.retire_links.push_back(bridge);
+    for(const auto& id:absorb_external_edges) {
+        ensure(id!=bridge,"bridge cannot be redirected and retired");
+        const auto& link=core.link(id);
+        ensure(link.portal.source==absorb ||
+               link.portal.destination==absorb,
+               "unrelated adjacency in basin merge");
+        tx.redirects.push_back({id,
+            link.portal.source==absorb?keep:link.portal.source,
+            link.portal.destination==absorb?keep:link.portal.destination});
+    }
+    tx.retires.push_back(absorb);
+    return tx;
+}
 } // namespace sandbox::fluids
