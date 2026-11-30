@@ -783,6 +783,12 @@ private:
         route.certificate_state="certified_geometric_receiver";
         return true;
     }
+    // A bounded 3D breadth-first lookahead chooses a *reachable* downstream
+    // direction. Unlike the old one-step greedy walker, it does not spiral
+    // around a brush crater or append a detour through already wet links.
+    // All candidate nodes and every edge midpoint are checked against the
+    // current VoxelTool SDF. The search only keeps its local frontier for
+    // this event; it neither streams terrain nor simulates grid-cell liquid.
     void discover_one(Route& route,SdfAuthority& sdf,std::uint64_t rev) {
         ensure(rev>=route.revision,"DFL3.2 snapshot went backwards");
         route.unavailable=false;
@@ -792,107 +798,174 @@ private:
             return;
         }
         const auto end=route.points.back();
-        // A local enclosed depression can be certified even while some
-        // neighbouring air remains (e.g. a broad bowl next to the inlet).
-        // Do not require the explorer to march to a hardcoded 24m endpoint.
-        // The SDF ring must enclose the forward and lateral boundaries.
-        if(route.points.size()>=3 && route.points.size()%3==0 &&
-           std::hypot(end.x-route.lake_center.x,
-                      end.z-route.lake_center.z)>=recipe_.radius+1.0 &&
-           end.y<recipe_.head-0.8) {
-            if(certify_local_receiver(route,sdf,rev))return;
-            if(route.unavailable || route.certificate_state=="receiver_stabilizing")return;
-        }
-        // Try both short face steps for tight bends and longer straight
-        // strokes where all intervening SDF samples are open; the 64-segment
-        // causal link stays bounded without forcing a 24m fixed reach.
-        constexpr std::array<WorldPoint,12> moves={
-            WorldPoint{1.5,0,0},WorldPoint{-1.5,0,0},
-            WorldPoint{0,0,1.5},WorldPoint{0,0,-1.5},
-            WorldPoint{0,-1.5,0},WorldPoint{0,1.5,0},
-            WorldPoint{0.75,0,0},WorldPoint{-0.75,0,0},
-            WorldPoint{0,0,0.75},WorldPoint{0,0,-0.75},
-            WorldPoint{0,-0.75,0},WorldPoint{0,0.75,0}};
         const auto radial=[&](WorldPoint p) {
             return std::hypot(p.x-route.lake_center.x,
                               p.z-route.lake_center.z);
         };
-        auto best_score=-1.0e9;
-        std::optional<WorldPoint> best;
-        bool any_unknown=false;
-        for(const auto step:moves) {
-            const auto p=end+step;
-            if(p.y>=recipe_.head-0.16 || p.y<recipe_.head-18.0 ||
-               radial(p)<recipe_.radius-2.5)continue;
-            // Reject trajectories that revisit their own wet corridor.
-            // The old greedy extender wrapped 60 times around a 4m pit,
-            // filling a provisional link instead of finding the endpoint.
-            bool seen=false;
-            for(std::size_t i=0;i+1<route.points.size();++i)
-                if(length(route.points[i]-p)<1.16) {seen=true;break;}
-            if(seen)continue;
-            if(radial(p)<recipe_.radius-0.20 ||
-               radial(p)<radial(end)-0.65)continue;
-            const auto prev=route.points[route.points.size()-2];
-            const auto incoming=end-prev;
-            if(incoming.x*step.x+incoming.y*step.y+
-               incoming.z*step.z < -0.10*length(incoming)*length(step))
-                continue;
-            double first_sdf=0,mid_sdf=0,dest_sdf=0;
-            route.discovery_probes+=3;
-            if(!sdf.sample(end+step*0.25,rev,first_sdf)||
-               !sdf.sample((end+p)*0.5,rev,mid_sdf)||
-               !sdf.sample(p,rev,dest_sdf)) {
-                any_unknown=true;continue;
-            }
-            if(first_sdf<=0.16 || mid_sdf<=0.16 ||
-               dest_sdf<=0.16)continue;
-            // Gravitational potential plus actual outward progress. Outward
-            // is a preference, NEVER a prescribed direction: a curved,
-            // sideways or vertical path remains eligible when it is open.
-            const double outward=radial(p)-radial(end);
-            const double drop=end.y-p.y;
-            const double alignment=(incoming.x*step.x+incoming.y*step.y+
-                incoming.z*step.z)/
-                std::max(0.01,length(incoming)*length(step));
-            const double score=outward*3.0+drop*2.0+
-                std::min(1.0,dest_sdf)*0.35+
-                std::max(0.0,alignment)*0.55 -
-                (drop<0?1.0:0);
-            if(score>best_score) {best_score=score;best=p;}
+        const auto consider_receiver=[&]() {
+            if(radial(end)<recipe_.radius+0.8 ||
+               end.y>=recipe_.head-0.8)return false;
+            return certify_local_receiver(route,sdf,rev);
+        };
+        // An enclosed receiver may be close to the mouth. Check it before
+        // extending, but never take finite ownership during a brush gesture.
+        if(route.points.size()>=3) {
+            if(consider_receiver())return;
+            if(route.unavailable ||
+               route.certificate_state=="receiver_stabilizing")return;
         }
-        if(best) {
-            const auto delta=*best-end;
-            const double dist=length(delta);
-            ensure(dist>0.01,"DFL3.2 zero length connection");
-            core_.append_segment(route.id,
-                {dist,0.70,std::max(0.0,end.y-best->y)});
-            route.points.push_back(*best);
-            auto visible=*best;
-            for(double dz:{0.25,0.50,0.75}) {
-                if(best->y+dz>=recipe_.head-0.08)break;
-                double value=0;
-                ++route.discovery_probes;
-                if(!sdf.sample({best->x,best->y+dz,best->z},rev,value) ||
-                   value<=0.18)break;
-                visible.y=best->y+dz;
+
+        constexpr double cell_m=0.75;
+        struct Cell {
+            int x,y,z;
+            bool operator<(const Cell& c) const {
+                return std::tie(x,y,z)<std::tie(c.x,c.y,c.z);
             }
-            route.visual_points.push_back(visible);
-            route.half_widths.push_back(0.25);
-            route.revision=rev;
-            route.certificate_state="adaptive_advance";
-            return;
+        };
+        struct Node {
+            Cell cell;
+            std::size_t parent;
+            int steps;
+            double clearance;
+        };
+        const auto quantize=[](WorldPoint p)->Cell {
+            return {static_cast<int>(std::llround(p.x/cell_m)),
+                    static_cast<int>(std::llround(p.y/cell_m)),
+                    static_cast<int>(std::llround(p.z/cell_m))};
+        };
+        const auto world=[](Cell c)->WorldPoint {
+            return {cell_m*c.x,cell_m*c.y,cell_m*c.z};
+        };
+        const std::array<Cell,6> offsets={
+            Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
+            Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0}};
+        constexpr std::size_t max_search_nodes=160;
+        constexpr int lookahead_steps=12;
+        constexpr double clearance_sdf=0.16;
+        const WorldPoint start=world(quantize(end));
+        std::vector<Node> nodes;
+        nodes.reserve(max_search_nodes);
+        std::map<Cell,std::size_t> discovered;
+        std::deque<std::size_t> frontier;
+        nodes.push_back({quantize(end),0,0,1.0});
+        discovered[nodes.front().cell]=0;
+        frontier.push_back(0);
+        double highest_score=-1.0e9;
+        std::size_t highest_idx=0;
+        bool any_unknown=false;
+        while(!frontier.empty() && nodes.size()<max_search_nodes) {
+            const auto idx=frontier.front();frontier.pop_front();
+            const auto current=nodes[idx];
+            if(current.steps>=lookahead_steps)continue;
+            const auto at=world(current.cell);
+            for(const auto& d:offsets) {
+                const Cell next{current.cell.x+d.x,
+                                current.cell.y+d.y,
+                                current.cell.z+d.z};
+                if(discovered.contains(next))continue;
+                const auto p=world(next);
+                if(p.y>=recipe_.head-0.16 ||
+                   p.y<recipe_.head-18.0 ||
+                   radial(p)<recipe_.radius-0.20 ||
+                   radial(p)<radial(end)-0.70 ||
+                   length(p-end)>8.6)continue;
+                // Backtrack and self-cross protection applies to *all* links
+                // already owned by this route, not just its last point.
+                bool reused=false;
+                for(std::size_t i=0;i+1<route.points.size();++i) {
+                    if(length(p-route.points[i])<0.69) {
+                        reused=true;break;
+                    }
+                }
+                if(reused)continue;
+                double mid_sdf=0,dest_sdf=0;
+                route.discovery_probes+=2;
+                if(!sdf.sample((at+p)*0.5,rev,mid_sdf) ||
+                   !sdf.sample(p,rev,dest_sdf)) {
+                    any_unknown=true;
+                    continue;
+                }
+                if(mid_sdf<=clearance_sdf ||
+                   dest_sdf<=clearance_sdf)continue;
+                const std::size_t ni=nodes.size();
+                discovered.emplace(next,ni);
+                nodes.push_back({next,idx,current.steps+1,dest_sdf});
+                frontier.push_back(ni);
+                const double displacement=length(p-end);
+                const double outward=radial(p)-radial(end);
+                const double drop=end.y-p.y;
+                const double rise=std::max(0.0,-drop);
+                // Prefer a reachable distant/descending exit over wandering
+                // within a spacious cavity. This is a ranking, not a forced
+                // radial direction: a sideways bend may score by displacement.
+                const double score=displacement+
+                    1.5*std::max(0.0,drop)+
+                    1.2*std::max(0.0,outward)-
+                    2.0*rise-
+                    0.12*cell_m*static_cast<double>(current.steps+1)+
+                    0.1*std::min(1.0,dest_sdf);
+                if(score>highest_score+1e-9) {
+                    highest_score=score;
+                    highest_idx=ni;
+                }
+                if(nodes.size()>=max_search_nodes)break;
+            }
+        }
+
+        if(highest_idx!=0 && highest_score>0.4) {
+            std::vector<WorldPoint> backwards;
+            for(auto idx=highest_idx;idx!=0;idx=nodes[idx].parent) {
+                backwards.push_back(world(nodes[idx].cell));
+                if(backwards.size()>lookahead_steps)break;
+            }
+            std::reverse(backwards.begin(),backwards.end());
+            // Append at most 8 0.75m edges per invocation. Straight, already
+            // SDF-checked edges may be combined into <=1.5m link segments;
+            // bends retain intermediate vertices and preserve causal travel.
+            constexpr std::size_t append_nodes=8;
+            WorldPoint base=end;
+            std::size_t committed=0;
+            for(std::size_t i=0;i<backwards.size() &&
+                    i<append_nodes && route.points.size()<62;++i) {
+                const auto p=backwards[i];
+                const auto d=p-base;
+                if(length(d)<0.001)continue;
+                // When a node is separated by >1m from an older vertex,
+                // do not allow a straight shortcut to cross intervening rock;
+                // each shortest-path edge was individually checked.
+                if(committed>0 && length(d)>0.85)break;
+                core_.append_segment(route.id,
+                    {length(d),0.70,std::max(0.0,base.y-p.y)});
+                route.points.push_back(p);
+                auto visible=p;
+                for(double above:{0.25,0.50,0.75}) {
+                    if(p.y+above>=recipe_.head-0.08)break;
+                    double value=0;
+                    ++route.discovery_probes;
+                    if(!sdf.sample({p.x,p.y+above,p.z},rev,value) ||
+                       value<=0.18)break;
+                    visible.y=p.y+above;
+                }
+                route.visual_points.push_back(visible);
+                route.half_widths.push_back(0.25);
+                base=p;++committed;
+            }
+            if(committed>0) {
+                route.revision=rev;
+                route.certificate_state="adaptive_lookahead";
+                return;
+            }
         }
         if(any_unknown) {
             route.unavailable=true;
             route.certificate_state="adaptive_unknown";
             return;
         }
-        if(certify_local_receiver(route,sdf,rev))return;
+        if(consider_receiver())return;
         if(route.certificate_state=="receiver_stabilizing")return;
         if(!route.unavailable) {
             route.blocked_revision=rev;
-            if(route.certificate_state=="adaptive_advance" ||
+            if(route.certificate_state=="adaptive_lookahead" ||
                route.certificate_state=="not_evaluated")
                 route.certificate_state="adaptive_terminal_solid";
         }
