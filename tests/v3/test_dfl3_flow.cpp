@@ -59,6 +59,15 @@ int main() {
         frame=flow.step(50000000,1,terrain,1);
         flow.audit();
     }
+    if(!flow.routes().at(id).certified) {
+        const auto& route=flow.routes().at(id);
+        const auto& end=route.points.back();
+        std::cerr<<"DFL31_TRACE cannot_certify reason="<<route.certificate_state
+                 <<" x="<<end.x<<" y="<<end.y<<" z="<<end.z
+                 <<" blocked="<<route.blocked_revision
+                 <<" probes="<<route.discovery_probes
+                 <<" revision="<<route.revision<<"\n";
+    }
     assert(flow.routes().at(id).certified);
     assert(flow.core().link(l).endpoint_certified);
     const auto bottom=flow.routes().at(id).receiver;
