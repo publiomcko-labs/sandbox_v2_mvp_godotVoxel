@@ -51,3 +51,7 @@ Adicionado `test_dfl4r_direct_annex.cpp`: terreno de lago com perfil procedural 
 ## Regressão DFL3.1 — correção de fixture física
 
 A fixture anterior definia `x<89` como ar positivo em qualquer profundidade, porém a C(h) do lago procedimental é cônica. Isso cria volumes de origem ficticiamente abertos, sem owner, no fundo do corredor e torna impossível provar se poça é anexo ou receptora. O teste de margem agora deriva o interior original conhecido do mesmo perfil 3D do owner, preservando os três brushes 1.5m, asserções de progressão, conservação e reclassificação. A mudança exige revalidação, não substitui R3 independente.
+
+## G3.1 — prova de soleira física (a validar)
+
+A pesquisa SDF ainda usa um raio de trabalho, mas não publica mais a borda arbitrária como portal. Quando o flood atinge esse raio, retrocede pelo componente 3D conectado e mede o cruzamento de uma crista sólida sob o canal de ar (amostras imediatamente acima/abaixo). Apenas essa aresta interna, com cota de soleira interpolada, é exportada. Travessias sem crista física mantêm `domain_horizon_without_physical_sill` e não certificam bacia. G3/R4 aguardam cenário A→B→C e resolução de múltiplos níveis reais; isto não é PASS.

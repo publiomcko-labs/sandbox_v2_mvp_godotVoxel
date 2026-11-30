@@ -5,6 +5,7 @@
 // connected air domain at one authoritative terrain revision.
 #include "transport_core.hpp"
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <deque>
 #include <map>
@@ -32,6 +33,7 @@ struct DomainCertificate {
     std::vector<DomainFootprint> slices;
     double bottom_m=0,top_m=0,spill_head_m=0;
     bool unknown=false,open_boundary=false,source_aperture=false;
+    bool physical_sill=false; // sampled rock crest, never the survey radius
     std::size_t sdf_probes=0,connected_cells=0;
     // One bounded, revisioned connected air component only up to the
     // current physical water head. This is a geometric certificate, not
@@ -44,7 +46,10 @@ struct DomainCertificate {
     // The actual directed SDF-known crossing of the surveyed boundary:
     // inside x/y/z and outside x/y/z. No dry point owns water.
     std::vector<std::array<double,6>> spill_edges;
-    bool certified() const {return capacity.size()>=2 && !unknown;}
+    bool certified() const {
+        return capacity.size()>=2 && !unknown &&
+               (!open_boundary || physical_sill);
+    }
 };
 // SDF sampler(x,y,z, sdf) is true only for known authoritative terrain;
 // source_cut(x,y,z) is true for the *known* causally owned upstream inlet.
@@ -101,6 +106,8 @@ DomainCertificate survey_local_domain(
     for(int layer=0;layer<levels;++layer) {
         const auto height=bottom+spacing*(layer+1);
         std::set<DomainCell> visited;
+        std::map<DomainCell,DomainCell> predecessor;
+        std::vector<std::pair<DomainCell,DomainCell>> outside_crossings;
         std::deque<DomainCell> queue;
         DomainCell seed{0,0,0};
         double seed_sdf=0;
@@ -149,29 +156,108 @@ DomainCertificate survey_local_domain(
                     // open spill corridor. Only the certified midpoint
                     // can register a real open boundary.
                     breached=true;
-                    if(out.spill_frontier.size()<64) {
-                        out.spill_frontier.push_back({
-                            (origin[0]+dest[0])*0.5,
-                            (origin[1]+dest[1])*0.5,
-                            (origin[2]+dest[2])*0.5});
-                        out.spill_edges.push_back({
-                            origin[0],origin[1],origin[2],
-                            dest[0],dest[1],dest[2]});
-                    }
+                    if(outside_crossings.size()<64)
+                        outside_crossings.emplace_back(node,next);
                     continue;
                 }
                 visited.insert(next);
+                predecessor[next]=node;
                 queue.push_back(next);
             }
         }
         if(breached && layer==0) {
-            // An opening at the very first vertical slice has NO
-            // measured lower closed contour and therefore no proven
-            // saddle or finite depression. Do not invent capacity for
-            // an unbounded air region at the survey floor.
+            // No lower closed contour: an open slope is a reach, not a
+            // fabricated finite reservoir at the sample window.
             out.open_boundary=true;
             out.state="domain_unbounded_at_floor";
             return out;
+        }
+        if(breached) {
+            // The survey radius is only a work horizon, NOT a spill sill.
+            // Backtrace causally connected air to a sample-window exit,
+            // then prove an interior crest: air over the earlier pond,
+            // air over a newly solid-supported lip, with both edge and
+            // midpoint SDF positive at the prospective overflow height.
+            // The lowest physically supported crest controls discharge.
+            double minimum_sill=std::numeric_limits<double>::infinity();
+            std::vector<std::array<double,6>> crossings;
+            for(const auto& [inside,outside]:outside_crossings) {
+                (void)outside;
+                std::vector<DomainCell> chain;
+                DomainCell cursor=inside;
+                chain.push_back(cursor);
+                while(!(cursor.x==seed.x &&cursor.y==seed.y &&
+                         cursor.z==seed.z)) {
+                    const auto it=predecessor.find(cursor);
+                    if(it==predecessor.end())break;
+                    cursor=it->second;
+                    chain.push_back(cursor);
+                    if(chain.size()>max_cells+1)break;
+                }
+                std::reverse(chain.begin(),chain.end());
+                for(std::size_t k=1;k<chain.size();++k) {
+                    const auto before=chain[k-1];
+                    const auto after=chain[k];
+                    if(before.y!=after.y)continue;
+                    const auto b=world(before),a=world(after);
+                    const double below_y=b[1]-spacing;
+                    double lower_before=0,lower_after=0;
+                    ++out.sdf_probes;
+                    if(!sample(b[0],below_y,b[2],lower_before)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    ++out.sdf_probes;
+                    if(!sample(a[0],below_y,a[2],lower_after)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    if(lower_before<=clearance ||
+                       lower_after>clearance)continue;
+                    double crest_above=0;
+                    ++out.sdf_probes;
+                    if(!sample(a[0],a[1],a[2],crest_above)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    if(crest_above<=clearance)continue;
+                    // Linear SDF crossing is an approximation of the
+                    // VoxelTools solid lip at this local resolution.
+                    const double div=crest_above-lower_after;
+                    if(div<=1e-9)continue;
+                    const double crest=std::clamp(
+                        below_y+spacing*(-lower_after/div),
+                        below_y,a[1]);
+                    const double sill=crest+0.10;
+                    if(sill<minimum_sill-0.05) {
+                        minimum_sill=sill;
+                        crossings.clear();
+                    }
+                    if(sill<=minimum_sill+0.05) {
+                        crossings.push_back({b[0],b[1],b[2],
+                                             a[0],a[1],a[2]});
+                    }
+                    break;
+                }
+            }
+            if(crossings.empty()) {
+                out.open_boundary=true;
+                out.state="domain_horizon_without_physical_sill";
+                return out;
+            }
+            out.physical_sill=true;
+            out.spill_head_m=minimum_sill;
+            for(const auto& crossing:crossings) {
+                if(out.spill_edges.size()>=32)break;
+                out.spill_edges.push_back(crossing);
+                out.spill_frontier.push_back({
+                    (crossing[0]+crossing[3])*0.5,
+                    (crossing[1]+crossing[4])*0.5,
+                    (crossing[2]+crossing[5])*0.5});
+            }
         }
         // Only a new opening ABOVE independently bounded lower
         // contours can certify a transition to the outside domain.
@@ -204,11 +290,9 @@ DomainCertificate survey_local_domain(
         }
         if(breached) {
             out.open_boundary=true;
-            // Centre-to-centre edge at y=(layer centre), plus clearance,
-            // is the observed physical saddle. The capacity reaches the
-            // full layer top, allowing real head pressure over the lip.
-            out.spill_head_m=height-spacing*0.5+0.10;
-            out.state="domain_spill_boundary";
+            // The head threshold is the separately measured rock crest,
+            // never the radius or the last sampled centre height.
+            out.state="domain_physical_spill_sill";
             break;
         }
     }
