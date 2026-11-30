@@ -66,6 +66,12 @@ func _ready() -> void:
     player.set_process_unhandled_input(false)
     control.set_process(false)
     control.set_process_unhandled_input(false)
+    # First carve a local lower receiving pocket with ordinary brushes,
+    # then open the upstream shoreline and progressively connect the channel.
+    # The receiver stays closed until the actual SDF opening is present.
+    var receiving_x:=cx+radius+26.5
+    for depth in [3.75,4.95,6.15,7.35]:
+        _edits.append(Vector3(receiving_x,head-depth,cz))
     # Normal 1.5m gameplay strokes; no 6m artificial test brush.
     # Centre positions follow a manually carvable descending channel.
     # A neighbouring brush overlaps by only 0.3m.
@@ -124,7 +130,7 @@ func _process(_delta: float) -> void:
             _fail("integer mass ledger diverged: "+str(snapshot.get("error","")))
             return
         routes=snapshot.get("routes",[])
-        if _index<=2 and not routes.is_empty():
+        if _index<=6 and not routes.is_empty():
             _pre_aperture_dry=false
             _fail("hydraulic transfer before closed barrier opened")
             return
@@ -249,7 +255,9 @@ func _finish(code: int) -> void:
     if code==0 and mode=="gate":
         if (not _pre_aperture_dry or not _flow_open or
             not _widened or not _closed or not _upstream_dry or
-            _max_receiver<=0 or _first_transfer_ms<=0 or
+            _max_receiver<=0 or
+            (_portal_after<=_portal_before and _sill_after>=_sill_before) or
+            _first_transfer_ms<=0 or
             _first_transfer_ms>250 or _first_visual_ms<=0 or
             _first_visual_ms>500 or _screenshots<2 or
             _source_after>=int(cfg["initial_volume_litres"]) or
