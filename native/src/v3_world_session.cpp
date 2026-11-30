@@ -223,6 +223,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
     ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
     ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
+    ClassDB::bind_method(D_METHOD("dfl4_sdf_probe","world","position"), &V3WorldSession::dfl4_sdf_probe);
     ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
     ClassDB::bind_method(D_METHOD("dfl3_set_gate","owner","open"), &V3WorldSession::dfl3_set_gate);
     ClassDB::bind_method(D_METHOD("open_dfl","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile","fluid_root","fluid_profile"), &V3WorldSession::open_dfl);
@@ -431,6 +432,25 @@ Dictionary V3WorldSession::dfl3_step(WorldBootstrap *world,int64_t elapsed_ns) {
     }catch(const std::exception& e) {
         last_error_=String::utf8(e.what());d["ok"]=false;return d;
     }
+}
+Dictionary V3WorldSession::dfl4_sdf_probe(
+        WorldBootstrap *world,const Vector3 &position) const {
+    Dictionary result;
+    result["known"]=false;
+    result["sdf"]=0.0;
+    if(!state_ || !state_->core || !state_->hydro_enabled ||
+       !world || !state_->bound_world ||
+       state_->bound_world!=world->get_instance_id())
+        return result;
+    const auto revision=state_->core->revision();
+    RevisionedVoxelProbe probe(world,revision);
+    double value=0;
+    const bool known=probe.sample(
+        {position.x,position.y,position.z},revision,value);
+    result["known"]=known;
+    result["sdf"]=known?value:0.0;
+    result["revision"]=static_cast<std::int64_t>(revision);
+    return result;
 }
 Dictionary V3WorldSession::dfl3_snapshot() const {
     Dictionary out;

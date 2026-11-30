@@ -49,6 +49,7 @@ var _split_child_litres:=0
 var _split_baseline_capacity:=0
 var _side_capacity:=0
 var _review_screenshots:Array[String]=[]
+var _sdf_verified_camera_views:=0
 func _ready() -> void:
     runtime=get_parent().get_parent()
     controller=get_parent().get_node("EditController")
@@ -187,6 +188,7 @@ func _finish(exit_code:int,why:String="") -> void:
         "last_snapshot":snap,
         "screenshots":_screenshots,
         "camera_viewpoints":_camera_viewpoints,
+        "sdf_verified_camera_views":_sdf_verified_camera_views,
         "frames_ms":_frame_ms,"solver_ms":_solver_ms,
         "renderer":RenderingServer.get_current_rendering_method(),
         "gpu":RenderingServer.get_video_adapter_name(),
@@ -207,6 +209,20 @@ func _finish(exit_code:int,why:String="") -> void:
             "wet_add_count":_wet_add_count,
             "ledger":snap.get("ledger_exact",false)}))
     get_tree().quit(exit_code)
+func _sdf_air(p:Vector3) -> bool:
+    var result:Dictionary=runtime.session.dfl4_sdf_probe(
+        runtime.world,p)
+    return bool(result.get("known",false)) and float(
+        result.get("sdf",-999.0))>0.30
+func _sdf_clear_ray(eye:Vector3,look_at:Vector3) -> bool:
+    # The camera must not see through solid terrain. Seven distinct,
+    # revision-pinned samples on the actual camera line of sight.
+    if not _sdf_air(eye) or not _sdf_air(look_at):
+        return false
+    for n in range(1,7):
+        if not _sdf_air(eye.lerp(look_at,float(n)/7.0)):
+            return false
+    return true
 func _capture(kind:String) -> void:
     if _capture_in_flight or _stopped:
         return
@@ -214,12 +230,15 @@ func _capture(kind:String) -> void:
     var center:=_position(0.0,float(cfg["lake_radius_m"])+3.0,0.0)
     var head:=float(cfg["lake_head_m"])-1.0
     var proven_route:PackedVector3Array=PackedVector3Array()
+    var receiver_surface:PackedVector3Array=PackedVector3Array()
     var split_surface:PackedVector3Array=PackedVector3Array()
     for item in _last_routes:
         if String(item.get("receiver_id",""))==_first_receiver and not bool(item.get("is_spill",false)):
             center=item.get("receiver_center",center)
             head=float(item.get("receiver_head_m",head))
             proven_route=item.get("points",PackedVector3Array())
+            receiver_surface=item.get(
+                "receiver_surface_triangles",PackedVector3Array())
             break
     if kind=="split":
         for basin in _last_snapshot.get("basins",[]):
@@ -268,6 +287,34 @@ func _capture(kind:String) -> void:
         else:
             eye=Vector3(center.x+0.10,head+0.30,center.z+0.10)
             target=Vector3(center.x-0.50,head-0.10,center.z-0.50)
+    var sdf_eye_verified:=false
+    var sdf_line_verified:=false
+    if kind!="overview":
+        # The Godot side does not infer terrain occupancy from static
+        # mesh or camera height. Ask the C++ Voxel Tools SDF authority.
+        # Target a measured wet triangle when available.
+        var wet_triangles:PackedVector3Array=split_surface if kind=="split" else receiver_surface
+        if wet_triangles.size()>=3:
+            var tri_index:int=3*int(floor(
+                float(wet_triangles.size()-3)/6.0))
+            target=(wet_triangles[tri_index]+wet_triangles[tri_index+1]+
+                wet_triangles[tri_index+2])/3.0+Vector3(0,0.12,0)
+        var best_score:float=-1.0e9
+        for height in [2.7,1.7,0.95,0.55]:
+            for reach in [3.4,2.2,1.25]:
+                for direction in [Vector3(1,0,0),Vector3(-1,0,0),
+                        Vector3(0,0,1),Vector3(0,0,-1)]:
+                    var candidate:Vector3=target+direction*float(reach)+Vector3.UP*float(height)
+                    if not _sdf_clear_ray(candidate,target):
+                        continue
+                    var score:float=float(height)*2.0+float(reach)
+                    if score>best_score:
+                        best_score=score
+                        eye=candidate
+                        sdf_eye_verified=true
+                        sdf_line_verified=true
+        if sdf_line_verified:
+            _sdf_verified_camera_views+=1
     player.global_position=eye
     camera.fov=75.0
     camera.make_current()
@@ -292,7 +339,9 @@ func _capture(kind:String) -> void:
     _camera_viewpoints.append({
         "kind":kind,"eye":eye,"target":target,"head_m":head,
         "water_visible_candidate":kind!="overview",
-        "view_provenance":"certified SDF link nodes or detached SDF water triangle" if kind!="overview" else "high terrain overview",
+        "view_provenance":"voxel-authoritative SDF-probed line of sight" if sdf_line_verified else "fallback not certified",
+        "camera_sdf_air":sdf_eye_verified,
+        "camera_sdf_line_of_sight":sdf_line_verified,
         "frame_gpu_synchronized":true
     })
     _capture_in_flight=false
@@ -452,6 +501,8 @@ func _process(_delta:float) -> void:
                 _fail("SPLIT_MERGE_PROOF_MISSING")
             elif _review_screenshots.size()<3 or _screenshots.size()<4:
                 _fail("MISSING_VISUAL_EVIDENCE")
+            elif _sdf_verified_camera_views<1:
+                _fail("NO_UNOBSTRUCTED_VOXEL_SDF_CAMERA")
             else:
                 _finish(0)
     if elapsed>145.0:_fail("SCENARIO_TIMEOUT")

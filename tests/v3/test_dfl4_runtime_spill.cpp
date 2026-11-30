@@ -177,13 +177,13 @@ int main(){
                    flow.core().link(third).portal.destination).head()
              <<"\\n";
     for(int i=1;i<=8;++i) {
-        const auto p=target.receiver;
+        const auto bridge_from=target.receiver;
         const double fraction=static_cast<double>(i)/9.0;
-        const WorldPoint q=c;
+        const WorldPoint bridge_to=c;
         brush(flow,terrain,{
-            p.x+(q.x-p.x)*fraction,
+            bridge_from.x+(bridge_to.x-bridge_from.x)*fraction,
             terrain.recipe.head-3.3,
-            p.z+(q.z-p.z)*fraction});
+            bridge_from.z+(bridge_to.z-bridge_from.z)*fraction});
     }
     step(flow,terrain,450);
     std::set<std::pair<Id,Id>> pairs;

@@ -39,6 +39,9 @@ public:
     bool dfl4_enable_domains(bool enabled);
     Dictionary dfl3_step(WorldBootstrap *world,int64_t elapsed_ns);
     Dictionary dfl3_snapshot() const;
+    // Read-only, revision-pinned terrain authority for camera/visual
+    // evidence; UNKNOWN is never inferred to be air.
+    Dictionary dfl4_sdf_probe(WorldBootstrap *world,const Vector3 &position) const;
     bool dfl3_has_flow() const;
     bool dfl3_set_gate(const String &owner,bool open);
     String get_fluid_json() const;
