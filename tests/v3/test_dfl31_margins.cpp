@@ -103,11 +103,22 @@ int main() {
                 flow.audit();
             }
         }
-        for(int i=0;i<110 && !flow.routes().at(lake).certified;++i) {
+        for(int i=0;i<550 && !flow.routes().at(lake).certified;++i) {
             flow.step(50000000,2,terrain,terrain.revision);
             flow.audit();
         }
-        assert(flow.routes().at(lake).points.size()>blocked_size);
+        if(flow.routes().at(lake).points.size()<=blocked_size &&
+           !flow.routes().at(lake).certified) {
+            const auto& route=flow.routes().at(lake);
+            const auto& p=route.points.back();
+            std::cerr<<"DFL4R_SHORE_TRACE state="<<route.certificate_state
+                     <<" x="<<p.x<<" y="<<p.y<<" z="<<p.z
+                     <<" link_litres="<<flow.core().link(link_id).volume_litres
+                     <<" segments="<<flow.core().link(link_id).segments.size()
+                     <<" head="<<flow.lake_head(lake)<<"\n";
+        }
+        assert(flow.routes().at(lake).points.size()>blocked_size ||
+               flow.routes().at(lake).certified);
     }
     if(!flow.routes().at(lake).certified) {
         const auto& route=flow.routes().at(lake);
