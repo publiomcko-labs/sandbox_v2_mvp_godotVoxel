@@ -682,6 +682,73 @@
           "status": "PASS",
           "run_id": 46334263275
         }
+      },
+      "dfl32": {
+        "status": "PASS",
+        "date": "2026-11-30",
+        "validated_commit": "e93ef6676888047e3f335bff204c455add2bf54a",
+        "core_runtime_commit": "32fbca728ecef94c6713c95d7dfac67547076806",
+        "run_ids": {
+          "core": 46340543437,
+          "native": 46408654644,
+          "gpu": 46408654644,
+          "camera_proof": 46411901825
+        },
+        "artifact_ids": {
+          "native": 15373908654,
+          "gpu": 15374586210,
+          "camera_proof": 15376220217
+        },
+        "environment": {
+          "gpu": "NVIDIA GeForce GTX 1050 Ti",
+          "render": "GL Compatibility",
+          "resolution": "1920x1080",
+          "seed": 20261119,
+          "brush_radius_m": 1.5,
+          "native_sha256": "004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52",
+          "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+          "gpu_artifact_sha256": "3286a9cc852b4a4ba3dac5276b697c3a5fa992860fad610ae5da716d96aced18"
+        },
+        "gates": {
+          "core_gcc_msvc": "PASS",
+          "native_headless": "PASS",
+          "gpu_geometry_cases": "PASS 10/10",
+          "normal_controller_brushes": "PASS all accepted or verified no_effect",
+          "short": "PASS receiver 7302L",
+          "curved": "PASS lateral 4.584m receiver 7966L",
+          "vertical_drop": "PASS 13 accepted +1 no_effect of 14 strokes; receptor 7072L",
+          "north_south": "PASS",
+          "incomplete_barrier": "PASS 0L admitted",
+          "widen_during_flow": "PASS portal 4.50->8.25 m2",
+          "roof_open": "PASS mesh and receiver published",
+          "drain": "PASS gate closed upstream dry",
+          "ledger_exact": "PASS all stages",
+          "paired_performance": "PASS 12s warmup and 34s, identical normal brushes",
+          "first_transfer_ms": 50.899,
+          "first_visual_ms": 83.145,
+          "solver_p95_ms": 0.0084,
+          "publication_p95_ms": 0.186,
+          "fps_loss_pct": 0.34014589165861747,
+          "p95_delta_ms": 0.348,
+          "p99_delta_ms": 0.751,
+          "active_window_frames": 2032,
+          "active_window_admitted_litres": 11302,
+          "max_on_frame_interval_ms": 159.105,
+          "maximum_synchronous_screenshot_ms": 748.695
+        },
+        "methodology": "Unmodified independent physical fixtures via normal V3EditController radius1.5m; revisioned trilinear authoritative VoxelTool SDF; 3D local incremental discovery; screenshot time excluded from 12..46s FPS window; stricter physical receiver location gate; no artificial no_effect revisions",
+        "limitations": [
+          "One isolated ON frame interval of 159.105ms remains unexplained (p95/p99 gates pass); screenshot capture costs 540-748ms separated outside timed window",
+          "Automated mesh publication and camera proof do not replace human judgment of unconstrained visible fluid surface",
+          "Tests call real EditController._do_edit not actual mouse raycast",
+          "Dynamic hydraulic save/reopen remains blocked until DFL5",
+          "DFL4 capacity remapping, split/merge and solid edits in occupied water remain blocked",
+          "No claim that the V3.4 overall project has passed DFL6"
+        ],
+        "visual_review": "PENDING_HUMAN",
+        "launcher_validation": {
+          "status": "PENDING"
+        }
       }
     }
   ]
