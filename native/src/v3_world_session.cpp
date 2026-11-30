@@ -167,10 +167,10 @@ public:
             // fallback still only reads a valid, local 2x2x2 resident area.
             if(!tool->is_area_editable(AABB(Vector3(voxel),Vector3(2,2,2))))
                 return false; // UNKNOWN never means air.
-            Ref<VoxelBuffer> small;small.instantiate();
-            small->create(2,2,2);
-            tool->copy(voxel,small,1<<VoxelBuffer::CHANNEL_SDF,false);
-            result=interpolated(small,0,0,0,fx,fy,fz);
+            Ref<VoxelBuffer> mini_buffer;mini_buffer.instantiate();
+            mini_buffer->create(2,2,2);
+            tool->copy(voxel,mini_buffer,1<<VoxelBuffer::CHANNEL_SDF,false);
+            result=interpolated(mini_buffer,0,0,0,fx,fy,fz);
             return std::isfinite(result);
         }();
         elapsed_us_+=Time::get_singleton()->get_ticks_usec()-started;
