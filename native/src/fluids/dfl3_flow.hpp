@@ -79,7 +79,14 @@ class FlowRuntime {
     StaticRecipe recipe_;
     Core core_{8};
     std::map<Id,Route> routes_;
-    struct Candidate {BreachPlan plan; bool queued=false;};
+    struct Candidate {
+        BreachPlan plan;
+        bool queued=false;
+        int last_failed_at=-1;
+        double last_sdf=0;
+        std::uint64_t checked_revision=0;
+        std::size_t checks=0;
+    };
     std::map<Id,Candidate> candidates_;
     std::deque<Id> candidate_queue_;
     std::size_t activations_=0;
@@ -109,6 +116,24 @@ public:
     std::uint64_t total_delivered() const {return total_delivered_;}
     std::size_t pending_openings() const {return candidate_queue_.size();}
     std::size_t activation_count() const {return activations_;}
+    struct OpeningDiagnostic {
+        int failed_at=-1;
+        double sdf=0;
+        std::uint64_t revision=0;
+        std::size_t checks=0;
+        WorldPoint mouth;
+    };
+    std::vector<OpeningDiagnostic> opening_diagnostics() const {
+        std::vector<OpeningDiagnostic> rows;
+        for(const auto& [id,c]:candidates_) {
+            (void)id;
+            if(c.checks)
+                rows.push_back({c.last_failed_at,c.last_sdf,
+                                c.checked_revision,c.checks,c.plan.mouth});
+        }
+        return rows;
+    }
+
     Preflight preflight(WorldPoint edit,double radius,bool add,
                         std::uint64_t revision,SdfAuthority&) const {
         Preflight out;
@@ -252,8 +277,13 @@ public:
                 if(!routes_.contains(it->second.plan.lake_id)) {
                     bool unknown=false;
                     std::size_t probes=0;
+                    int bad=-1;double value=0;
                     const bool open=opening_ready(it->second.plan,authority,revision,
-                                                  probes,unknown);
+                                                  probes,unknown,bad,value);
+                    it->second.last_failed_at=bad;
+                    it->second.last_sdf=value;
+                    it->second.checked_revision=revision;
+                    ++it->second.checks;
                     report.aperture_probes+=probes;
                     if(open) {
                         create_route(it->second.plan,revision);
@@ -315,7 +345,8 @@ public:
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
     bool opening_ready(const BreachPlan& plan,SdfAuthority& sdf,
-                       std::uint64_t rev,std::size_t& probes,bool& unknown) const {
+                       std::uint64_t rev,std::size_t& probes,bool& unknown,
+                       int& bad,double& last_value) const {
         // Six samples along the shore crossing (0.9–1m spacing). Testing
         // post-edit data means individual brushes can be safely incomplete.
         // A single solid or UNKNOWN voxel never becomes a phantom portal.
@@ -325,8 +356,12 @@ private:
             p.y=recipe_.head-0.25-0.02*static_cast<double>(i);
             double value=0;
             ++probes;
-            if(!sdf.sample(p,rev,value)) {unknown=true;return false;}
-            if(value<=0.15)return false;
+            if(!sdf.sample(p,rev,value)) {
+                unknown=true;bad=i;last_value=0;return false;
+            }
+            if(value<=0.15) {
+                bad=i;last_value=value;return false;
+            }
         }
         return true;
     }

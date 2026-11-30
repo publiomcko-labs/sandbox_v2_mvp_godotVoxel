@@ -431,6 +431,17 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         }
         out["accepted_usec"]=state_->hydro_accepted_us;
         out["pending_openings"]=static_cast<int64_t>(flow.pending_openings());
+        Array opening_debug;
+        for(const auto& d:flow.opening_diagnostics()) {
+            Dictionary entry;
+            entry["failed_sample"]=d.failed_at;
+            entry["sdf"]=d.sdf;
+            entry["revision"]=static_cast<int64_t>(d.revision);
+            entry["checks"]=static_cast<int64_t>(d.checks);
+            entry["mouth"]=Vector3(d.mouth.x,d.mouth.y,d.mouth.z);
+            opening_debug.push_back(entry);
+        }
+        out["opening_diagnostics"]=opening_debug;
         out["activation_count"]=static_cast<int64_t>(flow.activation_count());
         out["routes"]=routes;
         out["lake_heads"]=lakes;
