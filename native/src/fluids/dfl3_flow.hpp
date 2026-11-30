@@ -67,6 +67,7 @@ struct Route {
     WorldPoint certificate_position;
     WorldPoint receiver;
     WorldPoint last_edit;
+    std::uint64_t last_edit_tick=0;
     WorldPoint lake_center;
     std::vector<double> half_widths;
     double receiver_radius_m=0;
@@ -237,6 +238,7 @@ public:
             if(!route.certified) {
                 route.revision=revision;
                 route.blocked_revision=0;
+                route.last_edit_tick=tick_counter_;
             }
             if(plan.touches_water) {route.portal_dirty=true;route.last_edit=plan.edit;}
         }
@@ -524,6 +526,7 @@ private:
         Route route;
         route.id=id;route.source=p.lake_id;route.placeholder=pending;
         route.direction=p.direction;route.lake_center=p.center;route.revision=revision;
+        route.last_edit_tick=tick_counter_;
         route.points=p.certified_path;
         route.visual_points=route.points;
         route.half_widths.assign(route.points.size()-1,0.30);
@@ -750,6 +753,16 @@ private:
         if(core_.reservoir_count()>=128) {
             route.certificate_state="receiver_budget";return false;
         }
+        // A normal user brush gesture is a sequence of 1.5m strokes.
+        // Keep a geometrically eligible pocket provisional until that
+        // sequence becomes quiescent. The inlet continues to debit/advance
+        // immediately; only finite basin ownership is delayed, preventing
+        // DFL4-only remapping while the player is still sculpting it.
+        constexpr std::uint64_t quiet_ticks=16; // 0.8s at Core 20Hz
+        if(tick_counter_-route.last_edit_tick<quiet_ticks) {
+            route.certificate_state="receiver_stabilizing";
+            return false;
+        }
         route.certificate_bottom_m=bottom;
         route.certificate_position=end;
         route.certificate_probe_sdf=1.0;
@@ -781,7 +794,7 @@ private:
                       end.z-route.lake_center.z)>=recipe_.radius+1.0 &&
            end.y<recipe_.head-0.8) {
             if(certify_local_receiver(route,sdf,rev))return;
-            if(route.unavailable)return;
+            if(route.unavailable || route.certificate_state=="receiver_stabilizing")return;
         }
         // Try both short face steps for tight bends and longer straight
         // strokes where all intervening SDF samples are open; the 64-segment
@@ -854,6 +867,7 @@ private:
             return;
         }
         if(certify_local_receiver(route,sdf,rev))return;
+        if(route.certificate_state=="receiver_stabilizing")return;
         if(!route.unavailable) {
             route.blocked_revision=rev;
             if(route.certificate_state=="adaptive_advance" ||
