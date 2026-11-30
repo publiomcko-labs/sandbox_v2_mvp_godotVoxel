@@ -16,6 +16,9 @@ var _attempted:=0
 var _rejected:=0
 var _brush_outcomes: Array[Dictionary]=[]
 var _capture_ms: Array[float]=[]
+var _capture_view: String=""
+var _capture_ready_frame:=0
+var _frame_index:=0
 var _start_us:=0
 var _stopped:=false
 var _route_seen:=false
@@ -179,6 +182,38 @@ func _brush(point: Vector3) -> bool:
         " at="+str(point)+" status="+str(status.text))
     return true
 
+# Observational camera positions only. No alteration to the authored 1.5m
+# brushes, SDF geometry, hydraulic path, or receiver ownership. Evidence
+# from within a verified air corridor avoids terrain occluding the surface.
+func _camera_view(tag: String) -> void:
+    var player: Node3D=get_parent().get_node("Player")
+    var camera: Camera3D=player.get_node("Camera3D")
+    if tag=="receiver" and bool(_last_route.get("certified",false)):
+        var center: Vector3=_last_route["receiver_center"]
+        var surface:=float(_last_route.get("receiver_head_m",center.y+0.6))
+        player.global_position=Vector3(center.x,surface+0.24,center.z+0.2)
+        camera.look_at(Vector3(center.x,surface-0.22,center.z),Vector3.UP)
+        return
+    if tag=="flow" and _last_route.has("points"):
+        var points: PackedVector3Array=_last_route["points"]
+        var visible: PackedVector3Array=_last_route.get("visual_points",PackedVector3Array())
+        if points.size()>4 and visible.size()==points.size():
+            var mid:=clampi(points.size()/2,2,points.size()-3)
+            player.global_position=visible[mid]+Vector3(0,0.12,0)
+            camera.look_at(visible[mid+2]-Vector3(0,0.18,0),Vector3.UP)
+            return
+    player.global_position=_focus+Vector3(0,19,13)
+    camera.look_at(_focus,Vector3.UP)
+
+func _capture_from_view(tag: String) -> void:
+    if _capture_view!=tag:
+        _camera_view(tag)
+        _capture_view=tag
+        _capture_ready_frame=_frame_index+3
+    elif _frame_index>=_capture_ready_frame:
+        _capture(tag)
+        _capture_view=""
+
 func _capture(tag: String) -> void:
     var capture_started:=Time.get_ticks_usec()
     var path:=OS.get_environment("DFL32_SCREENSHOT_ROOT").path_join(
@@ -194,6 +229,7 @@ func _capture(tag: String) -> void:
 
 func _process(_delta: float) -> void:
     if _stopped:return
+    _frame_index+=1
     var now:=Time.get_ticks_usec()
     var elapsed:=float(now-_start_us)/1000000.0
     var due:=2.5+0.36*float(_index)
@@ -279,20 +315,20 @@ func _process(_delta: float) -> void:
     var paired:=scenario in ["open_sky","open_sky_off"]
     if paired:
         if elapsed>46.3 and _screenshot_count==0:
-            _capture("flow")
+            _capture_from_view("flow")
         if elapsed>47.0 and _screenshot_count==1:
-            _capture("result")
+            _capture_from_view("result")
         if _receiver_litres>0 and elapsed>47.6 and _screenshot_count==2:
-            _capture("receiver")
+            _capture_from_view("receiver")
         if elapsed>49.0:
             _finish(0)
     else:
         if elapsed>26.0 and _screenshot_count==0:
-            _capture("flow")
+            _capture_from_view("flow")
         if elapsed>28.0 and _screenshot_count==1:
-            _capture("result")
+            _capture_from_view("result")
         if _receiver_litres>0 and elapsed>29.0 and _screenshot_count==2:
-            _capture("receiver")
+            _capture_from_view("receiver")
         if elapsed>31.0:
             _finish(0)
 
