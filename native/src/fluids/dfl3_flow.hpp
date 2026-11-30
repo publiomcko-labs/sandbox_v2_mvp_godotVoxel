@@ -1199,40 +1199,114 @@ private:
             }
             return false;
         };
-        const double spacing=route.domain_spacing_m;
+        // Use precisely the same SDF floor crossing and vertical
+        // resolution as the post-edit authoritative certificate. Using
+        // the OLD floor in the preflight falsely overstated capacity and
+        // could otherwise discover an overflow after VoxelTools mutated.
+        double bottom=tip.y;
+        double air_sdf=tip_sdf;
+        double last_air_y=tip.y;
+        bool solid_floor=false;
+        for(int j=1;j<=32;++j) {
+            const double y=tip.y-0.5*j;
+            double value=0;
+            if(!post(tip.x,y,tip.z,value)) {
+                out.reason="DFL4_B: post-CSG floor SDF UNKNOWN";
+                return;
+            }
+            if(value>0.16) {
+                last_air_y=y;
+                air_sdf=value;
+                continue;
+            }
+            if(value>-0.12)continue;
+            const double fraction=std::clamp(
+                air_sdf/(air_sdf-value),0.0,1.0);
+            bottom=last_air_y-(last_air_y-y)*fraction+0.20;
+            double clear=0;
+            if(!post(tip.x,bottom,tip.z,clear)) {
+                out.reason="DFL4_B: crossing sample UNKNOWN";
+                return;
+            }
+            if(clear<=0.16)bottom=last_air_y;
+            if(!post(tip.x,bottom,tip.z,clear) || clear<=0.16) {
+                out.reason="DFL4_B: projected floor not air";
+                return;
+            }
+            solid_floor=true;
+            break;
+        }
+        if(!solid_floor) {
+            out.reason="DFL4_B: post-CSG receiver has no certified floor";
+            return;
+        }
+        const double upper=recipe_.head-0.08;
+        const double spacing=upper-bottom<2.0?0.50:0.75;
+        const double prior_spacing=route.domain_spacing_m;
+        if(upper-bottom<spacing) {
+            out.reason="DFL4_B: post-CSG shallow basin not measurable";
+            return;
+        }
         auto next=survey_local_domain(
             route.receiver.x,route.receiver.z,
-            route.certificate_bottom_m,recipe_.head-0.08,
-            spacing,11,4096,post,upstream);
+            bottom,upper,spacing,11,4096,post,upstream,basin.head());
         if(!next.certified() || next.open_boundary) {
             out.reason="DFL4_B: post-CSG basin unresolved "+next.state;
             return;
         }
         // A wet cell still free but no longer connected to the saved basin
         // would require a real split owner. Never teleport its litres away.
-        std::set<std::tuple<int,int,int>> connected;
-        const auto key=[&](double x,double z,double h) {
-            return std::make_tuple(
+        std::set<DomainCell> connected(
+            next.wet_connected_cells.begin(),
+            next.wet_connected_cells.end());
+        if(basin.litres>0 && connected.empty()) {
+            out.reason="DFL4_B: wet domain below local SDF survey resolution";
+            return;
+        }
+        const auto belongs=[&](WorldPoint p)->bool {
+            const DomainCell near{
                 static_cast<int>(std::llround(
-                    (x-route.receiver.x)/spacing)),
+                    (p.x-route.receiver.x)/spacing)),
                 static_cast<int>(std::llround(
-                    (h-route.certificate_bottom_m)/spacing)),
+                    (p.y-bottom)/spacing-0.5)),
                 static_cast<int>(std::llround(
-                    (z-route.receiver.z)/spacing)));
+                    (p.z-route.receiver.z)/spacing))
+            };
+            for(int dx=-1;dx<=1;++dx)
+                for(int dy=-1;dy<=1;++dy)
+                    for(int dz=-1;dz<=1;++dz) {
+                        const DomainCell cell{
+                            near.x+dx,near.y+dy,near.z+dz};
+                        if(!connected.contains(cell))continue;
+                        const WorldPoint center{
+                            route.receiver.x+spacing*cell.x,
+                            bottom+spacing*(cell.y+0.5),
+                            route.receiver.z+spacing*cell.z};
+                        if(length(center-p)>spacing*1.55)continue;
+                        bool clear=true;
+                        for(double t:{0.25,0.5,0.75}) {
+                            const auto v=p+(center-p)*t;
+                            double sdf_value=0;
+                            if(!post(v.x,v.y,v.z,sdf_value) ||
+                               sdf_value<=0.16) {
+                                clear=false;break;
+                            }
+                        }
+                        if(clear)return true;
+                    }
+            return false;
         };
-        for(const auto& layer:next.slices)
-            for(const auto& [x,z]:layer.centers_xz)
-                connected.insert(key(x,z,layer.head));
         bool splitting=false;
         for(const auto& layer:route.domain_slices) {
-            if(layer.head>basin.head()+spacing*0.5)break;
+            if(layer.head>basin.head()+prior_spacing*0.5)break;
             for(const auto& [x,z]:layer.centers_xz) {
+                const WorldPoint p{x,layer.head-prior_spacing*0.5,z};
                 double value=0;
-                if(!post(x,layer.head-spacing*0.5,z,value)) {
-                    out.reason="DFL4_B: disconnected wet cell UNKNOWN";return;
+                if(!post(p.x,p.y,p.z,value)) {
+                    out.reason="DFL4_B: disconnected wet cell UNKNOWN";
+                    return;
                 }
-                if(value>0.16 &&
-                   !connected.contains(key(x,z,layer.head)))
+                if(value>0.16 && !belongs(p))
                     splitting=true;
             }
         }
@@ -1258,19 +1332,13 @@ private:
                 // before treating this as a split. Never create an owner
                 // from a false-negative membership test.
                 bool common=false;
-                for(const auto& old_level:part.components.front().slices) {
-                    for(const auto& new_level:next.slices) {
-                        if(std::abs(old_level.head-new_level.head)>
-                           spacing*0.65)continue;
-                        for(const auto& [x,z]:old_level.centers_xz) {
-                            for(const auto& [xx,zz]:new_level.centers_xz) {
-                                if(std::hypot(x-xx,z-zz)<=spacing*0.51) {
-                                    common=true;break;
-                                }
-                            }
-                            if(common)break;
+                for(const auto& layer:part.components.front().slices) {
+                    for(const auto& [x,z]:layer.centers_xz) {
+                        const WorldPoint p{
+                            x,layer.head-prior_spacing*0.5,z};
+                        if(belongs(p)) {
+                            common=true;break;
                         }
-                        if(common)break;
                     }
                     if(common)break;
                 }

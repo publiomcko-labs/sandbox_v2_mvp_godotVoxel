@@ -12,6 +12,7 @@
 #include <string>
 #include <tuple>
 #include <vector>
+#include <limits>
 
 namespace sandbox::fluids {
 struct DomainCell {
@@ -32,6 +33,11 @@ struct DomainCertificate {
     double bottom_m=0,top_m=0,spill_head_m=0;
     bool unknown=false,open_boundary=false,source_aperture=false;
     std::size_t sdf_probes=0,connected_cells=0;
+    // One bounded, revisioned connected air component only up to the
+    // current physical water head. This is a geometric certificate, not
+    // a lattice of liquid state or an active solver.
+    std::vector<DomainCell> wet_connected_cells;
+    double wet_survey_top_m=0;
     bool certified() const {return capacity.size()>=2 && !unknown;}
 };
 // SDF sampler(x,y,z, sdf) is true only for known authoritative terrain;
@@ -41,7 +47,8 @@ template<class Sampler,class SourceCut>
 DomainCertificate survey_local_domain(
         double anchor_x,double anchor_z,double bottom,double upper,
         double spacing,int horizontal_radius,
-        std::size_t max_cells,Sampler&& sample,SourceCut&& source_cut) {
+        std::size_t max_cells,Sampler&& sample,SourceCut&& source_cut,
+        double wet_head=std::numeric_limits<double>::infinity()) {
     ensure(spacing>=0.35 && spacing<=1.5 &&
            horizontal_radius>=3 && horizontal_radius<=24 &&
            max_cells>=64 && max_cells<=8192 &&
@@ -161,6 +168,11 @@ DomainCertificate survey_local_domain(
             }
         }
         out.connected_cells=std::max(out.connected_cells,visited.size());
+        if(height<=wet_head+spacing*0.35) {
+            out.wet_connected_cells.assign(
+                visited.begin(),visited.end());
+            out.wet_survey_top_m=height;
+        }
         if(volume>out.capacity.back().litres) {
             out.capacity.push_back({height,volume});
             footprint.connected_volume=volume;
