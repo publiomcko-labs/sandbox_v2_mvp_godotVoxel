@@ -122,12 +122,31 @@ func _prepare(next_phase:String) -> void:
         for side in [-1.2,0.0,1.2]:
             _strokes.append(_position(0.62,r+3.0,head-5.55,float(side)))
     elif phase=="bridge_first_third" or phase=="bridge_third_fourth":
-        var from_angle:=0.0 if phase=="bridge_first_third" else 0.31
-        var to_angle:=0.31 if phase=="bridge_first_third" else 0.62
-        # Geometry-authored arc. Not based on the discovered link waypoints.
-        for i in range(1,9):
-            _strokes.append(_position(
-                lerpf(from_angle,to_angle,float(i)/9.0),r+3.0,head-3.3))
+        var origin_owner:=_first_receiver if phase=="bridge_first_third" else _chain_third_owner
+        var dest_owner:=_chain_third_owner if phase=="bridge_first_third" else _chain_fourth_owner
+        # A user opens a physical passage BETWEEN real, SDF-certified
+        # receiving basins. Use surveyed basin centres for endpoints,
+        # not any solver path/waypoint; brushes remain normal radius 1.5m.
+        var origin:=Vector3.ZERO
+        var destination:=Vector3.ZERO
+        var have_origin:=false
+        var have_destination:=false
+        for item in _last_routes:
+            var owner_id:=String(item.get("receiver_id",""))
+            if bool(item.get("is_spill",false)):continue
+            if owner_id==origin_owner:
+                origin=item.get("receiver_center",origin)
+                have_origin=true
+            if owner_id==dest_owner:
+                destination=item.get("receiver_center",destination)
+                have_destination=true
+        if not have_origin or not have_destination:
+            _fail("CHAIN_PHYSICAL_BASIN_CENTER_UNAVAILABLE")
+            return
+        for i in range(1,11):
+            var midpoint:Vector3=origin.lerp(destination,float(i)/11.0)
+            midpoint.y=head-3.3
+            _strokes.append(midpoint)
     elif phase=="side":
         # Use exactly the normal 1.5 m player brush positions from the
         # physical GCC/MSVC gate; not generated from a solver path.
