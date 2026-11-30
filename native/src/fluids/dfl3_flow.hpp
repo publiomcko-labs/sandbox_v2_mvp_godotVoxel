@@ -587,7 +587,13 @@ private:
             outlet_count(p.lake_id)==0?0:bin);
         const Id pending=id+":unresolved";
         ensure(!source_exists(pending),"duplicate geometric outlet identity");
-        core_.add_fixed_head(pending,"hydro:water",-100);
+        // The unresolved endpoint is NOT a -100m infinite sink. Its head
+        // tracks the last physically certified air level of this link.
+        // Parcels remain owned by the provisional link until a real finite
+        // receiving domain is certified.
+        ensure(!p.certified_path.empty(),"missing certified provisional tip");
+        core_.add_fixed_head(pending,"hydro:water",
+                             p.certified_path.back().y);
         Portal portal;
         portal.id=id;portal.source=p.lake_id;
         portal.destination=pending;portal.material_id="hydro:water";
@@ -1156,6 +1162,7 @@ private:
                 base=p;++committed;
             }
             if(committed>0) {
+                core_.set_fixed_head(route.placeholder,route.points.back().y);
                 route.revision=rev;
                 route.certificate_state="adaptive_lookahead";
                 return;
