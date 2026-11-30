@@ -763,23 +763,11 @@ private:
             volume=checked_sum(volume,added);
             capacity.push_back({y,volume});
         }
-        // A transient brush notch is a conduit, not a separate basin. The
-        // terminal SDF section must expand beyond the measured inlet width;
-        // otherwise certifying it would freeze normal subsequent excavation
-        // as a protected finite owner. This criterion is relative to the
-        // local hydraulic aperture, never a minimum path distance.
-        const double inlet_halfwidth=route.half_widths.empty()?0.3:
-            route.half_widths.front();
-        // An irregular basin may have one narrow direction (its entrance).
-        // Use its measured cross-sectional area, not the smallest radial
-        // ray, to distinguish it from a transient narrow brush notch.
-        constexpr double pi_area=3.14159265358979323846;
-        const double effective_radius=std::sqrt(std::max(0.0,upper_area)/pi_area);
-        if(effective_radius<std::max(1.05,inlet_halfwidth*1.40) ||
-           volume<500) {
-            route.certificate_state="receiver_still_conduit";
-            return false;
-        }
+        // A real, bounded SDF depression is a valid receiver even when it
+        // fits within a few ordinary 1.5m brushes. Do not impose a minimum
+        // radius, 24m path, or fabricated fixed litre capacity. Its sampled
+        // ring, floor and integral C(h) determine ownership. A short edit
+        // quiescence (below) prevents claiming it mid-gesture.
         if(core_.reservoir_count()>=128) {
             route.certificate_state="receiver_budget";return false;
         }
