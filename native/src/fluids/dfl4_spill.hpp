@@ -175,13 +175,15 @@ SpillProof certify_spill_corridor(SpillPoint a,SpillPoint b,
         if(i+1==out.path.size())break;
         std::size_t next=i+1;
         for(std::size_t j=i+2;j<out.path.size();++j) {
-            const auto& a=out.path[i];
-            const auto& b=out.path[j];
-            const double dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+            const auto& start_point=out.path[i];
+            const auto& end_point=out.path[j];
+            const double dx=end_point.x-start_point.x,
+                dy=end_point.y-start_point.y,
+                dz=end_point.z-start_point.z;
             if(dx*dx+dy*dy+dz*dz>
                max_shortcut_m*max_shortcut_m+1e-9)
                 continue;
-            if(safe_diagonal(a,b))next=j;
+            if(safe_diagonal(start_point,end_point))next=j;
         }
         i=next;
     }
