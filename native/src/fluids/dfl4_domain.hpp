@@ -38,6 +38,9 @@ struct DomainCertificate {
     // a lattice of liquid state or an active solver.
     std::vector<DomainCell> wet_connected_cells;
     double wet_survey_top_m=0;
+    // Revisioned, bounded air midpoints through the first outward
+    // sill. Geometry metadata only: no owner, parcels or fluid cells.
+    std::vector<std::array<double,3>> spill_frontier;
     bool certified() const {return capacity.size()>=2 && !unknown;}
 };
 // SDF sampler(x,y,z, sdf) is true only for known authoritative terrain;
@@ -128,10 +131,6 @@ DomainCertificate survey_local_domain(
                 if(next_sdf<=clearance)continue;
                 const bool outside=std::abs(next.x)>horizontal_radius ||
                                    std::abs(next.z)>horizontal_radius;
-                if(outside) {
-                    breached=true;
-                    continue;
-                }
                 double middle=0;
                 ++out.sdf_probes;
                 if(!sample((origin[0]+dest[0])*0.5,
@@ -142,16 +141,25 @@ DomainCertificate survey_local_domain(
                     return out;
                 }
                 if(middle<=clearance)continue;
+                if(outside) {
+                    // Two air *centres* separated by solid are NOT an
+                    // open spill corridor. Only the certified midpoint
+                    // can register a real open boundary.
+                    breached=true;
+                    if(out.spill_frontier.size()<64)
+                        out.spill_frontier.push_back({
+                            (origin[0]+dest[0])*0.5,
+                            (origin[1]+dest[1])*0.5,
+                            (origin[2]+dest[2])*0.5});
+                    continue;
+                }
                 visited.insert(next);
                 queue.push_back(next);
             }
         }
-        if(breached) {
-            out.open_boundary=true;
-            out.spill_head_m=height;
-            out.state="domain_spill_boundary";
-            break;
-        }
+        // The last bounded wet layer belongs to the same owner up to the
+        // physically certified saddle. Not integrating it would cap C(h)
+        // *below* the spill lip and make release unreachable by head.
         Litres volume=0;
         DomainFootprint footprint;
         footprint.head=height;
@@ -177,6 +185,15 @@ DomainCertificate survey_local_domain(
             out.capacity.push_back({height,volume});
             footprint.connected_volume=volume;
             out.slices.push_back(std::move(footprint));
+        }
+        if(breached) {
+            out.open_boundary=true;
+            // Centre-to-centre edge at y=(layer centre), plus clearance,
+            // is the observed physical saddle. The capacity reaches the
+            // full layer top, allowing real head pressure over the lip.
+            out.spill_head_m=height-spacing*0.5+0.10;
+            out.state="domain_spill_boundary";
+            break;
         }
     }
     if(out.capacity.size()<2) {

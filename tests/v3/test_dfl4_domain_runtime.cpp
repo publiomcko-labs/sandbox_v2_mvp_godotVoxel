@@ -95,6 +95,44 @@ static void spill_real_csg_gate() {
              <<" segments="<<open.path.size()-1<<"\\n";
 }
 
+
+static void sdf_boundary_must_have_real_crossing_and_filled_lip() {
+    constexpr double spacing=0.75;
+    const auto cut=[](double,double,double){return false;};
+    const auto roof=[](double x,double y,double z,double& value) {
+        // Only the upward right-hand arm can leave the 3-cell
+        // local horizon. No other side is an open boundary.
+        const bool bounded=std::abs(z)<=1.65 && x>=-2.4 && x<2.5;
+        const bool outer=y>0.40 && x>=2.5 && x<=3.3 &&
+                         std::abs(z)<=0.80;
+        value=(y>=-1.0 && y<=2.0 && (bounded||outer))?2.5:-2.5;
+        return true;
+    };
+    auto known=survey_local_domain(0.0,0.0,-1.0,2.0,spacing,
+                                  3,1024,roof,cut);
+    assert(known.certified());
+    assert(known.open_boundary);
+    assert(!known.spill_frontier.empty());
+    assert(known.capacity.back().head_m>known.spill_head_m+0.16);
+    assert(known.spill_head_m>0.40);
+    const auto wall=[](double x,double y,double z,double& value) {
+        // Centres x=2.25 and x=3.0 are in different air bodies;
+        // the solid sheet between 2.5 and 2.75 forbids a spill.
+        const bool inside=x>=-2.4 && x<2.50 &&
+                          std::abs(z)<=1.65;
+        const bool separated=x>2.75 && x<=3.3 &&
+                             std::abs(z)<=0.80;
+        value=(y>=-1.0 && y<=2.0 && (inside||separated))?2.5:-2.5;
+        return true;
+    };
+    known=survey_local_domain(0.0,0.0,-1.0,2.0,spacing,
+                              3,1024,wall,cut);
+    assert(known.certified());
+    assert(!known.open_boundary);
+    assert(known.spill_frontier.empty());
+    std::cout<<"DFL4_C_SPILL_BOUNDARY_MIDPOINT_AND_LIP_PASS"<<"\\n";
+}
+
 int main() {
     IndependentTerrain terrain;
     FlowRuntime fluid(terrain.recipe);
@@ -144,4 +182,5 @@ int main() {
         revised.capacity.maximum()<<" slices="<<
         fluid.routes().at(lake).domain_slices.size()<<"\\n";
     spill_real_csg_gate();
+    sdf_boundary_must_have_real_crossing_and_filled_lip();
 }
