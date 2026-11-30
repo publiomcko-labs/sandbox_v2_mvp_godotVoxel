@@ -41,6 +41,14 @@ var _last_frame_us:=0
 var _frame_ms:Array[float]=[]
 var _solver_ms:Array[float]=[]
 var _last_routes:Array=[]
+var _split_wall_strokes:Array[Vector3]=[]
+var _split_seen:=false
+var _merge_seen:=false
+var _split_capture_requested:=false
+var _split_child_litres:=0
+var _split_baseline_capacity:=0
+var _side_capacity:=0
+var _review_screenshots:Array[String]=[]
 func _ready() -> void:
     runtime=get_parent().get_parent()
     controller=get_parent().get_node("EditController")
@@ -81,6 +89,19 @@ func _prepare(next_phase:String) -> void:
             _strokes.append(_position(a,r+3.0,head-depth))
         for side in [-1.0,0.0,1.0]:
             _strokes.append(_position(a,r+3.0,head-3.3,side))
+    elif phase=="side":
+        # Use exactly the normal 1.5 m player brush positions from the
+        # physical GCC/MSVC gate; not generated from a solver path.
+        for side in [2.5,3.5,4.5,5.5,6.5]:
+            _strokes.append(_position(0.0,r+3.0,head-3.3,side))
+    elif phase=="split_wall":
+        for height in [head-3.3,head-1.8]:
+            _strokes.append(_position(0.0,r+3.0,height,2.8))
+    elif phase=="rejoin":
+        # Undo only successful wall constructions, in reverse chronological
+        # order; do not remove pre-existing solid or invent an empty wall.
+        for i in range(_split_wall_strokes.size()-1,-1,-1):
+            _strokes.append(_split_wall_strokes[i])
     elif phase=="build":
         # An independent side-wall sphere in the genuinely excavated
         # receiver. Position is fixed by scenario geometry, not inferred
@@ -102,7 +123,7 @@ func _try_edit(point:Vector3) -> bool:
     _last_defer_reason=""
     var before:=int(runtime.last_revision)
     var start:=Time.get_ticks_usec()
-    controller.call("_do_edit",point,phase=="build")
+    controller.call("_do_edit",point,phase=="build" or phase=="split_wall")
     var result:=String(controller.get("last_edit_result"))
     var after:=int(runtime.last_revision)
     if result=="deferred" and after==before:
@@ -115,6 +136,8 @@ func _try_edit(point:Vector3) -> bool:
         _accepted+=1
         if phase=="build":
             _wet_add_count+=1
+        if phase=="split_wall":
+            _split_wall_strokes.append(point)
     elif result=="no_effect" and after==before:
         _no_effect+=1
     else:
@@ -156,6 +179,10 @@ func _finish(exit_code:int,why:String="") -> void:
         "wet_build_capacity_before":_expanded_capacity,
         "wet_build_litres_before":_wet_build_litres_before,
         "first_outlets":_first_outlets,"max_routes":_max_routes,
+        "split_seen":_split_seen,"merge_seen":_merge_seen,
+        "split_child_litres":_split_child_litres,
+        "split_baseline_capacity":_split_baseline_capacity,
+        "side_capacity":_side_capacity,
         "simultaneous_flow":_simultaneous_seen,
         "last_snapshot":snap,
         "screenshots":_screenshots,
@@ -191,6 +218,12 @@ func _capture(kind:String) -> void:
             center=item.get("receiver_center",center)
             head=float(item.get("receiver_head_m",head))
             break
+    if kind=="split":
+        for basin in _last_snapshot.get("basins",[]):
+            if String(basin.get("component",""))=="detached_partition":
+                center=basin.get("center",center)
+                head=float(basin.get("head_m",head))
+                break
     var eye:Vector3
     var target:Vector3
     if kind=="overview":
@@ -224,6 +257,8 @@ func _capture(kind:String) -> void:
         _fail("PNG_SAVE_FAILED_"+kind)
         return
     _screenshots.append(path)
+    if kind=="overview" or kind=="receiver" or kind=="lateral":
+        _review_screenshots.append(path)
     _camera_viewpoints.append({
         "kind":kind,"eye":eye,"target":target,"head_m":head,
         "water_visible_candidate":kind!="overview",
@@ -247,6 +282,17 @@ func _process(_delta:float) -> void:
         return
     var routes:Array=snap.get("routes",[])
     _last_routes=routes
+    if phase=="split_wall" and int(snap.get("detached_basins",0))>0:
+        _split_seen=true
+        for basin in snap.get("basins",[]):
+            if String(basin.get("component",""))=="detached_partition":
+                _split_child_litres=maxi(_split_child_litres,int(basin.get("litres",0)))
+        if not _split_capture_requested:
+            _split_capture_requested=true
+            _capture("split")
+        elif not _capture_in_flight:
+            _prepare("rejoin")
+        return
     _max_routes=maxi(_max_routes,routes.size())
     if routes.size()>=2 and int(routes[0].get("flow_lps",0))>0 and int(routes[1].get("flow_lps",0))>0:
         _simultaneous_seen=true
@@ -295,9 +341,37 @@ func _process(_delta:float) -> void:
                         " new=",_expanded_capacity)
                     _wet_build_litres_before=int(
                         item.get("receiver_volume_litres",0))
-                    _prepare("build")
+                    _split_baseline_capacity=_expanded_capacity
+                    _prepare("side")
                     return
         if phase_elapsed>30.0:_fail("WET_CAPACITY_NOT_EXPANDED")
+    elif phase=="side":
+        for item in routes:
+            if String(item.get("receiver_id",""))==_first_receiver:
+                _side_capacity=int(item.get("receiver_capacity_litres",0))
+                if _side_capacity>_split_baseline_capacity and phase_elapsed>5.0:
+                    print("DFL4_SIDE_ARM_CERTIFIED capacity=", _side_capacity)
+                    _prepare("split_wall")
+                    return
+        if phase_elapsed>22.0:
+            _fail("SIDE_ARM_NOT_CERTIFIED "+JSON.stringify(snap.get("basins",[])))
+    elif phase=="split_wall":
+        if phase_elapsed>18.0:
+            _fail("NO_PHYSICAL_SPLIT "+JSON.stringify({
+                "detached":snap.get("detached_basins",0),
+                "basins":snap.get("basins",[])}))
+    elif phase=="rejoin":
+        if int(snap.get("detached_basins",0))==0 and phase_elapsed>4.0:
+            _merge_seen=true
+            for item in routes:
+                if String(item.get("receiver_id",""))==_first_receiver:
+                    _expanded_capacity=int(item.get("receiver_capacity_litres",0))
+            print("DFL4_GPU_SPLIT_MERGE_PASS separated=", _split_seen,
+                " merged=",_merge_seen," child_litres=", _split_child_litres)
+            _prepare("build")
+            return
+        if phase_elapsed>22.0:
+            _fail("PHYSICAL_REJOIN_NOT_OBSERVED")
     elif phase=="build":
         for item in routes:
             if String(item.get("receiver_id",""))!=_first_receiver:
@@ -331,11 +405,11 @@ func _process(_delta:float) -> void:
         print("DFL4_DRAIN_GATE_CLOSED")
         _prepare("review")
     elif phase=="review":
-        if phase_elapsed>4.0 and _screenshots.is_empty() and not _capture_in_flight:
+        if phase_elapsed>4.0 and _review_screenshots.is_empty() and not _capture_in_flight:
             _capture("overview")
-        elif phase_elapsed>5.5 and _screenshots.size()==1 and not _capture_in_flight:
+        elif phase_elapsed>5.5 and _review_screenshots.size()==1 and not _capture_in_flight:
             _capture("receiver")
-        elif phase_elapsed>6.5 and _screenshots.size()==2 and not _capture_in_flight:
+        elif phase_elapsed>6.5 and _review_screenshots.size()==2 and not _capture_in_flight:
             _capture("lateral")
         if phase_elapsed>8.0:
             var render=runtime.dynamic_layer.get_report()
@@ -343,7 +417,9 @@ func _process(_delta:float) -> void:
                 _fail("NO_SIMULTANEOUS_OUTLETS_PROVED")
             elif int(render.get("receiver_publications",0))<=0:
                 _fail("NO_RECEIVER_MESH")
-            elif _screenshots.size()<3:
+            elif not _split_seen or not _merge_seen or _split_child_litres<=0:
+                _fail("SPLIT_MERGE_PROOF_MISSING")
+            elif _review_screenshots.size()<3 or _screenshots.size()<4:
                 _fail("MISSING_VISUAL_EVIDENCE")
             else:
                 _finish(0)
