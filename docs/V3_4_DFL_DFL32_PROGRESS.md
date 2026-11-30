@@ -1,4 +1,13 @@
-# DFL3.2 — checkpoint de implementação em andamento
+# DFL3.2 — histórico e checkpoint final automatizado
+
+## DFL3.2 encerramento automatizado — 2026-11-30
+
+**Status automatizado PASS; revisão humana visual pendente.** Runtime e93ef6676888047e3f335bff204c455add2bf54a. Core [46340543437](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46340543437) GCC/MSVC PASS. Native + 10 cenários GPU, ledger exato e pareado ON/OFF [46408654644](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46408654644) PASS. [Evidência visual suplementar 46412777379](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46412777379) PASS sem rebuild do runtime, fotos do corredor hídrico e da piscina receptora; artefato #15375292626. As imagens de superfície exibem algumas faixas/trechos visuais angulosos e o enquadramento interno é próximo; não substituir inspeção humana da qualidade visual por esses screenshots.
+
+**Launcher Windows PASS:** [preflight 46413095923](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46413095923), script scripts/launch-dfl32-visual.ps1, artefato native #15373908654, DLL SHA-256 004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52; Godot SHA-256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Exemplo: powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\launch-dfl32-visual.ps1". 12s warmup +34s ON/OFF: perda FPS 0,340%, delta p95 +0,348ms e p99 +0,751ms, solver p95 0,0084ms; 1 spike ON isolado 159,105ms permanece sem causa comprovada. No cenário vertical, 13 accepted + 1 no_effect legítimo dentre 14 tentativas; não é rejeição. Detalhes em [DFL32_RESULTS.md](V3_4_DFL_DFL32_RESULTS.md).
+
+**DFL0–DFL3 PASS, DFL4/DFL5/DFL6 PENDING; V3.4 geral IN_PROGRESS.** Não iniciar DFL4 antes de autorização do proprietário. Reservatórios hidráulicos dinâmicos não persistem até DFL5; a aprovação não significa ausência de raros stutters ou aprovação estética humana.
+
 
 ## Final automated GPU checkpoint — 2026-11-30
 

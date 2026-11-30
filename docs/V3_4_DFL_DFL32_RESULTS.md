@@ -8,7 +8,7 @@ Historic DFL3.1 PASS is preserved. DFL4–DFL6 remain PENDING; V3.4 overall IN_P
 - Native artifact 15373908654 (ZIP digest sha256:8f29ff19034402a9be25511ae66adcc8059d3c9b68fb12df23bda7db73c70860), DLL SHA-256 004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52.
 - [GCC/MSVC core PASS 46340543437](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46340543437) on 32fbca7, source core retained by e93ef667. Tests cover 3D barrier, bend, drop, angular independence and integer conservation.
 - Pinned Godot SHA-256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. GPU: GTX 1050 Ti, GL Compatibility at 1920x1080. Original player EditController._do_edit with fixed 1.5m brush; fixtures authored independent of route solution.
-- [Additional visual camera proof PASS 46411901825](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46411901825), image artifact 15376220217, with unchanged original geometry and functional DLL. A broader photographic camera-only proof is being reviewed separately; image existence does not replace human visual evaluation.
+- [Additional visual camera proof PASS 46411901825](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46411901825), image artifact 15376220217, with unchanged original geometry and functional DLL. A wider elevated camera-only proof [46412777379](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46412777379) also passed (artifact #15375292626), using the exact approved DLL, unmodified physics and terrain fixtures. Images show the blue channel and a receiver pool against the terrain, with some angular ribbon sections and close camera distance: human judgement of aesthetic continuity remains pending.
 
 ## Ten GPU gameplay scenarios
 
@@ -51,3 +51,10 @@ Authoritative Voxel Tools SDF read via revision-pinned trilinear interpolation a
 ## Preserved limits and owner review
 
 DFL4 complex topology and remap, DFL5 live hydraulic persistence/reopen, DFL6 V3.4 integrated release remain unimplemented. Automated pass does not prove unconstrained visual aesthetics, camera raycast, universal world coverage, or absence of transient visual gaps. Review visible water via pinned Windows launcher. Preserve V3.4 overall IN_PROGRESS.
+## Windows launcher preflight final
+
+[Action 46413095923](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46413095923) PASS: downloaded exact Native artifact 15373908654 from run 46408654644, checked source SHA e93ef667, DLL SHA-256 004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52 and Godot SHA-256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Launch human review with:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\launch-dfl32-visual.ps1"
+
+No dynamic-water save/reload until DFL5; prior launcher scripts/launch-dfl3-visual.ps1 remains unchanged and historically pinned.

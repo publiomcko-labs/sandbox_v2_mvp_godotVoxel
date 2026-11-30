@@ -692,12 +692,14 @@
           "core": 46340543437,
           "native": 46408654644,
           "gpu": 46408654644,
-          "camera_proof": 46411901825
+          "camera_proof": 46411901825,
+          "camera_proof_latest": 46412777379
         },
         "artifact_ids": {
           "native": 15373908654,
           "gpu": 15374586210,
-          "camera_proof": 15376220217
+          "camera_proof": 15376220217,
+          "camera_proof_latest": 15375292626
         },
         "environment": {
           "gpu": "NVIDIA GeForce GTX 1050 Ti",
@@ -747,7 +749,20 @@
         ],
         "visual_review": "PENDING_HUMAN",
         "launcher_validation": {
-          "status": "PENDING"
+          "status": "PASS",
+          "run_id": 46413095923,
+          "script": "scripts/launch-dfl32-visual.ps1",
+          "evidence": "SHA-256 pinned artifact and Godot, source tree identical to validated runtime; interactive 1920x1080 GPU runner"
+        },
+        "visual_proof": {
+          "status": "PASS_GPU_SCREENSHOT_ACQUISITION",
+          "camera_only_runtime_unchanged": true,
+          "run_id": 46412777379,
+          "artifact_id": 15375292626,
+          "limitations": [
+            "close-range evidence, some angled ribbon sections; human rendering aesthetics pending",
+            "no claim of first presented pixel or free camera raycast"
+          ]
         }
       }
     }
