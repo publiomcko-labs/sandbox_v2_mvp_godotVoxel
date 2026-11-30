@@ -27,7 +27,10 @@ int main(){
             if(route.autonomous){
                 spill_started=true;
                 ++active_spills;
-                if(route.certified) {
+                // A finite transport relay carries exact litres but
+                // is NOT a naturally discovered depression C.
+                if(route.certified && !route.reach_relay &&
+                   !route.domain_slices.empty()) {
                     const Id dest=world.core().link(route.id).portal.destination;
                     const auto& basin=world.core().reservoir(dest);
                     if(basin.type==ReservoirType::Finite &&

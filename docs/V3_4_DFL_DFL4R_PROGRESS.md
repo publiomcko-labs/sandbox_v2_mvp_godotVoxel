@@ -89,3 +89,7 @@ A regressão DFL3.1 `test_dfl31_margins.cpp` passa a reconhecer que, quando o re
 ## G2.2 — fairness física de reaches (a validar)
 
 O laço de descoberta deixa de reiniciar sempre no primeiro ID ordenado (starvation do downstream enquanto G5/refresh do root consume mais que o orçamento), usando cursor round-robin estável por frame entre reaches. Bloqueio de bacia conhecido também reabre se o head de origem ou a água na última seção muda, sem exigir revisão do terreno ou novo gesto; sem esses eventos, não desperta para sondar continuamente. O cenário B→C ainda está sob revalidação, não é PASS.
+
+## G3.3 — busca progressiva de bacia até crista e fundo conhecidos
+
+O survey antes limitado a raio de 11 células era falsamente interpretado como `domain_unbounded_at_floor` mesmo para C com fundo e parede reais no raio 17. O runtime agora aumenta somente os horizontes abertos (11→17→24 unidades SDF locais), com orçamento de 8.192 células e conservação; se o horizonte permanecer aberto/UNKNOWN, não inventa recipiente. No contrato A→B→C, `reach_relay` deixa de contar como C: só receptor certificado com `DomainFootprint` físico e litros concretos passa. Essa extensão ainda não resolve um componente real de tamanho superior ao orçamento, que deve permanecer HOLD até levantamento segmentado. Não é R4 PASS até execução.

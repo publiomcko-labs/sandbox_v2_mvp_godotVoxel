@@ -2224,11 +2224,24 @@ private:
                 }
                 return false;
             };
-            const auto result=survey_local_domain(
-                end.x,end.z,bottom,upper,spacing,11,4096,
-                [&](double x,double y,double z,double& value) {
-                    return sample({x,y,z},value);
-                },upstream);
+            // G3: a known open boundary at the current survey horizon
+            // is a signal to acquire the next local ring, not an outlet
+            // or a fictitious basin wall. Expand only on these states,
+            // respecting the certified SDF/midpoint and bounded budget.
+            DomainCertificate result;
+            for(const int radius:{11,17,24}) {
+                result=survey_local_domain(
+                    end.x,end.z,bottom,upper,spacing,radius,8192,
+                    [&](double x,double y,double z,double& value) {
+                        return sample({x,y,z},value);
+                    },upstream);
+                if(result.certified()||result.unknown)break;
+                const bool needs_more=
+                    result.state=="domain_unbounded_at_floor" ||
+                    result.state=="domain_horizon_without_physical_sill" ||
+                    result.state=="domain_work_budget";
+                if(!needs_more)break;
+            }
             if(!result.certified()) {
                 route.certificate_state=result.state;
                 route.unavailable=result.unknown;
