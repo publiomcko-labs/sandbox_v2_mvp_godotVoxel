@@ -501,9 +501,8 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         out["opening_diagnostics"]=opening_debug;
         out["activation_count"]=static_cast<int64_t>(flow.activation_count());
         Dictionary outlets_per_source;
-        for(const auto& [source_id,head]:lakes) {
-            (void)head;
-            const String id=source_id;
+        for(const Variant& key:lakes.keys()) {
+            const String id=key;
             outlets_per_source[id]=static_cast<int64_t>(
                 flow.outlet_count(narrow(id)));
         }
