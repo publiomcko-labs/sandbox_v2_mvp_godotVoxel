@@ -36,11 +36,13 @@ int main() {
     FlowRuntime flow(recipe);
     flow.add_material({"hydro:water",1000,1});
     EditableShore terrain;
+    // Physically disjoint islands of excavated air remain separated by
+    // a real solid gap until the third stroke. No solver-grid assumptions.
     const WorldPoint edits[]={
-        {89.5,4.65,20},{90.3,4.65,20},{92.5,4.65,20}
+        {93.0,4.65,20},{89.0,4.65,20},{91.0,4.65,20}
     };
-    // The player has a fixed 1.5-metre brush. The first two legal strokes
-    // do NOT make an opening, so not one litre can leave the source.
+    // 1.5m player brushes: the first two disjoint cavities have no
+    // face-connected SDF path across the rim; the third joins both.
     for(int i=0;i<3;++i) {
         const auto attempt=flow.preflight(edits[i],1.5,false,terrain.revision,terrain);
         assert(attempt.allowed && attempt.touches_water && attempt.candidate);
