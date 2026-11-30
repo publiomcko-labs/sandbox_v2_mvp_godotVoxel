@@ -1,5 +1,25 @@
 # DFL3.2 — checkpoint de implementação em andamento
 
+## Retomada prioritária — busca SDF até edições reais (2026-11-29 UTC−3)
+
+```yaml
+objective: DFL3.2 adaptive 3D shoreline flow including curved and vertical channels
+branch: v3/fluid-layer
+baseline_approved: fb2432bdef10bcafa9f9477c864a288ad87514ad
+candidate: 32fbca728ecef94c6713c95d7dfac67547076806
+status: IN_PROGRESS
+implemented: bounded 3D A-star to actual accepted brush site, no direction-specific target, historical wet-link self-overlap protection, revision-pinned trilinear SDF; source-to-inlet litres conserved while awaiting disconnected air
+verified: GCC/MSVC historical core PASS 46339964215; DLL/native PASS and short canal GPU PASS but curve GPU FAIL on 46339964255 (prior candidate 372551c)
+pending_runs: core 46340543437, native/GPU 46340543434 for 32fbca7
+last_failure: GPU curve 46339964255 admitted 12054 L but only 0.967m lateral turn, receiver 0, route terminal solid after reversing among mouth voxels; previous heuristic fixes did not solve
+next_action: inspect A-star reachable-edit search core/native GPU (unchanged independent curved fixture), if still fails check voxel evidence, do not tune brush positions to solver
+remaining_gates: geometry GPU all independent cases, physical pit localization, roof-open unobstructed screenshot, drain and inlet widening, 12s+34s matched ON/OFF, pinned launcher preflight
+human_dependency: NONE
+launcher: old DFL3.1 pin preserved; NOT DFL3.2 validated
+```
+
+A prova de `short` anterior possui observação adicional: receiver foi certificado perto da entrada da margem (x≈93m) enquanto o poço escavado fica mais abaixo (r+3m). O teste DFL3.2 agora exige que o receptor seja localizado na depressão *fisicamente escavada*, com tolerância equivalente ao raio de 1,5m do controlador +0,25m SDF, além da conservação e publicação gráfica. Isso evita falso PASS por uma pequena bacia incidental. O teste independente de canal com teto sólido é mantido; foram adicionados cenário `open_sky` com escavação da cobertura e benchmark idêntico OFF/ON, `drain` com gate real. **Não indicar aprovação por resultados parciais.**
+
 ## Recuperação atual — DFL3.2 (2026-11-29 UTC−3)
 
 ```yaml
