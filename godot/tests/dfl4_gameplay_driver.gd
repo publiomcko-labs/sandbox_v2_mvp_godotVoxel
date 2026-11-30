@@ -227,19 +227,25 @@ func _capture(kind:String) -> void:
     var eye:Vector3
     var target:Vector3
     if kind=="overview":
-        eye=Vector3(center.x-5.0,
-            float(cfg["lake_head_m"])+5.5,center.z-3.8)
+        # The previous 5.5m camera height was inside the steep
+        # occluding bank and did not show the actual owned basin.
+        eye=Vector3(center.x-4.0,
+            float(cfg["lake_head_m"])+25.0,center.z-3.8)
         target=Vector3(center.x,head-0.12,center.z)
     elif kind=="receiver":
-        # Real eye position INSIDE a certified pocket above its water
-        # level, not in the obstructing hillside surface.
-        eye=Vector3(center.x-0.45,head+0.36,center.z-0.36)
-        target=Vector3(center.x+0.85,head-0.10,center.z+0.35)
+        eye=Vector3(center.x-1.4,
+            float(cfg["lake_head_m"])+20.0,center.z+1.6)
+        target=Vector3(center.x,head-0.10,center.z)
+    elif kind=="split":
+        eye=Vector3(center.x-2.5,
+            float(cfg["lake_head_m"])+22.0,center.z-2.0)
+        target=Vector3(center.x,head-0.10,center.z)
     else:
+        # Oblique view remains as a separate true in-pocket perspective.
         eye=Vector3(center.x+0.10,head+0.40,center.z+0.32)
         target=Vector3(center.x-0.85,head-0.13,center.z-0.60)
     player.global_position=eye
-    camera.fov=89.0
+    camera.fov=75.0
     camera.make_current()
     camera.look_at(target,Vector3.UP)
     # The previous harness read the frame buffer in the SAME _process
