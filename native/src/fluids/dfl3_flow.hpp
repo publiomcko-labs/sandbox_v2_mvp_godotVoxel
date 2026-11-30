@@ -668,42 +668,35 @@ private:
             return true;
         };
         double bottom=end.y;
-        double above_sdf=0;
-        if(!sample(end,above_sdf) || above_sdf<=0.16) {
-            route.certificate_state="receiver_floor_not_air";
-            return false;
+        double air_sdf=0;
+        if(!sample(end,air_sdf) || air_sdf<=0.16) {
+            route.certificate_state="receiver_floor_not_air";return false;
         }
+        double last_air_y=end.y;
         bool solid_floor=false;
         for(int j=1;j<=32;++j) {
             const auto p=WorldPoint{end.x,end.y-0.5*j,end.z};
             double value=0;
             if(!sample(p,value))return false;
-            if(value<=-0.12) {
-                // Interpolate the physical SDF crossing between a confirmed
-                // air sample and the solid floor. Keep the first C(h) plane
-                // strictly on the air side; neither a floor shell nor UNKNOWN
-                // can own liquid.
-                const double last_y=end.y-0.5*(j-1);
-                const double frac=std::clamp(
-                    above_sdf/(above_sdf-value),0.0,1.0);
-                const double crossing=last_y-0.5*frac;
-                bottom=crossing+0.20;
-                double confirmed=0;
-                if(!sample({end.x,bottom,end.z},confirmed))return false;
-                if(confirmed<=0.16)bottom=last_y;
-                double final_air=0;
-                if(!sample({end.x,bottom,end.z},final_air))return false;
-                if(final_air<=0.16) {
-                    route.certificate_state="receiver_floor_clearance";
-                    return false;
-                }
-                solid_floor=true;break;
+            if(value>0.16) {
+                // Keep the nearest positively certified air sample.
+                last_air_y=p.y;air_sdf=value;
+                continue;
             }
-            if(value<=0.16) {
-                route.certificate_state="receiver_floor_transition";
-                return false;
+            if(value>-0.12)continue; // boundary transition, not a floor
+            const double length_to_floor=last_air_y-p.y;
+            const double fraction=std::clamp(
+                air_sdf/(air_sdf-value),0.0,1.0);
+            const double crossing=last_air_y-length_to_floor*fraction;
+            bottom=crossing+0.20;
+            double confirmed=0;
+            if(!sample({end.x,bottom,end.z},confirmed))return false;
+            if(confirmed<=0.16)bottom=last_air_y;
+            if(!sample({end.x,bottom,end.z},confirmed))return false;
+            if(confirmed<=0.16) {
+                route.certificate_state="receiver_floor_clearance";return false;
             }
-            above_sdf=value;
+            solid_floor=true;break;
         }
         if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
         const double upper=std::min(recipe_.head-0.25,bottom+2.0);
