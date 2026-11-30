@@ -450,6 +450,14 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
                 half_widths.push_back(static_cast<float>(half));
             data["segment_half_widths"]=half_widths;
             data["receiver_radius_m"]=route.receiver_radius_m;
+            data["receiver_domain_mode"]=flow.domain_survey_mode();
+            data["receiver_domain_revision"]=static_cast<int64_t>(
+                route.domain_revision);
+            data["receiver_spill_head_m"]=route.spill_head_m;
+            PackedVector3Array domain_tris;
+            for(const auto& v:route.domain_surface_triangles)
+                domain_tris.push_back(Vector3(v.x,v.y,v.z));
+            data["receiver_surface_triangles"]=domain_tris;
             Array wet;
             PackedVector2Array wet_spans;
             const auto& l=flow.core().link(route.id);
@@ -472,6 +480,8 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["delivered_litres"]=static_cast<int64_t>(l.lifetime_delivered);
             data["source_head_m"]=flow.lake_head(owner);
             data["source_volume_litres"]=static_cast<int64_t>(flow.lake_volume(owner));
+            data["receiver_id"]=route.certified?
+                String::utf8(l.portal.destination.c_str()):String();
             data["receiver_volume_litres"]=static_cast<int64_t>(
                 route.certified?flow.core().reservoir(l.portal.destination).litres:0);
             data["receiver_head_m"]=route.certified?

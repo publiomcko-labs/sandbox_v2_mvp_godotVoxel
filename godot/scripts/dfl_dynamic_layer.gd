@@ -156,28 +156,49 @@ func update_snapshot(snapshot: Dictionary) -> void:
                     float(_first_publish_us-_source_accept_us)/1000.0,
                     " vertices=",(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
         if bool(r.get("certified",false)):
-            var litres := int(r.get("receiver_volume_litres",0))
-            if litres>0:
-                var receiver_view: MeshInstance3D
-                if _receivers.has(id):
-                    receiver_view=_receivers[id]
+            var litres:=int(r.get("receiver_volume_litres",0))
+            var owner_id:=String(r.get("receiver_id",id))
+            var receiver_view: MeshInstance3D
+            if _receivers.has(owner_id):
+                receiver_view=_receivers[owner_id]
+            else:
+                receiver_view=MeshInstance3D.new()
+                receiver_view.name="DFL4_Basin_%d" % _receivers.size()
+                receiver_view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+                add_child(receiver_view)
+                _receivers[owner_id]=receiver_view
+            if litres<=0:
+                receiver_view.visible=false
+            else:
+                var pool_arrays: Array
+                if bool(r.get("receiver_domain_mode",false)):
+                    var triangles:PackedVector3Array=r.get(
+                        "receiver_surface_triangles",PackedVector3Array())
+                    pool_arrays=[]
+                    pool_arrays.resize(Mesh.ARRAY_MAX)
+                    pool_arrays[Mesh.ARRAY_VERTEX]=triangles
+                    var indices:=PackedInt32Array()
+                    indices.resize(triangles.size())
+                    for i in range(triangles.size()):
+                        indices[i]=i
+                    pool_arrays[Mesh.ARRAY_INDEX]=indices
                 else:
-                    receiver_view=MeshInstance3D.new()
-                    receiver_view.name="DFL3_Receiver_%d" % _receivers.size()
-                    receiver_view.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-                    add_child(receiver_view)
-                    _receivers[id]=receiver_view
-                var pool_arrays := _receiver_surface(
-                    r["receiver_center"],float(r["receiver_head_m"]),
-                    litres,int(r["receiver_capacity_litres"]),
-                    float(r.get("receiver_radius_m",0.5)))
-                var pool_t0 := Time.get_ticks_usec()
-                _commit_surface(receiver_view,pool_arrays)
-                var pool_ms := Time.get_ticks_usec()-pool_t0
-                _receiver_publications+=1
-                _worst_pub_us=maxi(_worst_pub_us,pool_ms)
-                if _pub_us.size()<512:
-                    _pub_us.append(pool_ms)
+                    # DFL3.2 historical renderer only. DFL4 domain mode
+                    # never substitutes a fabricated circular pond.
+                    pool_arrays=_receiver_surface(
+                        r["receiver_center"],float(r["receiver_head_m"]),
+                        litres,int(r["receiver_capacity_litres"]),
+                        float(r.get("receiver_radius_m",0.5)))
+                if (pool_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+                    receiver_view.visible=false
+                else:
+                    var pool_t0:=Time.get_ticks_usec()
+                    _commit_surface(receiver_view,pool_arrays)
+                    var pool_ms:=Time.get_ticks_usec()-pool_t0
+                    _receiver_publications+=1
+                    _worst_pub_us=maxi(_worst_pub_us,pool_ms)
+                    if _pub_us.size()<512:
+                        _pub_us.append(pool_ms)
     _last_update_us=Time.get_ticks_usec()
 
 func get_report() -> Dictionary:
@@ -199,7 +220,8 @@ func get_report() -> Dictionary:
         "publication_max_ms":float(_worst_pub_us)/1000.0,
         "published_surfaces":_published_surfaces,
         "receiver_publications":_receiver_publications,
-        "visible_receiver_pools":_receivers.size(),
+        "visible_receiver_pools":_receivers.values().filter(
+            func(view): return is_instance_valid(view) and view.visible).size(),
         "first_publication_us":_first_publish_us,
         "edit_to_first_surface_ms":float(_first_publish_us-_source_accept_us)/1000.0 \
             if _first_publish_us>=0 and _source_accept_us>0 else -1.0,
