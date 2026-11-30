@@ -407,6 +407,11 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["wet_spans"]=wet_spans;
             data["phase"]=static_cast<int64_t>(l.phase);
             data["volume_litres"]=static_cast<int64_t>(l.volume_litres);
+            data["portal_sill_m"]=l.portal.sill_m;
+            data["portal_area_m2"]=l.portal.area_m2;
+            data["portal_head_difference_m"]=l.last_head_difference_m;
+            data["portal_effective_area_m2"]=l.effective_area_m2;
+            data["flow_lps"]=l.last_admitted_lps;
             data["admitted_litres"]=static_cast<int64_t>(l.lifetime_admitted);
             data["delivered_litres"]=static_cast<int64_t>(l.lifetime_delivered);
             data["source_head_m"]=flow.lake_head(owner);

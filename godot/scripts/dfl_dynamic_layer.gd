@@ -22,7 +22,8 @@ func configure() -> void:
     _material.cull_mode = BaseMaterial3D.CULL_DISABLED
     _material.roughness = 0.10
 
-func _geometry(points: PackedVector3Array, spans: PackedVector2Array) -> Array:
+func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
+        portal_area: float) -> Array:
     var vertices := PackedVector3Array()
     var uvs := PackedVector2Array()
     var indices := PackedInt32Array()
@@ -39,7 +40,8 @@ func _geometry(points: PackedVector3Array, spans: PackedVector2Array) -> Array:
         var lateral := delta.cross(Vector3.UP)
         if lateral.length_squared()<0.0001:
             lateral = delta.cross(Vector3.FORWARD)
-        lateral = lateral.normalized()*0.4
+        lateral = lateral.normalized()*clampf(sqrt(maxf(0.01,portal_area)),
+            0.25,1.25)
         var at := vertices.size()
         vertices.append_array(PackedVector3Array([
             a-lateral,a+lateral,b+lateral,b-lateral]))
@@ -99,7 +101,7 @@ func update_snapshot(snapshot: Dictionary) -> void:
         var points: PackedVector3Array = r["points"]
         var spans: PackedVector2Array = r["wet_spans"]
         var packing_t0 := Time.get_ticks_usec()
-        var arrays := _geometry(points,spans)
+        var arrays := _geometry(points,spans,float(r.get("portal_area_m2",0.28)))
         if _packing_us.size()<512:
             _packing_us.append(Time.get_ticks_usec()-packing_t0)
         var t0 := Time.get_ticks_usec()
