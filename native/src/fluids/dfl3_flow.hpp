@@ -6,6 +6,7 @@
 #include "static_adapter.hpp"
 #include "dfl4_domain.hpp"
 #include "dfl4_edit_preview.hpp"
+#include "dfl4_partition.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -48,6 +49,11 @@ struct BreachPlan {
     std::uint64_t terrain_revision=0;
     std::vector<WorldPoint> certified_path;
 };
+struct PartitionDelta {
+    Id original_owner;
+    PartitionComponent retained;
+    std::vector<std::pair<Id,PartitionComponent>> children;
+};
 struct Preflight {
     bool touches_water=false, allowed=false, creates_link=false, candidate=false;
     bool carving=false;
@@ -56,6 +62,7 @@ struct Preflight {
     WorldPoint edit;
     bool has_topology_patch=false;
     TopologyPatch topology_patch;
+    std::optional<PartitionDelta> partition_delta;
 };
 struct Route {
     Id id,source,placeholder;
@@ -108,6 +115,17 @@ class FlowRuntime {
     StaticRecipe recipe_;
     Core core_{8};
     std::map<Id,Route> routes_;
+    struct DetachedBasin {
+        Id id,parent;
+        PartitionComponent domain;
+        std::vector<WorldPoint> surface;
+        double last_surface_head=1.0e9;
+        std::uint64_t surface_revision=0;
+        double spacing=0.75;
+    };
+    std::map<Id,DetachedBasin> detached_;
+    bool merge_dirty_=false;
+    std::uint64_t merge_last_edit_tick_=0;
     struct Candidate {
         BreachPlan plan;
         bool queued=false;
@@ -150,6 +168,8 @@ public:
         return changed;
     }
     const std::map<Id,Route>& routes() const {return routes_;}
+    const auto& detached_basins() const {return detached_;}
+    std::size_t detached_count() const {return detached_.size();}
     std::size_t outlet_count(const Id& source) const {
         std::size_t n=0;
         for(const auto& [key,route]:routes_) {
@@ -285,6 +305,29 @@ public:
             auto patch=plan.topology_patch;
             patch.terrain_revision=revision;
             core_.apply_topology(patch);
+        }
+        if(plan.partition_delta) {
+            const auto& split=*plan.partition_delta;
+            for(auto& [key,route]:routes_) {
+                (void)key;
+                if(!route.certified ||
+                   core_.link(route.id).portal.destination!=split.original_owner)
+                    continue;
+                route.domain_slices=split.retained.slices;
+                route.domain_revision=revision;
+                route.domain_surface_revision=0;
+                route.capacity_dirty=false;
+                route.capacity_shrink_pending=false;
+                break;
+            }
+            for(const auto& [child_id,component]:split.children)
+                detached_.emplace(child_id,DetachedBasin{
+                    child_id,split.original_owner,component,{},
+                    1.0e9,0,0.75});
+        }
+        if(plan.carving && !detached_.empty()) {
+            merge_dirty_=true;
+            merge_last_edit_tick_=tick_counter_;
         }
         current_revision_=revision;
         for(auto& [id,route]:routes_) {
@@ -448,6 +491,23 @@ public:
             discover_one(route,authority,revision);
             used+=route.discovery_probes-was;
         }
+        if(!detached_.empty()) {
+            // Detached finite owners stay visible without any incoming
+            // active links. Surfaces are revisited only on revision/head
+            // changes, never via global fluid ticks.
+            for(auto& [id,fragment]:detached_) {
+                (void)id;
+                const auto& basin=core_.reservoir(fragment.id);
+                if(fragment.surface_revision!=revision ||
+                   std::abs(fragment.last_surface_head-basin.head())>0.22)
+                    refresh_detached_surface(fragment,authority,revision,used);
+            }
+            if(merge_dirty_ &&
+               tick_counter_-merge_last_edit_tick_>=16) {
+                merge_dirty_=false;
+                try_merge_detached(authority,revision,used);
+            }
+        }
         report.probes=used+report.aperture_probes;
         report.discovery_total_ms=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-discovery_started).count();
@@ -463,6 +523,140 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    void refresh_detached_surface(DetachedBasin& fragment,
+                                  SdfAuthority& sdf,std::uint64_t rev,
+                                  std::size_t& probe_budget) {
+        const auto& owner=core_.reservoir(fragment.id);
+        const auto head=owner.head();
+        std::vector<WorldPoint> triangles;
+        if(owner.litres>0 && !fragment.domain.slices.empty()) {
+            const DomainFootprint* level=&fragment.domain.slices.front();
+            for(const auto& item:fragment.domain.slices) {
+                if(item.head<=head+fragment.spacing*0.5)level=&item;
+                else break;
+            }
+            const double half=fragment.spacing*0.5;
+            for(const auto& [x,z]:level->centers_xz) {
+                const std::array<WorldPoint,4> quad={{{
+                    x-half,head+0.025,z-half},{
+                    x+half,head+0.025,z-half},{
+                    x+half,head+0.025,z+half},{
+                    x-half,head+0.025,z+half}}};
+                struct Edge {WorldPoint p;double sdf;};
+                std::vector<Edge> ring;
+                for(const auto& p:quad) {
+                    double value=0;
+                    ++probe_budget;
+                    if(!sdf.sample({p.x,head-0.04,p.z},rev,value))
+                        return; // retain previous correct mesh on UNKNOWN
+                    ring.push_back({p,value});
+                }
+                std::vector<WorldPoint> polygon;
+                for(std::size_t i=0;i<ring.size();++i) {
+                    const auto& a=ring[i];
+                    const auto& b=ring[(i+1)%ring.size()];
+                    const bool ia=a.sdf>0.16,ib=b.sdf>0.16;
+                    if(ia)polygon.push_back(a.p);
+                    if(ia!=ib) {
+                        const double t=std::clamp(
+                            (0.16-a.sdf)/(b.sdf-a.sdf),0.0,1.0);
+                        polygon.push_back(a.p+(b.p-a.p)*t);
+                    }
+                }
+                for(std::size_t i=1;i+1<polygon.size();++i) {
+                    triangles.push_back(polygon[0]);
+                    triangles.push_back(polygon[i]);
+                    triangles.push_back(polygon[i+1]);
+                }
+            }
+        }
+        fragment.surface.swap(triangles);
+        fragment.surface_revision=rev;
+        fragment.last_surface_head=head;
+    }
+    void try_merge_detached(SdfAuthority& sdf,std::uint64_t rev,
+                            std::size_t& probe_budget) {
+        // One SDF-connected, edit-triggered merge per batch; no global
+        // scan. Old fragment volumes are transferred in the same epoch
+        // that installs a single C(h), with no initial-litre recount.
+        for(auto it=detached_.begin();it!=detached_.end();++it) {
+            auto& fragment=it->second;
+            Route* parent_route=nullptr;
+            for(auto& [key,route]:routes_) {
+                (void)key;
+                if(route.certified &&
+                   core_.link(route.id).portal.destination==fragment.parent) {
+                    parent_route=&route;
+                    break;
+                }
+            }
+            if(parent_route==nullptr)continue;
+            auto& route=*parent_route;
+            const auto& a=core_.reservoir(fragment.parent);
+            const auto& b=core_.reservoir(fragment.id);
+            const double bottom=std::min(
+                a.capacity.points.front().head_m,
+                b.capacity.points.front().head_m);
+            const double top=std::min(recipe_.head-0.08,
+                std::max(a.head(),b.head())+0.75);
+            if(top-bottom<0.75)continue;
+            const auto source_cut=[&](double x,double y,double z) {
+                const WorldPoint p{x,y,z};
+                if(std::hypot(x-route.lake_center.x,
+                              z-route.lake_center.z)<recipe_.radius+0.20)
+                    return true;
+                if(length(p-route.points.back())<4.8)return false;
+                for(std::size_t i=1;i<route.points.size();++i) {
+                    const auto u=route.points[i-1],v=route.points[i];
+                    const auto direction=v-u,delta=p-u;
+                    const double n=direction.x*direction.x+
+                        direction.y*direction.y+direction.z*direction.z;
+                    if(n<1e-9)continue;
+                    const double t=std::clamp(
+                        (delta.x*direction.x+delta.y*direction.y+
+                         delta.z*direction.z)/n,0.0,1.0);
+                    if(length(p-(u+direction*t))<1.05)return true;
+                }
+                return false;
+            };
+            auto measured=survey_local_domain(
+                route.receiver.x,route.receiver.z,bottom,top,
+                0.75,24,8192,
+                [&](double x,double y,double z,double& value) {
+                    return sdf.sample({x,y,z},rev,value);
+                },source_cut);
+            probe_budget+=measured.sdf_probes;
+            if(!measured.certified() || measured.open_boundary)continue;
+            bool includes_child=false;
+            for(const auto& layer:measured.slices) {
+                for(const auto& [x,z]:layer.centers_xz) {
+                    if(std::hypot(x-fragment.domain.center_x,
+                                  z-fragment.domain.center_z)<=1.20) {
+                        includes_child=true;break;
+                    }
+                }
+                if(includes_child)break;
+            }
+            if(!includes_child)continue;
+            const Litres mass=checked_sum(a.litres,b.litres);
+            if(measured.capacity.back().litres<mass)continue;
+            TopologyPatch tx;
+            tx.expected_epoch=core_.topology_epoch();
+            tx.terrain_revision=rev;
+            tx.resizes.push_back({a.id,CapacityCurve(measured.capacity)});
+            if(b.litres)tx.transfers.push_back({b.id,a.id,b.litres});
+            tx.retires.push_back(b.id);
+            core_.apply_topology(tx);
+            route.domain_slices=std::move(measured.slices);
+            route.domain_revision=rev;
+            route.domain_surface_revision=0;
+            route.capacity_dirty=false;
+            route.capacity_shrink_pending=false;
+            detached_.erase(it);
+            return;
+        }
+    }
+
     // Local 3-D air connectivity is searched in Cartesian world space, not
     // along a prescribed radial section. The lake boundary determines only
     // the source and exit condition; every intermediate voxel is authoritative.
@@ -1008,6 +1202,7 @@ private:
         for(const auto& layer:next.slices)
             for(const auto& [x,z]:layer.centers_xz)
                 connected.insert(key(x,z,layer.head));
+        bool splitting=false;
         for(const auto& layer:route.domain_slices) {
             if(layer.head>basin.head()+spacing*0.5)break;
             for(const auto& [x,z]:layer.centers_xz) {
@@ -1016,11 +1211,79 @@ private:
                     out.reason="DFL4_B: disconnected wet cell UNKNOWN";return;
                 }
                 if(value>0.16 &&
-                   !connected.contains(key(x,z,layer.head))) {
-                    out.reason="DFL4_B: connected basin split requires partition";
-                    return;
-                }
+                   !connected.contains(key(x,z,layer.head)))
+                    splitting=true;
             }
+        }
+        if(splitting) {
+            // Partition the already owned, previously wet SDF domain,
+            // not a fabricated volume grid. The result contains the
+            // original owner plus explicit child owners with deterministic
+            // volume distribution at the shared pre-edit water head.
+            const auto part=partition_old_wet_footprint(
+                route.domain_slices,route.receiver.x,route.receiver.z,
+                route.certificate_bottom_m,spacing,basin.head(),
+                8192,post);
+            if(!part.known() || part.components.size()<2 ||
+               part.components.size()>16) {
+                out.reason="DFL4_B: split geometry UNKNOWN or over budget "+part.state;
+                return;
+            }
+            std::size_t keep=0;
+            double nearest=std::numeric_limits<double>::infinity();
+            for(std::size_t i=0;i<part.components.size();++i) {
+                const auto& component=part.components[i];
+                const double d=std::hypot(
+                    component.center_x-tip.x,component.center_z-tip.z);
+                if(d<nearest) {nearest=d;keep=i;}
+            }
+            if(nearest>spacing*5.0) {
+                out.reason="DFL4_B: no component at certified inlet";
+                return;
+            }
+            const auto allocation=apportion_partition(part,basin.litres);
+            if(!allocation.valid) {
+                out.reason="DFL4_B: cannot conserve partition litres";
+                return;
+            }
+            const auto& source=core_.reservoir(route.source);
+            if(allocation.displacement>0 &&
+               (source.type!=ReservoirType::Finite ||
+                source.free_litres()<allocation.displacement)) {
+                out.reason="DFL4_B: displaced split volume lacks linked refuge";
+                return;
+            }
+            PartitionDelta delta{basin.id,part.components[keep],{}};
+            TopologyPatch patch;
+            patch.expected_epoch=core_.topology_epoch();
+            patch.terrain_revision=rev+1;
+            patch.resizes.push_back({basin.id,
+                part.components[keep].capacity});
+            for(std::size_t i=0;i<part.components.size();++i) {
+                if(i==keep)continue;
+                const Id id=basin.id+":split:"+std::to_string(rev+1)+
+                    ":"+std::to_string(i);
+                patch.creates.push_back({
+                    id,basin.material_id,part.components[i].capacity});
+                if(allocation.assigned[i]>0)
+                    patch.transfers.push_back({
+                        basin.id,id,allocation.assigned[i]});
+                delta.children.emplace_back(id,part.components[i]);
+            }
+            if(allocation.displacement>0)
+                patch.transfers.push_back({
+                    basin.id,route.source,allocation.displacement});
+            // Any CSG pressure displacement in the attached corridor
+            // must be included in the SAME topology epoch. Combined
+            // capacity is verified later by Core::apply_topology.
+            for(const auto& section:out.topology_patch.segment_resizes)
+                patch.segment_resizes.push_back(section);
+            out.topology_patch=std::move(patch);
+            out.partition_delta=std::move(delta);
+            out.has_topology_patch=true;
+            out.allowed=true;
+            out.reason="DFL4_B: SDF-connected partitions and exact integer split";
+            return;
         }
         const auto displaced=classify_capacity_displacement(
             basin.litres,next);
