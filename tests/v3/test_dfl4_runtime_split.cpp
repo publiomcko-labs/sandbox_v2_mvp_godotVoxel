@@ -92,6 +92,47 @@ int main() {
              <<fluid.core().reservoir(owner.id).capacity.maximum()
              <<" litres="<<fluid.core().reservoir(owner.id).litres<<"\n";
 
+    {
+        const auto& live=fluid.routes().at(lake);
+        const WorldPoint tip=live.points.back();
+        const auto upstream=[&](double px,double py,double pz) {
+            const WorldPoint p{px,py,pz};
+            if(std::hypot(px-live.lake_center.x,pz-live.lake_center.z)<
+               terrain.recipe.radius+0.20)return true;
+            if(length(p-tip)<4.8)return false;
+            for(std::size_t i=1;i<live.points.size();++i) {
+                const auto a=live.points[i-1],b=live.points[i];
+                const auto v=b-a,w=p-a;
+                const double norm=v.x*v.x+v.y*v.y+v.z*v.z;
+                if(norm<1e-9)continue;
+                const double t=std::clamp((w.x*v.x+w.y*v.y+w.z*v.z)/norm,0.0,1.0);
+                if(length(p-(a+v*t))<1.05)return true;
+            }
+            return false;
+        };
+        double side_sdf=0;
+        terrain.sample({x+radius+3,live.certificate_bottom_m+0.375,z+3.5},
+                       terrain.revision,side_sdf);
+        const auto fresh=survey_local_domain(
+            tip.x,tip.z,live.certificate_bottom_m,head-0.08,
+            live.domain_spacing_m,11,4096,
+            [&](double px,double py,double pz,double& v) {
+                return terrain.sample({px,py,pz},terrain.revision,v);
+            },upstream);
+        double farz=-1.0e9;
+        for(const auto& slice:fresh.slices)
+            for(const auto& [px,pz]:slice.centers_xz) {
+                (void)px;farz=std::max(farz,pz);
+            }
+        std::cerr<<"DFL4_C_DIRECT_RECERT state="<<fresh.state
+                 <<" open="<<fresh.open_boundary
+                 <<" capacity="<<(fresh.capacity.empty()?0:fresh.capacity.back().litres)
+                 <<" slices="<<fresh.slices.size()
+                 <<" far_z="<<farz
+                 <<" side_sdf="<<side_sdf
+                 <<" lake_source_cut="<<upstream(x+radius+3,head-3.3,z+3.5)
+                 <<"\n";
+    }
     // Log measured geometry, not an assumed two-pocket arrangement.
     {
         const auto& live=fluid.routes().at(lake);
