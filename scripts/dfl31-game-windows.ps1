@@ -50,24 +50,24 @@ foreach($name in $cases) {
     $null=$p.Handle
     if(!$p.WaitForExit(120000)) {
         $p.Kill();$p.WaitForExit()
-        throw "DFL3 scenario timeout case=$name report=$dir"
+        throw "DFL31 scenario timeout case=$name report=$dir"
     }
     $p.WaitForExit()
     Write-Host "DFL31_GAME_EXIT case=$name code=$($p.ExitCode)"
     Get-Content -LiteralPath $stdout | Select-Object -Last 25
     Get-Content -LiteralPath $stderr | Select-Object -Last 14
     if($null -eq $p.ExitCode -or $p.ExitCode -ne 0 -or
-       !(Select-String -LiteralPath $stdout -SimpleMatch 'DFL31_GAME_FIXTURE_PASS') -or
+       !(Select-String -LiteralPath $stdout -SimpleMatch 'DFL31_GAME_PASS') -or
        (Select-String -LiteralPath @($stdout,$stderr) -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parser Error:')) {
-       throw "DFL3 E2E failed case=$name report=$dir exit=$($p.ExitCode)"
+       throw "DFL31 E2E failed case=$name report=$dir exit=$($p.ExitCode)"
     }
     if($name -eq 'gate') {
         foreach($png in @('dfl31_flow.png','dfl31_draining.png')) {
-            if(!(Test-Path -LiteralPath (Join-Path $dir $png))) { throw "DFL3 missing visual $png" }
+            if(!(Test-Path -LiteralPath (Join-Path $dir $png))) { throw "DFL31 missing visual $png" }
         }
     }
     $metadata=Get-Content -LiteralPath (Join-Path $dir 'metadata.json') -Raw | ConvertFrom-Json
-    if($metadata.status -ne 'PASS') { throw "DFL3 $name metadata FAIL" }
+    if($metadata.status -ne 'PASS') { throw "DFL31 $name metadata FAIL" }
 }
 $environment=[ordered]@{
     commit=(& git -C $root rev-parse HEAD).Trim()
@@ -87,6 +87,6 @@ $environment=[ordered]@{
 $environment | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $report 'environment.json') -Encoding UTF8
 if($Mode -eq 'all') {
     & python.exe (Join-Path $root 'scripts/dfl31_reduce.py') --root $report
-    if($LASTEXITCODE -ne 0) { throw "DFL3 paired benchmark gate failed report=$report" }
+    if($LASTEXITCODE -ne 0) { throw "DFL31 paired benchmark gate failed report=$report" }
 }
 Write-Host "DFL31_STAGE_GATE_PASS report=$report"
