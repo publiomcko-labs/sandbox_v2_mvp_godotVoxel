@@ -79,6 +79,17 @@ func _ready() -> void:
         var x:=cx+radius-1.0+float(i)*1.2
         var y:=head-0.35-0.3*(x-(cx+radius+1.0))
         _edits.append(Vector3(x,y,cz))
+    # Dig a series of additional small, ordinary shoreline cuts at
+    # submerged heights. The original surface-level strokes alone may leave
+    # a thin physical wall at the base; never infer connectivity through it.
+    for p in [
+        Vector3(cx+radius-2.0,head-1.0,cz),
+        Vector3(cx+radius-1.0,head-1.0,cz),
+        Vector3(cx+radius,head-1.2,cz),
+        Vector3(cx+radius+1.0,head-1.4,cz),
+        Vector3(cx+radius+2.0,head-1.8,cz)]:
+        _edits.append(p)
+
     _start_us=Time.get_ticks_usec()
     _prev_us=_start_us
     print("DFL31_GAME_START mode=",mode," strokes=",_edits.size(),

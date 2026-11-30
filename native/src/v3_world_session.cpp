@@ -438,6 +438,7 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             entry["sdf"]=d.sdf;
             entry["revision"]=static_cast<int64_t>(d.revision);
             entry["checks"]=static_cast<int64_t>(d.checks);
+            entry["open_mask"]=static_cast<int64_t>(d.open_mask);
             entry["mouth"]=Vector3(d.mouth.x,d.mouth.y,d.mouth.z);
             opening_debug.push_back(entry);
         }

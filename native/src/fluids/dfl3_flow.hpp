@@ -88,6 +88,7 @@ class FlowRuntime {
         double last_sdf=0;
         std::uint64_t checked_revision=0;
         std::size_t checks=0;
+        std::uint64_t last_open_mask=0;
     };
     std::map<Id,Candidate> candidates_;
     std::deque<Id> candidate_queue_;
@@ -123,6 +124,7 @@ public:
         double sdf=0;
         std::uint64_t revision=0;
         std::size_t checks=0;
+        std::uint64_t open_mask=0;
         WorldPoint mouth;
     };
     std::vector<OpeningDiagnostic> opening_diagnostics() const {
@@ -131,7 +133,7 @@ public:
             (void)id;
             if(c.checks)
                 rows.push_back({c.last_failed_at,c.last_sdf,
-                                c.checked_revision,c.checks,c.plan.mouth});
+                                c.checked_revision,c.checks,c.last_open_mask,c.plan.mouth});
         }
         return rows;
     }
@@ -281,8 +283,10 @@ public:
                     std::size_t probes=0;
                     int bad=-1;double value=0;
                     std::vector<WorldPoint> verified_path;
+                    std::uint64_t sampled_mask=0;
                     const bool open=opening_ready(it->second.plan,authority,revision,
-                        probes,unknown,bad,value,verified_path);
+                        probes,unknown,bad,value,sampled_mask,verified_path);
+                    it->second.last_open_mask=sampled_mask;
                     if(open)it->second.plan.certified_path=std::move(verified_path);
                     it->second.last_failed_at=bad;
                     it->second.last_sdf=value;
@@ -350,7 +354,7 @@ public:
 private:
     bool opening_ready(const BreachPlan& plan,SdfAuthority& sdf,
                        std::uint64_t rev,std::size_t& probes,bool& unknown,
-                       int& bad,double& last_value,
+                       int& bad,double& last_value,std::uint64_t& open_mask,
                        std::vector<WorldPoint>& certified_path) const {
         // Finite 8x6 radial/vertical window, local to the last shoreline
         // edit; NEVER a global flood-fill. Each vertex samples VoxelTool
@@ -379,6 +383,8 @@ private:
                     continue;
                 }
                 free[col][layer]=v>0.15;
+                if(free[col][layer])
+                    open_mask|=std::uint64_t{1}<<(col*H+layer);
                 if(!free[col][layer] && bad<0) {
                     bad=col*H+layer;last_value=v;
                 }
