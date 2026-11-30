@@ -1,0 +1,33 @@
+name: DFL3.2 launcher pinned-artifact preflight
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - 'scripts/launch-dfl32-visual.ps1'
+      - '.github/workflows/dfl32-launcher-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher-preflight:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl32-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46408654644
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl32-launcher-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify DFL3.2 pinned runtime, real gameplay DLL and Godot hashes (no hydraulic rerun)
+        shell: powershell
+        working-directory: dfl32-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/launch-dfl32-visual.ps1 -ArtifactRoot ./verified-native -PreflightOnly
