@@ -2,6 +2,25 @@
 
 Estado: **IN_PROGRESS / NÃO VALIDADO**. Objetivo autorizado: corrigir descoberta geométrica e visibilidade de líquidos no ramo exclusivo `v3/fluid-layer`. Base aprovada DFL3.1 `fb2432bdef10bcafa9f9477c864a288ad87514ad`; não iniciar DFL4/DFL5; V3.4 geral continua IN_PROGRESS. Este documento é ponto de retomada durável para interrupções.
 
+## Checkpoint de core GCC/MSVC — 2026-11-29 (UTC−3)
+
+**PASS** [Actions 46337179285](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46337179285), SHA funcional `33ea002ff62ad4129adcf9d8b88f78186e42c505`, jobs Linux GCC e Windows MSVC concluídos. Testes independentes: quatro ângulos de margem, barreira impermeável, curva lateral 4,75 m, queda 5,75 m; regressões DFL3 original, DFL3.1, DFL2 e ledger exato. Corrigido falso receptor de entalhe transitório e introduzida estabilização de ownership de 16 ticks (0,8 s) apenas para certificação finita; link causal começa imediatamente. A execução DFL3.2 nativa/GPU **não está qualificada** por esses testes core. [Actions 46337179303](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46337179303) de native/GPU pendente de resultado.
+
+```yaml
+objective: DFL3.2 adaptive geometric discovery
+branch: v3/fluid-layer
+baseline_approved: fb2432bdef10bcafa9f9477c864a288ad87514ad
+candidate: 33ea002ff62ad4129adcf9d8b88f78186e42c505
+status: IN_PROGRESS
+verified: GCC/MSVC core PASS run 46337179285
+pending_runs: native-headless/GPU 46337179303
+last_failure: Earlier GPU 46336725338 blocked fifth brush after premature 4022L receiver; fixed by measured inlet expansion and delayed finite ownership
+next_action: analyze native/GPU 46337179303 and correct only failing real scenarios
+remaining_gates: native DLL, GPU 7 independent geometries, visual unoccluded, paired FPS/latency, launcher artifact/hash
+human_dependency: NONE
+launcher: OLD DFL3.1 pin, not approved DFL3.2
+```
+
 ## Diagnóstico reproduzível por leitura do código
 
 - A certificação DFL3.1 usava stencil radial 8x6 rígido; a extensão usava deslocamento radial fixo de 1,5m/-0,45m e distância arbitrária 24m; piscina usava 58.000L e fita de largura derivada exclusivamente da garganta, sem SDF lateral. Por isso escavação válida podia não ativar ou não publicar geometrias coerentes. Resultado manual do proprietário é autoridade superior à aprovação da fixture anterior.
