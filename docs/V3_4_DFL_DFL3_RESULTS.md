@@ -1,3 +1,7 @@
+## DFL3.2 — geometric correction subsequent to this historical DFL3.1 report
+
+The authoritative later report for adaptive flow is [DFL3.2 RESULTS](V3_4_DFL_DFL32_RESULTS.md). Functional C++/Godot runtime e93ef6676888047e3f335bff204c455add2bf54a passed native + all 10 real-controller GPU scenarios [46408654644](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46408654644) with exact conservation and paired active FPS gate; this section preserves the older DFL3.1 observations as history. Launcher/human assessment and DFL4+ limitations are tracked independently.
+
 # ED-DFL DFL3 — checkpoint de integração hidráulica
 
 **DFL3 PASS no cenário controlado; avaliação humana visual pendente.** Em 2026-11-29, branch `v3/fluid-layer`, runtime validado `d21be9aaedae5d50ac11601c731358851c8278f9`. DFL4–DFL6 ainda não iniciadas; V3.4 global permanece IN_PROGRESS. Referência DFL2.1 `49b179e` preservada.

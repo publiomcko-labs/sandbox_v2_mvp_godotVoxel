@@ -1,3 +1,13 @@
+# ED-DFL — DFL3.2 automated hydraulic PASS (2026-11-30)
+
+Runtime approved e93ef6676888047e3f335bff204c455add2bf54a, exclusive v3/fluid-layer. Core GCC/MSVC 46340543437 PASS; Native and GPU 46408654644 PASS (10 independent normal 1.5m geometry cases, exact ledger, short/curve/drop, angles, widened portal, impermeable barrier, filled receptor, closing/drain, paired 34s ON/OFF). See [DFL3.2 report](V3_4_DFL_DFL32_RESULTS.md) and [progress log](V3_4_DFL_DFL32_PROGRESS.md).
+
+DFL3.2 GPU artifact #15374586210 and native #15373908654. DLL SHA-256 004CD41B5390242142A922D91DFBABE1BE6FC01BADD150F59123F04E6E5DDD52; engine SHA-256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Runtime sources are pin-checked by scripts/launch-dfl32-visual.ps1. [Launcher preflight workflow 46413095923](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46413095923) was queued at documentation checkpoint; verify final result before marking launcher PASS. Human visible-fluid evaluation remains required; camera evidence campaign [46412777379](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46412777379) was in progress.
+
+DFL0–DFL3 remain PASS with historical DFL3.1 preserved. V3.4 status IN_PROGRESS; DFL4, DFL5 and DFL6 PENDING, not started or authorized here. One isolated ON interval of 159.105ms remains unexplained while paired p95/p99 gates pass; screenshot readback cost was separately measured at ~540-748ms and moved outside timed window. Never infer save/reopen of moving water or universal visual polish. If resumed: inspect latest branch HEAD, launcher/camera Actions and artifacts first; do not repeat already approved ten-case GPU survey without a source change or concrete defect.
+
+---
+
 # ED-DFL — DFL3.1 PASS (29-11-2026)
 
 **DFL0/DFL1/DFL2/DFL2.1/DFL3/DFL3.1 PASS (escopo controlado); DFL4–DFL6 PENDING.** V3.4 geral IN_PROGRESS, branch exclusiva `v3/fluid-layer`; runtime `a0448fd9b07958f894bf31796b367506a11185e2`. Não iniciar DFL4 até avaliação humana. O registro anterior de DFL3 está preservado abaixo como histórico.

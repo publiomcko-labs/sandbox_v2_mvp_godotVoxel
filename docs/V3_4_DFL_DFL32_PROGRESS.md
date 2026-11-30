@@ -1,5 +1,11 @@
 # DFL3.2 — checkpoint de implementação em andamento
 
+## Final automated GPU checkpoint — 2026-11-30
+
+**Automated DFL3.2 core + native + 10-case GPU + 34s paired ON/OFF: PASS.** Source e93ef6676888047e3f335bff204c455add2bf54a; see [results](V3_4_DFL_DFL32_RESULTS.md) for all ten scenarios and hashes. Build/action [46408654644](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46408654644) GPU+native PASS; core [46340543437](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46340543437) PASS. 13 accepted +1 proven idempotent no_effect out of 14 vertical strokes, no synthetic revision, drop receptor 7072L at y=-0.75m. A single isolated ON interval 159.105ms remains unexplained; do not conflate synchronous screenshot 540–748ms readback with solver cost.
+
+The source-pinned human launcher scripts/launch-dfl32-visual.ps1 was created; Windows GPU smoke run [46413095923](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46413095923) and elevated camera-only proof [46412777379](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46412777379) were pending. Verify those runs/artifacts and then update the validated launcher/gates without altering the e93ef667 physics runtime; owner still evaluates free camera/mouse visual quality. DFL4/5/6 are excluded and remain PENDING. This latest section supersedes IN_PROGRESS diagnostics below only for **automated hydraulic validation**, not visual-human signoff.
+
 ## Recuperação de execução — 30-11-2026 08h20 BRT
 
 ```yaml
