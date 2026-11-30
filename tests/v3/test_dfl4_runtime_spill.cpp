@@ -136,6 +136,7 @@ int main(){
              <<" capacity1="<<dst.capacity.maximum()
              <<" head0="<<src.head()<<" head1="<<dst.head()
              <<"\\n";
+    assert(shared==0 && "two owners cannot double-claim the same certified wet SDF cells");
     std::cout<<"DFL4_C_GAMEPLAY_SDF_SPILL_ROUTE count="<<spilled
              <<" delivered="<<transferred
              <<" owner_litres="<<src.litres
