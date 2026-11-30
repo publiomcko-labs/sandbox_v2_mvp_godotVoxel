@@ -60,6 +60,7 @@ struct Preflight {
     std::string reason="edit permitted";
     BreachPlan breach;
     WorldPoint edit;
+    double radius=1.5;
     bool has_topology_patch=false;
     TopologyPatch topology_patch;
     std::optional<PartitionDelta> partition_delta;
@@ -236,6 +237,7 @@ public:
             return result;
         };
         out.edit=edit;
+        out.radius=radius;
         out.carving=!add;
         ensure(radius>=0.5 && radius<=8 && std::isfinite(edit.x) &&
                std::isfinite(edit.y) && std::isfinite(edit.z),
@@ -260,9 +262,16 @@ public:
             }
             // Protect the *measured* receiving pocket, not a 6m/7m
             // spherical exclusion that blocks unrelated inlet widening.
+            // The affected survey horizon extends beyond the last
+            // certified wet footprint; stale receiver_radius_m cannot
+            // exclude new excavated branches from preflight.
+            const double receiver_influence=domain_survey_mode_?
+                std::max(route.receiver_radius_m,
+                         11.0*route.domain_spacing_m):
+                route.receiver_radius_m;
             if(route.certified && std::hypot(edit.x-route.receiver.x,
                     edit.z-route.receiver.z) <
-                    radius+route.receiver_radius_m+0.30 &&
+                    radius+receiver_influence+0.30 &&
                     std::abs(edit.y-route.receiver.y)<radius+2.0) {
                 out.touches_water=true;
                 if(add) {
@@ -361,12 +370,18 @@ public:
         current_revision_=revision;
         for(auto& [id,route]:routes_) {
             (void)id;
+            // Invalidate the full 11-step local SDF survey, not the
+            // potentially stale footprint. Match preflight's brush radius.
+            const double receiver_influence=domain_survey_mode_?
+                std::max(route.receiver_radius_m,
+                         11.0*route.domain_spacing_m):
+                route.receiver_radius_m;
             if((plan.carving || plan.has_topology_patch) &&
                route.certified &&
                std::hypot(plan.edit.x-route.receiver.x,
                           plan.edit.z-route.receiver.z) <
-                    1.5+route.receiver_radius_m+0.30 &&
-               std::abs(plan.edit.y-route.receiver.y)<3.5) {
+                    plan.radius+receiver_influence+0.30 &&
+               std::abs(plan.edit.y-route.receiver.y)<plan.radius+2.0) {
                 route.capacity_dirty=true;
                 route.capacity_shrink_pending=plan.has_topology_patch;
                 route.capacity_survey_revision=0;
