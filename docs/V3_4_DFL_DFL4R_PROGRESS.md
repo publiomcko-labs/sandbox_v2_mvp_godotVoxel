@@ -55,3 +55,7 @@ A fixture anterior definia `x<89` como ar positivo em qualquer profundidade, por
 ## G3.1 — prova de soleira física (a validar)
 
 A pesquisa SDF ainda usa um raio de trabalho, mas não publica mais a borda arbitrária como portal. Quando o flood atinge esse raio, retrocede pelo componente 3D conectado e mede o cruzamento de uma crista sólida sob o canal de ar (amostras imediatamente acima/abaixo). Apenas essa aresta interna, com cota de soleira interpolada, é exportada. Travessias sem crista física mantêm `domain_horizon_without_physical_sill` e não certificam bacia. G3/R4 aguardam cenário A→B→C e resolução de múltiplos níveis reais; isto não é PASS.
+
+## Infra CI — cache MSVC contaminado
+
+Native Windows run 46531492678 falhou com `LNK1136 invalid or corrupt file` em um `godot-cpp gen/src/classes/*.obj` restaurado/gerado na cache SCons v1. O workflow passa a usar namespace de cache v2 sem fallback para v1, mantendo Godot e versões de compilador pinadas; primeiro build limpo obrigatório. Ainda não há DLL nem launcher validado nesta revisão.
