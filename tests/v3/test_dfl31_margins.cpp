@@ -37,7 +37,7 @@ int main() {
     flow.add_material({"hydro:water",1000,1});
     EditableShore terrain;
     const WorldPoint edits[]={
-        {89.5,4.65,20},{91.0,4.65,20},{92.5,4.65,20}
+        {89.5,4.65,20},{90.3,4.65,20},{92.5,4.65,20}
     };
     // The player has a fixed 1.5-metre brush. The first two legal strokes
     // do NOT make an opening, so not one litre can leave the source.
