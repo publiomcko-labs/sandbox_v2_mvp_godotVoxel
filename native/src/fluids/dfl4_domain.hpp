@@ -182,7 +182,6 @@ DomainCertificate survey_local_domain(
             double minimum_sill=std::numeric_limits<double>::infinity();
             std::vector<std::array<double,6>> crossings;
             for(const auto& [inside,outside]:outside_crossings) {
-                (void)outside;
                 std::vector<DomainCell> chain;
                 DomainCell cursor=inside;
                 chain.push_back(cursor);
@@ -195,6 +194,9 @@ DomainCertificate survey_local_domain(
                     if(chain.size()>max_cells+1)break;
                 }
                 std::reverse(chain.begin(),chain.end());
+                // The actual measured exit is the last directed edge,
+                // not a vertex registered into the bounded component.
+                chain.push_back(outside);
                 for(std::size_t k=1;k<chain.size();++k) {
                     const auto before=chain[k-1];
                     const auto after=chain[k];
