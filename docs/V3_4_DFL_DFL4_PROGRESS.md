@@ -1,5 +1,25 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Retomada executora — split físico Core aprovado, GPU expandido (2026-11-30)
+
+```yaml
+objective: DFL4 A-D, branch-exclusive, no DFL5
+branch: v3/fluid-layer
+baseline_approved: 2889e34d7fe2483625bed6306a5fa5076b29d976
+candidate: 2213750136ca493458355f261aa94c9c2d74f31c
+status: IN_PROGRESS
+implemented: receiver survey horizon invalidates distant accepted wet edits and preserves reverified monotone old floor after removal CSG; physical split/rejoin pass on normal 1.5m solid/carve brushes; new exact pinned real-GPU split/rejoin scenario on same world
+verified: Core GCC+MSVC PASS 46457783514 at 2889e34d, owner Cmax 18972->26059 L, topology split detached_count=1 and rejoin=0, exact ledger=26383346; Native+one-world GPU PASS 46457783539 at 2889e34d, 30 accepted+2 no_effect, 2 source outlets, exact ledger; this GPU workload does NOT yet prove split/merge
+pending_runs: 46458911277 fast-GPU at 2213750, reuses approved native 46457783539 DLL sha256 0B6F64E3DBB54CC535EC479E0A0558D26DDCC3A63A000D86029D2D1FD50E734E, Godot sha256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+last_failure: resolved prior GCC/MSVC physical assertion by invariant-correct wet floor and full event horizon; new GPU split/merge gate pending
+visual: manually inspected 3 PNGs from 46457783539, visible disconnected/angular blue ribbons, water/rock clipping and obstructed in-pocket camera, so DFL4-D NOT PASS
+next_action: inspect 46458911277 real-GPU physical split/merge, repair actual failure; then implement spill to multiple arms/receivers and remaining continuity, paired ON/OFF, pin final launcher
+remaining_gates: independent split/merge GPU, spill/chain, remap edges, visual shore continuity and unobstructed proof, paired 12s+34s 1080p ON/OFF, final pinned launcher/report/contract/continuation/handoff
+human_dependency: NONE
+launcher: DFL4 BLOCKED, DFL3.2 historical only
+```
+
+
 ## Retomada executora — recertificação geométrica do split (2026-11-30, 13:00 BRT)
 
 ```yaml
