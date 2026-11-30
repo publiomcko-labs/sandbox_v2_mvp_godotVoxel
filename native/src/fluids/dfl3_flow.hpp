@@ -7,6 +7,7 @@
 #include "dfl4_domain.hpp"
 #include "dfl4_edit_preview.hpp"
 #include "dfl4_partition.hpp"
+#include "dfl4_spill.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -67,6 +68,7 @@ struct Preflight {
 };
 struct Route {
     Id id,source,placeholder;
+    bool is_spill=false;
     std::vector<WorldPoint> points;
     std::vector<WorldPoint> visual_points;
     WorldPoint direction;
@@ -135,6 +137,11 @@ class FlowRuntime {
     std::map<Id,DetachedBasin> detached_;
     bool merge_dirty_=false;
     std::uint64_t merge_last_edit_tick_=0;
+    // The only spill discovery trigger is a committed terrain edit.
+    // The work occurs once after receivers have been re-certified.
+    bool spill_dirty_=false;
+    std::uint64_t spill_last_edit_tick_=0;
+    WorldPoint spill_last_edit_;
     struct Candidate {
         BreachPlan plan;
         bool queued=false;
@@ -368,8 +375,20 @@ public:
             merge_last_edit_tick_=tick_counter_;
         }
         current_revision_=revision;
+        if(plan.carving && plan.touches_water && domain_survey_mode_) {
+            spill_dirty_=true;
+            spill_last_edit_tick_=tick_counter_;
+            spill_last_edit_=plan.edit;
+        }
         for(auto& [id,route]:routes_) {
             (void)id;
+            if(route.is_spill) {
+                // Terrain construction is screened by preview_link_sections.
+                // A carving event cannot destroy this certified corridor;
+                // it may enable a NEW one, handled independently below.
+                route.revision=revision;
+                continue;
+            }
             // Invalidate the full 11-step local SDF survey, not the
             // potentially stale footprint. Match preflight's brush radius.
             const double receiver_influence=domain_survey_mode_?
@@ -503,6 +522,7 @@ public:
         const auto discovery_started=std::chrono::steady_clock::now();
         std::size_t used=0;
         for(auto& [id,route]:routes_) {
+            if(route.is_spill)continue;
             if(route.capacity_dirty && route.certified &&
                tick_counter_-route.last_edit_tick>=16 &&
                (route.capacity_survey_revision==0 || route.unavailable)) {
@@ -543,6 +563,11 @@ public:
             discover_one(route,authority,revision);
             used+=route.discovery_probes-was;
         }
+        if(spill_dirty_ && domain_survey_mode_ &&
+           tick_counter_-spill_last_edit_tick_>=16) {
+            spill_dirty_=false;
+            discover_local_spills(authority,revision,used);
+        }
         if(!detached_.empty()) {
             // Detached finite owners stay visible without any incoming
             // active links. Surfaces are revisited only on revision/head
@@ -575,6 +600,124 @@ public:
     double lake_head(const Id& id) const {return core_.reservoir(id).head();}
     Litres lake_volume(const Id& id) const {return core_.reservoir(id).litres;}
 private:
+    // DFL4-C: link *existing* finite receivers only when a recent ordinary
+    // player carve opened an SDF-proved six-connected corridor. This cannot
+    // claim a new basin, and it is NOT an implicit ocean or invented sink.
+    // Each link retains normal Core parcel FIFO, budgets and exact ledger.
+    void discover_local_spills(SdfAuthority& sdf,std::uint64_t rev,
+                               std::size_t& used) {
+        std::vector<const Route*> basins;
+        for(const auto& [id,route]:routes_) {
+            (void)id;
+            if(route.certified && !route.is_spill &&
+               !route.capacity_dirty && !route.unavailable &&
+               !route.domain_slices.empty())
+                basins.push_back(&route);
+        }
+        if(basins.size()<2)return;
+        std::size_t attempted=0;
+        for(std::size_t i=0;i<basins.size() && attempted<8;++i)
+        for(std::size_t j=i+1;j<basins.size() && attempted<8;++j) {
+            const Route* a=basins[i],*b=basins[j];
+            const Id a_owner=core_.link(a->id).portal.destination;
+            const Id b_owner=core_.link(b->id).portal.destination;
+            if(a_owner==b_owner)continue;
+            const double between=std::hypot(
+                a->receiver.x-b->receiver.x,
+                a->receiver.z-b->receiver.z);
+            if(between<1.5 || between>16.0)continue;
+            const WorldPoint midpoint=(a->receiver+b->receiver)*0.5;
+            if(std::hypot(midpoint.x-spill_last_edit_.x,
+                          midpoint.z-spill_last_edit_.z)>8.0)continue;
+            bool present=false;
+            for(const auto& [key,route]:routes_) {
+                (void)key;
+                if(!route.is_spill)continue;
+                const auto& p=core_.link(route.id).portal;
+                if((p.source==a_owner && p.destination==b_owner) ||
+                   (p.source==b_owner && p.destination==a_owner)) {
+                    present=true;break;
+                }
+            }
+            if(present)continue;
+            const auto& ra=core_.reservoir(a_owner);
+            const auto& rb=core_.reservoir(b_owner);
+            if(ra.type!=ReservoirType::Finite ||
+               rb.type!=ReservoirType::Finite ||
+               ra.material_id!=rb.material_id)continue;
+            if(std::abs(ra.head()-rb.head())<0.18)continue;
+            const Route* from=ra.head()>rb.head()?a:b;
+            const Route* to=from==a?b:a;
+            const Id from_id=from==a?a_owner:b_owner;
+            const Id to_id=from==a?b_owner:a_owner;
+            const auto& source=core_.reservoir(from_id);
+            const auto& destination=core_.reservoir(to_id);
+            if(source.head()<destination.head()+0.18)continue;
+            ++attempted;
+            const SpillProof proof=certify_spill_corridor(
+                SpillPoint{from->receiver.x,from->receiver.y,
+                           from->receiver.z},
+                SpillPoint{to->receiver.x,to->receiver.y,
+                           to->receiver.z},
+                source.head(),
+                [&](double x,double y,double z,double& value) {
+                    return sdf.sample({x,y,z},rev,value);
+                },1000);
+            used+=proof.probes;
+            if(!proof.certified() ||
+               proof.sill_m>=source.head()-0.08 ||
+               proof.sill_m>=destination.capacity.points.back().head_m)
+                continue;
+            // A conservative 0.12 m2 section, with the actual path
+            // independently checked at every 0.75m edge midpoint.
+            struct SpillGeometry final : GeometryProvider {
+                std::vector<SegmentGeometry> segments;
+                std::vector<SegmentGeometry> describe(const Id&) const override {
+                    return segments;
+                }
+            } geometry;
+            for(std::size_t k=1;k<proof.path.size();++k) {
+                const auto& p=proof.path[k-1];
+                const auto& q=proof.path[k];
+                const double len=std::sqrt((p.x-q.x)*(p.x-q.x)+
+                    (p.y-q.y)*(p.y-q.y)+(p.z-q.z)*(p.z-q.z));
+                geometry.segments.push_back({
+                    len,0.12,std::max(0.0,p.y-q.y)});
+            }
+            if(geometry.segments.empty()||
+               geometry.segments.size()>64)continue;
+            // A portable deterministic ID does not depend on std::hash or
+            // the compiler and leaves room within Core's 128-byte bound.
+            std::uint64_t code=14695981039346656037ULL;
+            const Id pair=from_id+"|"+to_id;
+            for(const unsigned char v:pair) {
+                code^=v;code*=1099511628211ULL;
+            }
+            const Id name="dfl4:spill:"+std::to_string(code);
+            if(routes_.contains(name))continue;
+            const Portal portal{name,from_id,to_id,source.material_id,
+                proof.sill_m,0.12,0.62,12000.0,true};
+            core_.add_link(name,portal,geometry,true);
+            Route link;
+            link.id=name;
+            link.source=from_id;
+            link.is_spill=true;
+            link.revision=rev;
+            link.lake_center=from->receiver;
+            link.receiver=to->receiver;
+            link.domain_revision=rev;
+            link.certified=true;
+            link.certificate_state="SDF_certified_finite_spill";
+            link.last_edit=spill_last_edit_;
+            for(const auto& p:proof.path) {
+                link.points.push_back({p.x,p.y,p.z});
+                link.visual_points.push_back({p.x,p.y,p.z});
+            }
+            link.half_widths.assign(
+                geometry.segments.size(),0.12);
+            routes_.emplace(name,std::move(link));
+        }
+    }
     // 2D connected free-space patch across a *local edited lake bank*,
     // at the Core-owned finite source's actual head. Samples use only
     // VoxelTool's revisioned SDF. This is mesh extraction, never a
