@@ -44,6 +44,12 @@ jobs:
           /tmp/dfl-profile "$PWD"
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl2_transport.cpp -o /tmp/dfl2-core
           /tmp/dfl2-core
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_gravity.cpp -o /tmp/dfl4r-gravity
+          /tmp/dfl4r-gravity
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_annex.cpp -o /tmp/dfl4r-annex
+          /tmp/dfl4r-annex
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_annex_geometry.cpp -o /tmp/dfl4r-annex-geometry
+          /tmp/dfl4r-annex-geometry
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl3_flow.cpp -o /tmp/dfl3-flow
           /tmp/dfl3-flow
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl31_margins.cpp -o /tmp/dfl31-margins
@@ -54,12 +60,6 @@ jobs:
           /tmp/dfl4-topology
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_domain.cpp -o /tmp/dfl4-domain
           /tmp/dfl4-domain
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_annex.cpp -o /tmp/dfl4r-annex
-          /tmp/dfl4r-annex
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_annex_geometry.cpp -o /tmp/dfl4r-annex-geometry
-          /tmp/dfl4r-annex-geometry
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_gravity.cpp -o /tmp/dfl4r-gravity
-          /tmp/dfl4r-gravity
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_domain_runtime.cpp -o /tmp/dfl4-domain-runtime
           /tmp/dfl4-domain-runtime
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_edit_preview.cpp -o /tmp/dfl4-edit-preview
@@ -134,6 +134,18 @@ jobs:
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl2-core.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_gravity.cpp /Fe:dfl4r-gravity.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4r-gravity.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_annex.cpp /Fe:dfl4r-annex.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4r-annex.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_annex_geometry.cpp /Fe:dfl4r-annex-geometry.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4r-annex-geometry.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl3_flow.cpp /Fe:dfl3-flow.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl3-flow.exe
@@ -153,14 +165,6 @@ jobs:
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_domain.cpp /Fe:dfl4-domain.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl4-domain.exe
-          if not "%ERRORLEVEL%"=="0" exit /b 1
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_annex.cpp /Fe:dfl4r-annex.exe
-          if not "%ERRORLEVEL%"=="0" exit /b 1
-          dfl4r-annex.exe
-          if not "%ERRORLEVEL%"=="0" exit /b 1
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_annex_geometry.cpp /Fe:dfl4r-annex-geometry.exe
-          if not "%ERRORLEVEL%"=="0" exit /b 1
-          dfl4r-annex-geometry.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_domain_runtime.cpp /Fe:dfl4-domain-runtime.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
