@@ -4,6 +4,7 @@
 // This module is pure C++20; Godot nodes are never accessed here.
 #include "transport_core.hpp"
 #include "static_adapter.hpp"
+#include "dfl4_domain.hpp"
 #include <optional>
 #include <numbers>
 #include <map>
@@ -73,6 +74,11 @@ struct Route {
     std::uint64_t last_edit_tick=0;
     WorldPoint lake_center;
     std::vector<double> half_widths;
+    // Immutable geometric slices, derived from revisioned authoritative SDF.
+    // No cells tick, transport parcels, or own water.
+    std::vector<DomainFootprint> domain_slices;
+    std::uint64_t domain_revision=0;
+    double spill_head_m=0;
     double receiver_radius_m=0;
 };
 struct Frame {
@@ -111,6 +117,7 @@ class FlowRuntime {
     std::uint64_t tick_counter_=0;
     std::uint64_t total_admitted_=0;
     std::uint64_t total_delivered_=0;
+    bool domain_survey_mode_=false; // promote after DFL4-C integrated gate
 public:
     explicit FlowRuntime(StaticRecipe recipe):recipe_(recipe) {
         ensure(recipe_.period>recipe_.radius*2+recipe_.rim*2 &&
@@ -118,6 +125,8 @@ public:
                recipe_.radius>recipe_.island_radius,"invalid static DFL3 source");
     }
     void add_material(const Material& material) {core_.register_material(material);}
+    void set_domain_survey_mode(bool enabled) {domain_survey_mode_=enabled;}
+    bool domain_survey_mode() const {return domain_survey_mode_;}
     const Core& core() const {return core_;}
     // A source gate controls all its outlets; callers may also select one
     // specific route ID without affecting independent outflows.
@@ -791,67 +800,116 @@ private:
             solid_floor=true;break;
         }
         if(!solid_floor) {route.certificate_state="receiver_no_floor";return false;}
-        const double upper=std::min(recipe_.head-0.25,bottom+2.0);
-        if(upper-bottom<0.9) {
-            route.certificate_state="receiver_shallow";return false;
-        }
-        const auto delta=route.points.back()-route.points[route.points.size()-2];
-        const double hlen=std::hypot(delta.x,delta.z);
-        const WorldPoint forward=hlen>0.01?
-            WorldPoint{delta.x/hlen,0,delta.z/hlen} : route.direction;
-        const WorldPoint side{-forward.z,0,forward.x};
-        constexpr double pi=3.14159265358979323846;
-        constexpr int sectors=8;
-        constexpr int levels=4;
         std::vector<CapacityPoint> capacity{{bottom,0}};
-        Litres volume=0;
-        double min_radius=7.0;
-        for(int h=1;h<=levels;++h) {
-            const double y=bottom+(upper-bottom)*h/levels;
-            double central=0;
-            if(!sample({end.x,y,end.z},central))return false;
-            if(central<=0.16) {
-                route.certificate_state="receiver_center_solid";
+        double min_radius=0.25;
+        if(domain_survey_mode_) {
+            const double upper=recipe_.head-0.08;
+            const double spacing=upper-bottom<2.0?0.50:0.75;
+            if(upper-bottom<spacing) {
+                route.certificate_state="domain_shallow_unresolved";
                 return false;
             }
-            std::array<double,sectors> radii{};
-            int closed=0;
-            for(int k=0;k<sectors;++k) {
-                const double a=2*pi*static_cast<double>(k)/sectors;
-                const auto direction=forward*std::cos(a)+side*std::sin(a);
-                double furthest=0.25;
-                bool hit_solid=false;
-                for(int j=1;j<=7;++j) {
-                    const auto p=WorldPoint{end.x+direction.x*j,
-                                            y,end.z+direction.z*j};
-                    double value=0;
-                    if(!sample(p,value))return false;
-                    if(value<=0.12) {hit_solid=true;break;}
-                    furthest=static_cast<double>(j);
+            const auto upstream=[&](double x,double y,double z) {
+                const WorldPoint p{x,y,z};
+                if(std::hypot(x-route.lake_center.x,
+                              z-route.lake_center.z)<recipe_.radius+0.20)
+                    return true;
+                // The only permitted open edge at a bounded catchment is
+                // the causally certified incoming link. Do not invent a
+                // sealed wall across its upstream end.
+                if(length(p-end)<4.8)return false;
+                for(std::size_t i=1;i<route.points.size();++i) {
+                    const auto a=route.points[i-1],b=route.points[i];
+                    const auto v=b-a,offset=p-a;
+                    const double norm=v.x*v.x+v.y*v.y+v.z*v.z;
+                    if(norm<1e-9)continue;
+                    const double t=std::clamp(
+                        (offset.x*v.x+offset.y*v.y+offset.z*v.z)/norm,
+                        0.0,1.0);
+                    if(length(p-(a+v*t))<1.05)return true;
                 }
-                // The three back-facing sectors are part of the already
-                // certified incoming link, not new outgoing branches.
-                if((k<3 || k>5) && hit_solid)++closed;
-                if(k>=3 && k<=5)furthest=std::min(furthest,2.0);
-                radii[k]=furthest;
-                if(h==levels)min_radius=std::min(min_radius,furthest);
+                return false;
+            };
+            const auto result=survey_local_domain(
+                end.x,end.z,bottom,upper,spacing,11,4096,
+                [&](double x,double y,double z,double& value) {
+                    return sample({x,y,z},value);
+                },upstream);
+            if(!result.certified()) {
+                route.certificate_state=result.state;
+                route.unavailable=result.unknown;
+                return false;
             }
-            if(closed<5) {
-                route.certificate_state="receiver_open_boundary";
-                return false; // no artificial finite reservoir on open ground
+            capacity=result.capacity;
+            route.domain_slices=result.slices;
+            route.domain_revision=rev;
+            route.spill_head_m=result.spill_head_m;
+            for(const auto& slice:result.slices) {
+                for(const auto& [x,z]:slice.centers_xz)
+                    min_radius=std::max(min_radius,
+                        std::hypot(x-end.x,z-end.z));
             }
-            double area=0;
-            for(int k=0;k<sectors;++k)
-                area+=0.5*std::sin(2*pi/sectors)*
-                      radii[k]*radii[(k+1)%sectors];
-            const double dh=(upper-bottom)/levels;
-            const Litres added=static_cast<Litres>(
-                std::llround(std::max(0.0,area)*dh*1000.0));
-            if(added<=0) {
-                route.certificate_state="receiver_zero_capacity";return false;
+        } else {
+            // Historical DFL3.2 local ring remains only while the new
+            // event-driven domain classifier is separately under test.
+            const double upper=std::min(recipe_.head-0.25,bottom+2.0);
+            if(upper-bottom<0.9) {
+                route.certificate_state="receiver_shallow";return false;
             }
-            volume=checked_sum(volume,added);
-            capacity.push_back({y,volume});
+            const auto delta=route.points.back()-route.points[route.points.size()-2];
+            const double hlen=std::hypot(delta.x,delta.z);
+            const WorldPoint forward=hlen>0.01?
+                WorldPoint{delta.x/hlen,0,delta.z/hlen} : route.direction;
+            const WorldPoint side{-forward.z,0,forward.x};
+            constexpr double pi=3.14159265358979323846;
+            constexpr int sectors=8;
+            constexpr int levels=4;
+            Litres volume=0;
+            min_radius=7.0;
+            for(int h=1;h<=levels;++h) {
+                const double y=bottom+(upper-bottom)*h/levels;
+                double central=0;
+                if(!sample({end.x,y,end.z},central))return false;
+                if(central<=0.16) {
+                    route.certificate_state="receiver_center_solid";return false;
+                }
+                std::array<double,sectors> radii{};
+                int closed=0;
+                for(int k=0;k<sectors;++k) {
+                    const double a=2*pi*static_cast<double>(k)/sectors;
+                    const auto direction=forward*std::cos(a)+side*std::sin(a);
+                    double furthest=0.25;
+                    bool hit_solid=false;
+                    for(int j=1;j<=7;++j) {
+                        const auto p=WorldPoint{end.x+direction.x*j,
+                                                y,end.z+direction.z*j};
+                        double value=0;
+                        if(!sample(p,value))return false;
+                        if(value<=0.12) {hit_solid=true;break;}
+                        furthest=static_cast<double>(j);
+                    }
+                    if((k<3 || k>5) && hit_solid)++closed;
+                    if(k>=3 && k<=5)furthest=std::min(furthest,2.0);
+                    radii[k]=furthest;
+                    if(h==levels)min_radius=std::min(min_radius,furthest);
+                }
+                if(closed<5) {
+                    route.certificate_state="receiver_open_boundary";
+                    return false;
+                }
+                double area=0;
+                for(int k=0;k<sectors;++k)
+                    area+=0.5*std::sin(2*pi/sectors)*
+                          radii[k]*radii[(k+1)%sectors];
+                const double dh=(upper-bottom)/levels;
+                const Litres added=static_cast<Litres>(
+                    std::llround(std::max(0.0,area)*dh*1000.0));
+                if(added<=0) {
+                    route.certificate_state="receiver_zero_capacity";return false;
+                }
+                volume=checked_sum(volume,added);
+                capacity.push_back({y,volume});
+            }
         }
         // A real, bounded SDF depression is a valid receiver even when it
         // fits within a few ordinary 1.5m brushes. Do not impose a minimum
