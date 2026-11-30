@@ -1,5 +1,28 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## DFL4-C/D — checkpoint de cadeia e continuidade (2026-11-30)
+
+```yaml
+stage: DFL4
+branch: v3/fluid-layer
+status: IN_PROGRESS
+approved_runtime_after_open_floor_fix: 69def1d5654f09a754b32d85626f758c72d4516c
+core: 46496723313 PASS GCC/MSVC
+native_gpu: 46496723271 PASS Native+37-edit original-world GPU
+native_artifact: 15413323849
+native_sha256: 5D8E7C5A1A1909EECDA443989D38EBB24F5E892CB2B8CD7AECC83E431A7C73FE
+gpu_chain: 46497459047 PASS, 88 accepted + 4 true no_effect, four finite receiving basin owners, two SDF-certified links, 1810L+16L positive delivered at gate, integer ledger exact
+gpu_chain_artifact: 15413669342
+gpu_chain_final_snapshot: first link 2603L, second 1605L cumulative delivered, zero invented sink, domain_unbounded_at_floor retains old certified finite C(h) for carve only
+visual_repair_1: 675a25cc59bd96a91e400c67277114730d7b43d4, SDF-proved diagonal link path smoothing (C++20, ~0.125m samples, segment <=2.25m), core/native pending
+visual_repair_2: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3, GDScript contiguous filled FIFO spans without joining a dry segment
+visual_test: 12fead34866a27351a52a00c7451884afabcdb3a inline synthetic wet-wet vs wet-dry GPU gate
+root_evidence: chain artifact SDF proof showed 24/28 Manhattan nodes, all near-horizontal, and each occupied link visual_span=(0,0.83) even for consecutive nonempty segments; two independent stair/gap defects, not a mass problem
+next_gates: verify 46498531916 core, 46498744199 native latest, pin and run chain GPU after visual changes, inspect all PNGs, occupied-link partial obstruction gameplay, benchmark paired ON/OFF using same final native hash, final contract/results/launcher positive preflight
+limits: visual inspection still NOT APPROVED; do not claim DFL4 PASS or start DFL5; preserve old C(h) without overlapping owners
+```
+
+
 ## DFL4-C GPU — primeira triagem de receptores sucessivos (2026-11-30)
 
 ```yaml
