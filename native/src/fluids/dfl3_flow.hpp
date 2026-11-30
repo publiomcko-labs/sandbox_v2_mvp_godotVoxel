@@ -714,7 +714,6 @@ private:
         std::vector<CapacityPoint> capacity{{bottom,0}};
         Litres volume=0;
         double min_radius=7.0;
-        double upper_area=0.0;
         for(int h=1;h<=levels;++h) {
             const double y=bottom+(upper-bottom)*h/levels;
             double central=0;
@@ -753,7 +752,6 @@ private:
             for(int k=0;k<sectors;++k)
                 area+=0.5*std::sin(2*pi/sectors)*
                       radii[k]*radii[(k+1)%sectors];
-            if(h==levels)upper_area=area;
             const double dh=(upper-bottom)/levels;
             const Litres added=static_cast<Litres>(
                 std::llround(std::max(0.0,area)*dh*1000.0));
