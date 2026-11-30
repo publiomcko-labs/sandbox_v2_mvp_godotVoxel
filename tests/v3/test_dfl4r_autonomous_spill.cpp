@@ -69,6 +69,13 @@ int main(){
              <<" transferred="<<world.total_delivered()
              <<" admitted="<<world.total_admitted()
              <<" ledger="<<ledger.exact()<<"\n";
+    for(const auto& opening:world.opening_diagnostics())
+        std::cerr<<"DFL4R_NATURAL_APERTURE checks="<<opening.checks
+                 <<" failed="<<opening.failed_at
+                 <<" sdf="<<opening.sdf
+                 <<" mask="<<opening.open_mask
+                 <<" mouth=("<<opening.mouth.x<<","
+                 <<opening.mouth.y<<","<<opening.mouth.z<<")\n";
     for(const auto& [id,r]:world.routes()){
         const auto end=r.points.back();
         std::cerr<<"DFL4R_NATURAL_ROUTE "<<id
