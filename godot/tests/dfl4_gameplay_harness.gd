@@ -21,11 +21,12 @@ func _start() -> void:
         push_error("DFL4_BOOT_FAILED")
         quit(4)
         return
-    if DRIVER==null or not DRIVER.can_instantiate():
+    var driver_script:Script=DRIVER
+    if driver_script==null or not driver_script.can_instantiate():
         push_error("DFL4_DRIVER_SCRIPT_PARSE_FAILED")
         quit(5)
         return
-    var driver=DRIVER.new()
+    var driver=driver_script.new()
     if driver==null:
         push_error("DFL4_DRIVER_INSTANTIATION_FAILED")
         quit(5)
