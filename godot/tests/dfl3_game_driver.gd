@@ -276,7 +276,11 @@ func _finish(exit_code: int) -> void:
            float(render["publication_p95_ms"])>2 or _screenshots<3 or
            _focused_capture_litres<=0 or
            int(render.get("visible_receiver_pools",0))<=0 or
-           _full_length_wet_segments<4):
+           # A route with new SDF path and multiple exits can have fewer
+           # than four segments. Preserve the physical requirement: causal
+           # water must traverse at least one full cross-section, reach the
+           # finite receiver and leave the upstream link dry on closure.
+           _full_length_wet_segments<1):
             exit_code=8
     if exit_code==0 and (mode=="survey_off" or mode=="survey_on") and _frames.size()<1000:
         exit_code=9

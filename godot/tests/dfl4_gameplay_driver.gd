@@ -24,6 +24,8 @@ var _initial_capacity:=0
 var _expanded_capacity:=0
 var _built_capacity:=0
 var _wet_add_count:=0
+var _last_defer_reason:="NONE"
+var _defer_summary:Dictionary={}
 var _wet_build_litres_before:=0
 var _first_owner_litres:=0
 var _first_receiver_litres:=0
@@ -93,13 +95,18 @@ func _prepare(next_phase:String) -> void:
     print("DFL4_PHASE_START name=",phase," strokes=",_strokes.size())
 func _try_edit(point:Vector3) -> bool:
     if not runtime.world.can_edit_sphere(point,RADIUS):
+        _last_defer_reason="TERRAIN_NOT_RESIDENT_OR_NOT_EDITABLE"
         return false
+    _last_defer_reason=""
     var before:=int(runtime.last_revision)
     var start:=Time.get_ticks_usec()
     controller.call("_do_edit",point,phase=="build")
     var result:=String(controller.get("last_edit_result"))
     var after:=int(runtime.last_revision)
     if result=="deferred" and after==before:
+        _last_defer_reason=String(runtime.session.get_last_error())
+        if _last_defer_reason.is_empty():
+            _last_defer_reason="HYDRAULIC_DEFERRED_UNSPECIFIED"
         return false
     _attempted+=1
     if result=="accepted" and after==before+1:
@@ -135,6 +142,7 @@ func _finish(exit_code:int,why:String="") -> void:
     var report={
         "status":"PASS" if exit_code==0 else "FAIL",
         "reason":why,"phase":phase,
+        "defer_detail":_defer_summary,
         "attempted":_attempted,"accepted":_accepted,
         "no_effect":_no_effect,"op_events":_op_events,
         "first_owner":_first_owner,
@@ -212,7 +220,18 @@ func _process(_delta:float) -> void:
             _next+=1
             _last_brush_us=now
         elif phase_elapsed>25.0:
-            _fail("LOD0_BRUSH_NOT_EDITABLE")
+            # Do not conflate loaded LOD0 with a core conservation guard.
+            var reason:String=_last_defer_reason
+            var code:="TERRAIN_RESIDENCY_TIMEOUT" if reason.begins_with("TERRAIN_") else "HYDRAULIC_PREFLIGHT_DEFERRED"
+            _defer_summary={
+                "phase":phase,
+                "stroke_index":_next,
+                "point":_strokes[_next],
+                "reason":reason,
+                "revision":int(runtime.last_revision),
+                "terrain_can_edit":runtime.world.can_edit_sphere(_strokes[_next],RADIUS)
+            }
+            _fail(code+" "+JSON.stringify(_defer_summary))
             return
         return
     if _next<_strokes.size():return
