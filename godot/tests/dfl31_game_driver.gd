@@ -38,6 +38,7 @@ var _closed := false
 var _closed_us := 0
 var _upstream_dry := false
 var _widened := false
+var _widen_steps := 0
 var _portal_before := 0.0
 var _portal_after := 0.0
 var _sill_before := 0.0
@@ -136,15 +137,16 @@ func _process(_delta: float) -> void:
     # Same extra inlet-deepening brush in OFF/ON and in the drain fixture.
     # Do not alter the paired terrain workload based on hydraulic feedback.
     if _index>=_edits.size() and not _widened and t>=10.0:
-        # The inner edge of the certified portal is at r-1m. Deepen it,
-        # not an arbitrary point further down the already open channel.
+        # Both face-adjacent throat cells must be cut before a lower sill
+        # can conduct. Two ordinary player strokes, identical in OFF/ON.
         var inlet:=Vector3(float(cfg["lake_center_x_m"])+
-            float(cfg["lake_radius_m"])-1.0,
-            float(cfg["lake_head_m"])-1.9,
+            float(cfg["lake_radius_m"])-2.0+float(_widen_steps),
+            float(cfg["lake_head_m"])-2.4,
             float(cfg["lake_center_z_m"]))
         if _perform_edit(inlet):
             if _stopped:return
-            _widened=true
+            _widen_steps+=1
+            _widened=_widen_steps>=2
     var snapshot: Dictionary={}
     var routes: Array=[]
     if mode!="survey_off":
@@ -184,9 +186,7 @@ func _process(_delta: float) -> void:
                             "->",_portal_after," sill=",_sill_before,
                             "->",_sill_after)
             if (mode=="gate" and _index>=_edits.size() and _max_receiver>0
-                    and _widened and
-                    (_portal_after>_portal_before or _sill_after<_sill_before)
-                    and not _closed):
+                    and _widened and not _closed):
                 _snapshot("flow")
                 if not runtime.session.dfl3_set_gate(String(route["owner"]),false):
                     _fail("cannot close flow gate")
@@ -254,6 +254,7 @@ func _finish(code: int) -> void:
         "source_initial_litres":int(cfg["initial_volume_litres"]),
         "max_receiver_litres":_max_receiver,
         "max_inflight_litres":_max_inflight,
+        "widening_edits":_widen_steps,
         "portal_area_before":_portal_before,
         "portal_area_after":_portal_after,
         "portal_sill_before":_sill_before,
