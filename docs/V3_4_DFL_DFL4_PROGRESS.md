@@ -1,5 +1,21 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## DFL4-C GPU — primeira triagem de receptores sucessivos (2026-11-30)
+
+```yaml
+status: IN_PROGRESS
+baseline_runtime: 0d5ddc43c59394505051f6d6db55396beaf1422d
+native_dll_sha256: E618303870AC42CE58BCA46CDBD0FCE00ACC2A5D01B57DB793255CE21DC5CB7C
+gpu_attempt_1: 46494537712 FAIL in third basin physical certification, NOT ledger; first 49 revisions accepted, route14 awaiting_edited_air_connection; distal cave separated from SDF-certified approach
+gpu_attempt_2: 46495224571 FAIL after third and fourth reservoirs became certified; four finite owners in same world, 76 terrain revisions, no spill link; previous 8-brush arc ended short of target owner centre
+gpu_attempt_3: 46495926124 IN_PROGRESS at 023c3b4887f4d656ea1fad0b2ac6cf51964deab3
+delta: bridge carved by normal 1.5m VoxelTool strokes between independently certified receiver centres; NOT solver waypoints
+safety: all failed attempts kept exact integer material ledger and prevented claiming an unproved finite spill; no architectural constants adjusted
+conditional_risk: a real receiver may report domain_unbounded_at_floor and remain dirty, which can suppress event-only spill discovery; inspect actual post-CSG SDF and dirty flags before changing algorithm
+next: inspect third GPU attempt, then repair causal discovery versus genuinely blocked/unbounded corridor and validate current benchmark
+```
+
+
 ## Retomada executora — validação da cadeia GPU em mundo único (2026-11-30)
 
 ```yaml
