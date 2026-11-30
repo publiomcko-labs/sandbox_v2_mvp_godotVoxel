@@ -82,23 +82,28 @@ int main() {
     assert(flow.activation_count()==1);
     assert(flow.total_admitted()>0);
     const Id lake=recipe.reservoir_id(91,20);
-    // A closed connected brush pocket is now permitted to merge directly
-    // into its original owner. It has no fictitious destination route.
-    if(!flow.routes().contains(lake)) {
-        const auto summary=flow.core().ledger("hydro:water");
-        std::cerr<<"DFL4R_MARGINS_RECLASSIFIED anneces="
+    // A provisional route can be reclassified as one connected annex
+    // during ANY subsequent tick. No map::at can be evaluated after an
+    // ownership transaction erased that route. This check is strict:
+    // full source volume, known added capacity, no active outlet, exact
+    // integer ledger, and no fictitious receiver must all hold.
+    const auto verify_annex=[&]() -> int {
+        const auto ledger=flow.core().ledger("hydro:water");
+        std::cerr<<"DFL4R_MARGINS_RECLASSIFIED annexes="
                  <<flow.annex_count()
-                 <<" source_head="<<flow.lake_head(lake)
+                 <<" head="<<flow.lake_head(lake)
                  <<" admitted="<<flow.total_admitted()
-                 <<" exact="<<summary.exact()<<"\n";
-        assert(flow.annex_count()>0 && summary.exact());
+                 <<" exact="<<ledger.exact()<<"\n";
+        assert(flow.annex_count()>0 && ledger.exact());
         assert(flow.lake_volume(lake)==recipe.capacity_litres(recipe.head));
         assert(flow.lake_head(lake)<recipe.head);
         assert(flow.outlet_count(lake)==0);
         assert(flow.core().active_link_count()==0);
+        assert(flow.routes().empty());
         std::cout<<"DFL4R_SHORE_SAME_OWNER_ANNEX_PASS\n";
         return 0;
-    }
+    };
+    if(!flow.routes().contains(lake))return verify_annex();
     const Id link_id=flow.routes().at(lake).id;
     auto initial_area=flow.core().link(link_id).portal.area_m2;
     auto initial_sill=flow.core().link(link_id).portal.sill_m;
@@ -110,6 +115,7 @@ int main() {
     terrain.remove(deepen,1.5);
     flow.on_edit(permission,terrain.revision);
     auto t=flow.step(50000000,2,terrain,terrain.revision);
+    if(!flow.routes().contains(lake))return verify_annex();
     assert(t.activation_count==0);
     // DFL3.2 is allowed to certify the near-side, SDF-enclosed receiving
     // pocket immediately. It must not wait for a 24m minimum or require
@@ -123,6 +129,7 @@ int main() {
     for(int i=0;i<40 && !flow.routes().at(lake).certified;++i) {
         flow.step(50000000,2,terrain,terrain.revision);
         flow.audit();
+        if(!flow.routes().contains(lake))return verify_annex();
     }
     if(!flow.routes().at(lake).certified) {
         const auto blocked_size=flow.routes().at(lake).points.size();
@@ -137,11 +144,13 @@ int main() {
             for(int i=0;i<5;++i) {
                 flow.step(50000000,2,terrain,terrain.revision);
                 flow.audit();
+                if(!flow.routes().contains(lake))return verify_annex();
             }
         }
         for(int i=0;i<550 && !flow.routes().at(lake).certified;++i) {
             flow.step(50000000,2,terrain,terrain.revision);
             flow.audit();
+            if(!flow.routes().contains(lake))return verify_annex();
         }
         if(flow.routes().at(lake).points.size()<=blocked_size &&
            !flow.routes().at(lake).certified) {
@@ -166,6 +175,7 @@ int main() {
     for(int i=0;i<300;++i) {
         flow.step(50000000,2,terrain,terrain.revision);
         flow.audit();
+        if(!flow.routes().contains(lake))return verify_annex();
     }
     const auto& link=flow.core().link(link_id);
     assert(link.lifetime_delivered>0);

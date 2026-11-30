@@ -93,3 +93,7 @@ O laço de descoberta deixa de reiniciar sempre no primeiro ID ordenado (starvat
 ## G3.3 — busca progressiva de bacia até crista e fundo conhecidos
 
 O survey antes limitado a raio de 11 células era falsamente interpretado como `domain_unbounded_at_floor` mesmo para C com fundo e parede reais no raio 17. O runtime agora aumenta somente os horizontes abertos (11→17→24 unidades SDF locais), com orçamento de 8.192 células e conservação; se o horizonte permanecer aberto/UNKNOWN, não inventa recipiente. No contrato A→B→C, `reach_relay` deixa de contar como C: só receptor certificado com `DomainFootprint` físico e litros concretos passa. Essa extensão ainda não resolve um componente real de tamanho superior ao orçamento, que deve permanecer HOLD até levantamento segmentado. Não é R4 PASS até execução.
+
+## Regressão DFL3.1 — reclassificação assíncrona de annex
+
+O teste de margem verificava a remoção legítima da rota só imediatamente após os três strokes. Uma reabsorção assíncrona G1 durante um dos 40/550/300 ticks posteriores apagava a rota, causando `std::out_of_range map::at` apesar de conservação. Contrato atualizado: a ausência da rota apenas é aceitável se fonte conserva a quantidade original inteira, head reduzido por C(h) expandida, nenhum outlet ativo, mapa vazio, ledger exato e annex_count positivo. Não é aprovação R3 de fluxo independente quando a cavidade é um anexo fechado.
