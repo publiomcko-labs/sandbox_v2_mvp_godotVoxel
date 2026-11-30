@@ -1,5 +1,26 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Continuação executora — correlação de falhas 2026-11-30 10:24 BRT
+
+```yaml
+objective: DFL4 A-D, without DFL5
+branch: v3/fluid-layer
+baseline_approved: 43a542621c736fdd52c1ba323e4a260d3a8656be (native built; DFL3 GPU regression)
+head_at_diagnosis: ca10d0c8065a8ae116b3dcf2eec794b8ca13f1a2
+status: IN_PROGRESS
+verified: Core GCC+MSVC PASS 46424799391 (43a5426); native+DFL1 GPU PASS 46424799940 (43a5426); historical DFL4 GPU wet carving/two outlets PASS 46421476999/46422617303
+failure_dfl4: run 46425381879 (97648d0); phase build, point=(94,2.2,29.3), revision=17, can_edit_sphere=true, 15/15 link FIFO segments filled; DFL4_B: internal link needs midpoint split ownership; old test falsely emitted LOD0_BRUSH_NOT_EDITABLE
+failure_dfl3: run 46424799940 (43a5426) first transfer 135.899ms, first ribbon 34.58ms, receiver 19915L, link drained, 2 full wet route segments; historical test expected >=4 arbitrarily and rejected despite proven transit, ledger/exact surface timing
+instrumentation_fix: ca10d0c8 true defer classification and physically causal DFL3 gate independent of arbitrary path segment count; Actions 46427364092 and 46427364270 run on that SHA
+pending_functional_patch: prepared but unpublished blob 108bca1fb08c7e3ca5624e41f3987d156b2c85a6 for native/src/fluids/dfl3_flow.hpp plus blob 479d1c0b1cca689fe4959d557a4b6b95e2189710 for tests/v3/test_dfl4_topology.cpp; intended precise interior segment partial CSG shrink with 5-point SDF upstream connection, return youngest FIFO to finite source, avoid shortcut on fully severed path
+next_action: wait for 46427364092 GPU to finish; publish prepared 2-file native patch atomically on latest HEAD, verify GCC/MSVC and full native + GPU including no LOD0 confusion
+remaining_gates: DFL4-B accepted midlink solid and true split; DFL4-C runtime split/merge/spill, second receiver, persistent in-memory topology; DFL4-D clipped lake edits and screenshot verification; paired 12s+34s 1080p ON/OFF, final launcher pinned/artifacts/hashes, diagnostics and handoff
+human_dependency: NONE
+launcher: historical only, DFL4 BLOCKED
+```
+
+Do not mark DFL4 PASS based on the core partition fixture alone: `dfl4_partition.hpp` is not yet wired to runtime, and the geometric full-severance/FIFO remap requires its own physical proof. A partial obstruction with a verified open upstream path is not equivalent to a complete disconnection. Do not rerun the old DFL3 segmentation count requirement; retain conservation, causal destination and visible flow invariants.
+
 ## Checkpoint transacional pós-evidência GPU — 2026-11-30
 
 ```yaml
