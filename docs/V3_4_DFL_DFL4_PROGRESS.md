@@ -1,5 +1,24 @@
 # DFL4 — checkpoint de execução (2026-11-30)
 
+## Complemento de aceite — comparador 1,5 m (2026-11-30)
+
+```yaml
+stage: DFL4
+status: AUTOMATED_A_D_PASS_WITH_NORMAL_BRUSH_PERFORMANCE_RECHECK
+runtime: d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3 (unchanged)
+launcher_preflight: 46514604092 PASS updated controlled-volatile-shutdown launcher
+core_readback: 46514197199 PASS GCC/MSVC after contract consolidation
+paired_historical: 46512686917 PASS 4x6m
+normal_paired_commit: 65a6172965046fc95d16a084a9486e5729196a64
+normal_paired_run: 46514869191 IN_PROGRESS
+normal_paired_inputs: both DFL4_DOMAIN_MODE 0/1 use identical recipe-authored 13 normal 1.5m edit-controller brushes; 7 shore +3 depth +3 flank; no solver-dependent target position; 12s warmup and 34s 1080p measured
+invariants: unchanged DLL, engine, terrain authority, exact ledger and threshold 10pct FPS/4ms p95/8ms p99/2ms publication
+next_action: inspect 46514869191; if PASS update DFL4 result methodology and launcher checkpoint; if fail diagnose real cause without relaxing criteria or fixtures
+DFL5: PENDING; no implementation
+human_visual: PENDING
+```
+
+
 ## Fechamento automatizado — A–D PASS, launcher CI pendente (2026-11-30)
 
 ```yaml
