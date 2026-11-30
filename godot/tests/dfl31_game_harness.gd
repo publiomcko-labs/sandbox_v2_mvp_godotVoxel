@@ -8,7 +8,7 @@ func _boot() -> void:
         quit(2)
         return
     var mode:=OS.get_environment("DFL31_MODE")
-    if not mode in ["gate","survey_on","survey_off"]:
+    if mode!="gate" and mode!="survey_on" and mode!="survey_off":
         push_error("DFL31_BAD_MODE")
         quit(3)
         return
