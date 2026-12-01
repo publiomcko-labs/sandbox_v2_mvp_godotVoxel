@@ -1,0 +1,68 @@
+name: RPL2 real GPU pinned native continuation
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl2-gpu-retry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl2-gpu-pinned-46720409197
+  cancel-in-progress: true
+jobs:
+  real-gpu:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rpl2-gpu-pinned
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 46720409197
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: rpl2-gpu-pinned/verified-native
+      - name: Reuse exact compiled source, DLL and pinned engine
+        shell: pwsh
+        working-directory: rpl2-gpu-pinned
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive desktop required'}
+          & git diff --quiet 8fb71b0ed5c0c2ac26210efaa526de4c2bfb95d6 HEAD -- native godot/scripts godot/scenes godot/tests/rpl2_gpu_smoke.gd scripts/rpl2-gpu-windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'RPL2 code drift since immutable DLL build'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          $actual=(Get-FileHash $dll -Algorithm SHA256).Hash
+          if($actual -ne '42DD3FB21FEB66199442BC772901DC415A9B2BBE6122125DE51D44E7868F6FC9'){
+            throw 'RPL2 native DLL does not match compiled source'
+          }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Pinned bootstrap failed'}
+          $godotHash=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($godotHash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){
+            throw 'Godot runtime hash drift'
+          }
+          Write-Host "RPL2_PINNED_NATIVE_PREFLIGHT_PASS sha=8fb71b0 native=$actual engine=$godotHash"
+      - name: Physical lake opening, receiver, overflow, UNKNOWN and dry cave
+        shell: pwsh
+        working-directory: rpl2-gpu-pinned
+        run: |
+          ./scripts/rpl2-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl2-gpu-pinned-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            rpl2-gpu-pinned/reports/generated/rpl2-gpu/**/*.json
+            rpl2-gpu-pinned/reports/generated/rpl2-gpu/**/*.txt
+            rpl2-gpu-pinned/reports/generated/rpl2-gpu/**/*.png
+            !rpl2-gpu-pinned/reports/generated/rpl2-gpu/**/worlds/**
