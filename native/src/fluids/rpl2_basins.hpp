@@ -74,6 +74,7 @@ public:
     std::size_t on_edit(Vec3 center,double radius,bool add,
                         std::uint64_t revision,Sampler&& sample){
         revision_=revision;
+        last_edit_tick_=tick_;
         if(add)return 0; // never emit from a solid addition
         std::size_t opened=0;
         // Each accepted physical shoreline opening can have an independent
@@ -189,6 +190,10 @@ public:
                 state->second.phase==MotionPhase::SettlingCandidate ||
                 (contact && parcel.velocity_mps.norm()<3.0);
             if(!candidate)continue;
+            // A partly excavated channel is not a stable SDF catchment.
+            // Wait for 20 actual RPL physics ticks since the last accepted
+            // edit before minting a permanent owner; motion/emission continue.
+            if(tick_-last_edit_tick_<20)continue;
             if(result.surveyed>=1)break;
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
@@ -264,6 +269,7 @@ public:
                                             parcel.litres);
             auto& discovered=placed->second;
             std::size_t ordinal=0;
+            std::set<std::tuple<int,int,int>> independent_lips;
             for(const auto& edge:cert.spill_edges){
                 if(ordinal>=3)break;
                 const Vec3 from{edge[0],edge[1],edge[2]};
@@ -271,17 +277,38 @@ public:
                 const Vec3 direction=normalized_or(to-from);
                 // Existing edge from topological survey: reprove at the
                 // waterline (not the discrete survey-centre height).
-                const double edge_y=std::max(cert.spill_head_m+0.10,
-                                               std::min(from.y,to.y));
+                // Domain survey estimates a *rock* crest from samples below
+                // the air-cell centres. Recheck the actual lowest air-filled
+                // horizontal throat at 10cm steps; the high air-cell centre
+                // cannot be treated as the hydraulic lip when a lower
+                // SDF-open crossing exists. Never lower into unproven rock.
+                const double high=std::max(
+                    cert.spill_head_m+0.10,std::min(from.y,to.y));
+                double edge_y=high;
+                bool clear=false;
+                for(double candidate_y=cert.spill_head_m+0.10;
+                    candidate_y<=high+0.001;candidate_y+=0.10){
+                    if(open_line({from.x,candidate_y,from.z},
+                                 {to.x,candidate_y,to.z},revision,sample)){
+                        edge_y=candidate_y;clear=true;break;
+                    }
+                }
+                if(!clear)continue;
                 Vec3 throat{from.x,edge_y,from.z};
                 Vec3 exit{to.x,edge_y,to.z};
-                if(!open_line(throat,exit,revision,sample))continue;
+                const auto physical_key=std::make_tuple(
+                    static_cast<int>(std::llround(exit.x*2.0)),
+                    static_cast<int>(std::llround(exit.y*2.0)),
+                    static_cast<int>(std::llround(exit.z*2.0)));
+                if(!independent_lips.insert(physical_key).second)
+                    continue;
                 Opening o;
                 o.id=bid+":overflow:"+std::to_string(ordinal++);
                 o.source=bid;o.kind=OpeningKind::Overflow;
                 o.terrain_revision=revision;
                 o.throat=throat;o.exit=exit;
-                o.outward=direction;o.sill_m=cert.spill_head_m;
+                o.outward=direction;o.sill_m=std::max(
+                    cert.spill_head_m,edge_y-0.10);
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400;
                 o.target_parcel_litres=5;o.wet_connection_certified=true;
@@ -396,6 +423,7 @@ private:
     std::map<Id,Litres> received_litres_;
     std::map<Id,std::map<Id,Litres>> received_from_outlet_;
     std::uint64_t revision_=0,tick_=0,next_basin_=1;
+    std::uint64_t last_edit_tick_=0;
     std::uint64_t last_openings_checked_revision_=
         std::numeric_limits<std::uint64_t>::max();
 };
