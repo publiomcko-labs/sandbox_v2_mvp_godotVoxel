@@ -49,5 +49,34 @@ int main() {
     }
     assert(admitted && "viable outlet must transfer positive litres");
     assert(downward && "unsupported lip requires downward initial motion");
+    // Revision/residency uncertainty at the lip may never be certified as
+    // air. Once the same SDF frontier becomes known, the queued candidate
+    // must resume without another user edit or any loss of source mass.
+    struct TemporarilyUnknown : LipPocket {
+        bool ready=false;
+        bool sample(WorldPoint p,std::uint64_t rev,double& value) override {
+            if(!ready && p.x>=90.0)return false;
+            return LipPocket::sample(p,rev,value);
+        }
+    } transient;
+    FlowRuntime retry(recipe);
+    retry.add_material({"hydro:water",1000.0,1.0});
+    auto second=retry.preflight({91.8,4.65,20},6.0,false,0,transient);
+    assert(second.allowed && second.candidate);
+    retry.on_edit(second,1);
+    for(int i=0;i<15;++i) {
+        const auto frame=retry.step(50000000ULL,32,transient,1);
+        retry.audit();
+        assert(frame.admitted==0 && retry.routes().empty());
+    }
+    transient.ready=true;
+    bool recovered=false;
+    for(int i=0;i<120;++i) {
+        const auto frame=retry.step(50000000ULL,32,transient,1);
+        retry.audit();
+        if(frame.admitted>0) {recovered=true;break;}
+    }
+    assert(recovered && "UNKNOWN known-lip retry requires no new edit");
+    std::cout<<"DFL4R_T5A_UNKNOWN_APERTURE_AUTO_RESUME_PASS\n";
     std::cout<<"DFL4R_T5A_POCKET_CAUSAL_GRAVITY_PASS\n";
 }
