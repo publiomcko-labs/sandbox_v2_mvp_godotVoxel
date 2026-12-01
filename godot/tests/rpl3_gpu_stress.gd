@@ -83,6 +83,15 @@ func _complete_focal_stability(reason:String,code:int)->void:
         "two_or_more_distinct_owners":bool(report["chain_seen"])
     }
     report["rpl3_perf_samples"]=_perf
+    var evidence_dir:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
+    if not evidence_dir.is_empty():
+        await process_frame
+        var visual:Image=root.get_texture().get_image()
+        if visual!=null and not visual.is_empty():
+            var screenshot:String=evidence_dir.path_join(
+                "rpl3-%dx-flow.png"%scale)
+            if visual.save_png(screenshot)==OK:
+                report["rpl3_screenshot"]=screenshot
     if scale==10 and (
             min_fps<20.0 or peak_sdf_ms>100.0 or peak_queries>50000):
         super._finish("RPL3_10X_PROGRESSIVE_COST_UNACCEPTABLE",32)
