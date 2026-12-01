@@ -1,0 +1,471 @@
+#pragma once
+// RPL0: event-driven, integer-litre reservoir -> Lagrangian parcel ownership.
+// Independent of historical FIFO/reach transport and Godot SceneTree.
+// A terrain adapter supplies revisioned positive Voxel Tools SDF clearance.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sandbox::rpl {
+using Litres = std::int64_t;
+using Id = std::string;
+constexpr double gravity_mps2=9.81;
+constexpr double pi=3.14159265358979323846;
+inline void require(bool ok,const char* message) {
+    if(!ok)throw std::invalid_argument(message);
+}
+inline Litres add_exact(Litres a,Litres b) {
+    if((b>0 && a>std::numeric_limits<Litres>::max()-b) ||
+       (b<0 && a<std::numeric_limits<Litres>::min()-b))
+        throw std::overflow_error("RPL0 litre overflow");
+    return a+b;
+}
+struct Vec3 {
+    double x=0,y=0,z=0;
+    Vec3 operator+(Vec3 v)const{return {x+v.x,y+v.y,z+v.z};}
+    Vec3 operator-(Vec3 v)const{return {x-v.x,y-v.y,z-v.z};}
+    Vec3 operator*(double s)const{return {x*s,y*s,z*s};}
+    double norm()const{return std::sqrt(x*x+y*y+z*z);}
+    bool finite()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z);}
+};
+inline Vec3 unit(Vec3 v) {
+    require(v.finite()&&v.norm()>1e-9,"opening requires finite outward normal");
+    return v*(1.0/v.norm());
+}
+struct CapacityPoint {double head_m=0;Litres litres=0;};
+class Capacity {
+public:
+    explicit Capacity(std::vector<CapacityPoint> knots):points_(std::move(knots)){
+        require(points_.size()>=2&&points_.size()<=256&&
+                points_.front().litres==0,"invalid capacity endpoints");
+        for(std::size_t i=0;i<points_.size();++i){
+            require(std::isfinite(points_[i].head_m)&&points_[i].litres>=0,
+                    "invalid capacity point");
+            if(i)require(points_[i].head_m>points_[i-1].head_m&&
+                         points_[i].litres>points_[i-1].litres,
+                         "capacity must increase strictly");
+        }
+    }
+    Litres maximum()const{return points_.back().litres;}
+    double head(Litres litres)const{
+        require(litres>=0&&litres<=maximum(),"volume exceeds capacity");
+        const auto it=std::upper_bound(points_.begin(),points_.end(),litres,
+            [](Litres v,const CapacityPoint& p){return v<p.litres;});
+        if(it==points_.begin())return it->head_m;
+        if(it==points_.end())return points_.back().head_m;
+        const auto& a=*(it-1);const auto& b=*it;
+        return a.head_m+(b.head_m-a.head_m)*
+            (static_cast<double>(litres-a.litres)/
+             static_cast<double>(b.litres-a.litres));
+    }
+    Litres volume_at(double head_m)const{
+        require(std::isfinite(head_m),"invalid head");
+        if(head_m<=points_.front().head_m)return 0;
+        if(head_m>=points_.back().head_m)return maximum();
+        const auto it=std::upper_bound(points_.begin(),points_.end(),head_m,
+            [](double h,const CapacityPoint& p){return h<p.head_m;});
+        const auto& a=*(it-1);const auto& b=*it;
+        const double v=static_cast<double>(a.litres)+
+            static_cast<double>(b.litres-a.litres)*
+            ((head_m-a.head_m)/(b.head_m-a.head_m));
+        return std::clamp(static_cast<Litres>(std::llround(v)),a.litres,b.litres);
+    }
+private:
+    std::vector<CapacityPoint> points_;
+};
+struct Material {Id id;double density_kg_m3=1000,viscosity_ratio=1;};
+enum class ReservoirKind {Finite,FixedHead};
+struct Reservoir {
+    Id id,material;
+    Capacity capacity{{{0,0},{1,1}}};
+    Litres litres=0; // fixed head never owns globally finite mass
+    ReservoirKind kind=ReservoirKind::Finite;
+    double boundary_head_m=0;
+    std::uint64_t terrain_revision=0;
+    double head()const{return kind==ReservoirKind::FixedHead?
+        boundary_head_m:capacity.head(litres);}
+};
+enum class OpeningKind {Orifice,Overflow};
+struct Opening {
+    Id id,source;
+    OpeningKind kind=OpeningKind::Orifice;
+    std::uint64_t terrain_revision=0;
+    Vec3 throat,exit,outward;
+    double sill_m=0,area_m2=0.1,coefficient=0.62,max_lps=100000;
+    double weir_width_m=1,downstream_head_m=-1.0e6;
+    Litres target_parcel_litres=20;
+    // Must be set by real, revisioned reservoir/geometry aperture certificate.
+    bool wet_connection_certified=false;
+};
+struct Parcel {
+    std::uint64_t id=0;
+    Id source_opening,material;
+    Litres litres=0;
+    Vec3 position_m,velocity_mps,half_axes_m,forward;
+    std::uint64_t terrain_revision=0;
+};
+struct Ledger {
+    Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
+    bool exact()const{return add_exact(initial,add_exact(injected,-drained))==
+                              add_exact(finite,parcels);}
+};
+enum class GeometryState {Free,Solid,Unknown};
+template<class Sampler>
+GeometryState known_clear(Vec3 p,double clearance,std::uint64_t revision,
+                          Sampler&& sample){
+    const std::optional<double> value=sample(p,revision);
+    if(!value||!std::isfinite(*value))return GeometryState::Unknown;
+    return *value>clearance?GeometryState::Free:GeometryState::Solid;
+}
+enum class OutletState {Ready,Sealed,Unknown,NoHead,OutOfWater,Budget};
+struct OutletRuntime {
+    Opening geometry;
+    double fraction_litres=0;
+    OutletState state=OutletState::Ready;
+};
+struct StepReport {
+    Litres emitted_litres=0;
+    std::size_t parcels_spawned=0,openings_checked=0;
+    std::size_t reservoir_ticks=0;
+    std::size_t outstanding_parcels=0;
+};
+class Core {
+public:
+    explicit Core(std::size_t max_parcels=1024,
+                  std::size_t max_spawn_per_step=128):
+            max_parcels_(max_parcels),max_spawn_per_step_(max_spawn_per_step){
+        require(max_parcels>0&&max_parcels<=1000000&&
+                max_spawn_per_step>0&&max_spawn_per_step<=max_parcels,
+                "invalid RPL0 entity budget");
+    }
+    void add_material(Material m){
+        require(!m.id.empty()&&std::isfinite(m.density_kg_m3)&&
+                m.density_kg_m3>0&&std::isfinite(m.viscosity_ratio)&&
+                m.viscosity_ratio>=1,"invalid mod material");
+        const Id id=m.id;
+        require(materials_.emplace(id,std::move(m)).second,"duplicate material");
+        ledger_.emplace(id,Ledger{});
+        owned_parcels_.emplace(id,0);
+    }
+    void add_reservoir(Reservoir r){
+        require(!r.id.empty()&&materials_.contains(r.material),
+                "unknown reservoir material");
+        if(r.kind==ReservoirKind::Finite)
+            require(r.litres>=0&&r.litres<=r.capacity.maximum(),
+                    "invalid finite litres");
+        else require(r.litres==0&&std::isfinite(r.boundary_head_m),
+                     "fixed-head cannot own finite litres");
+        const Id id=r.id,mat=r.material;
+        const Litres volume=r.litres;
+        const Litres initial=add_exact(ledger_.at(mat).initial,volume);
+        require(reservoirs_.emplace(id,std::move(r)).second,"duplicate reservoir");
+        ledger_.at(mat).initial=initial;
+    }
+    void add_opening(Opening o){
+        validate_opening(o);
+        require(reservoirs_.contains(o.source),"unknown opening source");
+        const Id id=o.id;
+        require(outlets_.emplace(id,OutletRuntime{std::move(o)}).second,
+                "duplicate opening");
+        active_.emplace(id);
+    }
+    void recertify_opening(Opening o){
+        validate_opening(o);
+        auto& state=outlets_.at(o.id);
+        require(state.geometry.source==o.source,"cannot reparent opening");
+        if(state.geometry.terrain_revision!=o.terrain_revision)
+            state.fraction_litres=0;
+        state.geometry=std::move(o);
+        state.state=OutletState::Ready;
+        active_.emplace(state.geometry.id);
+    }
+    void close_opening(const Id& id){
+        auto& o=outlets_.at(id);
+        o.state=OutletState::Sealed;
+        active_.erase(id);
+    }
+    void wake_source(const Id& id){
+        require(reservoirs_.contains(id),"unknown source");
+        for(auto& [oid,out]:outlets_)
+            if(out.geometry.source==id&&out.state!=OutletState::Sealed&&
+               out.state!=OutletState::Unknown)active_.emplace(oid);
+    }
+    // Accounting-only receiver intake. Real spatial collision belongs to RPL1.
+    bool absorb(std::uint64_t parcel_id,const Id& receiver){
+        auto it=std::find_if(parcels_.begin(),parcels_.end(),
+            [&](const Parcel& p){return p.id==parcel_id;});
+        if(it==parcels_.end())return false;
+        auto& r=reservoirs_.at(receiver);
+        if(r.material!=it->material||r.kind!=ReservoirKind::Finite||
+           it->litres>r.capacity.maximum()-r.litres)return false;
+        const Litres remaining=add_exact(owned_parcels_.at(it->material),-it->litres);
+        r.litres=add_exact(r.litres,it->litres);
+        owned_parcels_.at(it->material)=remaining;
+        parcels_.erase(it);
+        wake_source(receiver);
+        wake_budget();
+        return true;
+    }
+    template<class Sampler>
+    StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample){
+        require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
+                "invalid RPL0 fixed step");
+        StepReport out;
+        if(active_.empty()){
+            out.outstanding_parcels=parcels_.size();return out;
+        }
+        std::vector<Id> ids(active_.begin(),active_.end());
+        std::rotate(ids.begin(),ids.begin()+
+                    static_cast<std::ptrdiff_t>(tick_%ids.size()),ids.end());
+        ++tick_;
+        struct Credit {Id id;Litres remaining=0;double remainder=0;bool viable=false;};
+        std::vector<Credit> credits;
+        credits.reserve(ids.size());
+        for(const auto& id:ids){
+            ++out.openings_checked;
+            auto& runtime=outlets_.at(id);
+            const auto& o=runtime.geometry;
+            const auto& source=reservoirs_.at(o.source);
+            Credit credit{id};
+            if(o.terrain_revision!=terrain_revision||
+               source.terrain_revision>terrain_revision){
+                runtime.state=OutletState::Unknown;active_.erase(id);
+                credits.push_back(credit);continue;
+            }
+            const double head=source.head();
+            if(o.throat.y>head+1e-9){
+                runtime.state=OutletState::NoHead;active_.erase(id);
+                credits.push_back(credit);continue;
+            }
+            const double effective_head=std::max(o.sill_m,o.downstream_head_m);
+            const double delta=std::max(0.0,head-effective_head);
+            if(delta<=1e-9){
+                runtime.state=OutletState::NoHead;active_.erase(id);
+                credits.push_back(credit);continue;
+            }
+            const Litres available=source.kind==ReservoirKind::FixedHead?
+                std::numeric_limits<Litres>::max():
+                std::max<Litres>(0,source.litres-
+                    source.capacity.volume_at(effective_head));
+            if(available==0){
+                runtime.state=OutletState::OutOfWater;active_.erase(id);
+                credits.push_back(credit);continue;
+            }
+            // A bridge with clear endpoints but rock in the middle is sealed.
+            GeometryState entrance=GeometryState::Free;
+            const double reach=(o.exit-o.throat).norm();
+            const int crossings=std::max(1,static_cast<int>(std::ceil(reach/0.1)));
+            for(int k=0;k<=crossings;++k){
+                const auto p=o.throat+(o.exit-o.throat)*
+                    (static_cast<double>(k)/crossings);
+                entrance=known_clear(p,0.01,terrain_revision,sample);
+                if(entrance!=GeometryState::Free)break;
+            }
+            if(entrance!=GeometryState::Free){
+                runtime.state=entrance==GeometryState::Unknown?
+                    OutletState::Unknown:OutletState::Sealed;
+                active_.erase(id);credits.push_back(credit);continue;
+            }
+            const double cubic_mps=o.kind==OpeningKind::Orifice?
+                o.coefficient*o.area_m2*std::sqrt(2*gravity_mps2*delta):
+                o.coefficient*1.7*o.weir_width_m*std::pow(delta,1.5);
+            const double amount=std::min(o.max_lps,cubic_mps*1000.0)*dt_s+
+                                runtime.fraction_litres;
+            require(std::isfinite(amount)&&amount>=0&&amount<1.0e12,
+                    "invalid computed discharge");
+            credit.remaining=std::min(available,static_cast<Litres>(std::floor(amount)));
+            credit.remainder=amount-std::floor(amount);
+            credit.viable=true;
+            runtime.state=OutletState::Ready;
+            credits.push_back(credit);
+        }
+        // Sub-litre deterministic residual at viable openings only.
+        for(auto& credit:credits){
+            if(!credit.viable)continue;
+            auto& runtime=outlets_.at(credit.id);
+            if(credit.remaining==0)runtime.fraction_litres=credit.remainder;
+        }
+        std::size_t spawned=0;
+        bool progress=true;
+        while(progress&&spawned<max_spawn_per_step_&&
+              parcels_.size()<max_parcels_){
+            progress=false;
+            for(auto& credit:credits){
+                if(!credit.viable||credit.remaining==0)continue;
+                if(spawned==max_spawn_per_step_||parcels_.size()==max_parcels_)
+                    break;
+                auto& runtime=outlets_.at(credit.id);
+                const auto& o=runtime.geometry;
+                auto& source=reservoirs_.at(o.source);
+                const double effective_head=std::max(o.sill_m,o.downstream_head_m);
+                const double delta=std::max(0.0,source.head()-effective_head);
+                const Litres available=source.kind==ReservoirKind::FixedHead?
+                    credit.remaining:std::max<Litres>(0,source.litres-
+                    source.capacity.volume_at(effective_head));
+                const Litres want=std::min({credit.remaining,available,
+                                            o.target_parcel_litres});
+                if(want==0){credit.remaining=0;continue;}
+                Litres amount=want;
+                std::optional<Parcel> proposed;
+                GeometryState verdict=GeometryState::Solid;
+                while(amount>=1){
+                    auto candidate=make_parcel(o,source.material,amount,delta,
+                                               terrain_revision);
+                    verdict=check_birth(o,candidate,terrain_revision,sample);
+                    if(verdict==GeometryState::Free){
+                        proposed=std::move(candidate);break;
+                    }
+                    if(verdict==GeometryState::Unknown)break;
+                    amount/=2;
+                }
+                if(!proposed){
+                    runtime.state=verdict==GeometryState::Unknown?
+                        OutletState::Unknown:OutletState::Sealed;
+                    active_.erase(credit.id);
+                    credit.viable=false;
+                    continue;
+                }
+                proposed->id=next_parcel_id_;
+                const Litres injection=source.kind==ReservoirKind::FixedHead?
+                    add_exact(ledger_.at(source.material).injected,amount):0;
+                const Litres owned=add_exact(
+                    owned_parcels_.at(source.material),amount);
+                const Litres reported=add_exact(out.emitted_litres,amount);
+                // Insert one new owner before changing the old owner.
+                parcels_.push_back(std::move(*proposed));
+                ++next_parcel_id_;
+                if(source.kind==ReservoirKind::Finite)source.litres-=amount;
+                else ledger_.at(source.material).injected=injection;
+                owned_parcels_.at(source.material)=owned;
+                out.emitted_litres=reported;
+                ++out.parcels_spawned;
+                ++spawned;
+                progress=true;
+                credit.remaining-=amount;
+                runtime.fraction_litres=credit.remainder;
+                if(source.kind==ReservoirKind::Finite&&
+                   source.head()<=effective_head+1e-9){
+                    runtime.state=OutletState::NoHead;
+                    active_.erase(credit.id);
+                    credit.remaining=0;
+                }
+            }
+        }
+        for(const auto& credit:credits){
+            if(credit.viable&&credit.remaining>0&&
+               (parcels_.size()==max_parcels_||spawned==max_spawn_per_step_)){
+                auto& runtime=outlets_.at(credit.id);
+                runtime.state=OutletState::Budget;
+                if(parcels_.size()==max_parcels_)active_.erase(credit.id);
+            }
+        }
+        out.outstanding_parcels=parcels_.size();
+        return out;
+    }
+    const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
+    const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
+    const std::vector<Parcel>& parcels()const{return parcels_;}
+    std::size_t active_openings()const{return active_.size();}
+    Ledger audit(const Id& material)const{
+        Ledger result=ledger_.at(material);
+        for(const auto& [_,r]:reservoirs_)
+            if(r.material==material&&r.kind==ReservoirKind::Finite)
+                result.finite=add_exact(result.finite,r.litres);
+        for(const auto& p:parcels_)
+            if(p.material==material)
+                result.parcels=add_exact(result.parcels,p.litres);
+        require(result.parcels==owned_parcels_.at(material),
+                "parcel owner mismatch");
+        require(result.exact(),"RPL0 ownership conservation violated");
+        return result;
+    }
+private:
+    void validate_opening(const Opening& o)const{
+        require(!o.id.empty()&&!o.source.empty()&&o.throat.finite()&&
+                o.exit.finite()&&o.outward.finite()&&o.outward.norm()>1e-9&&
+                std::isfinite(o.area_m2)&&o.area_m2>0&&o.area_m2<=1000&&
+                std::isfinite(o.sill_m)&&std::isfinite(o.coefficient)&&
+                o.coefficient>0&&o.coefficient<=1&&
+                std::isfinite(o.max_lps)&&o.max_lps>0&&o.max_lps<=1.0e9&&
+                std::isfinite(o.weir_width_m)&&o.weir_width_m>0&&
+                std::isfinite(o.downstream_head_m)&&
+                o.target_parcel_litres>0&&o.target_parcel_litres<=1000000&&
+                o.wet_connection_certified,"invalid opening geometry");
+        const auto path=o.exit-o.throat;
+        require(path.norm()<=5&&
+                path.x*o.outward.x+path.y*o.outward.y+
+                path.z*o.outward.z>=-1e-9,
+                "opening cannot bridge distant geometry or face back into source");
+    }
+    static Parcel make_parcel(const Opening& o,const Id& material,
+                              Litres litres,double delta,std::uint64_t revision){
+        const Vec3 n=unit(o.outward);
+        const double radius=std::cbrt(3.0*static_cast<double>(litres)/
+                                      (4000.0*pi));
+        const double transverse=std::min(radius,
+            0.70*std::sqrt(o.area_m2/pi));
+        const double longitudinal=3.0*static_cast<double>(litres)/
+            (4000.0*pi*transverse*transverse);
+        Parcel p;
+        p.source_opening=o.id;p.material=material;p.litres=litres;
+        p.forward=n;
+        p.half_axes_m={longitudinal,transverse,transverse};
+        p.position_m=o.exit+n*(longitudinal+0.04);
+        p.velocity_mps=n*(o.coefficient*
+            std::sqrt(2*gravity_mps2*delta));
+        p.terrain_revision=revision;
+        return p;
+    }
+    template<class Sampler>
+    static GeometryState check_birth(const Opening& o,const Parcel& p,
+                                     std::uint64_t revision,Sampler&& sample){
+        const double longitudinal=p.half_axes_m.x;
+        const double transverse=p.half_axes_m.y;
+        if(!std::isfinite(longitudinal)||longitudinal>2.0||
+           transverse<0.03)return GeometryState::Solid;
+        const Vec3 n=p.forward;
+        const double travel=(p.position_m-o.exit).norm();
+        const int intervals=std::max(2,static_cast<int>(std::ceil(travel/0.1)));
+        for(int i=0;i<=intervals;++i){
+            const double t=static_cast<double>(i)/intervals;
+            const Vec3 at=o.exit+n*(travel*t);
+            const double clearance=i==0?0.01:(t<0.5?transverse:0.01);
+            const auto s=known_clear(at,clearance,revision,sample);
+            if(s!=GeometryState::Free)return s;
+        }
+        const std::array<double,3> distances={0.0,longitudinal,-longitudinal};
+        for(double along:distances){
+            const auto s=known_clear(p.position_m+n*along,
+                                     transverse+0.01,revision,sample);
+            if(s!=GeometryState::Free)return s;
+        }
+        return GeometryState::Free;
+    }
+    void wake_budget(){
+        if(parcels_.size()==max_parcels_)return;
+        for(auto& [id,o]:outlets_)
+            if(o.state==OutletState::Budget){
+                o.state=OutletState::Ready;active_.emplace(id);
+            }
+    }
+    std::map<Id,Material> materials_;
+    std::map<Id,Reservoir> reservoirs_;
+    std::map<Id,OutletRuntime> outlets_;
+    std::map<Id,Ledger> ledger_;
+    std::map<Id,Litres> owned_parcels_;
+    std::set<Id> active_; // no periodic reservoir scan
+    std::vector<Parcel> parcels_;
+    std::size_t max_parcels_,max_spawn_per_step_;
+    std::uint64_t next_parcel_id_=1,tick_=0;
+};
+} // namespace sandbox::rpl
