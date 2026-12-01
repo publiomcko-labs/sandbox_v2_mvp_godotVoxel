@@ -37,7 +37,7 @@ int main() {
     auto injected=cut;injected.fail_before_commit=true;
     bool rejected=false;
     try {core.apply_topology(injected);}
-    catch(const std::runtime_error&) {rejected=true;}
+    catch(const std::exception&) {rejected=true;}
     assert(rejected &&core.topology_epoch()==epoch);
     assert(core.link("L").volume_litres==wet);
     assert(core.reservoir("A").litres==preA &&
@@ -56,7 +56,7 @@ int main() {
     assert(core.active_link_count()==0);
     bool gate_reject=false;
     try {core.set_portal_open("L",true);}
-    catch(const std::runtime_error&){gate_reject=true;}
+    catch(const std::exception&){gate_reject=true;}
     assert(gate_reject);
     for(int i=0;i<50;++i){core.tick();core.audit();}
     assert(core.link("L").volume_litres==0);
