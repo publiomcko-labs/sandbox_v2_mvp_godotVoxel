@@ -1176,24 +1176,17 @@ private:
                 merge_last_state_="head_horizon_below_resolution";
                 continue;
             }
-            const auto source_cut=[&](double x,double y,double z) {
-                const WorldPoint p{x,y,z};
-                if(std::hypot(x-route.lake_center.x,
-                              z-route.lake_center.z)<recipe_.radius+0.20)
-                    return true;
-                if(length(p-route.points.back())<4.8)return false;
-                for(std::size_t i=1;i<route.points.size();++i) {
-                    const auto u=route.points[i-1],v=route.points[i];
-                    const auto direction=v-u,delta=p-u;
-                    const double n=direction.x*direction.x+
-                        direction.y*direction.y+direction.z*direction.z;
-                    if(n<1e-9)continue;
-                    const double t=std::clamp(
-                        (delta.x*direction.x+delta.y*direction.y+
-                         delta.z*direction.z)/n,0.0,1.0);
-                    if(length(p-(u+direction*t))<1.05)return true;
-                }
-                return false;
+            // A hydraulic link is NOT a solid SDF barrier. In a merge
+            // survey, excluding its centreline as "source territory"
+            // disconnected the already carved parent from its real child:
+            // the rock is known air, yet the flood-fill stopped at x96.75.
+            // Only the pristine lake's actual radial footprint remains a
+            // distinct mass owner. A real rock wall or UNKNOWN remains
+            // rejected by the 6-neighbour SDF and midpoint checks below.
+            const auto source_cut=[&](double x,double,double z) {
+                return std::hypot(x-route.lake_center.x,
+                                  z-route.lake_center.z)<
+                       recipe_.radius+0.20;
             };
             auto measured=survey_local_domain(
                 route.receiver.x,route.receiver.z,bottom,top,

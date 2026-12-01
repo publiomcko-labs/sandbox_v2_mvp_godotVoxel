@@ -100,9 +100,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.SCONS_CACHE }}
-          key: v3-vs2022-scons-4.10.0-dfl4r-uncorrupted-v2-${{ hashFiles('third_party.lock', 'native/SConstruct') }}-${{ github.sha }}
-          restore-keys: |
-            v3-vs2022-scons-4.10.0-dfl4r-uncorrupted-v2-${{ hashFiles('third_party.lock', 'native/SConstruct') }}-
+          key: v3-vs2022-scons-4.10.0-dfl4r-uncorrupted-v3-no-fallback-${{ hashFiles('third_party.lock', 'native/SConstruct') }}-${{ github.sha }}
+          # Never restore a different source SHA's generated godot-cpp
+          # objects: the 3b1412 build included corrupted generated
+          # GPUParticlesCollision3D inheritance from the shared cache.
+
       - name: Build new native DLL with locked custom Godot (never reuse A5 DLL)
         run: ./scripts/bootstrap-windows.ps1
       - name: Save compiler cache even if native compilation fails
@@ -110,7 +112,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SCONS_CACHE }}
-          key: v3-vs2022-scons-4.10.0-dfl4r-uncorrupted-v2-${{ hashFiles('third_party.lock', 'native/SConstruct') }}-${{ github.sha }}
+          key: v3-vs2022-scons-4.10.0-dfl4r-uncorrupted-v3-no-fallback-${{ hashFiles('third_party.lock', 'native/SConstruct') }}-${{ github.sha }}
       - name: A5 compatibility fixture with new DLL
         run: ./scripts/a5-smoke-windows.ps1
       - name: V3 external mods, ordered VoxelTool edits and SQLite checkpoint/reopen
