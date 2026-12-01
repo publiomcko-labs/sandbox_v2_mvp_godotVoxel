@@ -244,6 +244,13 @@ public:
         const auto it=std::find_if(parcels_.begin(),parcels_.end(),
             [&](const Parcel& p){return p.id==parcel_id;});
         if(it==parcels_.end())return false;
+        // Preserve the original RPL0 all-or-nothing bool contract.
+        // Only RPL3 callers of absorb_at explicitly request a partial debit.
+        const auto& destination=reservoirs_.at(receiver);
+        if(destination.kind!=ReservoirKind::Finite ||
+           destination.material!=it->material ||
+           it->litres>destination.capacity.maximum()-destination.litres)
+            return false;
         const auto index=static_cast<std::size_t>(
             std::distance(parcels_.begin(),it));
         const Litres original=it->litres;
