@@ -1,7 +1,8 @@
 param(
     [string]$ArtifactZip='',
     [string]$ArtifactRoot='',
-    [switch]$PreflightOnly
+    [switch]$PreflightOnly,
+    [switch]$EvaluationCandidate
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -18,25 +19,46 @@ if($LASTEXITCODE -ne 0 -or
 # Accept it only on a trusted branch event; humans still need the real branch.
 $contract=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_CONTRACT.json') -Raw | ConvertFrom-Json
 $stage=@($contract.stages | Where-Object {$_.id -eq 'DFL4'})
-if($stage.Count -ne 1 -or $stage[0].status -ne 'PASS') {
-    throw 'DFL4 not approved; launcher rejects unvalidated work'
+if($stage.Count -ne 1) {throw 'DFL4 normative stage missing'}
+$scope='APPROVED'
+if($EvaluationCandidate) {
+    if($stage[0].status -ne 'IN_PROGRESS' -or
+       $stage[0].reopening.revision -ne 'DFL4-R' -or
+       $stage[0].reopening.authorization -ne 'OWNER_APPROVED'){
+        throw 'DFL4-R technical evaluation unauthorized'
+    }
+    $manifest=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_DFL4R_EVALUATION_PIN.json') -Raw | ConvertFrom-Json
+    if($manifest.schema -ne 'dfl4r_technical_evaluation_candidate_1' -or
+       $manifest.status -ne 'AUTOMATED_GATES_IN_PROGRESS' -or
+       $manifest.human_acceptance -ne 'NOT_ISSUED'){
+        throw 'Invalid non-approved technical candidate manifest'
+    }
+    $candidate=[string]$manifest.native_commit
+    $run=[long]$manifest.native_run
+    $hash=[string]$manifest.native_sha256
+    $godotHashExpected=[string]$manifest.godot_sha256
+    $scope='TECHNICAL_CANDIDATE_NOT_APPROVED'
+} else {
+    if($stage[0].status -ne 'PASS'){
+        throw 'DFL4 final launcher requires validated stage; use -EvaluationCandidate to evaluate pending stage'
+    }
+    $records=@($contract.results | Where-Object {$_.stage -eq 'DFL4'})
+    if($records.Count -ne 1 -or $records[0].status -ne 'PASS'){
+        throw 'No approved DFL4 validation result'
+    }
+    $approved=$records[0]
+    $candidate=[string]$approved.validated_commit
+    $run=[long]$approved.run_ids.native
+    $hash=[string]$approved.environment.native_sha256
+    $godotHashExpected=[string]$approved.environment.godot_sha256
+    if([string]$stage[0].commit -ne $candidate){
+        throw 'Approved DFL4 stage/result pin differs'
+    }
 }
-$records=@($contract.results | Where-Object {$_.stage -eq 'DFL4'})
-if($records.Count -ne 1 -or $records[0].status -ne 'PASS') {
-    throw 'DFL4 validation result is incomplete or not approved'
-}
-$approved=$records[0]
-$candidate=[string]$approved.validated_commit
-$run=[long]$approved.run_ids.native
-$hash=[string]$approved.environment.native_sha256
-$godotHashExpected=[string]$approved.environment.godot_sha256
 if($candidate -notmatch '^[a-f0-9]{40}$' -or
    $run -lt 1 -or $hash -notmatch '^[A-Fa-f0-9]{64}$' -or
-   $godotHashExpected -notmatch '^[A-Fa-f0-9]{64}$') {
-    throw 'DFL4 approved pin missing native commit, run ID, DLL and engine hashes'
-}
-if([string]$stage[0].commit -ne $candidate) {
-    throw 'DFL4 approved stage and result pin disagree'
+   $godotHashExpected -notmatch '^[A-Fa-f0-9]{64}$'){
+    throw 'DFL4 source, native artifact or runtime hash pin invalid'
 }
 # An immutable approved source may not exist in a shallow checkout.
 & git -C $root cat-file -e "$candidate^{commit}" 2>$null
@@ -104,7 +126,7 @@ New-Item -ItemType Directory -Force $cache | Out-Null
     'res://sandbox_native.gdextension'+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
 if($PreflightOnly) {
-    Write-Host "DFL4_LAUNCH_PREFLIGHT_PASS source=$candidate native_run=$run dll=$hash godot=$godotHash"
+    Write-Host "DFL4R_EVALUATION_PREFLIGHT_PASS scope=$scope source=$candidate native_run=$run dll=$hash godot=$godotHash"
     return
 }
 $env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
@@ -119,7 +141,8 @@ $env:DFL4_DOMAIN_MODE='1'
 New-Item -ItemType Directory -Force $env:V3_WORLD_ROOT | Out-Null
 $stdout=Join-Path $runRoot 'stdout.txt'
 $stderr=Join-Path $runRoot 'stderr.txt'
-Write-Host "DFL4_VISUAL_START source=$candidate native_run=$run"
+Write-Host "DFL4_VISUAL_START scope=$scope source=$candidate native_run=$run"
+if($EvaluationCandidate){Write-Warning 'R1-R7 not closed. Preview is NOT human approval.'}
 Write-Host 'Escave e construa com pincel normal de 1,5 m; teste divisão, reunião, braços e transbordamento.'
 Write-Host 'Use F9 para diagnóstico hidráulico e G para controlar alimentação.'
 Write-Host 'Líquidos móveis são voláteis até DFL5; não confiar em persistência de água.'
@@ -131,7 +154,8 @@ $null=$p.Handle
 $p.WaitForExit()
 $p.WaitForExit()
 @{
-    approved_commit=$candidate
+    evaluation_commit=$candidate
+    certification_scope=$scope
     native_run=$run
     native_sha256=$actualHash
     godot_sha256=$godotHash
