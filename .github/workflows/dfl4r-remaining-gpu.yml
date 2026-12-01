@@ -25,7 +25,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46620982873
+          run-id: 46639021857
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl4r-autonomous/verified-native
@@ -34,19 +34,19 @@ jobs:
         working-directory: dfl4r-autonomous
         run: |
           $ErrorActionPreference='Stop'
-          & git diff --quiet ca874bf322a36aa599f4fbc84151e89737c99bdf HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
-          if($LASTEXITCODE -ne 0){throw 'Native source drift from ca874bf3'}
+          & git diff --quiet 94de4c86e1278c2b9ebd8bb2955c398801ebdcea HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if($LASTEXITCODE -ne 0){throw 'Native source drift from 94de4c86'}
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
           Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
           $sha=(Get-FileHash $dll -Algorithm SHA256).Hash
-          if($sha -ne '9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE'){throw "Native SHA mismatch $sha"}
+          if($sha -ne 'A85770CA6DEFEEC31701D889EB7ECA4D524F50416AA18CD8B254D57F344C53F8'){throw "Native SHA mismatch $sha"}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if(!$?){throw 'Bootstrap failed'}
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw "Engine mismatch $engine"}
-          Write-Host "DFL4R_NATIVE_PIN_PASS source=ca874bf3 dll=$sha"
+          Write-Host "DFL4R_NATIVE_PIN_PASS source=94de4c86 native_run=46639021857 artifact=15484976172 dll=$sha"
       - name: Physical B C carved before final source opening, no second edit
         shell: powershell
         working-directory: dfl4r-autonomous

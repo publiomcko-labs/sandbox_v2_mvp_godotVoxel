@@ -1,5 +1,9 @@
 # DFL4-R — estado de implementação
 
+## T1 — revalidação R4 GPU no runtime 94de4c86 (2026-12-01)
+
+Estado `DISPATCHING_CI` na publicação do pin dedicado. Fonte nativa `94de4c86e1278c2b9ebd8bb2955c398801ebdcea`; Native PASS `46639021857` / ZIP `15484976172`; DLL interna `godot/bin/sandbox_native.windows.template_debug.x86_64.dll` tem 1.530.368 bytes, SHA-256 real `A85770CA6DEFEEC31701D889EB7ECA4D524F50416AA18CD8B254D57F344C53F8`. HEAD-base `d6c9761e` difere da fonte apenas em docs e um teste Core; native, third_party.lock, godot/scripts, godot/scenes, godot/mods são imutáveis. Workflow R4 atualizado para esse pin e seu teste original intacto, sem modificar fixture/gate. Action ID/resultado serão anexados por readback no checkpoint seguinte. Outras tarefas não iniciadas.
+
 ## Checkpoint vigente — DFL4-R execução fracionada (2026-12-01)
 
 Baseline `9dbbdb4396d4fb19152bc393772bc4aeb083bfe6`; runtime 94de4c86; Core 46639226936 PASS, Native/GPU 46639021857 PASS (artifact 15484976172). R4 GPU ainda não repetido após nova soleira; R5 GPU 46638941270 três sólidos aceitos, sem split. DFL4 IN_PROGRESS. Nenhuma run pendente observada. Plano normativo operacional [DFL4-R TASKS](V3_4_DFL_DFL4R_TASKS.md): T1 READY, T2 condicional, T3–T8 subsequentes. Uma tarefa por interação; checkpoint se CI ainda estiver em andamento, sem tratar isso como PASS. Próxima ação somente T1 (pin/execução R4 GPU). Preservar gates e não iniciar DFL5/main. Nenhuma alteração funcional pelo avaliador.
