@@ -479,6 +479,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                     phase_name="WORK_BUDGET";break;
             }
             item["phase"]=phase_name;
+            item["blocked_contact_ticks"]=static_cast<int64_t>(
+                it==simulation.motion().states().end()?0:
+                it->second.blocked_contact_ticks);
             parcels.push_back(item);
         }
         for(const auto& [id,b]:simulation.basins()) {
@@ -577,6 +580,14 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             state_->rpl_report.motion.collisions);
         d["last_step_sdf_queries"]=static_cast<int64_t>(
             state_->rpl_report.motion.sdf_queries);
+        d["last_step_energy_limited"]=static_cast<int64_t>(
+            state_->rpl_report.motion.energy_limited);
+        d["last_step_blocked_contacts"]=static_cast<int64_t>(
+            state_->rpl_report.motion.blocked_contacts);
+        d["last_step_work_deferred"]=static_cast<int64_t>(
+            state_->rpl_report.motion.work_deferred);
+        d["last_step_birth_blocked"]=static_cast<int64_t>(
+            state_->rpl_report.motion.birth_blocked);
         d["last_step_formed"]=static_cast<int64_t>(
             state_->rpl_report.formed);
         d["last_step_absorbed"]=static_cast<int64_t>(
