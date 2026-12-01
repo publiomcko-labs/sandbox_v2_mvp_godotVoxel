@@ -855,12 +855,26 @@ private:
             ++used;
             if(!sdf.sample(below,rev,floor_sdf))
                 continue;
-            if(floor_sdf>=-0.12)continue; // no supported mouth: keep pending
-            const double floor_fraction=std::clamp(
-                b/(b-floor_sdf),0.0,1.0);
-            const double floor_head=item.outside.y-
-                0.75*floor_fraction+0.16;
-            const double effective_sill=std::max(item.sill,floor_head);
+            double lip_head=0;
+            if(floor_sdf<=-0.12) {
+                // Rock-supported mouth: use actual interpolated floor.
+                const double fraction=std::clamp(
+                    b/(b-floor_sdf),0.0,1.0);
+                lip_head=item.outside.y-0.75*fraction+0.16;
+            } else if(floor_sdf>0.16) {
+                // An open FALL has no floor directly beneath its mouth.
+                // Do not discard it as a dry/solid crossing. Probe the
+                // vertical half-step before accepting the fall; source
+                // water must still reach this known air cross-section.
+                double descent=0;
+                const WorldPoint mid_drop{
+                    item.outside.x,item.outside.y-0.375,item.outside.z};
+                ++used;
+                if(!sdf.sample(mid_drop,rev,descent) ||
+                   descent<=0.16)continue;
+                lip_head=item.outside.y-0.375+0.16;
+            } else continue; // SDF boundary ambiguous: fail closed
+            const double effective_sill=std::max(item.sill,lip_head);
             const auto& source=core_.reservoir(item.owner);
             if(source.head()<=effective_sill+0.08 ||
                source.litres<=source.capacity.volume_at(
