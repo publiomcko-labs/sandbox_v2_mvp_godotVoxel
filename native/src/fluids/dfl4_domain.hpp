@@ -50,6 +50,9 @@ struct DomainCertificate {
     // Corresponding 1:1 to spill_edges. Its outer end is outside the
     // bounded pond component; it is NOT a physical sill by itself.
     std::vector<std::array<double,6>> spill_exits;
+    // Geometrically connected SDF-sampled chain from pond to exterior.
+    // Must be reproved at the actual flowing water surface before emission.
+    std::vector<std::vector<std::array<double,3>>> spill_paths;
     bool certified() const {
         return capacity.size()>=2 && !unknown &&
                (!open_boundary || physical_sill);
@@ -190,6 +193,7 @@ DomainCertificate survey_local_domain(
             double minimum_sill=std::numeric_limits<double>::infinity();
             std::vector<std::array<double,6>> crossings;
             std::vector<std::array<double,6>> exits;
+            std::vector<std::vector<std::array<double,3>>> paths;
             for(const auto& [inside,outside]:outside_crossings) {
                 std::vector<DomainCell> chain;
                 DomainCell cursor=inside;
@@ -257,9 +261,15 @@ DomainCertificate survey_local_domain(
                     minimum_sill=controlling_sill;
                     crossings.clear();
                     exits.clear();
+                    paths.clear();
                 }
                 if(controlling_sill<=minimum_sill+0.05) {
                     crossings.push_back(controlling_edge);
+                    std::vector<std::array<double,3>> surveyed_path;
+                    surveyed_path.reserve(chain.size());
+                    for(const auto& cell:chain)
+                        surveyed_path.push_back(world(cell));
+                    paths.push_back(std::move(surveyed_path));
                     const auto boundary_inner=world(inside);
                     const auto boundary_outer=world(outside);
                     exits.push_back({
@@ -279,6 +289,7 @@ DomainCertificate survey_local_domain(
                 const auto& crossing=crossings[k];
                 out.spill_edges.push_back(crossing);
                 out.spill_exits.push_back(exits[k]);
+                out.spill_paths.push_back(std::move(paths[k]));
                 out.spill_frontier.push_back({
                     (crossing[0]+crossing[3])*0.5,
                     (crossing[1]+crossing[4])*0.5,
