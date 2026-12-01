@@ -24,6 +24,7 @@ var t5_unknown:int=0
 var t5_wet_outward:float=0.0
 var t5_pool:int=0
 var t5_stop:String=""
+var t5_violations:Array[Dictionary]=[]
 func _t5_probe(p:Vector3)->Dictionary:
     var q:Dictionary=runtime_ref.session.dfl4_sdf_probe(runtime_ref.world,p)
     if bool(q.get("known",false)) and int(q.get("revision",-1))==runtime_ref.last_revision:
@@ -36,12 +37,22 @@ func _t5_inspect(centre_x:float,centre_z:float,radius:float,head:float)->bool:
     for route in snap.get("routes",[]):
         var points:PackedVector3Array=route.get("points",PackedVector3Array())
         var wet:Array=route.get("wet",[])
+        var spans:PackedVector2Array=route.get("wet_spans",PackedVector2Array())
         if points.size()<2:continue
+        if spans.size()!=wet.size():
+            t5_violations.append({"route":route.get("id",""),"reason":"invalid_wet_span_count"})
+            t5_suspended+=1
+            continue
         for i in range(mini(wet.size(),points.size()-1)):
             if float(wet[i])<=0.02:continue
+            var span:Vector2=spans[i]
+            if span.y-span.x<0.0001:continue
             var a:Vector3=points[i]
             var b:Vector3=points[i+1]
-            var mid:Vector3=a.lerp(b,0.5)
+            # Audit the actual parcel-supported wet footprint, not a
+            # potentially dry geometric midpoint of the proposed reach.
+            var fraction:float=clampf((span.x+span.y)*0.5,0.0,1.0)
+            var mid:Vector3=a.lerp(b,fraction)
             var sample:Dictionary=_t5_probe(mid)
             if sample.is_empty():
                 t5_unknown+=1
@@ -49,6 +60,11 @@ func _t5_inspect(centre_x:float,centre_z:float,radius:float,head:float)->bool:
             t5_sdf_checks+=1
             if float(sample["sdf"])<=0.16:
                 t5_suspended+=1
+                t5_violations.append({"reason":"wet_crosses_solid","route":route.get("id",""),
+                    "index":i,"segment_start":a,"segment_end":b,"wet_span":span,
+                    "midpoint_fraction":fraction,"wet_midpoint":mid,"sdf":sample["sdf"],
+                    "certificate":route.get("certificate_state",""),
+                    "volume":route.get("volume_litres",0)})
                 continue
             t5_wet_outward=maxf(t5_wet_outward,b.x-(centre_x+radius))
             if b.y<a.y-0.18:
@@ -61,6 +77,10 @@ func _t5_inspect(centre_x:float,centre_z:float,radius:float,head:float)->bool:
                 var pristine:bool=Vector2(mid.x-centre_x,mid.z-centre_z).length()<radius-0.5 and mid.y<head
                 if float(ground["sdf"])>0.16 and not pristine:
                     t5_suspended+=1
+                    t5_violations.append({"reason":"horizontal_wet_suspended","route":route.get("id",""),
+                        "index":i,"wet_span":span,"midpoint_fraction":fraction,
+                        "wet_midpoint":mid,"support_sdf":ground["sdf"],
+                        "certificate":route.get("certificate_state","")})
                 else:
                     t5_flat+=1
         if bool(route.get("certified",false)) and not bool(route.get("is_spill",false)):
@@ -76,7 +96,7 @@ func _end(reason:String,code:int)->void:
         "scenario":mode,"t5_flat":t5_flat,"t5_drops":t5_drops,
         "t5_suspended":t5_suspended,"t5_sdf_checks":t5_sdf_checks,
         "t5_unknown":t5_unknown,"t5_wet_outward":t5_wet_outward,
-        "t5_pool":t5_pool,"t5_stop":t5_stop,
+        "t5_pool":t5_pool,"t5_stop":t5_stop,"t5_violations":t5_violations,
         "accepted":accepted,"no_effect":no_effect,"planned":edits.size(),
         "edits":log,"premature_admission_litres":premature,
         "b_owner":b_owner,"c_owner":c_owner,

@@ -1,3 +1,9 @@
+## T5.a — primeira campanha GPU e correção da auditoria de segmento molhado (2026-12-01)
+
+Ação [46683017256](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46683017256) **FAIL**, job `142769271194`; identidade native/DLL/Godot **PASS**. Artifact `15507710711` inspecionado (basin/flat JSON/stdout/stderr). Ambos os cenários realizaram edições normais aceitas (basin 19, flat 14), ledger exato, admissão causal 2099 L e rota fonte com 61 pontos, mas o harness acusou `SDF_SOLID_OR_HORIZONTAL_SUSPENSION` imediatamente. Não é prova suficiente de bug nativo: no caso flat a seção sob teste (`t=0.5`) estava **fora do wet_span real 0.053333–0.48**; basin `wet_span=0.12–0.546667`. O detector usava midpoint de todo o segmento geométrico, não o centro do trecho molhado, apesar da existência de `dfl3_snapshot.routes[].wet_spans` derivado do FIFO `visible_span()`.
+
+Correção só no harness T5: auditar ponto no meio do `wet_span` efetivamente ocupado, logar identidade, fração, revisão, SDF, motivo e seção caso haja sólido ou suspensão. **Nenhum gate relaxado**: qualquer intersecção/suspensão realmente molhada ainda falha. Source `67afe132` e hash DLL inalterados. Segundo Action do mesmo workflow disparado pelo novo commit, resultado ainda não conhecido no momento deste checkpoint. Próxima ação: consultar run/job/log e ZIP de T5; se causa persistir, investigar ponto molhado e SDF físico, só então modificar runtime quando comprovado. UNKNOWN sem edição, cave isolada e >47m em GPU ainda pendentes. T5 IN_PROGRESS, T6/DFL5/main não iniciados.
+
 # T5 — R2/R3 campanha GPU física (2026-12-01)
 
 status: IN_PROGRESS
