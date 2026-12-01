@@ -75,8 +75,12 @@ int main(){
         const auto& owner=model.core().reservoir(basin.id);
         assert(owner.litres>0);
         assert(owner.capacity.maximum()>=owner.litres);
-        assert(model.received_litres().at(basin.id)>=3);
-        assert(model.received_from_outlet().at(basin.id).at(o.id)>=3);
+        // The test lip is capped at 20 L/s: over a 50 ms tick its first
+        // owner is exactly 1L, not the 3L target parcel size.
+        assert(model.received_litres().at(basin.id)>0);
+        assert(model.received_litres().at(basin.id)==owner.litres);
+        assert(model.received_from_outlet().at(basin.id).at(o.id)==
+               owner.litres);
         assert(model.core().audit("hydro:water").exact());
     }
     {
