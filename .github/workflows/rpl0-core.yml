@@ -1,0 +1,46 @@
+name: RPL0 reservoir parcel emission GCC MSVC
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'native/src/fluids/rpl0_*.hpp'
+      - 'tests/v3/test_rpl0_core.cpp'
+      - '.github/workflows/rpl0-core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and execute focal C++20 core
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_rpl0_core.cpp -o /tmp/rpl0-core
+          /tmp/rpl0-core
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate MSVC
+        shell: pwsh
+        run: |
+          $p=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=& $p -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs -or !(Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat")) { throw 'MSVC unavailable' }
+          "RPL0_VSROOT=$vs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and execute focal C++20 core
+        shell: cmd
+        run: |
+          call "%RPL0_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_rpl0_core.cpp /Fe:rpl0-core.exe
+          if errorlevel 1 exit /b 1
+          rpl0-core.exe
+          if errorlevel 1 exit /b 1
+          echo RPL0_MSVC_FOCAL_PASS
