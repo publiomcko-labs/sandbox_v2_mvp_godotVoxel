@@ -491,6 +491,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 reservoir.capacity.maximum());
             item["head_m"]=reservoir.head();
             item["spill_m"]=b.spill_m;
+            item["litres_at_spill"]=static_cast<int64_t>(
+                reservoir.capacity.volume_at(b.spill_m));
+            item["litres_to_spill"]=static_cast<int64_t>(
+                std::max<sandbox::rpl::Litres>(0,
+                    reservoir.capacity.volume_at(b.spill_m)-reservoir.litres));
+            item["maximum_head_m"]=reservoir.capacity.head(
+                reservoir.capacity.maximum());
             item["revision"]=static_cast<int64_t>(b.revision);
             item["center"]=Vector3(b.anchor.x,reservoir.head(),b.anchor.z);
             double radius=0.30;
