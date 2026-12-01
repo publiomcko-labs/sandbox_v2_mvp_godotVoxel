@@ -436,6 +436,17 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();
+        d["rpl3_step_ms"]=state_->rpl_report.total_ms;
+        d["rpl3_motion_ms"]=state_->rpl_report.motion_ms;
+        d["rpl3_absorber_survey_ms"]=state_->rpl_report.absorber_ms;
+        d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
+        d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
+        d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
+        d["rpl3_dirty_basins"]=static_cast<int64_t>(
+            state_->rpl->pending_basins());
+        d["rpl3_remapped_basins"]=static_cast<int64_t>(
+            state_->rpl->remapped_basins());
+        d["pending_ns"]=state_->rpl_pending_ns;
         d["ledger_exact"]=ledger.exact();
         return d;
     }catch(const std::exception &e) {
@@ -650,6 +661,43 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["last_survey_sill_m"]=simulation.last_survey_sill_m();
         d["last_step_surveys"]=static_cast<int64_t>(
             state_->rpl_report.surveyed);
+        d["last_step_coalesced"]=static_cast<int64_t>(
+            state_->rpl_report.coalesced);
+        d["last_step_subdivided"]=static_cast<int64_t>(
+            state_->rpl_report.subdivided);
+        d["last_step_coalesce_attempts"]=static_cast<int64_t>(
+            state_->rpl_report.coalesce_attempts);
+        d["last_step_total_ms"]=state_->rpl_report.total_ms;
+        d["last_step_motion_ms"]=state_->rpl_report.motion_ms;
+        d["last_step_absorber_survey_ms"]=state_->rpl_report.absorber_ms;
+        d["last_step_consolidate_ms"]=state_->rpl_report.consolidate_ms;
+        d["cold_basin_revisions_pending"]=static_cast<int64_t>(
+            simulation.pending_basins());
+        d["cold_basin_remaps"]=static_cast<int64_t>(
+            simulation.remapped_basins());
+        sandbox::rpl::Litres gross=0,self_return=0,cross_owner=0;
+        for(const auto& [oid,out]:core.openings()){
+            (void)oid;
+            if(simulation.basins().contains(out.geometry.source))
+                gross=sandbox::rpl::add_exact(gross,out.emitted_litres);
+        }
+        for(const auto& [receiver,from]:simulation.received_from_outlet()){
+            for(const auto& [oid,litres]:from){
+                const auto opening=core.openings().find(oid);
+                if(opening==core.openings().end() ||
+                   !simulation.basins().contains(
+                       opening->second.geometry.source))continue;
+                if(opening->second.geometry.source==receiver)
+                    self_return=sandbox::rpl::add_exact(self_return,litres);
+                else cross_owner=sandbox::rpl::add_exact(cross_owner,litres);
+            }
+        }
+        d["secondary_gross_emitted_litres"]=static_cast<int64_t>(gross);
+        d["secondary_self_return_litres"]=static_cast<int64_t>(self_return);
+        d["secondary_distinct_owner_received_litres"]=
+            static_cast<int64_t>(cross_owner);
+        d["secondary_self_return_ratio"]=gross>0?
+            static_cast<double>(self_return)/static_cast<double>(gross):0.0;
     }catch(const std::exception& e){
         d["ledger_exact"]=false;
         d["error"]=String::utf8(e.what());
