@@ -86,6 +86,8 @@ public:
         for(const auto& [id,basin]:basins_){
             if((center-basin.anchor).norm()<=18.0+radius){
                 dirty_basins_.insert(id);
+                failed_remap_revision_.erase(id);
+                unknown_remap_retry_.erase(id);
                 for(const auto& outlet:basin.outlets)
                     core_.close_opening(outlet);
             }
@@ -397,7 +399,15 @@ private:
     template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
-        const Id id=*dirty_basins_.begin();
+        Id id;
+        for(const auto& candidate:dirty_basins_){
+            if(failed_remap_revision_.contains(candidate) &&
+               failed_remap_revision_.at(candidate)==rev)continue;
+            if(unknown_remap_retry_.contains(candidate) &&
+               unknown_remap_retry_.at(candidate)>tick_)continue;
+            id=candidate;break;
+        }
+        if(id.empty())return;
         auto& b=basins_.at(id);
         auto& stored=core_.reservoir(id);
         auto read=[&](double x,double y,double z,double& sdf)->bool{
@@ -411,7 +421,10 @@ private:
             b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
             12,4096,read,none,stored.head());
         ++survey_reasons_["basin_revisions_probed"];
-        if(cert.unknown)return; // retry only when UNKNOWN residency recovers
+        if(cert.unknown){
+            unknown_remap_retry_[id]=tick_+20;
+            return;
+        }
         const bool valid=cert.certified() &&
             (cert.physical_sill || !cert.open_boundary) &&
             cert.capacity.size()>=2;
@@ -419,6 +432,7 @@ private:
             // No silent mass deletion and no invented outlet. Retry only on
             // another edit, not 20 ticks of unchanged known terrain.
             ++survey_reasons_["basin_remap_deferred"];
+            failed_remap_revision_[id]=rev;
             return;
         }
         std::vector<CapacityPoint> points;
@@ -432,6 +446,8 @@ private:
         b.connected_index.insert(b.geometry.wet_connected_cells.begin(),
                                  b.geometry.wet_connected_cells.end());
         dirty_basins_.erase(id);
+        failed_remap_revision_.erase(id);
+        unknown_remap_retry_.erase(id);
         ++remapped_basins_;
         ++survey_reasons_["basin_remapped"];
     }
@@ -631,6 +647,7 @@ private:
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<Id> dirty_basins_;
+    std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;
     std::map<Id,std::vector<std::array<double,3>>> spill_outlet_paths_;
