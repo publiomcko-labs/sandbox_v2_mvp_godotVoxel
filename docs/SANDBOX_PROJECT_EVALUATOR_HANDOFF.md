@@ -1,3 +1,7 @@
+## Decisão de orquestração — prompt T5.b exclusivo (2026-12-01)
+
+Prompt emitido a partir de 784971e0 para concluir T5.b: provas GPU R2/R3 de percurso superior a 47m quando fisicamente possível, UNKNOWN/resume sem novo edit, caverna isolada seca, motivos físicos de parada e ledger exato. Reutilizar runtime bc0fc100/Native 46691280048/artifact 15513830645 e provas T5.a de descida/apoio/poça. Corrigir somente defeitos comprovados; verificar regressões R1–R5 diretamente afetadas sem duplicar campanhas previstas em T7. Consolidar T5 e deixar T6 READY após aprovação. Checkpoints WAITING_CI permitidos; subdividir apenas por dificuldade estrutural ou limite da interação. Não iniciar T6/DFL5/main. Nenhuma alteração funcional nesta interação.
+
 ## Parecer independente — T5.a PASS; T5.b READY (2026-12-01)
 
 HEAD observado 6ddf381b951b81ac92046cd22b919a7b83027648; sete commits desde c4f64641. Fonte runtime bc0fc100a88150616ec262acd3be6b5bde97d8d5, Native 46691280048 PASS headless/GPU, artifact 15513830645, DLL SHA256 reportado F0553228242FE0C445048E9604B44AD0207D0C08DF252B678CB9C1F11F02202C. Diff desde fonte compilada somente teste focal, workflow e documentação. Core integral 46691280018 PASS GCC/MSVC; focal 46691979877 PASS GCC/MSVC, UNKNOWN de abertura com retomada automática, reach 56.25m, B→C 1013L, spill sem segunda edição. Run amplo posterior 46691979997 cancelado (não confundir com PASS), fonte de produção inalterada.
