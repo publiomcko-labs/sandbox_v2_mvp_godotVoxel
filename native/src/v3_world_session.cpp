@@ -455,7 +455,9 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         if(found==simulation.basins().end())return result;
         const auto& b=found->second;
         const auto& reservoir=simulation.core().reservoir(id);
-        if(b.geometry.slices.empty() || b.revision!=simulation.revision())
+        // A remote edit does not invalidate this local mesh. A genuinely
+        // intersecting edit explicitly marks the basin dirty until surveyed.
+        if(b.geometry.slices.empty() || simulation.basin_dirty(id))
             return result;
         const double head=reservoir.head();
         const sandbox::fluids::DomainFootprint *footprint=nullptr;
