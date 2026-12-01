@@ -5,13 +5,15 @@ var runtime:Node
 var player:Node3D
 var controller:Node
 var baseline:int=0
+var _unknown_ids:Dictionary={}
 var report:Dictionary={
     "schema":"rpl2_real_gpu_1","status":"FAIL","reason":"unfinished",
     "edits":[],"ledger_checks":0,"emission_seen":false,
     "basin_seen":false,"spill_seen":false,"chain_seen":false,
     "b_emitted_litres":0,"c_received_litres":0,"c_basin_id":"",
     "b_basin_id":"","caves":[],
-    "unknown_seen":false,"resume_without_edit":false,"F9":false}
+    "unknown_seen":false,"resume_without_edit":false,
+    "same_id_resumed":false,"F9":false}
 func _initialize()->void:
     call_deferred("_run")
 func _move(where:Vector3,frames:int=18)->void:
@@ -86,8 +88,13 @@ func _inspect(s:Dictionary)->void:
                 report["c_basin_id"]=rid
                 report["c_received_litres"]=arrived
     for p in s.get("parcels",[]):
-        if String(p.get("phase",""))=="UNKNOWN":
+        var id:int=int(p.get("id",-1))
+        var phase:String=String(p.get("phase",""))
+        if phase=="UNKNOWN":
             report["unknown_seen"]=true
+            _unknown_ids[id]=true
+        elif phase=="ACTIVE" and _unknown_ids.has(id):
+            report["same_id_resumed"]=true
 func _finish(reason:String,code:int)->void:
     var snap:Dictionary={}
     if runtime!=null and runtime.session!=null and runtime.running:
@@ -228,7 +235,8 @@ func _run()->void:
         for p in s.get("parcels",[]):
             if String(p.get("phase",""))=="ACTIVE":
                 active=true
-        if active and bool(report["unknown_seen"]):
+        if active and bool(report["unknown_seen"]) and bool(
+                report["same_id_resumed"]):
             report["resume_without_edit"]=true
             break
         await create_timer(0.3).timeout
@@ -238,6 +246,15 @@ func _run()->void:
     await _move(cave+Vector3(0,6,0),100)
     var air:Dictionary=_probe(cave)
     var dry:bool=true
+    var rock_shell:bool=not air.is_empty() and float(
+        air.get("sdf",-1.0))>0.6
+    var shell_samples:Array=[]
+    for axis in [Vector3.RIGHT,Vector3.LEFT,Vector3.UP,
+            Vector3.DOWN,Vector3.FORWARD,Vector3.BACK]:
+        var shell:Dictionary=_probe(cave+axis*11.0)
+        shell_samples.append(shell.get("sdf","UNKNOWN"))
+        if shell.is_empty() or float(shell.get("sdf",1.0))>0.16:
+            rock_shell=false
     for p in _snap().get("parcels",[]):
         if Vector3(p.get("position",Vector3.ZERO)).distance_to(cave)<12:
             dry=false
@@ -245,9 +262,10 @@ func _run()->void:
         if Vector3(b.get("center",Vector3.ZERO)).distance_to(cave)<12:
             dry=false
     report["caves"].append({"location":cave,"air_known":not air.is_empty(),
-                           "dry":dry})
-    if not dry:
-        _finish("DRY_CAVE_WET",16)
+                           "dry":dry,"rock_shell":rock_shell,
+                           "shell_sdf":shell_samples})
+    if not dry or not rock_shell:
+        _finish("DRY_CAVE_OPEN_OR_WET",16)
         return
     if not bool(report["basin_seen"]):
         _finish("NO_CERTIFIED_RECEIVING_BASIN",17)
