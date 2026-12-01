@@ -279,28 +279,32 @@ public:
             auto& discovered=placed->second;
             std::size_t ordinal=0;
             std::set<std::tuple<int,int,int>> independent_lips;
-            for(const auto& edge:cert.spill_edges){
+            for(std::size_t edge_i=0;edge_i<cert.spill_edges.size();
+                ++edge_i){
                 if(ordinal>=3)break;
+                // A rock crest inside the wetted component sets the head,
+                // but it is NOT the exterior mouth of a reservoir. Emitting
+                // at that crest let basin:3 immediately reclaim 8249 L of
+                // its own overflow in the real-GPU F9 evidence.
+                if(edge_i>=cert.spill_exits.size() ||
+                   edge_i>=cert.spill_paths.size())continue;
+                const auto& edge=cert.spill_exits[edge_i];
                 const Vec3 from{edge[0],edge[1],edge[2]};
                 const Vec3 to{edge[3],edge[4],edge[5]};
                 const Vec3 direction=normalized_or(to-from);
-                // Existing edge from topological survey: reprove at the
-                // waterline (not the discrete survey-centre height).
-                // Domain survey estimates a *rock* crest from samples below
-                // the air-cell centres. Recheck the actual lowest air-filled
-                // horizontal throat at 10cm steps; the high air-cell centre
-                // cannot be treated as the hydraulic lip when a lower
-                // SDF-open crossing exists. Never lower into unproven rock.
                 const double high=std::max(
                     cert.spill_head_m+0.10,std::min(from.y,to.y));
                 double edge_y=high;
                 bool clear=false;
+                // The full connected wet-domain geometry is certified
+                // by SDF at the chosen waterline. Parcel kinematics still
+                // remain unconstrained by this one-time boundary survey.
                 for(double candidate_y=cert.spill_head_m+0.10;
                     candidate_y<=high+0.001;candidate_y+=0.10){
-                    if(open_line({from.x,candidate_y,from.z},
-                                 {to.x,candidate_y,to.z},revision,sample)){
-                        edge_y=candidate_y;clear=true;break;
-                    }
+                    if(!certified_spill_path(cert.spill_paths[edge_i],
+                                            candidate_y,revision,sample))
+                        continue;
+                    edge_y=candidate_y;clear=true;break;
                 }
                 if(!clear)continue;
                 Vec3 throat{from.x,edge_y,from.z};
@@ -316,13 +320,14 @@ public:
                 o.source=bid;o.kind=OpeningKind::Overflow;
                 o.terrain_revision=revision;
                 o.throat=throat;o.exit=exit;
-                o.outward=direction;o.sill_m=std::max(
-                    cert.spill_head_m,edge_y-0.10);
+                o.outward=direction;
+                o.sill_m=cert.spill_head_m;
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400;
                 o.target_parcel_litres=20;o.wet_connection_certified=true;
                 core_.add_opening(o);
                 discovered.outlets.push_back(o.id);
+                spill_outlet_paths_[o.id]=cert.spill_paths[edge_i];
                 ++result.opened;
             }
         }
@@ -334,6 +339,18 @@ public:
         return result;
     }
 private:
+    template<class Sampler>
+    static bool certified_spill_path(
+        const std::vector<std::array<double,3>>& chain,double y,
+        std::uint64_t revision,Sampler&& sample){
+        if(chain.size()<2 || chain.size()>8192)return false;
+        for(std::size_t k=1;k<chain.size();++k){
+            const Vec3 a{chain[k-1][0],y,chain[k-1][2]};
+            const Vec3 b{chain[k][0],y,chain[k][2]};
+            if(!open_line(a,b,revision,sample))return false;
+        }
+        return true;
+    }
     void record_arrival(const Id& basin,const Parcel& parcel){
         received_litres_[basin]=add_exact(received_litres_[basin],parcel.litres);
         auto& from=received_from_outlet_[basin];
@@ -376,8 +393,12 @@ private:
                    stored.state!=OutletState::Unknown &&
                    stored.state!=OutletState::Sealed)continue;
                 auto opening=stored.geometry;
-                const auto proof=certify_line(
-                    opening.throat,opening.exit,revision,sample);
+                const auto path=spill_outlet_paths_.find(outlet_id);
+                const auto proof=path!=spill_outlet_paths_.end() &&
+                    certified_spill_path(path->second,opening.throat.y,
+                                          revision,sample)?
+                    certify_line(opening.throat,opening.exit,revision,sample):
+                    GeometryState::Solid;
                 if(proof==GeometryState::Free){
                     opening.terrain_revision=revision;
                     core_.recertify_opening(std::move(opening));
@@ -422,6 +443,7 @@ private:
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<Id> known_outlets_;
+    std::map<Id,std::vector<std::array<double,3>>> spill_outlet_paths_;
     std::map<std::tuple<std::int32_t,std::int32_t,std::uint64_t>,std::uint64_t>
         last_survey_tick_;
     std::map<std::string,std::uint64_t> survey_reasons_;
