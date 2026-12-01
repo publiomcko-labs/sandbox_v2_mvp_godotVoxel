@@ -1,0 +1,45 @@
+name: RPL2 human launcher pinned preflight
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl2-human-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl2-human-preflight
+  cancel-in-progress: true
+jobs:
+  windows-interactive-pin:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rpl2-human-preflight
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 46739482033
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: rpl2-human-preflight/verified-native
+      - name: Verify the exact launcher manifest on the interactive Windows runner
+        shell: pwsh
+        working-directory: rpl2-human-preflight
+        run: |
+          $ErrorActionPreference='Stop'
+          $p=Get-Content docs/V3_4_DFL_RPL2_EVALUATION_PIN.json -Raw | ConvertFrom-Json
+          if($p.native_commit -ne '1bca4c81719b5a0e1a041ecccb2b288e2544f324' -or
+             [long]$p.native_run -ne 46739482033 -or
+             [long]$p.gpu_run -ne 46739482033 -or
+             $p.status -ne 'AUTOMATED_PASS_READY_HUMAN' -or
+             $p.human_acceptance -ne 'NOT_ISSUED'){
+             throw 'Human launcher manifest is not the authorized pinned GPU candidate'
+          }
+          ./scripts/launch-rpl2-visual.ps1 -ArtifactRoot 'verified-native' -PreflightOnly
+          if(-not $?) { throw 'RPL2 human launcher preflight failed' }
+          Write-Host 'RPL2_HUMAN_LAUNCHER_PREFLIGHT_PASS'
