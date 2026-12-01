@@ -32,18 +32,47 @@ func configure(shared_material: StandardMaterial3D = null) -> void:
     parcel_instances.multimesh=instances
     add_child(parcel_instances)
 
-func _sample(session:Node,world:Node,p:Vector3,cache:Dictionary) -> Dictionary:
-    if cache.has(p):
-        return cache[p]
-    var sample:Dictionary=session.rpl2_sdf_probe(world,p)
-    cache[p]=sample
-    _sdf_queries+=1
-    return sample
+# Collect exactly the connected wet footprint cell centers and four corners.
+# All probes retain UNKNOWN rather than inferring missing terrain from air.
+func _gather_surface_sdf(session:Node,world:Node,
+        centers:Array,head:float,spacing:float) -> Dictionary:
+    var seen:Dictionary={}
+    var positions:=PackedVector3Array()
+    var half:float=spacing*0.5
+    for center:Vector2 in centers:
+        var points:Array=[
+            Vector3(center.x,head,center.y),
+            Vector3(center.x-half,head,center.y-half),
+            Vector3(center.x+half,head,center.y-half),
+            Vector3(center.x+half,head,center.y+half),
+            Vector3(center.x-half,head,center.y+half)]
+        for point:Vector3 in points:
+            if not seen.has(point):
+                seen[point]=true
+                positions.append(point)
+    var cache:Dictionary={}
+    var offset:int=0
+    while offset<positions.size():
+        var count:int=mini(8192,positions.size()-offset)
+        var subset:=PackedVector3Array()
+        for i in range(count):
+            subset.append(positions[offset+i])
+        var values:PackedFloat32Array=session.rpl3_batch_probe(world,subset)
+        if values.size()!=subset.size():
+            return {}
+        for i in range(count):
+            var value:float=values[i]
+            var known:bool=not is_nan(value) and not is_inf(value)
+            cache[subset[i]]={"known":known,
+                "sdf":value if known else -1.0}
+        _sdf_queries+=subset.size()
+        offset+=count
+    return cache
 
-func _clip_cell(session:Node,world:Node,p:Vector2,h:float,
-        size:float,cache:Dictionary) -> Array:
-    var middle:Dictionary=_sample(
-        session,world,Vector3(p.x,h,p.y),cache)
+func _clip_cell(p:Vector2,h:float,size:float,
+        cache:Dictionary) -> Array:
+    var middle:Dictionary=cache.get(
+        Vector3(p.x,h,p.y),{})
     if not bool(middle.get("known",false)) or float(
             middle.get("sdf",-1.0))<=0.02:
         return []
@@ -53,8 +82,8 @@ func _clip_cell(session:Node,world:Node,p:Vector2,h:float,
         Vector2(p.x+a,p.y+a),Vector2(p.x-a,p.y+a)]
     var distances:Array=[]
     for corner:Vector2 in corners:
-        var q:Dictionary=_sample(session,world,
-            Vector3(corner.x,h,corner.y),cache)
+        var q:Dictionary=cache.get(
+            Vector3(corner.x,h,corner.y),{})
         if not bool(q.get("known",false)):
             return []
         distances.append(float(q.get("sdf",-1.0))-0.02)
@@ -80,12 +109,16 @@ func _build(owner:String,node:MeshInstance3D,session:Node,
         return {"revision":-1,"head":head}
     var st:=SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var cache:Dictionary={}
     var size:float=float(g.get("spacing_m",0.75))
+    var cells:Array=g.get("cells",[])
+    var cache:Dictionary=_gather_surface_sdf(
+        session,world,cells,head,size)
+    if cache.is_empty() and not cells.is_empty():
+        node.mesh=null
+        return {"revision":-1,"head":head}
     var triangles:=0
-    for center:Vector2 in g.get("cells",[]):
-        var polygon:Array=_clip_cell(
-            session,world,center,head,size,cache)
+    for center:Vector2 in cells:
+        var polygon:Array=_clip_cell(center,head,size,cache)
         for j in range(1,polygon.size()-1):
             for vertex:Vector2 in [polygon[0],polygon[j+1],polygon[j]]:
                 st.set_normal(Vector3.UP)
