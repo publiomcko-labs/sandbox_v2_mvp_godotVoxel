@@ -80,6 +80,7 @@ struct Route {
     std::uint64_t revision=0;
     std::size_t discovery_probes=0;
     bool certified=false,unavailable=false,portal_dirty=false;
+    bool sealed_reopen_requested=false;
     bool capacity_dirty=false;
     bool capacity_shrink_pending=false;
     std::uint64_t capacity_survey_revision=0;
@@ -504,6 +505,8 @@ public:
                     length(route.points.back()-plan.edit)<9.0))
                     route.last_edit=plan.edit;
             }
+            if(plan.carving &&core_.link(route.id).sealed_by_terrain)
+                route.sealed_reopen_requested=true;
             if(plan.touches_water) {
                 route.portal_dirty=true;
                 route.last_edit=plan.edit; // also on already certified widening
@@ -657,11 +660,39 @@ public:
                 refresh_lake_fringe(route,authority,revision);
                 used+=route.lake_fringe_probes-before;
             }
-            if(route.portal_dirty) {
+            if(route.portal_dirty && !core_.link(route.id).sealed_by_terrain) {
                 std::size_t samples=0;
                 if(refresh_portal(route,authority,revision,samples))
                     route.portal_dirty=false;
                 used+=samples;
+            }
+            // Never reopen on elapsed time alone: a carve must first
+            // restore this EXACT centreline in the authoritative revision.
+            if(core_.link(route.id).sealed_by_terrain &&
+               route.sealed_reopen_requested && !route.capacity_dirty &&
+               used<discovery_budget) {
+                bool known_open=true;
+                for(std::size_t j=0;j+1<route.points.size();++j) {
+                    const auto a=route.points[j],d=route.points[j+1]-a;
+                    for(double alpha:{0.0,0.25,0.5,0.75,1.0}) {
+                        const auto p=a+d*alpha;
+                        double v=0;
+                        ++used;
+                        if(!authority.sample(p,revision,v)||v<=0.16)
+                            known_open=false;
+                        if(!known_open)break;
+                    }
+                    if(!known_open)break;
+                }
+                if(known_open) {
+                    TopologyPatch reopen;
+                    reopen.expected_epoch=core_.topology_epoch();
+                    reopen.terrain_revision=revision;
+                    reopen.reopen_links.push_back(route.id);
+                    core_.apply_topology(reopen);
+                    route.sealed_reopen_requested=false;
+                    route.portal_dirty=true;
+                }
             }
                 (void)id;
                 if(used>=discovery_budget)break;
@@ -1511,6 +1542,9 @@ private:
                                double radius,std::uint64_t rev,
                                SdfAuthority& sdf,Preflight& out) const {
         const auto& transport=core_.link(route.id);
+        // Already cut, EMPTY and hydraulically closed. Further solid edits
+        // affect the basin but cannot displace non-existent link parcels.
+        if(transport.sealed_by_terrain)return true;
         if(route.points.size()!=transport.segments.size()+1)return false;
         const auto raw=[&](double x,double y,double z,double& v) {
             return sdf.sample({x,y,z},rev,v);
@@ -1519,6 +1553,11 @@ private:
             VirtualBrush{edit.x,edit.y,edit.z,radius,true});
         constexpr double cutoff=0.16;
         constexpr double sample_step=0.125;
+        std::optional<std::size_t> first_cut,last_cut;
+        const auto note_cut=[&](std::size_t index) {
+            first_cut=std::min(first_cut.value_or(index),index);
+            last_cut=std::max(last_cut.value_or(index),index);
+        };
         const auto transverse=[&](const WorldPoint& a,const WorldPoint& b) {
             const auto delta=b-a;
             const double norm=std::hypot(delta.x,delta.z);
@@ -1543,6 +1582,7 @@ private:
             const auto& segment=transport.segments[i];
             const auto lateral=transverse(a,b);
             double worst_fraction=1.0;
+            bool completely_blocked=false;
             for(double alpha:{0.25,0.50,0.75}) {
                 const auto middle=a+dir*alpha;
                 double centre_after=0;
@@ -1551,8 +1591,9 @@ private:
                     return false;
                 }
                 if(centre_after<=cutoff) {
-                    out.reason="DFL4_B: link fully severed, FIFO cut transaction required";
-                    return false;
+                    note_cut(i);
+                    completely_blocked=true;
+                    break;
                 }
                 for(int side:{-1,1}) {
                     double initial=0,remaining=0;
@@ -1587,10 +1628,11 @@ private:
                     }
                 }
             }
+            if(completely_blocked)continue;
             if(worst_fraction>=0.999)continue;
             if(worst_fraction<=0.03) {
-                out.reason="DFL4_B: link full barrier requires split remap";
-                return false;
+                note_cut(i);
+                continue;
             }
             const auto new_capacity=std::max<Litres>(1,
                 static_cast<Litres>(std::floor(
@@ -1664,6 +1706,69 @@ private:
             }
             out.topology_patch.segment_resizes.push_back(
                 {route.id,i,new_capacity,refuge});
+            out.touches_water=true;
+        }
+        if(first_cut) {
+            // The full barrier takes precedence over partial narrowing of
+            // this SAME route; never apply both to the same FIFO segment.
+            auto& resized=out.topology_patch.segment_resizes;
+            resized.erase(std::remove_if(resized.begin(),resized.end(),
+                [&](const TopologyPatch::SegmentResize& item) {
+                    return item.link_id==route.id;
+                }),resized.end());
+            const auto& source=core_.reservoir(transport.portal.source);
+            const auto& destination=core_.reservoir(transport.portal.destination);
+            if(source.type!=ReservoirType::Finite ||
+               destination.type!=ReservoirType::Finite ||
+               source.material_id!=destination.material_id) {
+                out.reason="DFL4_B: full link cut lacks two finite refuges";
+                return false;
+            }
+            // Every remaining half-edge must be known open *after* the
+            // actual virtual solid edit. Neither side may route through
+            // rock, UNKNOWN or the forbidden central cut.
+            const auto corridor=[&](std::size_t begin,
+                                    std::size_t end)->bool {
+                for(std::size_t j=begin;j<end;++j) {
+                    const auto a=route.points[j],d=route.points[j+1]-a;
+                    for(double alpha:{0.0,0.25,0.50,0.75,1.0}) {
+                        const auto p=a+d*alpha;
+                        double value=0;
+                        if(!after(p.x,p.y,p.z,value)) {
+                            out.reason="DFL4_B: cut refuge corridor UNKNOWN";
+                            return false;
+                        }
+                        if(value<=cutoff) {
+                            out.reason="DFL4_B: no open corridor to cut refuge";
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            if(!corridor(0,*first_cut) ||
+               !corridor(*last_cut+1,transport.segments.size()))
+                return false;
+            // The air adjacent to either end of the blocked span is
+            // independently certified. A no-clearance endpoint cannot
+            // be claimed as a refuge even if the distant lake is finite.
+            for(const auto boundary:{route.points[*first_cut],
+                        route.points[*last_cut+1]}) {
+                double v=0;
+                if(!after(boundary.x,boundary.y,boundary.z,v) ||
+                   v<=cutoff) {
+                    out.reason="DFL4_B: cut has no SDF-clear end face";
+                    return false;
+                }
+            }
+            if(!out.has_topology_patch) {
+                out.has_topology_patch=true;
+                out.topology_patch.expected_epoch=core_.topology_epoch();
+                out.topology_patch.terrain_revision=rev+1;
+            }
+            out.topology_patch.link_seals.push_back({
+                route.id,*first_cut,*last_cut,0.5,
+                transport.portal.source,transport.portal.destination});
             out.touches_water=true;
         }
         return true;
@@ -1919,6 +2024,8 @@ private:
             // capacity is verified later by Core::apply_topology.
             for(const auto& section:out.topology_patch.segment_resizes)
                 patch.segment_resizes.push_back(section);
+            for(const auto& cut:out.topology_patch.link_seals)
+                patch.link_seals.push_back(cut);
             out.topology_patch=std::move(patch);
             out.partition_delta=std::move(delta);
             out.has_topology_patch=true;
@@ -1950,7 +2057,18 @@ private:
         if(out.has_topology_patch) {
             for(const auto& section:out.topology_patch.segment_resizes)
                 transaction.segment_resizes.push_back(section);
+            for(const auto& cut:out.topology_patch.link_seals)
+                transaction.link_seals.push_back(cut);
             Litres added_to_basin=0;
+            // Core::prepare_topology finally validates the exact
+            // parcel-by-parcel split and post-CSG finite owner capacities.
+            // This local bound includes all inflight FIFO assigned to B;
+            // it may conservatively reject a cut with insufficient storage.
+            for(const auto& cut:transaction.link_seals) {
+                if(cut.downstream_refuge==basin.id)
+                    added_to_basin=checked_sum(added_to_basin,
+                        core_.link(cut.link_id).volume_litres);
+            }
             for(const auto& section:transaction.segment_resizes) {
                 if(section.refuge!=basin.id)continue;
                 const auto& old=core_.link(section.link_id)
