@@ -311,20 +311,20 @@ func _sample_dfl4_effective_openings(snapshot:Dictionary) -> void:
             }
         var metric:Dictionary=_dfl4_opening_metrics[id]
         var accepted:int=int(metric["accepted_monotonic_usec"])
-        if int(metric["first_admitted_monotonic_usec"])<0 and
-                int(item.get("admitted_litres",0))>0:
+        if (int(metric["first_admitted_monotonic_usec"])<0 and
+                int(item.get("admitted_litres",0))>0):
             metric["first_admitted_monotonic_usec"]=now
             if accepted>=0:
                 metric["edit_to_first_admission_ms"]=float(
                     now-accepted)/1000.0
-        if int(metric["first_delivered_monotonic_usec"])<0 and
-                int(item.get("delivered_litres",0))>0:
+        if (int(metric["first_delivered_monotonic_usec"])<0 and
+                int(item.get("delivered_litres",0))>0):
             metric["first_delivered_monotonic_usec"]=now
             if accepted>=0:
                 metric["edit_to_first_delivery_ms"]=float(
                     now-accepted)/1000.0
-        if int(metric["first_published_monotonic_usec"])<0 and
-                dynamic_layer != null and dynamic_layer.route_has_visible_water(id):
+        if (int(metric["first_published_monotonic_usec"])<0 and
+                dynamic_layer != null and dynamic_layer.route_has_visible_water(id)):
             metric["first_published_monotonic_usec"]=now
             if accepted>=0:
                 metric["edit_to_first_surface_ms"]=float(
