@@ -12,23 +12,36 @@ $branch=(& git -C $root branch --show-current).Trim()
 if($LASTEXITCODE -ne 0 -or $branch -ne 'exp/v3-reservoir-parcels-10x'){
     throw 'Use the isolated RPL2 10x diagnostic branch'
 }
-$expected=(& git -C $root rev-parse HEAD).Trim()
-if($LASTEXITCODE -ne 0 -or $expected -notmatch '^[a-f0-9]{40}$'){
-    throw 'Cannot identify diagnostic source'
-}
-$paths=@('native','godot/scripts','godot/scenes','godot/mods','third_party.lock')
+# Immutable diagnostic build; later launcher/documentation fixes may reuse it.
+$expected='361d7fb1447842722c8bc13817f14025d60a3865'
+$run=[long]46745080212
+$paths=@('native','godot/scripts','godot/scenes','godot/mods','third_party.lock','scripts/bootstrap-windows.ps1')
+& git -C $root diff --quiet $expected HEAD -- $paths
+if($LASTEXITCODE -ne 0){throw 'Runtime source differs from pinned 10x build'}
 & git -C $root diff --quiet HEAD -- $paths
 if($LASTEXITCODE -ne 0){throw 'Uncommitted runtime source changes'}
 if(!(Get-Command gh.exe -ErrorAction SilentlyContinue)){
     throw 'Authenticated GitHub CLI is required for diagnostic build verification'
 }
-$json=& gh.exe run list --repo $repo --workflow rpl2-parcel-10x.yml --branch $branch --commit $expected --status success --limit 1 --json databaseId,headSha,conclusion
-if($LASTEXITCODE -ne 0){throw 'Cannot verify diagnostic workflow'}
-$runs=@(($json -join [Environment]::NewLine)|ConvertFrom-Json)
-if($runs.Count -ne 1 -or $runs[0].headSha -ne $expected -or $runs[0].conclusion -ne 'success'){
-    throw 'Diagnostic native build is not yet successful for this exact source'
+# Query a single immutable run, avoiding the empty/nested JSON array returned
+# by run list on Windows PowerShell 5.1 while builds are still pending.
+$json=& gh.exe api "repos/$repo/actions/runs/$run"
+if($LASTEXITCODE -ne 0){throw 'Cannot verify pinned diagnostic workflow'}
+$info=($json -join [Environment]::NewLine)|ConvertFrom-Json
+if($null -eq $info -or $null -eq $info.PSObject.Properties['head_sha'] -or
+   $null -eq $info.PSObject.Properties['status'] -or
+   $null -eq $info.PSObject.Properties['conclusion']){
+    throw 'Unexpected GitHub API response for pinned diagnostic run'
 }
-$run=[long]$runs[0].databaseId
+if($info.head_sha -ne $expected -or $info.head_branch -ne $branch){
+    throw 'Pinned diagnostic workflow source mismatch'
+}
+if($info.status -ne 'completed'){
+    throw "Diagnostic build is still $($info.status): https://github.com/$repo/actions/runs/$run"
+}
+if($info.conclusion -ne 'success'){
+    throw "Diagnostic build did not pass ($($info.conclusion)): https://github.com/$repo/actions/runs/$run"
+}
 $godotExpected='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
 if((Get-Process -Id $PID).SessionId -eq 0){
     throw 'RPL2 human review requires an interactive Windows desktop'
