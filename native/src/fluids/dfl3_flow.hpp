@@ -353,10 +353,25 @@ public:
                 std::max(route.receiver_radius_m,
                          11.0*route.domain_spacing_m):
                 route.receiver_radius_m;
+            // A finite receiver is a 3D volume, not a sphere about its
+            // bottom inlet. Tall wet constructions can intersect the
+            // certified volume while lying > radius+2m above that inlet.
+            // The previous height-only inlet check silently skipped G4 and
+            // fell through to DFL4_REQUIRED, even with finite SDF refuges.
+            const auto& endpoint=core_.link(route.id);
+            const auto& certified_owner=
+                core_.reservoir(endpoint.portal.destination);
+            const double domain_floor=std::min(
+                route.certificate_bottom_m,
+                certified_owner.capacity.points.front().head_m);
+            const double domain_ceiling=std::max({
+                certified_owner.capacity.points.back().head_m,
+                certified_owner.head(),recipe_.head-0.08});
             if(route.certified && std::hypot(edit.x-route.receiver.x,
                     edit.z-route.receiver.z) <
                     radius+receiver_influence+0.30 &&
-                    std::abs(edit.y-route.receiver.y)<radius+2.0) {
+                    edit.y+radius>=domain_floor-0.30 &&
+                    edit.y-radius<=domain_ceiling+0.30) {
                 out.touches_water=true;
                 if(add) {
                     // Filling occupied space needs a proved displacement,
