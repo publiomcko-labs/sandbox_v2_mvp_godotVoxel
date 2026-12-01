@@ -1,3 +1,7 @@
+## Checkpoint mais recente — DFL4-R (2026-12-01)
+
+HEAD analisado `6029a0a26a765008a6c19936a79b8ffdab5085d8` (antes desta documentação). Branch somente `v3/fluid-layer`, native imutável ca874bf3 (Action 46620982873, artefato 15473636191, sha256 DLL 9F2B02AEF...). PASS Core GCC/MSVC 46621905667, R7 6 matrizes GPU 46627042830, launcher técnico 46627336095, **F9 real por ID de abertura 46629019592** (19/19 edits, 1 rota causal, admissão/mesh 51.718ms, artifact 15477098225). R4 GPU tentativa 46628014024 FAIL físico: 34/34 escavações, B 88.616L/88.616L, um único owner, C ausente, sem admissão pré-abertura; segundo layout com C remota após limite survey Action 46629778105 em andamento. R5 wet SDF side+split/merge FIFO Action 46630291035 em fila. R2 GPU longo não provado; R6 visual PNG bacia oclusa com volumes azul angulares, pendente inspeção corrigida. Contrato DFL4 IN_PROGRESS, sem release/DFL5/main/humano. **Não alterar fixtures para PASS nem considerar gate GPU R4/R5 por Core isolado.**
+
 # ED-DFL — retomada DFL4-R (2026-12-01)
 
 ```yaml
