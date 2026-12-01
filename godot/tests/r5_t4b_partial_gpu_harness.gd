@@ -115,11 +115,11 @@ func _pick_sdf_brush(route:Dictionary)->Dictionary:
     # Only the downstream five measured segments with actual wet FIFO,
     # never invented solver waypoints or modified terrain.
     for i in range(maxi(1,pts.size()-6),pts.size()-1):
-        if float(wet[i])<0.20 or float(widths[i])<0.5:continue
+        if float(wet[i])<0.20 or float(widths[i])<=0.0:continue
         var middle:Vector3=pts[i].lerp(pts[i+1],0.5)
         var direction:Vector3=_lane(pts[i],pts[i+1])
         for sign in [-1.0,1.0]:
-            for offset in [1.80,1.925,2.05,2.175,2.30]:
+            for offset in [1.72,1.78,1.84,1.90,1.96,2.02,2.08,2.14,2.20,2.26]:
                 var target:Vector3=middle+direction*float(sign)*float(offset)
                 var proposed:Dictionary=_candidate_model(route,target)
                 if proposed.is_empty():continue
