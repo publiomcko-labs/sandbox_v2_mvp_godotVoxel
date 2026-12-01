@@ -1,3 +1,7 @@
+## Checkpoint T1 — WAITING_CI (2026-12-01)
+
+Única tarefa executada: revalidar R4 GPU. Workflow R4 repinado a runtime `94de4c86e1278c2b9ebd8bb2955c398801ebdcea`, artefato nativo `15484976172`, DLL SHA-256 real `A85770CA6DEFEEC31701D889EB7ECA4D524F50416AA18CD8B254D57F344C53F8`. Fonte de produção equivalente no HEAD documental `d6c9761e`. Publicação de execução `e73e2c3d`. Action exclusivo R4 `46643051723`, job `142626936546`, observado em progresso (verificação de identidade), nenhum artefato R4 ainda. Próxima interação: ler resultado/evidências e atualizar T1; não iniciar T2 antes de T1 decisivo. DFL4 IN_PROGRESS; DFL5/main/humano proibidos.
+
 ## Checkpoint mais recente — DFL4-R (2026-12-01)
 
 ## Checkpoint vigente — DFL4-R execução fracionada (2026-12-01)
