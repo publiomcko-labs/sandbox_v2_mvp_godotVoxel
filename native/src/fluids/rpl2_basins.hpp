@@ -275,12 +275,13 @@ private:
                 recipe_.center_x+outward.x*(recipe_.radius-1.25),
                 opening.throat.y,
                 recipe_.center_z+outward.z*(recipe_.radius-1.25)};
-            if(open_line(inside,opening.exit,revision,sample)){
+            const auto proof=certify_line(inside,opening.exit,revision,sample);
+            if(proof==GeometryState::Free){
                 opening.terrain_revision=revision;
                 core_.recertify_opening(std::move(opening));
-            }else{
-                core_.close_opening(id);
-            }
+            }else if(proof==GeometryState::Unknown){
+                core_.suspend_opening_unknown(id);
+            }else core_.close_opening(id);
         }
         for(const auto& [id,basin]:basins_){
             (void)id;
@@ -290,26 +291,35 @@ private:
                    stored.state!=OutletState::Unknown &&
                    stored.state!=OutletState::Sealed)continue;
                 auto opening=stored.geometry;
-                if(open_line(opening.throat,opening.exit,revision,sample)){
+                const auto proof=certify_line(
+                    opening.throat,opening.exit,revision,sample);
+                if(proof==GeometryState::Free){
                     opening.terrain_revision=revision;
                     core_.recertify_opening(std::move(opening));
+                }else if(proof==GeometryState::Unknown){
+                    core_.suspend_opening_unknown(outlet_id);
                 }else core_.close_opening(outlet_id);
             }
         }
         last_openings_checked_revision_=revision;
     }
     template<class Sampler>
-    static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
+    static GeometryState certify_line(Vec3 a,Vec3 b,std::uint64_t rev,
+                                      Sampler&& sample){
         const double length=(b-a).norm();
-        if(!std::isfinite(length)||length>24)return false;
+        if(!std::isfinite(length)||length>24)return GeometryState::Solid;
         const int count=std::max(1,static_cast<int>(std::ceil(length/0.125)));
         for(int i=0;i<=count;++i){
             const Vec3 p=a+(b-a)*(static_cast<double>(i)/count);
             const auto val=sample(p,rev);
-            if(!val||!std::isfinite(*val)||*val<=0.07+
-                    length/(2.0*count))return false;
+            if(!val||!std::isfinite(*val))return GeometryState::Unknown;
+            if(*val<=0.07+length/(2.0*count))return GeometryState::Solid;
         }
-        return true;
+        return GeometryState::Free;
+    }
+    template<class Sampler>
+    static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
+        return certify_line(a,b,rev,sample)==GeometryState::Free;
     }
     static bool inside_connected(const Basin& basin,Vec3 position){
         for(const auto& cell:basin.geometry.wet_connected_cells){
