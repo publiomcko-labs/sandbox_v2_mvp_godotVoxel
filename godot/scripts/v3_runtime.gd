@@ -7,18 +7,22 @@ const EDITOR := preload("res://scripts/v3_edit_controller.gd")
 const DFL_LAYER := preload("res://scripts/dfl_static_layer.gd")
 const DFL_RECIPE := preload("res://scripts/dfl_recipe.gd")
 const DFL_DYNAMIC := preload("res://scripts/dfl_dynamic_layer.gd")
+const RPL_DIAGNOSTIC := preload("res://scripts/rpl2_diagnostic_layer.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
 @export var caves_enabled := false
 @export var dfl_reference_off := false
 @export var dfl_enabled := false
 @export var dfl_flow_enabled := false
+@export var rpl_enabled := false
 @export var dfl_benchmark_wet_edits := false
 @export var dfl_water_visible := true
 var cave_config: Dictionary = {}
 var fluid_config: Dictionary = {}
 var fluid_layer: Node3D
 var dynamic_layer: Node3D
+var rpl_diagnostic_layer: Node3D
+var last_rpl2_step: Dictionary = {}
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
 var selected_material := 0
@@ -43,7 +47,7 @@ var _dfl4_opening_metrics: Dictionary = {}
 func _ready() -> void:
     get_tree().auto_accept_quit = false
     # F9 usable in ordinary DFL4 gameplay, no special debug env required.
-    _dfl4_diagnostics_enabled=dfl_flow_enabled or OS.get_environment("DFL4_DIAGNOSTICS")=="1"
+    _dfl4_diagnostics_enabled=dfl_flow_enabled or rpl_enabled or OS.get_environment("DFL4_DIAGNOSTICS")=="1"
     var first := ProjectSettings.globalize_path("res://mods/first-party")
     var mods := OS.get_environment("V3_MOD_ROOT")
     var worlds := OS.get_environment("V3_WORLD_ROOT")
@@ -147,6 +151,15 @@ func _ready() -> void:
     if not bool(terrain.get("graph_ready")) or not session.bind_world(world):
         _fatal("world bind: " + session.get_last_error())
         return
+    if rpl_enabled:
+        if not dfl_enabled or dfl_flow_enabled or not session.enable_rpl2(world):
+            _fatal("RPL2 enable: " + session.get_last_error())
+            return
+        rpl_diagnostic_layer=RPL_DIAGNOSTIC.new()
+        rpl_diagnostic_layer.configure(
+            fluid_layer.lake_material() if fluid_layer!=null else null)
+        world.add_child(rpl_diagnostic_layer)
+        print("RPL2_GAME_RUNTIME_READY")
     if dfl_flow_enabled:
         if not dfl_enabled or not session.enable_dfl3(world):
             _fatal("DFL3 enable: " + session.get_last_error())
@@ -191,6 +204,18 @@ func _process(_delta: float) -> void:
     if not session.update_interest(player.global_position) or session.advance_ticks(elapsed * 1000, TICK_BUDGET) < 0:
         _fatal("scheduler/interest: " + session.get_last_error())
         return
+    if rpl_enabled:
+        last_rpl2_step=session.rpl2_step(world,elapsed*1000)
+        if not bool(last_rpl2_step.get("ok",false)):
+            _fatal("RPL2 step: "+session.get_last_error())
+            return
+        var hydraulic:Dictionary=session.rpl2_snapshot()
+        if not bool(hydraulic.get("ledger_exact",false)):
+            _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
+            return
+        rpl_diagnostic_layer.update_snapshot(hydraulic)
+        if fluid_layer!=null:
+            fluid_layer.apply_dynamic_heads(hydraulic.get("lake_heads",{}))
     if dfl_flow_enabled:
         var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
         last_dfl3_step=flow
@@ -376,6 +401,42 @@ func export_dfl4_diagnostics() -> String:
     _set_status("DFL4 diagnostic JSON: "+path)
     return path
 
+func export_rpl2_diagnostics() -> String:
+    if not rpl_enabled or session==null or not running:
+        return ""
+    var dest:=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
+    if dest.is_empty():
+        dest=ProjectSettings.globalize_path("user://rpl2-diagnostics")
+    if DirAccess.make_dir_recursive_absolute(dest)!=OK:
+        _set_status("RPL2 F9: destination unavailable")
+        return ""
+    var name:="rpl2-"+Time.get_datetime_string_from_system(
+        true,true).replace(":","-")+".json"
+    var path:=dest.path_join(name)
+    var data:Dictionary={
+        "schema":"sandbox_rpl2_f9_v1",
+        "utc":Time.get_datetime_string_from_system(true,true),
+        "runtime_source_sha":OS.get_environment("RPL2_RUNTIME_SHA"),
+        "native_sha256":OS.get_environment("RPL2_NATIVE_SHA256"),
+        "engine_sha256":OS.get_environment("RPL2_GODOT_SHA256"),
+        "revision":last_revision,
+        "last_step":last_rpl2_step,
+        "owners":session.rpl2_snapshot(),
+        "renderer":rpl_diagnostic_layer.get_report()
+            if rpl_diagnostic_layer!=null else {},
+        "edits":_dfl4_edits,
+        "transport":"RPL_only_no_ED_DFL",
+        "persistence":"VOLATILE_DO_NOT_SAVE"
+    }
+    var file:=FileAccess.open(path,FileAccess.WRITE)
+    if file==null:
+        _set_status("RPL2 F9: cannot write "+str(FileAccess.get_open_error()))
+        return ""
+    file.store_string(JSON.stringify(data,"  "))
+    file.close()
+    _set_status("RPL2 F9: "+path)
+    return path
+
 func selected_material_id() -> String:
     if not geology_enabled:
         return ""
@@ -395,6 +456,9 @@ func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S and event.ctrl_pressed:
         get_viewport().set_input_as_handled()
         request_flush()
+    elif rpl_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
+        export_rpl2_diagnostics()
+        get_viewport().set_input_as_handled()
     elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
         export_dfl4_diagnostics()
         get_viewport().set_input_as_handled()
@@ -448,6 +512,12 @@ func _save_failure(reason: String) -> void:
         _fatal(reason)
 
 func _save_async() -> void:
+    if rpl_enabled:
+        _set_status("RPL2 experiment is volatile: no hydraulic checkpoint until persistence is authorized")
+        if closing:
+            running=false
+            get_tree().quit(0)
+        return
     if dfl_flow_enabled and session.dfl3_has_flow():
         _save_failure("DFL3 volatile hydraulic flow cannot be saved before DFL5; use a disposable evaluation world")
         return
