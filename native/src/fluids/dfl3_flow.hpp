@@ -846,6 +846,25 @@ private:
                !sdf.sample(midpoint,rev,m))
                 continue; // UNKNOWN owns no water and is resumable
             if(a<=0.16||b<=0.16||m<=0.16)continue;
+            // A source cannot spill from an air mouth above its water
+            // surface. The survey rock crest may lie far upstream along
+            // the certified corridor; SDF-prove the local floor here.
+            double floor_sdf=0;
+            const WorldPoint below{
+                item.outside.x,item.outside.y-0.75,item.outside.z};
+            ++used;
+            if(!sdf.sample(below,rev,floor_sdf))
+                continue;
+            if(floor_sdf>=-0.12)continue; // no supported mouth: keep pending
+            const double floor_fraction=std::clamp(
+                b/(b-floor_sdf),0.0,1.0);
+            const double floor_head=item.outside.y-
+                0.75*floor_fraction+0.16;
+            const double effective_sill=std::max(item.sill,floor_head);
+            const auto& source=core_.reservoir(item.owner);
+            if(source.head()<=effective_sill+0.08 ||
+               source.litres<=source.capacity.volume_at(
+                   effective_sill+0.04))continue;
             const double distance=length(item.outside-item.inside);
             if(distance<=0.1)continue;
             // A local edge is the entire initial owned transport section.
@@ -860,7 +879,7 @@ private:
             portal.source=item.owner;
             portal.destination=unresolved;
             portal.material_id=core_.reservoir(item.owner).material_id;
-            portal.sill_m=item.sill;
+            portal.sill_m=effective_sill;
             portal.area_m2=0.18;
             portal.max_lps=12000.0;
             OneSegment section({distance,0.18,

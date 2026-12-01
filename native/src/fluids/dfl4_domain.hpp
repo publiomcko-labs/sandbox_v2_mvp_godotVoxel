@@ -239,8 +239,17 @@ DomainCertificate survey_local_domain(
                         crossings.clear();
                     }
                     if(sill<=minimum_sill+0.05) {
-                        crossings.push_back({b[0],b[1],b[2],
-                                             a[0],a[1],a[2]});
+                        // The rock crest determines the physical SILL,
+                        // but the next wet reach starts at the genuine
+                        // survey-boundary EXIT, not at that internal crest.
+                        // Starting at the crest created a 121 L false C
+                        // within its parent B (GPU 46629778105) and left
+                        // the 27 m downstream corridor unexplored.
+                        const auto exit_inside=world(inside);
+                        const auto exit_outside=world(outside);
+                        crossings.push_back({
+                            exit_inside[0],exit_inside[1],exit_inside[2],
+                            exit_outside[0],exit_outside[1],exit_outside[2]});
                     }
                     break;
                 }
