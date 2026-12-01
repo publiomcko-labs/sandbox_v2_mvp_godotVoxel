@@ -2,6 +2,10 @@
 
 ## Parecer independente — DFL4-R após primeira execução (2026-11-30)
 
+### Decisão de orquestração — continuação DFL4-R emitida
+
+Prompt emitido para retomar em b86e42e4, confirmar HEAD vivo e corrigir primeiro a certificação de receptores (Core 46536967949, GPU 46537184649), separar falha física de fixture, corrigir pin do GPU isolado 46537184678, preservar anexação/reach longo/spill autônomo/A→B→C e completar R1–R7 normativos, incluindo GPU, edição conservativa, visual, diagnóstico, latência, benchmark e launcher. Loop autônomo até encerramento automatizado ou bloqueio real; sem DFL5, sem main, sem retorno à busca por waypoint ou flexibilização de gates. Nenhuma nova evidência funcional nesta interação.
+
 HEAD observado 97ee8866d3ac095f3395f0023bb09d754c878375; 42 commits desde planejamento 8156f557; implementação parcial, contrato IN_PROGRESS, launcher BLOCKED, DFL5 proibida. Ler também novo [DFL4R_PROGRESS](V3_4_DFL_DFL4R_PROGRESS.md), que antecede últimos resultados.
 
 Evidências efetivas: GCC/MSVC 46536967949 em 1a3b9381 executou e aprovou subtestes G1 annex, recorte SDF, soleira física, spill autônomo sem segunda edição, A→B→C com 1014L em C (4265 ticks), reach longo 56.25m com 15965L e um relé, ledger exato; suíte global FAIL ambos compiladores em test_dfl4_wet_add.cpp:57 (receiver não certificado). Native/headless PASS e GPU R1 PASS em 46537184649/97ee8866, artefato R1 15434452733, owner 26383346L, Cmax 26429384L, head 4.9924m, 17 amostras e 2 capturas. Mesmo job FAIL na suíte histórica GPU INITIAL_RECEIVER_NOT_CERTIFIED. GPU isolado 46537184678 FAIL antes de gameplay por pin de código antigo. Nenhum run pendente observado.
