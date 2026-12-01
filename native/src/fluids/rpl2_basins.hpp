@@ -233,12 +233,13 @@ public:
             // Wait for 20 actual RPL physics ticks since the last accepted
             // edit before minting a permanent owner; motion/emission continue.
             if(tick_-last_edit_tick_<20){++parcel_index;continue;}
-            if(result.surveyed>=1)break;
+            if(result.surveyed>=1){++parcel_index;continue;}
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
             // 512 copies of a costly flood at the same terrain revision.
             const auto key=std::make_tuple(
                 static_cast<std::int32_t>(std::floor(parcel.position_m.x/2.0)),
+                static_cast<std::int32_t>(std::floor(parcel.position_m.y/2.0)),
                 static_cast<std::int32_t>(std::floor(parcel.position_m.z/2.0)),
                 revision);
             const auto attempt=last_survey_tick_.find(key);
@@ -504,7 +505,8 @@ private:
     std::map<Id,Basin> basins_;
     std::set<Id> known_outlets_;
     std::map<Id,std::vector<std::array<double,3>>> spill_outlet_paths_;
-    std::map<std::tuple<std::int32_t,std::int32_t,std::uint64_t>,std::uint64_t>
+    std::map<std::tuple<std::int32_t,std::int32_t,std::int32_t,
+                        std::uint64_t>,std::uint64_t>
         last_survey_tick_;
     std::map<std::string,std::uint64_t> survey_reasons_;
     std::string last_survey_reason_="never_surveyed";
