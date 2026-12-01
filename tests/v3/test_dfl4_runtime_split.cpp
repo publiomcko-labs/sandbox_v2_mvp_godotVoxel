@@ -171,6 +171,8 @@ int main(){
     if(fluid.detached_count())
         std::cerr<<"DFL4R_REJOIN_PENDING children="
                  <<fluid.detached_count()
+                 <<" reason="<<fluid.merge_last_state()
+                 <<" revision="<<terrain.revision
                  <<" ledger="<<fluid.core().ledger("hydro:water").exact()
                  <<"\n";
     assert(fluid.detached_count()==0 &&

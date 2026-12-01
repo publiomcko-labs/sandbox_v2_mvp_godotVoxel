@@ -190,6 +190,7 @@ class FlowRuntime {
     };
     std::map<Id,DetachedBasin> detached_;
     bool merge_dirty_=false;
+    std::string merge_last_state_="not_requested";
     std::uint64_t merge_last_edit_tick_=0;
     // The only spill discovery trigger is a committed terrain edit.
     // The work occurs once after receivers have been re-certified.
@@ -243,6 +244,7 @@ public:
     const std::map<Id,Route>& routes() const {return routes_;}
     const auto& detached_basins() const {return detached_;}
     std::size_t detached_count() const {return detached_.size();}
+    const std::string& merge_last_state() const {return merge_last_state_;}
     std::size_t outlet_count(const Id& source) const {
         std::size_t n=0;
         for(const auto& [key,route]:routes_) {
@@ -450,6 +452,7 @@ public:
                     1.0e9,0,0.75});
         }
         if(plan.carving && !detached_.empty()) {
+            merge_last_state_="queued_post_carve";
             merge_dirty_=true;
             merge_last_edit_tick_=tick_counter_;
         }
@@ -1157,7 +1160,10 @@ private:
                     break;
                 }
             }
-            if(parent_route==nullptr)continue;
+            if(parent_route==nullptr) {
+                merge_last_state_="parent_route_unavailable";
+                continue;
+            }
             auto& route=*parent_route;
             const auto& a=core_.reservoir(fragment.parent);
             const auto& b=core_.reservoir(fragment.id);
@@ -1166,7 +1172,10 @@ private:
                 b.capacity.points.front().head_m);
             const double top=std::min(recipe_.head-0.08,
                 std::max(a.head(),b.head())+0.75);
-            if(top-bottom<0.75)continue;
+            if(top-bottom<0.75) {
+                merge_last_state_="head_horizon_below_resolution";
+                continue;
+            }
             const auto source_cut=[&](double x,double y,double z) {
                 const WorldPoint p{x,y,z};
                 if(std::hypot(x-route.lake_center.x,
@@ -1197,7 +1206,10 @@ private:
             // DomainCertificate::certified() accepts it only with an
             // actual measured SDF rock crest. Rejection by open_boundary
             // here prohibited otherwise valid conservative wet merges.
-            if(!measured.certified())continue;
+            if(!measured.certified()) {
+                merge_last_state_="SDF_"+measured.state;
+                continue;
+            }
             bool includes_child=false;
             for(const auto& layer:measured.slices) {
                 for(const auto& [x,z]:layer.centers_xz) {
@@ -1208,9 +1220,15 @@ private:
                 }
                 if(includes_child)break;
             }
-            if(!includes_child)continue;
+            if(!includes_child) {
+                merge_last_state_="SDF_no_connection_to_child_component";
+                continue;
+            }
             const Litres mass=checked_sum(a.litres,b.litres);
-            if(measured.capacity.back().litres<mass)continue;
+            if(measured.capacity.back().litres<mass) {
+                merge_last_state_="SDF_insufficient_combined_capacity";
+                continue;
+            }
             TopologyPatch tx;
             tx.expected_epoch=core_.topology_epoch();
             tx.terrain_revision=rev;
@@ -1224,6 +1242,7 @@ private:
             route.capacity_dirty=false;
             route.capacity_shrink_pending=false;
             detached_.erase(it);
+            merge_last_state_="MERGED_CONSERVATIVE";
             return;
         }
     }
