@@ -27,3 +27,28 @@ At initial checkpoint, GitHub Actions [46720409197](https://github.com/publiomck
 - An existing candidate spill opening must be re-certified when the real SDF revision or voxel residence changes; lack of automatic retry on unloaded data is a next focal correction if GPU shows it. No fallback to historical ED-DFL solver is allowed.
 - No real GPU gate success, DLL SHA, engine SHA or Windows human-approved launcher may be claimed until the actual Action artifacts are inspected. Initial launcher intentionally refuses unapproved pin.
 - Next executor stays inside RPL2, diagnoses failed build or GPU findings, corrects only structural defects needed for primary lake → basin B → spill C, then records native run, SHA256 and real-GPU logs. Only after all gates pass set evaluation pin to AUTOMATED_PASS_READY_HUMAN and STOP for human gameplay review. Never start RPL3, mesh polishing, broad benchmarks, persistence, or alter other branches.
+
+
+## RPL2 execution continuation — 2026-12-01, after GPU physical arrival
+
+objective: RPL2 certification and effective A -> B -> C with real VoxelTool SDF
+branch: exp/v3-reservoir-parcels
+baseline_approved: a83f9a24d5b66c92358c1bd87f257d1ce6246e78 (Core GCC/MSVC + Native build)
+candidate: 8de89b4f0572611e15620abe09a297d01fe2f392 (pending new CI)
+status: IN_PROGRESS
+implemented:
+- Reused native artifact 15530791244 from run 46723917382 and corrected GPU PowerShell stale exit handling in separate pinned continuation 46727115387, without rebuilding.
+- Real GPU on 46727115387 reached the excavated depression with 512 RPL parcels / 2,560L near x~123, y~-1, z~27; ledger exact; UNKNOWN reentered and resumed; dry karst stayed isolated; emission and edits succeeded. F9 artifact 15532270455. Source B formation and overflow STILL FAIL; 512 parcels all ACTIVE rather than settling, outlet hit budget.
+- Corrected native RPL2 trigger to survey geometry on revisioned actual SDF floor contact with moderate local motion; a slow parcel alone still does not certify a basin. Throttled per physical 2m floor patch and revision, NOT per individual parcel. Retained physical SDF sill/connected volume and UNKNOWN fail-closed proof.
+- Added immutable lifetime outlet emitted_litres / emitted_parcels accounting and per-basin received_litres by source_opening, plus F9 survey reasons. Revised real-GPU assertion to require positively emitted B litres AND positive C receipt from B's outlet, rather than head >= sill / outlet existence.
+- Made synthetic-core basin formation / absorption assertion mandatory, not conditional.
+- Corrected primary workflow's GPU preflight to use a source-SHA/DLL-SHA/engine-SHA manifest, eliminating the old stale LASTEXITCODE bug.
+verified:
+- Run 46723917382: GCC and MSVC focal PASS; Native Windows PASS (DLL sha256 75879F6A25E0CBE53B2711652C82239D409ADE58419F314A1A796242F3CEBABC; engine sha256 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3); GPU failed only preflight.
+- Run 46727115387: exact original native hash matched, actual GPU physical arrival and ledgers confirmed, but no basin/overflow and no approval. Artifact 15532270455.
+pending_runs: 46728383047 (full GCC/MSVC, Native DLL, real GPU at candidate source; do not assume PASS)
+last_failure: NO_CERTIFIED_RECEIVING_BASIN; all 512 parcels remained ACTIVE in small real depression. Current candidate tests strictly require positive basin/absorption, may expose additional defects.
+next_action: Inspect run 46728383047 jobs/logs; fix the first real failing Core/native/GPU gate; never weaken physical criteria. If Core passes, inspect F9 survey_reasons and actual B/C mass transfer.
+remaining_gates: positive B formation/absorption, B outlet actually emits, distinct C physically receives B litres, extra physical outlet after edit, UNKNOWN same-owner resume, dry cave shell, native pin and launcher F9 preflight.
+human_dependency: NONE until all automated essential gates PASS
+launcher: BLOCKED by docs/V3_4_DFL_RPL2_EVALUATION_PIN.json until real-GPU and actual B -> C ownership proof.
