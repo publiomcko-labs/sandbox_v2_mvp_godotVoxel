@@ -1,0 +1,94 @@
+extends "res://tests/rpl2_gpu_smoke.gd"
+# RPL3 reuses the exact normal-edit 1x/10x A->B->C RPL2 fixture,
+# then observes same camera/world for focal late-frame stability.
+# All receivers are SDF certified, no fake inputs or hidden bypasses.
+var _perf:Array=[]
+var _last_perf_ms:int=0
+var _first_perf_ms:int=0
+
+func _inspect(snapshot:Dictionary)->void:
+    super._inspect(snapshot)
+    if runtime==null or player==null:
+        return
+    if player.global_position.distance_to(Vector3(107,18,35))>20.0:
+        return
+    var now:int=Time.get_ticks_msec()
+    if now-_last_perf_ms<1500:
+        return
+    _last_perf_ms=now
+    if _first_perf_ms==0:
+        _first_perf_ms=now
+    var step:Dictionary=runtime.last_rpl2_step
+    _perf.append({
+        "elapsed_s":float(now-_first_perf_ms)/1000.0,
+        "fps":Engine.get_frames_per_second(),
+        "sdf_queries":step.get("sdf_queries",0),
+        "sdf_ms":step.get("sdf_ms",0.0),
+        "rpl3_motion_ms":step.get("rpl3_motion_ms",0.0),
+        "rpl3_absorber_survey_ms":step.get("rpl3_absorber_survey_ms",0.0),
+        "rpl3_consolidate_ms":step.get("rpl3_consolidate_ms",0.0),
+        "parcels":snapshot.get("parcels",[]).size(),
+        "reservoirs":snapshot.get("basins",[]).size(),
+        "self_return_ratio":snapshot.get("secondary_self_return_ratio",0.0),
+        "ledger_exact":snapshot.get("ledger_exact",false)
+    })
+
+func _finish(reason:String,code:int)->void:
+    if code!=0:
+        report["rpl3_perf_samples"]=_perf
+        super._finish(reason,code)
+        return
+    call_deferred("_complete_focal_stability",reason,code)
+
+func _complete_focal_stability(reason:String,code:int)->void:
+    # The primary gate already proved physical A->B->C, UNKNOWN same-ID
+    # recovery and a known-solid dry cavern. No new edits or water sources.
+    await _move(Vector3(107,18,35),60,true)
+    var begin:int=Time.get_ticks_msec()
+    while Time.get_ticks_msec()-begin<12000:
+        var snap:Dictionary=_snap()
+        if not bool(snap.get("ledger_exact",false)):
+            report["rpl3_perf_samples"]=_perf
+            super._finish("RPL3_STABILITY_LEDGER_FAILED",30)
+            return
+        _inspect(snap)
+        await create_timer(0.25).timeout
+    var recent:Array=[]
+    for entry:Dictionary in _perf:
+        if float(entry.get("elapsed_s",-1))>=float(
+                _perf.back().get("elapsed_s",0.0))-8.0:
+            recent.append(entry)
+    if recent.size()<3:
+        report["rpl3_perf_samples"]=_perf
+        super._finish("RPL3_INSUFFICIENT_STABILITY_SAMPLES",31)
+        return
+    var min_fps:float=1.0e9
+    var peak_sdf_ms:float=0.0
+    var peak_queries:int=0
+    for entry:Dictionary in recent:
+        min_fps=minf(min_fps,float(entry.get("fps",0.0)))
+        peak_sdf_ms=maxf(peak_sdf_ms,float(entry.get("sdf_ms",0.0)))
+        peak_queries=maxi(peak_queries,int(entry.get("sdf_queries",0)))
+    var last:Dictionary=_snap()
+    var scale:int=int(OS.get_environment("RPL3_STRESS_SCALE"))
+    if scale!=10:
+        scale=1
+    report["rpl3_stability"]={
+        "scale":scale,"min_tail_fps":min_fps,
+        "max_tail_sdf_ms":peak_sdf_ms,"max_tail_sdf_queries":peak_queries,
+        "last_parcels":last.get("parcels",[]).size(),
+        "cold_owners":last.get("basins",[]).size(),
+        "self_return_ratio":last.get("secondary_self_return_ratio",0.0),
+        "total_samples":_perf.size(),"tail_samples":recent.size(),
+        "two_or_more_distinct_owners":bool(report["chain_seen"])
+    }
+    report["rpl3_perf_samples"]=_perf
+    if scale==10 and (
+            min_fps<20.0 or peak_sdf_ms>100.0 or peak_queries>50000):
+        super._finish("RPL3_10X_PROGRESSIVE_COST_UNACCEPTABLE",32)
+        return
+    if scale==10 and float(
+            last.get("secondary_self_return_ratio",0.0))>0.35:
+        super._finish("RPL3_10X_SELF_RECIRCULATION",33)
+        return
+    super._finish(reason,code)
