@@ -63,7 +63,26 @@ func _ready() -> void:
         Vector3(cx+r+19,h-6.1,cz)
     ]
     _dfl4_normal_brush=OS.get_environment("DFL4_NORMAL_BRUSH")=="1"
-    if _dfl4_normal_brush:
+    var bench_case:=OS.get_environment("DFL4_BENCH_CASE")
+    if bench_case=="static":
+        edits.clear()
+        print("DFL4R_R7_STATIC_NO_EDIT")
+    elif bench_case=="basin":
+        # 19 physical VoxelTool excavations verified independently on real
+        # hardware GPU, no registered recipient or solver waypoint.
+        _dfl4_normal_brush=true
+        edits.clear()
+        for depth in [6.4,7.7,8.9]:
+            edits.append(Vector3(cx+r+10.0,h-float(depth),cz))
+        for lateral in [-1.2,1.2]:
+            edits.append(Vector3(cx+r+10.0,h-7.8,cz+float(lateral)))
+        for i in range(11):
+            edits.append(Vector3(cx+r+9.4-0.86*float(i),
+                h-(6.75-0.50*float(i)),cz))
+        for near in [[r+0.80,1.45],[r-0.20,1.00],[r-1.20,0.70]]:
+            edits.append(Vector3(cx+float(near[0]),h-float(near[1]),cz))
+        print("DFL4R_R7_REAL_BASIN_MATCHED_BRUSHES ",edits.size())
+    elif _dfl4_normal_brush:
         # Independent, identical OFF/ON normal 1.5m VoxelTool strokes.
         # 7 shore throat + 3 distinct depths + 3 lateral basin flanks.
         # These positions are authored in world coordinates from recipe;
@@ -244,6 +263,7 @@ func _finish(exit_code: int) -> void:
         source_volume=int((_last_snap["routes"] as Array)[0]["source_volume_litres"])
     var report := {
         "mode":mode,"scene":"v3_dfl_flow_main",
+        "benchmark_case":OS.get_environment("DFL4_BENCH_CASE"),
         "status":"PASS" if exit_code==0 else "FAIL",
         "edits_accepted":_next_edit,
         "edits_actually_accepted":_accepted_strokes,

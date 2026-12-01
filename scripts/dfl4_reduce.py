@@ -1,85 +1,82 @@
 #!/usr/bin/env python3
-"""DFL4 domain-only matched ON/OFF, 12s warmup then 34s measured at 1080p."""
+"""DFL4-R R7 incremental DFL4-versus-DFL3 static and active matched GPU benchmarks."""
 import argparse
 import csv
 import json
 import math
 from pathlib import Path
 
-def percentile(v, q):
-    a=sorted(v)
-    return a[min(len(a)-1,max(0,math.ceil(q*len(a))-1))]
+def percentile(vals, q):
+    ordered = sorted(vals)
+    return ordered[min(len(ordered)-1,max(0,math.ceil(q*len(ordered))-1))]
 
-def load(root, name):
-    directory=root/name
-    with (directory/"frames.csv").open(encoding="utf-8-sig") as fp:
-        rows=list(csv.DictReader(fp))
-    pairs=[(float(r["t_s"]),float(r["interval_ms"])) for r in rows]
-    assert len(pairs)>=1000,f"{name}: too few frame samples"
-    assert min(t for t,_ in pairs)>=11.9 and max(t for t,_ in pairs)<=46.2
-    intervals=[ms for _,ms in pairs]
-    meta=json.loads((directory/"metadata.json").read_text(encoding="utf-8-sig"))
-    expected=13 if meta.get("brush_radius_m")==1.5 else 4
-    assert meta["status"]=="PASS" and meta["edits_accepted"]==expected
-    assert meta.get("edits_actually_accepted",0)>0
-    assert meta.get("edits_actually_accepted",0)+meta.get("edits_legitimate_no_effect",0)==expected
-    assert meta["native_snapshot"]["ledger_exact"],f"{name}: mass ledger"
-    assert meta["receiver_certified"] and meta["max_receiver_litres"]>0
-    worst_1pct=sorted(intervals,reverse=True)[:max(1,math.ceil(.01*len(intervals)))]
+def read(root, scenario, mode):
+    folder=root/scenario/mode
+    with (folder/"frames.csv").open(encoding="utf-8-sig") as f:
+        rows=list(csv.DictReader(f))
+    values=[(float(x["t_s"]),float(x["interval_ms"])) for x in rows]
+    assert len(values)>=1000, (scenario,mode,"insufficient GPU frames")
+    assert 11.9<=min(t for t,_ in values) and max(t for t,_ in values)<=46.2
+    meta=json.loads((folder/"metadata.json").read_text(encoding="utf-8-sig"))
+    edits=19 if scenario=="active" else 0
+    assert meta["status"]=="PASS"
+    assert meta["benchmark_case"]==("basin" if scenario=="active" else "static")
+    assert meta["edits_accepted"]==meta["planned_strokes"]==edits
+    assert meta["edits_actually_accepted"]+meta["edits_legitimate_no_effect"]==edits
+    if edits:assert meta["edits_actually_accepted"]>0
+    assert meta["native_snapshot"]["ledger_exact"]
+    physical_litres=0
+    for basin in meta["native_snapshot"].get("basins",[]):
+        if basin.get("component")=="connected_receiver" and int(basin.get("capacity_litres",0))>0:
+            physical_litres=max(physical_litres,int(basin.get("litres",0)))
+    ms=[v for _,v in values]
+    worst=sorted(ms,reverse=True)[:max(1,math.ceil(.01*len(ms)))]
     return {
-      "brush_radius_m":meta.get("brush_radius_m"),
-      "edits_actually_accepted":meta.get("edits_actually_accepted"),
-      "edits_legitimate_no_effect":meta.get("edits_legitimate_no_effect"),
-      "frames":len(intervals),
-      "mean_fps":1000*len(intervals)/sum(intervals),
-      "one_percent_low_fps":1000*len(worst_1pct)/sum(worst_1pct),
-      "p95_ms":percentile(intervals,.95),
-      "p99_ms":percentile(intervals,.99),
-      "maximum_frame_ms":max(intervals),
-      "over20_ms_frames":sum(ms>20 for ms in intervals),
-      "over33_ms_frames":sum(ms>33 for ms in intervals),
-      "over50_ms_frames":sum(ms>50 for ms in intervals),
-      "solver_p95_ms":meta["solver_p95_ms"],
-      "acquisition_p95_ms":meta["acquisition_p95_ms"],
-      "discovery_p95_ms":meta["discovery_cpu_p95_ms"],
-      "render_publication_p95_ms":meta["dynamic_render"]["publication_p95_ms"],
-      "renderer":meta["renderer"],
-      "gpu":meta["gpu"],
-      "certified_basin_litres":meta["max_receiver_litres"],
+        "frames":len(ms),"mean_fps":1000*len(ms)/sum(ms),
+        "one_percent_low_fps":1000*len(worst)/sum(worst),
+        "p95_ms":percentile(ms,.95),"p99_ms":percentile(ms,.99),
+        "worst_frame_ms":max(ms),"over20_ms":sum(x>20 for x in ms),
+        "over33_ms":sum(x>33 for x in ms),
+        "solver_p95_ms":meta["solver_p95_ms"],
+        "publication_p95_ms":meta["dynamic_render"]["publication_p95_ms"],
+        "gpu":meta["gpu"],"renderer":meta["renderer"],
+        "physical_b_litres":physical_litres,
+        "edits":edits
     }
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--root",required=True,type=Path)
     root=parser.parse_args().root
-    off=load(root,"off")
-    on=load(root,"on")
-    loss=100*(off["mean_fps"]-on["mean_fps"])/off["mean_fps"]
-    delta95=on["p95_ms"]-off["p95_ms"]
-    delta99=on["p99_ms"]-off["p99_ms"]
-    passed=(
-      off["renderer"]==on["renderer"]=="gl_compatibility"
-      and off["gpu"]==on["gpu"]
-      and off["brush_radius_m"]==on["brush_radius_m"]
-      and loss<=10.0
-      and delta95<=4.0 and delta99<=8.0
-      and on["render_publication_p95_ms"]<=2.0
-    )
-    result={
-       "schema":"dfl4_matched_domain_pair_1",
-       "status":"PASS" if passed else "FAIL",
-       "off":off,"on":on,
-       "fps_loss_pct":loss,
-       "delta_p95_ms":delta95,
-       "delta_p99_ms":delta99,
-       "thresholds":{"fps_loss_pct_max":10,
-                     "p95_delta_ms_max":4,
-                     "p99_delta_ms_max":8,
-                     "publication_p95_ms_max":2},
-       "limitations":["Frame-start timing, not DXGI present intervals","ON/OFF isolates DFL4 domain classifier with DFL3 active in both"],
-    }
+    result={"schema":"dfl4r_r7_incremental_pairs_1","status":"FAIL",
+            "resolution":"1920x1080","warmup_s":12,"measured_s":34,
+            "baseline_scope":"DFL4 classifier ON vs OFF; DFL3 flow ON in both",
+            "full_dfl_off_baseline":"NOT_MEASURED",
+            "pairs":{}}
+    passed=True
+    limits={"static":(5.0,2.0,4.0),"active":(10.0,4.0,8.0)}
+    for scenario,(max_loss,max_p95,max_p99) in limits.items():
+        off=read(root,scenario,"off")
+        on=read(root,scenario,"on")
+        loss=100*(off["mean_fps"]-on["mean_fps"])/off["mean_fps"]
+        p95=on["p95_ms"]-off["p95_ms"]
+        p99=on["p99_ms"]-off["p99_ms"]
+        ok=(off["renderer"]==on["renderer"]=="gl_compatibility"
+            and off["gpu"]==on["gpu"]
+            and loss<=max_loss and p95<=max_p95 and p99<=max_p99)
+        if scenario=="active":
+            ok=ok and (on["physical_b_litres"]>=1000
+                    and on["solver_p95_ms"]<=2.0
+                    and on["publication_p95_ms"]<=2.0)
+        passed &= ok
+        result["pairs"][scenario]={"status":"PASS" if ok else "FAIL",
+            "off":off,"on":on,"fps_loss_pct":loss,
+            "delta_p95_ms":p95,"delta_p99_ms":p99,
+            "max_fps_loss_pct":max_loss,"max_p95_delta_ms":max_p95,
+            "max_p99_delta_ms":max_p99}
+    result["status"]="PASS" if passed else "FAIL"
     (root/"paired.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
-    print("DFL4_DOMAIN_PAIRED_BENCHMARK",json.dumps(result))
+    print("DFL4R_R7_INCREMENTAL_PAIRED",json.dumps(result))
     return 0 if passed else 1
 if __name__=="__main__":
     raise SystemExit(main())

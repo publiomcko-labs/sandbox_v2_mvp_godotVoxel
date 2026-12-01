@@ -1,4 +1,4 @@
-name: DFL4 matched ON OFF benchmark with pinned native runtime
+name: DFL4-R incremental matched static active ON OFF GPU benchmark
 on:
   push:
     branches: [v3/fluid-layer]
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   paired:
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46498744199
+          run-id: 46615994099
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl4-bench-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
@@ -34,20 +34,20 @@ jobs:
         working-directory: dfl4-bench-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference='Stop'
-          & git diff --quiet d1403e73d1b60ff362ab5aed4f3327f8bf6be0c3 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          & git diff --quiet 1f95435241f059fce60577eec1568ceb8addef58 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
           if($LASTEXITCODE -ne 0){throw 'DFL4 benchmark native differs from pinned build'}
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
           Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
           $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
-          if($sha -ne '6CD48BC959DC65BD090A62FBDEC2C50AFC384529C0EED9D78F5276D699802759'){throw "DFL4 pinned native DLL hash mismatch $sha"}
+          if($sha -ne 'REPLACE_NATIVE_DLL_SHA'){throw "DFL4 pinned native DLL hash mismatch $sha"}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if(!$?){throw 'Pinned Godot runtime bootstrap failed'}
           $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
           if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw "Pinned Godot hash mismatch $engine"}
-          Write-Host "DFL4_PAIR_IDENTITY_PASS native_run=46498744199 native=$sha godot=$engine"
-      - name: Paired 12s warmup plus 34s frame intervals in 1920x1080
+          Write-Host "DFL4_PAIR_IDENTITY_PASS native_run=46615994099 native=$sha godot=$engine"
+      - name: Static and active matched pairs with 12s warmup and 34s frames at 1080p
         shell: powershell
         working-directory: dfl4-bench-${{ github.run_id }}-${{ github.run_attempt }}
         run: ./scripts/dfl4-benchmark-windows.ps1 -OutputRoot reports/generated/dfl4-benchmark
