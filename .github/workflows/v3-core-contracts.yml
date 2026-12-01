@@ -84,6 +84,8 @@ jobs:
           /tmp/dfl4-wet-add
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_partition.cpp -o /tmp/dfl4-partition
           /tmp/dfl4-partition
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4r_fifo_cut.cpp -o /tmp/dfl4r-fifo-cut
+          /tmp/dfl4r-fifo-cut
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_runtime_split.cpp -o /tmp/dfl4-runtime-split
           /tmp/dfl4-runtime-split
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_dfl4_runtime_spill.cpp -o /tmp/dfl4-runtime-spill
@@ -229,6 +231,10 @@ jobs:
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_partition.cpp /Fe:dfl4-partition.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           dfl4-partition.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_fifo_cut.cpp /Fe:dfl4r-fifo-cut.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          dfl4r-fifo-cut.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
           cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_runtime_split.cpp /Fe:dfl4-runtime-split.exe
           if not "%ERRORLEVEL%"=="0" exit /b 1
