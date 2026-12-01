@@ -26,6 +26,33 @@ struct Basin {
     std::vector<Id> outlets;
     std::set<sandbox::fluids::DomainCell> connected_index;
 };
+// One-time geometry index built from the actual SDF-certified connected
+// contour, not from a radial disc or a mass-owning voxel solver. The previous
+// index included ONLY wet_connected_cells at the FIRST seed parcel's head;
+// a rising C reservoir therefore never absorbed parcels just 30cm higher,
+// leaving 512 owner parcels orbiting on its floor at 3-4 FPS.
+// Each closed layer's footprint was already proved by the bounded flood.
+// Exclude the FINAL breached slice: it may include downstream exterior air
+// and must never silently steal physically emitted parcels from another owner.
+inline void index_certified_basin(Basin& basin){
+    basin.connected_index.clear();
+    basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
+                                 basin.geometry.wet_connected_cells.end());
+    const auto& cert=basin.geometry;
+    for(std::size_t i=0;i<cert.slices.size();++i){
+        if(cert.open_boundary && i+1==cert.slices.size())break;
+        const auto& slice=cert.slices[i];
+        const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
+        const auto y=static_cast<int>(std::llround(sy));
+        for(const auto& [wx,wz]:slice.centers_xz){
+            const auto x=static_cast<int>(std::llround(
+                (wx-basin.anchor.x)/basin.spacing_m));
+            const auto z=static_cast<int>(std::llround(
+                (wz-basin.anchor.z)/basin.spacing_m));
+            basin.connected_index.insert({x,y,z});
+        }
+    }
+}
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
@@ -332,8 +359,7 @@ public:
             basin.id=bid;basin.anchor=parcel.position_m;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
-            basin.connected_index.insert(
-                cert.wet_connected_cells.begin(),cert.wet_connected_cells.end());
+            index_certified_basin(basin);
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(
@@ -548,9 +574,7 @@ private:
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
         b.revision=rev;
-        b.connected_index.clear();
-        b.connected_index.insert(b.geometry.wet_connected_cells.begin(),
-                                 b.geometry.wet_connected_cells.end());
+        index_certified_basin(b);
         dirty_basins_.erase(id);
         failed_remap_revision_.erase(id);
         unknown_remap_retry_.erase(id);
