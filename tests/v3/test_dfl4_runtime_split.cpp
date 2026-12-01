@@ -67,9 +67,13 @@ int main(){
         -2.55,-1.70,-0.85,0.00,0.85,1.70,2.55
     }};
     std::vector<WorldPoint> built;
+    // All wall spheres must span the SAME physical floor-to-head layer.
+    // Following the rising B head placed the central sphere >0.6m higher
+    // than its end neighbours, leaving an SDF-confirmed underpass along
+    // the bottom of B and preventing two connected components.
+    const double wall_y=fluid.core().reservoir(basin).head()-0.15;
     for(const double side:sides) {
         if(fluid.detached_count())break;
-        const auto head_m=fluid.core().reservoir(basin).head();
         // The incoming wet reach ends at x≈96; the 1.5m full-height
         // wall must be downstream of its occupied FIFO, not through it.
         // Place the dividing wall near the middle of B's measured
@@ -77,7 +81,7 @@ int main(){
         // downstream SDF air after a 1.5m brush: too narrow to own
         // even one partition cell. x=97.75 leaves both ~1.5m lobes,
         // while preserving >1.5m clearance from inlet x=96.
-        const WorldPoint wall{97.75,head_m-0.15,20.0+side};
+        const WorldPoint wall{97.75,wall_y,20.0+side};
         const auto preview=fluid.preflight(
             wall,1.5,true,terrain.revision,terrain);
         std::cerr<<"DFL4R_SPLIT_WALL preflight at=("
@@ -112,6 +116,30 @@ int main(){
         if(resume>=240)
             std::cerr<<"DFL4R_SPLIT_RECERT_PENDING revision="
                      <<terrain.revision<<"\n";
+    }
+    // Independent proof from the ORIGINAL old wet footprint after all
+    // solid CSG events: a genuine split has >=2 connected post-CSG
+    // components, not a declaration by the editing transaction.
+    if(!fluid.routes().empty()) {
+        const auto route=fluid.routes().at(lake);
+        const auto partition=partition_old_wet_footprint(
+            route.domain_slices,route.receiver.x,route.receiver.z,
+            route.certificate_bottom_m,route.domain_spacing_m,
+            fluid.core().reservoir(basin).head(),8192,
+            [&](double x,double y,double z,double& value) {
+                return terrain.sample({x,y,z},terrain.revision,value);
+            });
+        std::cerr<<"DFL4R_SPLIT_SDF_AUDIT state="<<partition.state
+                 <<" components="<<partition.components.size()
+                 <<" wet_old_cells="<<partition.old_wet_cells
+                 <<" sdf_probes="<<partition.sdf_probes<<"\n";
+        for(const double y:{-0.75,-0.25,0.25,0.75,1.5}) {
+            double solid=0;
+            const bool known=terrain.sample({97.75,y,20.0},
+                terrain.revision,solid);
+            std::cerr<<"DFL4R_SPLIT_WALL_SDF y="<<y
+                     <<" known="<<known<<" sdf="<<solid<<"\n";
+        }
     }
     std::cerr<<"DFL4R_SPLIT_RESULT built="<<built.size()
              <<" children="<<fluid.detached_count()
