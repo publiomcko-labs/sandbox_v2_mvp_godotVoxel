@@ -73,6 +73,8 @@ Latência: instrumentar por comando/revisão e por abertura: input, accepted ter
 
 ## 6. Encerramento e disciplina de execução
 
+> **Execução fracionada autorizada pelo proprietário (2026-12-01):** seguir [DFL4-R TASKS](V3_4_DFL_DFL4R_TASKS.md) para T1–T8, uma tarefa por interação, sem espera indefinida de Actions. Checkpoint WAITING_CI/FAIL permitido, não conclusão de DFL4. Esta exceção operacional prevalece sobre o loop integral em uma interação; todos os gates normativos permanecem obrigatórios.
+
 Implementar → publicar → acompanhar Actions → corrigir → revalidar → avançar dentro da DFL4. Não parar em subgate verde. Checkpoint antes de campanha longa e após avanço significativo conforme protocolo, incluindo alterações efetivas, runs/artefatos, estado vivo e próxima ação. Reusar provas apenas se árvore/invariante relevante equivalente. Se duas correções focais não funcionarem, reavaliar mecanismo; não insistir em arquitetura antiga ou maquiar fixture. O executor pode reorganizar código e testes conforme necessidade, dentro do escopo.
 
 Após R1–R7 e gates originais comprovados, consolidar relatório DFL4-R, contrato, BLUEPRINT/ADAPTERS conforme arquitetura implementada, PROGRESS, CONTINUATION e handoff. Restaurar DFL4 PASS apenas no escopo automatizado comprovado, criar único resultado ativo com novo pin e manter histórico anterior separado. Atualizar launcher Windows com novo runtime, DLL/engine/artefatos imutáveis e preflight; script anterior deve rejeitar enquanto DFL4 IN_PROGRESS. Disponibilizar comando de gameplay e F9. Proprietário repete as três operações e avalia fluidez; sem aceite humano não avançar DFL5. Nenhum merge em main. Limitações que prejudiquem gates exigem HOLD ou aceite explícito do proprietário, não aprovação por omissão.

@@ -1,5 +1,9 @@
 # DFL4-R — estado de implementação
 
+## Checkpoint vigente — DFL4-R execução fracionada (2026-12-01)
+
+Baseline `9dbbdb4396d4fb19152bc393772bc4aeb083bfe6`; runtime 94de4c86; Core 46639226936 PASS, Native/GPU 46639021857 PASS (artifact 15484976172). R4 GPU ainda não repetido após nova soleira; R5 GPU 46638941270 três sólidos aceitos, sem split. DFL4 IN_PROGRESS. Nenhuma run pendente observada. Plano normativo operacional [DFL4-R TASKS](V3_4_DFL_DFL4R_TASKS.md): T1 READY, T2 condicional, T3–T8 subsequentes. Uma tarefa por interação; checkpoint se CI ainda estiver em andamento, sem tratar isso como PASS. Próxima ação somente T1 (pin/execução R4 GPU). Preservar gates e não iniciar DFL5/main. Nenhuma alteração funcional pelo avaliador.
+
 Baseline: `8156f5577da24a6ba3fa82246e37a116e7a383e1`. Nova arquitetura após FAIL humano; status **IN_PROGRESS**, nenhum gate R1–R7 aprovado nesta revisão.
 
 ## Checkpoint G2.0
