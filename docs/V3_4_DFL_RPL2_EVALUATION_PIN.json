@@ -1,0 +1,13 @@
+{
+  "schema": "sandbox_rpl2_evaluation_pin_v1",
+  "status": "WAITING_BUILD_AND_REAL_GPU",
+  "human_acceptance": "NOT_ISSUED",
+  "branch": "exp/v3-reservoir-parcels",
+  "native_commit": null,
+  "native_run": null,
+  "native_sha256": null,
+  "godot_sha256": null,
+  "core_run": null,
+  "gpu_run": null,
+  "notes": "Do not treat RPL2 as playable or launch pinned human candidate until new native Windows DLL and real-GPU physical editing tests have completed successfully. No DFL solver is an acceptable substitute."
+}
