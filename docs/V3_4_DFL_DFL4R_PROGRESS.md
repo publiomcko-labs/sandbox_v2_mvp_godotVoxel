@@ -1,3 +1,9 @@
+## T3 — campanha única de diagnóstico SDF GPU (2026-12-01; CHECKPOINT WAITING_CI)
+
+HEAD anterior `21f2e85038fbffd753d37980619a4fc5548830f6`; instrumentação independente, somente teste/harness/launcher e workflow `dfl4r-r5-t3-diagnostic.yml`. Runtime e DLL inalterados: fonte `94de4c86e1278c2b9ebd8bb2955c398801ebdcea`, Native PASS `46639021857`, artefato `15484976172`, hash DLL `A85770CA6DEFEEC31701D889EB7ECA4D524F50416AA18CD8B254D57F344C53F8`; Godot `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. R5 original `46638941270` apresentou rev29 com receptor rev28, `capacity_dirty=true`, `capacity_shrink_pending=true`, 5996L em B, 4269L no FIFO, zero child: assert prematuro, insuficiente para alegar falha algorítmica. Instrumentação reproduz exatamente as 19 escavações, 7 laterais e 3 construções originais, espera convergência de revisão, congela somente o caller hidráulico, mede SDF via `dfl4_sdf_probe` autoritativo com grade 0,75m/arestas entre células e seção transversal da parede; coleta capacidade/volumes e ownership. Não executa rejoin nem link cut/T4; nenhum R5 PASS é atribuído à campanha diagnóstica. 
+
+**Estado WAITING_CI**: commit de publicação em que este checkpoint consta deve acionar **um único** workflow T3 por push; Action ID/resultado/artefato devem ser recuperados pelo próximo readback antes de uma nova campanha. Se relatório capturado, classificar causa por `recertification_synced`, `wet_components`, `air_components`, clearance e limites UNKNOWN; registrar T3 PASS_DIAGNOSIS/FAIL_DIAGNOSIS e encaminhar T4 somente em interação posterior. DFL4 IN_PROGRESS, main/DFL5 proibidos.
+
 # DFL4-R — estado de implementação
 
 ## Checkpoint vigente — T1 PASS funcional; T3 READY (2026-12-01)

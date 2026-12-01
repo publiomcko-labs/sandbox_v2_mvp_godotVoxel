@@ -1,0 +1,61 @@
+name: DFL4-R T3 GPU SDF causal diagnosis
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl4r-r5-t3-diagnostic.yml'
+      - 'godot/tests/r5_t3_diagnostic_harness.gd'
+      - 'scripts/r5-t3-gpu-windows.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dfl4r-r5-t3-diagnostic
+  cancel-in-progress: true
+jobs:
+  topology:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4r-r5
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46639021857
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl4r-r5/verified-native
+      - name: Check source lease and exact DLL/Godot SHA
+        shell: powershell
+        working-directory: dfl4r-r5
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --quiet 94de4c86e1278c2b9ebd8bb2955c398801ebdcea HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if($LASTEXITCODE -ne 0){throw 'Native source drift'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne 'A85770CA6DEFEEC31701D889EB7ECA4D524F50416AA18CD8B254D57F344C53F8'){throw 'DLL hash drift'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(!$?){throw 'Bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Godot hash drift'}
+      - name: T3 original wall post-CSG SDF connectivity and recertification only
+        shell: powershell
+        working-directory: dfl4r-r5
+        run: ./scripts/r5-t3-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4r-r5-t3-diagnostic-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4r-r5/reports/generated/dfl4r-r5-t3/**/*.json
+            dfl4r-r5/reports/generated/dfl4r-r5-t3/**/*.txt
+            dfl4r-r5/reports/generated/dfl4r-r5-t3/**/*.png
+            !dfl4r-r5/reports/generated/dfl4r-r5-t3/**/worlds/**
