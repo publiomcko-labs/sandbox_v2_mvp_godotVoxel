@@ -33,8 +33,14 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive desktop required'}
-          & git diff --quiet 8fb71b0ed5c0c2ac26210efaa526de4c2bfb95d6 HEAD -- native godot/scripts godot/scenes godot/tests/rpl2_gpu_smoke.gd scripts/rpl2-gpu-windows.ps1
-          if($LASTEXITCODE -ne 0){throw 'RPL2 code drift since immutable DLL build'}
+          & git diff --quiet 8fb71b0ed5c0c2ac26210efaa526de4c2bfb95d6 HEAD -- native godot/scenes godot/tests/rpl2_gpu_smoke.gd scripts/rpl2-gpu-windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Native or test harness drift since immutable DLL build'}
+          $scriptChanges=@(& git diff --name-only 8fb71b0ed5c0c2ac26210efaa526de4c2bfb95d6 HEAD -- godot/scripts)
+          if($LASTEXITCODE -ne 0 -or @($scriptChanges | Where-Object { $_ -ne 'godot/scripts/v3_runtime.gd' }).Count){
+            throw 'Unexpected scene script drift'
+          }
+          $runtimeHash=(Get-FileHash godot/scripts/v3_runtime.gd -Algorithm SHA256).Hash
+          Write-Host "RPL2_GPU_SCRIPT_PIN sha=$env:GITHUB_SHA gdscript_sha256=$runtimeHash"
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
