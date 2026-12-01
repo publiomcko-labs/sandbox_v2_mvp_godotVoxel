@@ -33,3 +33,10 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           ./scripts/launch-dfl4-visual.ps1 -ArtifactRoot ./verified-native -PreflightOnly -EvaluationCandidate
+
+      - name: Verify isolated accelerated hydraulic candidate preparation
+        shell: powershell
+        working-directory: dfl4-launcher-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/launch-dfl4-visual.ps1 -ArtifactRoot ./verified-native -PreflightOnly -EvaluationCandidate -FastFlowTest

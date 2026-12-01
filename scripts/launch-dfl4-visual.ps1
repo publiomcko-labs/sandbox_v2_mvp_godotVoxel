@@ -2,7 +2,8 @@ param(
     [string]$ArtifactZip='',
     [string]$ArtifactRoot='',
     [switch]$PreflightOnly,
-    [switch]$EvaluationCandidate
+    [switch]$EvaluationCandidate,
+    [switch]$FastFlowTest
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -21,6 +22,9 @@ $contract=Get-Content -LiteralPath (Join-Path $root 'docs/V3_4_DFL_CONTRACT.json
 $stage=@($contract.stages | Where-Object {$_.id -eq 'DFL4'})
 if($stage.Count -ne 1) {throw 'DFL4 normative stage missing'}
 $scope='APPROVED'
+if($FastFlowTest -and -not $EvaluationCandidate) {
+    throw 'FastFlowTest is restricted to the preliminary hydraulic evaluation'
+}
 if($EvaluationCandidate) {
     if($stage[0].status -ne 'IN_PROGRESS' -or
        $stage[0].reopening.revision -ne 'DFL4-R' -or
@@ -125,6 +129,52 @@ New-Item -ItemType Directory -Force $cache | Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     'res://sandbox_native.gdextension'+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
+$launchProject=Join-Path $root 'godot'
+$hydraulicStepsPerFrame=1
+$testScriptHash=''
+if($FastFlowTest) {
+    # Diagnostic only: preserve the pinned production project and native DLL.
+    # Copy the checked project, run ten ordinary hydraulic steps per frame,
+    # retain real elapsed time for the world, camera, and terrain scheduler.
+    $scope='TECHNICAL_FAST_FLOW_TEST_NOT_APPROVED'
+    $launchProject=Join-Path $runRoot 'fast-flow-project'
+    Copy-Item -LiteralPath (Join-Path $root 'godot') -Destination $launchProject -Recurse -Force
+    $testScript=Join-Path $launchProject 'scripts/v3_runtime.gd'
+    $source=[IO.File]::ReadAllText($testScript).Replace("`r`n","`n")
+    $original=@'
+        var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
+        last_dfl3_step=flow
+        if not bool(flow.get("ok",false)):
+            _fatal("DFL3 step: " + session.get_last_error())
+            return
+'@
+    $accelerated=@'
+        # TEST ONLY: ten normal hydraulic substeps, no physics coefficient change.
+        var flow: Dictionary = {}
+        for hydraulic_substep in range(10):
+            flow = session.dfl3_step(world, elapsed * 1000)
+            if not bool(flow.get("ok",false)):
+                _fatal("DFL3 accelerated test step: " + session.get_last_error())
+                return
+        flow["diagnostic_hydraulic_steps_per_frame"]=10
+        last_dfl3_step=flow
+'@
+    $original=$original.Replace("`r`n","`n")
+    $accelerated=$accelerated.Replace("`r`n","`n")
+    if(([regex]::Matches($source,[regex]::Escape($original))).Count -ne 1) {
+        throw 'FastFlowTest: pinned runtime scheduler anchor not unique'
+    }
+    $source=$source.Replace($original,$accelerated)
+    [IO.File]::WriteAllText($testScript,$source,(New-Object Text.UTF8Encoding($false)))
+    $testScriptHash=(Get-FileHash -LiteralPath $testScript -Algorithm SHA256).Hash
+    $copiedDll=Join-Path $launchProject 'bin/sandbox_native.windows.template_debug.x86_64.dll'
+    if((Get-FileHash -LiteralPath $copiedDll -Algorithm SHA256).Hash -ne $actualHash) {
+        throw 'FastFlowTest: staged native DLL hash differs'
+    }
+    $hydraulicStepsPerFrame=10
+    Write-Host "DFL4_FAST_FLOW_TEST_PREPARED steps_per_frame=10 script_sha256=$testScriptHash"
+    Write-Warning 'Diagnostic accelerated hydraulic time; real throughput depends on terrain and performance. Not valid for benchmarks or final approval.'
+}
 if($PreflightOnly) {
     Write-Host "DFL4R_EVALUATION_PREFLIGHT_PASS scope=$scope source=$candidate native_run=$run dll=$hash godot=$godotHash"
     return
@@ -147,7 +197,7 @@ Write-Host 'Escave e construa com pincel normal de 1,5 m; teste divisão, reuni�
 Write-Host 'Use F9 para diagnóstico hidráulico e G para controlar alimentação.'
 Write-Host 'Líquidos móveis são voláteis até DFL5; não confiar em persistência de água.'
 $p=Start-Process -FilePath $engine -ArgumentList @('--path',
-    ('"'+(Join-Path $root 'godot')+'"'),
+    ('"'+$launchProject+'"'),
     '--rendering-method','gl_compatibility',
     'res://scenes/v3_dfl_flow_main.tscn') -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $null=$p.Handle
@@ -157,6 +207,9 @@ $p.WaitForExit()
     evaluation_commit=$candidate
     certification_scope=$scope
     native_run=$run
+    hydraulic_steps_per_frame=$hydraulicStepsPerFrame
+    fast_flow_test=$FastFlowTest.IsPresent
+    fast_flow_test_script_sha256=$testScriptHash
     native_sha256=$actualHash
     godot_sha256=$godotHash
     exit_code=$p.ExitCode
