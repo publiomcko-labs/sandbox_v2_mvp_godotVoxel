@@ -1,5 +1,9 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Parecer e decisão de continuação DFL4-R — 2026-12-01
+
+Checkpoint funcional observado cc6e41df9d42b8fd7891ace815ebb1cff26e6d63; runtime c6246a5b. Core 46551043952 GCC/MSVC: UNKNOWN retomada sem edit, escassez sem spill, wet-add conservativo e A→B→C PASS parciais; split FAIL, somente dois brushes aceitos, restantes bloqueados por corte FIFO/refúgio, auditoria SDF ainda um componente. GPU 46550888721: identidade PASS, anexo e B independente PASS (1360L/52209L), regressão histórica INITIAL_RECEIVER_NOT_CERTIFIED FAIL. Native 46550386959 headless PASS, GPU regressão FAIL. Visual refinado e quedas volumétricas implementados, PNGs não inspecionados independentemente. R1/R3 parciais comprovados, R2/R4 Core parcial, R5 bloqueado, R6/R7 pendentes. Prompt emitido: priorizar transação de corte integral/remap com refúgio certificado em vez de ajustar posição de muro; split/rejoin, regressão GPU física, restantes R1–R7, F9, latência, benchmark, launcher. Não redesenhar componentes adequados, não flexibilizar gates, não iniciar DFL5/main. Loop até conclusão automatizada ou bloqueio real. Avaliador sem alterações funcionais. Recuperação do registro cuja publicação anterior falhou por desconexão GitHub.
+
 ## Parecer independente — DFL4-R após primeira execução (2026-11-30)
 
 ### Decisão de orquestração — continuação DFL4-R emitida
