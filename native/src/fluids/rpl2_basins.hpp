@@ -117,15 +117,12 @@ public:
             const int sector=static_cast<int>(
                 std::llround(std::atan2(dz,dx)*180.0/pi/8.0));
             const Id id="rpl:lake-opening:"+std::to_string(sector);
-            // 1x retains the historical reference geometry. In 10x,
-            // prefer the deepest ACTUALLY SDF-OPEN physical cut: the
-            // shallow 0.35m channel is a discharge bottleneck and cannot
-            // transmit 10x solely by increasing a numeric max_lps flag.
-            // A solid/UNKNOWN lower path is never accepted.
-            const std::array<double,4> depths=stress_scale_==10?
-                std::array<double,4>{1.75,1.25,0.75,0.35}:
-                std::array<double,4>{0.35,0.75,1.25,1.75};
-            for(double depth:depths){
+            // Always discharge from the lowest ACTUALLY SDF-OPEN
+            // connected shoreline cut. The former shallow-first search
+            // could trap both 1x and 10x water below a later real B mouth.
+            // Stress scaling never changes the location or physical head.
+            // A solid or UNKNOWN lower channel cannot be selected.
+            for(double depth:{1.75,1.25,0.75,0.35}){
                 const double y=recipe_.head-depth;
                 const Vec3 a{lake_edge.x,y,lake_edge.z};
                 const Vec3 b{outside.x,y,outside.z};
