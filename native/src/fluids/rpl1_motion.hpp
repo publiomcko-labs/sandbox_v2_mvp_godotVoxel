@@ -1,0 +1,445 @@
+#pragma once
+// RPL1 — local, conservative Lagrangian movement, not an SPH/PBF solver.
+// Authoritative signed distance is supplied by a revisioned Voxel Tools adapter.
+#include "rpl0_core.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace sandbox::rpl {
+inline double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline Vec3 cross(Vec3 a,Vec3 b){
+    return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+}
+inline Vec3 normalized_or(Vec3 v,Vec3 fallback={0,1,0}){
+    return v.finite()&&v.norm()>1e-10?v*(1.0/v.norm()):fallback;
+}
+inline Vec3 remove_inward(Vec3 v,Vec3 normal){
+    const double normal_speed=dot(v,normal);
+    return normal_speed<0?v-normal*normal_speed:v;
+}
+inline double equivalent_radius(Litres litres){
+    require(litres>0,"parcel must own positive integer litres");
+    return std::cbrt(3.0*static_cast<double>(litres)/(4000.0*pi));
+}
+struct SpatialCell {
+    int x=0,y=0,z=0;
+    bool operator<(const SpatialCell& b)const{
+        return std::tie(x,y,z)<std::tie(b.x,b.y,b.z);
+    }
+};
+constexpr double kCellMetres=0.5;
+inline SpatialCell spatial_cell(Vec3 p){
+    require(p.finite()&&std::abs(p.x)<1e6&&std::abs(p.y)<1e6&&
+            std::abs(p.z)<1e6,"parcel outside local spatial index");
+    return {static_cast<int>(std::floor(p.x/kCellMetres)),
+            static_cast<int>(std::floor(p.y/kCellMetres)),
+            static_cast<int>(std::floor(p.z/kCellMetres))};
+}
+class SpatialIndex {
+public:
+    struct Occupant {std::uint64_t id;Vec3 position;double radius;Id material;};
+    void insert(const Parcel& p) {
+        const double radius=equivalent_radius(p.litres);
+        // Cap index volume; larger parcels must subdivide before RPL1 motion.
+        require(radius<=2.5,"RPL1 requires a subdivided parcel");
+        const auto lo=spatial_cell(p.position_m-Vec3{radius,radius,radius});
+        const auto hi=spatial_cell(p.position_m+Vec3{radius,radius,radius});
+        for(int x=lo.x;x<=hi.x;++x)
+            for(int y=lo.y;y<=hi.y;++y)
+                for(int z=lo.z;z<=hi.z;++z)
+                    bins_[{x,y,z}].push_back({p.id,p.position_m,radius,p.material});
+    }
+    bool clear_for(const Parcel& p,const std::set<std::uint64_t>& ignore={})const{
+        const auto pos=spatial_cell(p.position_m);
+        const auto it=bins_.find(pos);
+        if(it==bins_.end())return true;
+        const double radius=equivalent_radius(p.litres);
+        for(const auto& other:it->second) {
+            if(ignore.contains(other.id))continue;
+            // Bounding spheres are deliberately stricter than visual ellipsoids.
+            if((p.position_m-other.position).norm()<
+               0.96*(radius+other.radius))return false;
+        }
+        return true;
+    }
+    std::size_t cells()const{return bins_.size();}
+private:
+    std::map<SpatialCell,std::vector<Occupant>> bins_;
+};
+enum class MotionPhase {Active,SuspendedUnknown,SettlingCandidate,WorkDeferred};
+struct MotionState {
+    MotionPhase phase=MotionPhase::Active;
+    std::uint32_t quiet_contact_ticks=0;
+    bool supported=false;
+    Vec3 surface_normal{0,1,0};
+};
+struct MotionReport {
+    StepReport emission;
+    std::size_t moved=0,collisions=0,suspended=0,resumed=0,settling=0;
+    std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
+    std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
+    std::size_t reservoir_ticks=0;
+};
+class MotionCore {
+public:
+    explicit MotionCore(Core& owner):core_(owner){}
+    MotionCore(const MotionCore&)=delete;
+    MotionCore& operator=(const MotionCore&)=delete;
+
+    const MotionState& state(std::uint64_t id)const{
+        return states_.at(id);
+    }
+    const std::map<std::uint64_t,MotionState>& states()const{
+        return states_;
+    }
+
+    // One fixed physical step, including RPL0 emission behind a spatial guard.
+    // Caller must provide current revision + positive-inside-air signed distance.
+    template<class Sampler>
+    MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf){
+        require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
+        MotionReport report;
+        const auto query=make_cached_sampler(sdf,report);
+        SpatialIndex occupied;
+        for(const auto& p:core_.parcels_){
+            occupied.insert(p);
+            states_.try_emplace(p.id);
+        }
+        report.spatial_cells=occupied.cells();
+        // Column concentration per material, 3D-layer indexed. No global grid.
+        std::map<std::pair<SpatialCell,Id>,Litres> column;
+        for(const auto& p:core_.parcels_){
+            const auto key=std::make_pair(spatial_cell(p.position_m),p.material);
+            column[key]=add_exact(column[key],p.litres);
+        }
+        report.pressure_cells=column.size();
+
+        for(auto& p:core_.parcels_){
+            auto& state=states_.at(p.id);
+            const Vec3 start=p.position_m,old_velocity=p.velocity_mps;
+            if(!start.finite()||!old_velocity.finite())
+                throw std::invalid_argument("invalid RPL1 parcel kinematics");
+            const auto start_ok=body_state(p,start,revision,query,0.002);
+            if(start_ok==GeometryState::Unknown){
+                suspend(state,report);continue;
+            }
+            if(start_ok==GeometryState::Solid){
+                // Do not teleport a parcel into a free site; terrain preflight
+                // must explicitly resolve any edited/invalidated owner.
+                suspend(state,report);continue;
+            }
+            if(state.phase==MotionPhase::SuspendedUnknown){
+                ++report.resumed;state.phase=MotionPhase::Active;
+            }
+            const Vec3 underside=start-Vec3{0,p.half_axes_m.y+0.022,0};
+            const auto support_sdf=query(underside,revision);
+            if(!support_sdf){
+                suspend(state,report);continue;
+            }
+            bool supported=*support_sdf<=0.11 && *support_sdf>=-0.06 &&
+                           old_velocity.y<=0.6;
+            Vec3 normal={0,1,0};
+            if(supported){
+                auto estimated=normal_at(underside,revision,query);
+                if(!estimated){
+                    suspend(state,report);continue;
+                }
+                normal=*estimated;
+                supported=normal.y>0.15;
+            }
+            const auto& material=core_.materials_.at(p.material);
+            Vec3 acceleration{0,-gravity_mps2,0};
+            if(supported){
+                acceleration=acceleration-normal*dot(acceleration,normal);
+                // Pressure/concentration head gradient in neighboring
+                // material-specific local columns, only through known air.
+                auto head=[&](SpatialCell cell)->double{
+                    const auto it=column.find({cell,p.material});
+                    return it==column.end()?0.0:
+                        static_cast<double>(it->second)/(1000.0*kCellMetres*kCellMetres);
+                };
+                const auto cell=spatial_cell(p.position_m);
+                auto open_face=[&](int dx,int dz)->bool{
+                    const Vec3 at=p.position_m+
+                        Vec3{static_cast<double>(dx)*kCellMetres*0.6,0,
+                             static_cast<double>(dz)*kCellMetres*0.6};
+                    const auto free=known_clear(at,0.005,revision,query);
+                    // UNKNOWN does not induce a fictitious pressure impulse.
+                    return free==GeometryState::Free;
+                };
+                const double right=open_face(1,0)?head({cell.x+1,cell.y,cell.z}):head(cell);
+                const double left=open_face(-1,0)?head({cell.x-1,cell.y,cell.z}):head(cell);
+                const double front=open_face(0,1)?head({cell.x,cell.y,cell.z+1}):head(cell);
+                const double back=open_face(0,-1)?head({cell.x,cell.y,cell.z-1}):head(cell);
+                const Vec3 gradient{(right-left)/(2*kCellMetres),0,
+                                    (front-back)/(2*kCellMetres)};
+                Vec3 pressure=gradient*(-gravity_mps2*0.75);
+                pressure=pressure-normal*dot(pressure,normal);
+                const double limit=12.0;
+                if(pressure.norm()>limit)pressure=pressure*(limit/pressure.norm());
+                acceleration=acceleration+pressure;
+            }
+            Vec3 velocity=old_velocity+acceleration*dt;
+            if(supported){
+                velocity=remove_inward(velocity,normal);
+                // Viscosity dampens tangential motion, never thresholds it to zero.
+                velocity=velocity*std::exp(-std::min(15.0,
+                    0.10*material.viscosity_ratio)*dt);
+            }
+            const Vec3 movement=velocity*dt;
+            const double dist=movement.norm();
+            // Moving support points; 5cm continuous spatial bound.
+            const int pieces=std::max(1,static_cast<int>(std::ceil(dist/0.04)));
+            if(pieces>256){
+                state.phase=MotionPhase::WorkDeferred;
+                continue; // neither movement nor time debt is falsely committed
+            }
+            Vec3 safe=start;
+            bool hit=false,unknown=false;
+            for(int i=1;i<=pieces;++i){
+                ++report.substeps;
+                const Vec3 at=start+movement*(static_cast<double>(i)/pieces);
+                const auto s=body_state(p,at,revision,query,
+                    0.004+dist/(2.0*pieces));
+                if(s==GeometryState::Unknown){unknown=true;break;}
+                if(s==GeometryState::Solid){hit=true;break;}
+                safe=at;
+            }
+            if(unknown){
+                p.position_m=start;p.velocity_mps=old_velocity;
+                suspend(state,report);continue;
+            }
+            p.position_m=safe;
+            if(hit){
+                const auto estimated=normal_at(safe,revision,query);
+                if(!estimated){
+                    p.position_m=start;p.velocity_mps=old_velocity;
+                    suspend(state,report);continue;
+                }
+                normal=*estimated;
+                velocity=remove_inward(velocity,normal);
+                supported=normal.y>0.15;
+                ++report.collisions;
+            }
+            p.velocity_mps=velocity;
+            p.terrain_revision=revision;
+            state.supported=supported;
+            state.surface_normal=normal;
+            state.phase=MotionPhase::Active;
+            // Update kinematic ellipsoid only if the revisioned SDF confirms it.
+            const auto new_axes=shape_for(p,supported,velocity);
+            Parcel trial=p;
+            trial.half_axes_m=new_axes;
+            if(body_state(trial,p.position_m,revision,query,0.002)==
+               GeometryState::Free)
+                p.half_axes_m=new_axes;
+            if(supported&&velocity.norm()<0.09){
+                if(state.quiet_contact_ticks<10000)++state.quiet_contact_ticks;
+                if(state.quiet_contact_ticks>=20){
+                    state.phase=MotionPhase::SettlingCandidate;
+                    ++report.settling;
+                }
+            }else state.quiet_contact_ticks=0;
+            ++report.moved;
+        }
+        // Clean metadata after RPL0 accounting-only absorption.
+        std::set<std::uint64_t> ids;
+        for(const auto& p:core_.parcels_)ids.insert(p.id);
+        for(auto it=states_.begin();it!=states_.end();){
+            if(!ids.contains(it->first))it=states_.erase(it);
+            else ++it;
+        }
+        // Motion can free a previously backpressured opening. The birth guard
+        // uses the new positions and reserves every accepted slot this step.
+        SpatialIndex births;
+        for(const auto& p:core_.parcels_)births.insert(p);
+        auto guard=[&](const Parcel& candidate)->bool{
+            if(!births.clear_for(candidate)){
+                ++report.birth_blocked;return false;
+            }
+            births.insert(candidate);
+            return true;
+        };
+        report.emission=core_.step(dt,revision,query,
+                                  std::function<bool(const Parcel&)>(guard));
+        for(const auto& p:core_.parcels_)states_.try_emplace(p.id);
+        report.spatial_cells=std::max(report.spatial_cells,births.cells());
+        // Reservoir state is event-only; no per-reservoir integration.
+        report.reservoir_ticks=0;
+        return report;
+    }
+
+    // Conservative split: two safe non-overlapping children, equal velocity
+    // and exact integer shares. Explicit caller requests only; no fake sources.
+    template<class Sampler>
+    bool split(std::uint64_t id,std::uint64_t revision,Sampler&& sdf){
+        auto& all=core_.parcels_;
+        auto it=std::find_if(all.begin(),all.end(),
+            [&](const Parcel& p){return p.id==id;});
+        if(it==all.end()||it->litres<2||all.size()>=core_.max_parcels_)
+            return false;
+        const Litres a=it->litres/2,b=it->litres-a;
+        const double separation=1.05*(equivalent_radius(a)+equivalent_radius(b));
+        const Vec3 axis={1,0,0};
+        Parcel left=*it,right=*it;
+        left.litres=a;right.litres=b;
+        left.position_m=it->position_m-axis*(separation*0.5);
+        right.position_m=it->position_m+axis*(separation*0.5);
+        left.id=id;right.id=core_.next_parcel_id_;
+        left.half_axes_m={equivalent_radius(a),equivalent_radius(a),equivalent_radius(a)};
+        right.half_axes_m={equivalent_radius(b),equivalent_radius(b),equivalent_radius(b)};
+        SpatialIndex occupied;
+        for(const auto& p:all)if(p.id!=id)occupied.insert(p);
+        auto check=[&](const Parcel& p){
+            if(!occupied.clear_for(p))return false;
+            const auto q=[&](Vec3 v,std::uint64_t rev){return sdf(v,rev);};
+            return body_state(p,p.position_m,revision,q,0.005)==GeometryState::Free;
+        };
+        if(!check(left)||!check(right))return false;
+        const auto old=states_.find(id);
+        const MotionState state=old==states_.end()?MotionState{}:old->second;
+        *it=left;all.push_back(right);
+        states_[id]=state;states_[right.id]=state;
+        ++core_.next_parcel_id_;
+        return true;
+    }
+
+    // Coalesce only nearby, same-material compatible velocities through
+    // certified air. Mass and linear momentum are exact/weighted respectively.
+    template<class Sampler>
+    bool coalesce(std::uint64_t first,std::uint64_t second,
+                  std::uint64_t revision,Sampler&& sdf){
+        if(first==second)return false;
+        auto& all=core_.parcels_;
+        auto ia=std::find_if(all.begin(),all.end(),
+            [&](const Parcel& p){return p.id==first;});
+        auto ib=std::find_if(all.begin(),all.end(),
+            [&](const Parcel& p){return p.id==second;});
+        if(ia==all.end()||ib==all.end()||ia->material!=ib->material||
+           (ia->velocity_mps-ib->velocity_mps).norm()>1.0)return false;
+        const auto distance=(ia->position_m-ib->position_m).norm();
+        if(distance>1.3*(equivalent_radius(ia->litres)+
+                          equivalent_radius(ib->litres)))return false;
+        const Litres total=add_exact(ia->litres,ib->litres);
+        const double a=static_cast<double>(ia->litres)/static_cast<double>(total);
+        const double b=1.0-a;
+        Parcel merged=*ia;
+        merged.litres=total;
+        merged.position_m=ia->position_m*a+ib->position_m*b;
+        merged.velocity_mps=ia->velocity_mps*a+ib->velocity_mps*b;
+        merged.half_axes_m={equivalent_radius(total),equivalent_radius(total),
+                            equivalent_radius(total)};
+        merged.terrain_revision=revision;
+        auto query=[&](Vec3 p,std::uint64_t rev){return sdf(p,rev);};
+        const int probes=std::max(2,static_cast<int>(std::ceil(distance/0.04)));
+        for(int i=0;i<=probes;++i) {
+            const Vec3 p=ia->position_m+(ib->position_m-ia->position_m)*
+                (static_cast<double>(i)/probes);
+            if(known_clear(p,0.005+distance/(2*probes),revision,query)!=
+               GeometryState::Free)return false;
+        }
+        if(body_state(merged,merged.position_m,revision,query,0.005)!=
+           GeometryState::Free)return false;
+        SpatialIndex occupied;
+        for(const auto& p:all)
+            if(p.id!=first&&p.id!=second)occupied.insert(p);
+        if(!occupied.clear_for(merged))return false;
+        const std::uint64_t removed=second;
+        *ia=merged;
+        all.erase(std::find_if(all.begin(),all.end(),
+            [&](const Parcel& p){return p.id==removed;}));
+        states_.erase(removed);
+        states_[first]=MotionState{};
+        return true;
+    }
+private:
+    static void suspend(MotionState& state,MotionReport& report){
+        state.phase=MotionPhase::SuspendedUnknown;
+        state.supported=false;
+        state.quiet_contact_ticks=0;
+        ++report.suspended;
+    }
+    template<class Sampler>
+    static auto make_cached_sampler(Sampler& sampler,MotionReport& report){
+        // Millimetre key is a cache, not a replacement geometric authority.
+        return [&sampler,&report,
+                cache=std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t,
+                                          std::uint64_t>,std::optional<double>>{}]
+                (Vec3 p,std::uint64_t revision)mutable -> std::optional<double>{
+            if(!p.finite())return std::nullopt;
+            const auto key=std::make_tuple(
+                static_cast<std::int64_t>(std::llround(p.x*1000)),
+                static_cast<std::int64_t>(std::llround(p.y*1000)),
+                static_cast<std::int64_t>(std::llround(p.z*1000)),revision);
+            if(auto it=cache.find(key);it!=cache.end()){
+                ++report.sdf_cache_hits;return it->second;
+            }
+            ++report.sdf_queries;
+            auto value=sampler(p,revision);
+            if(value && !std::isfinite(*value))value=std::nullopt;
+            cache.emplace(key,value);
+            return value;
+        };
+    }
+    template<class Sampler>
+    static GeometryState body_state(const Parcel& parcel,Vec3 position,
+                                    std::uint64_t revision,Sampler&& query,
+                                    double margin){
+        const Vec3 axes=parcel.half_axes_m;
+        if(!axes.finite()||axes.x<=0||axes.y<=0||axes.z<=0||
+           !position.finite())return GeometryState::Solid;
+        // 13 locations on the ellipsoid + a 1-Lipschitz SDF travel margin.
+        const std::array<Vec3,13> offsets={
+            Vec3{},Vec3{axes.x,0,0},Vec3{-axes.x,0,0},
+            Vec3{0,axes.y,0},Vec3{0,-axes.y,0},
+            Vec3{0,0,axes.z},Vec3{0,0,-axes.z},
+            Vec3{axes.x*0.7,axes.y*0.7,0},
+            Vec3{-axes.x*0.7,axes.y*0.7,0},
+            Vec3{axes.x*0.7,-axes.y*0.7,0},
+            Vec3{-axes.x*0.7,-axes.y*0.7,0},
+            Vec3{0,-axes.y*0.7,axes.z*0.7},
+            Vec3{0,-axes.y*0.7,-axes.z*0.7}};
+        bool has_unknown=false;
+        for(const auto& offset:offsets){
+            const auto val=query(position+offset,revision);
+            if(!val)has_unknown=true;
+            else if(*val<=margin)return GeometryState::Solid;
+        }
+        return has_unknown?GeometryState::Unknown:GeometryState::Free;
+    }
+    template<class Sampler>
+    static std::optional<Vec3> normal_at(Vec3 p,std::uint64_t revision,
+                                          Sampler&& query){
+        constexpr double e=0.04;
+        const auto xp=query(p+Vec3{e,0,0},revision);
+        const auto xm=query(p-Vec3{e,0,0},revision);
+        const auto yp=query(p+Vec3{0,e,0},revision);
+        const auto ym=query(p-Vec3{0,e,0},revision);
+        const auto zp=query(p+Vec3{0,0,e},revision);
+        const auto zm=query(p-Vec3{0,0,e},revision);
+        if(!xp||!xm||!yp||!ym||!zp||!zm)return std::nullopt;
+        return normalized_or({*xp-*xm,*yp-*ym,*zp-*zm});
+    }
+    static Vec3 shape_for(const Parcel& p,bool contact,Vec3 velocity){
+        const double r=equivalent_radius(p.litres);
+        if(contact){
+            const double h=std::max(0.035,r*0.43);
+            const double spread=std::sqrt(r*r*r/h);
+            return {spread,h,spread};
+        }
+        const double stretch=std::clamp(1.0+velocity.norm()*0.14,1.0,2.0);
+        const double t=r/std::sqrt(stretch);
+        return {r*stretch,t,t};
+    }
+    Core& core_;
+    std::map<std::uint64_t,MotionState> states_;
+};
+} // namespace sandbox::rpl
