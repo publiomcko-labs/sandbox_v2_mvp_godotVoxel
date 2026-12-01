@@ -113,3 +113,46 @@ jobs:
             extension_api.json
             godot-rpl2-out.txt
             godot-rpl2-err.txt
+  real-gpu:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: rpl2-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Prepare exact source and newly built native engine on GPU host
+        shell: pwsh
+        working-directory: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive GPU required' }
+          $source='verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $source)) { throw 'Native DLL artifact missing' }
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item $source $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned engine download failed' }
+          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$((Get-FileHash $dest -Algorithm SHA256).Hash)"
+      - name: RPL2 real GPU normal-edit catchment and overflow
+        shell: pwsh
+        working-directory: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ./scripts/rpl2-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl2-real-gpu-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
+            rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
+            rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.png
+            !rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
