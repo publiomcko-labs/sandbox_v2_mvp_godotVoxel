@@ -51,6 +51,9 @@ public:
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
     std::uint64_t revision()const{return revision_;}
+    bool basin_dirty(const Id& owner)const{return dirty_basins_.contains(owner);}
+    std::size_t pending_basins()const{return dirty_basins_.size();}
+    std::uint64_t remapped_basins()const{return remapped_basins_;}
     const std::map<std::string,std::uint64_t>& survey_reasons()const{return survey_reasons_;}
     const std::string& last_survey_reason()const{return last_survey_reason_;}
     Vec3 last_survey_position()const{return last_survey_position_;}
@@ -78,6 +81,15 @@ public:
         revision_=revision;
         last_edit_tick_=tick_;
         last_survey_tick_.clear();
+        // Only real edits intersecting a certified basin invalidate its
+        // geometric capacity. Ownership/litres are retained throughout.
+        for(const auto& [id,basin]:basins_){
+            if((center-basin.anchor).norm()<=18.0+radius){
+                dirty_basins_.insert(id);
+                for(const auto& outlet:basin.outlets)
+                    core_.close_opening(outlet);
+            }
+        }
         if(add)return 0; // never emit from a solid addition
         std::size_t opened=0;
         // Each accepted physical shoreline opening can have an independent
@@ -124,18 +136,6 @@ public:
                 ++opened;break;
             }
         }
-        for(auto& [id,basin]:basins_){
-            (void)id;
-            // Recheck existing physical crests after a relevant excavation.
-            if((center-basin.anchor).norm()>18.0)continue;
-            for(const auto& outlet_id:basin.outlets){
-                auto o=core_.opening(outlet_id).geometry;
-                if(open_line(o.throat,o.exit,revision,sample)){
-                    o.terrain_revision=revision;
-                    core_.recertify_opening(o);
-                }
-            }
-        }
         return opened;
     }
     template<class Sampler>
@@ -143,6 +143,7 @@ public:
         revision_=revision;
         Rpl2Report result;
         refresh_openings(revision,sample);
+        remap_one_dirty_basin(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
@@ -394,6 +395,47 @@ public:
     }
 private:
     template<class Sampler>
+    void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
+        if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
+        const Id id=*dirty_basins_.begin();
+        auto& b=basins_.at(id);
+        auto& stored=core_.reservoir(id);
+        auto read=[&](double x,double y,double z,double& sdf)->bool{
+            const auto v=sample(Vec3{x,y,z},rev);
+            if(!v||!std::isfinite(*v))return false;
+            sdf=*v;return true;
+        };
+        auto none=[](double,double,double){return false;};
+        const double top=std::max(b.bottom_m+9.0,stored.head()+1.0);
+        auto cert=sandbox::fluids::survey_local_domain(
+            b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
+            12,4096,read,none,stored.head());
+        ++survey_reasons_["basin_revisions_probed"];
+        if(cert.unknown)return; // retry only when UNKNOWN residency recovers
+        const bool valid=cert.certified() &&
+            (cert.physical_sill || !cert.open_boundary) &&
+            cert.capacity.size()>=2;
+        if(!valid || cert.capacity.back().litres<stored.litres){
+            // No silent mass deletion and no invented outlet. Retry only on
+            // another edit, not 20 ticks of unchanged known terrain.
+            ++survey_reasons_["basin_remap_deferred"];
+            return;
+        }
+        std::vector<CapacityPoint> points;
+        for(const auto& p:cert.capacity)
+            points.push_back({p.head_m,p.litres});
+        core_.revise_capacity(id,Capacity(std::move(points)),rev);
+        b.geometry=std::move(cert);
+        b.spill_m=b.geometry.spill_head_m;
+        b.revision=rev;
+        b.connected_index.clear();
+        b.connected_index.insert(b.geometry.wet_connected_cells.begin(),
+                                 b.geometry.wet_connected_cells.end());
+        dirty_basins_.erase(id);
+        ++remapped_basins_;
+        ++survey_reasons_["basin_remapped"];
+    }
+    template<class Sampler>
     void consolidate_local(std::uint64_t rev,Sampler&& sample,
                            Rpl2Report& report){
         std::map<SpatialCell,std::vector<std::uint64_t>> neighbors;
@@ -511,13 +553,22 @@ private:
             }else core_.close_opening(id);
         }
         for(const auto& [id,basin]:basins_){
-            (void)id;
+            if(dirty_basins_.contains(id))continue;
             for(const Id& outlet_id:basin.outlets){
                 const auto& stored=core_.opening(outlet_id);
                 if(!revision_changed &&
                    stored.state!=OutletState::Unknown &&
                    stored.state!=OutletState::Sealed)continue;
                 auto opening=stored.geometry;
+                if(revision_changed &&
+                   stored.state!=OutletState::Unknown &&
+                   stored.state!=OutletState::Sealed){
+                    // Edit was geographically remote: local certificate
+                    // remained unmodified. No full flood/reprobe required.
+                    opening.terrain_revision=revision;
+                    core_.recertify_opening(std::move(opening));
+                    continue;
+                }
                 const auto path=spill_outlet_paths_.find(outlet_id);
                 GeometryState proof=path==spill_outlet_paths_.end()?
                     GeometryState::Solid:certify_spill_path(
@@ -579,6 +630,8 @@ private:
     MotionCore motion_;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    std::set<Id> dirty_basins_;
+    std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;
     std::map<Id,std::vector<std::array<double,3>>> spill_outlet_paths_;
     std::map<std::tuple<std::int32_t,std::int32_t,std::int32_t,
