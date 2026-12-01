@@ -1,3 +1,11 @@
+## T5 — Native PASS, Core cancelado após subprovas válidas, campanha GPU repinada (2026-12-01)
+
+Native Action [46684282186](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46684282186) **success**, fonte `d87cd163001e014fca2f72f0f89fb611ca4de93f`. Jobs native-headless `142773823081` e GPU `142782378215` success; A5, V3 mods, SQLite, DFL1 e DFL4 G1/annex GPU positivos. Artefato nativo `15510060651`, DLL `godot/bin/sandbox_native.windows.template_debug.x86_64.dll` 1538560 bytes, SHA256 de bytes extraídos `8A8502056887DF33DFA718C11E7D8DDCC9E12CA069B6C9FE70EEFB4BE1234AC4`. Godot pin mantido `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`.
+
+Core [46684282411](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46684282411) **cancelled por limite de cinco minutos**, jobs MSVC `142773824883` e GCC `142773825606`, NÃO PASS globais. Logs de ambos contêm `DFL4R_LONG_GRAVITY_REACH_PASS metres=56.25 relays=1`, `DFL4R_UNKNOWN_NO_EDIT_RESUME_PASS frontier_before=99.75 frontier_after=108.75`, B→C, split/rejoin, FIFO e ledger antes do cancelamento. Esses subcasos passaram; a suíte não terminou.
+
+Workflow físico GPU T5 republicado com novo pin Native fonte/run/hash e engine travada. GPU específica de saída plana/descida continua pendente até Action concluir; UNKNOWN GPU, caverna isolada seca e >47m quando cenário permite não declarados. T5=WAITING_CI_GPU_REPINNED, DFL4 IN_PROGRESS, T6/DFL5/main intactos.
+
 ## T5 — checkpoint durável WAITING_CI: compilação da correção física (2026-12-01)
 
 **Estado atual: T5.a = WAITING_CI_NATIVE_AND_CORE, T5 global = IN_PROGRESS; NÃO PASS.** Commit fonte da correção [d87cd163001e014fca2f72f0f89fb611ca4de93f](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/commit/d87cd163001e014fca2f72f0f89fb611ca4de93f), branch exclusiva `v3/fluid-layer`. Action Native [46684282186](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46684282186), job `142773823081`: **in_progress**, etapa 'Build new native DLL with locked custom Godot'. Core [46684282411](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46684282411): Linux `142773825606` e Windows `142773824883` **in_progress** executando GCC/MSVC. **Não há novo artefato binário ou aprovação do patch neste checkpoint.** Não duplicar builds.
