@@ -1,3 +1,9 @@
+## T5.a — Native compilado PASS, campanha GPU real T5.a lançada (2026-12-01)
+
+Fonte Native `bc0fc100a88150616ec262acd3be6b5bde97d8d5`. Native Action [46691280048](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46691280048), job `142799164404` **success**, inclusive build custom Godot, A5, V3 mods e SQLite. Artefato `15513830645` `v3-native-integration-evidence` **baixado**, DLL 1.538.560 bytes, SHA256 REAL `F0553228242FE0C445048E9604B44AD0207D0C08DF252B678CB9C1F11F02202C`. O job GPU regressivo Native `142807756698` ainda não estava concluído ao registrar este checkpoint; não usar success do job headless como conclusão da Action inteira.
+
+Core integral [46691280018](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46691280018) **success em GCC e MSVC**, jobs `142799065255`, `142799066010`; Core focal [46691979877](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46691979877) success GCC/MSVC com `UNKNOWN_APERTURE_AUTO_RESUME`, regressão long reach, B→C e spill. Commit posterior ao Native só acrescenta teste e documentos, sem drift de fonte, mod ou engine. Workflow `dfl4r-t5-gpu.yml` repinado para novo Action Native, hash DLL e fonte, mantendo o pin Godot. **Próximo passo obrigatório:** acompanhar o novo GPU Action disparado por este commit para basin+flat, exigir caminho wet SDF válido, fluxo positivo, descida/apoio real, ledger exato. Se FAIL, baixar JSON e corrigir; não considerar T5.a PASS até ambos validarem. T5.b BLOCKED; T6/DFL5/main intactos.
+
 ## T5.a — Core GCC/MSVC e UNKNOWN PASS; Native compilando (2026-12-01)
 
 objective: T5.a exclusivamente; corrigir suporte real→queda livre antes de admitir água
