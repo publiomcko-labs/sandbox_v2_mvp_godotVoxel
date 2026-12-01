@@ -27,3 +27,12 @@ The canonical v3/fluid-layer, main, and retired branches remain unchanged.
 These tests use a pure deterministic SDF fixture, not a real Voxel Tools integration. The wet_connection_certified flag is an explicit trust boundary: only a future authoritative terrain adapter may set it after proving the opening connects to an existing wet domain. Passing pure fixtures does not certify an actual Godot reservoir opening or gameplay. Unknown terrain is never implicitly free.
 
 Apertures too narrow to release even a safe one-litre parcel remain sealed rather than emitting into rock. Discharge coefficients are approximations, not calibrated fluid dynamics. Parcels do not move under gravity, collide, spread, settle, discover basins or create receivers yet. A later RPL1 can use the Parcel list and absorb accounting interface, but requires separate authorization. Final renderer, terrain integration, persistence, extensive benchmarks, DFL5 and promotion to main are not part of this task.
+
+
+## Final GCC/MSVC checkpoint (2026-12-01)
+
+- Initial workflow: [46713430173](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46713430173), GCC PASS / MSVC PASS at ceb8dd2.
+- Safety correction: extended positive-SDF sampling margin across throat-to-mouth segments and the complete future ellipsoid axis. First attempt f56f0dd failed GCC due to a literal escaped newline in C++; fixed immediately in 95ef0b0 without relaxing the test.
+- **Final workflow: [46713792795](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46713792795), completed SUCCESS, GCC PASS and MSVC PASS**, both executing RPL0_CORE_GCC_MSVC_FOCAL_PASS. MSVC additionally logged RPL0_MSVC_FOCAL_PASS.
+- Final tested native/test/workflow tree: 95ef0b0138a56b41c822950b7130470e6a00fb95. Subsequent documentation-only commits do not alter executable code.
+- RPL0 status: CORE_FOCAL_PASS / REAL_VOXEL_TOOLS_INTEGRATION_NOT_STARTED. Do not interpret this result as RPL1 movement, rendering, persistence, or human gameplay validation.
