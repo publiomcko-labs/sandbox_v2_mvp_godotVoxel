@@ -51,7 +51,25 @@ $p=Start-Process -FilePath $godot -ArgumentList @(
     '--script','res://tests/dfl4_gameplay_harness.gd'
     ) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $null=$p.Handle
-if(!$p.WaitForExit($(if($Scenario -eq 'chain'){350000}else{200000}))) {
+# A GDScript coroutine error can abort _capture without quitting Godot.
+# Detect that real failure within two seconds instead of waiting for the
+# entire gameplay timeout and misreporting a hydraulic stall.
+$maxTime=$(if($Scenario -eq 'chain'){350000}else{200000})
+$deadline=(Get-Date).AddMilliseconds($maxTime)
+$exited=$false
+while((Get-Date) -lt $deadline) {
+    if($p.WaitForExit(2000)) {
+        $exited=$true
+        break
+    }
+    if((Test-Path -LiteralPath $stderr) -and
+       (Select-String -LiteralPath $stderr -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parser Error:' -Quiet)) {
+        $p.Kill()
+        $p.WaitForExit()
+        throw "DFL4_GAMEPLAY_SCRIPT_FAILURE dir=$dir"
+    }
+}
+if(!$exited) {
     $p.Kill();$p.WaitForExit()
     throw "DFL4_GAMEPLAY_TIMEOUT dir=$dir"
 }

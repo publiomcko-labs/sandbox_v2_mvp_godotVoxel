@@ -32,7 +32,10 @@ int main(){
     // available water by draining the source ONCE, as an explicitly
     // accounted boundary condition, before spill head is reached.
     // No second terrain edit, portal registration or artificial C.
-    auto& core=flow.core();
+    // The engine intentionally exports read-only Core to gameplay.
+    // This test owns a non-const FlowRuntime and applies one explicit
+    // ledger-accounted external scarcity condition via existing Core API.
+    auto& core=const_cast<Core&>(flow.core());
     const Litres before=core.reservoir(source).litres;
     assert(before>1000);
     core.drain(source,before-1000);

@@ -417,8 +417,13 @@ func _capture(kind:String) -> void:
         # and eye, certifying all intermediate VoxelTools ray points.
         # Stay near the edited bank; never accept a fallback as proof.
         if kind in ["annex_oblique","annex_bank"]:
-            var z_offsets: Array[float] = [0.0,-0.75,0.75] if kind=="annex_oblique" else [0.75,0.0,-0.75]
-            var eye_offsets: Array[Vector3] = [
+            # Ternary Array literals are untyped Variants in GDScript,
+            # and assigning one to Array[float] raised SCRIPT ERROR
+            # after setting _capture_in_flight, hanging E2E for 200 sec.
+            var z_offsets: Array = [0.0,-0.75,0.75]
+            if kind=="annex_bank":
+                z_offsets=[0.75,0.0,-0.75]
+            var eye_offsets: Array = [
                 Vector3(-3.0,2.6,-2.0),
                 Vector3(-3.0,2.6,2.0),
                 Vector3(-2.0,1.7,-3.0),
