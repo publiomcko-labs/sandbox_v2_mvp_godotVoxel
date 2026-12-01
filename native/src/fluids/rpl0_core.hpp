@@ -107,6 +107,8 @@ struct Opening {
     Litres target_parcel_litres=20;
     // Must be set by real, revisioned reservoir/geometry aperture certificate.
     bool wet_connection_certified=false;
+    // Test-only throughput multiplier; not a change to launch velocity.
+    double diagnostic_discharge_scale=1.0;
 };
 struct Parcel {
     std::uint64_t id=0;
@@ -289,7 +291,8 @@ public:
             const double cubic_mps=o.kind==OpeningKind::Orifice?
                 o.coefficient*o.area_m2*std::sqrt(2*gravity_mps2*delta):
                 o.coefficient*1.7*o.weir_width_m*std::pow(delta,1.5);
-            const double amount=std::min(o.max_lps,cubic_mps*1000.0)*dt_s+
+            const double amount=std::min(o.max_lps,cubic_mps*1000.0)*
+                                o.diagnostic_discharge_scale*dt_s+
                                 runtime.fraction_litres;
             require(std::isfinite(amount)&&amount>=0&&amount<1.0e12,
                     "invalid computed discharge");
@@ -419,6 +422,8 @@ private:
                 std::isfinite(o.weir_width_m)&&o.weir_width_m>0&&
                 std::isfinite(o.downstream_head_m)&&
                 o.target_parcel_litres>0&&o.target_parcel_litres<=1000000&&
+                std::isfinite(o.diagnostic_discharge_scale)&&
+                o.diagnostic_discharge_scale>=1.0&&o.diagnostic_discharge_scale<=10.0&&
                 o.wet_connection_certified,"invalid opening geometry");
         const auto path=o.exit-o.throat;
         require(path.norm()<=5&&

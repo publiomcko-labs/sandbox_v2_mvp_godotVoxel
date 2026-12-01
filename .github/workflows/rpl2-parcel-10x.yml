@@ -1,0 +1,124 @@
+name: RPL2 10x parcel diagnostic build
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels-10x]
+    paths:
+      - '.github/workflows/rpl2-parcel-10x.yml'
+      - 'native/src/fluids/rpl*.hpp'
+      - 'native/src/v3_world_session.*'
+      - 'tests/v3/test_rpl0_core.cpp'
+      - 'tests/v3/test_rpl1_motion.cpp'
+      - 'tests/v3/test_rpl2_basins.cpp'
+      - 'godot/scripts/rpl2_diagnostic_layer.gd'
+      - 'godot/scripts/v3_runtime.gd'
+      - 'godot/scenes/v3_rpl2_main.tscn'
+      - 'godot/tests/rpl2_gpu_smoke.gd'
+      - 'scripts/rpl2-gpu-windows.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl2-parcel-10x
+  cancel-in-progress: true
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: RPL0 RPL1 regressions and RPL2 physical survey
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in test_rpl0_core test_rpl1_motion test_rpl2_basins; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic \
+                -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+          echo RPL2_GCC_FOCAL_PASS
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discover MSVC
+        shell: pwsh
+        run: |
+          $p=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=& $p -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs -or !(Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat")) { throw 'MSVC unavailable' }
+          "RPL2_VS=$vs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Validate isolated RPL0 RPL1 RPL2
+        shell: cmd
+        run: |
+          call "%RPL2_VS%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          for %%T in (test_rpl0_core test_rpl1_motion test_rpl2_basins) do (
+            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if errorlevel 1 exit /b 1
+            %%T.exe
+            if errorlevel 1 exit /b 1
+          )
+          echo RPL2_MSVC_FOCAL_PASS
+  native-windows:
+    needs: [gcc, msvc]
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$env:GITHUB_SHA
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$env:GITHUB_SHA dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl2-10x-windows-native
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt

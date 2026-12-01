@@ -35,14 +35,16 @@ class ReservoirSystem {
 public:
     ReservoirSystem(sandbox::fluids::StaticRecipe recipe,
                     Material water,Material lava,
-                    std::size_t parcel_budget=512):
-        recipe_(recipe),core_(parcel_budget,48),motion_(core_) {
+                    std::size_t parcel_budget=512,Litres parcel_scale=1):
+        recipe_(recipe),core_(parcel_budget,48),motion_(core_),parcel_scale_(parcel_scale) {
+        require(parcel_scale_==1||parcel_scale_==10,"invalid diagnostic parcel scale");
         core_.add_material(std::move(water));
         core_.add_material(std::move(lava));
         primary_id_=recipe_.reservoir_id(recipe_.center_x,recipe_.center_z);
         core_.add_reservoir(pristine_lake(recipe_,recipe_.center_x,
                                            recipe_.center_z,"hydro:water",0));
     }
+    Litres parcel_scale()const{return parcel_scale_;}
     Core& core(){return core_;}
     const Core& core()const{return core_;}
     const MotionCore& motion()const{return motion_;}
@@ -114,7 +116,8 @@ public:
                 // 20 L fits a 3 m physical excavation and avoids >500
                 // tiny owners throttling genuine reservoir throughput.
                 // RPL0 still halves any geometry-blocked birth exactly.
-                opening.target_parcel_litres=20;
+                opening.target_parcel_litres=20*parcel_scale_;
+                opening.diagnostic_discharge_scale=static_cast<double>(parcel_scale_);
                 opening.wet_connection_certified=true;
                 if(known_outlets_.insert(id).second)core_.add_opening(opening);
                 else core_.recertify_opening(opening);
@@ -345,7 +348,8 @@ public:
                 o.sill_m=cert.spill_head_m;
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400;
-                o.target_parcel_litres=20;o.wet_connection_certified=true;
+                o.target_parcel_litres=20*parcel_scale_;o.wet_connection_certified=true;
+                o.diagnostic_discharge_scale=static_cast<double>(parcel_scale_);
                 core_.add_opening(o);
                 discovered.outlets.push_back(o.id);
                 spill_outlet_paths_[o.id]=cert.spill_paths[edge_i];
@@ -463,6 +467,7 @@ private:
     sandbox::fluids::StaticRecipe recipe_;
     Core core_;
     MotionCore motion_;
+    Litres parcel_scale_;
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<Id> known_outlets_;

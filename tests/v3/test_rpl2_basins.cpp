@@ -135,5 +135,25 @@ int main(){
         }
         assert(model.core().audit("hydro:water").exact());
     }
+    // Diagnostic payload and requested discharge both 10x; never mint mass.
+    {
+        auto normal=system();
+        ReservoirSystem accelerated(recipe(),{"hydro:water",1000,1},
+            {"hydro:lava",3000,15},128,10);
+        const Vec3 edit{recipe().center_x+recipe().radius,
+                        recipe().head-1,recipe().center_z};
+        assert(normal.on_edit(edit,1.5,false,7,dry)==1);
+        assert(accelerated.on_edit(edit,1.5,false,7,dry)==1);
+        const auto a=normal.core().step(0.05,7,dry);
+        const auto b=accelerated.core().step(0.05,7,dry);
+        assert(a.emitted_litres>0&&b.emitted_litres>=10*a.emitted_litres);
+        assert(b.emitted_litres<=10*a.emitted_litres+9);
+        assert(normal.core().parcels().front().litres==20);
+        assert(accelerated.core().parcels().front().litres==200);
+        assert(accelerated.core().audit("hydro:water").exact());
+        assert(normal.core().audit("hydro:water").exact());
+        std::cout<<"RPL2_DIAGNOSTIC_10X_PASS baseline="<<a.emitted_litres
+                 <<" diagnostic="<<b.emitted_litres<<" target=200L\n";
+    }
     std::cout<<"RPL2_BASINS_GCC_MSVC_FOCAL_PASS\n";
 }

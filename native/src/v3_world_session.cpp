@@ -376,7 +376,7 @@ bool V3WorldSession::enable_rpl2(WorldBootstrap *world) {
             recipe,sandbox::rpl::Material{water.id,water.density_kg_m3,
                                            water.viscosity_ratio},
             sandbox::rpl::Material{lava.id,lava.density_kg_m3,
-                                   lava.viscosity_ratio},512);
+                                   lava.viscosity_ratio},512,10);
         state_->rpl->set_revision(state_->core->revision());
         state_->rpl_enabled=true;
         state_->rpl_last_revision=state_->core->revision();
@@ -448,6 +448,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
     if(!rpl2_enabled())return d;
     try {
         const auto& simulation=*state_->rpl;
+        d["diagnostic_parcel_volume_multiplier"]=static_cast<int64_t>(simulation.parcel_scale());
+        d["diagnostic_target_parcel_litres"]=static_cast<int64_t>(20*simulation.parcel_scale());
         const auto& core=simulation.core();
         const auto water=core.audit("hydro:water");
         const auto lava=core.audit("hydro:lava");
