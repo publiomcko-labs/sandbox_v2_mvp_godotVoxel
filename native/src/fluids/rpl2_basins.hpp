@@ -117,7 +117,15 @@ public:
             const int sector=static_cast<int>(
                 std::llround(std::atan2(dz,dx)*180.0/pi/8.0));
             const Id id="rpl:lake-opening:"+std::to_string(sector);
-            for(double depth:{0.35,0.75,1.25,1.75}){
+            // 1x retains the historical reference geometry. In 10x,
+            // prefer the deepest ACTUALLY SDF-OPEN physical cut: the
+            // shallow 0.35m channel is a discharge bottleneck and cannot
+            // transmit 10x solely by increasing a numeric max_lps flag.
+            // A solid/UNKNOWN lower path is never accepted.
+            const std::array<double,4> depths=stress_scale_==10?
+                std::array<double,4>{1.75,1.25,0.75,0.35}:
+                std::array<double,4>{0.35,0.75,1.25,1.75};
+            for(double depth:depths){
                 const double y=recipe_.head-depth;
                 const Vec3 a{lake_edge.x,y,lake_edge.z};
                 const Vec3 b{outside.x,y,outside.z};
@@ -455,37 +463,45 @@ private:
     template<class Sampler>
     static double certified_source_aperture(Vec3 inside,Vec3 outside,
                   Vec3 normal,std::uint64_t rev,Sampler&& sample){
-        // A 3m physical brush can open more than the original 0.27m²
-        // nozzle. Sample every 0.25m along the actual mouth (not a route)
-        // and in two rings in its transverse cross-section. Never scale a
-        // source from a numeric 10x flag alone.
-        double proved=0.27;
+        // A submerged excavated channel is typically a wide, shallow
+        // slit, not a CIRCULAR hole. The old 0.93m-radius ring demanded
+        // free air above the real waterline and rejected ordinary 3m-wide
+        // trenches, leaving 10x at the same 0.27m² source throughput.
+        // Certify a bounded rectangle inside the ACTUAL existing cut.
+        // All SDF samples are known; the <20cm 3D grid spacing and
+        // >=0.18m clearance provide a conservative interior margin.
+        // UNKNOWN/solid never becomes extra flow area.
         const Vec3 tangent{-normal.z,0,normal.x};
         const Vec3 up{0,1,0};
         const double length=(outside-inside).norm();
-        const int segments=std::max(1,static_cast<int>(
-            std::ceil(length/0.25)));
-        for(double radius:{0.60,0.80,0.93}){
+        const int steps=std::max(1,static_cast<int>(
+            std::ceil(length/0.18)));
+        double proved=0.27;
+        const std::array<std::pair<double,double>,4> shapes={{
+            {0.65,0.16},{1.00,0.25},{1.35,0.36},{1.50,0.45}}};
+        for(const auto& [half_width,half_height]:shapes){
             bool valid=true;
-            for(int i=0;i<=segments&&valid;++i){
+            const int nx=std::max(1,static_cast<int>(
+                std::ceil(2*half_width/0.18)));
+            const int ny=std::max(1,static_cast<int>(
+                std::ceil(2*half_height/0.18)));
+            for(int t=0;t<=steps&&valid;++t){
                 const Vec3 mid=inside+(outside-inside)*
-                    (static_cast<double>(i)/segments);
-                for(double ring:{0.5,1.0}){
-                    for(int j=0;j<12;++j){
-                        const double angle=2*pi*j/12.0;
-                        const Vec3 at=mid+
-                            tangent*(radius*ring*std::cos(angle))+
-                            up*(radius*ring*std::sin(angle));
-                        const auto sdf=sample(at,rev);
-                        if(!sdf||!std::isfinite(*sdf)||*sdf<0.10){
+                    (static_cast<double>(t)/steps);
+                for(int x=0;x<=nx&&valid;++x)
+                    for(int y=0;y<=ny;++y){
+                        const double dx=-half_width+
+                            2*half_width*static_cast<double>(x)/nx;
+                        const double dy=-half_height+
+                            2*half_height*static_cast<double>(y)/ny;
+                        const auto sdf=sample(mid+tangent*dx+up*dy,rev);
+                        if(!sdf||!std::isfinite(*sdf)||*sdf<=0.18){
                             valid=false;break;
                         }
                     }
-                    if(!valid)break;
-                }
             }
             if(!valid)break;
-            proved=std::min(2.7,pi*radius*radius);
+            proved=std::min(2.7,4.0*half_width*half_height);
         }
         return proved;
     }
