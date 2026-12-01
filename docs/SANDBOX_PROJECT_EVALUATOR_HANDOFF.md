@@ -1,3 +1,7 @@
+## Decisão de orquestração — encerramento focal T4.b (2026-12-01)
+
+HEAD a2c7e196 e Actions reconfirmados, sem novos avanços. Prompt exclusivo emitido para caso positivo de corte parcial de link ocupado em GPU real, refúgio SDF certificado, aceitação, litros remapeados, continuidade remanescente e ledger exato. Reutilizar runtime 67afe132/Native 46659028471/artifact 15495140279; preservar provas válidas, conferir cobertura R5 restante, consolidar T4 após PASS, deixar T5 READY sem iniciá-la. Uma campanha focal, checkpoint WAITING_CI se necessário. Não alterar main/DFL5. Nenhuma alteração funcional nesta interação.
+
 ## Parecer independente — T4.a PASS GPU; conclusão T4.b pendente (2026-12-01)
 
 HEAD observado ca13dec402c4ff7a30f56a7b80869afd840efb68; nove commits desde e262442b. Runtime 67afe13242d7ef242b3da7f5eb48ba6a9d0647ce, Native 46659028471 PASS headless/GPU, artefato 15495140279, pin DLL 0EA1B5764A7758C0E5D468D15FD96B3FDEE9724F93B3E6DD56AAE46EBB0358E2. Diff só acrescenta instrumentação opt-in read-only em v3_world_session.cpp, testes, workflows/scripts/docs; nenhum solver alterado. Core amplo 46659780649 GCC PASS/MSVC cancelado, focal MSVC 46660909530 PASS. Core parcial positivo 400L, corte integral2394L, drenagem, dois spills, UNKNOWN, split/rejoin. Não confundir campanha ampla cancelada com PASS completo.
