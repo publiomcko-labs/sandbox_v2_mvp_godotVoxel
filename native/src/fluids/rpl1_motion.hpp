@@ -500,21 +500,12 @@ private:
             Vec3{-axes.x*0.7,-axes.y*0.7,0},
             Vec3{0,-axes.y*0.7,axes.z*0.7},
             Vec3{0,-axes.y*0.7,-axes.z*0.7}};
-        // A real signed distance field is 1-Lipschitz. If the centre
-        // clearance exceeds every test offset plus collision margin, the
-        // whole sampled body is provably free using ONE SDF query instead
-        // of re-reading 13 corners at each substep in open air.
-        const auto centre=query(position,revision);
-        if(!centre)return GeometryState::Unknown;
-        if(*centre<=margin){
-            if(first_blocker)*first_blocker=position;
-            return GeometryState::Solid;
-        }
-        const double reach=std::max({axes.x,axes.y,axes.z});
-        if(*centre>reach+margin)return GeometryState::Free;
+        // Loaded SDF residency is NOT guaranteed by 1-Lipschitz distance:
+        // a nearby chunk may still be UNKNOWN even when the center is air.
+        // Every extremal probe must remain known before movement is approved.
         bool has_unknown=false;
-        for(std::size_t i=1;i<offsets.size();++i){
-            const auto at=position+offsets[i];
+        for(const auto& offset:offsets){
+            const Vec3 at=position+offset;
             const auto val=query(at,revision);
             if(!val)has_unknown=true;
             else if(*val<=margin){
