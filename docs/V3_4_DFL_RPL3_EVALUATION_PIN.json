@@ -3,9 +3,9 @@
   "status": "NATIVE_PASS_GPU_PENDING",
   "human_acceptance": "NOT_ISSUED",
   "branch": "exp/v3-reservoir-parcels",
-  "native_commit": "3871d60cb14cebb46e9eda6c14f4e7a31f75cbf7",
-  "native_run": 46758436043,
-  "native_sha256": "26FD3ECD2D11EFE0ADC1D89C966E087CC431408F8B0A72CDEC7E1AD512CD54FB",
+  "native_commit": "8500c21547461c73ffdd7c7afa53b0b390a951f4",
+  "native_run": 46766985334,
+  "native_sha256": "00D460AFD0A5A63919AA0F69479DDB148B5DB7863050751D2D9812C80A16F93E",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
   "gpu_1x_run": null,
   "gpu_10x_run": null,
@@ -13,9 +13,11 @@
     1,
     10
   ],
-  "notes": "Immutable native extension GCC/MSVC/Godot PASS at 3871d60; exact post-build Object-typed GDScript visual hotfix 41F196 SHA independently passed real GPU 1x in 46760959586. Dedicated same-seed long-frame 1x/10x stress still NOT approved. No launcher or human claim until all gates.",
-  "native_artifact_id": 15546669501,
+  "notes": "RPL3 corrective physical shoreline cut candidate 8500c21 has focal GCC/MSVC, Windows native, Godot scene parser and physical real GPU 1x PASS in Action 46766985334; exact SHA DLL 00D460...; real A->B->C and zero self-return. Isolated same-script 1x/10x stress still NOT approved; human launcher remains blocked until both stress modes pass.",
+  "native_artifact_id": 15549159871,
   "visual_script_sha256": "41F19602A7FE097157860261E0E883D315BE23ACDB49735C7CE8B859586AFF2F",
   "gpu_1x_hotfix_run": 46760959586,
-  "gpu_1x_hotfix_artifact_id": 15547997050
+  "gpu_1x_hotfix_artifact_id": 15547997050,
+  "gpu_1x_native_run": 46766985334,
+  "gpu_1x_native_artifact_id": 15550957577
 }
