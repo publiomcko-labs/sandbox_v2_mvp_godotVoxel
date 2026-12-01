@@ -1,3 +1,14 @@
+## T5 — divisão operacional autorizada (2026-12-01)
+
+HEAD de referência 18a4291d4890c4481173d959fdeb807ce86c1cb9, runtime d87cd163001e014fca2f72f0f89fb611ca4de93f, Native 46684282186 PASS/artifact 15510060651. Último GPU 46687986053 FAIL basin/flat, artefato 15508568362; nenhuma campanha pendente. T5 IN_PROGRESS, T6 bloqueada.
+
+| Subtarefa | Estado | Escopo e saída |
+|---|---|---|
+| T5.a | READY_CORRECTION | Corrigir a abertura gravitacional inicial (horizontal_wet_suspended). Diagnosticar o percurso certificado/compactado, predicados de opening_ready, revisão e suporte ao longo da seção ocupável. Separar apoio físico e queda causal antes de admitir FIFO, sem atravessar sólidos, sem bloquear permanentemente saída viável; UNKNOWN conserva massa e reavalia. Reproduzir falha em teste Core focal, validar GCC/MSVC, Native pinado e os dois cenários GPU basin/flat com SDF e wet_spans. PASS exige fluxo positivo, transição fisicamente válida, ledger exato e nenhum trecho molhado horizontal suspenso; não basta esconder água, rejeitar abertura válida ou mudar fixture. Revalidar regressões diretamente afetadas. |
+| T5.b | BLOCKED_BY_T5A | Completar R2/R3 GPU: percurso longo quando geometria/água permitem (potencial >47m), descida até fundo real, espalhamento e poça autônoma, motivos físicos de parada, UNKNOWN/resume sem edição, caverna isolada seca. Reutilizar provas equivalentes de T5.a e anteriores; não repetir campanhas já válidas. Consolidar T5 somente após cobertura normativa e deixar T6 READY. |
+
+Próxima interação exclusivamente T5.a. Uma unidade de correção focal; Core focal/Native necessários para o binário corrigido e campanha GPU dedicada, sem suíte ampla redundante. Antes de campanhas demoradas registrar SHA/IDs/pins e checkpoint; acompanhar resultados dentro do limite da interação e, se necessário, persistir WAITING_CI para readback. Não iniciar T5.b/T6/DFL5/main. Se nova hipótese focal falhar, registrar diagnóstico e checkpoint, não repetir ajustes de coordenadas/timeout. Nenhum gate reduzido. Provas anteriores de T1–T4 mantidas como histórico válido para respectivas árvores, conferir impacto do novo código. Nenhuma alteração funcional nesta organização.
+
 ## Parecer independente — T5.a FAIL físico, correção focal necessária (2026-12-01)
 
 HEAD observado 97470b0b7e7dd34fee3f93d065bc9bbacfedbf0b; sete commits desde c18fe3e8. T5 GPU runs 46683017256/46683623005/46687986053 FAIL. Novo runtime d87cd163001e014fca2f72f0f89fb611ca4de93f, Native 46684282186 PASS, artefato 15510060651, pin DLL 8A8502056887DF33DFA718C11E7D8DDCC9E12CA069B6C9FE70EEFB4BE1234AC4. Core 46684282411 ambos cancelados; logs GCC/MSVC confirmam subprovas reach56.25m, UNKNOWN resume 99.75→108.75, B→C1014L, corte2394L, split16945L; não PASS global. Nenhuma run pendente.
