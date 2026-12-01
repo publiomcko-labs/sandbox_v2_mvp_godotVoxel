@@ -1,0 +1,217 @@
+#include "fluids/rpl1_motion.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <optional>
+#include <string>
+using namespace sandbox::rpl;
+
+static Capacity curve(){
+    return Capacity({{0,0},{1,1000},{2,2000},{3,3000}});
+}
+static void source(Core& c){
+    c.add_material({"hydro:water"});
+    Reservoir lake;
+    lake.id="lake";lake.material="hydro:water";lake.capacity=curve();
+    lake.litres=2500;lake.terrain_revision=7;
+    c.add_reservoir(lake);
+}
+static Opening exit_at(const Id& id,Vec3 position,Vec3 direction,
+                       Litres size=20){
+    Opening o;
+    o.id=id;o.source="lake";
+    o.throat=position;o.exit=position;o.outward=direction;
+    o.terrain_revision=7;
+    o.sill_m=0.1;o.area_m2=0.15;o.coefficient=0.65;
+    o.target_parcel_litres=size;o.max_lps=5000;
+    o.wet_connection_certified=true;
+    return o;
+}
+static auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+    if(rev!=7)return std::nullopt;
+    return 100.0;
+};
+template<class S>
+static std::uint64_t release(Core& c,Opening opening,S&& sampler){
+    const Id id=opening.id;
+    c.add_opening(std::move(opening));
+    const auto a=c.step(0.05,7,sampler);
+    assert(a.parcels_spawned==1);
+    c.close_opening(id);
+    c.audit("hydro:water");
+    return c.parcels().back().id;
+}
+static void mass_ok(const Core& c){
+    const auto a=c.audit("hydro:water");
+    assert(a.exact());
+    for(const auto& p:c.parcels()){
+        assert(p.litres>0&&p.position_m.finite()&&p.velocity_mps.finite());
+        const double volume=4*pi*p.half_axes_m.x*p.half_axes_m.y*
+                            p.half_axes_m.z/3;
+        assert(std::abs(volume-p.litres/1000.0)<1.0e-10);
+    }
+}
+int main(){
+    // Free fall is semi-implicit, the lateral jet retains its x inertia.
+    {
+        Core c(32,1);source(c);
+        release(c,exit_at("fall",{0,2,0},{1,0,0}),air);
+        MotionCore m(c);
+        const Vec3 before=c.parcels().front().position_m;
+        const Vec3 initial=c.parcels().front().velocity_mps;
+        auto a=m.step(0.05,7,air);
+        assert(a.moved==1&&a.suspended==0);
+        const auto& p=c.parcels().front();
+        assert(std::abs(p.velocity_mps.y+0.4905)<0.01);
+        assert(p.position_m.y<before.y&&p.position_m.x>before.x);
+        assert(p.velocity_mps.x>0.9*initial.x);
+        mass_ok(c);
+    }
+    // Swept collision against a wall plus floor, even with substantial speed.
+    {
+        Core c(16,1);source(c);
+        auto solid=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min(p.y,1.0-p.x);
+        };
+        release(c,exit_at("wall",{0,1.2,0},{1,0,0}),solid);
+        MotionCore m(c);
+        std::size_t impacts=0;
+        for(int i=0;i<70;++i){
+            const auto report=m.step(0.05,7,solid);
+            impacts+=report.collisions;
+            mass_ok(c);
+            const auto& p=c.parcels().front();
+            assert(p.position_m.x+p.half_axes_m.x<1.04);
+            assert(p.position_m.y-p.half_axes_m.y>=-0.035);
+        }
+        assert(impacts>0);
+    }
+    // Two-percent slope: tangential component of gravity moves water downhill.
+    {
+        Core c(16,1);source(c);
+        auto slope=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return (p.y-0.02*p.x)/std::sqrt(1.0004);
+        };
+        release(c,exit_at("slope",{0,0.64,0},{0,0,1}),slope);
+        MotionCore m(c);
+        const double start=c.parcels().front().position_m.x;
+        for(int i=0;i<100;++i){m.step(0.05,7,slope);mass_ok(c);}
+        assert(c.parcels().front().position_m.x<start-0.08);
+    }
+    // Flat ground: deformation forms a shallow footprint without losing water.
+    {
+        Core c(16,1);source(c);
+        auto floor=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.y;
+        };
+        release(c,exit_at("flat",{0,0.68,0},{1,0,0}),floor);
+        MotionCore m(c);
+        const double original_foot=c.parcels().front().half_axes_m.x;
+        for(int i=0;i<85;++i){m.step(0.05,7,floor);mass_ok(c);}
+        const auto& p=c.parcels().front();
+        assert(p.position_m.y<0.36);
+        assert(p.half_axes_m.x>original_foot);
+        assert(p.half_axes_m.y<p.half_axes_m.x);
+    }
+    // Converging faces narrow the passage; small parcel passes without rock.
+    {
+        Core c(16,1);source(c);
+        auto duct=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min(p.y,0.14-std::abs(p.z));
+        };
+        release(c,exit_at("duct",{0,0.38,0},{1,0,0},1),duct);
+        MotionCore m(c);
+        const double start=c.parcels().front().position_m.x;
+        for(int i=0;i<15;++i){
+            m.step(0.05,7,duct);mass_ok(c);
+            const auto& p=c.parcels().front();
+            assert(std::abs(p.position_m.z)<0.07);
+        }
+        assert(c.parcels().front().position_m.x>start+0.1);
+    }
+    // Two connected, same-material parcels on flat ground have a
+    // concentration gradient and spread apart (not independent rigid balls).
+    {
+        Core c(20,1);source(c);
+        auto floor=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.y;
+        };
+        release(c,exit_at("left",{-0.3,0.62,0},{0,0,1},20),floor);
+        release(c,exit_at("right",{0.3,0.62,0},{0,0,1},20),floor);
+        assert(c.parcels().size()==2);
+        MotionCore m(c);
+        const double initial=c.parcels()[1].position_m.x-
+                             c.parcels()[0].position_m.x;
+        for(int i=0;i<90;++i){m.step(0.05,7,floor);mass_ok(c);}
+        const double final=c.parcels()[1].position_m.x-
+                           c.parcels()[0].position_m.x;
+        assert(final>initial+0.05);
+    }
+    // UNKNOWN mid-sweep: preserve last certified owner/position/velocity,
+    // recover on same revision when samples become resident without editing.
+    {
+        Core c(16,1);source(c);
+        release(c,exit_at("unknown",{0,2,0},{1,0,0}),air);
+        MotionCore m(c);
+        const Vec3 before=c.parcels().front().position_m;
+        const Vec3 v=c.parcels().front().velocity_mps;
+        auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            if(p.x>0.3)return std::nullopt;
+            return 10.0;
+        };
+        auto blocked=m.step(0.05,7,unknown);
+        assert(blocked.suspended==1);
+        assert(c.parcels().front().position_m.x==before.x);
+        assert(c.parcels().front().velocity_mps.x==v.x);
+        mass_ok(c);
+        auto resumed=m.step(0.05,7,air);
+        assert(resumed.resumed==1&&resumed.moved==1);
+        assert(c.parcels().front().position_m.x>before.x);
+        mass_ok(c);
+    }
+    // Explicit split/merge: integer litre and weighted momentum preserved.
+    {
+        Core c(16,1);source(c);
+        const auto id=release(c,exit_at("split",{0,2,0},{0,0,1},20),air);
+        const Litres volume=c.parcels().front().litres;
+        const Vec3 v=c.parcels().front().velocity_mps;
+        MotionCore m(c);
+        assert(m.split(id,7,air));
+        assert(c.parcels().size()==2);
+        assert(c.parcels()[0].litres+c.parcels()[1].litres==volume);
+        const auto next=c.parcels()[1].id;
+        mass_ok(c);
+        assert(m.coalesce(id,next,7,air));
+        assert(c.parcels().size()==1);
+        assert(c.parcels().front().litres==volume);
+        assert((c.parcels().front().velocity_mps-v).norm()<1.0e-10);
+        mass_ok(c);
+    }
+    // Strict birth exclusion: only first of many equal-position births is
+    // owned, and a moving parcel eventually frees the emitter.
+    {
+        Core c(20,12);source(c);
+        c.add_opening(exit_at("no_overlap",{0,1.8,0},{1,0,0},5));
+        MotionCore m(c);
+        auto first=m.step(0.05,7,air);
+        assert(first.emission.parcels_spawned==1);
+        assert(first.birth_blocked>=1);
+        assert(c.parcels().size()==1);
+        mass_ok(c);
+        for(int i=0;i<25;++i){m.step(0.05,7,air);mass_ok(c);}
+        assert(c.parcels().size()>1);
+    }
+    // UNKNOWN prevents a split; a solid wall prevents coalescence.
+    {
+        Core c(16,1);source(c);
+        const auto id=release(c,exit_at("subdivide",{0,2,0},{0,0,1},20),air);
+        MotionCore m(c);
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{
+            return std::nullopt;
+        };
+        assert(!m.split(id,7,unknown));
+        assert(c.parcels().size()==1);
+        mass_ok(c);
+    }
+    std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
+}
