@@ -1456,7 +1456,56 @@ private:
                 compact.back()=p;
             else compact.push_back(p);
         }
-        certified_path=std::move(compact);
+        // R2/R3: a certified air corridor may cross an unsupported bank
+        // lip horizontally before its next verified vertical descent. The
+        // original A* proves air connectivity, NOT gravitational support.
+        // Bridge only the actual horizontal-to-vertical corner by a
+        // DOWNWARD SDF-certified edge; do not inject a target or receiver.
+        // If that falling diagonal intersects rock, keep the opening closed
+        // rather than admitting suspended water or cutting through solid.
+        std::vector<WorldPoint> gravity_path;
+        gravity_path.reserve(compact.size());
+        for(std::size_t i=0;i<compact.size();++i) {
+            if(i>0 && i+1<compact.size()) {
+                const auto a=compact[i-1],b=compact[i],c=compact[i+1];
+                const auto horizontal=std::hypot(b.x-a.x,b.z-a.z);
+                const auto vertical_h=std::hypot(c.x-b.x,c.z-b.z);
+                const bool descending_corner=
+                    std::abs(a.y-b.y)<0.02 && horizontal>=0.75 &&
+                    vertical_h<0.02 && c.y<b.y-0.35 &&
+                    radius_at(a)<recipe_.radius &&
+                    radius_at(b)>recipe_.radius;
+                if(descending_corner) {
+                    const auto outer=a+(b-a)*0.75;
+                    const auto below=WorldPoint{outer.x,outer.y-0.75,outer.z};
+                    double support=0;
+                    ++probes;
+                    if(!sdf.sample(below,rev,support)) {
+                        unknown=true;return false;
+                    }
+                    if(support>clearance) {
+                        // No solid or already-owned-water support beyond
+                        // the shore: the first wet route must descend.
+                        for(double t:{0.125,0.25,0.375,0.5,0.625,0.75,0.875}) {
+                            const auto p=a+(c-a)*t;
+                            double value=0;
+                            ++probes;
+                            if(!sdf.sample(p,rev,value)) {
+                                unknown=true;return false;
+                            }
+                            if(value<=clearance) {
+                                if(bad<0)bad=static_cast<int>(probes);
+                                last_value=value;
+                                return false;
+                            }
+                        }
+                        continue; // replace two supported-air edges with one fall
+                    }
+                }
+            }
+            gravity_path.push_back(compact[i]);
+        }
+        certified_path=std::move(gravity_path);
         bad=-1;last_value=1;
         return certified_path.size()>=2 && certified_path.size()<=48;
     }
