@@ -34,7 +34,7 @@ func configure(shared_material: StandardMaterial3D = null) -> void:
 
 # Collect exactly the connected wet footprint cell centers and four corners.
 # All probes retain UNKNOWN rather than inferring missing terrain from air.
-func _gather_surface_sdf(session:Node,world:Node,
+func _gather_surface_sdf(session:Object,world:Node,
         centers:Array,head:float,spacing:float) -> Dictionary:
     var seen:Dictionary={}
     var positions:=PackedVector3Array()
@@ -101,7 +101,7 @@ func _clip_cell(p:Vector2,h:float,size:float,
             polygon.append(corners[i].lerp(corners[n],t))
     return polygon
 
-func _build(owner:String,node:MeshInstance3D,session:Node,
+func _build(owner:String,node:MeshInstance3D,session:Object,
         world:Node,head:float) -> Dictionary:
     var g:Dictionary=session.rpl3_surface_cells(owner)
     if not bool(g.get("known",false)) or bool(g.get("truncated",false)):
@@ -135,7 +135,7 @@ func _build(owner:String,node:MeshInstance3D,session:Node,
     _triangles=triangles
     return {"revision":int(g.get("revision",-1)),"head":head}
 
-func update_snapshot(data:Dictionary,session:Node=null,
+func update_snapshot(data:Dictionary,session:Object=null,
         world:Node=null) -> void:
     if parcel_instances==null:
         return
