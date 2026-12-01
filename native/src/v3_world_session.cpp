@@ -236,6 +236,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
     ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
     ClassDB::bind_method(D_METHOD("dfl4_sdf_probe","world","position"), &V3WorldSession::dfl4_sdf_probe);
+    ClassDB::bind_method(D_METHOD("rpl2_sdf_probe","world","position"), &V3WorldSession::dfl4_sdf_probe);
     ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
     ClassDB::bind_method(D_METHOD("dfl3_set_gate","owner","open"), &V3WorldSession::dfl3_set_gate);
     ClassDB::bind_method(D_METHOD("open_dfl","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile","fluid_root","fluid_profile"), &V3WorldSession::open_dfl);
@@ -661,7 +662,8 @@ Dictionary V3WorldSession::dfl4_sdf_probe(
     Dictionary result;
     result["known"]=false;
     result["sdf"]=0.0;
-    if(!state_ || !state_->core || !state_->hydro_enabled ||
+    if(!state_ || !state_->core ||
+       (!state_->hydro_enabled && !state_->rpl_enabled) ||
        !world || !state_->bound_world ||
        state_->bound_world!=world->get_instance_id())
         return result;
