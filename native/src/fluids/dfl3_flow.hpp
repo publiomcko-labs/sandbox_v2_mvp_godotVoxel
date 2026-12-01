@@ -1210,12 +1210,40 @@ private:
                 merge_last_state_="SDF_"+measured.state;
                 continue;
             }
+            // The centroid of a rock-rimmed or crescent-shaped SDF
+            // component need not itself be air. Connectivity is proved
+            // by actual overlapped three-dimensional wet SDF cells, not
+            // distance to a possibly-solid centroid. The entire measured
+            // domain is already one face-connected BFS component.
+            struct WetCell {
+                std::int64_t x=0,y=0,z=0;
+                bool operator<(const WetCell& other) const {
+                    return std::tie(x,y,z)<
+                           std::tie(other.x,other.y,other.z);
+                }
+            };
+            const auto key=[](double x,double y,double z)->WetCell {
+                constexpr double unit=0.75;
+                return {static_cast<std::int64_t>(std::llround(x/unit)),
+                        static_cast<std::int64_t>(std::llround(y/unit)),
+                        static_cast<std::int64_t>(std::llround(z/unit))};
+            };
+            std::set<WetCell> measured_cells;
+            for(const auto& layer:measured.slices)
+                for(const auto& [x,z]:layer.centers_xz)
+                    measured_cells.insert(key(x,layer.head,z));
             bool includes_child=false;
-            for(const auto& layer:measured.slices) {
+            for(const auto& layer:fragment.domain.slices) {
                 for(const auto& [x,z]:layer.centers_xz) {
-                    if(std::hypot(x-fragment.domain.center_x,
-                                  z-fragment.domain.center_z)<=1.20) {
-                        includes_child=true;break;
+                    if(measured_cells.contains(key(x,layer.head,z))) {
+                        double current_sdf=0;
+                        // Both domain fingerprints must agree on one
+                        // NOW-OPEN physical volume at this revision.
+                        if(!sdf.sample({x,layer.head-0.375,z},
+                                       rev,current_sdf) ||
+                           current_sdf<=0.16)continue;
+                        includes_child=true;
+                        break;
                     }
                 }
                 if(includes_child)break;

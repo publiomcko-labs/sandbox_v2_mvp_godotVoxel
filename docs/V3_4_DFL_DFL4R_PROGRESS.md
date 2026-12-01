@@ -209,3 +209,7 @@ O benchmark histórico estava pinado a runtime DFL4 de antes do redesign e exigi
 ## F9 R6 — diagnóstico sempre ativo e status causal do corte
 
 F9 passa a capturar os 128 últimos comandos hidráulicos por padrão, sem variável especial; inclui ID/posição/raio/op/revisão/status, UTC, relógio monotônico, duração e reason. Exporta runtime hashes, último step, snapshot nativo com `sealed_by_terrain`, `portal_open`, quantidade de segmentos FIFO e `merge_last_state`. Os timings completos específicos de cada abertura (aceitação→primeiro litro/primeira malha) ainda exigem instrumentação própria; esta melhoria parcial NÃO aprova R6.
+
+## R5 rejoin — correção da falsa exclusão pelo centroide
+
+Core Action 46616751196 falhou com diagnóstico preciso `SDF_no_connection_to_child_component`, após split de 16.945L. O algoritmo antes considerava o reservatório-filho dentro do novo domínio apenas se uma célula distasse até 1,20m do seu centroide (que pode estar em **rocha** ou fora da sub-bacia irregular). O teste de reunião agora exige uma célula volumétrica comum nas footprints SDF certificadas de pai e filho, em x/y/z quantizados a 0,75m, e reamostra o SDF real dessa célula no revision atual para confirmar ar. Só então, se capacidade C(h) comportar a soma inteira das duas massas, executa transferência+aposentadoria em epoch atômico. Isso é prova física de conectividade estritamente melhor, não autorização por proximidade geométrica. GCC/MSVC pendentes.
