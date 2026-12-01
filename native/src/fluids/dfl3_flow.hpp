@@ -1255,7 +1255,34 @@ private:
                 if(includes_child)break;
             }
             if(!includes_child) {
-                merge_last_state_="SDF_no_connection_to_child_component";
+                // One bounded trace at the failed edit, distinguishing
+                // a genuinely disjoint SDF volume from survey alignment.
+                double min_x=1e9,max_x=-1e9,min_z=1e9,max_z=-1e9;
+                for(const auto& c:measured.wet_connected_cells) {
+                    const double x=route.receiver.x+0.75*c.x;
+                    const double z=route.receiver.z+0.75*c.z;
+                    min_x=std::min(min_x,x);
+                    max_x=std::max(max_x,x);
+                    min_z=std::min(min_z,z);
+                    max_z=std::max(max_z,z);
+                }
+                double wall_sdf=0;
+                const bool wall_known=sdf.sample(
+                    {97.75,-0.75,20.0},rev,wall_sdf);
+                merge_last_state_=
+                    "SDF_no_connection_to_child_component"+
+                    std::string(" component_3d_cells=")+
+                    std::to_string(measured.wet_connected_cells.size())+
+                    " measured_x="+std::to_string(min_x)+":"+
+                    std::to_string(max_x)+
+                    " measured_z="+std::to_string(min_z)+":"+
+                    std::to_string(max_z)+
+                    " child_center="+std::to_string(fragment.domain.center_x)+
+                    ":"+std::to_string(fragment.domain.center_z)+
+                    " child_layers="+std::to_string(fragment.domain.slices.size())+
+                    " bottom="+std::to_string(bottom)+
+                    " top="+std::to_string(top)+
+                    " wall_air="+std::to_string(wall_known?wall_sdf:-999.0);
                 continue;
             }
             const Litres mass=checked_sum(a.litres,b.litres);
