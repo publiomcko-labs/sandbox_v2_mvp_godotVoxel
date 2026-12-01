@@ -478,8 +478,14 @@ func _capture(kind:String) -> void:
         # Target a measured wet triangle when available.
         var wet_triangles:PackedVector3Array=split_surface if kind=="split" or kind=="chain" else receiver_surface
         if wet_triangles.size()>=3:
-            var tri_index:int=3*int(floor(
-                float(wet_triangles.size()-3)/6.0))
+            # Two basins screenshots must depict genuinely different
+            # physical viewpoints. Previously both kinds reused the same
+            # halfway triangle and maximized the same camera score, so
+            # their PNG hashes and camera pose were IDENTICAL.
+            var target_triangle:int=int(floor(
+                float(wet_triangles.size()/3-1)*
+                (0.75 if kind=="lateral" else 0.30)))
+            var tri_index:int=3*target_triangle
             target=(wet_triangles[tri_index]+wet_triangles[tri_index+1]+
                 wet_triangles[tri_index+2])/3.0+Vector3(0,0.12,0)
         # The former camera target was sampled from an SDF-clipped
@@ -526,6 +532,10 @@ func _capture(kind:String) -> void:
                         var candidate:Vector3=target+direction*float(reach)+Vector3.UP*float(height)
                         if not _sdf_clear_ray(candidate,target):
                             continue
+                        if kind=="lateral" and _basin_mode and _camera_viewpoints.size()>0:
+                            var prior_eye:Vector3=_camera_viewpoints.back()["eye"]
+                            if candidate.distance_to(prior_eye)<1.25:
+                                continue
                         var score:float=float(height)*2.0+float(reach)
                         if score>best_score:
                             best_score=score
@@ -789,6 +799,14 @@ func _process(_delta:float) -> void:
             elif _screenshots.size()==2 and not _capture_in_flight:
                 if _sdf_verified_camera_views<2:
                     _fail("DFL4R_B_CAMERAS_NOT_SDF_CERTIFIED")
+                    return
+                var first_eye:Vector3=_camera_viewpoints[0]["eye"]
+                var second_eye:Vector3=_camera_viewpoints[1]["eye"]
+                if first_eye.distance_to(second_eye)<1.25:
+                    _fail("DFL4R_B_DUPLICATE_GPU_CAMERA_POSES")
+                    return
+                if FileAccess.get_sha256(_screenshots[0])==FileAccess.get_sha256(_screenshots[1]):
+                    _fail("DFL4R_B_IDENTICAL_GPU_SCREENSHOTS")
                     return
                 print("DFL4R_GPU_NATURAL_B_FIRST_OWNER_PASS owner=",
                     _first_receiver," litres=",_basin_owner_litres,
