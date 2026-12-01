@@ -237,7 +237,7 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     var command:=_next_command
     if not running or saving or closing:
         return "deferred"
-    if dfl_enabled and not dfl_flow_enabled and not dfl_benchmark_wet_edits and not fluid_config.is_empty():
+    if dfl_enabled and not dfl_flow_enabled and not rpl_enabled and not dfl_benchmark_wet_edits and not fluid_config.is_empty():
         # Until DFL3, wet edits must not corrupt the implicit initial fluid state.
         var wet := false
         if fluid_layer != null:
