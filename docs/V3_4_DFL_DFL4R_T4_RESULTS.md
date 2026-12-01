@@ -1,6 +1,10 @@
+## T4.b — complemento GPU positivo e fechamento do R5 (2026-12-01)
+
+**PASS_FUNCTIONAL_R5_SCOPED**; consultar resumo vigente em TASKS/PROGRESS. Ação GPU T4.b [46665817101](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46665817101) `success`, artefato [15496752261](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46665817101/artifacts/15496752261). Native `46659028471` / artefato `15495140279`, DLL hash `0EA1B5764A7758C0E5D468D15FD96B3FDEE9724F93B3E6DD56AAE46EBB0358E2`, GPU GTX1050 Ti. `edit accepted` em `(99.375,-2.625,25.16)`, raio1.5, rev19→20; SDF read-only prevê seção parcialmente reduzida de 1→0.5 e confirma 15 centros/midpoints restantes no corredor. FIFO `4269→4205L`, B `4191→4255L`, A `26374886→26374886L`, delta conjunto exatamente zero; Cmax de B `52209→49145L` sem excesso; portal e trecho aberto, 18 segmentos preservados, `sealed_by_terrain=false`. Após edição, +169L admitidos, +217L entregues, ledger exato. Fonte/hashes verificados antes da GPU. Ação preliminar `46664746933` falhou por exclusão arbitrária no harness de seções 0.175m, sem efetuar nenhum sólido; correção apenas no harness, não no solver. T4.a continua validada pela ação `46661765572`; Core/MSVC focal pela `46660909530`. T4 e R5 aprovadas **somente no escopo funcional automatizado**, não DFL4 global, visual T6 ou regressões/performance T7. T5 READY, não iniciada.
+
 # DFL4-R T4 — execução funcional R5, provas e limite de cobertura
 
-Data: 2026-12-01. Branch exclusiva `v3/fluid-layer`. **T4.a: PASS_GPU_REAL** (occupancy, split/rejoin, integral cut). **T4.b: CORE_PASS / GPU_PARTIAL_SDF_PENDING**; não declarar que toda T4/R5 passou em GPU. DFL4 continua `IN_PROGRESS`, sem iniciar T5/DFL5/main.
+Data: 2026-12-01. Branch exclusiva `v3/fluid-layer`. **T4.a: PASS_GPU_REAL** (occupancy, split/rejoin, integral cut). **T4.b: PASS_GPU_REAL (corte parcial positivo; evidência abaixo)**. T4/R5 PASS_FUNCTIONAL_AUTOMATED_SCOPED; DFL4 global continua IN_PROGRESS. DFL4 continua `IN_PROGRESS`, sem iniciar T5/DFL5/main.
 
 ## Evidência e identidade
 
@@ -32,8 +36,8 @@ O novo ensaio usa o mesmo SDF VoxelTools e os mesmos 19 brushes de B + 7 de ampl
 - GCC: `DFL4_A_TWO_SHORES_PASS outlets=2 admitted=6807` (duas saídas do mesmo lago); GCC/MSVC: `DFL4R_MULTI_SPILL_DISJOINT_B_C_PASS` dois spills simultâneos, overlap 0, C 1014L.
 - Core `DFL4R_REAL_B_WET_ADD_CONSERVATIVE_PASS` de construção em receptor molhado, e GPU B lateral 52209→83476L de capacidade antes do split.
 - GCC/MSVC: `DFL4R_UNKNOWN_NO_EDIT_RESUME_PASS` mesmo revision sem novo edit; split/merge C++ `DFL4R_SDF_SPLIT_CONSERVATIVE_PASS` child 16945L + `DFL4R_SDF_REJOIN_SAME_OWNER_PASS`.
-- **Limite de prova**: o remapeamento parcial de FIFO com refúgio é positivo no Core e a proteção SDF pré-edição é exercida pelo full cut em GPU, mas o cenário de **partial cut com refúgio SDF positivo no mesmo E2E GPU** não foi executado. Não afirmar que todos os subcasos têm equivalência de GPU.
+- **Cobertura atualizada**: corte parcial SDF positivo em GPU provado em 46665817101, com fluxo remanescente e refúgio B; testes Core e demais provas GPU mantidos sem repetição. Não extrapolar para geometria mundial arbitrária.
 
 ## Continuidade restrita à T4
 
-`T4.a=PASS_GPU_REAL`. `T4.b=PARTIAL_CORE_PASS_GPU_PHYSICAL_PARTIAL_PENDING`; `T4=IN_PROGRESS` até um caso real de corte parcial certificado em GPU, sem deslocar a barreira e sem testar por tentativa e erro. Próxima ação, somente numa interação autorizada: usar o footprint SDF e segmento FIFO existente para selecionar geometria parcial fisicamente conhecida, provar deslocamento do FIFO para owner com capacidade e manter o ledger; a recusa correta por UNKNOWN/sem refúgio permanece negativa. Não repetir R5 split/rejoin já aprovado sem mudança de fonte. Preservar T1 PASS, T2 SKIP, T3 diagnóstico. Não iniciar T5, DFL5, main nem declarar aceitação humana.
+`T4.a=PASS_GPU_REAL`; `T4.b=PASS_GPU_REAL`; `T4=PASS_FUNCTIONAL_R5_SCOPED`; `R5=PASS_FUNCTIONAL_AUTOMATED_SCOPED`. Próxima tarefa `T5=READY` em outra interação, sem iniciá-la agora. DFL4 permanece IN_PROGRESS, T6/T7/aceite humano pendentes; DFL5/main proibidos.
