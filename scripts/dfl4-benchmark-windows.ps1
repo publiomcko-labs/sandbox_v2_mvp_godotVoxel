@@ -8,8 +8,9 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $project=Join-Path $root 'godot'
 $godot=Join-Path $root '.tools/godot.exe'
 $dll=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
-if(!(Test-Path $godot) -or !(Test-Path $dll)){throw 'DFL4R R7 missing pinned runtime'}
+if(!(Test-Path $godot) -or !(Test-Path $dll)){throw 'DFL4R R7 pinned runtime missing'}
 if((Get-Process -Id $PID).SessionId -eq 0){throw 'DFL4R R7 interactive GPU required'}
+if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){throw 'DFL4R R7 concurrent Godot process'}
 Add-Type -AssemblyName System.Windows.Forms
 $screen=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 if($screen.Width -lt 1920 -or $screen.Height -lt 1080){throw 'DFL4R R7 1080p GPU required'}
@@ -20,8 +21,12 @@ New-Item -ItemType Directory -Force $cache|Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     "res://sandbox_native.gdextension"+[Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
 $completed=@()
+# Each case shares geometry/recipe/brushes and the exact runtime DLL.
+# dfl_off: hydro solver OFF, DFL material visual mesh OFF, but SAME
+# terrain-generated DFL recipe and VoxelTool SDF for strictly comparable edits.
+# dfl3: solver ON, DFL4 survey OFF. dfl4: solver + DFL4 survey ON.
 foreach($scenario in @('static','active')) {
-  foreach($case in @('off','on')){
+  foreach($case in @('dfl_off','dfl3','dfl4')){
     $dir=Join-Path (Join-Path $report $scenario) $case
     $worlds=Join-Path $dir 'worlds'
     New-Item -ItemType Directory -Force $worlds|Out-Null
@@ -32,8 +37,9 @@ foreach($scenario in @('static','active')) {
     $env:V3_GEOLOGY_PROFILE='earth:temperate'
     $env:V3_CAVE_PROFILE='karst:natural'
     $env:V3_CAVE_SPAWN='90,22,20'
-    $env:DFL4_DOMAIN_MODE=$(if($case -eq 'on'){'1'}else{'0'})
-    $env:DFL3_MODE='survey_on'
+    $env:DFL4_DOMAIN_MODE=$(if($case -eq 'dfl4'){'1'}else{'0'})
+    $env:DFL3_MODE=$(if($case -eq 'dfl_off'){'survey_off'}else{'survey_on'})
+    $env:DFL4_BENCH_BASELINE=$(if($case -eq 'dfl_off'){'dfl_off'}else{''})
     $env:DFL4_BENCH_CASE=$(if($scenario -eq 'active'){'basin'}else{'static'})
     $env:DFL4_NORMAL_BRUSH='1'
     $expectedEdits=$(if($scenario -eq 'active'){19}else{0})
@@ -53,8 +59,8 @@ foreach($scenario in @('static','active')) {
         throw "DFL4R_R7_TIMEOUT scenario=$scenario case=$case dir=$dir"
     }
     $p.WaitForExit()
-    Get-Content -LiteralPath $stdout|Select-Object -Last 7
-    Get-Content -LiteralPath $stderr|Select-Object -Last 7
+    Get-Content -LiteralPath $stdout|Select-Object -Last 5
+    Get-Content -LiteralPath $stderr|Select-Object -Last 5
     if($p.ExitCode -ne 0 -or !(Test-Path $env:DFL3_JSON) -or
        !(Test-Path $env:DFL3_CSV) -or
        !(Select-String -LiteralPath $stdout -SimpleMatch 'DFL3_GAME_FIXTURE_PASS') -or
@@ -64,9 +70,10 @@ foreach($scenario in @('static','active')) {
     $meta=Get-Content -LiteralPath $env:DFL3_JSON -Raw|ConvertFrom-Json
     if($meta.status -ne 'PASS' -or $meta.frames -lt 1000 -or
        $meta.edits_accepted -ne $expectedEdits -or
-       $meta.edits_actually_accepted+$meta.edits_legitimate_no_effect -ne $expectedEdits -or
+       ($meta.edits_actually_accepted+$meta.edits_legitimate_no_effect) -ne $expectedEdits -or
        ($scenario -eq 'active' -and $meta.edits_actually_accepted -lt 1) -or
-       !$meta.native_snapshot.ledger_exact){
+       ($case -ne 'dfl_off' -and !$meta.native_snapshot.ledger_exact) -or
+       ($case -eq 'dfl_off' -and $meta.mode -ne 'survey_off')){
         throw "DFL4R_R7_EVIDENCE_FAIL scenario=$scenario case=$case dir=$dir"
     }
     $completed+=("$scenario/$case")
@@ -74,6 +81,8 @@ foreach($scenario in @('static','active')) {
 }
 $environment=[ordered]@{
   commit=(& git -C $root rev-parse HEAD).Trim()
+  native_source_commit='ca874bf322a36aa599f4fbc84151e89737c99bdf'
+  native_source_run=46620982873
   native_sha256=(Get-FileHash $dll -Algorithm SHA256).Hash
   godot_sha256=(Get-FileHash $godot -Algorithm SHA256).Hash
   cpu=@(Get-CimInstance Win32_Processor|ForEach-Object Name)
@@ -84,11 +93,13 @@ $environment=[ordered]@{
   measured_s=34
   seed=20261119
   scenarios=@($completed)
-  comparison='static+active matched pairs; DFL4 classifier ON/OFF with DFL3 base active'
-  workload='static no edits; active 19 identical SDF-known 1.5m player excavations for real finite B'
-  limits='R7 incremental DFL4-versus-DFL3 only; full DFL-off baseline remains separately required'
+  comparison='Full DFL hydraulic+visual OFF versus DFL4 ON; separately incremental DFL3 versus DFL4'
+  terrain='same DFL recipe-generated terrain, seed, geology/caves and VoxelTool SDF in all cases'
+  workload='static 0 edits; active 19 identical 1.5m normal player excavations for a real finite B'
+  limitations=@('frame-start intervals; not DXGI presentation timestamps',
+                'DFL procedural terrain recipe retained in OFF to guarantee identical geometry')
 }
 $environment|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $report 'environment.json') -Encoding UTF8
 & python.exe (Join-Path $root 'scripts/dfl4_reduce.py') --root $report
 if($LASTEXITCODE -ne 0){throw "DFL4R_R7_FAIL report=$report"}
-Write-Host "DFL4R_R7_INCREMENTAL_PASS report=$report"
+Write-Host "DFL4R_R7_FULL_AND_INCREMENTAL_PASS report=$report"

@@ -22,6 +22,14 @@ func _boot() -> void:
     var runtime = scene.instantiate()
     runtime.dfl_flow_enabled = active
     runtime.dfl_benchmark_wet_edits = not active
+    # True no-liquid comparator, while retaining identical DFL procedural
+    # terrain/seed/mod recipe in every arm; disabled both solver and mesh.
+    if OS.get_environment("DFL4_BENCH_BASELINE") == "dfl_off":
+        if active:
+            push_error("DFL4R baseline must not run DFL3/DFL4 hydraulic solver")
+            quit(6)
+            return
+        runtime.dfl_water_visible = false
     root.add_child(runtime)
     if (not runtime.running or runtime.world.has_node("Water")
             or runtime.fluid_config.is_empty() or runtime.terrain==null):
