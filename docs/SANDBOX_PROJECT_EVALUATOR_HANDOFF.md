@@ -2,6 +2,10 @@
 
 ## Parecer independente — DFL4-R terceira execução (2026-12-01)
 
+### Decisão de orquestração — continuação para encerramento DFL4-R
+
+Prompt emitido a partir de 3994903e: preservar Core 46621905667 e Native/GPU 46620982873, reutilizar artefato 15473636191 se identidade preservada; fechar gates GPU R2/R4/R5, inspeção visual e F9/latências R6, benchmark estático/ativo R7 com baseline integral DFL-off além do incremental, pins e preflight final do launcher, relatório/contrato/PROGRESS/CONTINUATION/handoff. Evitar redesenho ou testes redundantes; loop autônomo até conclusão automatizável ou bloqueio real; avaliação humana posterior; DFL5/main proibidos. Nenhuma nova evidência funcional nesta interação de formulação de prompt.
+
 HEAD observado 4adf582cfeec0b4500e4c33f630928a05cc52711; 22 commits desde 1288f8cf. Último Native/GPU ca874bf322a36aa599f4fbc84151e89737c99bdf, run 46620982873 PASS, artefato nativo 15473636191, anexo 15472459777, GPU 15472739953 (disponíveis). Core 46621905667 GCC/MSVC PASS em 4adf582c, logs confirmam corte integral FIFO atômico/reabertura 2394L, seis brushes sólidos aceitos, split filho 16945L, rejoin, A→B→C 1014L, dois spills simultâneos e overlap=0. Teste rejoin distingue fenda CSG insuficiente da passagem realmente alargada; não exige inversão perfeita de CSG. Contrato DFL4 IN_PROGRESS, next_stage DFL4; nenhuma run pendente observada. R5 avanço estrutural comprovado Core, não gate GPU completo.
 
 Native/GPU 46620982873 aprovou três cenários independentes: anexo original, legacy_annex negativo 13 brushes (27 amostras de rocha distal, sem B fictícia), B independente positivo 19 brushes aceitos/1350L/52209L. A antiga regressão de certificação foi resolvida por classificação física e substituição da expectativa impossível; não confundir PASS deste job com chain/split/merge GPU, que continuam pendentes. F9 registra histórico e métricas causais por rota, mas cobertura de latency por abertura e screenshots ainda não avaliadas independentemente.
