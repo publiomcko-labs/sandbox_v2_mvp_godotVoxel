@@ -72,7 +72,12 @@ int main(){
         const auto head_m=fluid.core().reservoir(basin).head();
         // The incoming wet reach ends at x≈96; the 1.5m full-height
         // wall must be downstream of its occupied FIFO, not through it.
-        const WorldPoint wall{98.85,head_m-0.15,20.0+side};
+        // Place the dividing wall near the middle of B's measured
+        // x~94.5..100.7 footprint. x=98.85 left only 0.35m of
+        // downstream SDF air after a 1.5m brush: too narrow to own
+        // even one partition cell. x=97.75 leaves both ~1.5m lobes,
+        // while preserving >1.5m clearance from inlet x=96.
+        const WorldPoint wall{97.75,head_m-0.15,20.0+side};
         const auto preview=fluid.preflight(
             wall,1.5,true,terrain.revision,terrain);
         std::cerr<<"DFL4R_SPLIT_WALL preflight at=("
