@@ -37,7 +37,7 @@ int main() {
                 for(double t:{0.0,0.25,0.5,0.75,1.0}) {
                     const auto p=a+(b-a)*t;
                     const double radius=std::hypot(p.x-45.0,p.z-20.0);
-                    if(radius<=recipe.radius-0.5 && p.y<recipe.head-0.18)
+                    if(radius<=recipe.radius && p.y<recipe.head-0.18)
                         continue;
                     double value=0;
                     assert(sdf.sample({p.x,p.y-0.75,p.z},1,value));

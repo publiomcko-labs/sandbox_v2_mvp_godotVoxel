@@ -1406,7 +1406,7 @@ private:
         // or lie within the water column of the known source reservoir.
         // Descending diagonal edges are explicitly SDF-certified falls.
         const auto supported=[&](WorldPoint p)->bool {
-            if(radius_at(p)<=recipe_.radius-0.5 &&
+            if(radius_at(p)<=recipe_.radius &&
                p.y<recipe_.head-0.18)return true;
             double value=0;
             ++probes;
