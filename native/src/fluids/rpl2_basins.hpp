@@ -189,9 +189,15 @@ public:
                 contact=underneath && std::isfinite(*underneath) &&
                         *underneath>=-0.12 && *underneath<=0.26;
             }
+            // Contact with several converging rock faces may not have a
+            // single upwards normal. Repeated inelastic blocked sweeps are
+            // also a physical contact witness, never a basin certificate.
+            const bool contact_blocked=
+                state->second.blocked_contact_ticks>=6;
             const bool candidate=
                 state->second.phase==MotionPhase::SettlingCandidate ||
-                (contact && parcel.velocity_mps.norm()<3.0);
+                ((contact || contact_blocked) &&
+                 parcel.velocity_mps.norm()<3.0);
             if(!candidate)continue;
             // A partly excavated channel is not a stable SDF catchment.
             // Wait for 20 actual RPL physics ticks since the last accepted
