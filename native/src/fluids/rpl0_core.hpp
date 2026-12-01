@@ -225,7 +225,12 @@ public:
         const Litres owned=add_exact(owned_parcels_.at(p.material),-accepted);
         const Litres destination=add_exact(r.litres,accepted);
         if(remain==0){
-            parcels_.erase(parcels_.begin()+static_cast<std::ptrdiff_t>(index));
+            // Ownership is ID-based, not vector-position-based. Swap-and-pop
+            // makes repeated basin absorption O(P), not O(P^2) shifts.
+            // ReservoirSystem revisits this slot to process the moved owner.
+            if(index+1<parcels_.size())
+                parcels_[index]=std::move(parcels_.back());
+            parcels_.pop_back();
         }else{
             // A partially accepted ellipsoid must shrink with exactly the
             // cubic volume ratio; never let a 200L rigid shape represent 1L.
