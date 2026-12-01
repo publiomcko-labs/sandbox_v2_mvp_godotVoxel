@@ -1,5 +1,5 @@
 # V3.4 — RPL: Reservatórios e Parcelas Lagrangianas
-Data: 2026-12-01. Estado **EXPERIMENT_PLANNED / RPL0_EXECUTION_PROMPT_ISSUED / NOT_VALIDATED**.
+Data: 2026-12-01. Estado **RPL0_CORE_FOCAL_PASS / REAL_SDF_INTEGRATION_NOT_VALIDATED**.\n> Checkpoint experimental RPL0: [resultados, limitations and continuity](V3_4_DFL_RPL0_RESULTS.md). GCC/MSVC focal PASS ([Actions 46713792795](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46713792795)); RPL1 not started. This annotation applies only to the isolated experimental branch.
 Proprietário propôs transporte de volumes por entidades móveis deformáveis, gravitacionais, com conversão automática para reservatórios em repouso. Este documento projeta uma alternativa; RPL0 tem escopo experimental definido na decisão abaixo, sem alterar o contrato DFL4-R, autorizar migração automática ou promover outra arquitetura. Preservar branch v3/fluid-layer, runtime bc0fc100a88150616ec262acd3be6b5bde97d8d5, Native 46691280048/artifact15513830645, T5.a/b aprovadas no escopo automatizado; T6–T8 HOLD_HUMAN_FLOW_REVIEW, DFL5/main proibidos. HEAD referência c6f55ace7102206fababca96107877f14d70dbc2; FastFlowTest preflight 46706875287 PASS (preparação, não gameplay). Nenhum código funcional ou novo Action nesta análise.
 
 ## Decisão de execução experimental — RPL0 (2026-12-01)
