@@ -69,12 +69,19 @@ func _complete_focal_stability(reason:String,code:int)->void:
         min_fps=minf(min_fps,float(entry.get("fps",0.0)))
         peak_sdf_ms=maxf(peak_sdf_ms,float(entry.get("sdf_ms",0.0)))
         peak_queries=maxi(peak_queries,int(entry.get("sdf_queries",0)))
+    var early_reference:float=0.0
+    for i in range(mini(3,_perf.size())):
+        early_reference=maxf(early_reference,
+            float(_perf[i].get("fps",0.0)))
+    var late_relative:float=min_fps/maxf(1.0,early_reference)
     var last:Dictionary=_snap()
     var scale:int=int(OS.get_environment("RPL3_STRESS_SCALE"))
     if scale!=10:
         scale=1
     report["rpl3_stability"]={
         "scale":scale,"min_tail_fps":min_fps,
+        "early_reference_fps":early_reference,
+        "late_over_early_fps":late_relative,
         "max_tail_sdf_ms":peak_sdf_ms,"max_tail_sdf_queries":peak_queries,
         "last_parcels":last.get("parcels",[]).size(),
         "cold_owners":last.get("basins",[]).size(),
@@ -83,6 +90,8 @@ func _complete_focal_stability(reason:String,code:int)->void:
         "two_or_more_distinct_owners":bool(report["chain_seen"])
     }
     report["rpl3_perf_samples"]=_perf
+    if runtime.rpl_diagnostic_layer!=null:
+        report["rpl3_render"]=runtime.rpl_diagnostic_layer.get_report()
     var evidence_dir:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
     if not evidence_dir.is_empty():
         await process_frame
@@ -93,7 +102,8 @@ func _complete_focal_stability(reason:String,code:int)->void:
             if visual.save_png(screenshot)==OK:
                 report["rpl3_screenshot"]=screenshot
     if scale==10 and (
-            min_fps<20.0 or peak_sdf_ms>100.0 or peak_queries>50000):
+            min_fps<20.0 or late_relative<0.60 or
+            peak_sdf_ms>100.0 or peak_queries>50000):
         super._finish("RPL3_10X_PROGRESSIVE_COST_UNACCEPTABLE",32)
         return
     if scale==10 and float(
