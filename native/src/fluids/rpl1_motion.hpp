@@ -203,8 +203,10 @@ public:
             }
             const Vec3 movement=velocity*dt;
             const double dist=movement.norm();
-            // Moving support points; 5cm continuous spatial bound.
-            const int pieces=std::max(1,static_cast<int>(std::ceil(dist/0.04)));
+            // Moving support points; <=15mm certified swept bound. The
+            // half-segment SDF margin must remain below the resting gap;
+            // otherwise tangential flow falsely collides with flat ground.
+            const int pieces=std::max(1,static_cast<int>(std::ceil(dist/0.015)));
             if(pieces>256){
                 state.phase=MotionPhase::WorkDeferred;
                 ++report.work_deferred;
