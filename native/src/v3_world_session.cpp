@@ -373,11 +373,15 @@ bool V3WorldSession::enable_rpl2(WorldBootstrap *world) {
                     "RPL2 pinned static lake capacity mismatch");
         const auto water=ct::compile_fluid_material(*state_->snapshot,"hydro:water");
         const auto lava=ct::compile_fluid_material(*state_->snapshot,"hydro:lava");
+        // 10x exists ONLY as an opt-in, isolated human/runner stress
+        // experiment. No import from the historical 10x branch.
+        const char* scale_env=std::getenv("RPL3_STRESS_SCALE");
+        const int stress=(scale_env&&std::string(scale_env)=="10")?10:1;
         state_->rpl=std::make_unique<sandbox::rpl::ReservoirSystem>(
             recipe,sandbox::rpl::Material{water.id,water.density_kg_m3,
                                            water.viscosity_ratio},
             sandbox::rpl::Material{lava.id,lava.density_kg_m3,
-                                   lava.viscosity_ratio},512);
+                                   lava.viscosity_ratio},512,stress);
         state_->rpl->set_revision(state_->core->revision());
         state_->rpl_enabled=true;
         state_->rpl_last_revision=state_->core->revision();
@@ -436,6 +440,7 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();
+        d["stress_scale"]=state_->rpl->stress_scale();
         d["rpl3_step_ms"]=state_->rpl_report.total_ms;
         d["rpl3_motion_ms"]=state_->rpl_report.motion_ms;
         d["rpl3_absorber_survey_ms"]=state_->rpl_report.absorber_ms;
