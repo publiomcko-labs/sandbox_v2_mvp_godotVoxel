@@ -72,15 +72,27 @@ func _run()->void:
     var h:float=float(cfg["lake_head_m"])
     var place:=func(x:float,depth:float,z:float=0.0)->Vector3:
         return Vector3(cx+rad+x,h-depth,cz+z)
-    # C distal bowl with a lower rock-supported floor.
-    for depth in [10.2,11.5,12.4]:
-        edits.append(place.call(17.0,float(depth)))
+    # Physically independent C must be outside B's bounded 18m SDF
+    # owner survey horizon. A short/deep B-C tunnel is one connected
+    # owner, NOT an autonomous B->C spill (GPU 46628014024 confirmed).
+    # Construct distant C and a fully solid-supported elevated spill
+    # corridor before opening A; no solver waypoint or receiver injection.
+    for depth in [11.0,12.3,13.5]:
+        edits.append(place.call(37.0,float(depth)))
     for lateral in [-1.3,1.3]:
-        edits.append(place.call(17.0,11.6,float(lateral)))
-    # B-to-C downslope passage crossing a real higher sill.
-    for i in range(10):
-        var f:float=float(i)/9.0
-        edits.append(place.call(16.6-6.1*f,9.1-3.0*f))
+        edits.append(place.call(37.0,12.2,float(lateral)))
+    # Vertical air shaft from deep distal C to physical saddle at y=h-2.3.
+    for depth in [12.4,10.9,9.4,7.9,6.4,4.9,3.4,2.3]:
+        edits.append(place.call(37.0,float(depth)))
+    # Level saddle from B to C remains above B's physical floor.
+    # Below it is untouched rock, so the B reservoir must first fill
+    # before overflowing by gravity at the independently surveyed lip.
+    for i in range(29):
+        edits.append(place.call(37.0-float(i),2.3))
+    # B's upward shaft reaches the same high saddle without any low
+    # tunnel that would merge both depressions into one SDF owner.
+    for depth in [6.4,4.9,3.4,2.3]:
+        edits.append(place.call(10.0,float(depth)))
     # Independently GPU-qualified B bowl and A-to-B downhill corridor.
     for depth in [6.4,7.7,8.9]:
         edits.append(place.call(10.0,float(depth)))
@@ -93,6 +105,12 @@ func _run()->void:
     print("DFL4R_GPU_AUTONOMOUS_BEGIN planned=",edits.size()," gpu=",RenderingServer.get_video_adapter_name())
     for i in range(edits.size()):
         var p:Vector3=edits[i]
+        # Only stream the locally edited chunk; edits remain fixed scene
+        # coordinates and never follow a solver point or discovered route.
+        if player.global_position.distance_to(Vector3(p.x,h+13.0,p.z+8.0))>10.0:
+            player.global_position=Vector3(p.x,h+13.0,p.z+8.0)
+            for _stream in range(12):
+                await process_frame
         var start:int=Time.get_ticks_msec()
         var outcome:=""
         while Time.get_ticks_msec()-start<35000:
@@ -179,6 +197,8 @@ func _run()->void:
             _end("A_B_C_NO_POST_OPENING_EDIT",0)
             return
         await create_timer(0.2).timeout
-    print("DFL4R_GPU_NO_C routes=",snap.get("routes",[])," b=",b_litres,
-        " c=",c_litres," spill=",spill_delivered)
+    print("DFL4R_GPU_NO_C route_count=",((snap.get("routes",[]) as Array).size()),
+        " b=",b_litres," c=",c_litres," spill=",spill_delivered,
+        " spill_state=",snap.get("spill_last_state",""),
+        " receiver_spill_head=",((snap.get("routes",[]) as Array)[0].get("receiver_spill_head_m",-999.0)) if (snap.get("routes",[]) as Array).size()>0 else -999.0)
     _end("AUTONOMOUS_SPILL_NOT_CERTIFIED",12)
