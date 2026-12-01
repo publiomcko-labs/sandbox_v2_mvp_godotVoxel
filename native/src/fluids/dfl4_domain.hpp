@@ -178,7 +178,11 @@ DomainCertificate survey_local_domain(
             // then prove an interior crest: air over the earlier pond,
             // air over a newly solid-supported lip, with both edge and
             // midpoint SDF positive at the prospective overflow height.
-            // The lowest physically supported crest controls discharge.
+            // Each escape path must clear its HIGHEST supported rock crest:
+            // hydraulic min-max saddle, never the first/minimum bump.
+            // Select the lowest bottleneck among genuinely SDF-open exits.
+            // Choosing a near-source low crest prematurely activated B
+            // inside its own old wet footprint (GPU R4 false C=121 L).
             double minimum_sill=std::numeric_limits<double>::infinity();
             std::vector<std::array<double,6>> crossings;
             for(const auto& [inside,outside]:outside_crossings) {
@@ -197,6 +201,9 @@ DomainCertificate survey_local_domain(
                 // The actual measured exit is the last directed edge,
                 // not a vertex registered into the bounded component.
                 chain.push_back(outside);
+                double controlling_sill=
+                    -std::numeric_limits<double>::infinity();
+                std::array<double,6> controlling_edge{};
                 for(std::size_t k=1;k<chain.size();++k) {
                     const auto before=chain[k-1];
                     const auto after=chain[k];
@@ -234,16 +241,19 @@ DomainCertificate survey_local_domain(
                         below_y+spacing*(-lower_after/div),
                         below_y,a[1]);
                     const double sill=crest+0.10;
-                    if(sill<minimum_sill-0.05) {
-                        minimum_sill=sill;
-                        crossings.clear();
+                    if(sill>controlling_sill) {
+                        controlling_sill=sill;
+                        controlling_edge={
+                            b[0],b[1],b[2],a[0],a[1],a[2]};
                     }
-                    if(sill<=minimum_sill+0.05) {
-                        crossings.push_back({b[0],b[1],b[2],
-                                             a[0],a[1],a[2]});
-                    }
-                    break;
                 }
+                if(!std::isfinite(controlling_sill))continue;
+                if(controlling_sill<minimum_sill-0.05) {
+                    minimum_sill=controlling_sill;
+                    crossings.clear();
+                }
+                if(controlling_sill<=minimum_sill+0.05)
+                    crossings.push_back(controlling_edge);
             }
             if(crossings.empty()) {
                 out.open_boundary=true;

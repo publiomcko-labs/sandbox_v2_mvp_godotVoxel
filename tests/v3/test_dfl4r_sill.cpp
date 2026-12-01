@@ -38,7 +38,26 @@ int main(){
     const auto unknown=survey_local_domain(0,0,-1.25,2.5,
         0.75,3,1024,lost,cut);
     assert(!unknown.certified() &&unknown.unknown);
-    std::cout<<"DFL4R_SDF_PHYSICAL_SILL_PASS height="
+    // Two rock sills in series: the first shelf is LOWER (-0.6m)
+    // than the second (+0.65m). The first/min crest cannot authorize
+    // overflow through the downstream high dam.
+    auto serial_rock=[](double x,double y,double z,double& sdf) {
+        const double floor=x<1.5?-2.0:
+            (x<3.0?-0.6:(x<4.5?-2.0:
+            (x<6.0?0.65:-2.0)));
+        sdf=std::min({y-floor,3.0-y,1.1-std::abs(z),
+                      x+2.5,9.0-x});
+        return true;
+    };
+    const auto serial=survey_local_domain(0.0,0.0,
+        -1.75,2.5,0.75,10,8192,serial_rock,cut);
+    assert(serial.certified());
+    assert(serial.open_boundary &&serial.physical_sill);
+    assert(serial.spill_head_m>0.40 &&
+           "the controlling saddle is the highest required crest");
+    std::cout<<"DFL4R_SDF_SERIAL_SADDLE_PASS sill="
+             <<serial.spill_head_m<<"\\n";
+    std::cout<<"DFL4R_SDF_PHYSICAL_SILL_PASS height=
              <<pond.spill_head_m<<" edges="<<pond.spill_edges.size()
              <<"\n";
 }
