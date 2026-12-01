@@ -147,9 +147,12 @@ func _run()->void:
     ctl.set_process(false)
     ctl.set_process_unhandled_input(false)
     var edits:Array[Vector3]=[]
-    # Terrain excavation (not a solver path): external to shoreline, ~61m.
-    for i in range(31):
-        var x:float=151.0-2.0*float(i)
+    # Each 1.5m radius brush overlaps the next at 1.0m, eliminating
+    # SDF-solid scallops between the older 2m centers (measured at
+    # x=105.75,y=2.25: SDF=-0.045 despite an air tip at x=105).
+    # This is an ordinary player excavation, not a solver waypoint.
+    for i in range(61):
+        var x:float=151.0-1.0*float(i)
         edits.append(Vector3(x,4.15-0.039*(x-90.0),27.0))
     for rim in [Vector3(90.8,3.55,27),Vector3(89.9,3.85,27),
             Vector3(89.0,4.30,27),Vector3(88.7,4.35,26.5)]:
