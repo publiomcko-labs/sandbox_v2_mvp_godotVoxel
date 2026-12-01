@@ -168,6 +168,40 @@ int main(){
     for(auto it=built.rbegin();it!=built.rend();++it)
         carve(fluid,terrain,*it);
     step(fluid,terrain,240);
+    // SDF CSG MIN then MAX of exactly the same 1.5m sphere is NOT a
+    // geometric inverse: beyond the sculpted radius, positive distances
+    // were truncated by construction. A +0.10m air slit survives the
+    // player-visible undo, but the certified wet aperture requires
+    // >0.16m positive clearance on endpoints and midpoint samples.
+    // First require safe NON-merge for this actual pinched SDF throat.
+    double pinched=0;
+    assert(terrain.sample({96.375,-0.425,20.0},
+                          terrain.revision,pinched));
+    assert(pinched>0.0 &&pinched<0.16 &&
+           "same-radius inverse CSG leaves an SDF-constricted throat");
+    assert(fluid.detached_count()>0 &&
+           "no autonomous merge through a physically uncertified slit");
+    assert(fluid.core().ledger("hydro:water").exact());
+
+    // Explicit ordinary gameplay: two more remove-only 1.5m strokes
+    // physically widen BOTH remaining near-wall constrictions, one on
+    // each side. They are fixed terrain edits, NEVER solver waypoints,
+    // extra water, or a concession in the connectivity assertion.
+    const std::array<WorldPoint,2> reopen_throat={{
+        {96.8,wall_y,20.0},{98.6,wall_y,20.0}
+    }};
+    for(const auto& edit:reopen_throat) {
+        if(fluid.detached_count()==0)break;
+        carve(fluid,terrain,edit);
+    }
+    step(fluid,terrain,240);
+    for(const auto& p:std::array<WorldPoint,2>{{
+        {96.375,-0.425,20.0},{99.0,-0.425,20.0}}}) {
+        double clearance=0;
+        assert(terrain.sample(p,terrain.revision,clearance));
+        assert(clearance>0.16 &&
+               "positive SDF clearance MUST exist before wet merge");
+    }
     if(fluid.detached_count())
         std::cerr<<"DFL4R_REJOIN_PENDING children="
                  <<fluid.detached_count()
