@@ -75,6 +75,7 @@ public:
                         std::uint64_t revision,Sampler&& sample){
         revision_=revision;
         last_edit_tick_=tick_;
+        last_survey_tick_.clear();
         if(add)return 0; // never emit from a solid addition
         std::size_t opened=0;
         // Each accepted physical shoreline opening can have an independent
@@ -141,14 +142,12 @@ public:
         Rpl2Report result;
         refresh_openings(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
-        std::vector<std::uint64_t> candidates;
-        for(const auto& parcel:core_.parcels())
-            candidates.push_back(parcel.id);
-        for(std::uint64_t id:candidates){
-            auto it=std::find_if(core_.parcels().begin(),core_.parcels().end(),
-                [&](const Parcel& p){return p.id==id;});
-            if(it==core_.parcels().end())continue;
-            const Parcel parcel=*it;
+        // Index traversal does not search an ID across all parcels for
+        // every absorption. Erasing moves the next candidate into this slot.
+        for(std::size_t parcel_index=0;
+            parcel_index<core_.parcels().size();){
+            const Parcel parcel=core_.parcels()[parcel_index];
+            bool erased=false;
             // A newly emitted overflow parcel has not yet LEFT its parent
             // reservoir. Local wet-cell tolerances can overlap the mouth;
             // do not mistake this birth clearance for return arrival.
@@ -182,21 +181,31 @@ public:
                                   std::min(parcel.position_m.y,receiver.head()),
                                   parcel.position_m.z};
                 if(!open_line(parcel.position_m,touch,revision,sample))continue;
-                if(core_.absorb(id,bid)){
+                const Litres intake=core_.absorb_at(
+                    parcel_index,bid,parcel.litres);
+                if(intake>0){
                     ++result.absorbed;
-                    result.absorbed_litres=add_exact(result.absorbed_litres,
-                                                    parcel.litres);
-                    record_arrival(bid,parcel);
+                    result.absorbed_litres=add_exact(
+                        result.absorbed_litres,intake);
+                    Parcel receipt=parcel;
+                    receipt.litres=intake;
+                    record_arrival(bid,receipt);
+                    erased=intake==parcel.litres;
                     accepted=true;
                     break;
                 }
             }
-            if(accepted || in_departure_zone)continue;
-            const auto state=motion_.states().find(id);
+            if(accepted || in_departure_zone){
+                if(!erased)++parcel_index;
+                continue;
+            }
+            const auto state=motion_.states().find(parcel.id);
             if(state==motion_.states().end() ||
                state->second.phase==MotionPhase::SuspendedUnknown ||
                state->second.phase==MotionPhase::TerrainConflict ||
-               state->second.phase==MotionPhase::WorkDeferred)continue;
+               state->second.phase==MotionPhase::WorkDeferred){
+                ++parcel_index;continue;
+            }
             // A quasi-static speed threshold alone misses an active stream
             // constantly circulating *inside* a real depression. Only SDF-
             // supported floor contact may trigger a survey; the survey itself
@@ -218,11 +227,11 @@ public:
                 state->second.phase==MotionPhase::SettlingCandidate ||
                 ((contact || contact_blocked) &&
                  parcel.velocity_mps.norm()<3.0);
-            if(!candidate)continue;
+            if(!candidate){++parcel_index;continue;}
             // A partly excavated channel is not a stable SDF catchment.
             // Wait for 20 actual RPL physics ticks since the last accepted
             // edit before minting a permanent owner; motion/emission continue.
-            if(tick_-last_edit_tick_<20)continue;
+            if(tick_-last_edit_tick_<20){++parcel_index;continue;}
             if(result.surveyed>=1)break;
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
@@ -232,8 +241,11 @@ public:
                 static_cast<std::int32_t>(std::floor(parcel.position_m.z/2.0)),
                 revision);
             const auto attempt=last_survey_tick_.find(key);
-            if(attempt!=last_survey_tick_.end()&&tick_-attempt->second<40)
-                continue;
+            if(attempt!=last_survey_tick_.end()&&
+               (attempt->second==std::numeric_limits<std::uint64_t>::max() ||
+                tick_-attempt->second<40)){
+                ++parcel_index;continue;
+            }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
             const double bottom=parcel.position_m.y-
@@ -253,16 +265,18 @@ public:
             last_survey_probes_=cert.sdf_probes;
             last_survey_sill_m_=cert.spill_head_m;
             ++survey_reasons_[cert.state];
-            if(cert.unknown){++result.unknown;continue;}
+            if(cert.unknown){++result.unknown;++parcel_index;continue;}
+            last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
             // The survey horizon is NEVER a fictitious rim. Prove an
             // actual rock-supported spill before minting a basin owner.
-            if(!cert.certified() || !cert.physical_sill ||
-               cert.spill_edges.empty() || cert.capacity.size()<2)
-                continue;
+            const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
+            const bool closed=cert.certified()&&!cert.open_boundary;
+            if(!cert.certified()||(!spill&&!closed)||
+               cert.capacity.size()<2){++parcel_index;continue;}
             const auto& endpoint=cert.capacity.back();
-            if(endpoint.litres<=parcel.litres){
+            if(endpoint.litres<=0){
                 ++survey_reasons_["physical_capacity_too_small"];
-                continue;
+                ++parcel_index;continue;
             }
             // Avoid two owners for overlapping certified wet components.
             bool duplicate=false;
@@ -272,7 +286,10 @@ public:
                     duplicate=true;break;
                 }
             }
-            if(duplicate){++survey_reasons_["already_owned"];continue;}
+            if(duplicate){
+                ++survey_reasons_["already_owned"];
+                ++parcel_index;continue;
+            }
             const Id bid="rpl:basin:"+std::to_string(next_basin_++);
             std::vector<CapacityPoint> knots;
             knots.reserve(cert.capacity.size());
@@ -289,17 +306,21 @@ public:
             basin.revision=revision;basin.geometry=cert;
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
-            require(core_.absorb(id,bid),
-                    "certified receiver must absorb its first physical parcel");
-            record_arrival(bid,parcel);
+            const Litres first=core_.absorb_at(
+                parcel_index,bid,parcel.litres);
+            require(first>0,"certified receiver must absorb physical litres");
+            Parcel receipt=parcel;
+            receipt.litres=first;
+            record_arrival(bid,receipt);
+            erased=first==parcel.litres;
             ++survey_reasons_["certified_formed"];
             ++result.formed;++result.absorbed;
             result.absorbed_litres=add_exact(result.absorbed_litres,
-                                            parcel.litres);
+                                            first);
             auto& discovered=placed->second;
             std::size_t ordinal=0;
             std::set<std::tuple<int,int,int>> independent_lips;
-            for(std::size_t edge_i=0;edge_i<cert.spill_edges.size();
+            for(std::size_t edge_i=0;spill&&edge_i<cert.spill_edges.size();
                 ++edge_i){
                 if(ordinal>=3)break;
                 // A rock crest inside the wetted component sets the head,
@@ -351,6 +372,8 @@ public:
                 spill_outlet_paths_[o.id]=cert.spill_paths[edge_i];
                 ++result.opened;
             }
+            if(closed)++survey_reasons_["closed_basin_formed"];
+            if(!erased)++parcel_index;
         }
         ++tick_;
         result.basin_count=basins_.size();
