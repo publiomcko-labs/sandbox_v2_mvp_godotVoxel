@@ -73,4 +73,52 @@ int main() {
     assert(core.ledger("hydro:water").exact());
     std::cout<<"DFL4R_FIFO_FULL_CUT_ATOMIC_AND_REOPEN_PASS cut_litres="
              <<wet<<" epoch="<<core.topology_epoch()<<"\n";
+    // T4: a partially narrowed SDF-certified segment must displace its
+    // owned FIFO parcels into an actual adjacent finite refuge. Unlike
+    // rejecting every link edit, this is a positive partial-cut commit.
+    for(int t=0;t<8;++t){core.tick();core.audit();}
+    const auto& existing=core.link("L");
+    std::size_t occupied=0;
+    while(occupied<existing.segments.size() &&
+          existing.segments[occupied].litres<=1)++occupied;
+    assert(occupied<existing.segments.size());
+    const Litres old_segment=existing.segments[occupied].litres;
+    const Litres smaller_capacity=std::max<Litres>(1,old_segment/2);
+    const Litres to_refuge=old_segment-smaller_capacity;
+    assert(to_refuge>0);
+    const Litres source_before=core.reservoir("A").litres;
+    const Litres old_link=existing.volume_litres;
+    const auto partial_epoch=core.topology_epoch();
+    TopologyPatch partial;
+    partial.expected_epoch=partial_epoch;
+    partial.terrain_revision=11;
+    partial.segment_resizes.push_back({
+        "L",occupied,smaller_capacity,"A"});
+    auto orphan=partial;
+    orphan.segment_resizes.front().refuge="NO_REFUGE";
+    bool refused=false;
+    try {core.apply_topology(orphan);}
+    catch(const std::exception&) {refused=true;}
+    assert(refused &&core.topology_epoch()==partial_epoch &&
+           core.link("L").volume_litres==old_link &&
+           core.reservoir("A").litres==source_before);
+    core.validate_topology(partial);
+    core.apply_topology(partial);
+    core.audit();
+    assert(core.link("L").segments[occupied].maximum==smaller_capacity);
+    assert(core.link("L").segments[occupied].litres==smaller_capacity);
+    assert(core.link("L").volume_litres==old_link-to_refuge);
+    assert(core.reservoir("A").litres==source_before+to_refuge);
+    assert(core.ledger("hydro:water").exact());
+    std::cout<<"DFL4R_FIFO_PARTIAL_SDF_REFUGE_ATOMIC_PASS litres="
+             <<to_refuge<<" epoch="<<core.topology_epoch()<<"\n";
+
+    // Closing the same source gate must drain the existing downstream
+    // water without erasing the still-owned receiving basin.
+    core.set_portal_open("L",false);
+    for(int t=0;t<160;++t){core.tick();core.audit();}
+    assert(core.link("L").volume_litres==0);
+    assert(core.ledger("hydro:water").exact());
+    std::cout<<"DFL4R_FIFO_CLOSED_SOURCE_DRAINS_PASS\n";
+
 }
