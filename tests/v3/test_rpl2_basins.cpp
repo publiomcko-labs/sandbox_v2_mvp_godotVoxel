@@ -189,5 +189,29 @@ int main(){
         assert(model.core().reservoir(basin.id).litres>0);
         assert(model.core().audit("hydro:water").exact());
     }
+    {
+        // Real 10x orifice cross-section is not inferred from the stress flag.
+        // Wide, known SDF air can certify 2.7m²; a 30cm thin cut must
+        // retain the original safe 0.27m². No fake fluid volume permitted.
+        const auto origin=recipe();
+        const Vec3 margin{origin.center_x+origin.radius,
+                          origin.head-0.35,origin.center_z};
+        auto wide=ReservoirSystem(origin,
+            {"hydro:water",1000,1},{"hydro:lava",3000,15},128,10);
+        assert(wide.on_edit(margin,1.5,false,7,dry)==1);
+        const double area=wide.core().opening("rpl:lake-opening:0").
+                          geometry.area_m2;
+        assert(area>2.0&&area<=2.7+1e-9);
+        auto narrow=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::abs(p.y-(recipe().head-0.35))<0.15?100.0:-1.0;
+        };
+        auto thin=ReservoirSystem(origin,
+            {"hydro:water",1000,1},{"hydro:lava",3000,15},128,10);
+        assert(thin.on_edit(margin,1.5,false,7,narrow)==1);
+        assert(std::abs(thin.core().opening("rpl:lake-opening:0").
+                        geometry.area_m2-0.27)<1e-9);
+        assert(wide.core().audit("hydro:water").exact());
+        assert(thin.core().audit("hydro:water").exact());
+    }
     std::cout<<"RPL2_BASINS_GCC_MSVC_FOCAL_PASS\n";
 }
