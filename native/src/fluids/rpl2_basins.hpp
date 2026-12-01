@@ -336,15 +336,20 @@ public:
             result.absorbed_litres=add_exact(result.absorbed_litres,
                                             first);
             auto& discovered=placed->second;
-            std::size_t ordinal=0;
-            std::set<std::tuple<int,int,int>> independent_lips;
-            for(std::size_t edge_i=0;spill&&edge_i<cert.spill_edges.size();
-                ++edge_i){
-                if(ordinal>=3)break;
-                // A rock crest inside the wetted component sets the head,
-                // but it is NOT the exterior mouth of a reservoir. Emitting
-                // at that crest let basin:3 immediately reclaim 8249 L of
-                // its own overflow in the real-GPU F9 evidence.
+            // Survey may report multiple physically SDF-open mouths for
+            // the SAME rock crest. The first three in BFS order can all be
+            // high, leaving an already wet basin unable to spill despite a
+            // *lower* valid mouth later in the certified set. Prove ALL
+            // bounded candidates, then choose the three lowest distinct
+            // external mouths; never order by floodfill insertion order.
+            struct PhysicalLip {
+                std::size_t index=0;
+                Vec3 from,to,direction;
+                double y=0;
+            };
+            std::vector<PhysicalLip> proved;
+            for(std::size_t edge_i=0;
+                spill&&edge_i<cert.spill_edges.size();++edge_i){
                 if(edge_i>=cert.spill_exits.size() ||
                    edge_i>=cert.spill_paths.size())continue;
                 const auto& edge=cert.spill_exits[edge_i];
@@ -353,44 +358,56 @@ public:
                 const Vec3 direction=normalized_or(to-from);
                 const double high=std::max(
                     cert.spill_head_m+0.10,std::min(from.y,to.y));
-                double edge_y=high;
-                bool clear=false;
-                // The full connected wet-domain geometry is certified
-                // by SDF at the chosen waterline. Parcel kinematics still
-                // remain unconstrained by this one-time boundary survey.
-                for(double candidate_y=cert.spill_head_m+0.10;
-                    candidate_y<=high+0.001;candidate_y+=0.10){
+                // Every 10cm aperture candidate is independently verified
+                // through VoxelTools SDF; never guess a lower exit.
+                for(double y=cert.spill_head_m+0.10;
+                    y<=high+0.001;y+=0.10){
                     if(certify_spill_path(cert.spill_paths[edge_i],
-                                           candidate_y,revision,sample)!=
-                       GeometryState::Free)
-                        continue;
-                    edge_y=candidate_y;clear=true;break;
+                                           y,revision,sample)!=
+                       GeometryState::Free)continue;
+                    proved.push_back({edge_i,from,to,direction,y});
+                    break;
                 }
-                if(!clear)continue;
-                Vec3 throat{from.x,edge_y,from.z};
-                Vec3 exit{to.x,edge_y,to.z};
-                const auto physical_key=std::make_tuple(
-                    static_cast<int>(std::llround(exit.x*2.0)),
-                    static_cast<int>(std::llround(exit.y*2.0)),
-                    static_cast<int>(std::llround(exit.z*2.0)));
-                if(!independent_lips.insert(physical_key).second)
-                    continue;
+            }
+            std::sort(proved.begin(),proved.end(),
+                [](const PhysicalLip& a,const PhysicalLip& b){
+                    if(std::abs(a.y-b.y)>0.00001)return a.y<b.y;
+                    return a.index<b.index;
+                });
+            std::vector<Vec3> accepted_mouths;
+            for(const auto& lip:proved){
+                if(discovered.outlets.size()>=3)break;
+                Vec3 throat{lip.from.x,lip.y,lip.from.z};
+                Vec3 exit{lip.to.x,lip.y,lip.to.z};
+                bool redundant=false;
+                for(const auto& previous:accepted_mouths)
+                    if((previous-exit).norm()<1.25){
+                        redundant=true;break;
+                    }
+                if(redundant)continue;
                 Opening o;
-                o.id=bid+":overflow:"+std::to_string(ordinal++);
+                o.id=bid+":overflow:"+
+                    std::to_string(discovered.outlets.size());
                 o.source=bid;o.kind=OpeningKind::Overflow;
                 o.terrain_revision=revision;
                 o.throat=throat;o.exit=exit;
-                o.outward=direction;
-                o.sill_m=cert.spill_head_m;
+                o.outward=lip.direction;
+                // The real lip includes the exterior mouth height; the
+                // inner rock sill alone is not the waterline requirement.
+                o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400*stress_scale_;
                 o.target_parcel_litres=20*stress_scale_;
                 o.wet_connection_certified=true;
                 core_.add_opening(o);
+                accepted_mouths.push_back(exit);
                 discovered.outlets.push_back(o.id);
-                spill_outlet_paths_[o.id]=cert.spill_paths[edge_i];
+                spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
                 ++result.opened;
             }
+            survey_reasons_["physical_lip_candidates"]+=proved.size();
+            if(spill && proved.empty())
+                ++survey_reasons_["rock_sill_no_waterline_mouth"];
             if(closed)++survey_reasons_["closed_basin_formed"];
             if(!erased)++parcel_index;
         }
