@@ -31,7 +31,7 @@ func _report(reason:String,exit_code:int)->void:
         "schema":"dfl4r_gpu_r5_topology_1",
         "status":"PASS" if exit_code==0 else "FAIL",
         "reason":reason,"actions":actions,
-        "source_commit":"ca874bf322a36aa599f4fbc84151e89737c99bdf",
+        "source_commit":"94de4c86e1278c2b9ebd8bb2955c398801ebdcea",
         "base_owner":base_owner,"base_capacity_litres":base_capacity,
         "side_capacity_litres":side_capacity,"child_litres":child_litres,
         "split_seen":split_seen,"merge_seen":merge_seen,

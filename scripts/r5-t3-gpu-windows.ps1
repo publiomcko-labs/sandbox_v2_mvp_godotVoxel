@@ -47,5 +47,5 @@ if($p.ExitCode -ne 0 -or !(Test-Path $env:DFL4R_R5_JSON) -or
     throw "R5_GPU_E2E_FAIL dir=$dir"
 }
 $meta=Get-Content -LiteralPath $env:DFL4R_R5_JSON -Raw|ConvertFrom-Json
-if($meta.status -ne 'DIAGNOSTIC_ONLY' -or $meta.full_R5_gate -ne 'NOT_EXECUTED' -or !$meta.diagnostic.Contains('recertification_synced') -or !$meta.ledger_exact){throw "T3_GPU_EVIDENCE_INCOMPLETE dir=$dir"}
+if($meta.status -ne 'DIAGNOSTIC_ONLY' -or $meta.full_R5_gate -ne 'NOT_EXECUTED' -or !($meta.diagnostic.PSObject.Properties.Name -contains 'recertification_synced') -or !$meta.ledger_exact){throw "T3_GPU_EVIDENCE_INCOMPLETE dir=$dir"}
 Write-Host "DFL4R_GPU_R5_T3_DIAGNOSTIC_CAPTURED dir=$dir"
