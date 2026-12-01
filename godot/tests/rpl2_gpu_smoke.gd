@@ -171,6 +171,17 @@ func _run()->void:
             Vector3(123,1.3,27),Vector3(124,1.6,27),
             Vector3(123,0.3,27),Vector3(123,0.3,28)]:
         edits.append(p)
+    # C is NOT an injected owner. The second downstream depression and
+    # connecting saddle are only ordinary VoxelTool player brush edits.
+    # The native RPL alone decides whether B has a certified crest and
+    # whether any physically transported litres can actually arrive in C.
+    for i in range(21):
+        var x:float=125.0+float(i)
+        edits.append(Vector3(x,3.05-0.035*(x-125.0),27))
+    for p in [Vector3(145,1.5,27),Vector3(146,1.3,27),
+            Vector3(147,1.3,27),Vector3(148,1.5,27),
+            Vector3(147,0.3,27),Vector3(147,0.3,28)]:
+        edits.append(p)
     print("RPL2_GPU_BEGIN edits=",edits.size())
     for i in range(edits.size()):
         if not await _edit(edits[i],i):
