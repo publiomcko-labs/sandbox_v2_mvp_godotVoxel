@@ -753,8 +753,8 @@ func _process(_delta:float) -> void:
                 runtime.world,Vector3(target.x,
                     float(item.get("receiver_head_m",target.y))-0.04,
                     target.z))
-            if not bool(surface.get("known",false)) or
-                    float(surface.get("sdf",-999.0))<=0.16:
+            if (not bool(surface.get("known",false)) or
+                    float(surface.get("sdf",-999.0))<=0.16):
                 _fail("DFL4R_B_RECEIVER_SDF_FALSE_POSITIVE")
                 return
             _basin_owner_litres=body_litres
