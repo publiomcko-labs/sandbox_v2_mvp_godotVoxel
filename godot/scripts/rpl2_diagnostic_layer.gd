@@ -1,11 +1,14 @@
 extends Node3D
-# RPL2 diagnostic only: two MultiMeshes, no per-parcel Node/RigidBody.
-# The native Core retains all mass and collision authority.
+# RPL3: moving parcels are instanced; cold basins have cached SDF-clipped
+# geometry using the same material as the source lake. Geometry owns no mass.
 var parcel_instances: MultiMeshInstance3D
-var basin_instances: MultiMeshInstance3D
 var _water: StandardMaterial3D
+var _meshes: Dictionary = {}
 var _last_parcels := 0
 var _last_basins := 0
+var _rebuilds := 0
+var _sdf_queries := 0
+var _triangles := 0
 
 func configure(shared_material: StandardMaterial3D = null) -> void:
     _water=shared_material
@@ -16,68 +19,142 @@ func configure(shared_material: StandardMaterial3D = null) -> void:
         _water.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         _water.cull_mode=BaseMaterial3D.CULL_DISABLED
     parcel_instances=MultiMeshInstance3D.new()
-    parcel_instances.name="RPL2ParcelDiagnostics"
     var ball:=SphereMesh.new()
     ball.radius=1.0
     ball.height=2.0
     ball.radial_segments=8
     ball.rings=4
     ball.material=_water
-    var balls:=MultiMesh.new()
-    balls.transform_format=MultiMesh.TRANSFORM_3D
-    balls.mesh=ball
-    balls.instance_count=0
-    parcel_instances.multimesh=balls
+    var instances:=MultiMesh.new()
+    instances.transform_format=MultiMesh.TRANSFORM_3D
+    instances.mesh=ball
+    instances.instance_count=0
+    parcel_instances.multimesh=instances
     add_child(parcel_instances)
-    basin_instances=MultiMeshInstance3D.new()
-    basin_instances.name="RPL2BasinDiagnostics"
-    var disk:=CylinderMesh.new()
-    disk.top_radius=1.0
-    disk.bottom_radius=1.0
-    disk.height=1.0
-    disk.radial_segments=20
-    disk.material=_water
-    var disks:=MultiMesh.new()
-    disks.transform_format=MultiMesh.TRANSFORM_3D
-    disks.mesh=disk
-    disks.instance_count=0
-    basin_instances.multimesh=disks
-    add_child(basin_instances)
 
-func update_snapshot(data: Dictionary) -> void:
+func _sample(session:Node,world:Node,p:Vector3,cache:Dictionary) -> Dictionary:
+    if cache.has(p):
+        return cache[p]
+    var sample:Dictionary=session.rpl2_sdf_probe(world,p)
+    cache[p]=sample
+    _sdf_queries+=1
+    return sample
+
+func _clip_cell(session:Node,world:Node,p:Vector2,h:float,
+        size:float,cache:Dictionary) -> Array:
+    var middle:Dictionary=_sample(
+        session,world,Vector3(p.x,h,p.y),cache)
+    if not bool(middle.get("known",false)) or float(
+            middle.get("sdf",-1.0))<=0.02:
+        return []
+    var a:float=size*0.5
+    var corners:Array=[
+        Vector2(p.x-a,p.y-a),Vector2(p.x+a,p.y-a),
+        Vector2(p.x+a,p.y+a),Vector2(p.x-a,p.y+a)]
+    var distances:Array=[]
+    for corner:Vector2 in corners:
+        var q:Dictionary=_sample(session,world,
+            Vector3(corner.x,h,corner.y),cache)
+        if not bool(q.get("known",false)):
+            return []
+        distances.append(float(q.get("sdf",-1.0))-0.02)
+    var polygon:Array=[]
+    for i in range(4):
+        var n:int=(i+1)%4
+        var inside:bool=float(distances[i])>0.0
+        var neighbor:bool=float(distances[n])>0.0
+        if inside:
+            polygon.append(corners[i])
+        if inside!=neighbor:
+            var t:float=clampf(
+                float(distances[i])/
+                (float(distances[i])-float(distances[n])),0.0,1.0)
+            polygon.append(corners[i].lerp(corners[n],t))
+    return polygon
+
+func _build(owner:String,node:MeshInstance3D,session:Node,
+        world:Node,head:float) -> Dictionary:
+    var g:Dictionary=session.rpl3_surface_cells(owner)
+    if not bool(g.get("known",false)) or bool(g.get("truncated",false)):
+        node.mesh=null
+        return {"revision":-1,"head":head}
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var cache:Dictionary={}
+    var size:float=float(g.get("spacing_m",0.75))
+    var triangles:=0
+    for center:Vector2 in g.get("cells",[]):
+        var polygon:Array=_clip_cell(
+            session,world,center,head,size,cache)
+        for j in range(1,polygon.size()-1):
+            for vertex:Vector2 in [polygon[0],polygon[j+1],polygon[j]]:
+                st.set_normal(Vector3.UP)
+                st.add_vertex(Vector3(vertex.x,head,vertex.y))
+            triangles+=1
+    if triangles>0:
+        var mesh:ArrayMesh=st.commit()
+        mesh.surface_set_material(0,_water)
+        node.mesh=mesh
+    else:
+        node.mesh=null
+    node.position.y=0.0
+    _rebuilds+=1
+    _triangles=triangles
+    return {"revision":int(g.get("revision",-1)),"head":head}
+
+func update_snapshot(data:Dictionary,session:Node=null,
+        world:Node=null) -> void:
     if parcel_instances==null:
         return
     var parcels:Array=data.get("parcels",[])
-    var shape:=parcel_instances.multimesh
-    shape.instance_count=parcels.size()
+    var mm:=parcel_instances.multimesh
+    if mm.instance_count!=parcels.size():
+        mm.instance_count=parcels.size()
     for i in parcels.size():
         var p:Dictionary=parcels[i]
         var axes:Vector3=p.get("half_axes",Vector3.ONE*0.1)
-        var position:Vector3=p.get("position",Vector3.ZERO)
-        var state:String=String(p.get("phase","ACTIVE"))
-        if state=="UNKNOWN" or state=="TERRAIN_CONFLICT":
-            # Diagnostic visibility, never mutation or deletion of fluid.
+        if String(p.get("phase","")) in ["UNKNOWN","TERRAIN_CONFLICT"]:
             axes*=0.96
-        shape.set_instance_transform(i,Transform3D(
+        mm.set_instance_transform(i,Transform3D(
             Basis().scaled(Vector3(
                 maxf(axes.x,0.02),maxf(axes.y,0.02),maxf(axes.z,0.02))),
-            position))
+            p.get("position",Vector3.ZERO)))
     var basins:Array=data.get("basins",[])
-    var disks:=basin_instances.multimesh
-    disks.instance_count=basins.size()
-    for i in basins.size():
-        var basin:Dictionary=basins[i]
+    var existing:Dictionary={}
+    for basin:Dictionary in basins:
+        var id:String=String(basin.get("id",""))
         var head:float=float(basin.get("head_m",0.0))
-        var center:Vector3=basin.get("center",Vector3.ZERO)
-        var radius:float=maxf(0.10,float(basin.get("radius",0.3)))
-        # Diagnostic surface; rectangular overlays/rock intersections are
-        # possible until the post-human RPL geometry stage.
-        disks.set_instance_transform(i,Transform3D(
-            Basis().scaled(Vector3(radius,0.03,radius)),
-            Vector3(center.x,head-0.02,center.z)))
+        var revision:int=int(basin.get("revision",-1))
+        existing[id]=true
+        if not _meshes.has(id):
+            var node:=MeshInstance3D.new()
+            node.name="RPL3Surface_"+id.replace(":","_")
+            add_child(node)
+            _meshes[id]={"node":node,"revision":-1,"head":-1e10}
+        var entry:Dictionary=_meshes[id]
+        var target:MeshInstance3D=entry["node"]
+        if session!=null and world!=null and (
+                int(entry["revision"])!=revision or
+                absf(float(entry["head"])-head)>=0.05):
+            var new_entry:Dictionary=_build(id,target,session,world,head)
+            new_entry["node"]=target
+            _meshes[id]=new_entry
+        elif target.mesh!=null:
+            # Exact current head, no mesh rebuild for sub-5cm rise.
+            target.position.y=head-float(entry["head"])
+    for id:String in _meshes.keys():
+        if not existing.has(id):
+            var old:MeshInstance3D=_meshes[id]["node"]
+            old.queue_free()
+            _meshes.erase(id)
     _last_parcels=parcels.size()
     _last_basins=basins.size()
 
-func get_report()->Dictionary:
-    return {"parcel_instances":_last_parcels,"basin_instances":_last_basins,
-        "geometry":"diagnostic_multimesh_only","mass_owner":"native_RPL"}
+func get_report() -> Dictionary:
+    return {"parcel_instances":_last_parcels,
+        "basin_instances":_last_basins,
+        "geometry":"connected_sdf_clipped_surface",
+        "surface_rebuilds":_rebuilds,
+        "surface_sdf_queries":_sdf_queries,
+        "surface_triangles":_triangles,
+        "mass_owner":"native_RPL"}
