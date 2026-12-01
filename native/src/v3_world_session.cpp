@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <map>
 #include <tuple>
@@ -544,6 +545,28 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["receiver_capacity_litres"]=static_cast<int64_t>(
                 route.certified ?
                     flow.core().reservoir(l.portal.destination).capacity.maximum():0);
+            // R5 T4 read-only evidence. Opt-in on isolated GPU runner:
+            // expose the exact revisioned pre-edit wet domain slices, not
+            // merely a local SDF air grid or future geometric capacity.
+            // No terrain cache, additional ownership or simulation ticks.
+            if(std::getenv("DFL4R_R5_TRACE") &&route.certified &&
+               !route.is_spill &&!route.reach_relay) {
+                PackedVector3Array old_wet;
+                const double wet_head=flow.core().reservoir(
+                    l.portal.destination).head();
+                const double spacing=route.domain_spacing_m;
+                for(const auto& slice:route.domain_slices) {
+                    if(slice.head>wet_head+spacing*0.5)break;
+                    const double y=slice.head-spacing*0.5;
+                    for(const auto& [x,z]:slice.centers_xz)
+                        old_wet.push_back(Vector3(x,y,z));
+                }
+                data["r5_old_wet_centers"]=old_wet;
+                data["r5_old_wet_revision"]=static_cast<int64_t>(
+                    route.domain_revision);
+                data["r5_old_wet_head_m"]=wet_head;
+                data["r5_old_wet_spacing_m"]=spacing;
+            }
 
             if(route.certified && !route.is_spill && !route.reach_relay) {
                 const auto& receiver=flow.core().reservoir(
