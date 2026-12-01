@@ -62,17 +62,21 @@ int main(){
             assert(q.ledger_exact);
             if(!model.basins().empty()){certified=true;break;}
         }
-        // A real rock crest / connected cavity is required. The geometric
-        // certificate may be deferred by work/UNKNOWN, never synthesized.
-        if(certified){
-            const auto& basin=model.basins().begin()->second;
-            assert(basin.geometry.certified());
-            assert(basin.geometry.physical_sill);
-            assert(basin.geometry.spill_edges.size()>=1);
-            const auto& owner=model.core().reservoir(basin.id);
-            assert(owner.litres>0);
-            assert(owner.capacity.maximum()>=owner.litres);
-        }
+        // Positive proof, NOT an optional assertion: actual SDF-connected
+        // rock crest, automatically minted owner and physically absorbed
+        // nonzero litres. Synthetic SDF is a CORE fixture only; GPU still
+        // requires real VoxelTool SDF and A->B->C delivery.
+        assert(certified);
+        assert(model.basins().size()==1);
+        const auto& basin=model.basins().begin()->second;
+        assert(basin.geometry.certified());
+        assert(basin.geometry.physical_sill);
+        assert(basin.geometry.spill_edges.size()>=1);
+        const auto& owner=model.core().reservoir(basin.id);
+        assert(owner.litres>0);
+        assert(owner.capacity.maximum()>=owner.litres);
+        assert(model.received_litres().at(basin.id)>=3);
+        assert(model.received_from_outlet().at(basin.id).at(o.id)>=3);
         assert(model.core().audit("hydro:water").exact());
     }
     {
@@ -101,6 +105,7 @@ int main(){
         assert(q.ledger_exact);
         assert(model.core().opening("rpl:lake-opening:0").geometry.
                terrain_revision==8);
+        assert(model.core().opening("rpl:lake-opening:0").emitted_litres>0);
         auto no_data=[](Vec3,std::uint64_t)->std::optional<double>{
             return std::nullopt;
         };
