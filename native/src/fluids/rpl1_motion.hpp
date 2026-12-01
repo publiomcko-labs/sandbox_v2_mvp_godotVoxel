@@ -74,7 +74,7 @@ public:
 private:
     std::map<SpatialCell,std::vector<Occupant>> bins_;
 };
-enum class MotionPhase {Active,SuspendedUnknown,SettlingCandidate,WorkDeferred};
+enum class MotionPhase {Active,SuspendedUnknown,TerrainConflict,SettlingCandidate,WorkDeferred};
 struct MotionState {
     MotionPhase phase=MotionPhase::Active;
     std::uint32_t quiet_contact_ticks=0;
@@ -84,6 +84,7 @@ struct MotionState {
 struct MotionReport {
     StepReport emission;
     std::size_t moved=0,collisions=0,suspended=0,resumed=0,settling=0;
+    std::size_t terrain_conflicts=0,work_deferred=0;
     std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
     std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
     std::size_t reservoir_ticks=0;
@@ -132,9 +133,10 @@ public:
                 suspend(state,report);continue;
             }
             if(start_ok==GeometryState::Solid){
-                // Do not teleport a parcel into a free site; terrain preflight
-                // must explicitly resolve any edited/invalidated owner.
-                suspend(state,report);continue;
+                // Terrain edit conflict is NOT UNKNOWN. RPL2 terrain preflight
+                // must provide a certified refuge; do not teleport this owner.
+                state.phase=MotionPhase::TerrainConflict;
+                ++report.terrain_conflicts;continue;
             }
             if(state.phase==MotionPhase::SuspendedUnknown){
                 ++report.resumed;state.phase=MotionPhase::Active;
@@ -168,12 +170,17 @@ public:
                 };
                 const auto cell=spatial_cell(p.position_m);
                 auto open_face=[&](int dx,int dz)->bool{
-                    const Vec3 at=p.position_m+
-                        Vec3{static_cast<double>(dx)*kCellMetres*0.6,0,
-                             static_cast<double>(dz)*kCellMetres*0.6};
-                    const auto free=known_clear(at,0.005,revision,query);
-                    // UNKNOWN does not induce a fictitious pressure impulse.
-                    return free==GeometryState::Free;
+                    // Pressure must not couple two columns across a thin
+                    // rock wall or an UNKNOWN gap between their centres.
+                    const Vec3 path{static_cast<double>(dx)*kCellMetres,0,
+                                    static_cast<double>(dz)*kCellMetres};
+                    for(int i=1;i<=10;++i){
+                        const auto free=known_clear(
+                            p.position_m+path*(static_cast<double>(i)/10),
+                            0.03,revision,query);
+                        if(free!=GeometryState::Free)return false;
+                    }
+                    return true;
                 };
                 const double right=open_face(1,0)?head({cell.x+1,cell.y,cell.z}):head(cell);
                 const double left=open_face(-1,0)?head({cell.x-1,cell.y,cell.z}):head(cell);
@@ -200,7 +207,8 @@ public:
             const int pieces=std::max(1,static_cast<int>(std::ceil(dist/0.04)));
             if(pieces>256){
                 state.phase=MotionPhase::WorkDeferred;
-                continue; // neither movement nor time debt is falsely committed
+                ++report.work_deferred;
+                continue; // bounded work is exposed; owner is retained
             }
             Vec3 safe=start;
             bool hit=false,unknown=false;
