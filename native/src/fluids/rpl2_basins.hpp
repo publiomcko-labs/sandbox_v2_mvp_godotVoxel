@@ -1,0 +1,290 @@
+#pragma once
+// RPL2: geometric basin ownership and event-only physical openings.
+// Reuses the ED-DFL *SDF domain survey* as a geometric certificate only;
+// NEVER instantiates FlowRuntime, ED-DFL links, reaches, paths, or FIFO.
+#include "rpl1_motion.hpp"
+#include "rpl0_static_adapter.hpp"
+#include "dfl4_domain.hpp"
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sandbox::rpl {
+struct Basin {
+    Id id;
+    Vec3 anchor;
+    double bottom_m=0,spill_m=0,spacing_m=0.75;
+    std::uint64_t revision=0;
+    sandbox::fluids::DomainCertificate geometry;
+    std::vector<Id> outlets;
+};
+struct Rpl2Report {
+    MotionReport motion;
+    std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
+    Litres absorbed_litres=0;
+    std::size_t basin_count=0,parcel_count=0;
+    bool ledger_exact=false;
+};
+class ReservoirSystem {
+public:
+    ReservoirSystem(sandbox::fluids::StaticRecipe recipe,
+                    Material water,Material lava,
+                    std::size_t parcel_budget=512):
+        recipe_(recipe),core_(parcel_budget,48),motion_(core_) {
+        core_.add_material(std::move(water));
+        core_.add_material(std::move(lava));
+        primary_id_=recipe_.reservoir_id(recipe_.center_x,recipe_.center_z);
+        core_.add_reservoir(pristine_lake(recipe_,recipe_.center_x,
+                                           recipe_.center_z,"hydro:water",0));
+    }
+    Core& core(){return core_;}
+    const Core& core()const{return core_;}
+    const MotionCore& motion()const{return motion_;}
+    const std::map<Id,Basin>& basins()const{return basins_;}
+    const Id& primary_id()const{return primary_id_;}
+    std::uint64_t revision()const{return revision_;}
+    void set_revision(std::uint64_t revision){revision_=revision;}
+    bool edit_would_overlap_water(Vec3 p,double radius)const{
+        for(const auto& parcel:core_.parcels())
+            if((parcel.position_m-p).norm()<radius+
+               equivalent_radius(parcel.litres)+0.12)return true;
+        // A source reservoir occupies a real region even when no parcels exist.
+        const double horizontal=std::hypot(p.x-recipe_.center_x,
+                                           p.z-recipe_.center_z);
+        return horizontal<recipe_.radius-0.25 &&
+               p.y<core_.reservoir(primary_id_).head()+radius &&
+               p.y>recipe_.head-recipe_.depth-radius;
+    }
+    // Caller is the normal accepted Voxel Tool edit path. Merely touching an
+    // edit does not authorize an opening; certify all intervening SDF samples.
+    template<class Sampler>
+    std::size_t on_edit(Vec3 center,double radius,bool add,
+                        std::uint64_t revision,Sampler&& sample){
+        revision_=revision;
+        if(add)return 0; // never emit from a solid addition
+        std::size_t opened=0;
+        // Each accepted physical shoreline opening can have an independent
+        // outlet. Angular quantization bounds duplicate emitters at same cut.
+        const double dx=center.x-recipe_.center_x;
+        const double dz=center.z-recipe_.center_z;
+        const double length=std::hypot(dx,dz);
+        if(length>1.0 && std::abs(length-recipe_.radius)<
+                recipe_.rim+radius+2.5){
+            const Vec3 outward{dx/length,0,dz/length};
+            const Vec3 lake_edge{
+                recipe_.center_x+outward.x*(recipe_.radius-1.25),
+                0,recipe_.center_z+outward.z*(recipe_.radius-1.25)};
+            const Vec3 outside{
+                recipe_.center_x+outward.x*(recipe_.radius+recipe_.rim+0.75),
+                0,recipe_.center_z+outward.z*(recipe_.radius+recipe_.rim+0.75)};
+            const int sector=static_cast<int>(
+                std::llround(std::atan2(dz,dx)*180.0/pi/8.0));
+            const Id id="rpl:lake-opening:"+std::to_string(sector);
+            for(double depth:{0.35,0.75,1.25,1.75}){
+                const double y=recipe_.head-depth;
+                const Vec3 a{lake_edge.x,y,lake_edge.z};
+                const Vec3 b{outside.x,y,outside.z};
+                if(!open_line(a,b,revision,sample))continue;
+                // The entire lake->outside route is certified directly,
+                // but the RPL0 emitter contains only a SHORT physical lip.
+                Opening opening;
+                opening.id=id;opening.source=primary_id_;
+                opening.terrain_revision=revision;
+                opening.sill_m=y-0.10;
+                opening.throat=b-outward*0.35;
+                opening.exit=b+outward*0.12;
+                opening.outward=outward;
+                opening.area_m2=0.27;
+                opening.coefficient=0.68;
+                opening.max_lps=2200.0;
+                opening.target_parcel_litres=5;
+                opening.wet_connection_certified=true;
+                if(known_outlets_.insert(id).second)core_.add_opening(opening);
+                else core_.recertify_opening(opening);
+                ++opened;break;
+            }
+        }
+        for(auto& [id,basin]:basins_){
+            (void)id;
+            // Recheck existing physical crests after a relevant excavation.
+            if((center-basin.anchor).norm()>18.0)continue;
+            for(const auto& outlet_id:basin.outlets){
+                auto o=core_.opening(outlet_id).geometry;
+                if(open_line(o.throat,o.exit,revision,sample)){
+                    o.terrain_revision=revision;
+                    core_.recertify_opening(o);
+                }
+            }
+        }
+        return opened;
+    }
+    template<class Sampler>
+    Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample){
+        revision_=revision;
+        Rpl2Report result;
+        result.motion=motion_.step(dt,revision,sample);
+        std::vector<std::uint64_t> candidates;
+        for(const auto& parcel:core_.parcels())
+            candidates.push_back(parcel.id);
+        for(std::uint64_t id:candidates){
+            auto it=std::find_if(core_.parcels().begin(),core_.parcels().end(),
+                [&](const Parcel& p){return p.id==id;});
+            if(it==core_.parcels().end())continue;
+            const Parcel parcel=*it;
+            // Arrival is physical: same material, location inside the current
+            // wet domain, and positive SDF along the short contact segment.
+            bool accepted=false;
+            for(auto& [bid,basin]:basins_){
+                if(core_.reservoir(bid).material!=parcel.material)continue;
+                const auto& receiver=core_.reservoir(bid);
+                if(parcel.position_m.y>receiver.head()+0.5 ||
+                   parcel.position_m.y<basin.bottom_m-0.6)continue;
+                if(!inside_connected(basin,parcel.position_m))continue;
+                const Vec3 touch{parcel.position_m.x,
+                                  std::min(parcel.position_m.y,receiver.head()),
+                                  parcel.position_m.z};
+                if(!open_line(parcel.position_m,touch,revision,sample))continue;
+                if(core_.absorb(id,bid)){
+                    ++result.absorbed;
+                    result.absorbed_litres=add_exact(result.absorbed_litres,
+                                                    parcel.litres);
+                    accepted=true;
+                    break;
+                }
+            }
+            if(accepted)continue;
+            const auto state=motion_.states().find(id);
+            if(state==motion_.states().end() ||
+               state->second.phase!=MotionPhase::SettlingCandidate)continue;
+            // One bounded survey per a new settling location/revision.
+            if(result.surveyed>=2)break;
+            const auto key=std::make_pair(id,revision);
+            const auto attempt=last_survey_tick_.find(key);
+            if(attempt!=last_survey_tick_.end()&&tick_-attempt->second<40)
+                continue;
+            last_survey_tick_[key]=tick_;
+            ++result.surveyed;
+            const double bottom=parcel.position_m.y-
+                                parcel.half_axes_m.y-0.10;
+            auto read=[&](double x,double y,double z,double& sdf)->bool{
+                const auto val=sample(Vec3{x,y,z},revision);
+                if(!val||!std::isfinite(*val))return false;
+                sdf=*val;return true;
+            };
+            auto no_source=[](double,double,double){return false;};
+            const auto cert=sandbox::fluids::survey_local_domain(
+                parcel.position_m.x,parcel.position_m.z,
+                bottom,bottom+9.0,0.75,12,4096,read,no_source,
+                bottom+1.5);
+            if(cert.unknown){++result.unknown;continue;}
+            // The survey horizon is NEVER a fictitious rim. Prove an
+            // actual rock-supported spill before minting a basin owner.
+            if(!cert.certified() || !cert.physical_sill ||
+               cert.spill_edges.empty() || cert.capacity.size()<2)
+                continue;
+            const auto& endpoint=cert.capacity.back();
+            if(endpoint.litres<=parcel.litres)continue;
+            // Avoid two owners for overlapping certified wet components.
+            bool duplicate=false;
+            for(const auto& [bid,basin]:basins_){
+                (void)bid;
+                if(inside_connected(basin,parcel.position_m)){
+                    duplicate=true;break;
+                }
+            }
+            if(duplicate)continue;
+            const Id bid="rpl:basin:"+std::to_string(next_basin_++);
+            std::vector<CapacityPoint> knots;
+            knots.reserve(cert.capacity.size());
+            for(const auto& point:cert.capacity)
+                knots.push_back({point.head_m,point.litres});
+            Reservoir reservoir;
+            reservoir.id=bid;reservoir.material=parcel.material;
+            reservoir.capacity=Capacity(std::move(knots));
+            reservoir.litres=0;reservoir.terrain_revision=revision;
+            core_.add_reservoir(reservoir);
+            Basin basin;
+            basin.id=bid;basin.anchor=parcel.position_m;
+            basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
+            basin.revision=revision;basin.geometry=cert;
+            auto [placed,ok]=basins_.emplace(bid,std::move(basin));
+            require(ok,"duplicate discovered basin");
+            if(!core_.absorb(id,bid))continue;
+            ++result.formed;++result.absorbed;
+            result.absorbed_litres=add_exact(result.absorbed_litres,
+                                            parcel.litres);
+            auto& discovered=placed->second;
+            std::size_t ordinal=0;
+            for(const auto& edge:cert.spill_edges){
+                if(ordinal>=3)break;
+                const Vec3 from{edge[0],edge[1],edge[2]};
+                const Vec3 to{edge[3],edge[4],edge[5]};
+                const Vec3 direction=normalized_or(to-from);
+                // Existing edge from topological survey: reprove at the
+                // waterline (not the discrete survey-centre height).
+                const double edge_y=std::max(cert.spill_head_m+0.10,
+                                               std::min(from.y,to.y));
+                Vec3 throat{from.x,edge_y,from.z};
+                Vec3 exit{to.x,edge_y,to.z};
+                if(!open_line(throat,exit,revision,sample))continue;
+                Opening o;
+                o.id=bid+":overflow:"+std::to_string(ordinal++);
+                o.source=bid;o.kind=OpeningKind::Overflow;
+                o.terrain_revision=revision;
+                o.throat=throat;o.exit=exit;
+                o.outward=direction;o.sill_m=cert.spill_head_m;
+                o.area_m2=0.20;o.weir_width_m=0.75;
+                o.coefficient=0.62;o.max_lps=1400;
+                o.target_parcel_litres=5;o.wet_connection_certified=true;
+                core_.add_opening(o);
+                discovered.outlets.push_back(o.id);
+                ++result.opened;
+            }
+        }
+        ++tick_;
+        result.basin_count=basins_.size();
+        result.parcel_count=core_.parcels().size();
+        result.ledger_exact=core_.audit("hydro:water").exact()&&
+                            core_.audit("hydro:lava").exact();
+        return result;
+    }
+private:
+    template<class Sampler>
+    static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
+        const double length=(b-a).norm();
+        if(!std::isfinite(length)||length>24)return false;
+        const int count=std::max(1,static_cast<int>(std::ceil(length/0.125)));
+        for(int i=0;i<=count;++i){
+            const Vec3 p=a+(b-a)*(static_cast<double>(i)/count);
+            const auto val=sample(p,rev);
+            if(!val||!std::isfinite(*val)||*val<=0.07+
+                    length/(2.0*count))return false;
+        }
+        return true;
+    }
+    static bool inside_connected(const Basin& basin,Vec3 position){
+        for(const auto& cell:basin.geometry.wet_connected_cells){
+            const Vec3 center{
+                basin.anchor.x+basin.spacing_m*cell.x,
+                basin.bottom_m+basin.spacing_m*(cell.y+0.5),
+                basin.anchor.z+basin.spacing_m*cell.z};
+            if((position-center).norm()<=basin.spacing_m*1.8)return true;
+        }
+        return false;
+    }
+    sandbox::fluids::StaticRecipe recipe_;
+    Core core_;
+    MotionCore motion_;
+    Id primary_id_;
+    std::map<Id,Basin> basins_;
+    std::set<Id> known_outlets_;
+    std::map<std::pair<std::uint64_t,std::uint64_t>,std::uint64_t>
+        last_survey_tick_;
+    std::uint64_t revision_=0,tick_=0,next_basin_=1;
+};
+} // namespace sandbox::rpl
