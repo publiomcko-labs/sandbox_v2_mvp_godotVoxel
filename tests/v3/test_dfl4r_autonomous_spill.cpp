@@ -10,13 +10,19 @@ struct NaturalDepressions final:SdfAuthority {
     std::uint64_t revision=0;
     std::vector<WorldPoint> wet_brushes;
     std::vector<WorldPoint> constructed;
+    // Actual CSG is ordered: a later carve must remove earlier solid.
+    std::vector<std::pair<WorldPoint,bool>> edits;
     void build(WorldPoint p) {
         constructed.push_back(p);
+        edits.push_back({p,true});
         ++revision;
     }
     void carve(WorldPoint p) {
         if(revision==0)opened=p;
-        else wet_brushes.push_back(p);
+        else {
+            wet_brushes.push_back(p);
+            edits.push_back({p,false});
+        }
         ++revision;
     }
     bool sample(WorldPoint p,std::uint64_t rev,double& sdf)override{
@@ -49,12 +55,14 @@ struct NaturalDepressions final:SdfAuthority {
         if(x>=99.9 && x<=102.0)cavity(99.9,102.0,2.1,1.5);
         if(x>=101.2 && x<=119.0)cavity(101.2,119.0,-2.0,2.5);
         if(revision>0)sdf=std::max(sdf,1.5-length(p-opened));
-        for(const auto& b:wet_brushes)
-            sdf=std::max(sdf,1.5-length(p-b));
-        // Solid construction uses the same radius 1.5m and authoritative
-        // post-edit SDF as the monotone carve, without a virtual terrain.
-        for(const auto& b:constructed)
-            sdf=std::min(sdf,length(p-b)-1.5);
+        // Replay post-opening brushes in order, as VoxelTool performs
+        // MAX on excavations and MIN on constructions. Grouping all
+        // constructions last would make a subsequent carve unable to
+        // reconnect physically isolated basins (a false merge failure).
+        for(const auto& [center,solid]:edits) {
+            if(solid)sdf=std::min(sdf,length(p-center)-1.5);
+            else sdf=std::max(sdf,1.5-length(p-center));
+        }
         return true;
     }
 };

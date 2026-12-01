@@ -1193,7 +1193,11 @@ private:
                     return sdf.sample({x,y,z},rev,value);
                 },source_cut);
             probe_budget+=measured.sdf_probes;
-            if(!measured.certified() || measured.open_boundary)continue;
+            // A bounded depression can have an OPEN physical spill lip.
+            // DomainCertificate::certified() accepts it only with an
+            // actual measured SDF rock crest. Rejection by open_boundary
+            // here prohibited otherwise valid conservative wet merges.
+            if(!measured.certified())continue;
             bool includes_child=false;
             for(const auto& layer:measured.slices) {
                 for(const auto& [x,z]:layer.centers_xz) {
