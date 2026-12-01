@@ -498,12 +498,24 @@ public:
                 std::max(route.receiver_radius_m,
                          11.0*route.domain_spacing_m):
                 route.receiver_radius_m;
+            // Apply the SAME 3-D certified receiver envelope used by
+            // preflight. Previously a valid upper solid edit skipped G4
+            // post-CSG recertification and left stale C(h) ownership.
+            const auto& edge=core_.link(route.id);
+            const auto& owner=core_.reservoir(edge.portal.destination);
+            const double domain_floor=std::min(
+                route.certificate_bottom_m,
+                owner.capacity.points.front().head_m);
+            const double domain_ceiling=std::max({
+                owner.capacity.points.back().head_m,
+                owner.head(),recipe_.head-0.08});
             if((plan.carving || plan.has_topology_patch) &&
                route.certified &&
                std::hypot(plan.edit.x-route.receiver.x,
                           plan.edit.z-route.receiver.z) <
                     plan.radius+receiver_influence+0.30 &&
-               std::abs(plan.edit.y-route.receiver.y)<plan.radius+2.0) {
+               plan.edit.y+plan.radius>=domain_floor-0.30 &&
+               plan.edit.y-plan.radius<=domain_ceiling+0.30) {
                 route.capacity_dirty=true;
                 route.capacity_shrink_pending=plan.has_topology_patch;
                 route.capacity_survey_revision=0;
@@ -846,39 +858,6 @@ private:
                !sdf.sample(midpoint,rev,m))
                 continue; // UNKNOWN owns no water and is resumable
             if(a<=0.16||b<=0.16||m<=0.16)continue;
-            // A source cannot spill from an air mouth above its water
-            // surface. The survey rock crest may lie far upstream along
-            // the certified corridor; SDF-prove the local floor here.
-            double floor_sdf=0;
-            const WorldPoint below{
-                item.outside.x,item.outside.y-0.75,item.outside.z};
-            ++used;
-            if(!sdf.sample(below,rev,floor_sdf))
-                continue;
-            double lip_head=0;
-            if(floor_sdf<=-0.12) {
-                // Rock-supported mouth: use actual interpolated floor.
-                const double fraction=std::clamp(
-                    b/(b-floor_sdf),0.0,1.0);
-                lip_head=item.outside.y-0.75*fraction+0.16;
-            } else if(floor_sdf>0.16) {
-                // An open FALL has no floor directly beneath its mouth.
-                // Do not discard it as a dry/solid crossing. Probe the
-                // vertical half-step before accepting the fall; source
-                // water must still reach this known air cross-section.
-                double descent=0;
-                const WorldPoint mid_drop{
-                    item.outside.x,item.outside.y-0.375,item.outside.z};
-                ++used;
-                if(!sdf.sample(mid_drop,rev,descent) ||
-                   descent<=0.16)continue;
-                lip_head=item.outside.y-0.375+0.16;
-            } else continue; // SDF boundary ambiguous: fail closed
-            const double effective_sill=std::max(item.sill,lip_head);
-            const auto& source=core_.reservoir(item.owner);
-            if(source.head()<=effective_sill+0.08 ||
-               source.litres<=source.capacity.volume_at(
-                   effective_sill+0.04))continue;
             const double distance=length(item.outside-item.inside);
             if(distance<=0.1)continue;
             // A local edge is the entire initial owned transport section.
@@ -893,7 +872,7 @@ private:
             portal.source=item.owner;
             portal.destination=unresolved;
             portal.material_id=core_.reservoir(item.owner).material_id;
-            portal.sill_m=effective_sill;
+            portal.sill_m=item.sill;
             portal.area_m2=0.18;
             portal.max_lps=12000.0;
             OneSegment section({distance,0.18,
