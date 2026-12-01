@@ -362,10 +362,12 @@ jobs:
             dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.txt
             dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.png
             !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/worlds/**
-      - name: DFL4 historical receiver/split suite (separate, never replaced)
+      - name: DFL4-R negative 13-brush real SDF annex and positive finite B GPU gates
         shell: powershell
         working-directory: dfl4-${{ github.run_id }}-${{ github.run_attempt }}
-        run: ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4
+        run: |
+          ./scripts/dfl4-gameplay-windows.ps1 -Scenario legacy_annex -OutputRoot reports/generated/dfl4r-legacy
+          ./scripts/dfl4-gameplay-windows.ps1 -Scenario basin -OutputRoot reports/generated/dfl4r-basin
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -52,6 +52,9 @@ var _review_screenshots:Array[String]=[]
 # Optional extension in the same un-reloaded WorldBootstrap and VoxelTool session.
 var _chain_test:=false
 var _annex_mode:=false
+var _legacy_annex_mode:=false
+var _legacy_rock_count:=0
+var _legacy_annex_proven:=false
 var _basin_mode:=false
 var _basin_verified:=false
 var _basin_owner_litres:=0
@@ -87,6 +90,7 @@ func _ready() -> void:
     controller.set_process_unhandled_input(false)
     _chain_test=OS.get_environment("DFL4_GAMEPLAY_CASE")=="chain"
     _annex_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="annex"
+    _legacy_annex_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="legacy_annex"
     _basin_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="basin"
     # Independent visual topology contract: adjacent occupied FIFO
     # sections must join; empty/dry sections must never be invented.
@@ -334,6 +338,9 @@ func _finish(exit_code:int,why:String="") -> void:
         "side_capacity":_side_capacity,
         "chain_requested":_chain_test,
         "annex_case_requested":_annex_mode,
+        "legacy_case_requested":_legacy_annex_mode,
+        "legacy_distal_rock_samples":_legacy_rock_count,
+        "legacy_distal_rock_confirmed":_legacy_annex_proven,
         "basin_case_requested":_basin_mode,
         "basin_physical_proof":_basin_verified,
         "basin_owner_litres":_basin_owner_litres,
@@ -818,6 +825,50 @@ func _process(_delta:float) -> void:
         if phase_elapsed>40.0:
             _diagnose_real_receiver_sdf()
             _fail("DFL4R_NATURAL_B_NO_PHYSICAL_RECEIVER")
+        return
+    if phase=="initial" and _legacy_annex_mode:
+        # The old 13 1.5m brushes do not excavate any rock-floored B.
+        # This is a NEGATIVE VoxelTools physical classification gate;
+        # the new independent 19-stroke B scenario below is the
+        # indispensable POSITIVE gate in the same Native workflow.
+        if phase_elapsed<12.0:return
+        var annexes:Array=snap.get("annexes",[])
+        if int(snap.get("annex_count",0))<=0 or annexes.is_empty():
+            if phase_elapsed>30.0:_fail("LEGACY_ANNEX_NOT_PHYSICALLY_OBSERVED")
+            return
+        for item in routes:
+            if (bool(item.get("certified",false)) and
+                    int(item.get("receiver_capacity_litres",0))>0):
+                _fail("LEGACY_BOTTOMLESS_PATH_FALSELY_CERTIFIED_B")
+                return
+        if _terrain_sdf_profile.is_empty():
+            _diagnose_real_receiver_sdf()
+            _legacy_rock_count=0
+            for probe in _terrain_sdf_profile:
+                if (bool(probe.get("known",false)) and
+                        float(probe.get("x",0))>=98.0 and
+                        float(probe.get("y",1))<=0.0 and
+                        float(probe.get("sdf",1))<=0.16):
+                    _legacy_rock_count+=1
+        if _legacy_rock_count<18:
+            _fail("LEGACY_DESTINATION_MUST_BE_SOLID_SDF")
+            return
+        if not _audit_annex_surface_sdf():
+            if phase_elapsed>30.0:_fail("LEGACY_ANNEX_SDF_SURFACE_UNPROVEN")
+            return
+        _legacy_annex_proven=true
+        if _screenshots.size()==0 and not _capture_in_flight:
+            _capture("annex_oblique")
+        elif _screenshots.size()==1 and not _capture_in_flight:
+            _capture("annex_bank")
+        elif _screenshots.size()==2 and not _capture_in_flight:
+            if _sdf_verified_camera_views<2:
+                _fail("LEGACY_ANNEX_GPU_CAMERAS_NOT_PROVEN")
+                return
+            print("DFL4R_GPU_LEGACY_13_BRUSH_NO_FICTITIOUS_B_PASS rock=",
+                _legacy_rock_count," annexes=",annexes.size(),
+                " screenshots=",_screenshots.size())
+            _finish(0)
         return
     if phase=="initial" and _annex_mode:
         if phase_elapsed<6.0:return

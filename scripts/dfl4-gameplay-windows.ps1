@@ -1,6 +1,6 @@
 param(
     [string]$OutputRoot='reports/generated/dfl4',
-    [ValidateSet('base','chain','annex','basin')][string]$Scenario='base'
+    [ValidateSet('base','chain','annex','basin','legacy_annex')][string]$Scenario='base'
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -88,6 +88,11 @@ if($meta.status -ne 'PASS' -or @($meta.screenshots).Count -lt 2 -or
     !$meta.chain_requested -or
     $meta.chain_first_spill_litres -le 0 -or
     $meta.chain_second_spill_litres -le 0)) -or
+   ($Scenario -eq 'legacy_annex' -and (
+    !$meta.legacy_case_requested -or
+    !$meta.legacy_distal_rock_confirmed -or
+    $meta.legacy_distal_rock_samples -lt 18 -or
+    $meta.sdf_verified_camera_views -lt 2)) -or
    ($Scenario -eq 'annex' -and (
     !$meta.annex_case_requested -or
     !$meta.annex_physical_proof -or
