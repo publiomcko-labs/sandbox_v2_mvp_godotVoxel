@@ -3,10 +3,11 @@
   "branch": "v3/fluid-layer",
   "status": "AUTOMATED_GATES_IN_PROGRESS",
   "human_acceptance": "NOT_ISSUED",
-  "native_commit": "c9922d19f6ebfebff795d86ed6ff3a6e7ffc117b",
-  "native_run": 46617634330,
-  "native_sha256": "B037E55934E7238F5B4F7AB744D3F106DDE9F1A017CA2C9C581161DEC66B6FC5",
+  "native_commit": "ca874bf322a36aa599f4fbc84151e89737c99bdf",
+  "native_run": 46620982873,
+  "native_sha256": "9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
   "artifact_name": "v3-native-integration-evidence",
-  "scope": "LOCAL_WINDOWS_EVALUATION_PREFLIGHT_ONLY"
+  "scope": "LOCAL_WINDOWS_EVALUATION_PREFLIGHT_ONLY",
+  "native_artifact_id": 15473636191
 }
