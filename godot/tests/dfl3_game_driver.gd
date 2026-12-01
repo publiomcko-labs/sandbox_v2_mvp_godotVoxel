@@ -206,7 +206,15 @@ func _process(_delta: float) -> void:
                 [_next_edit,str(_saw_certified),_max_receiver,str(_closed),str(_after_closed_upstream_dry)])
     elif mode=="survey_off" or mode=="survey_on":
         if t>=SURVEY_S:
-            if mode=="survey_on" and OS.get_environment("DFL4_BENCH_CASE")!="static":
+            # The OFF control intentionally cannot classify a DFL4
+            # receiving basin. It must still complete every physical
+            # excavation and supply frame/ledger data, but never be forced
+            # to certify a feature disabled in its own baseline.
+            var r7_case:=OS.get_environment("DFL4_BENCH_CASE")
+            var require_receiver:bool=(r7_case.is_empty() or (
+                r7_case=="basin" and
+                OS.get_environment("DFL4_DOMAIN_MODE")=="1"))
+            if mode=="survey_on" and require_receiver:
                 _focused_capture_running=true
                 await _capture_receiver("receiver_filled")
                 if not _stopped:
