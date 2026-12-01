@@ -115,7 +115,7 @@ int main(){
         {97.8,head-0.20,22.8}
     }};
     std::optional<WorldPoint> selected;
-    BreachPlan planned;
+    Preflight planned;
     for(const auto& wall:candidate_walls){
         auto trial=flow.preflight(wall,1.5,true,
                                   terrain.revision,terrain);
