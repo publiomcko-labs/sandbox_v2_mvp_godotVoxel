@@ -106,9 +106,10 @@ public:
 class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     WorldBootstrap *world_;
     std::uint64_t revision_;
+    Ref<VoxelTool> tool_;
     std::int64_t elapsed_us_=0;
     std::size_t count_=0;
-    static constexpr int kTile=8, kSize=10, kMaxTiles=24;
+    static constexpr int kTile=8, kSize=10, kMaxTiles=128;
     std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
     static int tile_axis(int v) {
         return static_cast<int>(std::floor(static_cast<double>(v)/kTile));
@@ -130,17 +131,22 @@ public:
     double acquisition_ms() const {return static_cast<double>(elapsed_us_)/1000.0;}
     std::size_t sample_count() const {return count_;}
     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev)
-        :world_(world),revision_(rev){}
+        :world_(world),revision_(rev){
+        if(world_){
+            auto *terrain=Object::cast_to<VoxelLodTerrain>(
+                world_->get_node_or_null(NodePath("Terrain")));
+            if(terrain)tool_=terrain->get_voxel_tool();
+        }
+    }
     bool sample(sandbox::fluids::WorldPoint p,std::uint64_t rev,double& result) override {
         const auto started=Time::get_singleton()->get_ticks_usec();
         const bool valid=[&]() ->bool {
             if(!world_ || rev!=revision_ || !world_->is_voxel_ready() ||
                !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
                 return false;
-            auto *terrain=Object::cast_to<VoxelLodTerrain>(
-                world_->get_node_or_null(NodePath("Terrain")));
-            if(!terrain)return false;
-            const auto tool=terrain->get_voxel_tool();
+            // The revisioned tool is stable for this one SDF probe batch.
+            // Do not allocate a new VoxelTool Ref for each 15mm sweep query.
+            const auto& tool=tool_;
             if(tool.is_null())return false;
             const Vector3i voxel(static_cast<int>(std::floor(p.x)),
                                  static_cast<int>(std::floor(p.y)),
