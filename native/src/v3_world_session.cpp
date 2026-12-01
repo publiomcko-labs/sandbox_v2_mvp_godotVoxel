@@ -345,6 +345,216 @@ bool V3WorldSession::bind_world(WorldBootstrap *world) {
         return true;
     } catch(const std::exception &e) {last_error_=String::utf8(e.what());return false;}
 }
+bool V3WorldSession::enable_rpl2(WorldBootstrap *world) {
+    try {
+        ct::require(state_ && !state_->fluid.is_null() &&
+                    state_->bound_world && world &&
+                    state_->bound_world==world->get_instance_id() &&
+                    !state_->hydro_enabled && !state_->rpl_enabled,
+                    "RPL2 requires an isolated bound static-fluid world");
+        const auto& f=state_->fluid;
+        sandbox::fluids::StaticRecipe recipe;
+        recipe.seed=state_->store.header().seed;
+        recipe.period=f.at("period_m").get<double>();
+        recipe.center_x=f.at("lake_center_x_m").get<double>();
+        recipe.center_z=f.at("lake_center_z_m").get<double>();
+        recipe.radius=f.at("lake_radius_m").get<double>();
+        recipe.island_radius=f.at("island_radius_m").get<double>();
+        recipe.depth=f.at("lake_depth_m").get<double>();
+        recipe.head=f.at("lake_head_m").get<double>();
+        recipe.rim=f.at("rim_width_m").get<double>();
+        recipe.coast_z=f.at("coast_z_m").get<double>();
+        recipe.ocean_head=f.at("ocean_head_m").get<double>();
+        recipe.ocean_depth=f.at("ocean_depth_m").get<double>();
+        ct::require(recipe.capacity_litres(recipe.head)==
+                    f.at("initial_volume_litres").get<int64_t>(),
+                    "RPL2 pinned static lake capacity mismatch");
+        const auto water=ct::compile_fluid_material(*state_->snapshot,"hydro:water");
+        const auto lava=ct::compile_fluid_material(*state_->snapshot,"hydro:lava");
+        state_->rpl=std::make_unique<sandbox::rpl::ReservoirSystem>(
+            recipe,sandbox::rpl::Material{water.id,water.density_kg_m3,
+                                           water.viscosity_ratio},
+            sandbox::rpl::Material{lava.id,lava.density_kg_m3,
+                                   lava.viscosity_ratio},512);
+        state_->rpl->set_revision(state_->core->revision());
+        state_->rpl_enabled=true;
+        state_->rpl_last_revision=state_->core->revision();
+        state_->rpl_pending_ns=0;
+        last_error_=String();
+        return true;
+    }catch(const std::exception& e){
+        last_error_=String::utf8(e.what());return false;
+    }
+}
+bool V3WorldSession::rpl2_enabled() const {
+    return state_ && state_->rpl_enabled && state_->rpl!=nullptr;
+}
+Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
+    Dictionary d;
+    d["ok"]=false;
+    try {
+        ct::require(rpl2_enabled() && world && state_->bound_world &&
+                    state_->bound_world==world->get_instance_id() &&
+                    elapsed_ns>=0,"RPL2 invalid world/timestep");
+        constexpr std::int64_t tick_ns=50000000LL;
+        // Limited catch-up; no unbounded burst after window drag or GPU stalls.
+        state_->rpl_pending_ns=std::min<std::int64_t>(
+            state_->rpl_pending_ns+std::min<std::int64_t>(elapsed_ns,150000000),
+            150000000);
+        const auto rev=state_->core->revision();
+        RevisionedVoxelProbe probe(world,rev);
+        auto sample=[&](sandbox::rpl::Vec3 p,std::uint64_t revision)
+                ->std::optional<double> {
+            double val=0;
+            if(!probe.sample({p.x,p.y,p.z},revision,val))return std::nullopt;
+            return val;
+        };
+        std::size_t ticks=0;
+        while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
+            state_->rpl_report=state_->rpl->step(0.05,rev,sample);
+            state_->rpl_pending_ns-=tick_ns;
+            ++ticks;
+        }
+        state_->rpl_last_revision=rev;
+        const auto ledger=state_->rpl->core().audit("hydro:water");
+        d["ok"]=true;
+        d["revision"]=static_cast<int64_t>(rev);
+        d["ticks"]=static_cast<int64_t>(ticks);
+        d["parcel_count"]=static_cast<int64_t>(
+            state_->rpl->core().parcels().size());
+        d["basin_count"]=static_cast<int64_t>(state_->rpl->basins().size());
+        d["emitted_litres"]=static_cast<int64_t>(
+            state_->rpl_report.motion.emission.emitted_litres);
+        d["absorbed_litres"]=static_cast<int64_t>(
+            state_->rpl_report.absorbed_litres);
+        d["suspended"]=static_cast<int64_t>(
+            state_->rpl_report.motion.suspended);
+        d["terrain_conflicts"]=static_cast<int64_t>(
+            state_->rpl_report.motion.terrain_conflicts);
+        d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
+        d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
+        d["sdf_ms"]=probe.acquisition_ms();
+        d["ledger_exact"]=ledger.exact();
+        return d;
+    }catch(const std::exception &e) {
+        last_error_=String::utf8(e.what());
+        d["error"]=last_error_;
+        return d;
+    }
+}
+Dictionary V3WorldSession::rpl2_snapshot() const {
+    Dictionary d;
+    if(!rpl2_enabled())return d;
+    try {
+        const auto& simulation=*state_->rpl;
+        const auto& core=simulation.core();
+        const auto water=core.audit("hydro:water");
+        const auto lava=core.audit("hydro:lava");
+        Array parcels,basins,openings;
+        for(const auto& p:core.parcels()) {
+            Dictionary item;
+            item["id"]=static_cast<int64_t>(p.id);
+            item["litres"]=static_cast<int64_t>(p.litres);
+            item["material"]=String::utf8(p.material.c_str());
+            item["source_opening"]=String::utf8(p.source_opening.c_str());
+            item["position"]=Vector3(p.position_m.x,p.position_m.y,p.position_m.z);
+            item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
+            item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
+            item["revision"]=static_cast<int64_t>(p.terrain_revision);
+            auto it=simulation.motion().states().find(p.id);
+            auto phase=sandbox::rpl::MotionPhase::Active;
+            if(it!=simulation.motion().states().end())
+                phase=it->second.phase;
+            const char* phase_name="ACTIVE";
+            switch(phase){
+                case sandbox::rpl::MotionPhase::Active:break;
+                case sandbox::rpl::MotionPhase::SuspendedUnknown:
+                    phase_name="UNKNOWN";break;
+                case sandbox::rpl::MotionPhase::TerrainConflict:
+                    phase_name="TERRAIN_CONFLICT";break;
+                case sandbox::rpl::MotionPhase::SettlingCandidate:
+                    phase_name="SETTLING_UNCERTIFIED";break;
+                case sandbox::rpl::MotionPhase::WorkDeferred:
+                    phase_name="WORK_BUDGET";break;
+            }
+            item["phase"]=phase_name;
+            parcels.push_back(item);
+        }
+        for(const auto& [id,b]:simulation.basins()) {
+            const auto& reservoir=core.reservoir(id);
+            Dictionary item;
+            item["id"]=String::utf8(id.c_str());
+            item["material"]=String::utf8(reservoir.material.c_str());
+            item["litres"]=static_cast<int64_t>(reservoir.litres);
+            item["capacity_litres"]=static_cast<int64_t>(
+                reservoir.capacity.maximum());
+            item["head_m"]=reservoir.head();
+            item["spill_m"]=b.spill_m;
+            item["revision"]=static_cast<int64_t>(b.revision);
+            item["center"]=Vector3(b.anchor.x,reservoir.head(),b.anchor.z);
+            double radius=0.30;
+            if(!b.geometry.slices.empty()){
+                std::size_t points=0;
+                for(const auto& slice:b.geometry.slices) {
+                    if(slice.head>reservoir.head()+0.75)break;
+                    points=std::max(points,slice.centers_xz.size());
+                }
+                radius=std::clamp(
+                    std::sqrt(static_cast<double>(points)*0.75*0.75/
+                              sandbox::rpl::pi),0.30,12.0);
+            }
+            item["radius"]=radius;
+            item["outlet_count"]=static_cast<int64_t>(b.outlets.size());
+            basins.push_back(item);
+            for(const auto& oid:b.outlets){
+                const auto& o=core.opening(oid);
+                Dictionary entry;
+                entry["id"]=String::utf8(oid.c_str());
+                entry["source"]=String::utf8(id.c_str());
+                entry["state"]=static_cast<int64_t>(o.state);
+                entry["exit"]=Vector3(o.geometry.exit.x,o.geometry.exit.y,
+                                       o.geometry.exit.z);
+                entry["sill_m"]=o.geometry.sill_m;
+                openings.push_back(entry);
+            }
+        }
+        Dictionary heads;
+        heads[String::utf8(simulation.primary_id().c_str())]=
+            core.reservoir(simulation.primary_id()).head();
+        d["lake_heads"]=heads;
+        d["parcels"]=parcels;
+        d["basins"]=basins;
+        d["openings"]=openings;
+        d["primary_owner"]=String::utf8(simulation.primary_id().c_str());
+        d["primary_head"]=core.reservoir(simulation.primary_id()).head();
+        d["primary_litres"]=static_cast<int64_t>(
+            core.reservoir(simulation.primary_id()).litres);
+        d["initial_litres"]=static_cast<int64_t>(water.initial);
+        d["injected_litres"]=static_cast<int64_t>(water.injected);
+        d["reservoir_litres"]=static_cast<int64_t>(water.finite);
+        d["parcel_litres"]=static_cast<int64_t>(water.parcels);
+        d["ledger_exact"]=water.exact()&&lava.exact();
+        d["revision"]=static_cast<int64_t>(simulation.revision());
+        d["last_step_suspended"]=static_cast<int64_t>(
+            state_->rpl_report.motion.suspended);
+        d["last_step_resumed"]=static_cast<int64_t>(
+            state_->rpl_report.motion.resumed);
+        d["last_step_collisions"]=static_cast<int64_t>(
+            state_->rpl_report.motion.collisions);
+        d["last_step_sdf_queries"]=static_cast<int64_t>(
+            state_->rpl_report.motion.sdf_queries);
+        d["last_step_formed"]=static_cast<int64_t>(
+            state_->rpl_report.formed);
+        d["last_step_absorbed"]=static_cast<int64_t>(
+            state_->rpl_report.absorbed);
+        d["shore_openings_seen"]=static_cast<int64_t>(
+            state_->rpl_openings_seen);
+    }catch(const std::exception& e){
+        d["ledger_exact"]=false;
+        d["error"]=String::utf8(e.what());
+    }
+    return d;
+}
 bool V3WorldSession::enable_dfl3(WorldBootstrap *world) {
     try {
         ct::require(state_ && !state_->fluid.is_null() && state_->bound_world &&
