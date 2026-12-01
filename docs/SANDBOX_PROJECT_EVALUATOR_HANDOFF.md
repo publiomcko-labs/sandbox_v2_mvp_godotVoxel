@@ -4,6 +4,14 @@ HEAD analisado `6029a0a26a765008a6c19936a79b8ffdab5085d8` (antes desta documenta
 
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Parecer independente — DFL4-R quinta execução (2026-12-01)
+
+HEAD observado ed3dddb920d7445cbbb3b61f5ee679af269a750e; sete commits desde c1e430aa. Runtime novo 94de4c86e1278c2b9ebd8bb2955c398801ebdcea, Native/GPU 46639021857 PASS, artefato nativo 15484976172; GPU anexo 15486190692 e one-world 15484257798. Último HEAD difere desse runtime apenas em tests/v3/test_dfl4r_sill.cpp. Core 46639226936 GCC/MSVC PASS, confirma serial saddle 0.75m, A→B→C 1014L, dois spills sem overlap, escassez/UNKNOWN/reach longo, corte integral FIFO 2394L, split 16945L e rejoin preservados. Native/GPU aprova anexo, negativo legado e B independente 1360L/52209L; não comprova R4/R5 GPU. Nenhuma run pendente observada. Contrato DFL4 IN_PROGRESS, DFL5 proibida.
+
+R5 GPU 46638941270/637493a7, artefato 15485015151: expansão lateral 52209→83476L, três sólidos aceitos rev27/28/29, segundo e terceiro após defer legítimo de recertificação. Corrigido despacho preflight e invalidação on_edit pela envoltória tridimensional da bacia, não altitude do inlet. FAIL mudou de FULL_BARRIER_UNCERTIFIED para TRUE_WET_SPLIT_NOT_OBSERVED; ainda não há child. Não inferir falha da partição sem provar desconexão física e cobertura de água nos dois lados. Auditar SDF 3D pós-CSG, head/volumes por componente, estado de certificação e footprint, revisar partição somente se duas componentes reais sem split; não insistir em reposicionamentos cegos.
+
+R4: evidência anterior 15477463924 foi interpretada pelo executor como micro-C 121L dentro/próximo de B, soleira incoerente. Tentativas e68c9984/7a854358 revertidas após regressão Core (queda e relays). Nova correção 94de4c86 mede maior crista ao longo do caminho BFS e menor gargalo entre escapes considerados; teste de cristas em série PASS em 46639226936. Isso não prova ainda escolha global minimax em todas as geometrias nem formação correta de C na GPU. Não existe reexecução R4 dedicada após correção. Atualizar pins dos workflows R4/R5 com DLL real 15484976172 e hash extraído dos bytes; R5 ainda pinado a 637493a7/run46636963951, avaliação técnica/benchmark/F9 anteriores ca874bf3. Revalidar provas impactadas pelo código nativo alterado, incluindo benchmark e launcher técnico; sem repetir campanhas de código equivalente. F9 e R6 visual requerem evidência final, R2 GPU parcial. Próximo passo: executar R4 GPU com nova soleira, diagnosticar R5 via prova de conectividade e concluir gates; relatório/contrato/launcher após validação. Nenhum bloqueio humano. Avaliador não alterou runtime nem disparou Actions; verificou logs e metadados, não bytes DLL ou PNGs.
+
 ## Parecer independente — DFL4-R quarta execução (2026-12-01)
 
 ### Decisão de orquestração — correções finais R4/R5
