@@ -107,7 +107,7 @@ public:
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         MotionReport report;
-        const auto query=make_cached_sampler(sdf,report);
+        auto query=make_cached_sampler(sdf,report);
         SpatialIndex occupied;
         for(const auto& p:core_.parcels_){
             occupied.insert(p);
