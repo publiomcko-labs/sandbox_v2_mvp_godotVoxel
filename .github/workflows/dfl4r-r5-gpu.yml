@@ -25,7 +25,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46620982873
+          run-id: 46636963951
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl4r-r5/verified-native
@@ -34,13 +34,13 @@ jobs:
         working-directory: dfl4r-r5
         run: |
           $ErrorActionPreference='Stop'
-          & git diff --quiet ca874bf322a36aa599f4fbc84151e89737c99bdf HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          & git diff --quiet 637493a7fc6f0a59998b11465b5f7b68f1855944 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
           if($LASTEXITCODE -ne 0){throw 'Native source drift'}
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
           Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
-          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne '9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE'){throw 'DLL hash drift'}
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne 'CD1420831494CCC74B6B5EE79FDBF68D44C6FE94D4F64D857761F0F4B5E52B8F'){throw 'DLL hash drift'}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if(!$?){throw 'Bootstrap failed'}
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Godot hash drift'}
