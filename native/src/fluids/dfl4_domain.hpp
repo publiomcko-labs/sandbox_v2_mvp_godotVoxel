@@ -46,6 +46,10 @@ struct DomainCertificate {
     // The actual directed SDF-known crossing of the surveyed boundary:
     // inside x/y/z and outside x/y/z. No dry point owns water.
     std::vector<std::array<double,6>> spill_edges;
+    // Survey-exit edge causally connected through the proven rock crest.
+    // Corresponding 1:1 to spill_edges. Its outer end is outside the
+    // bounded pond component; it is NOT a physical sill by itself.
+    std::vector<std::array<double,6>> spill_exits;
     bool certified() const {
         return capacity.size()>=2 && !unknown &&
                (!open_boundary || physical_sill);
@@ -185,6 +189,7 @@ DomainCertificate survey_local_domain(
             // inside its own old wet footprint (GPU R4 false C=121 L).
             double minimum_sill=std::numeric_limits<double>::infinity();
             std::vector<std::array<double,6>> crossings;
+            std::vector<std::array<double,6>> exits;
             for(const auto& [inside,outside]:outside_crossings) {
                 std::vector<DomainCell> chain;
                 DomainCell cursor=inside;
@@ -251,9 +256,16 @@ DomainCertificate survey_local_domain(
                 if(controlling_sill<minimum_sill-0.05) {
                     minimum_sill=controlling_sill;
                     crossings.clear();
+                    exits.clear();
                 }
-                if(controlling_sill<=minimum_sill+0.05)
+                if(controlling_sill<=minimum_sill+0.05) {
                     crossings.push_back(controlling_edge);
+                    const auto boundary_inner=world(inside);
+                    const auto boundary_outer=world(outside);
+                    exits.push_back({
+                        boundary_inner[0],boundary_inner[1],boundary_inner[2],
+                        boundary_outer[0],boundary_outer[1],boundary_outer[2]});
+                }
             }
             if(crossings.empty()) {
                 out.open_boundary=true;
@@ -262,9 +274,11 @@ DomainCertificate survey_local_domain(
             }
             out.physical_sill=true;
             out.spill_head_m=minimum_sill;
-            for(const auto& crossing:crossings) {
+            for(std::size_t k=0;k<crossings.size();++k) {
                 if(out.spill_edges.size()>=32)break;
+                const auto& crossing=crossings[k];
                 out.spill_edges.push_back(crossing);
+                out.spill_exits.push_back(exits[k]);
                 out.spill_frontier.push_back({
                     (crossing[0]+crossing[3])*0.5,
                     (crossing[1]+crossing[4])*0.5,
