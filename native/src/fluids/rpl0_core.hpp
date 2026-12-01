@@ -383,6 +383,7 @@ public:
     }
     const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
+    const std::map<Id,OutletRuntime>& openings()const{return outlets_;}
     const std::vector<Parcel>& parcels()const{return parcels_;}
     std::size_t active_openings()const{return active_.size();}
     Ledger audit(const Id& material)const{
