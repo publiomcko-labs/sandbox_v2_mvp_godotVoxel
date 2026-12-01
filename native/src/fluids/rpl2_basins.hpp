@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,13 @@ public:
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
     std::uint64_t revision()const{return revision_;}
+    const std::map<std::string,std::uint64_t>& survey_reasons()const{return survey_reasons_;}
+    const std::string& last_survey_reason()const{return last_survey_reason_;}
+    Vec3 last_survey_position()const{return last_survey_position_;}
+    std::size_t last_survey_probes()const{return last_survey_probes_;}
+    double last_survey_sill_m()const{return last_survey_sill_m_;}
+    const std::map<Id,Litres>& received_litres()const{return received_litres_;}
+    const std::map<Id,std::map<Id,Litres>>& received_from_outlet()const{return received_from_outlet_;}
     void set_revision(std::uint64_t revision){revision_=revision;}
     bool edit_would_overlap_water(Vec3 p,double radius)const{
         for(const auto& parcel:core_.parcels())
@@ -154,6 +162,7 @@ public:
                     ++result.absorbed;
                     result.absorbed_litres=add_exact(result.absorbed_litres,
                                                     parcel.litres);
+                    record_arrival(bid,parcel);
                     accepted=true;
                     break;
                 }
@@ -161,10 +170,33 @@ public:
             if(accepted)continue;
             const auto state=motion_.states().find(id);
             if(state==motion_.states().end() ||
-               state->second.phase!=MotionPhase::SettlingCandidate)continue;
-            // One bounded survey per a new settling location/revision.
-            if(result.surveyed>=2)break;
-            const auto key=std::make_pair(id,revision);
+               state->second.phase==MotionPhase::SuspendedUnknown ||
+               state->second.phase==MotionPhase::TerrainConflict ||
+               state->second.phase==MotionPhase::WorkDeferred)continue;
+            // A quasi-static speed threshold alone misses an active stream
+            // constantly circulating *inside* a real depression. Only SDF-
+            // supported floor contact may trigger a survey; the survey itself
+            // still MUST prove connected capacity and a physical rock sill.
+            bool contact=state->second.supported;
+            if(!contact && parcel.velocity_mps.norm()<3.0){
+                const auto underneath=sample(
+                    parcel.position_m-Vec3{0,parcel.half_axes_m.y+0.035,0},
+                    revision);
+                contact=underneath && std::isfinite(*underneath) &&
+                        *underneath>=-0.12 && *underneath<=0.26;
+            }
+            const bool candidate=
+                state->second.phase==MotionPhase::SettlingCandidate ||
+                (contact && parcel.velocity_mps.norm()<3.0);
+            if(!candidate)continue;
+            if(result.surveyed>=1)break;
+            // Group by spatial floor patch rather than parcel ID: 512 owners
+            // crowded into the same depression must cause ONE survey, not
+            // 512 copies of a costly flood at the same terrain revision.
+            const auto key=std::make_tuple(
+                static_cast<std::int32_t>(std::floor(parcel.position_m.x/2.0)),
+                static_cast<std::int32_t>(std::floor(parcel.position_m.z/2.0)),
+                revision);
             const auto attempt=last_survey_tick_.find(key);
             if(attempt!=last_survey_tick_.end()&&tick_-attempt->second<40)
                 continue;
@@ -182,6 +214,11 @@ public:
                 parcel.position_m.x,parcel.position_m.z,
                 bottom,bottom+9.0,0.75,12,4096,read,no_source,
                 bottom+1.5);
+            last_survey_reason_=cert.state;
+            last_survey_position_=parcel.position_m;
+            last_survey_probes_=cert.sdf_probes;
+            last_survey_sill_m_=cert.spill_head_m;
+            ++survey_reasons_[cert.state];
             if(cert.unknown){++result.unknown;continue;}
             // The survey horizon is NEVER a fictitious rim. Prove an
             // actual rock-supported spill before minting a basin owner.
@@ -189,7 +226,10 @@ public:
                cert.spill_edges.empty() || cert.capacity.size()<2)
                 continue;
             const auto& endpoint=cert.capacity.back();
-            if(endpoint.litres<=parcel.litres)continue;
+            if(endpoint.litres<=parcel.litres){
+                ++survey_reasons_["physical_capacity_too_small"];
+                continue;
+            }
             // Avoid two owners for overlapping certified wet components.
             bool duplicate=false;
             for(const auto& [bid,basin]:basins_){
@@ -198,7 +238,7 @@ public:
                     duplicate=true;break;
                 }
             }
-            if(duplicate)continue;
+            if(duplicate){++survey_reasons_["already_owned"];continue;}
             const Id bid="rpl:basin:"+std::to_string(next_basin_++);
             std::vector<CapacityPoint> knots;
             knots.reserve(cert.capacity.size());
@@ -215,7 +255,10 @@ public:
             basin.revision=revision;basin.geometry=cert;
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
-            if(!core_.absorb(id,bid))continue;
+            require(core_.absorb(id,bid),
+                    "certified receiver must absorb its first physical parcel");
+            record_arrival(bid,parcel);
+            ++survey_reasons_["certified_formed"];
             ++result.formed;++result.absorbed;
             result.absorbed_litres=add_exact(result.absorbed_litres,
                                             parcel.litres);
@@ -255,6 +298,12 @@ public:
         return result;
     }
 private:
+    void record_arrival(const Id& basin,const Parcel& parcel){
+        received_litres_[basin]=add_exact(received_litres_[basin],parcel.litres);
+        auto& from=received_from_outlet_[basin];
+        from[parcel.source_opening]=
+            add_exact(from[parcel.source_opening],parcel.litres);
+    }
     template<class Sampler>
     void refresh_openings(std::uint64_t revision,Sampler&& sample){
         // An accepted edit anywhere advances the authoritative VoxelTool
@@ -337,8 +386,15 @@ private:
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<Id> known_outlets_;
-    std::map<std::pair<std::uint64_t,std::uint64_t>,std::uint64_t>
+    std::map<std::tuple<std::int32_t,std::int32_t,std::uint64_t>,std::uint64_t>
         last_survey_tick_;
+    std::map<std::string,std::uint64_t> survey_reasons_;
+    std::string last_survey_reason_="never_surveyed";
+    Vec3 last_survey_position_{};
+    std::size_t last_survey_probes_=0;
+    double last_survey_sill_m_=0;
+    std::map<Id,Litres> received_litres_;
+    std::map<Id,std::map<Id,Litres>> received_from_outlet_;
     std::uint64_t revision_=0,tick_=0,next_basin_=1;
     std::uint64_t last_openings_checked_revision_=
         std::numeric_limits<std::uint64_t>::max();
