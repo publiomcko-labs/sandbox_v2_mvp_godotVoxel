@@ -1229,18 +1229,24 @@ private:
                         static_cast<std::int64_t>(std::llround(z/unit))};
             };
             std::set<WetCell> measured_cells;
-            for(const auto& layer:measured.slices)
-                for(const auto& [x,z]:layer.centers_xz)
-                    measured_cells.insert(key(x,layer.head,z));
+            // DomainCertificate::slices is a sequence of SURFACE layers,
+            // NOT the volume of the connected component. The real 3D
+            // face-connected SDF flood-fill is wet_connected_cells, and
+            // contains all certified depths in the measured component.
+            for(const auto& cell:measured.wet_connected_cells) {
+                measured_cells.insert(key(
+                    route.receiver.x+0.75*cell.x,
+                    measured.bottom_m+0.75*(cell.y+0.5),
+                    route.receiver.z+0.75*cell.z));
+            }
             bool includes_child=false;
             for(const auto& layer:fragment.domain.slices) {
                 for(const auto& [x,z]:layer.centers_xz) {
-                    if(measured_cells.contains(key(x,layer.head,z))) {
+                    const double cell_y=layer.head-0.375;
+                    if(measured_cells.contains(key(x,cell_y,z))) {
                         double current_sdf=0;
-                        // Both domain fingerprints must agree on one
-                        // NOW-OPEN physical volume at this revision.
-                        if(!sdf.sample({x,layer.head-0.375,z},
-                                       rev,current_sdf) ||
+                        // This child cell must still be air post-CSG.
+                        if(!sdf.sample({x,cell_y,z},rev,current_sdf) ||
                            current_sdf<=0.16)continue;
                         includes_child=true;
                         break;
