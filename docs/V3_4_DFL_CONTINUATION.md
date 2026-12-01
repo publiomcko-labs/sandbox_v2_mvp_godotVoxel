@@ -1,3 +1,21 @@
+# ED-DFL — retomada DFL4-R (2026-12-01)
+
+```yaml
+objective: DFL4-R R1-R7; concluir GPU R2/R4/R5 e visual/F9 R6 sem iniciar DFL5
+branch: v3/fluid-layer
+baseline_approved: ca874bf322a36aa599f4fbc84151e89737c99bdf
+candidate: d41f97c1b8c9ce0f91fcfeaf574dba17a6b11eee
+status: IN_PROGRESS
+implemented: R7 pareado DFL-off/DFL3/DFL4 e launcher técnico pinados, R4 GPU físico independente lançado
+verified: Core GCC/MSVC 46621905667 PASS; Native/GPU 46620982873 PASS; R7 GPU 46627042830 PASS; launcher 46627336095 PASS
+pending_runs: R4 GPU real 46628014024; Native CI redundante 46627042858 (checar fim)
+last_failure: R6 capturas B #15472739953 oclusas e geometria de queda abrupta, não visualmente certificadas
+next_action: consultar workflow GPU R4, inspecionar logs e corrigir sua primeira falha, depois R2/R5 e F9 R6
+remaining_gates: R2/R4/R5 real GPU, R6 continuidade/screenshot/F9/latências, consolidação contratual
+human_dependency: aceite visual proprietário APÓS automatizáveis e launcher
+launcher: TECHNICAL_CANDIDATE_PREFLIGHT_PASS 46627336095, ca874bf3 DLL 9F2B02AE, engine 4AA32DE0, artifact 15473636191; release blocked
+```
+
 # ED-DFL — encerramento automatizado DFL4 com comparador normal 1,5 m (2026-11-30)
 
 ## DFL4-R — reabertura autorizada, implementação pendente

@@ -1,5 +1,10 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Estado verificado 2026-12-01 — DFL4-R em execução
+
+HEAD de trabalho observado d41f97c1b8c9ce0f91fcfeaf574dba17a6b11eee. Core 46621905667 GCC/MSVC PASS; Native+GPU 46620982873 PASS. R7 benchmark GPU seis braços estático/ativo 46627042830 PASS (DFL-off e incremental DFL3; B 16.791L, solver p95 0.0233ms, publicação 0.185ms; 12s+34s GL1080p; limites contratuais preservados); launcher técnico 46627336095 PASS, pin ca874bf3/DLL 9F2B02AE SHA256/artefato15473636191; release/humano não aprovado. Inspeção PNG artefato15472739953: bacia B ocluída por paredes e seção azul abrupta, R6 visual NÃO PASS. R4 GPU autônomo novo Action 46628014024 em acompanhamento; R2/R5 GPU, F9 por abertura e R6 visual pendentes. Contrato DFL4 permanece IN_PROGRESS; DFL5/main proibidos. Próxima ação: diagnosticar Action 46628014024, depois concluir demais gates sem repetir Core aprovado.
+
+
 ## Parecer independente — DFL4-R terceira execução (2026-12-01)
 
 ### Decisão de orquestração — continuação para encerramento DFL4-R
