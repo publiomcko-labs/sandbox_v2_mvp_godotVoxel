@@ -1,3 +1,7 @@
+## T5.a — candidato estrutural para certificação física inicial (2026-12-01)
+
+O A* inicial não admite mais livremente arestas horizontais apenas por conectividade em ar. Requer cinco sondagens de apoio rochoso SDF por aresta horizontal fora da coluna hídrica da fonte. Diagonais descendentes exigem SDF livre em sete pontos adicionais. Removido o patch de um canto específico que falhou no teste GPU. Compactação apenas após certificação física de cada aresta. UNKNOWN não é ar; resta revalidar GCC/MSVC, Native e GPU basin/flat. **T5.a=CANDIDATE_WAITING_CI; T5.b bloqueada, sem autorização para T6/DFL5/main.**
+
 ## T5 — divisão operacional autorizada (2026-12-01)
 
 HEAD de referência 18a4291d4890c4481173d959fdeb807ce86c1cb9, runtime d87cd163001e014fca2f72f0f89fb611ca4de93f, Native 46684282186 PASS/artifact 15510060651. Último GPU 46687986053 FAIL basin/flat, artefato 15508568362; nenhuma campanha pendente. T5 IN_PROGRESS, T6 bloqueada.

@@ -1401,9 +1401,35 @@ private:
         int visited=0;
         bool found=false;
         Cell finish{};
-        constexpr std::array<Cell,6> offsets={
+        // T5.a: air connectivity alone is not sufficient for water.
+        // Every horizontal edge must be rock-supported at five substeps
+        // or lie within the water column of the known source reservoir.
+        // Descending diagonal edges are explicitly SDF-certified falls.
+        const auto supported=[&](WorldPoint p)->bool {
+            if(radius_at(p)<=recipe_.radius-0.5 &&
+               p.y<recipe_.head-0.18)return true;
+            double value=0;
+            ++probes;
+            if(!sdf.sample({p.x,p.y-spacing,p.z},rev,value)) {
+                unknown=true;return false;
+            }
+            return value<=clearance;
+        };
+        const auto horizontal_supported=[&](WorldPoint a,WorldPoint b) {
+            for(double t:{0.0,0.25,0.5,0.75,1.0})
+                if(!supported(a+(b-a)*t))return false;
+            return true;
+        };
+        const auto falling_edge=[&](WorldPoint a,WorldPoint b) {
+            for(double t:{0.125,0.25,0.375,0.5,0.625,0.75,0.875})
+                if(!open(a+(b-a)*t))return false;
+            return true;
+        };
+        constexpr std::array<Cell,10> offsets={
             Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
-            Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0}};
+            Cell{0,0,-1},Cell{0,-1,0},Cell{0,1,0},
+            Cell{1,-1,0},Cell{-1,-1,0},
+            Cell{0,-1,1},Cell{0,-1,-1}};
         while(!frontier.empty() && visited<320) {
             const auto item=frontier.top();frontier.pop();
             if(item.g>distance[item.c]+1e-8)continue;
@@ -1417,11 +1443,13 @@ private:
                 const Cell next{item.c.x+d.x,item.c.y+d.y,item.c.z+d.z};
                 const auto q=world(next);
                 if(!within(q))continue;
-                const double ng=item.g+spacing+(q.y>p.y?0.35:0);
+                const bool diagonal=d.y==-1 && (d.x!=0 || d.z!=0);
+                const double ng=item.g+length(q-p)+(q.y>p.y?0.35:0);
                 if(auto it=distance.find(next);it!=distance.end() &&
                         ng>=it->second-1e-8)continue;
-                const auto mid=(p+q)*0.5;
-                if(!open(mid)||!open(q))continue;
+                if(!open((p+q)*0.5)||!open(q))continue;
+                if(d.y==0 && !horizontal_supported(p,q))continue;
+                if(diagonal && !falling_edge(p,q))continue;
                 distance[next]=ng;parent[next]=item.c;
                 frontier.push({ng+heuristic(q),ng,next,serial++});
             }
@@ -1456,56 +1484,9 @@ private:
                 compact.back()=p;
             else compact.push_back(p);
         }
-        // R2/R3: a certified air corridor may cross an unsupported bank
-        // lip horizontally before its next verified vertical descent. The
-        // original A* proves air connectivity, NOT gravitational support.
-        // Bridge only the actual horizontal-to-vertical corner by a
-        // DOWNWARD SDF-certified edge; do not inject a target or receiver.
-        // If that falling diagonal intersects rock, keep the opening closed
-        // rather than admitting suspended water or cutting through solid.
-        std::vector<WorldPoint> gravity_path;
-        gravity_path.reserve(compact.size());
-        for(std::size_t i=0;i<compact.size();++i) {
-            if(i>0 && i+1<compact.size()) {
-                const auto a=compact[i-1],b=compact[i],c=compact[i+1];
-                const auto horizontal=std::hypot(b.x-a.x,b.z-a.z);
-                const auto vertical_h=std::hypot(c.x-b.x,c.z-b.z);
-                const bool descending_corner=
-                    std::abs(a.y-b.y)<0.02 && horizontal>=0.75 &&
-                    vertical_h<0.02 && c.y<b.y-0.35 &&
-                    radius_at(a)<recipe_.radius &&
-                    radius_at(b)>recipe_.radius;
-                if(descending_corner) {
-                    const auto outer=a+(b-a)*0.75;
-                    const auto below=WorldPoint{outer.x,outer.y-0.75,outer.z};
-                    double support=0;
-                    ++probes;
-                    if(!sdf.sample(below,rev,support)) {
-                        unknown=true;return false;
-                    }
-                    if(support>clearance) {
-                        // No solid or already-owned-water support beyond
-                        // the shore: the first wet route must descend.
-                        for(double t:{0.125,0.25,0.375,0.5,0.625,0.75,0.875}) {
-                            const auto p=a+(c-a)*t;
-                            double value=0;
-                            ++probes;
-                            if(!sdf.sample(p,rev,value)) {
-                                unknown=true;return false;
-                            }
-                            if(value<=clearance) {
-                                if(bad<0)bad=static_cast<int>(probes);
-                                last_value=value;
-                                return false;
-                            }
-                        }
-                        continue; // replace two supported-air edges with one fall
-                    }
-                }
-            }
-            gravity_path.push_back(compact[i]);
-        }
-        certified_path=std::move(gravity_path);
+        // Each straight edge was separately certified before compaction;
+        // compaction cannot bridge a turn or invent a floating section.
+        certified_path=std::move(compact);
         bad=-1;last_value=1;
         return certified_path.size()>=2 && certified_path.size()<=48;
     }
