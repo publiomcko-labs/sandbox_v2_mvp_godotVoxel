@@ -268,7 +268,7 @@ public:
             for(int k=0;k<=crossings;++k){
                 const auto p=o.throat+(o.exit-o.throat)*
                     (static_cast<double>(k)/crossings);
-                entrance=known_clear(p,0.01,terrain_revision,sample);
+                entrance=known_clear(p,0.01+reach/(2.0*crossings),terrain_revision,sample);
                 if(entrance!=GeometryState::Free)break;
             }
             if(entrance!=GeometryState::Free){
@@ -434,12 +434,12 @@ private:
         if(!std::isfinite(longitudinal)||longitudinal>2.0||
            transverse<0.03)return GeometryState::Solid;
         const Vec3 n=p.forward;
-        const double travel=(p.position_m-o.exit).norm();
+        const double travel=(p.position_m-o.exit).norm()+longitudinal;
         const int intervals=std::max(2,static_cast<int>(std::ceil(travel/0.1)));
         for(int i=0;i<=intervals;++i){
             const double t=static_cast<double>(i)/intervals;
             const Vec3 at=o.exit+n*(travel*t);
-            const double clearance=i==0?0.01:(t<0.5?transverse:0.01);
+            const double clearance=i==0?0.01:\n                transverse+travel/(2.0*intervals)+0.01;
             const auto s=known_clear(at,clearance,revision,sample);
             if(s!=GeometryState::Free)return s;
         }
