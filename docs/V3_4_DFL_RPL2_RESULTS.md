@@ -1,7 +1,7 @@
 # Sandbox V3.4 — RPL2 integrated reservoir experiment
 
 Date: 2026-12-01. Branch: exp/v3-reservoir-parcels.
-State: IMPLEMENTED_IN_SOURCE / GCC_MSVC_CORE_PASS / NATIVE_BUILD_AND_REAL_GPU_PENDING.
+State: RPL2_AUTOMATED_PASS / HOLD_HUMAN_FLOW_REVIEW (no human approval issued).
 This is a non-canonical experiment. Main and v3/fluid-layer retain their historical algorithms and commits.
 
 ## Source implementation
@@ -88,3 +88,23 @@ launcher: BLOCKED by docs/V3_4_DFL_RPL2_EVALUATION_PIN.json until real-GPU and a
 - Root cause in SDF survey: spill_edges are the **interior controlling rock crest** of a proven path to a survey-exit boundary, not the external discharge location. Previous RPL2 incorrectly spawned overflow at the internal crest, inside its own certified wet domain, so short-distance receiver proximity immediately reclaimed the source parcel. Changing the saddle alone would mask the issue.
 - R7 correction: DomainCertificate now retains separate one-to-one spill_exits (actual SDF-connected exterior edge) and spill_paths (bounded survey connectivity evidence), preserving interior spill_edges as true physical head threshold. At reservoir formation, outlet creation additionally checks every segment of the connected geometry at the actual overflow waterline, then spawns at the exterior mouth; parcel motion remains pure gravitational RPL1 (no predefined route or destination). Subsequent terrain edits or UNKNOWN require SDF reproof of the full path. While a newly emitted parcel is still within its actual departure zone, it cannot immediately re-enter the same owner; after physical departure, later return and reabsorption remain possible. UNKNOWN remains distinct from solid.
 - Source commit 1bca4c81719b5a0e1a041ecccb2b288e2544f324, full RPL2 CI run [46739482033](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46739482033) underway. GCC focal PASS, MSVC/native/GPU must be checked individually. No real-GPU proof has yet established positive source B emitted into **distinct C**. Do not update human launcher pin / claim HOLD_HUMAN_FLOW_REVIEW before real-GPU chain/ledger/UNKNOWN/cave/multiple-exit gates pass. Preserve main and v3/fluid-layer, no RPL3.
+
+
+## RPL2 R8 — automated completion and FIRST HUMAN FLOW REVIEW (2026-12-01)
+
+**Status:** RPL2_AUTOMATED_PASS / HOLD_HUMAN_FLOW_REVIEW. No human acceptance has been issued and no other fluid architecture/branch has been promoted.
+
+- Executable source pinned to 1bca4c81719b5a0e1a041ecccb2b288e2544f324. [Action 46739482033](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46739482033) **completed SUCCESS**: RPL0/RPL1/RPL2 focal GCC PASS, MSVC PASS, native Windows DLL PASS, Godot parser PASS and real interactive GTX 1050 Ti / GL GPU PASS. Native artifact **15536963646**, binary SHA256 **143BD2E27765C685230EECDFB2A8E8E6657C66F92A313D211D102F6AA87379B3**, Godot SHA256 **4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3**. Artifact archive digest **dfdf930f6de9b4e0edee410eb24fd9ecc1a665c42cfd8cd5bc67431d20d5ef05** (not the DLL digest).
+- **Physical evidence** [artifact 15537014173](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46739482033): metadata.json, F9 JSON, stdout, stderr. The exact runner report marked status PASS / reason RPL2_FOCAL_REAL_GPU, 342 positive exact-ledger checks, 93 terrain edits, three naturally certified reservoirs, two spatially separated source openings with positive emissions, autonomous overflow and positive distinct recipient. B = rpl:basin:3, C = rpl:basin:1; during gate B positively emitted 470 L and C positively received 458 L. Final F9 shows two B exterior overflow mouths emitted 539 L each and **C had received 526 + 539 = 1,065 L from B**. B did not immediately reclaim its own emitted litres. Geometry and volume provenance are verified using revisioned Voxel Tools SDF, not predefined routes or injected receivers.
+- UNKNOWN residence and recovery of the **same parcel ID without edit** PASS. Deep karst cave remained dry with all six enclosing rock SDF samples negative, PASS. F9 file actually written, recorded native/engine SHA, positions, velocities, phases, basin heads, owner litres, exact per-outlet delivered litres and reasons. Diagnostic geometry remains rough by design; no RPL3 or final mesh.
+- Human launcher **preflight** [Action 46742181280](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46742181280) SUCCESS on interactive Windows, with real artifact 15536963646 and manifest docs/V3_4_DFL_RPL2_EVALUATION_PIN.json. Log markers RPL2_HUMAN_PREFLIGHT_PASS and RPL2_HUMAN_LAUNCHER_PREFLIGHT_PASS with exact DLL/Godot SHA checks. This verifies the executable launcher preflight; only the owner can judge hydraulic visual feel.
+- **First manual command (PowerShell from a local checkout of the repository):**
+
+```powershell
+git fetch origin exp/v3-reservoir-parcels
+git switch exp/v3-reservoir-parcels
+git pull --ff-only origin exp/v3-reservoir-parcels
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\launch-rpl2-visual.ps1
+```
+
+The launcher requires an interactive Windows desktop, the matching Git branch/source, authenticated GitHub CLI to download the artifact (or explicit -ArtifactZip/-ArtifactRoot), pinned DLL and Godot hashes, an isolated disposable world, and exposes F9 diagnostics. Fluid persistence is intentionally disabled. Do not start RPL3, geometric polish, persistence, benchmarks or modify main/v3/fluid-layer until the owner supplies the first human flow assessment. This is **automated completion**, not owner acceptance.
