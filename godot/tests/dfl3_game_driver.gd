@@ -206,12 +206,15 @@ func _process(_delta: float) -> void:
                 [_next_edit,str(_saw_certified),_max_receiver,str(_closed),str(_after_closed_upstream_dry)])
     elif mode=="survey_off" or mode=="survey_on":
         if t>=SURVEY_S:
-            if mode=="survey_on":
+            if mode=="survey_on" and OS.get_environment("DFL4_BENCH_CASE")!="static":
                 _focused_capture_running=true
                 await _capture_receiver("receiver_filled")
                 if not _stopped:
                     _finish(0)
             else:
+                # Static benchmark has no edits and MUST NOT invent a
+                # receiver; this still requires all measured frames and
+                # the native exact ledger in the independent R7 reducer.
                 _finish(0)
     else:
         _fail("invalid DFL3 mode")
