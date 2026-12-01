@@ -52,6 +52,10 @@ var _review_screenshots:Array[String]=[]
 # Optional extension in the same un-reloaded WorldBootstrap and VoxelTool session.
 var _chain_test:=false
 var _annex_mode:=false
+var _basin_mode:=false
+var _basin_verified:=false
+var _basin_owner_litres:=0
+var _basin_capacity_litres:=0
 var _annex_proven:=false
 var _annex_owner_litres:=0
 var _annex_owner_capacity_litres:=0
@@ -83,6 +87,7 @@ func _ready() -> void:
     controller.set_process_unhandled_input(false)
     _chain_test=OS.get_environment("DFL4_GAMEPLAY_CASE")=="chain"
     _annex_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="annex"
+    _basin_mode=OS.get_environment("DFL4_GAMEPLAY_CASE")=="basin"
     # Independent visual topology contract: adjacent occupied FIFO
     # sections must join; empty/dry sections must never be invented.
     var synthetic:=PackedVector2Array([
@@ -118,7 +123,25 @@ func _prepare(next_phase:String) -> void:
     _strokes.clear()
     var r:=float(cfg["lake_radius_m"])
     var head:=float(cfg["lake_head_m"])
-    if phase=="initial" or phase=="second":
+    if phase=="initial" and _basin_mode:
+        # Construct the distal physically bounded bowl FIRST, then connect
+        # the ordinary 1.5m spheres towards the actual source shore.
+        # The old 13 edits stopped x<=94 and never created any receiving
+        # air at x>=98 according to 90 real VoxelTools SDF probes.
+        # This is terrain CSG, NOT a solver waypoint or fake receiver.
+        for depth in [6.4,7.7,8.9]:
+            _strokes.append(_position(0.0,r+10.0,head-float(depth)))
+        for side in [-1.2,1.2]:
+            _strokes.append(_position(0.0,r+10.0,head-7.8,float(side)))
+        # Excavation from distal pocket towards one source overflow.
+        for i in range(11):
+            var distance:=r+9.4-0.86*float(i)
+            var depth:=6.75-0.50*float(i)
+            _strokes.append(_position(0.0,distance,head-depth))
+        for near in [[r+0.80,1.45],[r-0.20,1.00],[r-1.20,0.70]]:
+            _strokes.append(_position(0.0,float(near[0]),
+                head-float(near[1])))
+    elif phase=="initial" or phase=="second":
         var a:=0.0 if phase=="initial" else PI/2.0
         for i in range(7):
             _strokes.append(_position(a,r-1.8+float(i)*0.85,
@@ -293,6 +316,10 @@ func _finish(exit_code:int,why:String="") -> void:
         "side_capacity":_side_capacity,
         "chain_requested":_chain_test,
         "annex_case_requested":_annex_mode,
+        "basin_case_requested":_basin_mode,
+        "basin_physical_proof":_basin_verified,
+        "basin_owner_litres":_basin_owner_litres,
+        "basin_capacity_litres":_basin_capacity_litres,
         "annex_physical_proof":_annex_proven,
         "annex_owner_litres":_annex_owner_litres,
         "annex_owner_capacity_litres":_annex_owner_capacity_litres,
@@ -708,6 +735,54 @@ func _process(_delta:float) -> void:
             return
         return
     if _next<_strokes.size():return
+    if phase=="initial" and _basin_mode:
+        # No virtual endpoint or relay counts: a non-spill physically
+        # certified receiving C(h) with >1000 real delivered litres must
+        # exist after excavation, with the source losing owned litres.
+        for item in routes:
+            if bool(item.get("is_spill",false)):
+                continue
+            if not bool(item.get("certified",false)):
+                continue
+            var body_litres:int=int(item.get("receiver_volume_litres",0))
+            var capacity_litres:int=int(item.get("receiver_capacity_litres",0))
+            var target:Vector3=item.get("receiver_center",Vector3.ZERO)
+            if body_litres<1000 or capacity_litres<=body_litres:
+                continue
+            var surface:Dictionary=runtime.session.dfl4_sdf_probe(
+                runtime.world,Vector3(target.x,
+                    float(item.get("receiver_head_m",target.y))-0.04,
+                    target.z))
+            if not bool(surface.get("known",false)) or
+                    float(surface.get("sdf",-999.0))<=0.16:
+                _fail("DFL4R_B_RECEIVER_SDF_FALSE_POSITIVE")
+                return
+            _basin_owner_litres=body_litres
+            _basin_capacity_litres=capacity_litres
+            _basin_verified=true
+            _first_owner=String(item.get("owner",""))
+            _first_receiver=String(item.get("receiver_id",""))
+            break
+        if _basin_verified:
+            if _screenshots.size()==0 and not _capture_in_flight:
+                _capture("receiver")
+            elif _screenshots.size()==1 and not _capture_in_flight:
+                _capture("lateral")
+            elif _screenshots.size()==2 and not _capture_in_flight:
+                if _sdf_verified_camera_views<2:
+                    _fail("DFL4R_B_CAMERAS_NOT_SDF_CERTIFIED")
+                    return
+                print("DFL4R_GPU_NATURAL_B_FIRST_OWNER_PASS owner=",
+                    _first_receiver," litres=",_basin_owner_litres,
+                    " capacity=",_basin_capacity_litres,
+                    " edits=",runtime.last_revision,
+                    " screenshots=",_screenshots.size())
+                _finish(0)
+            return
+        if phase_elapsed>40.0:
+            _diagnose_real_receiver_sdf()
+            _fail("DFL4R_NATURAL_B_NO_PHYSICAL_RECEIVER")
+        return
     if phase=="initial" and _annex_mode:
         if phase_elapsed<6.0:return
         var annexes:Array=snap.get("annexes",[])

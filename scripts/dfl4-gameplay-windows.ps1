@@ -1,6 +1,6 @@
 param(
     [string]$OutputRoot='reports/generated/dfl4',
-    [ValidateSet('base','chain','annex')][string]$Scenario='base'
+    [ValidateSet('base','chain','annex','basin')][string]$Scenario='base'
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -94,6 +94,12 @@ if($meta.status -ne 'PASS' -or @($meta.screenshots).Count -lt 2 -or
     $meta.annex_owner_litres -le 0 -or
     $meta.annex_owner_capacity_litres -le $meta.annex_owner_litres -or
     $meta.mesh_sdf_checked -lt 8 -or
+    $meta.sdf_verified_camera_views -lt 2)) -or
+   ($Scenario -eq 'basin' -and (
+    !$meta.basin_case_requested -or
+    !$meta.basin_physical_proof -or
+    $meta.basin_owner_litres -lt 1000 -or
+    $meta.basin_capacity_litres -le $meta.basin_owner_litres -or
     $meta.sdf_verified_camera_views -lt 2))) {
     throw "DFL4_GAMEPLAY_EVIDENCE_FAIL dir=$dir"
 }

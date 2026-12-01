@@ -52,6 +52,7 @@ jobs:
         working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4r-annex -Scenario annex
+          ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4r-basin -Scenario basin
           ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4 -Scenario chain
       - uses: actions/upload-artifact@v4
         if: always()
@@ -62,6 +63,9 @@ jobs:
           path: |
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.json
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.json
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.json
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.txt
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.png
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.txt
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.png
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.txt
