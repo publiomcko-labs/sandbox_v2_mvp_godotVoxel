@@ -12,14 +12,17 @@ var report:Dictionary={
     "basin_seen":false,"spill_seen":false,"chain_seen":false,
     "b_emitted_litres":0,"c_received_litres":0,"c_basin_id":"",
     "b_basin_id":"","caves":[],
+    "multiple_source_outlets":false,"source_outlet_count":0,
     "unknown_seen":false,"resume_without_edit":false,
     "same_id_resumed":false,"F9":false}
 func _initialize()->void:
     call_deferred("_run")
-func _move(where:Vector3,frames:int=18)->void:
+func _move(where:Vector3,frames:int=18,observe:bool=false)->void:
     player.global_position=where
     for i in range(frames):
         await process_frame
+        if observe and runtime!=null and runtime.running:
+            _inspect(_snap())
 func _snap()->Dictionary:
     var data:Dictionary=runtime.session.rpl2_snapshot()
     report["ledger_checks"]=int(report["ledger_checks"])+1
@@ -52,11 +55,20 @@ func _edit(p:Vector3,i:int)->bool:
     report["reason"]="EDIT_"+str(i)+"_TIMEOUT"
     return false
 func _inspect(s:Dictionary)->void:
-    var root_opening:String="rpl:lake-opening:0"
+    var source:String=String(s.get("primary_owner",""))
+    var live_source:Array=[]
     for o in s.get("openings",[]):
-        if String(o.get("id",""))==root_opening and int(
+        if String(o.get("source",""))==source and int(
                 o.get("emitted_litres",0))>0:
             report["emission_seen"]=true
+            live_source.append(o)
+    report["source_outlet_count"]=maxi(
+        int(report.get("source_outlet_count",0)),live_source.size())
+    for i in range(live_source.size()):
+        for k in range(i+1,live_source.size()):
+            if Vector3(live_source[i].get("exit",Vector3.ZERO)).distance_to(
+                    Vector3(live_source[k].get("exit",Vector3.ZERO)))>2.0:
+                report["multiple_source_outlets"]=true
     var basins:Array=s.get("basins",[])
     var basin_by_id:Dictionary={}
     for b in basins:
@@ -95,6 +107,12 @@ func _inspect(s:Dictionary)->void:
             _unknown_ids[id]=true
         elif phase=="ACTIVE" and _unknown_ids.has(id):
             report["same_id_resumed"]=true
+    # RPL1 only increments this counter on SuspendedUnknown->Active for
+    # the SAME ID. Observe it per rendered frame across the GPU residency
+    # transition, including parcels absorbed before the next JSON snapshot.
+    if bool(report["unknown_seen"]) and int(
+            s.get("last_step_resumed",0))>0:
+        report["same_id_resumed"]=true
 func _finish(reason:String,code:int)->void:
     var snap:Dictionary={}
     if runtime!=null and runtime.session!=null and runtime.running:
@@ -171,6 +189,17 @@ func _run()->void:
     for p in [Vector3(90.8,3.55,27),Vector3(89.9,3.85,27),
             Vector3(89.0,4.30,27),Vector3(88.7,4.35,26.5)]:
         edits.append(p)
+    # Separate physical margin breach in another polar sector, connected
+    # to the original trench by an ordinary diagonal brush. No solver
+    # emitter is injected: on_edit must discover and certify the second lip
+    # in revisioned VoxelTools SDF; both must actually emit positive litres.
+    for i in range(18):
+        edits.append(Vector3(85.0+float(i),4.10,33))
+    for p in [Vector3(100,3.25,33),Vector3(101,3.20,32),
+            Vector3(102,3.20,31),Vector3(103,3.25,30),
+            Vector3(104,3.30,29),Vector3(105,3.35,28),
+            Vector3(106,3.40,27)]:
+        edits.append(p)
     # A shallow excavated depression at the end is a *real edit*, not a
     # seeded RPL recipient. Geometric certification decides whether it
     # deserves reservoir ownership.
@@ -213,14 +242,19 @@ func _run()->void:
         _finish("NO_REAL_SHORE_EMISSION",13)
         return
     # UNKNOWN by real camera/terrain streaming displacement, never a fake SDF.
-    await _move(Vector3(570,30,570),120)
+    # Reset earlier survey transient UNKNOWNs: the gate is specifically
+    # unloading and resuming a parcel with no terrain edit during this test.
+    _unknown_ids.clear()
+    report["unknown_seen"]=false
+    report["same_id_resumed"]=false
+    await _move(Vector3(570,30,570),120,true)
     var unknown_time:int=Time.get_ticks_msec()+10000
     while Time.get_ticks_msec()<unknown_time:
         _inspect(_snap())
         if bool(report["unknown_seen"]):
             break
         await create_timer(0.3).timeout
-    await _move(Vector3(107,18,35),120)
+    await _move(Vector3(107,18,35),120,true)
     var resume_before:int=runtime.last_revision
     var resume_time:int=Time.get_ticks_msec()+15000
     while Time.get_ticks_msec()<resume_time:
@@ -239,7 +273,7 @@ func _run()->void:
                 report["same_id_resumed"]):
             report["resume_without_edit"]=true
             break
-        await create_timer(0.3).timeout
+        await process_frame
     # Isolated dry karst: no actual RPL parcel or reservoir may enter the
     # pre-existing sealed deep cave solely because X/Z coordinates match.
     var cave:Vector3=Vector3(112,-80,48)
@@ -269,6 +303,9 @@ func _run()->void:
         return
     if not bool(report["basin_seen"]):
         _finish("NO_CERTIFIED_RECEIVING_BASIN",17)
+        return
+    if not bool(report["multiple_source_outlets"]):
+        _finish("NO_TWO_DISTINCT_POSITIVE_SOURCE_OUTLETS",21)
         return
     if not bool(report["spill_seen"]):
         _finish("NO_EFFECTIVE_B_OUTFLOW",18)
