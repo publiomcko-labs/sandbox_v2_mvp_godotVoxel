@@ -1765,7 +1765,13 @@ private:
         auto next=survey_local_domain(
             route.receiver.x,route.receiver.z,
             bottom,upper,spacing,11,4096,post,upstream,basin.head());
-        if(!next.certified() || next.open_boundary) {
+        // A finite bowl with an SDF-certified physical rock spill lip
+        // necessarily has an OPEN outlet at the head horizon. Rejecting
+        // all open_boundary domains made every valid spill basin impossible
+        // to edit with solid, even when its rock crest was measured.
+        // DomainCertificate::certified() already rejects UNKNOWN and open
+        // work horizons WITHOUT a physically measured sill.
+        if(!next.certified()) {
             out.reason="DFL4_B: post-CSG basin unresolved "+next.state;
             return;
         }
