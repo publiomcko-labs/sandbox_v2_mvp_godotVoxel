@@ -49,7 +49,9 @@ int main() {
     // tile centre are air, but a mid-triangle point is SOLID. The
     // refined mesh cannot paint that rock or invent unseen water.
     auto spike=[](SurfacePoint p,double& value) {
-        value=std::hypot(p.x-0.18,p.z-0.18)-0.12;
+        // Narrow rock feature: 0.18/0.18 lies between the five
+        // coarse sampling sites; all coarse probes remain in air.
+        value=std::hypot(p.x-0.18,p.z-0.18)-0.08;
         return true;
     };
     const auto coarse=sample_water_surface_tile(0,0,2,0.75,spike);
