@@ -39,8 +39,11 @@ class ReservoirSystem {
 public:
     ReservoirSystem(sandbox::fluids::StaticRecipe recipe,
                     Material water,Material lava,
-                    std::size_t parcel_budget=512):
-        recipe_(recipe),core_(parcel_budget,48),motion_(core_) {
+                    std::size_t parcel_budget=512,int stress_scale=1):
+        recipe_(recipe),core_(parcel_budget,48),motion_(core_),
+        stress_scale_(stress_scale) {
+        require(stress_scale==1||stress_scale==10,
+                "RPL3 stress scale must be 1 or 10");
         core_.add_material(std::move(water));
         core_.add_material(std::move(lava));
         primary_id_=recipe_.reservoir_id(recipe_.center_x,recipe_.center_z);
@@ -53,6 +56,7 @@ public:
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
     std::uint64_t revision()const{return revision_;}
+    int stress_scale()const{return stress_scale_;}
     bool basin_dirty(const Id& owner)const{return dirty_basins_.contains(owner);}
     std::size_t pending_basins()const{return dirty_basins_.size();}
     std::uint64_t remapped_basins()const{return remapped_basins_;}
@@ -129,11 +133,11 @@ public:
                 opening.outward=outward;
                 opening.area_m2=0.27;
                 opening.coefficient=0.68;
-                opening.max_lps=2200.0;
+                opening.max_lps=2200.0*stress_scale_;
                 // 20 L fits a 3 m physical excavation and avoids >500
                 // tiny owners throttling genuine reservoir throughput.
                 // RPL0 still halves any geometry-blocked birth exactly.
-                opening.target_parcel_litres=20;
+                opening.target_parcel_litres=20*stress_scale_;
                 opening.wet_connection_certified=true;
                 if(known_outlets_.insert(id).second)core_.add_opening(opening);
                 else core_.recertify_opening(opening);
@@ -379,8 +383,9 @@ public:
                 o.outward=direction;
                 o.sill_m=cert.spill_head_m;
                 o.area_m2=0.20;o.weir_width_m=0.75;
-                o.coefficient=0.62;o.max_lps=1400;
-                o.target_parcel_litres=20;o.wet_connection_certified=true;
+                o.coefficient=0.62;o.max_lps=1400*stress_scale_;
+                o.target_parcel_litres=20*stress_scale_;
+                o.wet_connection_certified=true;
                 core_.add_opening(o);
                 discovered.outlets.push_back(o.id);
                 spill_outlet_paths_[o.id]=cert.spill_paths[edge_i];
@@ -673,6 +678,7 @@ private:
     sandbox::fluids::StaticRecipe recipe_;
     Core core_;
     MotionCore motion_;
+    int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<std::uint64_t> confirmed_departure_;
