@@ -196,6 +196,11 @@ public:
         o.state=OutletState::Sealed;
         active_.erase(id);
     }
+    void suspend_opening_unknown(const Id& id){
+        auto& o=outlets_.at(id);
+        o.state=OutletState::Unknown;
+        active_.erase(id);
+    }
     void wake_source(const Id& id){
         require(reservoirs_.contains(id),"unknown source");
         for(auto& [oid,out]:outlets_)
