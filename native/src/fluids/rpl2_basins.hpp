@@ -23,6 +23,7 @@ struct Basin {
     std::uint64_t revision=0;
     sandbox::fluids::DomainCertificate geometry;
     std::vector<Id> outlets;
+    std::set<sandbox::fluids::DomainCell> connected_index;
 };
 struct Rpl2Report {
     MotionReport motion;
@@ -304,6 +305,8 @@ public:
             basin.id=bid;basin.anchor=parcel.position_m;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
+            basin.connected_index.insert(
+                cert.wet_connected_cells.begin(),cert.wet_connected_cells.end());
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(
@@ -474,13 +477,24 @@ private:
         return certify_line(a,b,rev,sample)==GeometryState::Free;
     }
     static bool inside_connected(const Basin& basin,Vec3 position){
-        for(const auto& cell:basin.geometry.wet_connected_cells){
-            const Vec3 center{
-                basin.anchor.x+basin.spacing_m*cell.x,
-                basin.bottom_m+basin.spacing_m*(cell.y+0.5),
-                basin.anchor.z+basin.spacing_m*cell.z};
-            if((position-center).norm()<=basin.spacing_m*1.8)return true;
-        }
+        if(basin.connected_index.empty())return false;
+        const double s=basin.spacing_m;
+        const int cx=static_cast<int>(std::llround(
+            (position.x-basin.anchor.x)/s));
+        const int cy=static_cast<int>(std::llround(
+            (position.y-basin.bottom_m)/s-0.5));
+        const int cz=static_cast<int>(std::llround(
+            (position.z-basin.anchor.z)/s));
+        // Bounded 3D-neighborhood, including Y to exclude dry cavities with
+        // same horizontal projection. No scan of all historic basin cells.
+        for(int x=cx-2;x<=cx+2;++x)
+            for(int y=cy-2;y<=cy+2;++y)
+                for(int z=cz-2;z<=cz+2;++z) {
+                    if(!basin.connected_index.contains({x,y,z}))continue;
+                    const Vec3 center{basin.anchor.x+s*x,
+                        basin.bottom_m+s*(y+0.5),basin.anchor.z+s*z};
+                    if((position-center).norm()<=s*1.8)return true;
+                }
         return false;
     }
     sandbox::fluids::StaticRecipe recipe_;
