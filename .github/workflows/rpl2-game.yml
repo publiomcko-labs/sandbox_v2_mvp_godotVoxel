@@ -92,6 +92,12 @@ jobs:
           if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$env:GITHUB_SHA
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
           "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$env:GITHUB_SHA dll=$hash engine=$engine" | Write-Host
       - name: Validate Godot RPL2 scene and script parsing
         shell: pwsh
@@ -111,6 +117,7 @@ jobs:
           path: |
             godot/bin/*.dll
             extension_api.json
+            native-build-manifest.json
             godot-rpl2-out.txt
             godot-rpl2-err.txt
   real-gpu:
@@ -137,9 +144,17 @@ jobs:
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item $source $dest -Force
           Copy-Item verified-native/extension_api.json extension_api.json -Force
+          $pin=Get-Content -LiteralPath verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:GITHUB_SHA) {
+            throw 'Native artifact compiled from different commit'
+          }
+          $hash=(Get-FileHash $dest -Algorithm SHA256).Hash
+          if ($hash -ne $pin.dll_sha256) { throw 'Native artifact DLL SHA mismatch' }
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned engine download failed' }
-          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$((Get-FileHash $dest -Algorithm SHA256).Hash)"
+          if (-not $?) { throw 'Pinned engine bootstrap failed' }
+          $engineHash=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engineHash -ne $pin.godot_sha256) { throw 'Godot engine SHA mismatch' }
+          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$hash godot=$engineHash"
       - name: RPL2 real GPU normal-edit catchment and overflow
         shell: pwsh
         working-directory: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
