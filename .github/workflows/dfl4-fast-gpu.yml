@@ -25,7 +25,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v3-native-integration-evidence
-          run-id: 46537184649
+          run-id: 46545597835
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
@@ -34,23 +34,25 @@ jobs:
         working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference='Stop'
-          & git diff --quiet 97ee8866d3ac095f3395f0023bb09d754c878375 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          & git diff --quiet e4d0f78aa247b6d3251c3eb059c381da5c6d976f HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
           if ($LASTEXITCODE -ne 0) { throw 'DFL4 verified native source changed; full native rebuild required' }
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
           Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
           Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
           $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
-          if ($sha -ne 'C707C8276866F3E2A46AB7164CD96E64B414308490E94AE2369729193B1001A6') { throw "Native DLL mismatch $sha" }
+          if ($sha -ne '7C74BF7859CAE18C0C764AFDE652D9EB19CC71FF9D52D81692EAE0D97D5DA8AA') { throw "Native DLL mismatch $sha" }
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if (!$?) { throw 'Pinned Godot runtime bootstrap failed' }
           $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
           if ($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw "Godot mismatch $engine" }
-          Write-Host "DFL4R_NATIVE_REUSE_PASS runtime=97ee8866 native_run=46537184649 dll=$sha"
+          Write-Host "DFL4R_NATIVE_REUSE_PASS runtime=e4d0f78a native_run=46545597835 dll=$sha"
       - name: DFL4 one-world physical split, merge, wet edits and two outlets E2E
         shell: powershell
         working-directory: dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}
-        run: ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4 -Scenario chain
+        run: |
+          ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4r-annex -Scenario annex
+          ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4 -Scenario chain
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,6 +61,9 @@ jobs:
           if-no-files-found: warn
           path: |
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.json
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.json
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.txt
+            dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-annex/**/*.png
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.txt
             dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.png
             !dfl4-fast-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/worlds/**

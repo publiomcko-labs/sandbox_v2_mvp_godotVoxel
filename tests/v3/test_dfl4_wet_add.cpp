@@ -97,8 +97,21 @@ int main(){
     assert(receiver!=source);
     const Litres original_capacity=
         flow.core().reservoir(receiver).capacity.maximum();
+    // Ownership and first arrival are distinct causal events. The
+    // finite receiver is created at zero litres; wait for a real FIFO
+    // delivery, not for a synthetic time-based "full basin" assertion.
+    int delivery_ticks=0;
+    for(;delivery_ticks<1800 &&
+         flow.core().reservoir(receiver).litres==0;++delivery_ticks){
+        flow.step(50000000ULL,24,terrain,terrain.revision);
+        flow.audit();
+    }
     const auto previous=flow.core().ledger("hydro:water");
-    assert(previous.exact() &&flow.core().reservoir(receiver).litres>0);
+    std::cerr<<"DFL4R_REAL_B_ARRIVAL ticks="<<delivery_ticks
+             <<" litres="<<flow.core().reservoir(receiver).litres
+             <<" fifo="<<flow.core().link(route.id).volume_litres<<"\n";
+    assert(previous.exact() &&flow.core().reservoir(receiver).litres>0 &&
+           "real B must receive causal mass before wet building");
     // An occupied incoming FIFO cannot be retired by building on its tip.
     const auto inlet=flow.preflight(route.receiver,1.5,true,
                                    terrain.revision,terrain);

@@ -411,20 +411,51 @@ func _capture(kind:String) -> void:
                 float(wet_triangles.size()-3)/6.0))
             target=(wet_triangles[tri_index]+wet_triangles[tri_index+1]+
                 wet_triangles[tri_index+2])/3.0+Vector3(0,0.12,0)
-        var best_score:float=-1.0e9
-        for height in [2.7,1.7,0.95,0.55]:
-            for reach in [3.4,2.2,1.25]:
-                for direction in [Vector3(1,0,0),Vector3(-1,0,0),
-                        Vector3(0,0,1),Vector3(0,0,-1)]:
-                    var candidate:Vector3=target+direction*float(reach)+Vector3.UP*float(height)
-                    if not _sdf_clear_ray(candidate,target):
-                        continue
-                    var score:float=float(height)*2.0+float(reach)
-                    if score>best_score:
-                        best_score=score
-                        eye=candidate
+        # The former camera target was sampled from an SDF-clipped
+        # shoreline triangle with only 0.16m clearance, often INSIDE the
+        # bank at y=head+0.12. Pick a physically clear water-side target
+        # and eye, certifying all intermediate VoxelTools ray points.
+        # Stay near the edited bank; never accept a fallback as proof.
+        if kind in ["annex_oblique","annex_bank"]:
+            var z_offsets: Array[float] = [0.0,-0.75,0.75] if kind=="annex_oblique" else [0.75,0.0,-0.75]
+            var eye_offsets: Array[Vector3] = [
+                Vector3(-3.0,2.6,-2.0),
+                Vector3(-3.0,2.6,2.0),
+                Vector3(-2.0,1.7,-3.0),
+                Vector3(-2.0,1.7,3.0),
+                Vector3(-1.5,1.1,-1.5),
+                Vector3(-1.5,1.1,1.5)]
+            for retreat in [-1.5,-2.75,-4.0,-5.5,-8.0]:
+                if sdf_line_verified:break
+                for lateral in z_offsets:
+                    if sdf_line_verified:break
+                    var safe_target:Vector3=Vector3(
+                        center.x+retreat,head+0.48,center.z+lateral)
+                    if not _sdf_air(safe_target):continue
+                    for offset in eye_offsets:
+                        var candidate_eye:Vector3=safe_target+offset
+                        if not _sdf_clear_ray(candidate_eye,safe_target):
+                            continue
+                        target=safe_target
+                        eye=candidate_eye
                         sdf_eye_verified=true
                         sdf_line_verified=true
+                        break
+        var best_score:float=-1.0e9
+        if not sdf_line_verified:
+            for height in [2.7,1.7,0.95,0.55]:
+                for reach in [3.4,2.2,1.25]:
+                    for direction in [Vector3(1,0,0),Vector3(-1,0,0),
+                            Vector3(0,0,1),Vector3(0,0,-1)]:
+                        var candidate:Vector3=target+direction*float(reach)+Vector3.UP*float(height)
+                        if not _sdf_clear_ray(candidate,target):
+                            continue
+                        var score:float=float(height)*2.0+float(reach)
+                        if score>best_score:
+                            best_score=score
+                            eye=candidate
+                            sdf_eye_verified=true
+                            sdf_line_verified=true
         if sdf_line_verified:
             _sdf_verified_camera_views+=1
     player.global_position=eye
