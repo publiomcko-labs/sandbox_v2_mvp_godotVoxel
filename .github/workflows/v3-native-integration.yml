@@ -375,7 +375,11 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: |
-            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.json
-            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.txt
-            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/*.png
-            !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4/**/worlds/**
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-legacy/**/*.json
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-legacy/**/*.txt
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-legacy/**/*.png
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.json
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.txt
+            dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/*.png
+            !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-legacy/**/worlds/**
+            !dfl4-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/dfl4r-basin/**/worlds/**
