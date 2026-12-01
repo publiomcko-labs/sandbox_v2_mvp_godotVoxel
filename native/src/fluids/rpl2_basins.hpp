@@ -111,7 +111,10 @@ public:
                 opening.area_m2=0.27;
                 opening.coefficient=0.68;
                 opening.max_lps=2200.0;
-                opening.target_parcel_litres=5;
+                // 20 L fits a 3 m physical excavation and avoids >500
+                // tiny owners throttling genuine reservoir throughput.
+                // RPL0 still halves any geometry-blocked birth exactly.
+                opening.target_parcel_litres=20;
                 opening.wet_connection_certified=true;
                 if(known_outlets_.insert(id).second)core_.add_opening(opening);
                 else core_.recertify_opening(opening);
@@ -311,7 +314,7 @@ public:
                     cert.spill_head_m,edge_y-0.10);
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400;
-                o.target_parcel_litres=5;o.wet_connection_certified=true;
+                o.target_parcel_litres=20;o.wet_connection_certified=true;
                 core_.add_opening(o);
                 discovered.outlets.push_back(o.id);
                 ++result.opened;
