@@ -209,21 +209,55 @@ public:
             if(out.geometry.source==id&&out.state!=OutletState::Sealed&&
                out.state!=OutletState::Unknown)active_.emplace(oid);
     }
-    // Accounting-only receiver intake. Real spatial collision belongs to RPL1.
-    bool absorb(std::uint64_t parcel_id,const Id& receiver){
-        auto it=std::find_if(parcels_.begin(),parcels_.end(),
-            [&](const Parcel& p){return p.id==parcel_id;});
-        if(it==parcels_.end())return false;
+    // Atomic partial or complete intake. The returned amount is the sole
+    // accepted debit; any remainder remains an independently moving owner.
+    // The caller has already proved actual geometric contact using SDF.
+    Litres absorb_at(std::size_t index,const Id& receiver,
+                     Litres max_litres=std::numeric_limits<Litres>::max()){
+        if(index>=parcels_.size() || max_litres<=0)return 0;
         auto& r=reservoirs_.at(receiver);
-        if(r.material!=it->material||r.kind!=ReservoirKind::Finite||
-           it->litres>r.capacity.maximum()-r.litres)return false;
-        const Litres remaining=add_exact(owned_parcels_.at(it->material),-it->litres);
-        r.litres=add_exact(r.litres,it->litres);
-        owned_parcels_.at(it->material)=remaining;
-        parcels_.erase(it);
+        Parcel& p=parcels_[index];
+        if(r.material!=p.material||r.kind!=ReservoirKind::Finite)return 0;
+        const Litres accepted=std::min({p.litres,max_litres,
+                                        r.capacity.maximum()-r.litres});
+        if(accepted<=0)return 0;
+        const Litres remain=p.litres-accepted;
+        const Litres owned=add_exact(owned_parcels_.at(p.material),-accepted);
+        const Litres destination=add_exact(r.litres,accepted);
+        if(remain==0){
+            parcels_.erase(parcels_.begin()+static_cast<std::ptrdiff_t>(index));
+        }else{
+            // A partially accepted ellipsoid must shrink with exactly the
+            // cubic volume ratio; never let a 200L rigid shape represent 1L.
+            const double scale=std::cbrt(
+                static_cast<double>(remain)/static_cast<double>(p.litres));
+            p.litres=remain;
+            p.half_axes_m=p.half_axes_m*scale;
+        }
+        r.litres=destination;
+        owned_parcels_.at(r.material)=owned;
         wake_source(receiver);
         wake_budget();
-        return true;
+        return accepted;
+    }
+    bool absorb(std::uint64_t parcel_id,const Id& receiver){
+        const auto it=std::find_if(parcels_.begin(),parcels_.end(),
+            [&](const Parcel& p){return p.id==parcel_id;});
+        if(it==parcels_.end())return false;
+        const auto index=static_cast<std::size_t>(
+            std::distance(parcels_.begin(),it));
+        const Litres original=it->litres;
+        return absorb_at(index,receiver,original)==original;
+    }
+    void revise_capacity(const Id& owner,Capacity new_capacity,
+                         std::uint64_t revision){
+        auto& r=reservoirs_.at(owner);
+        require(r.kind==ReservoirKind::Finite&&
+                new_capacity.maximum()>=r.litres,
+                "revised capacity cannot erase existing fluid ownership");
+        r.capacity=std::move(new_capacity);
+        r.terrain_revision=revision;
+        wake_source(owner);
     }
     template<class Sampler>
     StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample,
