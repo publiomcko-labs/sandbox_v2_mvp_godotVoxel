@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -140,6 +141,7 @@ struct StepReport {
     std::size_t outstanding_parcels=0;
 };
 class Core {
+    friend class MotionCore; // RPL1 updates parcel kinematics/ownership without exposing mutable owners
 public:
     explicit Core(std::size_t max_parcels=1024,
                   std::size_t max_spawn_per_step=128):
@@ -217,7 +219,8 @@ public:
         return true;
     }
     template<class Sampler>
-    StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample){
+    StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample,
+                    const std::function<bool(const Parcel&)>& birth_guard={}){
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
         StepReport out;
@@ -333,6 +336,12 @@ public:
                         OutletState::Unknown:OutletState::Sealed;
                     active_.erase(credit.id);
                     credit.viable=false;
+                    continue;
+                }
+                // RPL1 spatial exclusion: backpressure without a debit or hidden owner.
+                if(birth_guard && !birth_guard(*proposed)){
+                    runtime.state=OutletState::Budget;
+                    credit.remaining=0;
                     continue;
                 }
                 proposed->id=next_parcel_id_;
