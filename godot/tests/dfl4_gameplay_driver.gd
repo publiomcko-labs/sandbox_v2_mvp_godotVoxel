@@ -104,6 +104,24 @@ func _ready() -> void:
         _fail("DFL4_D_VISUAL_JOIN_OR_DRY_GAP_CONTRACT")
         return
     print("DFL4_D_VISUAL_JOIN_PRESERVE_DRY_PASS")
+    # A SDF-certified falling reach must produce a finite-area tube,
+    # never a two-triangle suspended ribbon. The area is read-only
+    # geometry derived from the same wet Core FIFO span.
+    var falling_vertices:Array=runtime.dynamic_layer.call(
+        "_geometry",
+        PackedVector3Array([Vector3(0,2,0),Vector3(0,1,0)]),
+        PackedVector2Array([Vector2(0,1)]),
+        PackedFloat32Array([0.18]))
+    var fv:PackedVector3Array=falling_vertices[Mesh.ARRAY_VERTEX]
+    var fi:PackedInt32Array=falling_vertices[Mesh.ARRAY_INDEX]
+    if fv.size()!=16 or fi.size()!=48:
+        _fail("DFL4R_G5_GRAVITY_FALL_STILL_FLAT_RIBBON")
+        return
+    for point in fv:
+        if Vector2(point.x,point.z).length()>0.181:
+            _fail("DFL4R_G5_GRAVITY_FALL_EXCEEDS_KNOWN_SECTION")
+            return
+    print("DFL4R_G5_FINITE_GRAVITY_STREAM_MESH_PASS faces=8")
     _start_us=Time.get_ticks_usec()
     _phase_us=_start_us
     _last_frame_us=_start_us

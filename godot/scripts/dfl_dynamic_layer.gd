@@ -90,6 +90,38 @@ func _geometry(points: PackedVector3Array, spans: PackedVector2Array,
         var b: Vector3 = points[i].lerp(points[i+1],t1)
         if (b-a).length_squared()<=0.0001:
             continue
+        # G5/R6: a near-vertical physical gravity drop is a stream with
+        # finite section area, not a horizontal two-triangle sheet rotated
+        # through the air. The only cross-section width used here comes
+        # from the SDF-certified FlowRuntime segments and owned FIFO span.
+        # No new liquid volume, timestep or remote target is invented.
+        var length_m:float=(b-a).length()
+        var falling:bool=length_m>0.001 and absf(b.y-a.y)>length_m*0.55
+        if falling:
+            var axis:Vector3=(b-a)/length_m
+            var transverse:Vector3=axis.cross(Vector3.UP)
+            if transverse.length_squared()<0.0001:
+                transverse=Vector3.RIGHT
+            transverse=transverse.normalized()
+            var other:Vector3=axis.cross(transverse).normalized()
+            var bottom_radius:float=_node_width(half_widths,i)
+            var top_radius:float=_node_width(half_widths,i+1)
+            const FACES:=8
+            var ring_start:int=vertices.size()
+            for k in range(FACES):
+                var angle:float=TAU*float(k)/float(FACES)
+                var radial:Vector3=transverse*cos(angle)+other*sin(angle)
+                vertices.append(a+radial*bottom_radius)
+                vertices.append(b+radial*top_radius)
+                uvs.append(Vector2(float(k)/float(FACES),0.0))
+                uvs.append(Vector2(float(k)/float(FACES),1.0))
+            for k in range(FACES):
+                var next_face:int=(k+1)%FACES
+                var v0:int=ring_start+k*2
+                var v1:int=ring_start+next_face*2
+                indices.append_array(PackedInt32Array([
+                    v0,v1,v0+1,v1,v1+1,v0+1]))
+            continue
         # Each node is matched with its adjacent segment's SDF-certified
         # width. Equal shared edges and continuous node tangents prevent
         # artificial cracks at bends without extending through a solid wall.
