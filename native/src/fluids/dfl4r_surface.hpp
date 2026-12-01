@@ -89,7 +89,6 @@ SurfaceTile sample_water_surface_tile_refined(
     if(!std::isfinite(head)||!std::isfinite(spacing)||
        spacing<0.35||spacing>1.5)return result;
     constexpr int parts=4;
-    constexpr double air=0.16;
     constexpr double min_clearance=0.158;
     const double unit=spacing/parts;
     result.state=SurfaceTileState::Solid;
