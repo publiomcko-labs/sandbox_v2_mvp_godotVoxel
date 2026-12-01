@@ -247,3 +247,6 @@ Runtime validado `ca874bf322a36aa599f4fbc84151e89737c99bdf`, Action 46620982873,
 
 ## Launcher técnico pinado — ca874bf3 (2026-12-01)
 O artefato Windows Native Action 46620982873 / #15473636191 foi baixado e a DLL extraída; SHA-256 real `9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE`. O pin técnico `EVALUATION_PIN.json` e o workflow launcher usam esta única fonte compilada e o engine 4AA32DE..., com `-EvaluationCandidate` e preflight negativo de release enquanto contrato ainda IN_PROGRESS. O Action de preflight é obrigatório antes de disponibilizar o launcher como validado; F9/latências, R2/R4/R5 GPU, R6 visual e R7 ainda não fechados.
+
+## R4 GPU — ensaio físico independente pré-escavado (2026-12-01)
+Novo `godot/tests/grav_gpu_harness.gd` em GPU interativa real, runtime ca874bf3 imutável e artefato 15473636191: C e passagem elevada até B escavadas antes do B, então escava o corredor A→B e a ÚLTIMA operação rompe o rim. Sem cadastro hidráulico de destinos/waypoints ou qualquer nova edição após abertura; todos os brushes reais 1,5 m. O gate exige ausência de admissão antes da abertura, ledger exato, dois owners SDF distintos, B→C causal >0, C>=1000L abaixo de Cmax, duas capturas e exportação diagnóstica F9. Não substitui R4 até log e proof GPU; se a conexão física real não se formar, falha aberta com causa e metadata.

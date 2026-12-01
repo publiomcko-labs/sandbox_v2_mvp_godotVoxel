@@ -1,0 +1,64 @@
+name: DFL4-R real GPU autonomous A to B to C
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl4r-remaining-gpu.yml'
+      - 'godot/tests/grav_gpu_harness.gd'
+      - 'scripts/grav-gpu-windows.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dfl4r-remaining-gpu
+  cancel-in-progress: true
+jobs:
+  autonomous:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4r-autonomous
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46620982873
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl4r-autonomous/verified-native
+      - name: Prove exact runtime identity
+        shell: powershell
+        working-directory: dfl4r-autonomous
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --quiet ca874bf322a36aa599f4fbc84151e89737c99bdf HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if($LASTEXITCODE -ne 0){throw 'Native source drift from ca874bf3'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
+          Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
+          $sha=(Get-FileHash $dll -Algorithm SHA256).Hash
+          if($sha -ne '9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE'){throw "Native SHA mismatch $sha"}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(!$?){throw 'Bootstrap failed'}
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw "Engine mismatch $engine"}
+          Write-Host "DFL4R_NATIVE_PIN_PASS source=ca874bf3 dll=$sha"
+      - name: Physical B C carved before final source opening, no second edit
+        shell: powershell
+        working-directory: dfl4r-autonomous
+        run: ./scripts/grav-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4r-gpu-autonomous-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4r-autonomous/reports/generated/dfl4r-autonomous/**/*.json
+            dfl4r-autonomous/reports/generated/dfl4r-autonomous/**/*.txt
+            dfl4r-autonomous/reports/generated/dfl4r-autonomous/**/*.png
+            !dfl4r-autonomous/reports/generated/dfl4r-autonomous/**/worlds/**
