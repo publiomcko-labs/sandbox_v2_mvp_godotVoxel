@@ -13,6 +13,7 @@
 #include "content_registry/dfl_static.hpp"
 #include "content_registry/dfl_materials.hpp"
 #include "fluids/dfl3_flow.hpp"
+#include "fluids/rpl2_basins.hpp"
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
@@ -202,6 +203,12 @@ struct V3WorldSession::State {
     ct::Json fluid;
     std::unique_ptr<sandbox::fluids::FlowRuntime> hydro;
     bool hydro_enabled=false;
+    std::unique_ptr<sandbox::rpl::ReservoirSystem> rpl;
+    bool rpl_enabled=false;
+    std::int64_t rpl_pending_ns=0;
+    sandbox::rpl::Rpl2Report rpl_report{};
+    std::uint64_t rpl_last_revision=0;
+    std::size_t rpl_openings_seen=0;
     sandbox::fluids::Frame hydro_frame{};
     std::int64_t hydro_accepted_us=0;
     std::int64_t hydro_last_shore_edit_us=0;
@@ -220,6 +227,10 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("open_caves","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile"), &V3WorldSession::open_caves);
     ClassDB::bind_method(D_METHOD("get_cave_json"), &V3WorldSession::get_cave_json);
     ClassDB::bind_method(D_METHOD("get_fluid_json"), &V3WorldSession::get_fluid_json);
+    ClassDB::bind_method(D_METHOD("enable_rpl2","world"), &V3WorldSession::enable_rpl2);
+    ClassDB::bind_method(D_METHOD("rpl2_step","world","elapsed_ns"), &V3WorldSession::rpl2_step);
+    ClassDB::bind_method(D_METHOD("rpl2_snapshot"), &V3WorldSession::rpl2_snapshot);
+    ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
     ClassDB::bind_method(D_METHOD("dfl3_step","world","elapsed_ns"), &V3WorldSession::dfl3_step);
@@ -338,7 +349,8 @@ bool V3WorldSession::enable_dfl3(WorldBootstrap *world) {
     try {
         ct::require(state_ && !state_->fluid.is_null() && state_->bound_world &&
                     world && state_->bound_world==world->get_instance_id() &&
-                    !state_->hydro_enabled,"DFL3 requires a single bound static-fluid world");
+                    !state_->hydro_enabled && !state_->rpl_enabled,
+                    "DFL3 and RPL2 transport are mutually exclusive");
         const auto& f=state_->fluid;
         sandbox::fluids::StaticRecipe r;
         r.seed=state_->store.header().seed;
@@ -739,6 +751,11 @@ String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const V
     if(!state_ || !state_->store.is_open() || !world || !state_->bound_world ||
        state_->bound_world!=world->get_instance_id() || command<=0) return "rejected";
     try {
+        if(add && state_->rpl_enabled && state_->rpl &&
+           state_->rpl->edit_would_overlap_water({center.x,center.y,center.z},radius)) {
+            last_error_="RPL2 edit intersects wet owner; conservative refuge not certified";
+            return "deferred";
+        }
         sandbox::fluids::Preflight fluid_preflight;
         if(state_->hydro_enabled) {
             RevisionedVoxelProbe probe(world,state_->core->revision());
@@ -764,6 +781,19 @@ String V3WorldSession::submit_impl(WorldBootstrap *world,int64_t command,const V
                     static_cast<int64_t>(state_->core->revision()),
                     " radius=",radius);
             }
+        }
+        if(r==sc::CommandResult::accepted && state_->rpl_enabled && state_->rpl) {
+            const auto revision=state_->core->revision();
+            RevisionedVoxelProbe probe(world,revision);
+            const auto sample=[&](sandbox::rpl::Vec3 p,std::uint64_t rev)
+                    ->std::optional<double> {
+                double value=0;
+                if(!probe.sample({p.x,p.y,p.z},rev,value))return std::nullopt;
+                return value;
+            };
+            state_->rpl_openings_seen+=state_->rpl->on_edit(
+                {center.x,center.y,center.z},radius,add,revision,sample);
+            state_->rpl_last_revision=revision;
         }
         last_error_=String();
         return String(status_name(r));
@@ -810,6 +840,8 @@ int64_t V3WorldSession::advance_ticks(int64_t elapsed_ns,int64_t budget) {
 bool V3WorldSession::finish(bool terrain_saved,bool rocks_saved) {
     try {
         ct::require(state_ && state_->bound_world,"unbound session");
+        ct::require(!state_->rpl_enabled,
+                    "RPL2 hydraulic owners are volatile; save disabled until explicitly authorized persistence");
         ct::require(!dfl3_has_flow(),
                     "DFL3 hydraulic state is volatile until DFL5: cannot checkpoint a wet edit");
         state_->store.finish(state_->core->checkpoint(),terrain_saved,rocks_saved);
