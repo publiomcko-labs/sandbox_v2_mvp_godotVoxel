@@ -133,6 +133,8 @@ struct OutletRuntime {
     Opening geometry;
     double fraction_litres=0;
     OutletState state=OutletState::Ready;
+    Litres emitted_litres=0;  // strictly accepted parcel births, never attempts
+    std::uint64_t emitted_parcels=0;
 };
 struct StepReport {
     Litres emitted_litres=0;
@@ -362,6 +364,8 @@ public:
                 else ledger_.at(source.material).injected=injection;
                 owned_parcels_.at(source.material)=owned;
                 out.emitted_litres=reported;
+                runtime.emitted_litres=add_exact(runtime.emitted_litres,amount);
+                ++runtime.emitted_parcels;
                 ++out.parcels_spawned;
                 ++spawned;
                 progress=true;
