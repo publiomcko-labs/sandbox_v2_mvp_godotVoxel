@@ -106,12 +106,28 @@ int main(){
         flow.step(50000000ULL,24,terrain,terrain.revision);
         flow.audit();
     }
+    // Building into a just-created basin at 27L/near its bottom can
+    // sever its entire wet cross-section. Require a measured positive
+    // working depth, rather than turning a full-link barrier into an
+    // unsafe "partial" construction.
+    const auto working_volume=std::max<Litres>(
+        5000,original_capacity/4);
+    int fill_ticks=0;
+    while(flow.core().reservoir(receiver).litres<working_volume &&
+          fill_ticks<2400){
+        flow.step(50000000ULL,24,terrain,terrain.revision);
+        flow.audit();
+        ++fill_ticks;
+    }
     const auto previous=flow.core().ledger("hydro:water");
     std::cerr<<"DFL4R_REAL_B_ARRIVAL ticks="<<delivery_ticks
+             <<" fill_ticks="<<fill_ticks
              <<" litres="<<flow.core().reservoir(receiver).litres
+             <<" min_work_litres="<<working_volume
              <<" fifo="<<flow.core().link(route.id).volume_litres<<"\n";
-    assert(previous.exact() &&flow.core().reservoir(receiver).litres>0 &&
-           "real B must receive causal mass before wet building");
+    assert(previous.exact() &&
+           flow.core().reservoir(receiver).litres>=working_volume &&
+           "wet construction requires measured basin depth, not empty B");
     // An occupied incoming FIFO cannot be retired by building on its tip.
     const auto inlet=flow.preflight(route.receiver,1.5,true,
                                    terrain.revision,terrain);
@@ -121,10 +137,18 @@ int main(){
     // Fixed physical points well inside the sampled rock-rimmed B basin,
     // independent of any solver waypoint. Select only a SDF-certified
     // safe solid placement; rejected placements change nothing.
-    const std::array<WorldPoint,4> candidate_walls={{
+    const std::array<WorldPoint,10> candidate_walls={{
+        // Real lateral B bowl, away from the incoming tip (96,-0.75,21.75)
+        // and natural right-hand spill. None may sever an occupied FIFO.
+        {96.5,head-0.20,18.0},
+        {97.5,head-0.20,17.8},
+        {98.5,head-0.20,18.0},
+        {95.5,head-0.20,18.5},
+        {99.0,head-0.20,18.6},
+        {97.5,head-0.20,22.7},
+        {95.3,head-0.20,22.5},
         {98.8,head-0.20,22.1},
         {98.2,head-0.20,22.6},
-        {99.0,head-0.20,21.4},
         {97.8,head-0.20,22.8}
     }};
     std::optional<WorldPoint> selected;
