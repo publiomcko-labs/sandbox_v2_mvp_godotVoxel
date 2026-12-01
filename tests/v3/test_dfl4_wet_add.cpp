@@ -1,97 +1,151 @@
 #include "fluids/dfl3_flow.hpp"
+#define DFL4R_NATURAL_FIXTURE_ONLY
+#include "test_dfl4r_autonomous_spill.cpp"
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <iostream>
 #include <vector>
 using namespace sandbox::fluids;
-struct Terrain final:SdfAuthority {
-    struct Sphere {WorldPoint p;double radius;};
+
+// The historical cylinder has no floor. It is a negative proof that an
+// open vertical air column cannot be certified as a finite reservoir.
+struct Bottomless final:SdfAuthority {
+    struct Sphere{WorldPoint p;double radius;};
     StaticRecipe recipe;
-    std::vector<Sphere> carved,solid;
-    std::uint64_t rev=0;
-    bool sample(WorldPoint p,std::uint64_t at,double& value) override {
-        if(at!=rev)return false;
+    std::vector<Sphere> carved;
+    std::uint64_t revision=0;
+    bool sample(WorldPoint p,std::uint64_t at,double& value)override {
+        if(at!=revision)return false;
         const double r=std::hypot(p.x-recipe.center_x,
                                   p.z-recipe.center_z);
         value=(r<recipe.radius-1.45 &&
                p.y<recipe.head-0.08)?2.5:-2.5;
-        for(const auto& b:carved)
-            value=std::max(value,b.radius-length(p-b.p));
-        for(const auto& b:solid)
-            value=std::min(value,length(p-b.p)-b.radius);
+        for(const auto& brush:carved)
+            value=std::max(value,brush.radius-length(p-brush.p));
         return true;
     }
-    void edit(WorldPoint p,bool add) {
-        (add?solid:carved).push_back({p,1.5});
-        ++rev;
-    }
+    void carve(WorldPoint p){carved.push_back({p,1.5});++revision;}
 };
-static void advance(FlowRuntime& fluid,Terrain& t,int n=8) {
-    for(int i=0;i<n;++i) {
-        fluid.step(50000000,2,t,t.rev);
-        fluid.audit();
+template<class Terrain>
+void excavate(FlowRuntime& flow,Terrain& terrain,WorldPoint p){
+    const auto plan=flow.preflight(p,1.5,false,terrain.revision,terrain);
+    assert(plan.allowed);
+    terrain.carve(p);
+    flow.on_edit(plan,terrain.revision);
+    for(int i=0;i<8;++i){
+        flow.step(50000000ULL,24,terrain,terrain.revision);
+        flow.audit();
     }
 }
-static void carve(FlowRuntime& flow,Terrain& t,WorldPoint p) {
-    const auto pre=flow.preflight(p,1.5,false,t.rev,t);
-    assert(pre.allowed);
-    t.edit(p,false);
-    flow.on_edit(pre,t.rev);
-    advance(flow,t);
-}
-int main() {
-    Terrain t;
-    FlowRuntime flow(t.recipe);
+int main(){
+    {
+        Bottomless terrain;
+        FlowRuntime flow(terrain.recipe);
+        flow.add_material({"hydro:water",1000,1});
+        flow.set_domain_survey_mode(true);
+        const auto x=terrain.recipe.center_x;
+        const auto z=terrain.recipe.center_z;
+        const auto r=terrain.recipe.radius;
+        const auto h=terrain.recipe.head;
+        for(int i=0;i<7;++i)
+            excavate(flow,terrain,{x+r-1.8+i*0.85,h-0.8-i*0.14,z});
+        for(const double depth:{2.4,3.25,4.1})
+            excavate(flow,terrain,{x+r+3.0,h-depth,z});
+        for(const double side:{-1.0,1.0})
+            excavate(flow,terrain,{x+r+3.0,h-3.3,z+side});
+        for(int i=0;i<200;++i){
+            flow.step(50000000ULL,24,terrain,terrain.revision);
+            flow.audit();
+        }
+        const auto source=terrain.recipe.reservoir_id(x,z);
+        bool certified=false;
+        for(const auto& [id,route]:flow.routes()){
+            (void)id;
+            if(route.source==source && route.certified &&
+               !route.reach_relay)certified=true;
+        }
+        assert(!certified &&
+               "bottomless air cylinder cannot own a finite depression");
+        assert(flow.core().ledger("hydro:water").exact());
+        std::cout<<"DFL4R_NO_BOTTOM_NO_FICTITIOUS_RECEIVER_PASS\n";
+    }
+    // Positive independent receiver: one user-size opening, naturally
+    // bounded rock floor and measured spill crest, no registered destination.
+    NaturalDepressions terrain;
+    terrain.recipe.seed=20261130;
+    FlowRuntime flow(terrain.recipe);
     flow.add_material({"hydro:water",1000,1});
     flow.set_domain_survey_mode(true);
-    const double x=t.recipe.center_x,z=t.recipe.center_z;
-    const double r=t.recipe.radius,h=t.recipe.head;
-    for(int i=0;i<7;++i)
-        carve(flow,t,{x+r-1.8+i*0.85,h-0.8-i*0.14,z});
-    for(double depth:{2.4,3.25,4.1})
-        carve(flow,t,{x+r+3.0,h-depth,z});
-    for(double side:{-1.0,1.0})
-        carve(flow,t,{x+r+3.0,h-3.3,z+side});
-    const Id lake=t.recipe.reservoir_id(x,z);
-    advance(flow,t,200);
-    assert(flow.routes().at(lake).certified);
-    const Id receiver=flow.core().link(flow.routes().at(lake).id)
-        .portal.destination;
-    const auto original_capacity=flow.core().reservoir(receiver)
-        .capacity.maximum();
-    int filled_ticks=0;
-    while(flow.core().reservoir(receiver).litres<
-          original_capacity/2 && filled_ticks<600) {
-        advance(flow,t,1);
-        ++filled_ticks;
+    const WorldPoint opening{89.9,4.5,20.0};
+    excavate(flow,terrain,opening);
+    const auto source=terrain.recipe.reservoir_id(opening.x,opening.z);
+    bool certified=false;
+    for(int t=0;t<2200;++t){
+        flow.step(50000000ULL,24,terrain,terrain.revision);
+        flow.audit();
+        if(flow.routes().contains(source) &&
+           flow.routes().at(source).certified &&
+           !flow.routes().at(source).domain_slices.empty()) {
+            certified=true;break;
+        }
     }
-    const auto& basin=flow.core().reservoir(receiver);
-    assert(basin.litres>0);
-    const WorldPoint inlet=flow.routes().at(lake).points.back();
-    const auto blocked=flow.preflight(inlet,1.5,true,t.rev,t);
-    assert(!blocked.allowed && !blocked.has_topology_patch);
-    const auto ledger_before=flow.core().ledger("hydro:water");
-    assert(ledger_before.exact());
-    const WorldPoint wall{x+r+3.0,basin.head()-0.20,z+2.30};
-    auto planned=flow.preflight(wall,1.5,true,t.rev,t);
-    if(!planned.allowed)std::cerr<<"DFL4_B_ADD_DIAGNOSTIC reason="
-         <<planned.reason<<" water_head="<<basin.head()
-         <<" wall=("<<wall.x<<","<<wall.y<<","<<wall.z<<")\n";
-    assert(planned.allowed && planned.has_topology_patch);
+    assert(certified &&
+           "rock-floored natural receiving basin must be certified");
+    const auto& route=flow.routes().at(source);
+    const Id receiver=flow.core().link(route.id).portal.destination;
+    assert(receiver!=source);
+    const Litres original_capacity=
+        flow.core().reservoir(receiver).capacity.maximum();
+    const auto previous=flow.core().ledger("hydro:water");
+    assert(previous.exact() &&flow.core().reservoir(receiver).litres>0);
+    // An occupied incoming FIFO cannot be retired by building on its tip.
+    const auto inlet=flow.preflight(route.receiver,1.5,true,
+                                   terrain.revision,terrain);
+    assert(!inlet.allowed && !inlet.has_topology_patch);
+
+    const auto head=flow.core().reservoir(receiver).head();
+    // Fixed physical points well inside the sampled rock-rimmed B basin,
+    // independent of any solver waypoint. Select only a SDF-certified
+    // safe solid placement; rejected placements change nothing.
+    const std::array<WorldPoint,4> candidate_walls={{
+        {98.8,head-0.20,22.1},
+        {98.2,head-0.20,22.6},
+        {99.0,head-0.20,21.4},
+        {97.8,head-0.20,22.8}
+    }};
+    std::optional<WorldPoint> selected;
+    BreachPlan planned;
+    for(const auto& wall:candidate_walls){
+        auto trial=flow.preflight(wall,1.5,true,
+                                  terrain.revision,terrain);
+        if(trial.allowed && trial.has_topology_patch){
+            selected=wall;
+            planned=std::move(trial);
+            break;
+        }
+        std::cerr<<"DFL4R_ADD_WALL_PROBE x="<<wall.x
+                 <<" y="<<wall.y<<" z="<<wall.z
+                 <<" allowed="<<trial.allowed
+                 <<" reason="<<trial.reason<<"\n";
+    }
+    assert(selected &&
+           "no physical SDF-safe wet construction within B");
     const auto epoch=flow.core().topology_epoch();
-    t.edit(wall,true);
-    flow.on_edit(planned,t.rev);
+    terrain.build(*selected);
+    flow.on_edit(planned,terrain.revision);
     assert(flow.core().topology_epoch()==epoch+1);
-    advance(flow,t,85);
-    const auto& new_owner=flow.core().reservoir(receiver);
-    assert(new_owner.litres<=new_owner.capacity.maximum());
-    assert(new_owner.capacity.maximum()<=original_capacity);
-    assert(flow.core().ledger("hydro:water").initial==
-           ledger_before.initial);
-    assert(flow.core().ledger("hydro:water").exact());
-    std::cout<<"DFL4_B_WET_ADD_CONSERVATIVE_PASS capacity_before="
+    for(int i=0;i<85;++i){
+        flow.step(50000000ULL,24,terrain,terrain.revision);
+        flow.audit();
+    }
+    const auto& after=flow.core().reservoir(receiver);
+    assert(after.litres<=after.capacity.maximum());
+    assert(after.capacity.maximum()<=original_capacity);
+    const auto ledger=flow.core().ledger("hydro:water");
+    assert(ledger.initial==previous.initial &&ledger.exact());
+    std::cout<<"DFL4R_REAL_B_WET_ADD_CONSERVATIVE_PASS capacity_before="
              <<original_capacity<<" capacity_after="
-             <<new_owner.capacity.maximum()<<" owner_litres="
-             <<new_owner.litres<<" epoch="<<flow.core().topology_epoch()
-             <<"\n";
+             <<after.capacity.maximum()<<" owner_litres="
+             <<after.litres<<"\n";
 }

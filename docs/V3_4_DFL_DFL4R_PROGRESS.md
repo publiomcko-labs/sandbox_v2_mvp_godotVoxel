@@ -109,3 +109,9 @@ A fixture antiga `test_dfl4_domain_runtime.cpp` modelava um cilindro de ar proce
 ## Gate GPU R1 — anexos submersos com evidência visual independente
 
 Adicionado `-Scenario annex` ao driver Godot e ao script pinado Windows, executado como etapa separada antes da suíte legada (que continua sem aprovação). Doze escavações reais raio 1,5m só podem passar como G1 se resultarem em owner único, curva C(h) com capacity > litros, head reduzido, ledger exato, nenhuma saída ou receiver fantasma, malha SDF publicada, >=8 triângulos amostrados na rocha sem intersecção, duas câmeras realmente validadas pelo Voxel Tools e duas screenshots GPU. Native exporta `annex.owner_litres` e `owner_capacity_litres` para a checagem externa. Teste não é substituto de R2–R7 nem aprovação humana.
+
+## DFL4-R retomada — caso de certificação B e edição molhada
+
+Checkpoint de retomada: HEAD documental `79d594da4a96ccbb927221ed86a9422a33835ffc`, último runtime `97ee8866`. Core 46536967949 falhou ao exigir um receiver físico em uma coluna de ar sem piso em `test_dfl4_wet_add.cpp:57`; GPU 46537184649 confirmou 9 anexos do mesmo owner e nenhum receiver no cenário de 13 brushes. As imagens GPU foram inspecionadas e mostram uma malha de anexo visivelmente diferente da água estática (R6 pendente); os eventos de anexo não constituem uma bacia B.
+
+A fixture `test_dfl4_wet_add.cpp` agora mantém a coluna sem fundo como caso negativo **não certificado**, mantendo ledger auditado, e exige positivamente SDF real com piso, bacia B certificada, cheia e uma construção sólida de raio 1,5m afastada do link, com transação de topologia e conservação. `NaturalDepressions` ganhou apenas operação de construção e SDF sólido para esse teste, sem alterar casos aprovados A→B→C. Status: IN_PROGRESS, teste GCC/MSVC aguardando. DFL4-R R1–R7 e launcher ainda não concluídos.

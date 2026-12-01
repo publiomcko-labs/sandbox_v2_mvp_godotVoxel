@@ -9,6 +9,11 @@ struct NaturalDepressions final:SdfAuthority {
     WorldPoint opened;
     std::uint64_t revision=0;
     std::vector<WorldPoint> wet_brushes;
+    std::vector<WorldPoint> constructed;
+    void build(WorldPoint p) {
+        constructed.push_back(p);
+        ++revision;
+    }
     void carve(WorldPoint p) {
         if(revision==0)opened=p;
         else wet_brushes.push_back(p);
@@ -46,6 +51,10 @@ struct NaturalDepressions final:SdfAuthority {
         if(revision>0)sdf=std::max(sdf,1.5-length(p-opened));
         for(const auto& b:wet_brushes)
             sdf=std::max(sdf,1.5-length(p-b));
+        // Solid construction uses the same radius 1.5m and authoritative
+        // post-edit SDF as the monotone carve, without a virtual terrain.
+        for(const auto& b:constructed)
+            sdf=std::min(sdf,length(p-b)-1.5);
         return true;
     }
 };
