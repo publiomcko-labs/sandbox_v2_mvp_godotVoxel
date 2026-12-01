@@ -1,0 +1,94 @@
+name: RPL3 corrective real GPU 1x versus 10x
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/RPL3_GPU_TRIGGER.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl3-corrective-gpu-comparison
+  cancel-in-progress: true
+jobs:
+  physical-stress:
+    name: RPL3 real GPU ${{ matrix.scale }}x
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [1, 10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify native commit and real-GPU test gate
+        id: pin
+        shell: pwsh
+        working-directory: rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $pin=Get-Content 'docs/V3_4_DFL_RPL3_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          if($pin.status -ne 'NATIVE_PASS_GPU_PENDING' -or
+             $pin.native_commit -notmatch '^[a-f0-9]{40}$' -or
+             [long]$pin.native_run -lt 1 -or
+             $pin.native_sha256 -notmatch '^[0-9A-Fa-f]{64}$'){
+            throw 'RPL3 native was not verified before GPU stress'
+          }
+          & git diff --quiet $pin.native_commit HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if($LASTEXITCODE -ne 0){throw 'RPL3 product drift since pinned native build'}
+          "native_run=$($pin.native_run)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          Write-Host "RPL3_GPU_SOURCE_PIN_PASS sha=$($pin.native_commit) run=$($pin.native_run) scale=${{ matrix.scale }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: ${{ steps.pin.outputs.native_run }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify native DLL, engine and interactive GPU environment
+        shell: pwsh
+        working-directory: rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $pin=Get-Content 'docs/V3_4_DFL_RPL3_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          $manifest=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($manifest.schema -ne 'rpl2_native_artifact_pin_v1' -or
+             $manifest.source_sha -ne $pin.native_commit -or
+             $manifest.dll_sha256 -ne $pin.native_sha256){
+             throw 'Native artifact identity mismatch'
+          }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.native_sha256){
+             throw 'Native DLL hash mismatch'
+          }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Pinned Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){
+             throw 'Godot engine SHA mismatch'
+          }
+          Write-Host "RPL3_GPU_RUNTIME_PIN_PASS scale=${{ matrix.scale }} sha=$($pin.native_commit)"
+      - name: Physical shoreline, basin and stability in real GPU
+        shell: pwsh
+        working-directory: rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ./scripts/rpl3-gpu-windows.ps1 -Scale ${{ matrix.scale }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl3-${{ matrix.scale }}x-physical-gpu
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-gpu/**/*.json
+            rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-gpu/**/*.txt
+            rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-gpu/**/*.png
+            !rpl3-${{ matrix.scale }}x-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-gpu/**/worlds/**
