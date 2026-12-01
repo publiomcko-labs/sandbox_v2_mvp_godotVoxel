@@ -1,3 +1,22 @@
+## T5.b — campanha real GPU de longo alcance, UNKNOWN e caverna (2026-12-01)
+
+objective: executar apenas T5.b (T5.a PASS preservada)
+branch: v3/fluid-layer
+base: 9dc24369aa755fa4c1e7978d57b63be6b9f36c8f
+candidate: 88463d013dd98ee8e968f5f0e56d1100f1b0ac18
+status: WAITING_GPU_CI (não PASS)
+runtime_source: bc0fc100a88150616ec262acd3be6b5bde97d8d5
+native_action: 46691280048
+native_artifact: 15513830645
+native_sha256: F0553228242FE0C445048E9604B44AD0207D0C08DF252B678CB9C1F11F02202C
+verified: T5.a Core GCC/MSVC, Native, GPU basin/flat (histórico preservado)
+last_failure: NONE_NEW (campanha não concluída no checkpoint)
+next_action: acompanhar Action novo `DFL4-R T5b real GPU long reach UNKNOWN dry karst`; verificar jobs e ZIP JSON; corrigir apenas defeitos demonstrados
+remaining_gates: alcance wet real >47m se apoiado e água disponível; UNKNOWN real por LOD streaming e retomada sem editar; SDF cave isolada seca, razões de parada, ledger exato
+human_dependency: NONE
+
+Implementados apenas teste e runner/CI `godot/tests/dfl4r_t5b_gpu_harness.gd`, `scripts/dfl4r-t5b-gpu-windows.ps1`, `.github/workflows/dfl4r-t5b-gpu.yml`. Teste em uma sessão Godot/GPU real, 35 brushes 1,5m normais exterior→margem para escoamento descendente longo, mede `wet_spans` realmente ocupados; simula indisponibilidade legítima de dados por deslocamento de player que altera residência do Voxel Tools (não falsifica SDF), reaproxima sem nova edição e mede continuação; amostra cavidades profundas periódicas naturais do perfil karst e barreira de rocha com SDF, verifica ausência de água na cavidade. Instrumenta certificado, head, sill, massa e F9. Nenhuma alteração em Native/Godot produtivo, pin binário invariável. Não declarar PASS caso a geometria impeça trajetória/retomada; evidenciar motivo de bloqueio real. T6/DFL5/main não iniciados.
+
 ## Decisão do proprietário — teste humano hidráulico antes de T6 (2026-12-01)
 
 Ordem obrigatória vigente: concluir T5.b → preparar candidato de avaliação hidráulica e executar preflight local → **HOLD_HUMAN_FLOW_REVIEW** → proprietário testa e decide continuar, corrigir fluxo ou interromper/reavaliar arquitetura → T6 somente após aceite explícito do fluxo → T7 → T8. Substitui instruções anteriores de deixar T6 imediatamente pronta após T5. T5.a permanece PASS, T5.b READY; não alterar o escopo da T5.b. A avaliação preliminar não substitui gates R6/R7, nem constitui homologação final da DFL4. Sem DFL5/main.
