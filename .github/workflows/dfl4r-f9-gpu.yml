@@ -1,0 +1,63 @@
+name: DFL4-R F9 physical GPU per-opening audit
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl4r-f9-gpu.yml'
+      - 'godot/tests/dfl4_gameplay_driver.gd'
+      - 'scripts/dfl4-gameplay-windows.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dfl4r-f9-gpu
+  cancel-in-progress: true
+jobs:
+  f9:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dfl4r-f9
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-native-integration-evidence
+          run-id: 46620982873
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: dfl4r-f9/verified-native
+      - name: Validate ca874bf3 native source and runtime hashes
+        shell: powershell
+        working-directory: dfl4r-f9
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --quiet ca874bf322a36aa599f4fbc84151e89737c99bdf HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods
+          if($LASTEXITCODE -ne 0){throw 'Runtime source drift'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne '9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE'){throw 'Native SHA mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(!$?){throw 'Bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Godot SHA mismatch'}
+      - name: Verify physical B gameplay and actual F9 key export
+        shell: powershell
+        working-directory: dfl4r-f9
+        run: |
+          $env:DFL4R_REQUIRE_F9='1'
+          ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4r-f9 -Scenario basin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfl4r-f9-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dfl4r-f9/reports/generated/dfl4r-f9/**/*.json
+            dfl4r-f9/reports/generated/dfl4r-f9/**/*.txt
+            dfl4r-f9/reports/generated/dfl4r-f9/**/*.png
+            !dfl4r-f9/reports/generated/dfl4r-f9/**/worlds/**

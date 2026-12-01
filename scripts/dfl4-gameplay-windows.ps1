@@ -41,6 +41,7 @@ $env:V3_CAVE_SPAWN='90,22,20'
 $env:DFL4_DOMAIN_MODE='1'
 $env:DFL4_GAMEPLAY_CASE=$Scenario
 $env:DFL4_OUTPUT=$dir
+$env:DFL4_DIAGNOSTIC_ROOT=$dir
 $env:DFL4_JSON=Join-Path $dir 'metadata.json'
 $stdout=Join-Path $dir 'stdout.txt'
 $stderr=Join-Path $dir 'stderr.txt'

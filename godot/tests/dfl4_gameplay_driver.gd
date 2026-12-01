@@ -75,6 +75,10 @@ var _sdf_verified_camera_views:=0
 var _mesh_sdf_checked:=0
 var _mesh_sdf_unknown:=0
 var _occupied_link_guard:="NOT_EXECUTED"
+var _f9_export_path:=""
+var _f9_matched_openings:=0
+var _f9_timed_admissions:=0
+var _f9_timed_publications:=0
 var _terrain_sdf_profile:Array[Dictionary]=[]
 func _ready() -> void:
     runtime=get_parent().get_parent()
@@ -361,6 +365,10 @@ func _finish(exit_code:int,why:String="") -> void:
         "mesh_sdf_checked":_mesh_sdf_checked,
         "mesh_sdf_unknown":_mesh_sdf_unknown,
         "occupied_link_guard":_occupied_link_guard,
+        "f9_export_path":_f9_export_path,
+        "f9_matched_openings":_f9_matched_openings,
+        "f9_timed_admissions":_f9_timed_admissions,
+        "f9_timed_publications":_f9_timed_publications,
         "terrain_sdf_profile":_terrain_sdf_profile,
         "frames_ms":_frame_ms,"solver_ms":_solver_ms,
         "renderer":RenderingServer.get_current_rendering_method(),
@@ -815,6 +823,60 @@ func _process(_delta:float) -> void:
                 if FileAccess.get_sha256(_screenshots[0])==FileAccess.get_sha256(_screenshots[1]):
                     _fail("DFL4R_B_IDENTICAL_GPU_SCREENSHOTS")
                     return
+                if OS.get_environment("DFL4R_REQUIRE_F9")=="1":
+                    # Exercise actual F9 input dispatcher, not only export().
+                    var keyboard:=InputEventKey.new()
+                    keyboard.keycode=KEY_F9
+                    keyboard.pressed=true
+                    Input.parse_input_event(keyboard)
+                    await get_tree().process_frame
+                    var root_path:=OS.get_environment("DFL4_DIAGNOSTIC_ROOT")
+                    var folder:=DirAccess.open(root_path)
+                    var found:=""
+                    if folder!=null:
+                        for file_name in folder.get_files():
+                            if file_name.begins_with("dfl4-hydraulic-") and file_name.ends_with(".json"):
+                                found=root_path.path_join(file_name)
+                    if found.is_empty() or not FileAccess.file_exists(found):
+                        _fail("DFL4R_F9_HOTKEY_DID_NOT_EXPORT")
+                        return
+                    var payload=JSON.parse_string(FileAccess.get_file_as_string(found))
+                    if not payload is Dictionary:
+                        _fail("DFL4R_F9_JSON_INVALID")
+                        return
+                    var diagnostic:Dictionary=payload
+                    if String(diagnostic.get("schema",""))!="ed_dfl4_diagnostics_2":
+                        _fail("DFL4R_F9_SCHEMA_INCORRECT")
+                        return
+                    var edits:Array=diagnostic.get("edits_last_128",[])
+                    var openings:Dictionary=diagnostic.get("opening_metrics_last_128",{})
+                    if edits.size()<19 or openings.is_empty():
+                        _fail("DFL4R_F9_MISSING_REAL_EDIT_OR_OPENING")
+                        return
+                    var matched:=0
+                    var admitted:=0
+                    var published:=0
+                    for route_id in openings:
+                        var metric:Dictionary=openings[route_id]
+                        if String(metric.get("origin_proof",""))!="rim_brush_spatial_match":
+                            continue
+                        matched+=1
+                        var admission=metric.get("edit_to_first_admission_ms")
+                        var surface=metric.get("edit_to_first_surface_ms")
+                        if admission!=null and float(admission)>=0.0:
+                            admitted+=1
+                        if surface!=null and float(surface)>=0.0:
+                            published+=1
+                    _f9_export_path=found
+                    _f9_matched_openings=matched
+                    _f9_timed_admissions=admitted
+                    _f9_timed_publications=published
+                    print("DFL4R_F9_REAL_GPU_AUDIT edits=",edits.size(),
+                        " routes=",openings.size()," matched=",matched,
+                        " admissions=",admitted," surfaces=",published)
+                    if matched<1 or admitted<1 or published<1:
+                        _fail("DFL4R_F9_PER_EFFECTIVE_OPENING_CAUSALITY_MISSING")
+                        return
                 print("DFL4R_GPU_NATURAL_B_FIRST_OWNER_PASS owner=",
                     _first_receiver," litres=",_basin_owner_litres,
                     " capacity=",_basin_capacity_litres,
