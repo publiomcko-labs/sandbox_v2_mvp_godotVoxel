@@ -221,7 +221,9 @@ int main(){
             {"hydro:water",1000,1},{"hydro:lava",3000,15},128,1);
         assert(reference.on_edit(margin,1.5,false,7,dry)==1);
         assert(std::abs(reference.core().opening("rpl:lake-opening:0").
-                        geometry.throat.y-(origin.head-0.35))<1e-9);
+                        geometry.throat.y-(origin.head-1.75))<1e-9);
+        assert(std::abs(reference.core().opening("rpl:lake-opening:0").
+                        geometry.area_m2-0.27)<1e-9);
         auto narrow=[](Vec3 p,std::uint64_t)->std::optional<double>{
             return std::abs(p.y-(recipe().head-0.35))<0.15?100.0:-1.0;
         };
