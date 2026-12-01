@@ -213,14 +213,42 @@ public:
                 continue; // bounded work is exposed; owner is retained
             }
             Vec3 safe=start;
+            Vec3 impact=start;
+            double vertical_reseat=0.0;
             bool hit=false,unknown=false;
             for(int i=1;i<=pieces;++i){
                 ++report.substeps;
-                const Vec3 at=start+movement*(static_cast<double>(i)/pieces);
-                const auto s=body_state(p,at,revision,query,
-                    0.004+dist/(2.0*pieces));
-                if(s==GeometryState::Unknown){unknown=true;break;}
-                if(s==GeometryState::Solid){hit=true;break;}
+                const Vec3 at=start+movement*(static_cast<double>(i)/pieces)+
+                              Vec3{0,vertical_reseat,0};
+                const double margin=0.004+dist/(2.0*pieces);
+                Vec3 blocked_at=at;
+                auto verdict=body_state(p,at,revision,query,margin,&blocked_at);
+                if(verdict==GeometryState::Solid && supported){
+                    // A shallow rising/uneven channel is not a static wall.
+                    // Follow *certified free space* by lifting against the
+                    // measured contact normal, never by bypassing a rock face.
+                    auto contact_normal=normal_at(blocked_at,revision,query);
+                    const auto contact_value=query(blocked_at,revision);
+                    if(contact_normal&&contact_value&&contact_normal->y>0.45){
+                        const double lift=std::clamp(
+                            margin+0.018-*contact_value,0.0,0.14);
+                        const Vec3 raised=at+Vec3{0,lift,0};
+                        const Vec3 midway=(safe+raised)*0.5;
+                        if(lift>0.0 &&
+                           body_state(p,midway,revision,query,0.002)==
+                               GeometryState::Free &&
+                           body_state(p,raised,revision,query,margin)==
+                               GeometryState::Free){
+                            vertical_reseat+=lift;
+                            safe=raised;
+                            continue;
+                        }
+                    }
+                }
+                if(verdict==GeometryState::Unknown){unknown=true;break;}
+                if(verdict==GeometryState::Solid){
+                    hit=true;impact=blocked_at;break;
+                }
                 safe=at;
             }
             if(unknown){
@@ -229,7 +257,7 @@ public:
             }
             p.position_m=safe;
             if(hit){
-                const auto estimated=normal_at(safe,revision,query);
+                const auto estimated=normal_at(impact,revision,query);
                 if(!estimated){
                     p.position_m=start;p.velocity_mps=old_velocity;
                     suspend(state,report);continue;
@@ -417,7 +445,7 @@ private:
     template<class Sampler>
     static GeometryState body_state(const Parcel& parcel,Vec3 position,
                                     std::uint64_t revision,Sampler&& query,
-                                    double margin){
+                                    double margin,Vec3* first_blocker=nullptr){
         const Vec3 axes=parcel.half_axes_m;
         if(!axes.finite()||axes.x<=0||axes.y<=0||axes.z<=0||
            !position.finite())return GeometryState::Solid;
@@ -436,7 +464,10 @@ private:
         for(const auto& offset:offsets){
             const auto val=query(position+offset,revision);
             if(!val)has_unknown=true;
-            else if(*val<=margin)return GeometryState::Solid;
+            else if(*val<=margin){
+                if(first_blocker)*first_blocker=position+offset;
+                return GeometryState::Solid;
+            }
         }
         return has_unknown?GeometryState::Unknown:GeometryState::Free;
     }
