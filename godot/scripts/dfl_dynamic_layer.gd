@@ -441,6 +441,15 @@ func update_snapshot(snapshot: Dictionary) -> void:
             stale.queue_free()
     _last_update_us=Time.get_ticks_usec()
 
+# Read-only proof of a real route-owned visible mesh, not the global
+# publication counter and not the geometric centre of an empty reach.
+func route_has_visible_water(id:String) -> bool:
+    if not _meshes.has(id):
+        return false
+    var surface:MeshInstance3D=_meshes[id]
+    return (is_instance_valid(surface) and surface.visible and
+        surface.mesh != null and surface.mesh.get_surface_count()>0)
+
 func get_report() -> Dictionary:
     var p95 := -1.0
     if not _pub_us.is_empty():

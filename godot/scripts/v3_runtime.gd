@@ -38,6 +38,7 @@ var _dfl3_gate_open := true
 # DFL4: in-memory diagnostic ring, not a DFL5 persistent hydraulic journal.
 var _dfl4_edits: Array[Dictionary] = []
 var _dfl4_diagnostics_enabled := false
+var _dfl4_opening_metrics: Dictionary = {}
 
 func _ready() -> void:
     get_tree().auto_accept_quit = false
@@ -201,6 +202,8 @@ func _process(_delta: float) -> void:
             _fatal("DFL3 ledger: " + str(snapshot.get("error","unknown")))
             return
         dynamic_layer.update_snapshot(snapshot)
+        if _dfl4_diagnostics_enabled:
+            _sample_dfl4_effective_openings(snapshot)
         if fluid_layer != null:
             fluid_layer.apply_dynamic_heads(snapshot.get("lake_heads", {}))
 
@@ -256,6 +259,78 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
             _dfl4_edits.pop_front()
     return result
 
+# A route is a causal opening, not each attempted terrain brush. Bind
+# admission and mesh publication to its real route ID and to the latest
+# accepted physical rim edit, when such a match can be demonstrated.
+# Autonomous spill routes have no matching edit and are marked separately.
+func _sample_dfl4_effective_openings(snapshot:Dictionary) -> void:
+    var now:int=Time.get_ticks_usec()
+    for item in snapshot.get("routes",[]):
+        var id:String=String(item.get("id",""))
+        if id.is_empty():
+            continue
+        if not _dfl4_opening_metrics.has(id):
+            var matches:Array=_dfl4_edits
+            var start_point:Vector3=Vector3.ZERO
+            var points:PackedVector3Array=item.get(
+                "points",PackedVector3Array())
+            if not points.is_empty():
+                start_point=points[0]
+            var accepted:int=-1
+            var command:int=-1
+            for k in range(matches.size()-1,-1,-1):
+                var event:Dictionary=matches[k]
+                if String(event.get("result",""))!="accepted" or bool(
+                        event.get("add",false)):
+                    continue
+                var center:Vector3=event.get("center",Vector3.ZERO)
+                var radius:float=float(event.get("radius_m",0.0))
+                if center.distance_to(start_point)>radius+2.0:
+                    continue
+                accepted=int(event.get("event_monotonic_usec",-1))
+                command=int(event.get("command",-1))
+                break
+            if _dfl4_opening_metrics.size()>=128:
+                _dfl4_opening_metrics.erase(
+                    _dfl4_opening_metrics.keys()[0])
+            _dfl4_opening_metrics[id]={
+                "route_id":id,"source_owner":String(item.get("owner","")),
+                "is_autonomous":bool(item.get("is_spill",false)),
+                "first_observed_monotonic_usec":now,
+                "matched_accepted_command":command,
+                "accepted_monotonic_usec":accepted,
+                "origin_proof":"rim_brush_spatial_match" if command>=0 else
+                    ("autonomous_no_player_edit" if bool(item.get("is_spill",false))
+                        else "no_accepted_rim_match"),
+                "first_admitted_monotonic_usec":-1,
+                "edit_to_first_admission_ms":null,
+                "first_delivered_monotonic_usec":-1,
+                "edit_to_first_delivery_ms":null,
+                "first_published_monotonic_usec":-1,
+                "edit_to_first_surface_ms":null
+            }
+        var metric:Dictionary=_dfl4_opening_metrics[id]
+        var accepted:int=int(metric["accepted_monotonic_usec"])
+        if int(metric["first_admitted_monotonic_usec"])<0 and
+                int(item.get("admitted_litres",0))>0:
+            metric["first_admitted_monotonic_usec"]=now
+            if accepted>=0:
+                metric["edit_to_first_admission_ms"]=float(
+                    now-accepted)/1000.0
+        if int(metric["first_delivered_monotonic_usec"])<0 and
+                int(item.get("delivered_litres",0))>0:
+            metric["first_delivered_monotonic_usec"]=now
+            if accepted>=0:
+                metric["edit_to_first_delivery_ms"]=float(
+                    now-accepted)/1000.0
+        if int(metric["first_published_monotonic_usec"])<0 and
+                dynamic_layer != null and dynamic_layer.route_has_visible_water(id):
+            metric["first_published_monotonic_usec"]=now
+            if accepted>=0:
+                metric["edit_to_first_surface_ms"]=float(
+                    now-accepted)/1000.0
+        _dfl4_opening_metrics[id]=metric
+
 # Diagnostic export is intentionally volatile, independent of DFL5.
 # It must never write a serialized water state or claim a clean reopen.
 func export_dfl4_diagnostics() -> String:
@@ -284,10 +359,11 @@ func export_dfl4_diagnostics() -> String:
         "revision":last_revision,
         "next_command":_next_command,
         "edits_last_128":_dfl4_edits,
+        "opening_metrics_last_128":_dfl4_opening_metrics,
         "flow":session.dfl3_snapshot(),
         "last_step":last_dfl3_step,
         "effective_opening_metrics_scope":
-            "snapshot per-opening FIFO ownership and SDF reasons; precise accepted-to-first-effect trace still pending",
+            "per-route first admitted/delivered/actual published surface, UTC-independent monotonic timestamps; only spatially matched accepted rim edits receive numerical latencies",
         "renderer":dynamic_layer.get_report() if dynamic_layer != null else {},
         "persistence":"DIAGNOSTICS_ONLY_NOT_DFL5"
     }
