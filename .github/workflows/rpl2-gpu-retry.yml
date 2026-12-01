@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: rpl2-gpu-pinned-46723917382
+  group: rpl2-gpu-pinned-46735572442
   cancel-in-progress: true
 jobs:
   real-gpu:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: rpl2-windows-native
-          run-id: 46723917382
+          run-id: 46735572442
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
           path: rpl2-gpu-pinned/verified-native
@@ -33,16 +33,27 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive desktop required'}
-          & git diff --quiet a83f9a24d5b66c92358c1bd87f257d1ce6246e78 HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods godot/tests/rpl2_gpu_smoke.gd scripts/rpl2-gpu-windows.ps1
-          if($LASTEXITCODE -ne 0){throw 'Source drift since immutable RPL2 DLL build'}
+          & git diff --quiet b933b037622b767f047b110fdf850abc6bd42d3b HEAD -- native third_party.lock godot/scripts godot/scenes godot/mods scripts/rpl2-gpu-windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Production source drift since immutable DLL build'}
+          $changes=@(& git diff --name-only b933b037622b767f047b110fdf850abc6bd42d3b HEAD -- godot/tests)
+          if(@($changes | Where-Object {$_ -ne 'godot/tests/rpl2_gpu_smoke.gd'}).Count){
+            throw 'Unexpected test harness change'
+          }
           $runtimeHash=(Get-FileHash godot/scripts/v3_runtime.gd -Algorithm SHA256).Hash
-          Write-Host "RPL2_GPU_SCRIPT_PIN sha=$env:GITHUB_SHA gdscript_sha256=$runtimeHash"
+          $testHash=(Get-FileHash godot/tests/rpl2_gpu_smoke.gd -Algorithm SHA256).Hash
+          Write-Host "RPL2_GPU_SCRIPT_PIN sha=$env:GITHUB_SHA runtime_sha256=$runtimeHash test_sha256=$testHash"
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
           Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
           $actual=(Get-FileHash $dll -Algorithm SHA256).Hash
-          if($actual -ne '75879F6A25E0CBE53B2711652C82239D409ADE58419F314A1A796242F3CEBABC'){
+          $manifest=Get-Content -LiteralPath 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($manifest.schema -ne 'rpl2_native_artifact_pin_v1' -or
+             $manifest.source_sha -ne 'b933b037622b767f047b110fdf850abc6bd42d3b' -or
+             $manifest.dll_sha256 -ne $actual){
+            throw 'Compiled source manifest or native hash is inconsistent'
+          }
+          if($actual -ne '1824295A007E96C12A91D55F0ED8CD391230BA868E933252DB3334884DBF9012'){
             throw 'RPL2 native DLL does not match compiled source'
           }
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
@@ -51,7 +62,7 @@ jobs:
           if($godotHash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){
             throw 'Godot runtime hash drift'
           }
-          Write-Host "RPL2_PINNED_NATIVE_PREFLIGHT_PASS sha=a83f9a24 native=$actual engine=$godotHash"
+          Write-Host "RPL2_PINNED_NATIVE_PREFLIGHT_PASS sha=b933b037 native=$actual engine=$godotHash"
       - name: Physical lake opening, receiver, overflow, UNKNOWN and dry cave
         shell: pwsh
         working-directory: rpl2-gpu-pinned
