@@ -95,6 +95,26 @@ int main(){
         assert(opened==1);
         auto q=model.step(0.05,7,dry);
         assert(q.ledger_exact);
+        // Unrelated edit changes the terrain revision: an unchanged physical
+        // aperture is re-certified automatically without a second brush.
+        q=model.step(0.05,8,dry);
+        assert(q.ledger_exact);
+        assert(model.core().opening("rpl:lake-opening:0").geometry.
+               terrain_revision==8);
+        auto no_data=[](Vec3,std::uint64_t)->std::optional<double>{
+            return std::nullopt;
+        };
+        model.step(0.05,9,no_data);
+        assert(model.core().opening("rpl:lake-opening:0").state==
+               OutletState::Unknown);
+        for(int t=0;t<22;++t){
+            q=model.step(0.05,9,dry);
+            assert(q.ledger_exact);
+        }
+        assert(model.core().opening("rpl:lake-opening:0").geometry.
+               terrain_revision==9);
+        assert(model.core().opening("rpl:lake-opening:0").state!=
+               OutletState::Unknown);
         const auto emitted=model.core().audit("hydro:water").parcels;
         assert(emitted>0);
         assert(model.core().reservoir(model.primary_id()).litres==
