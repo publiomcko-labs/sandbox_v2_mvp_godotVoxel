@@ -135,5 +135,59 @@ int main(){
         }
         assert(model.core().audit("hydro:water").exact());
     }
+    {
+        // A 5L moving owner may partially fill a 3L finite volume. It must
+        // retain 2L with correctly scaled ellipsoid and exactly one owner.
+        auto model=system();
+        auto o=test_lip(model);
+        o.max_lps=100;o.target_parcel_litres=5;
+        model.core().add_opening(o);
+        model.step(0.05,7,dry);
+        assert(!model.core().parcels().empty());
+        const auto original=model.core().parcels().front();
+        assert(original.litres==5);
+        Reservoir small;
+        small.id="test:partial";small.material="hydro:water";
+        small.capacity=Capacity({{0,0},{1,3}});
+        model.core().add_reservoir(small);
+        const auto accepted=model.core().absorb_at(0,small.id,5);
+        assert(accepted==3);
+        assert(model.core().reservoir(small.id).litres==3);
+        assert(model.core().parcels().front().litres==2);
+        const auto& residual=model.core().parcels().front();
+        const double old_volume=original.half_axes_m.x*
+            original.half_axes_m.y*original.half_axes_m.z;
+        const double new_volume=residual.half_axes_m.x*
+            residual.half_axes_m.y*residual.half_axes_m.z;
+        assert(std::abs(new_volume/old_volume-0.4)<1e-8);
+        assert(model.core().audit("hydro:water").exact());
+    }
+    {
+        // Known rock-walled basin has finite connected capacity without a
+        // finite escape saddle. It must be cold/static with ZERO outlets.
+        auto sealed=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double radius=std::hypot(p.x,p.z);
+            if(radius>3.1)return -1.0;
+            return p.y;
+        };
+        auto model=system();
+        auto o=test_lip(model);
+        model.core().add_opening(o);
+        model.step(0.05,7,sealed);
+        model.core().close_opening(o.id);
+        bool formed=false;
+        for(int i=0;i<160;++i){
+            const auto q=model.step(0.05,7,sealed);
+            assert(q.ledger_exact);
+            if(!model.basins().empty()){formed=true;break;}
+        }
+        assert(formed);
+        const auto& basin=model.basins().begin()->second;
+        assert(basin.outlets.empty());
+        assert(!basin.geometry.open_boundary);
+        assert(model.core().reservoir(basin.id).litres>0);
+        assert(model.core().audit("hydro:water").exact());
+    }
     std::cout<<"RPL2_BASINS_GCC_MSVC_FOCAL_PASS\n";
 }
