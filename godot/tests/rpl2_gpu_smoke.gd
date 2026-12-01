@@ -8,7 +8,9 @@ var baseline:int=0
 var report:Dictionary={
     "schema":"rpl2_real_gpu_1","status":"FAIL","reason":"unfinished",
     "edits":[],"ledger_checks":0,"emission_seen":false,
-    "basin_seen":false,"spill_seen":false,"caves":[],
+    "basin_seen":false,"spill_seen":false,"chain_seen":false,
+    "b_emitted_litres":0,"c_received_litres":0,"c_basin_id":"",
+    "b_basin_id":"","caves":[],
     "unknown_seen":false,"resume_without_edit":false,"F9":false}
 func _initialize()->void:
     call_deferred("_run")
@@ -48,14 +50,41 @@ func _edit(p:Vector3,i:int)->bool:
     report["reason"]="EDIT_"+str(i)+"_TIMEOUT"
     return false
 func _inspect(s:Dictionary)->void:
-    if int(s.get("parcel_litres",0))>0:
-        report["emission_seen"]=true
-    if s.get("basins",[]).size()>0:
-        report["basin_seen"]=true
-    for b in s.get("basins",[]):
-        if int(b.get("outlet_count",0))>0 and float(
-                b.get("head_m",-1))>=float(b.get("spill_m",1e9)):
-            report["spill_seen"]=true
+    var root_opening:String="rpl:lake-opening:0"
+    for o in s.get("openings",[]):
+        if String(o.get("id",""))==root_opening and int(
+                o.get("emitted_litres",0))>0:
+            report["emission_seen"]=true
+    var basins:Array=s.get("basins",[])
+    var basin_by_id:Dictionary={}
+    for b in basins:
+        var bid:String=String(b.get("id",""))
+        basin_by_id[bid]=b
+        if int(b.get("received_litres",0))>0:
+            report["basin_seen"]=true
+    for o in s.get("openings",[]):
+        var bid:String=String(o.get("source",""))
+        if not basin_by_id.has(bid):
+            continue
+        if int(o.get("emitted_litres",0))<=0:
+            continue
+        var current:int=int(report.get("b_emitted_litres",0))
+        if int(o.get("emitted_litres",0))>current:
+            report["b_emitted_litres"]=int(o.get("emitted_litres",0))
+            report["b_basin_id"]=bid
+        # A rim and high head alone are NOT a delivered overflow.
+        report["spill_seen"]=true
+        for receiver in basins:
+            var rid:String=String(receiver.get("id",""))
+            if rid==bid:
+                continue
+            var from:Dictionary=receiver.get("received_from_outlet_litres",{})
+            var arrived:int=int(from.get(o.get("id",""),0))
+            if arrived>0:
+                report["chain_seen"]=true
+                report["b_basin_id"]=bid
+                report["c_basin_id"]=rid
+                report["c_received_litres"]=arrived
     for p in s.get("parcels",[]):
         if String(p.get("phase",""))=="UNKNOWN":
             report["unknown_seen"]=true
@@ -72,6 +101,10 @@ func _finish(reason:String,code:int)->void:
             "ledger_exact":snap.get("ledger_exact",false),
             "shore_openings_seen":snap.get("shore_openings_seen",0),
             "basins":snap.get("basins",[]),
+            "openings":snap.get("openings",[]),
+            "survey_reasons":snap.get("survey_reasons",{}),
+            "last_survey_reason":snap.get("last_survey_reason","none"),
+            "last_survey_position":snap.get("last_survey_position",Vector3.ZERO),
             "parcels":snap.get("parcels",[]).slice(0,16)
         }
         var path:String=runtime.export_rpl2_diagnostics()
@@ -155,7 +188,7 @@ func _run()->void:
             _finish("LEDGER_AFTER_FLOW",12)
             return
         _inspect(s)
-        if bool(report["emission_seen"]) and bool(report["basin_seen"]):
+        if bool(report["chain_seen"]):
             break
         await create_timer(0.35).timeout
     if not bool(report["emission_seen"]):
@@ -209,7 +242,10 @@ func _run()->void:
         _finish("NO_CERTIFIED_RECEIVING_BASIN",17)
         return
     if not bool(report["spill_seen"]):
-        _finish("NO_AUTONOMOUS_OVERFLOW",18)
+        _finish("NO_EFFECTIVE_B_OUTFLOW",18)
+        return
+    if not bool(report["chain_seen"]) or int(report["c_received_litres"])<=0:
+        _finish("NO_POSITIVE_B_TO_C_TRANSFER",20)
         return
     if not bool(report["unknown_seen"]) or not bool(report["resume_without_edit"]):
         _finish("UNKNOWN_RESUME_NOT_PROVEN",19)
