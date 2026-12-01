@@ -61,14 +61,14 @@ int main() {
     assert(refined.triangles.size()%3==0 &&
            refined.triangles.size()>=6);
     for(std::size_t i=0;i+2<refined.triangles.size();i+=3) {
-        const auto a=refined.triangles[i],
-                   b=refined.triangles[i+1],
-                   c=refined.triangles[i+2];
+        const auto p0=refined.triangles[i],
+                   p1=refined.triangles[i+1],
+                   p2=refined.triangles[i+2];
         const std::array<SurfacePoint,4> check={{
-            {(a.x+b.x+c.x)/3.0,2-0.04,(a.z+b.z+c.z)/3.0},
-            {(a.x+b.x)*0.5,2-0.04,(a.z+b.z)*0.5},
-            {(b.x+c.x)*0.5,2-0.04,(b.z+c.z)*0.5},
-            {(c.x+a.x)*0.5,2-0.04,(c.z+a.z)*0.5}
+            {(p0.x+p1.x+p2.x)/3.0,2-0.04,(p0.z+p1.z+p2.z)/3.0},
+            {(p0.x+p1.x)*0.5,2-0.04,(p0.z+p1.z)*0.5},
+            {(p1.x+p2.x)*0.5,2-0.04,(p1.z+p2.z)*0.5},
+            {(p2.x+p0.x)*0.5,2-0.04,(p2.z+p0.z)*0.5}
         }};
         for(const auto& p:check){
             double v=0;
