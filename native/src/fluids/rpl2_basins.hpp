@@ -30,6 +30,7 @@ struct Rpl2Report {
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
     Litres absorbed_litres=0;
     std::size_t basin_count=0,parcel_count=0;
+    std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
     bool ledger_exact=false;
 };
 class ReservoirSystem {
@@ -379,6 +380,11 @@ public:
             if(closed)++survey_reasons_["closed_basin_formed"];
             if(!erased)++parcel_index;
         }
+        // A bounded local consolidation follows actual transport and
+        // receiver absorption. It never creates a new mass owner or executes
+        // when there are no mobile parcels.
+        if(core_.parcels().size()>1 && tick_%2==0)
+            consolidate_local(revision,sample,result);
         ++tick_;
         result.basin_count=basins_.size();
         result.parcel_count=core_.parcels().size();
@@ -387,6 +393,76 @@ public:
         return result;
     }
 private:
+    template<class Sampler>
+    void consolidate_local(std::uint64_t rev,Sampler&& sample,
+                           Rpl2Report& report){
+        std::map<SpatialCell,std::vector<std::uint64_t>> neighbors;
+        std::map<std::uint64_t,Parcel> candidates;
+        for(const auto& p:core_.parcels()){
+            const auto st=motion_.states().find(p.id);
+            if(st==motion_.states().end()||
+               st->second.phase==MotionPhase::SuspendedUnknown||
+               st->second.phase==MotionPhase::TerrainConflict||
+               st->second.phase==MotionPhase::WorkDeferred)continue;
+            candidates.emplace(p.id,p);
+            neighbors[spatial_cell(p.position_m)].push_back(p.id);
+        }
+        std::set<std::uint64_t> consumed;
+        for(const auto& [cell,ids]:neighbors) {
+            if(report.coalesced>=6||report.coalesce_attempts>=24)break;
+            for(const auto first:ids) {
+                if(consumed.contains(first))continue;
+                const auto& p=candidates.at(first);
+                if(p.velocity_mps.norm()>1.0)continue;
+                bool merged=false;
+                for(int x=-2;x<=2&&!merged;++x)
+                    for(int y=-2;y<=2&&!merged;++y)
+                        for(int z=-2;z<=2&&!merged;++z){
+                            const auto found=neighbors.find({
+                                cell.x+x,cell.y+y,cell.z+z});
+                            if(found==neighbors.end())continue;
+                            for(const auto second:found->second){
+                                if(second<=first||consumed.contains(second))
+                                    continue;
+                                const auto& q=candidates.at(second);
+                                if(p.material!=q.material ||
+                                   p.source_opening!=q.source_opening ||
+                                   (p.velocity_mps-q.velocity_mps).norm()>0.6 ||
+                                   (p.position_m-q.position_m).norm()>
+                                       1.1*(equivalent_radius(p.litres)+
+                                            equivalent_radius(q.litres)))
+                                    continue;
+                                // Preserve the provenance per physical
+                                // emitter. A valid coalescence must have
+                                // free SDF and no collision with bystanders.
+                                ++report.coalesce_attempts;
+                                if(motion_.coalesce(first,second,rev,sample)){
+                                    consumed.insert(first);
+                                    consumed.insert(second);
+                                    ++report.coalesced;
+                                    merged=true;break;
+                                }
+                                if(report.coalesce_attempts>=24)break;
+                            }
+                        }
+                if(report.coalesced>=6||report.coalesce_attempts>=24)break;
+            }
+        }
+        // Subdivide only an actually blocked moving owner in known geometry;
+        // failed probes do not debit water or fragment anything.
+        std::size_t attempts=0;
+        for(const auto& [id,state]:motion_.states()){
+            if(attempts>=2)break;
+            if(state.blocked_contact_ticks<8||
+               state.phase==MotionPhase::SuspendedUnknown||
+               state.phase==MotionPhase::TerrainConflict)continue;
+            const auto it=std::find_if(core_.parcels().begin(),
+                 core_.parcels().end(),[&](const Parcel& p){return p.id==id;});
+            if(it==core_.parcels().end()||it->litres<40)continue;
+            ++attempts;
+            if(motion_.split(id,rev,sample))++report.subdivided;
+        }
+    }
     template<class Sampler>
     static GeometryState certify_spill_path(
         const std::vector<std::array<double,3>>& chain,double y,
