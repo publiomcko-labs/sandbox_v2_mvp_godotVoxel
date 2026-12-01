@@ -72,6 +72,15 @@ func _edit(p:Vector3,solid:bool,stage:String)->bool:
         var changed:int=runtime.last_revision
         var error:String=String(runtime.session.get_last_error())
         if response=="deferred" and before==changed:
+            # Previous scenario prematurely treated a legitimate G4
+            # "wet construction awaits current SDF domain" as permanent.
+            # Retry SAME physical stroke only after background revision
+            # survey has reconciled wet owner; never move the barrier or
+            # reinterpret structural refusal as success.
+            if stage=="barrier" and error.find(
+                    "wet construction awaits current SDF domain")>=0:
+                await create_timer(0.40).timeout
+                continue
             if stage=="barrier" or stage=="link":
                 actions.append({"stage":stage,"pos":p,"result":response,
                     "reason":error,"revision":changed})
