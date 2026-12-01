@@ -41,7 +41,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path 'verified-native' $dll) -Destination $dll -Force
           Copy-Item -LiteralPath 'verified-native/extension_api.json' -Destination 'extension_api.json' -Force
           $sha=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
-          if($sha -ne 'REPLACE_NATIVE_DLL_SHA'){throw "DFL4 pinned native DLL hash mismatch $sha"}
+          if($sha -ne '81FE81A252B3686011C8C971E406349BF76DA9E20EBA082EBBE925B91D10914F'){throw "DFL4 pinned native DLL hash mismatch $sha"}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if(!$?){throw 'Pinned Godot runtime bootstrap failed'}
           $engine=(Get-FileHash -LiteralPath '.tools/godot.exe' -Algorithm SHA256).Hash
