@@ -41,7 +41,8 @@ var _dfl4_diagnostics_enabled := false
 
 func _ready() -> void:
     get_tree().auto_accept_quit = false
-    _dfl4_diagnostics_enabled=OS.get_environment("DFL4_DIAGNOSTICS")=="1"
+    # F9 usable in ordinary DFL4 gameplay, no special debug env required.
+    _dfl4_diagnostics_enabled=dfl_flow_enabled or OS.get_environment("DFL4_DIAGNOSTICS")=="1"
     var first := ProjectSettings.globalize_path("res://mods/first-party")
     var mods := OS.get_environment("V3_MOD_ROOT")
     var worlds := OS.get_environment("V3_WORLD_ROOT")
@@ -241,6 +242,8 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if _dfl4_diagnostics_enabled:
         _dfl4_edits.append({
             "command":command,
+            "event_monotonic_usec":Time.get_ticks_usec(),
+            "utc":Time.get_datetime_string_from_system(true,true),
             "revision":last_revision,
             "center":center,
             "radius_m":radius,
@@ -270,7 +273,9 @@ func export_dfl4_diagnostics() -> String:
         true,true).replace(":","-")+".json"
     var path:=dest.path_join(name)
     var data:Dictionary={
-        "schema":"ed_dfl4_diagnostics_1",
+        "schema":"ed_dfl4_diagnostics_2",
+        "captured_at_utc":Time.get_datetime_string_from_system(true,true),
+        "captured_at_monotonic_usec":Time.get_ticks_usec(),
         "runtime_sha":OS.get_environment("DFL4_RUNTIME_SHA"),
         "native_sha256":OS.get_environment("DFL4_NATIVE_SHA256"),
         "godot_sha256":OS.get_environment("DFL4_GODOT_SHA256"),
@@ -281,6 +286,8 @@ func export_dfl4_diagnostics() -> String:
         "edits_last_128":_dfl4_edits,
         "flow":session.dfl3_snapshot(),
         "last_step":last_dfl3_step,
+        "effective_opening_metrics_scope":
+            "snapshot per-opening FIFO ownership and SDF reasons; precise accepted-to-first-effect trace still pending",
         "renderer":dynamic_layer.get_report() if dynamic_layer != null else {},
         "persistence":"DIAGNOSTICS_ONLY_NOT_DFL5"
     }

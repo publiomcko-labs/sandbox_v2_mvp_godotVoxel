@@ -519,6 +519,10 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
             data["wet"]=wet;
             data["wet_spans"]=wet_spans;
             data["phase"]=static_cast<int64_t>(l.phase);
+            data["sealed_by_terrain"]=l.sealed_by_terrain;
+            data["portal_open"]=l.portal.open;
+            data["fifo_segment_count"]=static_cast<int64_t>(
+                l.segments.size());
             data["volume_litres"]=static_cast<int64_t>(l.volume_litres);
             data["portal_sill_m"]=l.portal.sill_m;
             data["portal_area_m2"]=l.portal.area_m2;
@@ -613,6 +617,8 @@ Dictionary V3WorldSession::dfl3_snapshot() const {
         out["spill_last_revision"]=static_cast<int64_t>(flow.spill_last_revision());
         out["detached_basins"]=static_cast<int64_t>(
             flow.detached_count());
+        out["merge_last_state"]=String::utf8(
+            flow.merge_last_state().c_str());
         out["accepted_usec"]=state_->hydro_accepted_us;
         out["pending_openings"]=static_cast<int64_t>(flow.pending_openings());
         Array opening_debug;

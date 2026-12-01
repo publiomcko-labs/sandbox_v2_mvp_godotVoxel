@@ -205,3 +205,7 @@ As novas transações FIFO e o teste de rollback passaram no Core GCC/MSVC (run 
 ## R7 incremental benchmark GPU — quatro pares fisicamente alinhados
 
 O benchmark histórico estava pinado a runtime DFL4 de antes do redesign e exigia receptor separado dos 13 brushes que só criavam um anexo, invalidando sua comparação. Agora `dfl3_game_driver.gd` aceita `DFL4_BENCH_CASE=static|basin`: STATIC nenhuma edição, ACTIVE exatamente 19 brushes 1,5m que formaram B na GPU real; comparações OFF/ON mantêm mundo, seed, input, 12s+34s e GL 1080p. Redutor exige amostragem de frames, ledger exato, B>=1000L no ON ativo, custo solver/publicação, limites FPS/p95/p99. O relatório explicitamente classifica este teste como **incremental DFL4-vs-DFL3**; baseline integral DFL-off continua uma pendência distinta e não pode ser implicitamente aprovado. Native pin remete ao build Action 46615994099, aguardando hash final da DLL para fechar workflow e rodar.
+
+## F9 R6 — diagnóstico sempre ativo e status causal do corte
+
+F9 passa a capturar os 128 últimos comandos hidráulicos por padrão, sem variável especial; inclui ID/posição/raio/op/revisão/status, UTC, relógio monotônico, duração e reason. Exporta runtime hashes, último step, snapshot nativo com `sealed_by_terrain`, `portal_open`, quantidade de segmentos FIFO e `merge_last_state`. Os timings completos específicos de cada abertura (aceitação→primeiro litro/primeira malha) ainda exigem instrumentação própria; esta melhoria parcial NÃO aprova R6.
