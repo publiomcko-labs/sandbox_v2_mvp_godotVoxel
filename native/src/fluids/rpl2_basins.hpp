@@ -5,6 +5,7 @@
 #include "rpl1_motion.hpp"
 #include "rpl0_static_adapter.hpp"
 #include "dfl4_domain.hpp"
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -31,6 +32,7 @@ struct Rpl2Report {
     Litres absorbed_litres=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
+    double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
     bool ledger_exact=false;
 };
 class ReservoirSystem {
@@ -142,11 +144,14 @@ public:
     }
     template<class Sampler>
     Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample){
+        using Clock=std::chrono::steady_clock;
+        const auto started=Clock::now();
         revision_=revision;
         Rpl2Report result;
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
+        const auto motion_done=Clock::now();
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
         for(std::size_t parcel_index=0;
@@ -386,13 +391,23 @@ public:
         // A bounded local consolidation follows actual transport and
         // receiver absorption. It never creates a new mass owner or executes
         // when there are no mobile parcels.
+        const auto absorbed_at=Clock::now();
         if(core_.parcels().size()>1 && tick_%2==0)
             consolidate_local(revision,sample,result);
+        const auto consolidated_at=Clock::now();
+        result.motion_ms=std::chrono::duration<double,std::milli>(
+            motion_done-started).count();
+        result.absorber_ms=std::chrono::duration<double,std::milli>(
+            absorbed_at-motion_done).count();
+        result.consolidate_ms=std::chrono::duration<double,std::milli>(
+            consolidated_at-absorbed_at).count();
         ++tick_;
         result.basin_count=basins_.size();
         result.parcel_count=core_.parcels().size();
         result.ledger_exact=core_.audit("hydro:water").exact()&&
                             core_.audit("hydro:lava").exact();
+        result.total_ms=std::chrono::duration<double,std::milli>(
+            Clock::now()-started).count();
         return result;
     }
 private:
