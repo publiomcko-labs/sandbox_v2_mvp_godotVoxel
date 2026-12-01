@@ -1,0 +1,44 @@
+name: DFL4-R T4 MSVC focal conservation and split
+on:
+  push:
+    branches: [v3/fluid-layer]
+    paths:
+      - '.github/workflows/dfl4r-t4-core-msvc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  r5-msvc:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find Visual Studio 2022 x64 compiler
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs -or !(Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat")) { throw 'MSVC x64 unavailable' }
+          "V3_VSROOT=$vs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: R5 full and partial FIFO, split rejoin, multi spill and UNKNOWN
+        shell: cmd
+        run: |
+          call "%V3_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_fifo_cut.cpp /Fe:r5-fifo.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          r5-fifo.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_runtime_split.cpp /Fe:r5-split.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          r5-split.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4_runtime_spill.cpp /Fe:r5-spill.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          r5-spill.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_dfl4r_unknown_resume.cpp /Fe:r5-unknown.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          r5-unknown.exe
+          if not "%ERRORLEVEL%"=="0" exit /b 1
+          echo DFL4R_T4_CORE_MSVC_FOCAL_PASS
