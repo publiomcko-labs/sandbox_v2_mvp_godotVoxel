@@ -507,17 +507,32 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["radius"]=radius;
             item["outlet_count"]=static_cast<int64_t>(b.outlets.size());
             basins.push_back(item);
-            for(const auto& oid:b.outlets){
-                const auto& o=core.opening(oid);
-                Dictionary entry;
-                entry["id"]=String::utf8(oid.c_str());
-                entry["source"]=String::utf8(id.c_str());
-                entry["state"]=static_cast<int64_t>(o.state);
-                entry["exit"]=Vector3(o.geometry.exit.x,o.geometry.exit.y,
-                                       o.geometry.exit.z);
-                entry["sill_m"]=o.geometry.sill_m;
-                openings.push_back(entry);
+        }
+        for(const auto& [oid,o]:core.openings()){
+            Dictionary entry;
+            entry["id"]=String::utf8(oid.c_str());
+            entry["source"]=String::utf8(o.geometry.source.c_str());
+            const char* stop="READY";
+            switch(o.state){
+                case sandbox::rpl::OutletState::Ready:break;
+                case sandbox::rpl::OutletState::Sealed:
+                    stop="SDF_SOLID_OR_SEALED";break;
+                case sandbox::rpl::OutletState::Unknown:
+                    stop="SDF_UNKNOWN_OR_REVISION";break;
+                case sandbox::rpl::OutletState::NoHead:
+                    stop="HEAD_BELOW_LIP";break;
+                case sandbox::rpl::OutletState::OutOfWater:
+                    stop="WATER_BELOW_SILL";break;
+                case sandbox::rpl::OutletState::Budget:
+                    stop="PARCEL_BUDGET_OR_SPATIAL_BACKPRESSURE";break;
             }
+            entry["reason"]=stop;
+            entry["revision"]=static_cast<int64_t>(o.geometry.terrain_revision);
+            entry["exit"]=Vector3(o.geometry.exit.x,o.geometry.exit.y,
+                                   o.geometry.exit.z);
+            entry["sill_m"]=o.geometry.sill_m;
+            entry["fraction_litres"]=o.fraction_litres;
+            openings.push_back(entry);
         }
         Dictionary heads;
         heads[String::utf8(simulation.primary_id().c_str())]=
