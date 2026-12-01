@@ -237,6 +237,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("rpl2_step","world","elapsed_ns"), &V3WorldSession::rpl2_step);
     ClassDB::bind_method(D_METHOD("rpl2_snapshot"), &V3WorldSession::rpl2_snapshot);
     ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
+    ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
@@ -465,6 +466,24 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["error"]=last_error_;
         return d;
     }
+}
+PackedFloat32Array V3WorldSession::rpl3_batch_probe(
+        WorldBootstrap *world,const PackedVector3Array &points) const {
+    PackedFloat32Array results;
+    if(!rpl2_enabled()||!world||!state_->bound_world||
+       state_->bound_world!=world->get_instance_id()||
+       points.size()>16384)return results;
+    const auto rev=state_->core->revision();
+    RevisionedVoxelProbe batch(world,rev);
+    for(int i=0;i<points.size();++i){
+        const auto p=points[i];
+        double sdf=0;
+        const bool known=batch.sample(
+            {p.x,p.y,p.z},rev,sdf);
+        results.append(known?static_cast<float>(sdf):
+            std::numeric_limits<float>::quiet_NaN());
+    }
+    return results;
 }
 Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
     Dictionary result;
