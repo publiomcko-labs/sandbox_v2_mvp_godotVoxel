@@ -127,6 +127,7 @@ public:
     Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample){
         revision_=revision;
         Rpl2Report result;
+        refresh_openings(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
         std::vector<std::uint64_t> candidates;
         for(const auto& parcel:core_.parcels())
@@ -255,6 +256,49 @@ public:
     }
 private:
     template<class Sampler>
+    void refresh_openings(std::uint64_t revision,Sampler&& sample){
+        // An accepted edit anywhere advances the authoritative VoxelTool
+        // revision. A physically unchanged opening must not become permanently
+        // UNKNOWN merely because another terrain brush was accepted.
+        // Every 20 physical ticks also retries unloaded SDF after residency
+        // returns without requiring an additional edit.
+        const bool revision_changed=last_openings_checked_revision_!=revision;
+        if(!revision_changed && tick_%20!=0)return;
+        for(const auto& id:known_outlets_){
+            const auto& stored=core_.opening(id);
+            if(!revision_changed &&
+               stored.state!=OutletState::Unknown &&
+               stored.state!=OutletState::Sealed)continue;
+            Opening opening=stored.geometry;
+            const Vec3 outward=normalized_or(opening.outward);
+            const Vec3 inside{
+                recipe_.center_x+outward.x*(recipe_.radius-1.25),
+                opening.throat.y,
+                recipe_.center_z+outward.z*(recipe_.radius-1.25)};
+            if(open_line(inside,opening.exit,revision,sample)){
+                opening.terrain_revision=revision;
+                core_.recertify_opening(std::move(opening));
+            }else{
+                core_.close_opening(id);
+            }
+        }
+        for(const auto& [id,basin]:basins_){
+            (void)id;
+            for(const Id& outlet_id:basin.outlets){
+                const auto& stored=core_.opening(outlet_id);
+                if(!revision_changed &&
+                   stored.state!=OutletState::Unknown &&
+                   stored.state!=OutletState::Sealed)continue;
+                auto opening=stored.geometry;
+                if(open_line(opening.throat,opening.exit,revision,sample)){
+                    opening.terrain_revision=revision;
+                    core_.recertify_opening(std::move(opening));
+                }else core_.close_opening(outlet_id);
+            }
+        }
+        last_openings_checked_revision_=revision;
+    }
+    template<class Sampler>
     static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
         const double length=(b-a).norm();
         if(!std::isfinite(length)||length>24)return false;
@@ -286,5 +330,7 @@ private:
     std::map<std::pair<std::uint64_t,std::uint64_t>,std::uint64_t>
         last_survey_tick_;
     std::uint64_t revision_=0,tick_=0,next_basin_=1;
+    std::uint64_t last_openings_checked_revision_=
+        std::numeric_limits<std::uint64_t>::max();
 };
 } // namespace sandbox::rpl
