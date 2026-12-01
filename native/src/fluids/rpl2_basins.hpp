@@ -301,8 +301,9 @@ public:
                 // remain unconstrained by this one-time boundary survey.
                 for(double candidate_y=cert.spill_head_m+0.10;
                     candidate_y<=high+0.001;candidate_y+=0.10){
-                    if(!certified_spill_path(cert.spill_paths[edge_i],
-                                            candidate_y,revision,sample))
+                    if(certify_spill_path(cert.spill_paths[edge_i],
+                                           candidate_y,revision,sample)!=
+                       GeometryState::Free)
                         continue;
                     edge_y=candidate_y;clear=true;break;
                 }
@@ -340,16 +341,17 @@ public:
     }
 private:
     template<class Sampler>
-    static bool certified_spill_path(
+    static GeometryState certify_spill_path(
         const std::vector<std::array<double,3>>& chain,double y,
         std::uint64_t revision,Sampler&& sample){
-        if(chain.size()<2 || chain.size()>8192)return false;
+        if(chain.size()<2 || chain.size()>8192)return GeometryState::Solid;
         for(std::size_t k=1;k<chain.size();++k){
             const Vec3 a{chain[k-1][0],y,chain[k-1][2]};
             const Vec3 b{chain[k][0],y,chain[k][2]};
-            if(!open_line(a,b,revision,sample))return false;
+            const auto verdict=certify_line(a,b,revision,sample);
+            if(verdict!=GeometryState::Free)return verdict;
         }
-        return true;
+        return GeometryState::Free;
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         received_litres_[basin]=add_exact(received_litres_[basin],parcel.litres);
@@ -394,11 +396,12 @@ private:
                    stored.state!=OutletState::Sealed)continue;
                 auto opening=stored.geometry;
                 const auto path=spill_outlet_paths_.find(outlet_id);
-                const auto proof=path!=spill_outlet_paths_.end() &&
-                    certified_spill_path(path->second,opening.throat.y,
-                                          revision,sample)?
-                    certify_line(opening.throat,opening.exit,revision,sample):
-                    GeometryState::Solid;
+                GeometryState proof=path==spill_outlet_paths_.end()?
+                    GeometryState::Solid:certify_spill_path(
+                        path->second,opening.throat.y,revision,sample);
+                if(proof==GeometryState::Free)
+                    proof=certify_line(opening.throat,opening.exit,
+                                       revision,sample);
                 if(proof==GeometryState::Free){
                     opening.terrain_revision=revision;
                     core_.recertify_opening(std::move(opening));
