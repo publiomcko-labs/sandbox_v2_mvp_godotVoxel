@@ -156,7 +156,7 @@ int main(){
         const Vec3 before=c.parcels().front().position_m;
         const Vec3 v=c.parcels().front().velocity_mps;
         auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
-            if(p.x>0.3)return std::nullopt;
+            if(p.x>0.50)return std::nullopt;
             return 10.0;
         };
         auto blocked=m.step(0.05,7,unknown);
@@ -211,6 +211,55 @@ int main(){
         };
         assert(!m.split(id,7,unknown));
         assert(c.parcels().size()==1);
+        mass_ok(c);
+    }
+    // A supported, quiet drop is marked as a candidate only. No basin is
+    // fabricated and no litre changes owner during the observation window.
+    {
+        Core c(16,1);source(c);
+        auto floor=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.y;
+        };
+        const auto id=release(c,exit_at("rest",{0,0.55,0},{0,-1,0},5),floor);
+        MotionCore m(c);
+        for(int i=0;i<85;++i){m.step(0.05,7,floor);mass_ok(c);}
+        assert(m.state(id).phase==MotionPhase::SettlingCandidate);
+        assert(c.parcels().size()==1);
+        assert(c.reservoir("lake").litres==2495);
+    }
+    // True thin wall in a signed-distance fixture: sweep margin prevents
+    // a high-speed parcel from teleporting through the intervening solid.
+    {
+        Core c(16,1);source(c);
+        auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            double barrier=0;
+            if(p.x<0.75)barrier=0.75-p.x;
+            else if(p.x>0.78)barrier=p.x-0.78;
+            else barrier=-std::min(p.x-0.75,0.78-p.x);
+            return std::min(barrier,p.y);
+        };
+        release(c,exit_at("thin",{0,1.4,0},{1,0,0},5),wall);
+        MotionCore m(c);
+        for(int i=0;i<60;++i){
+            m.step(0.05,7,wall);mass_ok(c);
+            const auto& p=c.parcels().front();
+            assert(p.position_m.x+p.half_axes_m.x<0.79);
+        }
+    }
+    // Rock on the current owner is a separate edit conflict, not a claim
+    // that terrain data is UNKNOWN. Preserve mass/position and expose state.
+    {
+        Core c(16,1);source(c);
+        const auto id=release(c,exit_at("edit",{0,2,0},{1,0,0},5),air);
+        MotionCore m(c);
+        const auto before=c.parcels().front().position_m;
+        auto solid=[](Vec3,std::uint64_t)->std::optional<double>{
+            return -1.0;
+        };
+        const auto conflict=m.step(0.05,7,solid);
+        assert(conflict.terrain_conflicts==1);
+        assert(m.state(id).phase==MotionPhase::TerrainConflict);
+        assert(c.parcels().front().position_m.x==before.x);
         mass_ok(c);
     }
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
