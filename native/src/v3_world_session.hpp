@@ -40,6 +40,8 @@ public:
     Dictionary rpl2_step(WorldBootstrap *world,int64_t elapsed_ns);
     Dictionary rpl2_snapshot() const;
     Dictionary rpl3_surface_cells(const String &owner) const;
+    PackedFloat32Array rpl3_batch_probe(
+        WorldBootstrap *world,const PackedVector3Array &points) const;
     bool rpl2_enabled() const;
     bool enable_dfl3(WorldBootstrap *world);
     bool dfl4_enable_domains(bool enabled);
