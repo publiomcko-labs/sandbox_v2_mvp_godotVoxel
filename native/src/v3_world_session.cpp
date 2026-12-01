@@ -628,11 +628,28 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 case sandbox::rpl::OutletState::Budget:
                     stop="PARCEL_BUDGET_OR_SPATIAL_BACKPRESSURE";break;
             }
+            const auto& source=core.reservoir(o.geometry.source);
+            const double source_head=source.head();
+            if(o.state==sandbox::rpl::OutletState::NoHead &&
+               o.geometry.throat.y>source_head+1e-6)
+                stop="PHYSICAL_MOUTH_ABOVE_WATER";
             entry["reason"]=stop;
             entry["revision"]=static_cast<int64_t>(o.geometry.terrain_revision);
             entry["exit"]=Vector3(o.geometry.exit.x,o.geometry.exit.y,
                                    o.geometry.exit.z);
+            entry["throat"]=Vector3(
+                o.geometry.throat.x,o.geometry.throat.y,o.geometry.throat.z);
+            entry["physical_mouth_y"]=o.geometry.throat.y;
+            entry["source_head_m"]=source_head;
+            entry["certified_area_m2"]=o.geometry.area_m2;
             entry["sill_m"]=o.geometry.sill_m;
+            const double necessary=std::max(
+                o.geometry.sill_m,o.geometry.throat.y);
+            if(source.kind==sandbox::rpl::ReservoirKind::Finite){
+                entry["litres_to_physical_mouth"]=static_cast<int64_t>(
+                    std::max<sandbox::rpl::Litres>(0,
+                        source.capacity.volume_at(necessary)-source.litres));
+            }else entry["litres_to_physical_mouth"]=static_cast<int64_t>(0);
             entry["fraction_litres"]=o.fraction_litres;
             entry["emitted_litres"]=static_cast<int64_t>(o.emitted_litres);
             entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
