@@ -3,11 +3,18 @@
   "branch": "v3/fluid-layer",
   "status": "AUTOMATED_GATES_IN_PROGRESS",
   "human_acceptance": "NOT_ISSUED",
-  "native_commit": "ca874bf322a36aa599f4fbc84151e89737c99bdf",
-  "native_run": 46620982873,
-  "native_sha256": "9F2B02AEF573535A2098058BF7A6000D29289C9C946D9962B7DD81E9848847BE",
+  "native_commit": "bc0fc100a88150616ec262acd3be6b5bde97d8d5",
+  "native_run": 46691280048,
+  "native_sha256": "F0553228242FE0C445048E9604B44AD0207D0C08DF252B678CB9C1F11F02202C",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
   "artifact_name": "v3-native-integration-evidence",
   "scope": "LOCAL_WINDOWS_EVALUATION_PREFLIGHT_ONLY",
-  "native_artifact_id": 15473636191
+  "native_artifact_id": 15513830645,
+  "t5a_gpu_run": 46693928614,
+  "t5b_gpu_run": 46701021288,
+  "t5b_gpu_artifact_id": 15516291470,
+  "t5b_wet_reach_m": 61.3725,
+  "t5b_unknown_resume": true,
+  "t5b_isolated_dry_caves": 2,
+  "human_flow_review": "PENDING"
 }
