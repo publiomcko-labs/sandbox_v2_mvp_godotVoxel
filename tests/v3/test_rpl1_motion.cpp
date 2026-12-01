@@ -268,5 +268,31 @@ int main(){
         assert(c.parcels().front().position_m.x==before.x);
         mass_ok(c);
     }
+    // Long-lived real rock collision in a narrow bounded basin: free fall
+    // cannot accumulate unphysical vertical kinetic energy while the swept
+    // ellipsoid remains obstructed. Every litre and ID remains accounted for.
+    {
+        Core c(16,1);source(c);
+        auto trap=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min({p.y+1.0,0.8-std::abs(p.x),
+                             0.8-std::abs(p.z)});
+        };
+        const auto id=release(c,exit_at("basin-trap",
+                                       {0,0,0},{1,0,0},20),trap);
+        MotionCore m(c);
+        std::size_t work=0,blocked=0;
+        for(int i=0;i<320;++i){
+            auto q=m.step(0.05,7,trap);
+            work+=q.work_deferred;
+            blocked+=q.blocked_contacts;
+            mass_ok(c);
+            const auto& p=c.parcels().front();
+            assert(p.velocity_mps.norm()<14.0);
+            assert(p.position_m.y-p.half_axes_m.y>=-1.04);
+            assert(std::abs(p.position_m.x)+p.half_axes_m.x<0.84);
+        }
+        assert(m.state(id).phase!=MotionPhase::WorkDeferred);
+        assert(work==0&&blocked>0);
+    }
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
 }
