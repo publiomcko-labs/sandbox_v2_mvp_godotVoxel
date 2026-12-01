@@ -57,7 +57,7 @@ int main(){
            "the controlling saddle is the highest required crest");
     std::cout<<"DFL4R_SDF_SERIAL_SADDLE_PASS sill="
              <<serial.spill_head_m<<"\\n";
-    std::cout<<"DFL4R_SDF_PHYSICAL_SILL_PASS height=
+    std::cout<<"DFL4R_SDF_PHYSICAL_SILL_PASS height="
              <<pond.spill_head_m<<" edges="<<pond.spill_edges.size()
              <<"\n";
 }
