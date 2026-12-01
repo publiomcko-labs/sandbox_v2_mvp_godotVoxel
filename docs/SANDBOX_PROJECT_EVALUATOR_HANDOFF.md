@@ -1,5 +1,15 @@
 # Sandbox — avaliador geral (linha canônica ED-DFL)
 
+## Parecer independente — DFL4-R após primeira execução (2026-11-30)
+
+HEAD observado 97ee8866d3ac095f3395f0023bb09d754c878375; 42 commits desde planejamento 8156f557; implementação parcial, contrato IN_PROGRESS, launcher BLOCKED, DFL5 proibida. Ler também novo [DFL4R_PROGRESS](V3_4_DFL_DFL4R_PROGRESS.md), que antecede últimos resultados.
+
+Evidências efetivas: GCC/MSVC 46536967949 em 1a3b9381 executou e aprovou subtestes G1 annex, recorte SDF, soleira física, spill autônomo sem segunda edição, A→B→C com 1014L em C (4265 ticks), reach longo 56.25m com 15965L e um relé, ledger exato; suíte global FAIL ambos compiladores em test_dfl4_wet_add.cpp:57 (receiver não certificado). Native/headless PASS e GPU R1 PASS em 46537184649/97ee8866, artefato R1 15434452733, owner 26383346L, Cmax 26429384L, head 4.9924m, 17 amostras e 2 capturas. Mesmo job FAIL na suíte histórica GPU INITIAL_RECEIVER_NOT_CERTIFIED. GPU isolado 46537184678 FAIL antes de gameplay por pin de código antigo. Nenhum run pendente observado.
+
+Causa imediata de regressão é ausência de certificação do receptor, causa estrutural específica ainda não determinada. Fixture wet_add modela interior procedural cilíndrico sem fundo (ver código); não presumir que isso explica também falha em Voxel Tools real. Inspecionar estado/timestamps/probes/footprint/soleira e evolução do reach no GPU antes de corrigir. Não flexibilizar gate de edição molhada ou simplesmente ampliar timeout/cap. Novos mecanismos usam apoio/queda/head real e relés; G3 survey ainda tem horizontes 11→17→24 e 8192 células, levantamento segmentado necessário para caso maior; G5 ainda não unifica integralmente lago/reach. Teste B→C levou 4265 ticks, não prova latência de resposta ao input. R1 automatizado parcial comprovado (PNG não inspecionado independentemente); R2/R3/R4 Core parcial, GPU necessário; R5 regressão; R6/R7 incompletos. R4 precisa caso água insuficiente, R2 plano/UNKNOWN, R5 corte total válido, R6 auditoria de reaches/quedas e F9 completo; benchmark e latências finais e launcher não aprovados.
+
+Próxima ação: executor diagnosticar falha comum de certificação no wet_add e GPU real, preservar testes novos aprovados, migrar fixtures apenas quando incompatibilidade física demonstrada, concluir R1–R7 conforme revisão normativa, sem retornar a busca por waypoint. Nenhuma intervenção humana necessária para continuar. Avaliador não alterou runtime nem disparou Actions; não inspecionou PNGs nesta interação.
+
 ## DFL4-R — reabertura autorizada, implementação pendente
 
 ```yaml
