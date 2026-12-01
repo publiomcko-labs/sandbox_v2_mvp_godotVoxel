@@ -6,6 +6,8 @@ on:
       - '.github/workflows/rpl2-game.yml'
       - 'native/src/fluids/rpl*.hpp'
       - 'native/src/v3_world_session.*'
+      - 'tests/v3/test_rpl0_core.cpp'
+      - 'tests/v3/test_rpl1_motion.cpp'
       - 'tests/v3/test_rpl2_basins.cpp'
       - 'godot/scripts/rpl2_diagnostic_layer.gd'
       - 'godot/scripts/v3_runtime.gd'
