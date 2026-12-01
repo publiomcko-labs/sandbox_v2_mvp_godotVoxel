@@ -75,14 +75,14 @@ New-Item -ItemType Directory -Force $cache|Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     'res://sandbox_native.gdextension'+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
+$env:RPL3_STRESS_SCALE=if($Stress10x){'10'}else{'1'}
+$env:V3_WORLD_ID=if($Stress10x){'rpl3_human_10x'}else{'rpl3_human_1x'}
 if($PreflightOnly) {
-    Write-Host "RPL3_HUMAN_PREFLIGHT_PASS source=$expected native_run=$run dll=$actual godot=$editorHash"
+    Write-Host "RPL3_HUMAN_PREFLIGHT_PASS scale=$env:RPL3_STRESS_SCALE source=$expected native_run=$run dll=$actual godot=$editorHash"
     return
 }
 $env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
 $env:V3_MOD_ROOT=Join-Path $root 'examples/v3/mods'
-$env:RPL3_STRESS_SCALE=if($Stress10x){'10'}else{'1'}
-$env:V3_WORLD_ID=if($Stress10x){'rpl3_human_10x'}else{'rpl3_human_1x'}
 $env:V3_WORLD_SEED='20261119'
 $env:V3_GEOLOGY_PROFILE='earth:temperate'
 $env:V3_CAVE_PROFILE='karst:natural'
