@@ -254,10 +254,10 @@ public:
                 // Flattening reduces vertical half-axis. Without re-seating,
                 // pressure-free parcels can hover above the supporting rock.
                 if(supported&&normal.y>0.25){
-                    const auto underside=query(
+                    const auto contact_gap=query(
                         p.position_m-Vec3{0,new_axes.y,0},revision);
-                    if(underside&&*underside>0.018){
-                        const double drop=std::min(0.05,*underside-0.018);
+                    if(contact_gap&&*contact_gap>0.018){
+                        const double drop=std::min(0.05,*contact_gap-0.018);
                         trial=p;
                         trial.position_m.y-=drop;
                         if(body_state(trial,trial.position_m,revision,query,
