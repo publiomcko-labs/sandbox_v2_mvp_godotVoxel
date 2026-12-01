@@ -1,0 +1,53 @@
+name: RPL1 gravity parcels GCC MSVC focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl1-core.yml'
+      - 'native/src/fluids/rpl0_core.hpp'
+      - 'native/src/fluids/rpl1_motion.hpp'
+      - 'tests/v3/test_rpl0_core.cpp'
+      - 'tests/v3/test_rpl1_motion.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: RPL0 regression and RPL1 focal GCC20
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in test_rpl0_core test_rpl1_motion; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic \
+              -I native/src "tests/v3/$name.cpp" -o "/tmp/$name"
+            "/tmp/$name"
+          done
+          echo RPL1_GCC_PASS
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate MSVC
+        shell: pwsh
+        run: |
+          $p=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=& $p -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs -or !(Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat")) { throw 'MSVC unavailable' }
+          "RPL1_VSROOT=$vs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: RPL0 regression and RPL1 focal MSVC20
+        shell: cmd
+        run: |
+          call "%RPL1_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          for %%T in (test_rpl0_core test_rpl1_motion) do (
+            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if errorlevel 1 exit /b 1
+            %%T.exe
+            if errorlevel 1 exit /b 1
+          )
+          echo RPL1_MSVC_PASS
