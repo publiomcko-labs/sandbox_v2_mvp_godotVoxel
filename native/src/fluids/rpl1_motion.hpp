@@ -78,6 +78,7 @@ enum class MotionPhase {Active,SuspendedUnknown,TerrainConflict,SettlingCandidat
 struct MotionState {
     MotionPhase phase=MotionPhase::Active;
     std::uint32_t quiet_contact_ticks=0;
+    std::uint32_t blocked_contact_ticks=0;
     bool supported=false;
     Vec3 surface_normal{0,1,0};
 };
@@ -85,6 +86,7 @@ struct MotionReport {
     StepReport emission;
     std::size_t moved=0,collisions=0,suspended=0,resumed=0,settling=0;
     std::size_t terrain_conflicts=0,work_deferred=0;
+    std::size_t energy_limited=0,blocked_contacts=0;
     std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
     std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
     std::size_t reservoir_ticks=0;
@@ -201,6 +203,33 @@ public:
                 velocity=velocity*std::exp(-std::min(15.0,
                     0.10*material.viscosity_ratio)*dt);
             }
+            // RPL1 has bounded pressure, but an ellipsoid repeatedly hitting
+            // a concave rock contact can otherwise accumulate vertical kinetic
+            // energy while not descending. Enforce gravitational + local
+            // hydrostatic available head, NOT an arbitrary speed threshold:
+            // a 6m physical fall cannot manufacture a 70m/s parcel.
+            const auto outlet=core_.outlets_.find(p.source_opening);
+            if(outlet!=core_.outlets_.end()){
+                const auto& source=core_.reservoirs_.at(
+                    outlet->second.geometry.source);
+                const double source_top=source.kind==ReservoirKind::Finite?
+                    source.capacity.head(source.capacity.maximum()):
+                    source.boundary_head_m;
+                const auto local=column.find({
+                    spatial_cell(p.position_m),p.material});
+                const double water_head=local==column.end()?0.0:
+                    std::min(2.0,static_cast<double>(local->second)/
+                                   (1000.0*kCellMetres*kCellMetres));
+                const double potential_m=std::max(0.75,
+                    source_top-start.y+water_head+0.5);
+                const double max_speed=std::sqrt(
+                    2.0*gravity_mps2*potential_m);
+                const double speed=velocity.norm();
+                if(speed>max_speed && speed>0){
+                    velocity=velocity*(max_speed/speed);
+                    ++report.energy_limited;
+                }
+            }
             const Vec3 movement=velocity*dt;
             const double dist=movement.norm();
             // Moving support points; <=15mm certified swept bound. The
@@ -266,7 +295,17 @@ public:
                 velocity=remove_inward(velocity,normal);
                 supported=normal.y>0.15;
                 ++report.collisions;
-            }
+                const double realized=(safe-start).norm();
+                // Completely blocked sweeps cannot preserve a fictitious
+                // 3D momentum vector: inelastic rock contact removes it.
+                // Unobstructed tangential motion is untouched.
+                if(dist>0.01 && realized<dist*0.12){
+                    velocity=velocity*0.45;
+                    if(state.blocked_contact_ticks<10000)
+                        ++state.blocked_contact_ticks;
+                    ++report.blocked_contacts;
+                }else state.blocked_contact_ticks=0;
+            }else state.blocked_contact_ticks=0;
             p.velocity_mps=velocity;
             p.terrain_revision=revision;
             state.supported=supported;
@@ -418,6 +457,7 @@ private:
         state.phase=MotionPhase::SuspendedUnknown;
         state.supported=false;
         state.quiet_contact_ticks=0;
+        state.blocked_contact_ticks=0;
         ++report.suspended;
     }
     template<class Sampler>
