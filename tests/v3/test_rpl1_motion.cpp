@@ -96,6 +96,12 @@ int main(){
         MotionCore m(c);
         const double start=c.parcels().front().position_m.x;
         for(int i=0;i<100;++i){m.step(0.05,7,slope);mass_ok(c);}
+        std::cout<<"RPL1_SLOPE_DIAG start="<<start<<" x="<<c.parcels().front().position_m.x
+                 <<" y="<<c.parcels().front().position_m.y
+                 <<" vx="<<c.parcels().front().velocity_mps.x
+                 <<" vy="<<c.parcels().front().velocity_mps.y
+                 <<" phase="<<static_cast<int>(m.state(c.parcels().front().id).phase)
+                 <<std::endl;
         assert(c.parcels().front().position_m.x<start-0.08);
     }
     // Flat ground: deformation forms a shallow footprint without losing water.
