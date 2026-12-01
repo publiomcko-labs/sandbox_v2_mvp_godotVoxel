@@ -439,7 +439,8 @@ private:
         for(int i=0;i<=intervals;++i){
             const double t=static_cast<double>(i)/intervals;
             const Vec3 at=o.exit+n*(travel*t);
-            const double clearance=i==0?0.01:\n                transverse+travel/(2.0*intervals)+0.01;
+            const double clearance=i==0?0.01:
+                transverse+travel/(2.0*intervals)+0.01;
             const auto s=known_clear(at,clearance,revision,sample);
             if(s!=GeometryState::Free)return s;
         }
