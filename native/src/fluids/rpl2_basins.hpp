@@ -158,31 +158,31 @@ public:
             parcel_index<core_.parcels().size();){
             const Parcel parcel=core_.parcels()[parcel_index];
             bool erased=false;
-            // A newly emitted overflow parcel has not yet LEFT its parent
-            // reservoir. Local wet-cell tolerances can overlap the mouth;
-            // do not mistake this birth clearance for return arrival.
-            // Beyond the departure zone, genuine physically returning water
-            // can still be reabsorbed by its origin.
-            bool in_departure_zone=false;
-            for(const auto& [parent_id,parent_basin]:basins_){
-                (void)parent_basin;
-                if(parcel.source_opening.rfind(
-                       parent_id+":overflow:",0)!=0)continue;
-                const auto& source_exit=
-                    core_.opening(parcel.source_opening).geometry.exit;
-                const double clearance=1.5+2.0*
-                    equivalent_radius(parcel.litres);
-                if((parcel.position_m-source_exit).norm()<clearance)
-                    in_departure_zone=true;
-                break;
+            // Only a parcel that has physically departed its own connected
+            // wet component can later count as a genuine self-return.
+            // A fixed distance from the mouth is NOT such a proof (10x F9
+            // showed 83.4% immediate self-cycling after that grace distance).
+            Id origin_basin;
+            const auto outlet=core_.openings().find(parcel.source_opening);
+            if(outlet!=core_.openings().end() &&
+               basins_.contains(outlet->second.geometry.source))
+                origin_basin=outlet->second.geometry.source;
+            bool strict_inside_parent=false;
+            if(!origin_basin.empty()){
+                strict_inside_parent=inside_connected(
+                    basins_.at(origin_basin),parcel.position_m,0.8);
+                if(!strict_inside_parent)
+                    confirmed_departure_.insert(parcel.id);
             }
+            const bool physical_return=origin_basin.empty() ||
+                (confirmed_departure_.contains(parcel.id) &&
+                 strict_inside_parent);
             // Arrival is physical: same material, location inside the current
             // wet domain, and positive SDF along the short contact segment.
             bool accepted=false;
             for(auto& [bid,basin]:basins_){
                 if(core_.reservoir(bid).material!=parcel.material)continue;
-                if(in_departure_zone && parcel.source_opening.rfind(
-                       bid+":overflow:",0)==0)continue;
+                if(bid==origin_basin&&!physical_return)continue;
                 const auto& receiver=core_.reservoir(bid);
                 if(parcel.position_m.y>receiver.head()+0.5 ||
                    parcel.position_m.y<basin.bottom_m-0.6)continue;
@@ -201,11 +201,12 @@ public:
                     receipt.litres=intake;
                     record_arrival(bid,receipt);
                     erased=intake==parcel.litres;
+                    if(erased)confirmed_departure_.erase(parcel.id);
                     accepted=true;
                     break;
                 }
             }
-            if(accepted || in_departure_zone){
+            if(accepted){
                 if(!erased)++parcel_index;
                 continue;
             }
@@ -387,6 +388,17 @@ public:
             }
             if(closed)++survey_reasons_["closed_basin_formed"];
             if(!erased)++parcel_index;
+        }
+        // Clean topology-only history for owners that were wholly absorbed
+        // or coalesced. No lifetime accumulation with total emissions.
+        if(confirmed_departure_.size()>core_.parcels().size()+32){
+            std::set<std::uint64_t> live;
+            for(const auto& p:core_.parcels())live.insert(p.id);
+            for(auto it=confirmed_departure_.begin();
+                it!=confirmed_departure_.end();){
+                if(!live.contains(*it))it=confirmed_departure_.erase(it);
+                else ++it;
+            }
         }
         // A bounded local consolidation follows actual transport and
         // receiver absorption. It never creates a new mass owner or executes
@@ -635,7 +647,8 @@ private:
     static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
         return certify_line(a,b,rev,sample)==GeometryState::Free;
     }
-    static bool inside_connected(const Basin& basin,Vec3 position){
+    static bool inside_connected(const Basin& basin,Vec3 position,
+                                 double radius_multiplier=1.8){
         if(basin.connected_index.empty())return false;
         const double s=basin.spacing_m;
         const int cx=static_cast<int>(std::llround(
@@ -652,7 +665,8 @@ private:
                     if(!basin.connected_index.contains({x,y,z}))continue;
                     const Vec3 center{basin.anchor.x+s*x,
                         basin.bottom_m+s*(y+0.5),basin.anchor.z+s*z};
-                    if((position-center).norm()<=s*1.8)return true;
+                    if((position-center).norm()<=s*radius_multiplier)
+                        return true;
                 }
         return false;
     }
@@ -661,6 +675,7 @@ private:
     MotionCore motion_;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> dirty_basins_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
