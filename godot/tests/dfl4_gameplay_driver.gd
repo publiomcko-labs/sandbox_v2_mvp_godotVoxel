@@ -68,6 +68,7 @@ var _sdf_verified_camera_views:=0
 var _mesh_sdf_checked:=0
 var _mesh_sdf_unknown:=0
 var _occupied_link_guard:="NOT_EXECUTED"
+var _terrain_sdf_profile:Array[Dictionary]=[]
 func _ready() -> void:
     runtime=get_parent().get_parent()
     controller=get_parent().get_node("EditController")
@@ -234,6 +235,30 @@ func _try_edit(point:Vector3) -> bool:
     print("DFL4_PLAYER_EDIT phase=",phase," status=",result,
         " revision=",after," point=",point)
     return true
+# Read-only VoxelTools cross-section, recorded ONLY when the
+# historical receiving-basin expectation fails. Never use these probe
+# positions to create a solver path or choose an edit dynamically.
+func _diagnose_real_receiver_sdf() -> void:
+    _terrain_sdf_profile.clear()
+    var cx:=float(cfg["lake_center_x_m"])
+    var cz:=float(cfg["lake_center_z_m"])
+    var radius:=float(cfg["lake_radius_m"])
+    var head:=float(cfg["lake_head_m"])
+    for distance in [1.5,3.0,5.0,7.0,9.0,12.0]:
+        for delta in [1.0,3.0,5.0,7.0,9.0]:
+            for lateral in [-2.0,0.0,2.0]:
+                var location:=Vector3(
+                    cx+radius+float(distance),
+                    head-float(delta),
+                    cz+float(lateral))
+                var probe:Dictionary=runtime.session.dfl4_sdf_probe(
+                    runtime.world,location)
+                _terrain_sdf_profile.append({
+                    "x":location.x,"y":location.y,"z":location.z,
+                    "known":bool(probe.get("known",false)),
+                    "sdf":float(probe.get("sdf",-999.0))})
+    print("DFL4R_REAL_SDF_PROFILE ",JSON.stringify(
+        _terrain_sdf_profile))
 func _fail(why:String) -> void:
     if _stopped:return
     push_error("DFL4_GAMEPLAY_FAIL "+why)
@@ -284,6 +309,7 @@ func _finish(exit_code:int,why:String="") -> void:
         "mesh_sdf_checked":_mesh_sdf_checked,
         "mesh_sdf_unknown":_mesh_sdf_unknown,
         "occupied_link_guard":_occupied_link_guard,
+        "terrain_sdf_profile":_terrain_sdf_profile,
         "frames_ms":_frame_ms,"solver_ms":_solver_ms,
         "renderer":RenderingServer.get_current_rendering_method(),
         "gpu":RenderingServer.get_video_adapter_name(),
@@ -741,7 +767,9 @@ func _process(_delta:float) -> void:
                     " capacity=",_initial_capacity)
                 _prepare("wet")
                 return
-        if phase_elapsed>32.0:_fail("INITIAL_RECEIVER_NOT_CERTIFIED")
+        if phase_elapsed>32.0:
+            _diagnose_real_receiver_sdf()
+            _fail("INITIAL_RECEIVER_NOT_CERTIFIED")
     elif phase=="wet":
         for item in routes:
             if String(item.get("receiver_id",""))==_first_receiver:
