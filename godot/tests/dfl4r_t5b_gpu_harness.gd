@@ -208,6 +208,38 @@ func _run()->void:
             "sill":r.get("portal_sill_m"),"portal_open":r.get("portal_open"),
             "admitted":r.get("admitted_litres"),"delivered":r.get("delivered_litres"),
             "volume":r.get("volume_litres"),"certified":r.get("certified")})
+    # A 61m edited corridor must be independently audited before attributing
+    # a short wet reach to a physical obstruction or a solver horizon.
+    report["terrain_profile"]=[]
+    for n in range(22):
+        var xx:float=105.0+2.0*float(n)
+        var grade:float=4.15-0.039*(xx-90.0)
+        var p:Vector3=Vector3(xx,grade-0.75,27.0)
+        var air:Dictionary=_probe(p)
+        var below:Dictionary=_probe(p-Vector3(0,0.75,0))
+        var between:Dictionary=_probe(p+Vector3(1.0,-0.039,0))
+        report["terrain_profile"].append({
+            "x":xx,"p":p,"air":air.get("sdf","UNKNOWN"),
+            "below":below.get("sdf","UNKNOWN"),
+            "between":between.get("sdf","UNKNOWN"),
+            "known":not air.is_empty() and not below.is_empty() and not between.is_empty()})
+    report["route_tip_probes"]=[]
+    for r in flow.get("routes",[]):
+        var points:PackedVector3Array=r.get("points",PackedVector3Array())
+        if points.is_empty():continue
+        var tip:Vector3=points[points.size()-1]
+        var tail:Array=[]
+        for i in range(maxi(0,points.size()-10),points.size()):
+            tail.append(points[i])
+        report["route_tip_probes"].append({"route":r.get("id"),
+            "point_count":points.size(),"tip":tip,"tail":tail})
+        for offset in [Vector3.ZERO,Vector3(0,-0.75,0),
+                Vector3(0.75,0,0),Vector3(0.75,-0.75,0),
+                Vector3(0,-1.5,0),Vector3(-0.75,0,0),
+                Vector3(0,0,0.75),Vector3(0,0,-0.75)]:
+            var q:Dictionary=_probe(tip+offset)
+            report["route_tip_probes"].append({"offset":offset,
+                "p":tip+offset,"sdf":q.get("sdf","UNKNOWN")})
     report["stop_reason"]="GEOMETRIC_RECEIVER_OR_HEAD" if flow.get("basins",[]).size()>0 else "NO_CERTIFIED_RECEIVER_OR_UNKNOWN"
     var proved:int=0
     for c in CAVES:
