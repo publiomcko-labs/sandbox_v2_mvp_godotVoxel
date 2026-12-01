@@ -149,11 +149,31 @@ public:
                 [&](const Parcel& p){return p.id==id;});
             if(it==core_.parcels().end())continue;
             const Parcel parcel=*it;
+            // A newly emitted overflow parcel has not yet LEFT its parent
+            // reservoir. Local wet-cell tolerances can overlap the mouth;
+            // do not mistake this birth clearance for return arrival.
+            // Beyond the departure zone, genuine physically returning water
+            // can still be reabsorbed by its origin.
+            bool in_departure_zone=false;
+            for(const auto& [parent_id,parent_basin]:basins_){
+                (void)parent_basin;
+                if(parcel.source_opening.rfind(
+                       parent_id+":overflow:",0)!=0)continue;
+                const auto& source_exit=
+                    core_.opening(parcel.source_opening).geometry.exit;
+                const double clearance=1.5+2.0*
+                    equivalent_radius(parcel.litres);
+                if((parcel.position_m-source_exit).norm()<clearance)
+                    in_departure_zone=true;
+                break;
+            }
             // Arrival is physical: same material, location inside the current
             // wet domain, and positive SDF along the short contact segment.
             bool accepted=false;
             for(auto& [bid,basin]:basins_){
                 if(core_.reservoir(bid).material!=parcel.material)continue;
+                if(in_departure_zone && parcel.source_opening.rfind(
+                       bid+":overflow:",0)==0)continue;
                 const auto& receiver=core_.reservoir(bid);
                 if(parcel.position_m.y>receiver.head()+0.5 ||
                    parcel.position_m.y<basin.bottom_m-0.6)continue;
@@ -171,7 +191,7 @@ public:
                     break;
                 }
             }
-            if(accepted)continue;
+            if(accepted || in_departure_zone)continue;
             const auto state=motion_.states().find(id);
             if(state==motion_.states().end() ||
                state->second.phase==MotionPhase::SuspendedUnknown ||
