@@ -506,6 +506,15 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             }
             item["radius"]=radius;
             item["outlet_count"]=static_cast<int64_t>(b.outlets.size());
+            const auto received=simulation.received_litres().find(id);
+            item["received_litres"]=static_cast<int64_t>(
+                received==simulation.received_litres().end()?0:received->second);
+            Dictionary from;
+            const auto provenance=simulation.received_from_outlet().find(id);
+            if(provenance!=simulation.received_from_outlet().end())
+                for(const auto& [outlet,litres]:provenance->second)
+                    from[String::utf8(outlet.c_str())]=static_cast<int64_t>(litres);
+            item["received_from_outlet_litres"]=from;
             basins.push_back(item);
         }
         for(const auto& [oid,o]:core.openings()){
@@ -532,6 +541,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                                    o.geometry.exit.z);
             entry["sill_m"]=o.geometry.sill_m;
             entry["fraction_litres"]=o.fraction_litres;
+            entry["emitted_litres"]=static_cast<int64_t>(o.emitted_litres);
+            entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
             openings.push_back(entry);
         }
         Dictionary heads;
@@ -565,6 +576,20 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             state_->rpl_report.absorbed);
         d["shore_openings_seen"]=static_cast<int64_t>(
             state_->rpl_openings_seen);
+        Dictionary survey_histogram;
+        for(const auto& [reason,count]:simulation.survey_reasons())
+            survey_histogram[String::utf8(reason.c_str())]=
+                static_cast<int64_t>(count);
+        d["survey_reasons"]=survey_histogram;
+        d["last_survey_reason"]=String::utf8(
+            simulation.last_survey_reason().c_str());
+        const auto pos=simulation.last_survey_position();
+        d["last_survey_position"]=Vector3(pos.x,pos.y,pos.z);
+        d["last_survey_probes"]=static_cast<int64_t>(
+            simulation.last_survey_probes());
+        d["last_survey_sill_m"]=simulation.last_survey_sill_m();
+        d["last_step_surveys"]=static_cast<int64_t>(
+            state_->rpl_report.surveyed);
     }catch(const std::exception& e){
         d["ledger_exact"]=false;
         d["error"]=String::utf8(e.what());
