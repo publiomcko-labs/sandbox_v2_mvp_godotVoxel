@@ -76,6 +76,7 @@ var _mesh_sdf_checked:=0
 var _mesh_sdf_unknown:=0
 var _occupied_link_guard:="NOT_EXECUTED"
 var _f9_export_path:=""
+var _debug_water_views:Array[String]=[]
 var _f9_matched_openings:=0
 var _f9_timed_admissions:=0
 var _f9_timed_publications:=0
@@ -366,6 +367,7 @@ func _finish(exit_code:int,why:String="") -> void:
         "mesh_sdf_unknown":_mesh_sdf_unknown,
         "occupied_link_guard":_occupied_link_guard,
         "f9_export_path":_f9_export_path,
+        "debug_water_only_not_gameplay":_debug_water_views,
         "f9_matched_openings":_f9_matched_openings,
         "f9_timed_admissions":_f9_timed_admissions,
         "f9_timed_publications":_f9_timed_publications,
@@ -882,6 +884,43 @@ func _process(_delta:float) -> void:
                     " capacity=",_basin_capacity_litres,
                     " edits=",runtime.last_revision,
                     " screenshots=",_screenshots.size())
+                if OS.get_environment("DFL4R_VISUAL_DEBUG")=="1":
+                    # Diagnostic *only*. Actual gameplay photos above keep
+                    # VoxelTools solid occlusion; hide terrain/rocks briefly
+                    # to inspect native water mesh without cave ceilings.
+                    # Do not use these frames to certify gameplay continuity.
+                    var world_terrain:Node3D=runtime.terrain
+                    var world_rocks:Node3D=runtime.rocks
+                    world_terrain.hide()
+                    world_rocks.hide()
+                    var visual_target:Vector3=Vector3.ZERO
+                    var visual_head:float=0.0
+                    for body in _last_snapshot.get("basins",[]):
+                        if String(body.get("id",""))==_first_receiver:
+                            visual_target=body.get("center",Vector3.ZERO)
+                            visual_head=float(body.get("head_m",0.0))
+                            break
+                    for pose in ["oblique","overhead"]:
+                        if pose=="oblique":
+                            camera.global_position=visual_target+Vector3(-4.5,3.8,5.0)
+                            camera.look_at(visual_target,Vector3.UP)
+                        else:
+                            camera.global_position=visual_target+Vector3(0.05,8.0,0.05)
+                            camera.look_at(visual_target,Vector3.FORWARD)
+                        camera.make_current()
+                        await RenderingServer.frame_post_draw
+                        var debug_path:=OS.get_environment("DFL4_OUTPUT").path_join(
+                            "dfl4r_water_only_"+pose+".png")
+                        if get_viewport().get_texture().get_image().save_png(debug_path)==OK:
+                            _debug_water_views.append(debug_path)
+                    world_terrain.show()
+                    world_rocks.show()
+                    if _debug_water_views.size()!=2:
+                        _fail("DFL4R_WATER_ONLY_DIAGNOSTIC_CAPTURE_FAILED")
+                        return
+                    print("DFL4R_WATER_ONLY_DIAGNOSTIC_PASS head=",visual_head,
+                        " images=",_debug_water_views.size(),
+                        " provenance=terrain_hidden_for_debug_only")
                 _finish(0)
             return
         if phase_elapsed>40.0:

@@ -49,6 +49,7 @@ jobs:
         working-directory: dfl4r-f9
         run: |
           $env:DFL4R_REQUIRE_F9='1'
+          $env:DFL4R_VISUAL_DEBUG='1'
           ./scripts/dfl4-gameplay-windows.ps1 -OutputRoot reports/generated/dfl4r-f9 -Scenario basin
       - uses: actions/upload-artifact@v4
         if: always()
