@@ -70,7 +70,9 @@ int main(){
     for(const double side:sides) {
         if(fluid.detached_count())break;
         const auto head_m=fluid.core().reservoir(basin).head();
-        const WorldPoint wall{98.1,head_m-0.15,20.0+side};
+        // The incoming wet reach ends at x≈96; the 1.5m full-height
+        // wall must be downstream of its occupied FIFO, not through it.
+        const WorldPoint wall{98.85,head_m-0.15,20.0+side};
         const auto preview=fluid.preflight(
             wall,1.5,true,terrain.revision,terrain);
         std::cerr<<"DFL4R_SPLIT_WALL preflight at=("
@@ -91,6 +93,20 @@ int main(){
         fluid.on_edit(preview,terrain.revision);
         built.push_back(wall);
         step(fluid,terrain,8);
+        // A valid SDF domain is revisioned. A subsequent solid edit must
+        // wait for the *new geometry to be recertified*, rather than
+        // racing a dirty domain and treating a correct HOLD as a block.
+        int resume=0;
+        for(;resume<240;++resume) {
+            const auto it=fluid.routes().find(lake);
+            if(it==fluid.routes().end())break;
+            if(!it->second.capacity_dirty &&
+               it->second.domain_revision==terrain.revision)break;
+            step(fluid,terrain,1);
+        }
+        if(resume>=240)
+            std::cerr<<"DFL4R_SPLIT_RECERT_PENDING revision="
+                     <<terrain.revision<<"\n";
     }
     std::cerr<<"DFL4R_SPLIT_RESULT built="<<built.size()
              <<" children="<<fluid.detached_count()
