@@ -35,6 +35,11 @@ public:
                   const String &world_id,int64_t seed,const String &geology_root,const String &profile,
                   const String &cave_root,const String &cave_profile,
                   const String &fluid_root,const String &fluid_profile);
+    // Experimental RPL2 (isolated from ED-DFL transport).
+    bool enable_rpl2(WorldBootstrap *world);
+    Dictionary rpl2_step(WorldBootstrap *world,int64_t elapsed_ns);
+    Dictionary rpl2_snapshot() const;
+    bool rpl2_enabled() const;
     bool enable_dfl3(WorldBootstrap *world);
     bool dfl4_enable_domains(bool enabled);
     Dictionary dfl3_step(WorldBootstrap *world,int64_t elapsed_ns);
