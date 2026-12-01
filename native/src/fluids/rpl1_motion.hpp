@@ -247,8 +247,23 @@ public:
             Parcel trial=p;
             trial.half_axes_m=new_axes;
             if(body_state(trial,p.position_m,revision,query,0.002)==
-               GeometryState::Free)
+               GeometryState::Free){
                 p.half_axes_m=new_axes;
+                // Flattening reduces vertical half-axis. Without re-seating,
+                // pressure-free parcels can hover above the supporting rock.
+                if(supported&&normal.y>0.25){
+                    const auto underside=query(
+                        p.position_m-Vec3{0,new_axes.y,0},revision);
+                    if(underside&&*underside>0.018){
+                        const double drop=std::min(0.05,*underside-0.018);
+                        trial=p;
+                        trial.position_m.y-=drop;
+                        if(body_state(trial,trial.position_m,revision,query,
+                                      0.003)==GeometryState::Free)
+                            p.position_m=trial.position_m;
+                    }
+                }
+            }
             if(supported&&velocity.norm()<0.09){
                 if(state.quiet_contact_ticks<10000)++state.quiet_contact_ticks;
                 if(state.quiet_contact_ticks>=20){
