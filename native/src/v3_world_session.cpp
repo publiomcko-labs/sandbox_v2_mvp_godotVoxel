@@ -230,6 +230,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("enable_rpl2","world"), &V3WorldSession::enable_rpl2);
     ClassDB::bind_method(D_METHOD("rpl2_step","world","elapsed_ns"), &V3WorldSession::rpl2_step);
     ClassDB::bind_method(D_METHOD("rpl2_snapshot"), &V3WorldSession::rpl2_snapshot);
+    ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
@@ -441,6 +442,45 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         last_error_=String::utf8(e.what());
         d["error"]=last_error_;
         return d;
+    }
+}
+Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
+    Dictionary result;
+    result["known"]=false;
+    if(!rpl2_enabled())return result;
+    try {
+        const auto& simulation=*state_->rpl;
+        const auto id=std::string(owner.utf8().get_data());
+        const auto found=simulation.basins().find(id);
+        if(found==simulation.basins().end())return result;
+        const auto& b=found->second;
+        const auto& reservoir=simulation.core().reservoir(id);
+        if(b.geometry.slices.empty() || b.revision!=simulation.revision())
+            return result;
+        const double head=reservoir.head();
+        const sandbox::fluids::DomainFootprint *footprint=nullptr;
+        for(const auto& layer:b.geometry.slices){
+            footprint=&layer;
+            if(layer.head+1e-6>=head)break;
+        }
+        if(!footprint)return result;
+        Array coords;
+        const auto max_cells=std::min<std::size_t>(
+            footprint->centers_xz.size(),4096);
+        for(std::size_t i=0;i<max_cells;++i)
+            coords.push_back(Vector2(footprint->centers_xz[i].first,
+                                     footprint->centers_xz[i].second));
+        result["known"]=true;
+        result["owner"]=owner;
+        result["head_m"]=head;
+        result["revision"]=static_cast<int64_t>(b.revision);
+        result["spacing_m"]=b.spacing_m;
+        result["cells"]=coords;
+        result["truncated"]=footprint->centers_xz.size()>max_cells;
+        return result;
+    }catch(const std::exception &e) {
+        result["error"]=String::utf8(e.what());
+        return result;
     }
 }
 Dictionary V3WorldSession::rpl2_snapshot() const {
