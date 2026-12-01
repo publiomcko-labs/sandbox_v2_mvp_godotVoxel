@@ -1,3 +1,9 @@
+## T5 R2/R3 — CHECKPOINT WAITING_CI (2026-12-01)
+
+**T5=WAITING_CI, não PASS.** Action GPU [46683017256](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46683017256), job **142769271194**, commit testado **03675577b11b04ea7ed20fc4707c9b0d55eb8c78**; última observação: job in_progress, checkout/download de artefato PASS, validação de hash de DLL/engine em curso, cenários R3 B e R2 plano ainda pendentes. Runtime imutável `67afe13242d7ef242b3da7f5eb48ba6a9d0647ce`, Native [46659028471](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46659028471), artefato `15495140279`, DLL `0EA1B5764A7758C0E5D468D15FD96B3FDEE9724F93B3E6DD56AAE46EBB0358E2`, engine `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. Arquivos novos somente harness Godot, runner PowerShell, workflow dedicado e [T5_RESULTS](V3_4_DFL_DFL4R_T5_RESULTS.md). Sem solver/nativo alterado.
+
+A campanha valida apenas subtarefas focalizadas e não dispensa: UNKNOWN sem novo edit em GPU, cavidade isolada seca, extensão >47m em mundo com geometria e água disponíveis, razão física de eventual parada, conservação e ausência de suspensão. Reutilizar Core `test_dfl4r_long_reach.cpp` e `test_dfl4r_unknown_resume.cpp`, e cadeia R4 GPU já aprovada, sem inferir equivalência de GPU. Próxima ação: ler Action/job e ZIP metadata de ambos cenários; se falhar, corrigir primeira causa factual sem afrouxar gate, depois completar demais provas T5. **T6 ainda não iniciada; DFL4 IN_PROGRESS; DFL5/main proibidos.**
+
 ## T4/R5 — ENCERRAMENTO FUNCIONAL POSITIVO GPU, T5 READY (2026-12-01)
 
 **T4.a = PASS_GPU_REAL**, **T4.b = PASS_GPU_REAL**, **T4 = PASS_FUNCTIONAL_R5_SCOPED**, **R5 = PASS_FUNCTIONAL_AUTOMATED_SCOPED**. DFL4 global permanece **IN_PROGRESS**; a próxima tarefa autorizável é **T5 READY**, **não executada** aqui. Sem modificação do solver, sem repetir R4/split/rejoin/UNKNOWN, sem T5/DFL5/main.
