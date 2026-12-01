@@ -192,6 +192,8 @@ struct Link {
     Litres last_delivered_litres = 0;
     LinkPhase phase = LinkPhase::Discover;
     bool endpoint_certified = true;
+    // CSG-cut topology handle: no owned parcels or admission while sealed.
+    bool sealed_by_terrain = false;
     bool ever_reached_destination = false;
     // Purely visual occupancy envelope; no parcel or litre mutation.
     // A parcel's causal position is derived from FIFO ready_tick and segment
@@ -253,12 +255,22 @@ struct TopologyPatch {
         Litres capacity=0;
         Id refuge;
     };
+    // Immutable edit-time cut plan, physically screened by post-CSG SDF.
+    // The old FIFO is disjointly displaced along its own still-open side.
+    struct LinkSeal {
+        Id link_id;
+        std::size_t first_cut=0,last_cut=0;
+        double cut_fraction=0.5;
+        Id upstream_refuge,downstream_refuge;
+    };
     std::uint64_t expected_epoch=0, terrain_revision=0;
     std::vector<Create> creates;
     std::vector<Resize> resizes;
     std::vector<Transfer> transfers;
     std::vector<Redirect> redirects;
     std::vector<SegmentResize> segment_resizes;
+    std::vector<LinkSeal> link_seals;
+    std::vector<Id> reopen_links;
     std::vector<Id> retires;
     // Links may be retired only AFTER their owned FIFO parcels have drained.
     // A link with one litre in transit is never silently collapsed.
@@ -365,6 +377,8 @@ public:
     }
     void set_portal_open(const Id& id,bool open) {
         auto& link = link_mut(id);
+        ensure(!open || !link.sealed_by_terrain,
+               "cannot open a physically severed link without SDF reproof");
         if (link.portal.open==open) return;
         link.portal.open=open; 
         activate(id);
@@ -483,7 +497,8 @@ public:
         ensure(patch.creates.size()+patch.resizes.size()+
                patch.transfers.size()+patch.redirects.size()+
                patch.retires.size()+patch.retire_links.size()+
-               patch.segment_resizes.size()<=128,"unbounded topology patch");
+               patch.segment_resizes.size()+patch.link_seals.size()+
+               patch.reopen_links.size()<=128,"unbounded topology patch");
         ensure(reservoirs_.size()+patch.creates.size()<=8192,
                "too many hydraulic owners");
         std::map<Id,Reservoir> prepared;
@@ -598,6 +613,92 @@ public:
                 (segment.geometry.length_m*1000.0);
             affected.discharge_remainder=0;
         }
+        // Atomic complete cut: every owned FIFO parcel is transferred to
+        // its original SDF-reachable side at this accepted CSG event.
+        // Normal advection never transports a parcel across the new wall.
+        std::set<Id> sealed_ids;
+        for(const auto& cut:patch.link_seals) {
+            ensure(sealed_ids.insert(cut.link_id).second &&
+                   !changed_links.contains(cut.link_id),
+                   "duplicate/conflicting link seal");
+            auto edge=link(cut.link_id);
+            ensure(!edge.sealed_by_terrain &&edge.endpoint_certified &&
+                   !edge.segments.empty() &&
+                   cut.first_cut<=cut.last_cut &&
+                   cut.last_cut<edge.segments.size() &&
+                   std::isfinite(cut.cut_fraction) &&
+                   cut.cut_fraction>0 &&cut.cut_fraction<1,
+                   "invalid occupied-link seal plan");
+            ensure(cut.upstream_refuge==edge.portal.source &&
+                   cut.downstream_refuge==edge.portal.destination &&
+                   cut.upstream_refuge!=cut.downstream_refuge,
+                   "link cut would cross the wall to a wrong refuge");
+            auto& upstream=get(cut.upstream_refuge);
+            auto& downstream=get(cut.downstream_refuge);
+            ensure(upstream.type==ReservoirType::Finite &&
+                   downstream.type==ReservoirType::Finite &&
+                   upstream.material_id==edge.material_id &&
+                   downstream.material_id==edge.material_id,
+                   "link cut requires same-material finite refuges");
+            Litres source_litres=0,dest_litres=0,observed=0;
+            const auto pivot=(cut.first_cut+cut.last_cut)/2;
+            for(std::size_t j=0;j<edge.segments.size();++j) {
+                auto& seg=edge.segments[j];
+                Litres parcel_sum=0;
+                for(const auto& parcel:seg.fifo) {
+                    parcel_sum=checked_sum(parcel_sum,parcel.litres);
+                    bool to_source=j<pivot;
+                    if(j==pivot) {
+                        const auto entered=parcel.ready_tick>=seg.travel_ticks?
+                            parcel.ready_tick-seg.travel_ticks:0;
+                        const auto elapsed=edge.local_tick>=entered?
+                            edge.local_tick-entered:0;
+                        const double fraction=std::min(1.0,
+                            static_cast<double>(elapsed)/
+                            static_cast<double>(seg.travel_ticks));
+                        to_source=fraction<cut.cut_fraction;
+                    }
+                    if(to_source)
+                        source_litres=checked_sum(source_litres,parcel.litres);
+                    else dest_litres=checked_sum(dest_litres,parcel.litres);
+                }
+                ensure(parcel_sum==seg.litres,
+                       "link cut parcel ownership mismatch");
+                observed=checked_sum(observed,seg.litres);
+                seg.fifo.clear();
+                seg.litres=0;
+            }
+            ensure(observed==edge.volume_litres &&
+                   checked_sum(source_litres,dest_litres)==observed,
+                   "nonconservative occupied-link cut");
+            ensure(source_litres<=upstream.free_litres() &&
+                   dest_litres<=downstream.free_litres(),
+                   "insufficient physical same-side cut refuge");
+            upstream.litres=checked_sum(upstream.litres,source_litres);
+            downstream.litres=checked_sum(downstream.litres,dest_litres);
+            edge.volume_litres=0;
+            edge.portal.open=false;
+            edge.sealed_by_terrain=true;
+            edge.phase=LinkPhase::Dormant;
+            edge.discharge_remainder=0;
+            edge.last_admitted_litres=0;
+            edge.last_delivered_litres=0;
+            edge.due_ticks=0;
+            changed_links.emplace(cut.link_id,std::move(edge));
+        }
+        std::set<Id> reopened_ids;
+        for(const auto& id:patch.reopen_links) {
+            ensure(reopened_ids.insert(id).second &&
+                   !changed_links.contains(id),
+                   "duplicate/conflicting link reopen");
+            auto edge=link(id);
+            ensure(edge.sealed_by_terrain &&edge.volume_litres==0,
+                   "only empty physically sealed links may reopen");
+            edge.sealed_by_terrain=false;
+            edge.portal.open=true;
+            edge.discharge_remainder=0;
+            changed_links.emplace(id,std::move(edge));
+        }
         std::set<Id> retiring_links;
         for(const auto& id:patch.retire_links) {
             ensure(retiring_links.insert(id).second &&
@@ -678,7 +779,11 @@ public:
         ++topology_epoch_;
         for(const auto& [id,edge]:changed_links) {
             (void)edge;
-            activate(id);
+            if(links_.at(id).sealed_by_terrain) {
+                active_.erase(id);
+                refresh_activity(links_.at(id).portal.source);
+                refresh_activity(links_.at(id).portal.destination);
+            } else activate(id);
         }
         for(const auto& [id,owner]:prepared) {
             (void)owner;
@@ -713,6 +818,9 @@ public:
                     seg_sum=checked_sum(seg_sum,s.litres);
                 }
                 ensure(seg_sum==l.volume_litres, "link conservation violated");
+                if(l.sealed_by_terrain)
+                    ensure(!l.portal.open &&l.volume_litres==0,
+                           "sealed link retains flow or FIFO");
             }
         }
         ensure(out.exact(),"DFL2 integer ledger mismatch");
@@ -826,6 +934,10 @@ private:
     }
     void activate(const Id& id) {
         auto& l=links_.at(id);
+        if(l.sealed_by_terrain) {
+            active_.erase(id);
+            return;
+        }
         if(l.phase==LinkPhase::Dormant) l.phase=LinkPhase::Discover;
         active_.insert(id);
         reservoir_mut(l.portal.source).activity=Activity::Active;
