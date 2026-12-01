@@ -1,3 +1,22 @@
+## T5.a — Core GCC/MSVC e UNKNOWN PASS; Native compilando (2026-12-01)
+
+objective: T5.a exclusivamente; corrigir suporte real→queda livre antes de admitir água
+branch: v3/fluid-layer
+baseline_approved: c4f64641db08ff43e5655fdad65a46959d29051c
+runtime_candidate: bc0fc100a88150616ec262acd3be6b5bde97d8d5
+core_test_checkpoint: f84757892112a339b898eb355745ec853d0c76b7
+status: WAITING_NATIVE_GPU_NOT_PASS
+verified: [GCC_PASS, MSVC_PASS]
+pending_native: 46691280048, fonte bc0fc100, observado in_progress compilação nativa
+pending_gpu: NONE (requer DLL nativa nova e repin antes do teste)
+human_dependency: NONE
+
+Causa: grafo `opening_ready()` admitia aresta horizontal livre mesmo sem apoio SDF e patch de um canto não detectava buracos no meio do trecho. Substituído por certificação de apoio em cinco amostras por aresta horizontal (incluindo suporte por coluna líquida **somente dentro da fronteira do lago**) e por queda diagonal descendente certificada em sete pontos. Compactação continua apenas colinear depois da certificação, UNKNOWN não vira ar e candidate requeue automático. Sem novos receptores ou trilhas impostas.
+
+Focal Action [46691979877](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46691979877) **success**: GCC job `142801565271` e MSVC job `142801565118` emitiram de fato `DFL4R_T5A_POCKET_CAUSAL_GRAVITY_PASS`, `DFL4R_T5A_UNKNOWN_APERTURE_AUTO_RESUME_PASS`, `DFL4R_LONG_GRAVITY_REACH_PASS metres=56.25 relays=1 transferred=15965`, `DFL4R_UNKNOWN_NO_EDIT_RESUME_PASS frontier_before=99.75 frontier_after=108.75 mass=26383346`, `DFL4R_NATURAL_SPILL_NO_SECOND_EDIT_PASS`, `DFL4R_B_TO_C_FILL_SPILL_PASS c_litres=1013 ticks=4263`, mais `DFL4R_T5A_[GCC/MSVC]_FOCAL_PASS`. Falha histórica da candidata `7ff5d334` (sem suportar faixa 44.5–45 do lago no LongReach) corrigida em `bc0fc100` e revalidada, não imputar PASS à primeira tentativa.
+
+**Próximo passo:** aguardar conclusão real de Native [46691280048](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46691280048); se PASS, baixar artefato `v3-native-integration-evidence`, computar SHA256 e repinar run+fonte+DLL em `dfl4r-t5-gpu.yml`. Executar basin/flat no GPU Windows físico, validar água positiva, SDF sem cruzar rocha, nenhuma seção horizontal molhada sem apoio e ledger exato. Se FAIL analisar JSON e corrigir sem alterar critérios. Somente após ambos aprovados marcar T5.a PASS e T5.b READY. Sem T5.b, T6, DFL5 ou main.
+
 ## T5 — READBACK DA GPU REPINADA: FAIL FUNCIONAL FOCAL, DFL4 AINDA IN_PROGRESS (2026-12-01)
 
 **T5.a=FAIL_GPU_PHYSICAL_UNSUPPORTED_INITIAL_EXIT**, T5 global = IN_PROGRESS, T6 não autorizada. Action [46687986053](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46687986053) completed/failure, job `142787169250`, tested HEAD `fd71c2726b57b6cd4dc63e92e0d98dd306e4c955`, artifact `15508568362` **baixado e lido** (JSON basin/flat, stdout/stderr). Nova DLL fonte `d87cd163001e014fca2f72f0f89fb611ca4de93f`, Native PASS `46684282186`, artefato `15510060651`, SHA256 `8A8502056887DF33DFA718C11E7D8DDCC9E12CA069B6C9FE70EEFB4BE1234AC4`; verificação de fonte/binário/engine no workflow PASS.
