@@ -22,7 +22,10 @@ var _published_surfaces := 0
 var _receiver_publications := 0
 var _worst_pub_us := 0
 
-func configure() -> void:
+func configure(shared_lake_material: StandardMaterial3D = null) -> void:
+    if shared_lake_material != null:
+        _material=shared_lake_material
+        return
     _material = StandardMaterial3D.new()
     _material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     _material.albedo_color = Color(0.02,0.57,0.91,0.89)

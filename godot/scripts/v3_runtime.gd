@@ -155,7 +155,10 @@ func _ready() -> void:
                 return
             print("DFL4_REAL_SDF_DOMAIN_MODE_ENABLED")
         dynamic_layer = DFL_DYNAMIC.new()
-        dynamic_layer.configure()
+        # The procedural lake and its SDF annex/flows share material
+        # identity. No second blending pass over old lake pixels.
+        dynamic_layer.configure(
+            fluid_layer.lake_material() if fluid_layer != null else null)
         world.add_child(dynamic_layer)
         print("DFL3_GAME_FLOW_READY")
     var state := session.get_state()

@@ -75,4 +75,42 @@ SurfaceTile sample_water_surface_tile(double x,double z,double head,
     }
     return out;
 }
+// Geometry-only removal of duplicate source-lake pixels. DFL1 already
+// draws the original radial surface at the SAME owner head. The annex must
+// draw only the newly SDF-certified exterior, using the same material.
+// This uses the circle's signed horizontal distance locally on each small
+// <=0.75m surface triangle; shared edge coordinates are deterministic.
+inline std::vector<SurfacePoint> clip_annex_to_exterior(
+        const std::vector<SurfacePoint>& triangles,
+        double lake_x,double lake_z,double source_radius) {
+    std::vector<SurfacePoint> out;
+    if(source_radius<=0.0 || !std::isfinite(source_radius))return out;
+    const auto distance=[&](SurfacePoint p) {
+        return std::hypot(p.x-lake_x,p.z-lake_z)-source_radius;
+    };
+    constexpr double overlap_m=0.02; // tolerance for 4m DFL1 tessellation
+    for(std::size_t start=0;start+2<triangles.size();start+=3){
+        std::vector<SurfacePoint> polygon{
+            triangles[start],triangles[start+1],triangles[start+2]};
+        std::vector<SurfacePoint> clipped;
+        const std::size_t count=polygon.size();
+        for(std::size_t k=0;k<count;++k){
+            const auto a=polygon[k],b=polygon[(k+1)%count];
+            const auto da=distance(a)+overlap_m;
+            const auto db=distance(b)+overlap_m;
+            const bool inside_a=da>=0,inside_b=db>=0;
+            if(inside_a)clipped.push_back(a);
+            if(inside_a!=inside_b){
+                const double t=std::clamp(da/(da-db),0.0,1.0);
+                clipped.push_back({a.x+(b.x-a.x)*t,
+                                   a.y+(b.y-a.y)*t,
+                                   a.z+(b.z-a.z)*t});
+            }
+        }
+        for(std::size_t k=1;k+1<clipped.size();++k)
+            out.insert(out.end(),{
+                clipped[0],clipped[k],clipped[k+1]});
+    }
+    return out;
+}
 } // namespace sandbox::fluids

@@ -2568,7 +2568,20 @@ private:
                     });
                 used+=clipped.probes;
                 if(clipped.state==SurfaceTileState::Unknown)return;
-                for(const auto& p:clipped.triangles)
+                // The original DFL1 lake draws every radial-mask
+                // pixel already owned by this finite source. Never render
+                // a second translucent surface over it (GPU evidence
+                // showed a bright rectangular overlay at the shore).
+                const double site_x=x*spacing,site_z=z*spacing;
+                const auto cx=recipe_.center_x+
+                    recipe_.period*StaticRecipe::cell(
+                        site_x,recipe_.period);
+                const auto cz=recipe_.center_z+
+                    recipe_.period*StaticRecipe::cell(
+                        site_z,recipe_.period);
+                const auto exterior=clip_annex_to_exterior(
+                    clipped.triangles,cx,cz,recipe_.radius);
+                for(const auto& p:exterior)
                     job.triangles.push_back({p.x,p.y,p.z});
                 ++job.next;--remaining;
             }

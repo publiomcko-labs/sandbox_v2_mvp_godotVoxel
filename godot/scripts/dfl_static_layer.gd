@@ -60,6 +60,11 @@ func _ready() -> void:
     set_process(true)
     print("DFL1_LAYER_READY recipe=", profile["recipe_version"], " seed=", profile["seed"])
 
+# One material instance shared by the static lake and all finite-water
+# projections. Prevent color/alpha discontinuity at the former annex seam.
+func lake_material() -> StandardMaterial3D:
+    return _materials.get("lake",null) as StandardMaterial3D
+
 func _terrain_has_resident_surface() -> bool:
     var p := player.global_position
     var bounds := AABB(Vector3(p.x-6.0,-18.0,p.z-6.0),Vector3(12.0,44.0,12.0))

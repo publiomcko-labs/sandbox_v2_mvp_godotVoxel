@@ -14,6 +14,20 @@ int main() {
     for(auto p:a.triangles)if(std::abs(p.x-0.375)<1e-9)edge_a=true;
     for(auto p:b.triangles)if(std::abs(p.x-0.375)<1e-9)edge_b=true;
     assert(edge_a &&edge_b &&"adjacent known tiles cannot have seams");
+    // The original lake owns its pixels; annex triangles inside that
+    // footprint MUST NOT be translucent overlays. A new exterior tile
+    // crosses the exact physical rim with sub-tile deterministic clipping.
+    const auto hidden=clip_annex_to_exterior(
+        a.triangles,0.0,0.0,2.0);
+    assert(hidden.empty());
+    const auto exterior=clip_annex_to_exterior(
+        b.triangles,-2.0,0.0,2.0);
+    assert(exterior.size()%3==0 && !exterior.empty());
+    for(const auto& p:exterior)
+        assert(std::hypot(p.x+2.0,p.z)>=1.98-1e-6);
+    const auto far=clip_annex_to_exterior(
+        b.triangles,-100.0,0.0,2.0);
+    assert(far.size()==b.triangles.size());
     auto bank=[](SurfacePoint p,double& value) {
         value=p.x+0.2;return true;
     };
