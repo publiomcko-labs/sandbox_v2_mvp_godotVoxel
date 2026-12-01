@@ -235,5 +235,28 @@ int main(){
         assert(wide.core().audit("hydro:water").exact());
         assert(thin.core().audit("hydro:water").exact());
     }
+    {
+        // Cold C basin must absorb water as C(h) rises across surveyed
+        // SDF-connected strata, without per-frame floods or new owners.
+        Basin rising;
+        rising.anchor={10.0,-3.9,20.0};
+        rising.bottom_m=-4.0;
+        rising.spacing_m=0.75;
+        rising.geometry.open_boundary=true;
+        rising.geometry.wet_connected_cells={{0,0,0}};
+        rising.geometry.slices.push_back(
+            {-3.25,100,{{10.0,20.0}}});
+        rising.geometry.slices.push_back(
+            {-2.50,200,{{10.0,20.0},{10.75,20.0}}});
+        // Breached exterior of the last surveyed level is NOT C's
+        // connected reservoir; it must remain available to distinct owners.
+        rising.geometry.slices.push_back(
+            {-1.75,300,{{30.0,20.0}}});
+        index_certified_basin(rising);
+        assert(rising.connected_index.contains({0,0,0}));
+        assert(rising.connected_index.contains({1,1,0}));
+        assert(!rising.connected_index.contains({27,2,0}));
+        assert(rising.connected_index.size()==3);
+    }
     std::cout<<"RPL2_BASINS_GCC_MSVC_FOCAL_PASS\n";
 }
