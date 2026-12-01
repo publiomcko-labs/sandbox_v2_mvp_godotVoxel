@@ -131,7 +131,14 @@ public:
                 opening.throat=b-outward*0.35;
                 opening.exit=b+outward*0.12;
                 opening.outward=outward;
-                opening.area_m2=0.27;
+                // 10x is a physical throughput stress, not merely a
+                // larger requested parcel with unchanged orifice discharge.
+                // A wider discharge section is allowed ONLY when actual
+                // revisioned SDF proves the entire cross-section of the
+                // excavated channel. Otherwise retain the 1x flow area.
+                opening.area_m2=stress_scale_>1?
+                    certified_source_aperture(a,b,outward,revision,sample):
+                    0.27;
                 opening.coefficient=0.68;
                 opening.max_lps=2200.0*stress_scale_;
                 // 20 L fits a 3 m physical excavation and avoids >500
@@ -445,6 +452,43 @@ public:
         return result;
     }
 private:
+    template<class Sampler>
+    static double certified_source_aperture(Vec3 inside,Vec3 outside,
+                  Vec3 normal,std::uint64_t rev,Sampler&& sample){
+        // A 3m physical brush can open more than the original 0.27m²
+        // nozzle. Sample every 0.25m along the actual mouth (not a route)
+        // and in two rings in its transverse cross-section. Never scale a
+        // source from a numeric 10x flag alone.
+        double proved=0.27;
+        const Vec3 tangent{-normal.z,0,normal.x};
+        const Vec3 up{0,1,0};
+        const double length=(outside-inside).norm();
+        const int segments=std::max(1,static_cast<int>(
+            std::ceil(length/0.25)));
+        for(double radius:{0.60,0.80,0.93}){
+            bool valid=true;
+            for(int i=0;i<=segments&&valid;++i){
+                const Vec3 mid=inside+(outside-inside)*
+                    (static_cast<double>(i)/segments);
+                for(double ring:{0.5,1.0}){
+                    for(int j=0;j<12;++j){
+                        const double angle=2*pi*j/12.0;
+                        const Vec3 at=mid+
+                            tangent*(radius*ring*std::cos(angle))+
+                            up*(radius*ring*std::sin(angle));
+                        const auto sdf=sample(at,rev);
+                        if(!sdf||!std::isfinite(*sdf)||*sdf<0.10){
+                            valid=false;break;
+                        }
+                    }
+                    if(!valid)break;
+                }
+            }
+            if(!valid)break;
+            proved=std::min(2.7,pi*radius*radius);
+        }
+        return proved;
+    }
     template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
