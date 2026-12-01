@@ -209,13 +209,16 @@ func _process(_delta: float) -> void:
         if not bool(last_rpl2_step.get("ok",false)):
             _fatal("RPL2 step: "+session.get_last_error())
             return
-        var hydraulic:Dictionary=session.rpl2_snapshot()
-        if not bool(hydraulic.get("ledger_exact",false)):
-            _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
-            return
-        rpl_diagnostic_layer.update_snapshot(hydraulic)
-        if fluid_layer!=null:
-            fluid_layer.apply_dynamic_heads(hydraulic.get("lake_heads",{}))
+        # A no-tick frame cannot change RPL mass or its C(h); never rebuild
+        # dictionaries, MultiMesh transforms or cold-reservoir meshes.
+        if int(last_rpl2_step.get("ticks",0))>0:
+            var hydraulic:Dictionary=session.rpl2_snapshot()
+            if not bool(hydraulic.get("ledger_exact",false)):
+                _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
+                return
+            rpl_diagnostic_layer.update_snapshot(hydraulic,session,world)
+            if fluid_layer!=null:
+                fluid_layer.apply_dynamic_heads(hydraulic.get("lake_heads",{}))
     if dfl_flow_enabled:
         var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
         last_dfl3_step=flow
