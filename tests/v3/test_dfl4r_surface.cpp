@@ -45,6 +45,46 @@ int main() {
                         (q.x-p.x)*(r.z-p.z);
         assert(up>0 &&"water must have up-facing triangles");
     }
+    // SDF internal rock prominence: all four coarse corners and the
+    // tile centre are air, but a mid-triangle point is SOLID. The
+    // refined mesh cannot paint that rock or invent unseen water.
+    auto spike=[](SurfacePoint p,double& value) {
+        value=std::hypot(p.x-0.18,p.z-0.18)-0.12;
+        return true;
+    };
+    const auto coarse=sample_water_surface_tile(0,0,2,0.75,spike);
+    assert(!coarse.triangles.empty());
+    const auto refined=sample_water_surface_tile_refined(
+        0,0,2,0.75,spike);
+    assert(refined.state==SurfaceTileState::Clipped);
+    assert(refined.probes>coarse.probes);
+    assert(refined.triangles.size()%3==0 &&
+           refined.triangles.size()>=6);
+    for(std::size_t i=0;i+2<refined.triangles.size();i+=3) {
+        const auto a=refined.triangles[i],
+                   b=refined.triangles[i+1],
+                   c=refined.triangles[i+2];
+        const std::array<SurfacePoint,4> check={{
+            {(a.x+b.x+c.x)/3.0,2-0.04,(a.z+b.z+c.z)/3.0},
+            {(a.x+b.x)*0.5,2-0.04,(a.z+b.z)*0.5},
+            {(b.x+c.x)*0.5,2-0.04,(b.z+c.z)*0.5},
+            {(c.x+a.x)*0.5,2-0.04,(c.z+a.z)*0.5}
+        }};
+        for(const auto& p:check){
+            double v=0;
+            assert(spike(p,v)&&v>=0.158);
+        }
+    }
+    const auto refined_neighbor=sample_water_surface_tile_refined(
+        0.75,0,2,0.75,air);
+    assert(refined_neighbor.state==SurfaceTileState::Clipped);
+    const auto refined_pending=sample_water_surface_tile_refined(
+        0,0,2,0.75,[](SurfacePoint p,double& value){
+            if(p.x>0.18)return false;
+            value=2.0;return true;
+        });
+    assert(refined_pending.state==SurfaceTileState::Unknown);
+    assert(refined_pending.triangles.empty());
     auto unknown=[](SurfacePoint p,double& value) {
         if(p.x>0.2)return false;
         value=2;return true;

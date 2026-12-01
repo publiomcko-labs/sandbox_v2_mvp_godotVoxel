@@ -20,7 +20,7 @@ SurfaceTile sample_water_surface_tile(double x,double z,double head,
                                        double spacing,Sample&& sample) {
     SurfaceTile out;
     if(!std::isfinite(head)||!std::isfinite(spacing)||
-       spacing<0.35||spacing>1.5)return out;
+       spacing<0.15||spacing>1.5)return out;
     constexpr double air=0.16;
     const double h=head-0.04;
     const double half=spacing*0.5;
@@ -74,6 +74,68 @@ SurfaceTile sample_water_surface_tile(double x,double z,double head,
         out.triangles.push_back(c);
     }
     return out;
+}
+// R6: bounded SDF-refined tile. A coarse corner-only clipped fan can
+// bridge a narrow internal solid spike while all four corners stay in air.
+// A 4x4 revision-local partition samples every new centre/corner and
+// validates interior+edge midpoints before publishing triangles. This is
+// *only* geometry and is computed on edits/head change; no cell stores
+// water or advances mass. UNKNOWN invalidates the ENTIRE tile, never
+// paints unseen air.
+template<class Sample>
+SurfaceTile sample_water_surface_tile_refined(
+        double x,double z,double head,double spacing,Sample&& sample) {
+    SurfaceTile result;
+    if(!std::isfinite(head)||!std::isfinite(spacing)||
+       spacing<0.35||spacing>1.5)return result;
+    constexpr int parts=4;
+    constexpr double air=0.16;
+    constexpr double min_clearance=0.158;
+    const double unit=spacing/parts;
+    result.state=SurfaceTileState::Solid;
+    auto checked=[&](SurfacePoint p,double& v) {
+        ++result.probes;
+        return sample(p,v);
+    };
+    for(int dz=0;dz<parts;++dz) {
+        for(int dx=0;dx<parts;++dx) {
+            const double sub_x=x-spacing*0.5+(dx+0.5)*unit;
+            const double sub_z=z-spacing*0.5+(dz+0.5)*unit;
+            auto one=sample_water_surface_tile(
+                sub_x,sub_z,head,unit,checked);
+            if(one.state==SurfaceTileState::Unknown){
+                result.state=SurfaceTileState::Unknown;
+                result.triangles.clear();
+                return result;
+            }
+            for(std::size_t i=0;i+2<one.triangles.size();i+=3){
+                const auto a=one.triangles[i];
+                const auto b=one.triangles[i+1];
+                const auto c=one.triangles[i+2];
+                const std::array<SurfacePoint,4> probes={{
+                    {(a.x+b.x+c.x)/3.0,head-0.04,(a.z+b.z+c.z)/3.0},
+                    {(a.x+b.x)*0.5,head-0.04,(a.z+b.z)*0.5},
+                    {(b.x+c.x)*0.5,head-0.04,(b.z+c.z)*0.5},
+                    {(c.x+a.x)*0.5,head-0.04,(c.z+a.z)*0.5}
+                }};
+                bool safe=true;
+                for(const auto& probe:probes){
+                    double sdf=0;
+                    if(!checked(probe,sdf)){
+                        result.state=SurfaceTileState::Unknown;
+                        result.triangles.clear();
+                        return result;
+                    }
+                    if(sdf<min_clearance){safe=false;break;}
+                }
+                if(!safe)continue;
+                result.triangles.insert(result.triangles.end(),{a,b,c});
+            }
+        }
+    }
+    if(!result.triangles.empty())
+        result.state=SurfaceTileState::Clipped;
+    return result;
 }
 // Geometry-only removal of duplicate source-lake pixels. DFL1 already
 // draws the original radial surface at the SAME owner head. The annex must

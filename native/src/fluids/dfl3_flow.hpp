@@ -2567,7 +2567,7 @@ private:
             auto& job=job_it->second;
             while(job.next<job.sites.size() && remaining) {
                 const auto [x,z]=job.sites[job.next];
-                const auto clipped=sample_water_surface_tile(
+                const auto clipped=sample_water_surface_tile_refined(
                     x*spacing,z*spacing,head,spacing,
                     [&](SurfacePoint p,double& v) {
                         return sdf.sample({p.x,p.y,p.z},rev,v);
