@@ -111,6 +111,57 @@ int main(){
                (2.0*gravity_mps2));
         mass_ok(c);
     }
+    // G14: an isotropic merger would hit a narrow side wall, while an
+    // SDF-approved elongated ellipsoid holds exactly the same 60L without
+    // inventing kinetic energy or lifting the centre of mass.
+    {
+        Core c(8,1);source(c);
+        auto opening=exit_at("g14-anisotropic",{0,2.4,0},{1,0,0},30);
+        opening.sill_m=2.3;
+        opening.area_m2=0.53;
+        c.add_opening(opening);
+        auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min(p.y-2.0,0.225-std::abs(p.z));
+        };
+        assert(c.step(0.05,7,duct).parcels_spawned==1);
+        assert(c.step(0.05,7,duct).parcels_spawned==1);
+        c.close_opening(opening.id);
+        assert(c.parcels().size()==2);
+        assert(c.parcels()[0].litres==30 && c.parcels()[1].litres==30);
+        const auto first=c.parcels()[0].id,second=c.parcels()[1].id;
+        const double incoming_head=
+            (c.parcels()[0].energy_head_m+
+             c.parcels()[1].energy_head_m)*0.5;
+        MotionCore m(c);
+        assert(m.coalesce_supported(first,second,7,duct));
+        assert(c.parcels().size()==1);
+        assert(c.parcels()[0].litres==60);
+        assert(c.parcels()[0].half_axes_m.z<0.221);
+        assert(c.parcels()[0].energy_head_m<=incoming_head+1e-8);
+        mass_ok(c);
+    }
+    // The same volume may NOT be merged if every possible elongated
+    // footprint enters an actual rock bank. Pressure never waives SDF.
+    {
+        Core c(8,1);source(c);
+        auto opening=exit_at("g14-rock-bank",{0,2.4,0},{1,0,0},30);
+        opening.sill_m=2.3;
+        opening.area_m2=0.53;
+        c.add_opening(opening);
+        auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y-2.0,0.225-std::abs(p.z),0.45-p.x});
+        };
+        assert(c.step(0.05,7,duct).parcels_spawned==1);
+        assert(c.step(0.05,7,duct).parcels_spawned==1);
+        c.close_opening(opening.id);
+        const auto first=c.parcels()[0].id,second=c.parcels()[1].id;
+        MotionCore m(c);
+        assert(!m.coalesce_supported(first,second,7,duct));
+        assert(c.parcels().size()==2);
+        mass_ok(c);
+    }
     // Free fall is semi-implicit, the lateral jet retains its x inertia.
     {
         Core c(32,1);source(c);
