@@ -77,6 +77,10 @@ int main(){
     const Litres before=world.core().reservoir(left).litres+
                         world.core().reservoir(right).litres;
     assert(before>=16000);
+    // This fixture proves the barrier is genuinely solid before the brush
+    // and the bridge is known open after the revisioned excavation.
+    assert(sdf({4,0.25,0},7).value()<0.0);
+    assert(sdf({4,0.25,0},8).value()>0.16);
     const auto last_rev=world.remapped_basins();
     world.on_edit({4,0.25,0},1.5,false,8,sdf);
     for(int k=0;k<90 && world.basins().size()!=1;++k){
