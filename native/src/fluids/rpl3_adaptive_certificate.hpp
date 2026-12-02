@@ -446,7 +446,7 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
     if(coarse.status=="SPILL_CERTIFIED" && rise<0.75)return coarse;
     const double review_upper=coarse.status=="SPILL_CERTIFIED"?
         std::min(requested_upper,std::max(2.1,rise+0.60)):
-        std::min(requested_upper,5.0);
+        requested_upper; // Preserve the original closed C(h) survey ceiling.
     auto fine=certify_coarse(witness,revision,sdf,cache,
                              review_upper,spacing*0.5);
     if(fine.certified()){
