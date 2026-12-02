@@ -1293,11 +1293,42 @@ public:
             merge_rejects_["trial_sweep_sdf"]+=rejected_sweep;
             return false;
         }
+        // The union ellipsoid was proven SDF-free, including both swept
+        // parent bodies. Erasing its geometry lock immediately lets the
+        // next *supported* tick snap the owner to shape_for(), a generic
+        // ~1.23m wide sheet for 2200L. Such bodies were observed piled
+        // motionless at the narrow G17 source throat even though their
+        // merger had accepted <=0.90m axes. Preserve the approved shape
+        // until actual unsupported motion can safely reshape it.
+        const auto state_a=states_.find(first);
+        const auto state_b=states_.find(second);
+        const MotionState prior_a=state_a==states_.end()?
+            MotionState{}:state_a->second;
+        const MotionState prior_b=state_b==states_.end()?
+            MotionState{}:state_b->second;
+        MotionState joined;
+        joined.channel_shape_locked=true;
+        joined.supported=prior_a.supported&&prior_b.supported;
+        joined.surface_normal=normalized_or(
+            prior_a.surface_normal*a+prior_b.surface_normal*b);
+        joined.realized_transport_mps=
+            prior_a.realized_transport_mps*a+
+            prior_b.realized_transport_mps*b;
+        // A merge is not a physical departure or a new birth. Do not
+        // reset contact age to zero just because two integer owners
+        // became one: the mobile backlog diagnostic must reflect age
+        // of the actual conserved water, not churn of parcel IDs.
+        joined.blocked_contact_ticks=static_cast<std::uint32_t>(
+            std::llround(prior_a.blocked_contact_ticks*a+
+                         prior_b.blocked_contact_ticks*b));
+        joined.quiet_contact_ticks=static_cast<std::uint32_t>(
+            std::llround(prior_a.quiet_contact_ticks*a+
+                         prior_b.quiet_contact_ticks*b));
         *ia=combined;
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;}));
         states_.erase(second);
-        states_[first]=MotionState{};
+        states_[first]=joined;
         core_.wake_budget();
         return true;
     }
