@@ -207,6 +207,24 @@ int main(){
         assert(c.opening("cross_wall").state==OutletState::Sealed);
         conserved(c);
     }
+    // SDF-certified topology merge conserves integer litres and preserves
+    // historical outlet identity without continued source simulation.
+    {
+        Core c;
+        c.add_material({"hydro:water"});
+        c.add_reservoir(reservoir("A",1300));
+        c.add_reservoir(reservoir("B",650));
+        auto historical=opening("B:old","B",{1,0,0});
+        c.add_opening(historical);
+        c.merge_finite_owners("A","B",curve(),9);
+        assert(c.reservoir("A").litres==1950);
+        assert(c.reservoir("B").litres==0);
+        assert(c.opening("B:old").state==OutletState::Sealed);
+        assert(c.reservoir("A").terrain_revision==9);
+        assert(c.active_openings()==0);
+        assert(c.step(0.05,9,air).reservoir_ticks==0);
+        conserved(c);
+    }
     // Mod material segregation survives refused accounting transfer.
     {
         Core c;
