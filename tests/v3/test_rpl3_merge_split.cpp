@@ -83,6 +83,22 @@ int main(){
         const auto e=world.step(0.05,8,sdf);
         assert(e.ledger_exact);
     }
+    if(world.basins().size()!=1){
+        std::cerr<<"TOPOLOGY_MERGE_NOT_YET basins="<<world.basins().size()
+                 <<" remapped="<<world.remapped_basins()
+                 <<" reasons=";
+        for(const auto& [reason,count]:world.survey_reasons())
+            std::cerr<<reason<<":"<<count<<",";
+        std::cerr<<"\\n";
+        for(const auto& [id,b]:world.basins())
+            std::cerr<<"owner="<<id<<" anchor="<<b.anchor.x<<","
+                     <<b.anchor.y<<","<<b.anchor.z
+                     <<" bottom="<<b.bottom_m<<" head="
+                     <<world.core().reservoir(id).head()
+                     <<" litres="<<world.core().reservoir(id).litres
+                     <<" capacity="<<world.core().reservoir(id).capacity.maximum()
+                     <<" dirty="<<world.basin_dirty(id)<<"\\n";
+    }
     assert(world.basins().size()==1);
     const Id surviving=world.basins().begin()->first;
     const Id retired=surviving==left?right:left;
