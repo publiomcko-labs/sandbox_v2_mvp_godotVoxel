@@ -223,7 +223,6 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
     const auto& crossing=cert.spill_edges[i];
     const auto& mouth=cert.spill_exits[i];
     Vec3 from{crossing[0],crossing[1],crossing[2]};
-    Vec3 to{crossing[3],crossing[4],crossing[5]};
     Vec3 a{mouth[0],mouth[1],mouth[2]};
     Vec3 b{mouth[3],mouth[4],mouth[5]};
     Vec3 dir=b-a;dir.y=0.0;
