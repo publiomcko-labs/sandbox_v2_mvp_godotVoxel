@@ -70,6 +70,10 @@ public:
         }
         return true;
     }
+    std::vector<Occupant> near(Vec3 p)const{
+        const auto it=bins_.find(spatial_cell(p));
+        return it==bins_.end()?std::vector<Occupant>{}:it->second;
+    }
     std::size_t cells()const{return bins_.size();}
 private:
     std::map<SpatialCell,std::vector<Occupant>> bins_;
@@ -94,6 +98,11 @@ struct MotionReport {
 class MotionCore {
 public:
     explicit MotionCore(Core& owner):core_(owner){}
+    // Only the integrated RPL3 world enables physical same-outlet jet
+    // consolidation. Standalone RPL1 retains strict non-overlap births.
+    void enable_stream_growth(bool enabled=true){
+        stream_growth_enabled_=enabled;
+    }
     MotionCore(const MotionCore&)=delete;
     MotionCore& operator=(const MotionCore&)=delete;
 
@@ -352,16 +361,74 @@ public:
         // Motion can free a previously backpressured opening. The birth guard
         // uses the new positions and reserves every accepted slot this step.
         SpatialIndex births;
-        for(const auto& p:core_.parcels_)births.insert(p);
+        std::map<std::uint64_t,std::size_t> locations;
+        for(std::size_t i=0;i<core_.parcels_.size();++i){
+            births.insert(core_.parcels_[i]);
+            locations.emplace(core_.parcels_[i].id,i);
+        }
         auto guard=[&](const Parcel& candidate)->bool{
             if(!births.clear_for(candidate)){
                 ++report.birth_blocked;return false;
             }
-            births.insert(candidate);
+            // A successfully reserved birth receives exactly this ID from
+            // Core. Never insert the proposed temporary ID zero in the
+            // spatial index (that would defeat same-source provenance).
+            Parcel reserved=candidate;
+            reserved.id=core_.next_parcel_id_;
+            locations.emplace(reserved.id,core_.parcels_.size());
+            births.insert(reserved);
             return true;
         };
+        std::set<std::uint64_t> grown_owners;
+        auto grow=[&](const Parcel& proposed)
+            ->std::optional<std::pair<std::size_t,Parcel>>{
+            if(!stream_growth_enabled_)return std::nullopt;
+            for(const auto& occupant:births.near(proposed.position_m)){
+                const auto target=locations.find(occupant.id);
+                if(target==locations.end() ||
+                   target->second>=core_.parcels_.size() ||
+                   grown_owners.contains(occupant.id))continue;
+                const Parcel& old=core_.parcels_[target->second];
+                if(old.id!=occupant.id ||
+                   old.source_opening!=proposed.source_opening ||
+                   old.material!=proposed.material ||
+                   old.terrain_revision!=revision ||
+                   (old.velocity_mps-proposed.velocity_mps).norm()>2.0 ||
+                   (old.position_m-proposed.position_m).norm()>
+                       0.96*(equivalent_radius(old.litres)+
+                             equivalent_radius(proposed.litres)))
+                    continue;
+                const Litres total=add_exact(old.litres,proposed.litres);
+                if(total>500 || equivalent_radius(total)>0.75)continue;
+                const double old_share=static_cast<double>(old.litres)/
+                                       static_cast<double>(total);
+                const double new_share=1.0-old_share;
+                Parcel merged=old;
+                merged.litres=total;
+                merged.position_m=old.position_m*old_share+
+                                  proposed.position_m*new_share;
+                merged.velocity_mps=old.velocity_mps*old_share+
+                                    proposed.velocity_mps*new_share;
+                merged.half_axes_m=old.half_axes_m*
+                    std::cbrt(static_cast<double>(total)/
+                              static_cast<double>(old.litres));
+                merged.terrain_revision=revision;
+                if(body_state(merged,merged.position_m,revision,query,0.005)!=
+                   GeometryState::Free)continue;
+                if(!births.clear_for(merged,{old.id}))continue;
+                grown_owners.insert(old.id);
+                // Insert revised extent: the superseded smaller extent is
+                // deliberately still present for conservative collision
+                // checks until the next movement tick.
+                births.insert(merged);
+                return std::make_pair(target->second,std::move(merged));
+            }
+            return std::nullopt;
+        };
         report.emission=core_.step(dt,revision,query,
-                                  std::function<bool(const Parcel&)>(guard));
+            std::function<bool(const Parcel&)>(guard),
+            std::function<std::optional<std::pair<std::size_t,Parcel>>(
+                const Parcel&)>(grow));
         for(const auto& p:core_.parcels_)states_.try_emplace(p.id);
         report.spatial_cells=std::max(report.spatial_cells,births.cells());
         // Reservoir state is event-only; no per-reservoir integration.
@@ -453,6 +520,7 @@ public:
         return true;
     }
 private:
+    bool stream_growth_enabled_=false;
     static void suspend(MotionState& state,MotionReport& report){
         state.phase=MotionPhase::SuspendedUnknown;
         state.supported=false;
