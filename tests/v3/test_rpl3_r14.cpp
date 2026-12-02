@@ -116,6 +116,15 @@ int main(){
         large_result=r14::certify({0,1.2,0},7,distant_ring,large);
         if(large_result.certified())break;
     }
+    if(!large_result.certified() || large_result.rectangle_radius<48){
+        std::cerr<<"R14_FAR_RING_STATUS="<<large_result.status
+                 <<" radius="<<large_result.rectangle_radius
+                 <<" probes="<<large.queries()
+                 <<" cache_hits="<<large.cache_hits()
+                 <<" known_capacity="<<large_result.domain.capacity.size()
+                 <<" last_reason="<<large_result.domain.state
+                 <<" candidates="<<large_result.candidates.size()<<"\\n";
+    }
     assert(large_result.certified() &&
            large_result.rectangle_radius>=48);
     assert(large_result.domain.spill_head_m>1.0);
