@@ -45,17 +45,23 @@ inline SpatialCell spatial_cell(Vec3 p){
 }
 class SpatialIndex {
 public:
-    struct Occupant {std::uint64_t id;Vec3 position;double radius;Id material;};
+    struct Occupant {std::uint64_t id;Vec3 position;double radius;Id material;Vec3 axes;};
     void insert(const Parcel& p) {
         const double radius=equivalent_radius(p.litres);
         // Cap index volume; larger parcels must subdivide before RPL1 motion.
         require(radius<=2.5,"RPL1 requires a subdivided parcel");
-        const auto lo=spatial_cell(p.position_m-Vec3{radius,radius,radius});
-        const auto hi=spatial_cell(p.position_m+Vec3{radius,radius,radius});
+        // Index the actual axis-aligned body. Equivalent-volume spheres
+        // miss long deformations in the other body's center-bin query.
+        const Vec3 bounds=p.half_axes_m;
+        require(bounds.finite() && bounds.x>0 && bounds.y>0 &&
+                bounds.z>0,"invalid indexed ellipsoid");
+        const auto lo=spatial_cell(p.position_m-bounds);
+        const auto hi=spatial_cell(p.position_m+bounds);
         for(int x=lo.x;x<=hi.x;++x)
             for(int y=lo.y;y<=hi.y;++y)
                 for(int z=lo.z;z<=hi.z;++z)
-                    bins_[{x,y,z}].push_back({p.id,p.position_m,radius,p.material});
+                    bins_[{x,y,z}].push_back({
+                        p.id,p.position_m,radius,p.material,p.half_axes_m});
     }
     bool clear_for(const Parcel& p,const std::set<std::uint64_t>& ignore={})const{
         const auto pos=spatial_cell(p.position_m);
@@ -68,6 +74,37 @@ public:
             if((p.position_m-other.position).norm()<
                0.96*(radius+other.radius))return false;
         }
+        return true;
+    }
+    // RPL3 birth backpressure must use the certified ellipsoid, not a
+    // volume-equivalent sphere. Query every candidate footprint cell to
+    // avoid the former center-bin false negatives. The sum-of-axes
+    // ellipsoid conservatively bounds the Minkowski sum of two aligned
+    // ellipsoids; an outside center displacement proves separation.
+    bool clear_for_ellipsoid(const Parcel& p,
+                             const std::set<std::uint64_t>& ignore={})const{
+        const Vec3 axes=p.half_axes_m;
+        require(axes.finite() && axes.x>0 && axes.y>0 && axes.z>0,
+                "invalid ellipsoid birth axes");
+        const auto lo=spatial_cell(p.position_m-axes);
+        const auto hi=spatial_cell(p.position_m+axes);
+        std::set<std::uint64_t> seen;
+        for(int x=lo.x;x<=hi.x;++x)
+            for(int y=lo.y;y<=hi.y;++y)
+                for(int z=lo.z;z<=hi.z;++z){
+                    const auto it=bins_.find({x,y,z});
+                    if(it==bins_.end())continue;
+                    for(const auto& other:it->second){
+                        if(ignore.contains(other.id) ||
+                           !seen.insert(other.id).second)continue;
+                        const Vec3 delta=p.position_m-other.position;
+                        const Vec3 sum=axes+other.axes;
+                        const double q=(delta.x/sum.x)*(delta.x/sum.x)+
+                                       (delta.y/sum.y)*(delta.y/sum.y)+
+                                       (delta.z/sum.z)*(delta.z/sum.z);
+                        if(q<=1.0)return false;
+                    }
+                }
         return true;
     }
     std::vector<Occupant> occupants_at(Vec3 p)const{
@@ -692,7 +729,7 @@ public:
             locations.emplace(core_.parcels_[i].id,i);
         }
         auto guard=[&](const Parcel& candidate)->bool{
-            if(!births.clear_for(candidate)){
+            if(!births.clear_for_ellipsoid(candidate)){
                 ++report.birth_blocked;return false;
             }
             // A successfully reserved birth receives exactly this ID from
@@ -744,7 +781,7 @@ public:
                 merged.terrain_revision=revision;
                 if(body_state(merged,merged.position_m,revision,query,0.005)!=
                    GeometryState::Free)continue;
-                if(!births.clear_for(merged,{old.id}))continue;
+                if(!births.clear_for_ellipsoid(merged,{old.id}))continue;
                 grown_owners.insert(old.id);
                 // Insert revised extent: the superseded smaller extent is
                 // deliberately still present for conservative collision
