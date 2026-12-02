@@ -5,9 +5,27 @@ extends "res://tests/rpl2_gpu_smoke.gd"
 var _perf:Array=[]
 var _last_perf_ms:int=0
 var _first_perf_ms:int=0
+var _basin_levels:Dictionary={}
 
 func _inspect(snapshot:Dictionary)->void:
     super._inspect(snapshot)
+    # Distinct F9 snapshots of the SAME native ID: no inferred level from
+    # a growing surface radius, no synthetic geometry or injected volume.
+    for basin:Dictionary in snapshot.get("basins",[]):
+        var id:String=String(basin.get("id",""))
+        if id.is_empty():
+            continue
+        var litres:int=int(basin.get("litres",0))
+        var head:float=float(basin.get("head_m",0.0))
+        var entry:Dictionary=_basin_levels.get(id,{
+            "id":id,"min_litres":litres,"max_litres":litres,
+            "min_head_m":head,"max_head_m":head,"observations":0})
+        entry["min_litres"]=mini(int(entry["min_litres"]),litres)
+        entry["max_litres"]=maxi(int(entry["max_litres"]),litres)
+        entry["min_head_m"]=minf(float(entry["min_head_m"]),head)
+        entry["max_head_m"]=maxf(float(entry["max_head_m"]),head)
+        entry["observations"]=int(entry["observations"])+1
+        _basin_levels[id]=entry
     if runtime==null or player==null:
         return
     if player.global_position.distance_to(Vector3(107,18,35))>20.0:
@@ -90,6 +108,17 @@ func _complete_focal_stability(reason:String,code:int)->void:
         "two_or_more_distinct_owners":bool(report["chain_seen"])
     }
     report["rpl3_perf_samples"]=_perf
+    var observed_growth:Array=[]
+    for id:String in _basin_levels:
+        var entry:Dictionary=_basin_levels[id]
+        if int(entry["max_litres"])-int(entry["min_litres"])>=20 and (
+                float(entry["max_head_m"])-float(entry["min_head_m"]))>=0.02:
+            observed_growth.append(entry)
+    report["rpl3_same_owner_level_growth"]=observed_growth
+    report["rpl3_observed_basin_levels"]=_basin_levels
+    if observed_growth.is_empty():
+        super._finish("RPL3_SAME_OWNER_HEAD_RISE_NOT_PROVEN",34)
+        return
     if runtime.rpl_diagnostic_layer!=null:
         report["rpl3_render"]=runtime.rpl_diagnostic_layer.get_report()
     var evidence_dir:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
