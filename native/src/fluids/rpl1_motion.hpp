@@ -84,6 +84,9 @@ struct MotionState {
     std::uint32_t quiet_contact_ticks=0;
     std::uint32_t blocked_contact_ticks=0;
     bool supported=false;
+    // An SDF-approved narrow section must not be reset to a generic
+    // spheroid by the very next kinematic update.
+    bool channel_shape_locked=false;
     Vec3 surface_normal{0,1,0};
 };
 struct MotionReport {
@@ -246,16 +249,26 @@ public:
             if(outlet!=core_.outlets_.end()){
                 const auto& source=core_.reservoirs_.at(
                     outlet->second.geometry.source);
-                const double source_top=source.kind==ReservoirKind::Finite?
-                    source.capacity.head(source.capacity.maximum()):
-                    source.boundary_head_m;
+                // The maximum *capacity* head is not the energy owned by water.
+                // For legacy hand-injected parcels, initialize once from
+                // the actual source head, then carry it with the parcel.
+                const double source_top=source.head();
+                const double launch_energy=std::max(source_top,
+                    start.y+old_velocity.norm()*old_velocity.norm()/
+                        (2.0*gravity_mps2));
+                if(!std::isfinite(p.energy_head_m))
+                    p.energy_head_m=launch_energy;
                 const auto local=column.find({
                     spatial_cell(p.position_m),p.material});
                 const double water_head=local==column.end()?0.0:
                     std::min(2.0,static_cast<double>(local->second)/
                                    (1000.0*kCellMetres*kCellMetres));
-                const double potential_m=std::max(0.75,
-                    source_top-start.y+water_head+0.5);
+                // Positive head is measured, not a floor of 0.75 m plus a
+                // 0.5 m fictitious allowance. Existing launch energy
+                // survives source depletion; local owned-column pressure
+                // can contribute only where physically measured.
+                const double potential_m=std::max(0.0,
+                    p.energy_head_m-start.y+water_head);
                 const double max_speed=std::sqrt(
                     2.0*gravity_mps2*potential_m);
                 const double speed=velocity.norm();
@@ -377,6 +390,7 @@ public:
                                 // centre keeps the rock-contact bottom at
                                 // its original SDF-certified elevation.
                                 p.half_axes_m=axes;
+                                state.channel_shape_locked=true;
                                 vertical_reseat+=rise;
                                 safe=new_at;
                                 ++accepted_narrowings;
@@ -432,12 +446,18 @@ public:
             state.surface_normal=normal;
             state.phase=MotionPhase::Active;
             // Update kinematic ellipsoid only if the revisioned SDF confirms it.
-            const auto new_axes=shape_for(p,supported,velocity);
+            // A certified narrow body cannot snap back to the generic
+            // flattened collision shape while it remains on this bed.
+            // Once unsupported, any return to a free-flowing shape still
+            // requires a complete revisioned SDF certificate.
+            const auto new_axes=state.channel_shape_locked && supported?
+                p.half_axes_m:shape_for(p,supported,velocity);
             Parcel trial=p;
             trial.half_axes_m=new_axes;
             if(body_state(trial,p.position_m,revision,query,0.002)==
                GeometryState::Free){
                 p.half_axes_m=new_axes;
+                if(!supported)state.channel_shape_locked=false;
                 // Flattening reduces vertical half-axis. Without re-seating,
                 // pressure-free parcels can hover above the supporting rock.
                 if(supported&&normal.y>0.25){
