@@ -478,7 +478,7 @@ public:
             if(attempt!=last_survey_tick_.end() &&
                (attempt->second==std::numeric_limits<std::uint64_t>::max() ||
                 tick_-attempt->second<
-                    (r14_pending_keys_.contains(key)?1u:40u))){
+                    (r14_pending_keys_.contains(key)?1u:200u))){
                 ++parcel_index;continue;
             }
             last_survey_tick_[key]=tick_;
@@ -494,7 +494,7 @@ public:
             // Fair oldest-first work rotation prevents one indefinitely
             // open horizon from monopolizing every future patch.
             if(!r14_incremental_.contains(key) &&
-               r14_incremental_.size()>=12){
+               r14_incremental_.size()>=32){
                 const auto oldest=std::min_element(
                     r14_incremental_last_tick_.begin(),
                     r14_incremental_last_tick_.end(),
