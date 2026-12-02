@@ -137,7 +137,7 @@ struct OutletRuntime {
     std::uint64_t emitted_parcels=0;
 };
 struct StepReport {
-    Litres emitted_litres=0;
+    Litres emitted_litres=0,stream_grown_litres=0;
     std::size_t parcels_spawned=0,openings_checked=0;
     std::size_t reservoir_ticks=0;
     std::size_t outstanding_parcels=0;
@@ -273,7 +273,9 @@ public:
     }
     template<class Sampler>
     StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample,
-                    const std::function<bool(const Parcel&)>& birth_guard={}){
+                    const std::function<bool(const Parcel&)>& birth_guard={},
+                    const std::function<std::optional<std::pair<std::size_t,Parcel>>(
+                        const Parcel&)>& stream_grow={}){
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
         StepReport out;
@@ -391,29 +393,59 @@ public:
                     credit.viable=false;
                     continue;
                 }
-                // RPL1 spatial exclusion: backpressure without a debit or hidden owner.
+                // RPL3 continuous jet: if a new birth overlaps only a
+                // compatible parcel of the SAME outlet, the motion layer may
+                // certify a larger, SDF-free ellipsoid at their mass-weighted
+                // centroid. This adds the new litres to that EXISTING owner;
+                // no duplicate parcel, hidden debt or fictitious receiver.
+                std::optional<std::pair<std::size_t,Parcel>> grown;
                 if(birth_guard && !birth_guard(*proposed)){
-                    runtime.state=OutletState::Budget;
-                    credit.remaining=0;
-                    continue;
+                    if(stream_grow)grown=stream_grow(*proposed);
+                    if(!grown){
+                        runtime.state=OutletState::Budget;
+                        credit.remaining=0;
+                        continue;
+                    }
                 }
-                proposed->id=next_parcel_id_;
                 const Litres injection=source.kind==ReservoirKind::FixedHead?
                     add_exact(ledger_.at(source.material).injected,amount):0;
                 const Litres owned=add_exact(
                     owned_parcels_.at(source.material),amount);
                 const Litres reported=add_exact(out.emitted_litres,amount);
-                // Insert one new owner before changing the old owner.
-                parcels_.push_back(std::move(*proposed));
-                ++next_parcel_id_;
+                // Atomically either increase an SDF-certified same-source
+                // moving owner or insert a distinct new owner. The exact
+                // debit is identical in both cases.
+                if(grown){
+                    const auto index=grown->first;
+                    require(index<parcels_.size(),
+                            "stream growth target index is stale");
+                    const auto& old=parcels_[index];
+                    const auto& new_owner=grown->second;
+                    require(old.id==new_owner.id &&
+                            old.source_opening==o.id &&
+                            new_owner.source_opening==o.id &&
+                            old.material==source.material &&
+                            new_owner.material==source.material &&
+                            new_owner.litres==add_exact(old.litres,amount) &&
+                            new_owner.position_m.finite() &&
+                            new_owner.velocity_mps.finite(),
+                            "stream growth must preserve unique owner");
+                    parcels_[index]=new_owner;
+                    out.stream_grown_litres=add_exact(
+                        out.stream_grown_litres,amount);
+                }else{
+                    proposed->id=next_parcel_id_;
+                    parcels_.push_back(std::move(*proposed));
+                    ++next_parcel_id_;
+                    ++runtime.emitted_parcels;
+                    ++out.parcels_spawned;
+                    ++spawned;
+                }
                 if(source.kind==ReservoirKind::Finite)source.litres-=amount;
                 else ledger_.at(source.material).injected=injection;
                 owned_parcels_.at(source.material)=owned;
                 out.emitted_litres=reported;
                 runtime.emitted_litres=add_exact(runtime.emitted_litres,amount);
-                ++runtime.emitted_parcels;
-                ++out.parcels_spawned;
-                ++spawned;
                 progress=true;
                 credit.remaining-=amount;
                 runtime.fraction_litres=credit.remainder;
