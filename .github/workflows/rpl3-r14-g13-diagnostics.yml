@@ -1,0 +1,99 @@
+name: RPL3 R14 G13 pinned GPU merge rejection diagnosis
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-r14-g13-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extended-real-gpu:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g13-diagnostic-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          run-id: 46924118269
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: rpl2-windows-native
+          path: g13-diagnostic-${{ github.run_id }}/verified-native
+      - name: Verify G13 DLL and exact unchanged physical native code
+        shell: pwsh
+        working-directory: g13-diagnostic-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU session required'}
+          $native='8c5275162b68eb08db2846aeee6f8eac03a44faa'
+          & git diff --quiet $native HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          if($LASTEXITCODE -ne 0){throw 'Gameplay source differs from G13 compiled DLL'}
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne $native -or
+             $pin.dll_sha256 -ne '8467863C88FDA45805D8F262746D4591C13A94FD52641F10D06BE2554A45EF8F' -or
+             $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){
+             throw 'G13 compiled manifest identity mismatch'
+          }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'G13 DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'G13 Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'G13 Godot binary hash mismatch'}
+          Write-Host "G13_EXTENDED_IDENTITY_PASS native=$native harness=$env:GITHUB_SHA observation=45s"
+      - name: Report every G13 physics merge rejection from full F9
+        shell: pwsh
+        working-directory: g13-diagnostic-${{ github.run_id }}
+        run: |
+          $flowFailure=$null
+          try { ./scripts/rpl2-gpu-windows.ps1 }
+          catch { $flowFailure=$_.Exception.Message; Write-Host "R14_G13_FLOW_GATE $flowFailure" }
+          $dir=Join-Path (Get-Location) 'reports/generated/rpl2-gpu'
+          $file=Get-ChildItem $dir -Recurse -File -Filter 'rpl2-*.json' |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if($null -eq $file){throw 'Full F9 is missing'}
+          $f9=Get-Content $file.FullName -Raw | ConvertFrom-Json
+          if($f9.runtime_source_sha -ne '8c5275162b68eb08db2846aeee6f8eac03a44faa' -or !$f9.owners.ledger_exact){
+              throw 'F9 runtime SHA or ledger mismatch'
+          }
+          [long]$mobile=0
+          [long]$blocked=0
+          [int]$count=0
+          foreach($p in @($f9.owners.parcels)){
+              $mobile+=[long]$p.litres
+              if([int]$p.blocked_contact_ticks -ge 100){
+                  $blocked+=[long]$p.litres
+                  $count++
+              }
+          }
+          if($mobile -ne [long]$f9.owners.parcel_litres){throw 'Mass report mismatch'}
+          Write-Host "R14_G13_F9 mobile=$mobile blocked100=$blocked blocked_owners=$count owners=$(@($f9.owners.parcels).Count) basins=$(@($f9.owners.basins).Count) attempts=$($f9.owners.last_step_coalesce_attempts) coalesced=$($f9.owners.last_step_coalesced) motion_ms=$($f9.owners.last_step_motion_ms)"
+          $reasons=$f9.owners.r14_merge_rejections
+          if($null -eq $reasons){throw 'Missing G13 merge diagnostics'}
+          foreach($entry in $reasons.PSObject.Properties){
+              Write-Host "R14_G13_MERGE_GATE name=$($entry.Name) count=$($entry.Value)"
+          }
+          foreach($basin in @($f9.owners.basins)){
+              Write-Host "R14_G13_BASIN $($basin | ConvertTo-Json -Compress -Depth 5)"
+          }
+          Write-Host "R14_G13_SURVEYS $($f9.owners.survey_reasons | ConvertTo-Json -Compress -Depth 5)"
+          Write-Host "R14_G13_FULL_F9_PATH $($file.FullName)"
+          if($flowFailure){throw "G13 flow gate not met: $flowFailure"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl3-r14-g13-f9-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g13-diagnostic-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.json
+            g13-diagnostic-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.txt
+            g13-diagnostic-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.png
+            !g13-diagnostic-${{ github.run_id }}/reports/generated/rpl2-gpu/**/worlds/**
