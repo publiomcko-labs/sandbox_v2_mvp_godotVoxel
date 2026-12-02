@@ -1,0 +1,43 @@
+{
+  "schema": "sandbox_v3_rpl3_corrective_final_checkpoint_v1",
+  "branch": "exp/v3-reservoir-parcels",
+  "state": "HOLD_HUMAN_FLOW_REVIEW",
+  "automated_status": "RPL3_AUTOMATED_PASS",
+  "human_acceptance": "NOT_ISSUED",
+  "approved_source_sha": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
+  "native_run": 46858689150,
+  "native_artifact_id": 15592494955,
+  "dll_sha256": "CD8BFA72087EA5644684BACE3B4EBF7D91455925E35EDD7E7C2052CE8C8C7918",
+  "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "rpl3_gpu_run": 46860099057,
+  "gpu_1x": {
+    "conclusion": "PASS",
+    "artifact_id": 15594770201
+  },
+  "gpu_10x": {
+    "conclusion": "PASS",
+    "artifact_id": 15593930528,
+    "min_tail_fps": 59,
+    "late_over_early_fps": 1.20408163265306,
+    "active_parcels_final": 100,
+    "parcel_litres_final": 3501,
+    "secondary_self_return_ratio": 0,
+    "physical_B_emitted_litres": 1144,
+    "same_owner_B_litres_first": 10570,
+    "same_owner_B_litres_peak": 69514,
+    "same_owner_B_head_first_m": 2.62115848779275,
+    "same_owner_B_head_peak_m": 2.92527989420291
+  },
+  "cold_idle_run": 46854813147,
+  "edit_capacity_run": 46857732361,
+  "conservative_merge_split_run": 46858763200,
+  "windows_launcher_preflight_run": 46861355075,
+  "launch_1x": "RPL3_HUMAN_1X_PREFLIGHT_PASS",
+  "launch_10x": "RPL3_HUMAN_10X_PREFLIGHT_PASS",
+  "review_instructions": "docs/V3_4_DFL_RPL3_HUMAN_REVIEW.md",
+  "results": "docs/V3_4_DFL_RPL3_CORRECTIVE_RESULTS.md",
+  "evaluation_pin": "docs/V3_4_DFL_RPL3_EVALUATION_PIN.json",
+  "checkpoint_parent_sha": "525398780ddf04a281be1604802fdac2eda9321a",
+  "date": "2026-12-02",
+  "restrictions": "no persistence, cosmetics, broad benchmarks, architecture migration or other branches; user-only future visual flow acceptance"
+}
