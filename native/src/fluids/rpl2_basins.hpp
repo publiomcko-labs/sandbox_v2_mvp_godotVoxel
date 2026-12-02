@@ -458,10 +458,10 @@ public:
                 const Vec3 to{edge[3],edge[4],edge[5]};
                 const Vec3 direction=normalized_or(to-from);
                 const double high=std::max(
-                    cert.spill_head_m+0.10,std::min(from.y,to.y));
-                // Every 10cm aperture candidate is independently verified
-                // through VoxelTools SDF; never guess a lower exit.
-                for(double y=cert.spill_head_m+0.10;
+                    approved->sill_m+0.10,std::min(from.y,to.y));
+                // Each candidate has its own controlling saddle, not the
+                // lowest UNVERIFIED path in the rectangular search horizon.
+                for(double y=approved->sill_m+0.10;
                     y<=high+0.001;y+=0.10){
                     if(certify_spill_path(cert.spill_paths[edge_i],
                                            y,revision,sample)!=
@@ -495,7 +495,7 @@ public:
                 o.outward=lip.direction;
                 // The real lip includes the exterior mouth height; the
                 // inner rock sill alone is not the waterline requirement.
-                o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
+                o.sill_m=lip.y-0.10;
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400*stress_scale_;
                 o.target_parcel_litres=20;
@@ -652,9 +652,9 @@ private:
             const auto& edge=cert.spill_edges[i];
             const Vec3 from{edge[0],edge[1],edge[2]};
             const Vec3 to{edge[3],edge[4],edge[5]};
-            const double upper=std::max(cert.spill_head_m+0.10,
+            const double upper=std::max(approved->sill_m+0.10,
                                         std::min(from.y,to.y));
-            for(double y=cert.spill_head_m+0.10;
+            for(double y=approved->sill_m+0.10;
                 y<=upper+0.001;y+=0.10){
                 if(certify_spill_path(cert.spill_paths[i],y,rev,sample)!=
                    GeometryState::Free)continue;
@@ -681,7 +681,7 @@ private:
             o.terrain_revision=rev;
             o.throat={lip.from.x,lip.y,lip.from.z};
             o.exit=exit;o.outward=lip.direction;
-            o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
+            o.sill_m=lip.y-0.10;
             o.area_m2=0.20;o.weir_width_m=0.75;
             o.coefficient=0.62;o.max_lps=1400*stress_scale_;
             o.target_parcel_litres=20;
