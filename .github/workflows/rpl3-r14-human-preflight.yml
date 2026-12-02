@@ -3,7 +3,7 @@ on:
   push:
     branches: [exp/v3-reservoir-parcels]
     paths:
-      - 'docs/RPL3 R14_HUMAN_TRIGGER.txt'
+      - 'docs/RPL3_R14_HUMAN_TRIGGER.txt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,11 +53,11 @@ jobs:
         run: |
           ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly
           if(-not $?){throw 'RPL3 R14 1x launcher preflight failed'}
-          Write-Host 'RPL3 R14_HUMAN_1X_PREFLIGHT_PASS'
+          Write-Host 'RPL3_R14_HUMAN_1X_PREFLIGHT_PASS'
       - name: Verify independently isolated 10x launcher mode
         shell: pwsh
         working-directory: rpl3-r14-human-eval
         run: |
           ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly -Stress10x
           if(-not $?){throw 'RPL3 R14 10x launcher preflight failed'}
-          Write-Host 'RPL3 R14_HUMAN_10X_PREFLIGHT_PASS'
+          Write-Host 'RPL3_R14_HUMAN_10X_PREFLIGHT_PASS'
