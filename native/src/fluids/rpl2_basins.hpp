@@ -838,7 +838,22 @@ private:
         witness.next_frame(2000);
         Vec3 center=b.anchor;
         center.y=std::max(b.anchor.y,b.bottom_m+0.48);
-        const double upper=std::max(9.0,stored.head()-b.bottom_m+2.0);
+        // Preserve the ABSOLUTE certified top through an excavation.
+        // A deeper real SDF bed adds capacity between the old surface and
+        // the lower rock; shifting the survey window down with its bed
+        // incorrectly kept C_max identical and moved the head by exactly
+        // the brush depth.  An unresolved bed leaves litres untouched.
+        const auto new_bed=r14::real_bed(center,rev,sample,witness);
+        if(!new_bed.known){
+            ++survey_reasons_["basin_remap_bed_"+new_bed.reason];
+            unknown_remap_retry_[id]=tick_+
+                (witness.pending_budget()?5u:20u);
+            return;
+        }
+        const double top_absolute=std::max(
+            b.geometry.top_m,stored.head()+2.0);
+        const double upper=std::max(9.0,
+            top_absolute-new_bed.bottom_m-0.055);
         auto survey=r14::certify(center,rev,sample,witness,upper,
                                   b.spacing_m);
         ++survey_reasons_["basin_revisions_probed"];
