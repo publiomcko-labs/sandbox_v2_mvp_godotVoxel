@@ -204,10 +204,13 @@ public:
                     0.27;
                 opening.coefficient=0.68;
                 opening.max_lps=2200.0*stress_scale_;
-                // 20 L fits a 3 m physical excavation and avoids >500
-                // tiny owners throttling genuine reservoir throughput.
-                // RPL0 still halves any geometry-blocked birth exactly.
-                opening.target_parcel_litres=20*stress_scale_;
+                // Parcel *volume* follows the same physical excavation in
+                // 1x and 10x. Throughput stress changes certified outlet Q,
+                // NOT the collision size: a 200L 10x sheet repeatedly hit
+                // the real narrow channel and stranded 129kL upstream.
+                // Use 20L initial quanta, with conservative later grouping.
+                // Under budget pressure mass remains with the source.
+                opening.target_parcel_litres=20;
                 opening.wet_connection_certified=true;
                 if(known_outlets_.insert(id).second)core_.add_opening(opening);
                 else core_.recertify_opening(opening);
@@ -469,7 +472,7 @@ public:
                 o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
                 o.area_m2=0.20;o.weir_width_m=0.75;
                 o.coefficient=0.62;o.max_lps=1400*stress_scale_;
-                o.target_parcel_litres=20*stress_scale_;
+                o.target_parcel_litres=20;
                 o.wet_connection_certified=true;
                 core_.add_opening(o);
                 accepted_mouths.push_back(exit);
@@ -648,7 +651,7 @@ private:
             o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
             o.area_m2=0.20;o.weir_width_m=0.75;
             o.coefficient=0.62;o.max_lps=1400*stress_scale_;
-            o.target_parcel_litres=20*stress_scale_;
+            o.target_parcel_litres=20;
             o.wet_connection_certified=true;
             if(core_.openings().contains(o.id))
                 core_.recertify_opening(o);
@@ -862,7 +865,10 @@ private:
             for(const auto first:ids) {
                 if(consumed.contains(first))continue;
                 const auto& p=candidates.at(first);
-                if(p.velocity_mps.norm()>1.0)continue;
+                const auto state=motion_.states().find(first);
+                if(p.velocity_mps.norm()>1.0 ||
+                   (state!=motion_.states().end() &&
+                    state->second.blocked_contact_ticks>=8))continue;
                 bool merged=false;
                 for(int x=-2;x<=2&&!merged;++x)
                     for(int y=-2;y<=2&&!merged;++y)
@@ -874,6 +880,10 @@ private:
                                 if(second<=first||consumed.contains(second))
                                     continue;
                                 const auto& q=candidates.at(second);
+                                const auto st=motion_.states().find(second);
+                                if(st!=motion_.states().end() &&
+                                   st->second.blocked_contact_ticks>=8)
+                                    continue;
                                 if(p.material!=q.material ||
                                    p.source_opening!=q.source_opening ||
                                    (p.velocity_mps-q.velocity_mps).norm()>0.6 ||
@@ -899,17 +909,25 @@ private:
         }
         // Subdivide only an actually blocked moving owner in known geometry;
         // failed probes do not debit water or fragment anything.
-        std::size_t attempts=0;
+        // Deterministic fair rotation: the previous two oldest IDs could
+        // fail geometric split for thousands of ticks while ALL other jammed
+        // parcels were starved of their own resolution test.
+        std::vector<std::uint64_t> blocked;
         for(const auto& [id,state]:motion_.states()){
-            if(attempts>=2)break;
             if(state.blocked_contact_ticks<8||
                state.phase==MotionPhase::SuspendedUnknown||
                state.phase==MotionPhase::TerrainConflict)continue;
             const auto it=std::find_if(core_.parcels().begin(),
-                 core_.parcels().end(),[&](const Parcel& p){return p.id==id;});
-            if(it==core_.parcels().end()||it->litres<40)continue;
-            ++attempts;
-            if(motion_.split(id,rev,sample))++report.subdivided;
+                core_.parcels().end(),[&](const Parcel& p){return p.id==id;});
+            if(it!=core_.parcels().end() && it->litres>=40)
+                blocked.push_back(id);
+        }
+        if(!blocked.empty()){
+            const auto offset=static_cast<std::size_t>(tick_%blocked.size());
+            for(std::size_t k=0;k<std::min<std::size_t>(blocked.size(),2);++k){
+                const auto id=blocked[(offset+k)%blocked.size()];
+                if(motion_.split(id,rev,sample))++report.subdivided;
+            }
         }
     }
     template<class Sampler>
