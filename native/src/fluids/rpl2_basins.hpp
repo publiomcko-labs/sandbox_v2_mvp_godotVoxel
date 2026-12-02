@@ -592,6 +592,70 @@ private:
         const Vec3 to{other.anchor.x,wet_y,other.anchor.z};
         return certify_line(from,to,rev,sample)==GeometryState::Free;
     }
+    // After a real terrain revision, a basin's old mouth geometry is no
+    // longer authoritative. Re-prove its actual SDF lips instead of leaving
+    // old outlets silently sealed or reactivating obsolete high exits.
+    template<class Sampler>
+    void rebuild_basin_outlets(Basin& basin,std::uint64_t rev,
+                               Sampler&& sample){
+        for(const auto& old:basin.outlets){
+            core_.close_opening(old);
+            spill_outlet_paths_.erase(old);
+        }
+        basin.outlets.clear();
+        const auto& cert=basin.geometry;
+        if(!cert.physical_sill)return;
+        struct Lip {std::size_t index;Vec3 from,to,direction;double y;};
+        std::vector<Lip> proved;
+        for(std::size_t i=0;i<cert.spill_edges.size();++i){
+            if(i>=cert.spill_exits.size() ||
+               i>=cert.spill_paths.size())continue;
+            const auto& edge=cert.spill_exits[i];
+            const Vec3 from{edge[0],edge[1],edge[2]};
+            const Vec3 to{edge[3],edge[4],edge[5]};
+            const double upper=std::max(cert.spill_head_m+0.10,
+                                        std::min(from.y,to.y));
+            for(double y=cert.spill_head_m+0.10;
+                y<=upper+0.001;y+=0.10){
+                if(certify_spill_path(cert.spill_paths[i],y,rev,sample)!=
+                   GeometryState::Free)continue;
+                proved.push_back({i,from,to,normalized_or(to-from),y});
+                break;
+            }
+        }
+        std::sort(proved.begin(),proved.end(),
+            [](const Lip& a,const Lip& b){
+                if(std::abs(a.y-b.y)>0.00001)return a.y<b.y;
+                return a.index<b.index;
+            });
+        std::vector<Vec3> accepted;
+        for(const auto& lip:proved){
+            if(accepted.size()>=3)break;
+            const Vec3 exit{lip.to.x,lip.y,lip.to.z};
+            bool duplicate=false;
+            for(const auto& prev:accepted)
+                if((prev-exit).norm()<1.25){duplicate=true;break;}
+            if(duplicate)continue;
+            Opening o;
+            o.id=basin.id+":overflow:"+std::to_string(accepted.size());
+            o.source=basin.id;o.kind=OpeningKind::Overflow;
+            o.terrain_revision=rev;
+            o.throat={lip.from.x,lip.y,lip.from.z};
+            o.exit=exit;o.outward=lip.direction;
+            o.sill_m=std::max(cert.spill_head_m,lip.y-0.10);
+            o.area_m2=0.20;o.weir_width_m=0.75;
+            o.coefficient=0.62;o.max_lps=1400*stress_scale_;
+            o.target_parcel_litres=20*stress_scale_;
+            o.wet_connection_certified=true;
+            if(core_.openings().contains(o.id))
+                core_.recertify_opening(o);
+            else core_.add_opening(o);
+            basin.outlets.push_back(o.id);
+            spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
+            accepted.push_back(exit);
+        }
+        survey_reasons_["remapped_physical_lip_candidates"]+=proved.size();
+    }
     template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
@@ -685,6 +749,7 @@ private:
         b.spill_m=b.geometry.spill_head_m;
         b.revision=rev;
         index_certified_basin(b);
+        rebuild_basin_outlets(b,rev,sample);
         dirty_basins_.erase(id);
         failed_remap_revision_.erase(id);
         unknown_remap_retry_.erase(id);
