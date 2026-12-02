@@ -352,5 +352,34 @@ int main(){
                  <<" work="<<work<<std::endl;
         assert(work==0);
     }
+    // Rock may cancel inward momentum, never the SDF-free tangent.
+    // Repeated contacts at a vertical bank used to multiply *all* velocity
+    // by 0.45, progressively freezing a physically open downhill channel.
+    {
+        Core c(16,1);source(c);
+        auto channel_wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min(p.y,1.0-p.x);
+        };
+        const auto id=release(c,exit_at("tangent-glide",
+                              {0.20,0.7,0},{1,0,1},20),channel_wall);
+        MotionCore m(c);
+        std::size_t blocked=0;
+        for(int i=0;i<65;++i){
+            const auto q=m.step(0.05,7,channel_wall);
+            blocked+=q.blocked_contacts;
+            mass_ok(c);
+            const auto& parcel=c.parcels().front();
+            assert(parcel.position_m.x+parcel.half_axes_m.x<1.025);
+            assert(parcel.position_m.y-parcel.half_axes_m.y>=-0.035);
+        }
+        const auto& parcel=c.parcels().front();
+        if(parcel.position_m.z<1.5)
+            std::cerr<<"R14_TANGENT_STALL z="<<parcel.position_m.z
+                     <<" vx="<<parcel.velocity_mps.x
+                     <<" vz="<<parcel.velocity_mps.z
+                     <<" blocked="<<blocked<<"\\n";
+        assert(blocked>0 && parcel.position_m.z>1.5);
+        assert(m.state(id).phase!=MotionPhase::TerrainConflict);
+    }
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
 }
