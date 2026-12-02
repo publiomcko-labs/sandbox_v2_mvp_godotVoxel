@@ -60,5 +60,52 @@ int main(){
     assert(!n.coalesce_supported(d.parcels()[0].id,d.parcels()[1].id,
                                  7,unknown));
     assert(d.parcels().size()==2 && d.audit("hydro:water").exact());
+    // Real 1.06m-wide rock channel: each supported 100L sheet fits,
+    // but a 200L sheet at the SAME 12cm depth exceeds its physical banks.
+    // The only valid merge must conserve volume by rising within SDF-free
+    // headroom; stretching sideways would be a false rock crossing.
+    Core narrow_world(4,1);
+    narrow_world.add_material({"hydro:water",1000,1});
+    lake.litres=16000;narrow_world.add_reservoir(lake);
+    Opening slit=o;
+    slit.id="slit";slit.throat={0,0.68,0};slit.exit=slit.throat;
+    slit.outward={0,0,1};slit.sill_m=0.2;
+    narrow_world.add_opening(slit);
+    auto channel=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        return std::min(p.y,0.56-std::abs(p.x));
+    };
+    for(int i=0;i<2;++i){
+        const auto released=narrow_world.step(0.05,7,channel);
+        assert(released.parcels_spawned==1);
+    }
+    narrow_world.close_opening("slit");
+    MotionCore moving(narrow_world);
+    for(int k=0;k<40;++k){
+        moving.step(0.05,7,channel);
+        assert(narrow_world.audit("hydro:water").exact());
+    }
+    const auto before_sheets=narrow_world.parcels();
+    assert(before_sheets.size()==2);
+    assert(before_sheets[0].half_axes_m.y<0.20);
+    const auto before_litres=narrow_world.audit("hydro:water").parcels;
+    const bool raised=moving.coalesce_supported(before_sheets[0].id,
+        before_sheets[1].id,7,channel);
+    if(!raised){
+        std::cerr<<"R14_NARROW_MERGE_DIAG y="
+                 <<before_sheets[0].position_m.y
+                 <<" axes="<<before_sheets[0].half_axes_m.x<<","
+                 <<before_sheets[0].half_axes_m.y
+                 <<" dist="<<(before_sheets[0].position_m-
+                               before_sheets[1].position_m).norm()<<"\n";
+    }
+    assert(raised);
+    assert(narrow_world.parcels().size()==1);
+    assert(narrow_world.audit("hydro:water").exact());
+    assert(narrow_world.audit("hydro:water").parcels==before_litres);
+    assert(narrow_world.parcels().front().half_axes_m.y>
+           before_sheets[0].half_axes_m.y);
+    const auto& one_sheet=narrow_world.parcels().front();
+    assert(one_sheet.half_axes_m.x<0.56 &&
+           one_sheet.position_m.x==0.0);
     std::cout<<"RPL3_R14_SUPPORTED_COALESCE_PASS litres="<<before<<'\n';
 }
