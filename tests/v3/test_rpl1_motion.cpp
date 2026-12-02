@@ -118,7 +118,7 @@ int main(){
         Core c(8,1);source(c);
         auto opening=exit_at("g14-anisotropic",{0,2.4,0},{1,0,0},30);
         opening.sill_m=2.3;
-        opening.area_m2=0.53;
+        opening.area_m2=0.65;
         c.add_opening(opening);
         auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
             if(rev!=7)return std::nullopt;
@@ -147,7 +147,7 @@ int main(){
         Core c(8,1);source(c);
         auto opening=exit_at("g14-rock-bank",{0,2.4,0},{1,0,0},30);
         opening.sill_m=2.3;
-        opening.area_m2=0.53;
+        opening.area_m2=0.65;
         c.add_opening(opening);
         auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
             if(rev!=7)return std::nullopt;
