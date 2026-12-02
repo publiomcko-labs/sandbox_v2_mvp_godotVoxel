@@ -116,7 +116,7 @@ int main(){
         large_result=r14::certify({0,1.2,0},7,distant_ring,large);
         if(large_result.certified())break;
     }
-    if(!large_result.certified() || large_result.rectangle_radius<48){
+    if(!large_result.certified() || large_result.rectangle_radius<32){
         std::cerr<<"R14_FAR_RING_STATUS="<<large_result.status
                  <<" radius="<<large_result.rectangle_radius
                  <<" probes="<<large.queries()
@@ -125,9 +125,16 @@ int main(){
                  <<" last_reason="<<large_result.domain.state
                  <<" candidates="<<large_result.candidates.size()<<"\\n";
     }
+    // The ring begins exactly at 24m: a 32-cell rectangle already reaches
+    // its REAL controlling rock crest, and the independent 5m exterior
+    // profile certifies the actual drop beyond it. No need to expand to 48.
     assert(large_result.certified() &&
-           large_result.rectangle_radius>=48);
+           large_result.rectangle_radius>=32);
     assert(large_result.domain.spill_head_m>1.0);
+    bool externally_proven=false;
+    for(const auto& lip:large_result.candidates)
+        externally_proven|=lip.accepted && lip.drop_m>=0.30;
+    assert(externally_proven);
     // As long as SDF is unbounded on an open plain, even a known floor is
     // NOT permission to mint a new finite reservoir at the work horizon.
     r14::RevisionCache plain(7);
