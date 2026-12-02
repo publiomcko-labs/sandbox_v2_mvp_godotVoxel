@@ -1,0 +1,22 @@
+name: RPL3 cold reservoir zero work focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-cold-focal.yml'
+      - 'tests/v3/test_rpl3_cold.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify event-only resting basin
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_cold.cpp -o /tmp/rpl3-cold
+          /tmp/rpl3-cold
