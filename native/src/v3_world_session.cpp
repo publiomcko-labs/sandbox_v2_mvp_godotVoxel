@@ -741,6 +741,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             state_->rpl_report.motion.energy_limited);
         d["last_step_blocked_contacts"]=static_cast<int64_t>(
             state_->rpl_report.motion.blocked_contacts);
+        d["last_step_sdf_narrowing_morphs"]=static_cast<int64_t>(
+            state_->rpl_report.motion.narrowing_morphs);
         d["last_step_work_deferred"]=static_cast<int64_t>(
             state_->rpl_report.motion.work_deferred);
         d["last_step_birth_blocked"]=static_cast<int64_t>(
