@@ -38,7 +38,9 @@ int main(){
     const auto repeat=r14::certify({0,1.3,0},7,bowl,cache,9.0,0.75,
                                    &progress);
     assert(repeat.certified());
-    assert(progress.coarse.resumes==resume_count+1);
+    // A completed geometric certificate is event-only. Reading it on
+    // another tick must NOT restart or advance any geometry work.
+    assert(progress.coarse.resumes==resume_count);
     assert(repeat.domain.capacity.back().litres==
            result.domain.capacity.back().litres);
     // Even after partial work, one edit invalidates the SDF and resets the
