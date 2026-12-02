@@ -577,6 +577,45 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 reservoir.capacity.maximum());
             item["head_m"]=reservoir.head();
             item["spill_m"]=b.spill_m;
+            // R14 geometry witnesses are revisioned and do NOT mint water.
+            item["r14_certification_state"]=String::utf8(
+                simulation.basin_dirty(id)?"PENDING_EDIT_REMAP":
+                b.r14_status.c_str());
+            item["r14_real_bed_m"]=b.r14_bed_m;
+            item["r14_real_bed_reason"]=String::utf8(
+                b.r14_bed_reason.c_str());
+            item["r14_rectangle_radius_cells"]=static_cast<int64_t>(
+                b.r14_rectangle_radius);
+            item["r14_rectangle_spacing_m"]=b.spacing_m;
+            item["r14_pending_fronts"]=static_cast<int64_t>(
+                b.r14_pending_fronts);
+            item["r14_sdf_queries"]=static_cast<int64_t>(
+                b.r14_sdf_queries);
+            item["r14_cache_hits"]=static_cast<int64_t>(
+                b.r14_cache_hits);
+            Array r14_mouths;
+            for(const auto& proof:b.r14_outlets){
+                Dictionary detail;
+                detail["candidate"]=static_cast<int64_t>(proof.candidate);
+                detail["state"]=String::utf8(proof.reason.c_str());
+                detail["accepted"]=proof.accepted;
+                detail["pending"]=proof.pending;
+                detail["sill_m"]=proof.sill_m;
+                detail["external_drop_m"]=proof.drop_m;
+                detail["external_profile_length_m"]=proof.profile_length_m;
+                detail["exit"]=Vector3(proof.exit_x,proof.sill_m,
+                                        proof.exit_z);
+                Array bed,clearance;
+                for(double v:proof.bed_m)bed.push_back(v);
+                for(double v:proof.clearance_m)clearance.push_back(v);
+                detail["external_bed_profile_m"]=bed;
+                detail["external_clearance_profile_m"]=clearance;
+                r14_mouths.push_back(detail);
+            }
+            item["r14_sill_candidates"]=r14_mouths;
+            item["r14_volume_above_sill_litres"]=static_cast<int64_t>(
+                std::max<sandbox::rpl::Litres>(0,reservoir.litres-
+                    reservoir.capacity.volume_at(b.spill_m)));
             item["litres_at_spill"]=static_cast<int64_t>(
                 reservoir.capacity.volume_at(b.spill_m));
             item["litres_to_spill"]=static_cast<int64_t>(
@@ -594,8 +633,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                     points=std::max(points,slice.centers_xz.size());
                 }
                 radius=std::clamp(
-                    std::sqrt(static_cast<double>(points)*0.75*0.75/
-                              sandbox::rpl::pi),0.30,12.0);
+                    std::sqrt(static_cast<double>(points)*
+                              b.spacing_m*b.spacing_m/
+                              sandbox::rpl::pi),0.30,20.0);
             }
             item["radius"]=radius;
             item["outlet_count"]=static_cast<int64_t>(b.outlets.size());
