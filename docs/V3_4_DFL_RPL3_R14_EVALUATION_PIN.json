@@ -1,0 +1,28 @@
+{
+  "schema": "sandbox_rpl3_r14_adaptive_pin_v1",
+  "branch": "exp/v3-reservoir-parcels",
+  "status": "IMPLEMENTATION_IN_PROGRESS",
+  "human_acceptance": "NOT_ISSUED",
+  "r13_control": {
+    "native_commit": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
+    "native_run": 46858689150,
+    "gpu_comparison_run": 46860099057
+  },
+  "native_commit": null,
+  "native_run": null,
+  "native_artifact_id": null,
+  "native_sha256": null,
+  "godot_sha256": null,
+  "r14_1x_replay_run": null,
+  "r14_10x_replay_run": null,
+  "r13_regression_1x_run": null,
+  "r13_regression_10x_run": null,
+  "fixture": "docs/fixtures/rpl3_human_20261202_rev36_edits.json",
+  "required_edits": 36,
+  "observation_seconds": 233,
+  "stress_scales": [
+    1,
+    10
+  ],
+  "notes": "R14 adaptive SDF certification in progress; R13 historical PASS preserved, not inherited as R14 approval."
+}
