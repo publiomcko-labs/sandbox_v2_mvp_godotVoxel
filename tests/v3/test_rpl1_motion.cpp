@@ -220,7 +220,8 @@ int main(){
         const auto q=m.step(0.05,7,air);
         assert(q.emission.parcels_spawned==1);
         assert(q.emission.stream_grown_litres>0);
-        assert(q.emission.parcels_spawned<q.emission.emitted_litres);
+        assert(static_cast<Litres>(q.emission.parcels_spawned)<
+               q.emission.emitted_litres);
         assert(c.parcels().size()==1);
         assert(c.parcels().front().litres==
                q.emission.emitted_litres);
