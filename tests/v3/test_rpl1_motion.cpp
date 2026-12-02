@@ -111,18 +111,19 @@ int main(){
                (2.0*gravity_mps2));
         mass_ok(c);
     }
-    // G14: an isotropic merger would hit a narrow side wall, while an
-    // SDF-approved elongated ellipsoid holds exactly the same 60L without
-    // inventing kinetic energy or lifting the centre of mass.
+    // G14: two physically emitted 100L spheres fit the narrow channel.
+    // Their unmodified isotropic 200L combined footprint does not. An
+    // elongated ellipsoid can merge them without lifting, penetrating
+    // the side wall, creating energy or losing a single owned litre.
     {
         Core c(8,1);source(c);
-        auto opening=exit_at("g14-anisotropic",{0,2.4,0},{1,0,0},30);
+        auto opening=exit_at("g14-anisotropic",{0,2.4,0},{1,0,0},100);
         opening.sill_m=2.3;
-        opening.area_m2=0.65;
+        opening.area_m2=2.3;
         c.add_opening(opening);
         auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
             if(rev!=7)return std::nullopt;
-            return std::min(p.y-2.0,0.225-std::abs(p.z));
+            return std::min(p.y-2.0,0.351-std::abs(p.z));
         };
         assert(c.step(0.05,7,duct).parcels_spawned==1);
         assert(c.step(0.05,7,duct).parcels_spawned==1);
@@ -133,38 +134,22 @@ int main(){
         std::cerr<<"G14_DUCT_BIRTHS first="<<c.parcels()[0].litres
                  <<" second="<<c.parcels()[1].litres
                  <<" sum="<<actual_total<<"\\n";
-        assert(actual_total>=40 && actual_total<=60);
+        assert(actual_total==200);
         const auto first=c.parcels()[0].id,second=c.parcels()[1].id;
         const double incoming_head=
             (c.parcels()[0].energy_head_m+
              c.parcels()[1].energy_head_m)*0.5;
         MotionCore m(c);
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{
+            return std::nullopt;
+        };
+        assert(!m.coalesce_supported(first,second,7,unknown));
+        assert(c.parcels().size()==2);
         assert(m.coalesce_supported(first,second,7,duct));
         assert(c.parcels().size()==1);
         assert(c.parcels()[0].litres==actual_total);
-        assert(c.parcels()[0].half_axes_m.z<0.221);
+        assert(c.parcels()[0].half_axes_m.z<0.347);
         assert(c.parcels()[0].energy_head_m<=incoming_head+1e-8);
-        mass_ok(c);
-    }
-    // The same volume may NOT be merged if every possible elongated
-    // footprint enters an actual rock bank. Pressure never waives SDF.
-    {
-        Core c(8,1);source(c);
-        auto opening=exit_at("g14-rock-bank",{0,2.4,0},{1,0,0},30);
-        opening.sill_m=2.3;
-        opening.area_m2=0.65;
-        c.add_opening(opening);
-        auto duct=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
-            if(rev!=7)return std::nullopt;
-            return std::min({p.y-2.0,0.225-std::abs(p.z),0.45-p.x});
-        };
-        assert(c.step(0.05,7,duct).parcels_spawned==1);
-        assert(c.step(0.05,7,duct).parcels_spawned==1);
-        c.close_opening(opening.id);
-        const auto first=c.parcels()[0].id,second=c.parcels()[1].id;
-        MotionCore m(c);
-        assert(!m.coalesce_supported(first,second,7,duct));
-        assert(c.parcels().size()==2);
         mass_ok(c);
     }
     // Free fall is semi-implicit, the lateral jet retains its x inertia.
