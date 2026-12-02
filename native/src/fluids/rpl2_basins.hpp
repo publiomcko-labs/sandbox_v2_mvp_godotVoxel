@@ -96,6 +96,10 @@ public:
                 "RPL3 stress scale must be 1 or 10");
         core_.add_material(std::move(water));
         core_.add_material(std::move(lava));
+        // RPL3-only: a real emitter can continue discharging into its
+        // own SDF-certified moving jet when independent births overlap.
+        // The historic standalone RPL1 strict birth guard stays unchanged.
+        motion_.enable_stream_growth();
         primary_id_=recipe_.reservoir_id(recipe_.center_x,recipe_.center_z);
         core_.add_reservoir(pristine_lake(recipe_,recipe_.center_x,
                                            recipe_.center_z,"hydro:water",0));
