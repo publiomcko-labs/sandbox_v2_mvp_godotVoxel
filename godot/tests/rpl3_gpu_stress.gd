@@ -10,6 +10,38 @@ var _head_photo_owner:String=""
 var _head_photo_litres:int=0
 var _head_photo_level:float=0.0
 var _head_photos:Dictionary={}
+var _source_profiles:Array=[]
+
+func _sample_real_source_corridors(snapshot:Dictionary)->void:
+    # Read-only SDF probes during the already mandated flow window.
+    # Distinguish physical narrowing/rock from solver congestion in 10x.
+    if _source_profiles.size()>=2 or runtime==null:
+        return
+    var source:String=String(snapshot.get("primary_owner",""))
+    var profile:Dictionary={"elapsed_s":float(
+        Time.get_ticks_msec()-_first_perf_ms)/1000.0,"mouths":[]}
+    for opening:Dictionary in snapshot.get("openings",[]):
+        if String(opening.get("source",""))!=source or (
+                int(opening.get("emitted_litres",0))<=0):
+            continue
+        var lip:Vector3=opening.get("exit",Vector3.ZERO)
+        var throat:Vector3=opening.get("throat",Vector3.ZERO)
+        var direction:Vector3=lip-throat
+        if direction.length_squared()<0.01:
+            continue
+        direction=direction.normalized()
+        var samples:Array=[]
+        for metres:float in [1.0,3.0,6.0,9.0]:
+            for below:float in [0.0,0.4,0.9]:
+                var position:Vector3=lip+direction*metres-Vector3.UP*below
+                var measured:Dictionary=runtime.session.rpl2_sdf_probe(
+                    runtime.world,position)
+                samples.append({"distance_m":metres,"below_m":below,
+                    "known":bool(measured.get("known",false)),
+                    "sdf_m":measured.get("sdf",null)})
+        profile["mouths"].append({"id":opening.get("id",""),
+            "lip":lip,"direction":direction,"samples":samples})
+    _source_profiles.append(profile)
 
 func _capture_head_photo(tag:String)->void:
     var folder:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
@@ -59,6 +91,9 @@ func _inspect(snapshot:Dictionary)->void:
     _last_perf_ms=now
     if _first_perf_ms==0:
         _first_perf_ms=now
+    if _source_profiles.is_empty() or (
+            _source_profiles.size()==1 and now-_first_perf_ms>=12000):
+        _sample_real_source_corridors(snapshot)
     var step:Dictionary=runtime.last_rpl2_step
     _perf.append({
         "elapsed_s":float(now-_first_perf_ms)/1000.0,
@@ -77,6 +112,7 @@ func _inspect(snapshot:Dictionary)->void:
 func _finish(reason:String,code:int)->void:
     if code!=0:
         report["rpl3_perf_samples"]=_perf
+        report["rpl3_source_sdf_profiles"]=_source_profiles
         super._finish(reason,code)
         return
     call_deferred("_complete_focal_stability",reason,code)
@@ -131,6 +167,7 @@ func _complete_focal_stability(reason:String,code:int)->void:
         "two_or_more_distinct_owners":bool(report["chain_seen"])
     }
     report["rpl3_perf_samples"]=_perf
+    report["rpl3_source_sdf_profiles"]=_source_profiles
     var observed_growth:Array=[]
     for id:String in _basin_levels:
         var entry:Dictionary=_basin_levels[id]
