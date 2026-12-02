@@ -34,6 +34,15 @@ int main(){
     assert(progress.coarse.completed_layers>0);
     assert(result.domain.capacity.size()>=2);
     const std::size_t resume_count=progress.coarse.resumes;
+    const std::size_t exterior_done=progress.coarse_external.finished.size();
+    if(result.status=="SPILL_CERTIFIED"){
+        assert(exterior_done>0);
+        assert(progress.coarse_external.next_candidate==exterior_done);
+        for(std::size_t i=0;i<exterior_done;++i){
+            assert(progress.coarse_external.finished[i].candidate==i);
+            assert(!progress.coarse_external.finished[i].pending);
+        }
+    }
     cache.next_frame(1200);
     const auto repeat=r14::certify({0,1.3,0},7,bowl,cache,9.0,0.75,
                                    &progress);
@@ -41,6 +50,12 @@ int main(){
     // A completed geometric certificate is event-only. Reading it on
     // another tick must NOT restart or advance any geometry work.
     assert(progress.coarse.resumes==resume_count);
+    if(result.status=="SPILL_CERTIFIED"){
+        // Exterior verification completed in prior ticks must remain a
+        // one-time physical proof; no repeated 64-candidate traversal.
+        assert(progress.coarse_external.finished.size()==exterior_done);
+        assert(progress.coarse_external.next_candidate==exterior_done);
+    }
     assert(repeat.domain.capacity.back().litres==
            result.domain.capacity.back().litres);
     // Even after partial work, one edit invalidates the SDF and resets the
