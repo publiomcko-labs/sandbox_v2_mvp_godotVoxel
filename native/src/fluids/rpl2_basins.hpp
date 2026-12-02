@@ -157,7 +157,8 @@ public:
         last_survey_tick_.clear();
         r14_shared_cache_.reset_if_revision(revision);
         r14_witness_origins_.clear();r14_pending_keys_.clear();
-        r14_basin_caches_.clear();
+        r14_incremental_.clear();r14_incremental_last_tick_.clear();
+        r14_basin_caches_.clear();r14_basin_incremental_.clear();
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
         for(const auto& [id,basin]:basins_){
@@ -384,9 +385,9 @@ public:
             // crowded into the same depression must cause ONE survey, not
             // 512 copies of a costly flood at the same terrain revision.
             const auto key=std::make_tuple(
-                static_cast<std::int32_t>(std::floor(parcel.position_m.x/2.0)),
-                static_cast<std::int32_t>(std::floor(parcel.position_m.y/2.0)),
-                static_cast<std::int32_t>(std::floor(parcel.position_m.z/2.0)),
+                static_cast<std::int32_t>(std::floor(parcel.position_m.x/4.0)),
+                static_cast<std::int32_t>(std::floor(parcel.position_m.y/3.0)),
+                static_cast<std::int32_t>(std::floor(parcel.position_m.z/4.0)),
                 revision);
             const auto attempt=last_survey_tick_.find(key);
             if(attempt!=last_survey_tick_.end() &&
@@ -403,10 +404,31 @@ public:
             // created duplicate maps and stalled the regional flood.
             const Vec3 fixed_witness=r14_witness_origins_
                 .try_emplace(key,parcel.position_m).first->second;
+            // Only a bounded number of component floods can be active.
+            // A forgotten *certificate* never deletes or moves a parcel.
+            // Fair oldest-first work rotation prevents one indefinitely
+            // open horizon from monopolizing every future patch.
+            if(!r14_incremental_.contains(key) &&
+               r14_incremental_.size()>=12){
+                const auto oldest=std::min_element(
+                    r14_incremental_last_tick_.begin(),
+                    r14_incremental_last_tick_.end(),
+                    [](const auto& a,const auto& b){
+                        return a.second<b.second;
+                    });
+                if(oldest!=r14_incremental_last_tick_.end()){
+                    r14_incremental_.erase(oldest->first);
+                    r14_witness_origins_.erase(oldest->first);
+                    r14_pending_keys_.erase(oldest->first);
+                    r14_incremental_last_tick_.erase(oldest);
+                }
+            }
+            r14_incremental_last_tick_[key]=tick_;
             auto& witness=r14_shared_cache_;
             witness.next_frame(1800);
+            auto& progress=r14_incremental_[key];
             auto survey=r14::certify(fixed_witness,revision,sample,
-                                      witness,9.0,0.75);
+                                      witness,9.0,0.75,&progress);
             last_survey_reason_=survey.status;
             last_survey_position_=parcel.position_m;
             last_survey_probes_=survey.queries;
@@ -428,6 +450,8 @@ public:
             }
             r14_pending_keys_.erase(key);
             r14_witness_origins_.erase(key);
+            r14_incremental_.erase(key);
+            r14_incremental_last_tick_.erase(key);
             last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
             const auto bottom=survey.bed.bottom_m+0.055;
             auto cert=std::move(survey.domain);
@@ -872,7 +896,7 @@ private:
         const double upper=std::max(9.0,
             top_absolute-new_bed.bottom_m-0.055);
         auto survey=r14::certify(center,rev,sample,witness,upper,
-                                  b.spacing_m);
+                                  b.spacing_m,&r14_basin_incremental_[id]);
         ++survey_reasons_["basin_revisions_probed"];
         if(!survey.certified()){
             ++survey_reasons_["basin_remap_"+survey.status];
@@ -967,6 +991,7 @@ private:
         failed_remap_revision_.erase(id);
         unknown_remap_retry_.erase(id);
         r14_basin_caches_.erase(id);
+        r14_basin_incremental_.erase(id);
         ++remapped_basins_;
         ++survey_reasons_["basin_remapped"];
     }
@@ -1190,7 +1215,10 @@ private:
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
     std::set<R14Key> r14_pending_keys_;
+    std::map<R14Key,r14::IncrementalCertificate> r14_incremental_;
+    std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
+    std::map<Id,r14::IncrementalCertificate> r14_basin_incremental_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> r14_uncrossed_invalid_;
