@@ -134,11 +134,57 @@ public:
             states_.try_emplace(p.id);
         }
         report.spatial_cells=occupied.cells();
-        // Column concentration per material, 3D-layer indexed. No global grid.
-        std::map<std::pair<SpatialCell,Id>,Litres> column;
+        // Pressure integration is geometric, not an integer-litre owner.
+        // The old center-only deposit charged every 640 L flattened sheet
+        // to one 0.25 m2 column: 2.56 m artificial head per parcel, causing
+        // hundreds of energy clamps and stationary rock contacts on real GPU.
+        // Project each 3D ellipsoid over its SDF-approved XZ footprint;
+        // distribute its *entire* physical volume across overlapping cells
+        // with normalized ellipsoid thickness weights. This is ephemeral
+        // acceleration sampling; Core continues to own exact integer litres.
+        std::map<std::pair<SpatialCell,Id>,double> column;
+        std::map<std::uint64_t,std::map<SpatialCell,double>> footprints;
         for(const auto& p:core_.parcels_){
-            const auto key=std::make_pair(spatial_cell(p.position_m),p.material);
-            column[key]=add_exact(column[key],p.litres);
+            const auto center=spatial_cell(p.position_m);
+            const double rx=p.half_axes_m.x,rz=p.half_axes_m.z;
+            const int lo_x=spatial_cell(p.position_m-Vec3{rx,0,0}).x;
+            const int hi_x=spatial_cell(p.position_m+Vec3{rx,0,0}).x;
+            const int lo_z=spatial_cell(p.position_m-Vec3{0,0,rz}).z;
+            const int hi_z=spatial_cell(p.position_m+Vec3{0,0,rz}).z;
+            std::vector<std::pair<SpatialCell,double>> weighted;
+            double sum=0.0;
+            for(int x=lo_x;x<=hi_x;++x)
+                for(int z=lo_z;z<=hi_z;++z){
+                    const double left=std::max(p.position_m.x-rx,
+                                              x*kCellMetres);
+                    const double right=std::min(p.position_m.x+rx,
+                                              (x+1)*kCellMetres);
+                    const double near=std::max(p.position_m.z-rz,
+                                              z*kCellMetres);
+                    const double far=std::min(p.position_m.z+rz,
+                                              (z+1)*kCellMetres);
+                    if(right<=left || far<=near)continue;
+                    const double dx=((left+right)*0.5-p.position_m.x)/rx;
+                    const double dz=((near+far)*0.5-p.position_m.z)/rz;
+                    const double thickness=std::sqrt(std::max(
+                        0.0,1.0-dx*dx-dz*dz));
+                    const double weight=(right-left)*(far-near)*thickness;
+                    if(weight<=0.0)continue;
+                    weighted.push_back({{x,center.y,z},weight});
+                    sum+=weight;
+                }
+            auto& footprint=footprints[p.id];
+            if(sum<=0.0){
+                footprint[center]=static_cast<double>(p.litres);
+                column[{center,p.material}]+=static_cast<double>(p.litres);
+            }else{
+                for(const auto& [cell,weight]:weighted){
+                    const double portion=static_cast<double>(p.litres)*
+                        weight/sum;
+                    footprint[cell]+=portion;
+                    column[{cell,p.material}]+=portion;
+                }
+            }
         }
         report.pressure_cells=column.size();
 
@@ -184,10 +230,23 @@ public:
                 acceleration=acceleration-normal*dot(acceleration,normal);
                 // Pressure/concentration head gradient in neighboring
                 // material-specific local columns, only through known air.
+                const auto own=footprints.find(p.id);
+                auto own_litres=[&](SpatialCell cell)->double{
+                    if(own==footprints.end())return 0.0;
+                    const auto at=own->second.find(cell);
+                    return at==own->second.end()?0.0:at->second;
+                };
+                const bool confined=stream_growth_enabled_ &&
+                    (state.blocked_contact_ticks>0 ||
+                     state.channel_shape_locked);
                 auto head=[&](SpatialCell cell)->double{
                     const auto it=column.find({cell,p.material});
-                    return it==column.end()?0.0:
-                        static_cast<double>(it->second)/(1000.0*kCellMetres*kCellMetres);
+                    const double total=it==column.end()?0.0:it->second;
+                    // A solitary unconstrained parcel cannot accelerate
+                    // sideways from its own centroid distribution.
+                    const double effective=confined?total:
+                        std::max(0.0,total-own_litres(cell));
+                    return effective/(1000.0*kCellMetres*kCellMetres);
                 };
                 const auto cell=spatial_cell(p.position_m);
                 auto open_face=[&](int dx,int dz)->bool{
@@ -243,17 +302,13 @@ public:
                 // When at least two parcels overlap, the total physical
                 // column head (not a synthetic impulse) provides the
                 // hydrostatic stress that pushes the leading fluid edge.
-                const double own_head=static_cast<double>(p.litres)/
-                    (1000.0*squared);
+                const double own_head=own_litres(cell)/(1000.0*squared);
                 // Contact at a measured narrow wall also creates
                 // asymmetric stress within a single deformed liquid
                 // body. A free solitary parcel has no self-pressure
                 // acceleration, but a SDF-supported physically confined
                 // body may convert its measured column head to tangential
                 // motion without penetrating the wall.
-                const bool confined=stream_growth_enabled_ &&
-                    (state.blocked_contact_ticks>0 ||
-                     state.channel_shape_locked);
                 const double neighboring_ownership_head=
                     (local_head>own_head+1e-9 || confined)?
                         local_head:0.0;
