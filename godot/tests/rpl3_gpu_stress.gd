@@ -145,6 +145,49 @@ func _complete_focal_stability(reason:String,code:int)->void:
         return
     if runtime.rpl_diagnostic_layer!=null:
         report["rpl3_render"]=runtime.rpl_diagnostic_layer.get_report()
+    var render:Dictionary=report.get("rpl3_render",{})
+    if render.get("geometry","")!="connected_sdf_clipped_surface" or (
+            int(render.get("surface_rebuilds",0))<1 or
+            int(render.get("surface_sdf_queries",0))<1 or
+            int(render.get("surface_triangles",0))<1):
+        super._finish("RPL3_CONNECTED_SDF_SURFACE_NOT_PUBLISHED",35)
+        return
+    if runtime.rpl_diagnostic_layer.get("_water")!=runtime.fluid_layer.lake_material():
+        super._finish("RPL3_WATER_MATERIAL_INCONSISTENT",36)
+        return
+    var connected_heads_checked:int=0
+    for basin:Dictionary in last.get("basins",[]):
+        var surface:Dictionary=runtime.session.rpl3_surface_cells(String(
+                basin.get("id","")))
+        if not bool(surface.get("known",false)) or (
+                bool(surface.get("truncated",true))):
+            continue
+        var cells:Array=surface.get("cells",[])
+        if cells.is_empty():
+            continue
+        var probes:=PackedVector3Array()
+        var head:float=float(surface.get("head_m",0.0))
+        if absf(head-float(basin.get("head_m",0.0)))>0.00001:
+            super._finish("RPL3_SURFACE_HEAD_DIVERGED_FROM_OWNER",37)
+            return
+        for i in range(mini(8,cells.size())):
+            var center:Vector2=cells[i]
+            probes.append(Vector3(center.x,head,center.y))
+        var sdf:PackedFloat32Array=runtime.session.rpl3_batch_probe(
+                runtime.world,probes)
+        if sdf.size()!=probes.size():
+            super._finish("RPL3_SURFACE_SDF_UNKNOWN",38)
+            return
+        for value:float in sdf:
+            if is_nan(value) or is_inf(value):
+                super._finish("RPL3_SURFACE_SDF_UNKNOWN",38)
+                return
+            if value>0.02:
+                connected_heads_checked+=1
+    report["rpl3_surface_known_free_samples"]=connected_heads_checked
+    if connected_heads_checked==0:
+        super._finish("RPL3_SURFACE_NO_KNOWN_FREE_WET_SAMPLES",39)
+        return
     var evidence_dir:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
     if not evidence_dir.is_empty():
         await process_frame
