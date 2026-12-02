@@ -1102,11 +1102,24 @@ private:
         const bool dense=core_.parcels().size()>=160;
         const std::size_t max_merges=dense?20u:6u;
         const std::size_t max_attempts=dense?88u:24u;
+        // In the 469-parcel GPU jam, 88 failed SDF merge attempts were
+        // consistently spent on the SAME first few crowded parcels.
+        // Rotate the candidate window across ALL physical stream patches.
+        // Ordering affects bounded CPU work only; SDF remains authoritative.
+        std::vector<std::pair<SpatialCell,std::uint64_t>> ordered;
+        ordered.reserve(candidates.size());
+        for(const auto& [cell,ids]:neighbors)
+            for(const auto id:ids)ordered.emplace_back(cell,id);
         std::set<std::uint64_t> consumed;
-        for(const auto& [cell,ids]:neighbors) {
+        const std::size_t start=ordered.empty()?0:
+            static_cast<std::size_t>(coalesce_round_robin_%ordered.size());
+        std::size_t processed=0;
+        for(;processed<ordered.size();++processed) {
             if(report.coalesced>=max_merges ||
                report.coalesce_attempts>=max_attempts)break;
-            for(const auto first:ids) {
+            const auto& [cell,first]=ordered[(start+processed)%ordered.size()];
+            if(consumed.contains(first))continue;
+            {
                 if(consumed.contains(first))continue;
                 const auto& p=candidates.at(first);
                 const auto state=motion_.states().find(first);
@@ -1159,10 +1172,12 @@ private:
                                 if(report.coalesce_attempts>=max_attempts)break;
                             }
                         }
-                if(report.coalesced>=max_merges ||
-                   report.coalesce_attempts>=max_attempts)break;
             }
         }
+        // Advance even if no candidate was geometrically mergeable.
+        // This prevents a single obstructed section exhausting the same
+        // 88 SDF attempts forever while another physical channel starves.
+        coalesce_round_robin_+=processed+11;
         // Subdivide only an actually blocked moving owner in known geometry;
         // failed probes do not debit water or fragment anything.
         // Deterministic fair rotation: the previous two oldest IDs could
@@ -1345,6 +1360,7 @@ private:
     std::map<Id,Litres> received_litres_;
     std::map<Id,std::map<Id,Litres>> received_from_outlet_;
     std::uint64_t revision_=0,tick_=0,next_basin_=1;
+    std::uint64_t coalesce_round_robin_=0;
     std::uint64_t last_edit_tick_=0;
     std::uint64_t last_openings_checked_revision_=
         std::numeric_limits<std::uint64_t>::max();
