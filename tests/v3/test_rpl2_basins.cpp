@@ -203,7 +203,7 @@ int main(){
                           geometry.area_m2;
         assert(area>2.0&&area<=2.7+1e-9);
         assert(std::abs(wide.core().opening("rpl:lake-opening:0").
-                        geometry.throat.y-(origin.head-1.75))<1e-9);
+                        geometry.throat.y-(origin.head-2.75))<1e-9);
         // A shallow semicircular test misses a physically open horizontal
         // channel with submerged vertical clearance. The RPL3 10x source
         // must certify real slit area, not leave 10x at the 1x 0.27m².
@@ -217,11 +217,22 @@ int main(){
                               geometry;
         assert(std::abs(certified.throat.y-(origin.head-1.75))<1e-9);
         assert(certified.area_m2>=0.99&&certified.area_m2<2.0);
+        // Reject an invented deeper outlet when the excavated lower
+        // channel is actually solid; same bounded SDF geometry both modes.
+        auto deep_rock=[&](Vec3 p,std::uint64_t)
+            ->std::optional<double>{
+            return p.y>=origin.head-1.75-0.001?100.0:-1.0;
+        };
+        auto blocked_below=ReservoirSystem(origin,
+            {"hydro:water",1000,1},{"hydro:lava",3000,15},128,1);
+        assert(blocked_below.on_edit(margin,1.5,false,7,deep_rock)==1);
+        assert(std::abs(blocked_below.core().opening("rpl:lake-opening:0").
+                        geometry.throat.y-(origin.head-1.75))<1e-9);
         auto reference=ReservoirSystem(origin,
             {"hydro:water",1000,1},{"hydro:lava",3000,15},128,1);
         assert(reference.on_edit(margin,1.5,false,7,dry)==1);
         assert(std::abs(reference.core().opening("rpl:lake-opening:0").
-                        geometry.throat.y-(origin.head-1.75))<1e-9);
+                        geometry.throat.y-(origin.head-2.75))<1e-9);
         assert(std::abs(reference.core().opening("rpl:lake-opening:0").
                         geometry.area_m2-0.27)<1e-9);
         auto narrow=[](Vec3 p,std::uint64_t)->std::optional<double>{
