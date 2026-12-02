@@ -167,16 +167,20 @@ public:
             const int sector=static_cast<int>(
                 std::llround(std::atan2(dz,dx)*180.0/pi/8.0));
             const Id id="rpl:lake-opening:"+std::to_string(sector);
-            // Always discharge from the lowest ACTUALLY SDF-OPEN
-            // connected shoreline cut. The former shallow-first search
-            // could trap both 1x and 10x water below a later real B mouth.
-            // Stress scaling never changes the location or physical head.
-            // A solid or UNKNOWN lower channel cannot be selected.
-            for(double depth:{1.75,1.25,0.75,0.35}){
+            // The ordinary 1.5m-radius brush centred around lake head
+            // -1.5m can expose SDF-open channels BELOW the former 1.75m
+            // arbitrary search limit. If omitted, the static source uses
+            // a shallow throttle and B reaches its REAL exterior lip too
+            // late despite adequate rock excavation. Search from deep to
+            // shallow in BOTH 1x and 10x; nothing is opened by the numeric
+            // stress flag. Every depth including the SHORT external mouth
+            // must be revisioned SDF known free.
+            for(double depth:{2.75,2.25,1.75,1.25,0.75,0.35}){
                 const double y=recipe_.head-depth;
                 const Vec3 a{lake_edge.x,y,lake_edge.z};
                 const Vec3 b{outside.x,y,outside.z};
-                if(!open_line(a,b,revision,sample))continue;
+                if(!open_line(a,b+outward*0.12,revision,sample))
+                    continue;
                 // The entire lake->outside route is certified directly,
                 // but the RPL0 emitter contains only a SHORT physical lip.
                 Opening opening;
