@@ -1141,9 +1141,16 @@ private:
                                 // emitter. A valid coalescence must have
                                 // free SDF and no collision with bystanders.
                                 ++report.coalesce_attempts;
-                                if((dense && motion_.coalesce_supported(
-                                        first,second,rev,sample)) ||
-                                   motion_.coalesce(first,second,rev,sample)){
+                                // Never fall back to the legacy spherical
+                                // merge in a dense supported RPL3 stream.
+                                // That path produced 960L rock-embedded
+                                // boulders on real GPU, blocking the B inlet.
+                                // Keep two legitimate independent parcels
+                                // when no safe SDF-proved sheet fits.
+                                if((dense ? motion_.coalesce_supported(
+                                           first,second,rev,sample)
+                                          : motion_.coalesce(
+                                           first,second,rev,sample))){
                                     consumed.insert(first);
                                     consumed.insert(second);
                                     ++report.coalesced;
