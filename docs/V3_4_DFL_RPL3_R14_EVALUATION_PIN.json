@@ -8,10 +8,10 @@
     "native_run": 46858689150,
     "gpu_comparison_run": 46860099057
   },
-  "native_commit": "849c1217d4b4f03ca5905c31c570a2bef517cc2d",
-  "native_run": 46873401919,
-  "native_artifact_id": 15599928135,
-  "native_sha256": "8EFCFC691B82D149877B469635A88410DBD2BEAF218D175E00290525F34D3175",
+  "native_commit": "0bc578269fbf90d7a2b8030d0556d27721ed0f4f",
+  "native_run": 46889093706,
+  "native_artifact_id": 15609156104,
+  "native_sha256": "F5440C14A6D8A45C2C61FDE1F5E948F5390038FCBA57CEE56738A9471C3976F3",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
   "r14_1x_replay_run": null,
   "r14_10x_replay_run": null,
@@ -24,5 +24,5 @@
     1,
     10
   ],
-  "notes": "RPL3-R14 GCC/MSVC plus Native Windows and Godot parser PASS Action 46873401919 commit 849c1217d4b4f03ca5905c31c570a2bef517cc2d. RPL2 physical real GPU job in progress; dedicated R14 exact 36-edits 233s replays and R13 1x/10x regression pending. No human approval."
+  "notes": "R14 G4 Native/GCC/MSVC/Godot PASS, real GPU normal edit Action 46889093706 PASS: 2 basins, B emitted 1262 L and C received 45 L, ledger exact. Evidence artifact 15609516335. Four dedicated same-DLL 1x/10x regression and human36 233s jobs still pending; human NOT_ISSUED. Do not promote before all four gates."
 }
