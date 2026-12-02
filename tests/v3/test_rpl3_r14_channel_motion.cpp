@@ -154,6 +154,58 @@ int main(){
                                      .blocked_contact_ticks<<"\n";
     }
     assert(total_deformations>0 && squeezed && crossed && lock_seen);
+    // F9-density focal: an individual 640L sheet is wider than the
+    // certified 54cm throat at the normal supported height. Never teleport
+    // or emit it through solid: record whether it legitimately deforms,
+    // remains SDF-constrained, or is blocked for >100 real movement ticks.
+    // Unlike the small-channel PASS, this is a diagnostic of large scale
+    // limits, not a demand for an impossible 640L rigid-body crossing.
+    {
+        Core heavy(64,1);
+        heavy.add_material({"hydro:water",1000,1});
+        Reservoir lake;
+        lake.id="heavy-source";lake.material="hydro:water";
+        lake.capacity=Capacity({{0,0},{1,10000},{2,20000},{3,30000}});
+        lake.litres=26000;lake.terrain_revision=7;
+        heavy.add_reservoir(lake);
+        Opening mouth=inlet;
+        mouth.id="large-physical-jet";
+        mouth.source="heavy-source";
+        mouth.area_m2=3.5;
+        mouth.max_lps=20000;
+        mouth.target_parcel_litres=640;
+        heavy.add_opening(mouth);
+        for(int n=0;n<8;++n){
+            const auto em=heavy.step(0.05,7,terrain);
+            assert(em.parcels_spawned==1);
+            assert(heavy.audit("hydro:water").exact());
+        }
+        heavy.close_opening(mouth.id);
+        const Litres exact=heavy.audit("hydro:water").parcels;
+        MotionCore thick(heavy);
+        thick.enable_stream_growth(true);
+        std::size_t max_blocked=0,all_morphs=0,limited=0;
+        double furthest=-100.0;
+        for(int t=0;t<145;++t){
+            const auto q=thick.step(0.05,7,terrain);
+            assert(heavy.audit("hydro:water").exact());
+            assert(heavy.audit("hydro:water").parcels==exact);
+            assert(q.terrain_conflicts==0);
+            all_morphs+=q.narrowing_morphs;
+            limited+=q.energy_limited;
+            for(const auto& p:heavy.parcels()){
+                max_blocked=std::max<std::size_t>(max_blocked,
+                    thick.state(p.id).blocked_contact_ticks);
+                furthest=std::max(furthest,p.position_m.z);
+            }
+        }
+        std::cout<<"R14_LARGE_PARCEL_SDF_DIAG litres="<<exact
+                 <<" bodies="<<heavy.parcels().size()
+                 <<" max_blocked_ticks="<<max_blocked
+                 <<" morphs="<<all_morphs
+                 <<" energy_limited_ticks="<<limited
+                 <<" max_z="<<furthest<<"\\n";
+    }
     std::cout<<"RPL3_R14_NARROW_FLOW_PASS morphs="<<total_deformations
              <<" parcels="<<c.parcels().size()<<" litres="<<original<<"\n";
 }
