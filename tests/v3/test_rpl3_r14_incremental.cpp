@@ -58,6 +58,31 @@ int main(){
     }
     assert(repeat.domain.capacity.back().litres==
            result.domain.capacity.back().litres);
+    // Retention is a separate certificate: fully surveyed lower closed
+    // slices may contain water while the upper exterior remains pending.
+    // Their volume must not include an unresolved breached frontier.
+    {
+        r14::RevisionCache cache_retained(7);
+        r14::IncrementalCertificate prefix;
+        bool retained_seen=false;
+        for(int n=0;n<5000;++n){
+            cache_retained.next_frame(450);
+            const auto partial=r14::certify({0,1.3,0},7,bowl,
+                    cache_retained,9.0,0.75,&prefix);
+            if(partial.retained_certified()){
+                retained_seen=true;
+                assert(!partial.certified());
+                assert(!partial.domain.physical_sill);
+                assert(!partial.domain.open_boundary);
+                assert(partial.domain.spill_edges.empty());
+                assert(partial.domain.capacity.back().litres>0);
+                assert(partial.domain.top_m>=partial.domain.bottom_m);
+                break;
+            }
+            if(partial.certified())break;
+        }
+        assert(retained_seen);
+    }
     // Even after partial work, one edit invalidates the SDF and resets the
     // entire frontier. A new geological state can never inherit old rock.
     auto lower=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
