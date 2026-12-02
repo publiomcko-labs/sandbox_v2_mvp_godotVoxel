@@ -52,6 +52,31 @@ static void mass_ok(const Core& c){
     }
 }
 int main(){
+    // Full ellipse geometry must determine RPL3 source backpressure.
+    // A 100L flat sheet can sit above another without its enclosing
+    // equivalent sphere being disjoint. A center-only bin query would
+    // also miss the x-overlap where each center lies outside the other
+    // ellipsoid but their physical footprints intersect.
+    {
+        Parcel first;
+        first.id=1;first.material="hydro:water";first.litres=100;
+        first.position_m={0,0.5,0};
+        first.half_axes_m={0.6,0.13,0.306};
+        SpatialIndex index;
+        index.insert(first);
+        Parcel above=first;
+        above.id=2;above.position_m.y+=0.27;
+        assert(!index.clear_for(above)); // enclosing spheres overlap
+        assert(index.clear_for_ellipsoid(above)); // physical bodies do not
+        Parcel overlap=first;
+        overlap.id=3;overlap.position_m.y+=0.20;
+        assert(!index.clear_for_ellipsoid(overlap));
+        Parcel side=first;
+        side.id=4;side.position_m.x+=0.75;
+        assert(!index.clear_for_ellipsoid(side));
+        side.position_m.x=1.25;
+        assert(index.clear_for_ellipsoid(side));
+    }
     // Free fall is semi-implicit, the lateral jet retains its x inertia.
     {
         Core c(32,1);source(c);
