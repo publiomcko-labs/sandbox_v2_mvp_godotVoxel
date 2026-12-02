@@ -41,6 +41,7 @@ int main(){
     MotionCore motion(c);
     motion.enable_stream_growth(true);
     bool squeezed=false,crossed=false,lock_seen=false;
+    bool first_invalid_reported=false;
     std::size_t total_deformations=0;
     const Litres original=c.audit("hydro:water").parcels;
     for(int t=0;t<260;++t){
@@ -49,6 +50,38 @@ int main(){
         assert(c.audit("hydro:water").exact());
         assert(c.audit("hydro:water").parcels==original);
         for(const auto& p:c.parcels()){
+            if(!first_invalid_reported){
+                const auto a=p.half_axes_m;
+                const std::array<Vec3,17> offset={
+                    Vec3{},Vec3{a.x,0,0},Vec3{-a.x,0,0},
+                    Vec3{0,a.y,0},Vec3{0,-a.y,0},
+                    Vec3{0,0,a.z},Vec3{0,0,-a.z},
+                    Vec3{a.x*.7,a.y*.7,0},Vec3{-a.x*.7,a.y*.7,0},
+                    Vec3{a.x*.7,-a.y*.7,0},Vec3{-a.x*.7,-a.y*.7,0},
+                    Vec3{0,-a.y*.7,a.z*.7},Vec3{0,-a.y*.7,-a.z*.7},
+                    Vec3{a.x*.70710678,0,a.z*.70710678},
+                    Vec3{-a.x*.70710678,0,a.z*.70710678},
+                    Vec3{a.x*.70710678,0,-a.z*.70710678},
+                    Vec3{-a.x*.70710678,0,-a.z*.70710678}};
+                for(const auto& probe:offset){
+                    const auto sdf=terrain(p.position_m+probe,7);
+                    if(sdf && *sdf<=.002){
+                        std::cerr<<"R14_FIRST_BAD_END t="<<t
+                            <<" id="<<p.id
+                            <<" pos="<<p.position_m.x<<","
+                                <<p.position_m.y<<","
+                                <<p.position_m.z
+                            <<" probe="<<probe.x<<","
+                                <<probe.y<<","<<probe.z
+                            <<" sdf="<<*sdf
+                            <<" axes="<<a.x<<","<<a.y<<","<<a.z
+                            <<" phase="<<static_cast<int>(
+                                motion.state(p.id).phase)<<"\\n";
+                        first_invalid_reported=true;
+                        break;
+                    }
+                }
+            }
             const auto& state=motion.state(p.id);
             if(state.channel_shape_locked){
                 lock_seen=true;
