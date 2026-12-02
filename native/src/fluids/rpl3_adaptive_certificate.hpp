@@ -335,13 +335,53 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
             if(cache.pending_budget())return status("PENDING_BUDGET");
             if(unresolved)return status("PENDING_EXTERNAL");
             if(any){
-                // Do not count the first breached layer's outside air as
-                // the finite owner. Preserve bounded wet slices ONLY.
-                if(result.domain.capacity.size()>2 &&
-                   result.domain.slices.size()>=2){
-                    result.domain.capacity.pop_back();
-                    result.domain.slices.pop_back();
+                // The first breached slice contains *outside* air and is
+                // never finite owner capacity. Retain only the last truly
+                // bounded footprint, then integrate its SDF-known interior
+                // vertically to a hydraulic mouth above the true crest.
+                // Thus head may exceed the real lip without inventing
+                // exterior volume, while C(h) remains monotone.
+                if(result.domain.capacity.size()<3 ||
+                   result.domain.slices.size()<2)
+                    return status("PENDING_BELOW_FIRST_CLOSED_SLICE");
+                result.domain.capacity.pop_back();
+                result.domain.slices.pop_back();
+                const auto retained=result.domain.slices.back().centers_xz;
+                double last=result.domain.capacity.back().head_m;
+                auto volume=result.domain.capacity.back().litres;
+                const double upper=std::max(last+0.25,
+                                            result.domain.spill_head_m+0.35);
+                for(double h=last+0.20;h<upper+0.21;h+=0.20){
+                    if(h>upper+0.0001)h=upper;
+                    std::size_t wet=0;
+                    sandbox::fluids::DomainFootprint footprint;
+                    footprint.head=h;
+                    for(const auto& [wx,wz]:retained){
+                        auto interior=cache.at(Vec3{wx,h-spacing*0.08,wz},
+                                               revision,sdf);
+                        if(!interior)
+                            return status(cache.pending_budget()?
+                                          "PENDING_BUDGET":"PENDING_UNKNOWN");
+                        if(*interior<=0.08)continue;
+                        ++wet;
+                        footprint.centers_xz.emplace_back(wx,wz);
+                    }
+                    if(wet==0)return status("PENDING_INTERIOR_AT_SPILL");
+                    const double d=std::min(0.20,h-last);
+                    const auto increment=static_cast<sandbox::fluids::Litres>(
+                        std::llround(static_cast<double>(wet)*
+                                      spacing*spacing*d*1000.0));
+                    if(increment<=0)return status("PENDING_ZERO_SLICE");
+                    volume=sandbox::fluids::checked_sum(volume,increment);
+                    result.domain.capacity.push_back({h,volume});
+                    footprint.connected_volume=volume;
+                    result.domain.slices.push_back(std::move(footprint));
+                    last=h;
+                    if(h>=upper-0.0001)break;
                 }
+                result.domain.wet_connected_cells.clear();
+                result.domain.top_m=result.domain.capacity.back().head_m;
+                result.domain.state="r14_spill_bounded";
                 return status("SPILL_CERTIFIED");
             }
         }
