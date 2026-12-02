@@ -164,6 +164,33 @@ public:
     bool r14_mouth_invalid(const Id& id)const{
         return r14_uncrossed_invalid_.contains(id);
     }
+    // An exterior SDF certificate proves a continuous path to the last
+    // physically sampled OUTSIDE crossing, not just the first rock saddle.
+    // A parcel merely 0.5m beyond an upstream basin lip can still be inside
+    // the same owned water component. Only record a genuine external
+    // departure after its centre crosses this witnessed exterior section,
+    // along its sampled outgoing direction and near that actual corridor.
+    // This is a receipt classifier, not a force, teleport or outlet.
+    static bool crossed_exterior_witness(
+        const std::vector<std::array<double,3>>& path,
+        Vec3 center,Vec3 half_axes){
+        if(path.size()<2)return false;
+        const auto& prev=path[path.size()-2];
+        const auto& last=path.back();
+        Vec3 outward{last[0]-prev[0],0,last[2]-prev[2]};
+        const double span=outward.norm();
+        if(!std::isfinite(span)||span<0.1)return false;
+        outward=outward*(1.0/span);
+        const Vec3 delta{center.x-last[0],0,center.z-last[2]};
+        const double forward=dot(delta,outward);
+        if(!std::isfinite(forward)||
+           forward<std::max(0.12,0.15*std::min(
+               half_axes.x,half_axes.z)))return false;
+        const double lateral=(delta-outward*forward).norm();
+        return std::isfinite(lateral)&&
+               lateral<=std::max(0.75,2.0*std::max(
+                   half_axes.x,half_axes.z));
+    }
     void set_revision(std::uint64_t revision){revision_=revision;}
     bool edit_would_overlap_water(Vec3 p,double radius)const{
         for(const auto& parcel:core_.parcels())
@@ -450,11 +477,27 @@ public:
                                           outward);
                     const double threshold=std::max(
                         parent.spacing_m,2.0*parcel.half_axes_m.x);
-                    if(past>threshold &&
-                       !inside_connected(parent,parcel.position_m,1.0) &&
-                       certify_line(mouth.exit,parcel.position_m,
-                                    revision,sample)==GeometryState::Free)
-                        confirmed_departure_.insert(parcel.id);
+                    const auto path=spill_outlet_paths_.find(
+                        parcel.source_opening);
+                    // The measured rock crest may be 12m INSIDE the same
+                    // basin's connected wet extent (G15 GPU B2 at x91,
+                    // certified exterior at x103). An oriented crossing
+                    // of that crest is NOT departure from basin ownership.
+                    // Use the separately proved exterior SDF witness,
+                    // never a numerical offset from the nominal lip.
+                    const bool exterior=path!=spill_outlet_paths_.end() &&
+                        crossed_exterior_witness(path->second,
+                            parcel.position_m,parcel.half_axes_m);
+                    if(past>threshold && exterior &&
+                       !inside_connected(parent,parcel.position_m,1.0)){
+                        const auto& last=path->second.back();
+                        const Vec3 witnessed{
+                            last[0],parcel.position_m.y,last[2]};
+                        if(certify_line(witnessed,parcel.position_m,
+                                        revision,sample)==
+                           GeometryState::Free)
+                            confirmed_departure_.insert(parcel.id);
+                    }
                 }
             }
             const bool physical_return=origin_basin.empty() ||
