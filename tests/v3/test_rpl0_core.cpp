@@ -224,6 +224,17 @@ int main(){
         assert(c.active_openings()==0);
         assert(c.step(0.05,9,air).reservoir_ticks==0);
         conserved(c);
+        c.repartition_finite_owners("A","B",curve(),curve(),650,10);
+        assert(c.reservoir("A").litres==1300);
+        assert(c.reservoir("B").litres==650);
+        assert(c.reservoir("A").terrain_revision==10);
+        assert(c.reservoir("B").terrain_revision==10);
+        assert(c.opening("B:old").state==OutletState::Sealed);
+        for(int n=0;n<64;++n){
+            const auto q=c.step(0.05,10,air);
+            assert(q.reservoir_ticks==0&&q.parcels_spawned==0);
+            conserved(c);
+        }
     }
     // Mod material segregation survives refused accounting transfer.
     {
