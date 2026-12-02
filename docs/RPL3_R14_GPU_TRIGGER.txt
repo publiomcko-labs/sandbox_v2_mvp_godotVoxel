@@ -1,0 +1,5 @@
+RPL3-R14 dedicated real-GPU acceptance campaign G4
+Native Action: 46889093706
+Native commit: 0bc578269fbf90d7a2b8030d0556d27721ed0f4f
+Native SHA256: F5440C14A6D8A45C2C61FDE1F5E948F5390038FCBA57CEE56738A9471C3976F3
+Required: 1x/10x hydraulic regression and rev36 233s human replays, same DLL; no human acceptance.
