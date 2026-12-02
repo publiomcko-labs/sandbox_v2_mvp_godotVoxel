@@ -91,6 +91,43 @@ int main(){
                owner.litres);
         assert(model.core().audit("hydro:water").exact());
     }
+    // Lower SDF-closed capacity must absorb physical arrivals without an
+    // invented outlet when upper sill/exterior samples are not resident.
+    {
+        auto model=system();
+        model.set_revision(7);
+        auto lip=test_lip(model);
+        lip.id="focal:pending_sill";
+        model.core().add_opening(lip);
+        auto retained_sdf=[](Vec3 p,std::uint64_t rev)
+                ->std::optional<double>{
+            if(p.y>1.70)return std::nullopt;
+            return bowl(p,rev);
+        };
+        auto first=model.step(0.05,7,retained_sdf);
+        assert(first.ledger_exact);
+        model.core().close_opening(lip.id);
+        bool formed=false;
+        for(int n=0;n<400;++n){
+            const auto step=model.step(0.05,7,retained_sdf);
+            assert(step.ledger_exact);
+            if(!model.basins().empty()){
+                formed=true;
+                break;
+            }
+        }
+        if(!formed)
+            std::cerr<<"R14_RETAINED_DIAG reason="
+                     <<model.last_survey_reason()<<"\\n";
+        assert(formed);
+        const auto& basin=model.basins().begin()->second;
+        assert(basin.r14_status!="SPILL_CERTIFIED");
+        assert(basin.outlets.empty());
+        assert(basin.geometry.capacity.size()>=2);
+        assert(basin.geometry.state=="r14_retained_pending");
+        assert(model.core().reservoir(basin.id).litres>0);
+        assert(model.core().audit("hydro:water").exact());
+    }
     {
         auto model=system();
         auto no_data=[](Vec3,std::uint64_t)->std::optional<double>{
