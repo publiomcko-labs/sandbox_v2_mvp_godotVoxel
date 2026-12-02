@@ -258,5 +258,34 @@ int main(){
         assert(!rising.connected_index.contains({27,2,0}));
         assert(rising.connected_index.size()==3);
     }
+    {
+        // A native 20L cold basin's head can coincide with the
+        // solid SDF bed (SDF=0 at y=0). The real arriving parcel at
+        // y=0.2 must be admitted once its indexed wet component matches,
+        // without sampling the solid floor as an alleged contact point.
+        const auto floor=[](Vec3 p,std::uint64_t rev)
+            ->std::optional<double>{
+            if(rev!=17)return std::nullopt;
+            return p.y;
+        };
+        assert(certify_basin_intake({0,0.20,0},0.0,17,floor));
+        assert(certify_basin_intake({0,0.04,0},0.0,17,
+            [](Vec3 p,std::uint64_t)->std::optional<double>{
+                return p.y+1.0;
+            }));
+        assert(!certify_basin_intake({0,0.20,0},0.0,18,floor));
+        assert(!certify_basin_intake({0,0.20,0},0.0,17,
+            [](Vec3,std::uint64_t)->std::optional<double>{
+                return -1.0;
+            }));
+        assert(!certify_basin_intake({0,0.80,0},0.0,17,floor));
+        // A thin rock barrier between the two known-free endpoints
+        // also invalidates the contact, not merely the endpoints.
+        assert(!certify_basin_intake({0,0.4,0},0.0,17,
+            [](Vec3 p,std::uint64_t)->std::optional<double>{
+                if(p.y>0.18&&p.y<0.28)return -1.0;
+                return 2.0;
+            }));
+    }
     std::cout<<"RPL2_BASINS_GCC_MSVC_FOCAL_PASS\n";
 }
