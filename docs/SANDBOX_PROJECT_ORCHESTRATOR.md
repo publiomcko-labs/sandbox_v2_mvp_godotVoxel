@@ -1,5 +1,7 @@
 # Sandbox — protocolo permanente do avaliador/orquestrador
 
+> **Adendo apenas da branch experimental RPL (2026-12-02):** `exp/v3-reservoir-parcels` fechou RPL3 corretiva em `RPL3_AUTOMATED_PASS / HOLD_HUMAN_FLOW_REVIEW`. Evidências: [RPL3_RESULTS](V3_4_DFL_RPL3_CORRECTIVE_RESULTS.md), [pin](V3_4_DFL_RPL3_EVALUATION_PIN.json), [comandos Windows 1x/10x](V3_4_DFL_RPL3_HUMAN_REVIEW.md). A revisão humana NÃO foi concedida. Este adendo **não modifica** a política canônica DFL4-R nem autoriza DFL5 ou promoção para outras branches.
+
 > **Estado vigente:** DFL4 reaberta por FAIL humano. A revisão normativa [DFL4-R](V3_4_DFL_DFL4_GRAVITY_REDESIGN.md) substitui mecanismos incompatíveis da arquitetura anterior. A preservação de checkpoints não implica obrigação de preservar sua implementação: o executor pode substituir subsistemas defeituosos mantendo invariantes e evidências históricas. Ler esta revisão antes de implementar. DFL5 não autorizada.
 
 Este documento é o manual operacional para substituir o agente avaliador/orquestrador sem depender do histórico de conversa, memória privada, contexto anterior ou aviso de esgotamento de contexto. Válido para a evolução Sandbox V3; atualizar as referências quando a linha canônica mudar. Não substitui o contrato arquitetural nem autoriza trabalho fora da solicitação do proprietário.
