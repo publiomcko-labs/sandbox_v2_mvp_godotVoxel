@@ -73,4 +73,21 @@ if($Scenario -eq 'human36'){
     throw "R14_R13_REGRESSION_FAILED dir=$run"
   }
 }
+# Expose physically meaningful backlog in job logs even when the replay's
+# formal status is PASS. The owner must reject persistent old blocked mass.
+[long]$mobileLitres=0
+[long]$blocked100=0
+[int]$blocked100Owners=0
+foreach($parcel in @($m.final.parcels)){
+  $litres=[long]$parcel.litres
+  $mobileLitres+=$litres
+  if([int]$parcel.blocked_contact_ticks -ge 100){
+    $blocked100+=$litres
+    $blocked100Owners++
+  }
+}
+Write-Host "R14_HYDRAULIC_BACKLOG scenario=$Scenario scale=$Scale mobile_litres=$mobileLitres blocked100_litres=$blocked100 blocked100_owners=$blocked100Owners cross_owner_litres=$($m.final.secondary_distinct_owner_received_litres)"
+if($Scenario -eq 'human36'){
+  Write-Host "R14_HUMAN_FLOW_EVIDENCE scale=$Scale 36_edits=$($m.replayed_edit_count) observation_s=$($m.r14_observed_seconds) early_blocked20_litres=$($m.r14_stalled_mobile_litres_early) final_blocked20_litres=$($m.r14_stalled_mobile_litres_final) early_fps=$($m.r14_fps_early) late_min_fps=$($m.r14_fps_late_min) self_return_ratio=$($m.r14_final_self_return_ratio) physical_owners=$($m.r14_certified_owners)"
+}
 Write-Host "RPL3_R14_GPU_PASS scenario=$Scenario scale=$Scale revision=$($m.final.revision) native=$got dir=$run"
