@@ -37,7 +37,7 @@ struct R14IncrementalDomain {
     std::optional<DomainCell> cursor;
     int neighbor=0;
     std::size_t sill_index=0;
-    const std::array<DomainCell,6> adjacent={
+    std::array<DomainCell,6> adjacent={
         DomainCell{1,0,0},DomainCell{-1,0,0},
         DomainCell{0,0,1},DomainCell{0,0,-1},
         DomainCell{0,1,0},DomainCell{0,-1,0}
@@ -83,6 +83,14 @@ struct R14IncrementalDomain {
         // measured and midpoint-certified. Promote only those frontier
         // vertices, retaining every interior visited cell and predecessor.
         if(phase==Phase::Ready && cert.open_boundary && layer<levels){
+            // Reconsider the breached top layer at the larger physical
+            // window. Its old volume MUST NOT be counted twice.
+            if(!cert.slices.empty() &&
+               std::abs(cert.slices.back().head-height())<1e-8 &&
+               cert.capacity.size()>1){
+                cert.slices.pop_back();cert.capacity.pop_back();
+            }
+            cert.wet_connected_cells.clear();
             for(const auto& edge:frontier){
                 if(visited.insert(edge.second).second){
                     predecessor.emplace(edge.second,edge.first);
