@@ -16,6 +16,12 @@ func _record_sample() -> void:
         return
     var now:int=Time.get_ticks_msec()
     var delta:int=now-_last_edit_ms
+    var blocked_volume:int=0
+    var blocked_owners:int=0
+    for parcel:Dictionary in s.get("parcels",[]):
+        if int(parcel.get("blocked_contact_ticks",0))>=20:
+            blocked_volume+=int(parcel.get("litres",0))
+            blocked_owners+=1
     var sample:Dictionary={
         "elapsed_after_edit_s":float(delta)/1000.0,
         "fps":Engine.get_frames_per_second(),
@@ -24,6 +30,19 @@ func _record_sample() -> void:
         "reservoir_litres":s.get("reservoir_litres",0),
         "parcel_litres":s.get("parcel_litres",0),
         "moving":s.get("parcels",[]).size(),
+        "blocked_mobile_litres":blocked_volume,
+        "blocked_mobile_owners":blocked_owners,
+        "r14_revision_cache_evictions":s.get(
+            "r14_revision_cache_evictions",0),
+        "r14_revision_cache_samples":s.get(
+            "r14_revision_cache_samples",0),
+        "r14_retained_visited_cells":s.get(
+            "r14_retained_visited_cells",0),
+        "r14_active_incremental_components":s.get(
+            "r14_active_incremental_components",0),
+        "last_step_coalesced":s.get("last_step_coalesced",0),
+        "last_step_sdf_narrowing_morphs":s.get(
+            "last_step_sdf_narrowing_morphs",0),
         "basins":s.get("basins",[]),
         "openings":s.get("openings",[]),
         "self_return_ratio":s.get("secondary_self_return_ratio",0),
@@ -195,6 +214,10 @@ func _run() -> void:
         late=minf(late,float(v.get("fps",0)))
     report["r14_fps_early"]=early
     report["r14_fps_late_min"]=late
+    report["r14_stalled_mobile_litres_early"]=start_window[0].get(
+        "blocked_mobile_litres",0) if not start_window.is_empty() else 0
+    report["r14_stalled_mobile_litres_final"]=end_window.back().get(
+        "blocked_mobile_litres",0) if not end_window.is_empty() else 0
     report["r14_fps_late_over_early"]=late/maxf(1.0,early)
     var out_dir:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
     if not out_dir.is_empty():
