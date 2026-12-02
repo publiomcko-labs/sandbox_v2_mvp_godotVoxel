@@ -236,12 +236,14 @@ public:
             Vec3 velocity=old_velocity+acceleration*dt;
             double dissipated_head_m=0.0;
             if(supported){
-                const double before=dot(velocity,velocity);
+                // Constraint reaction cancelling normal gravity performs
+                // zero work on an immobile support. Only viscous loss of
+                // the *projected* tangential velocity consumes head.
                 velocity=remove_inward(velocity,normal);
-                // Viscosity dampens tangential motion, never thresholds it to zero.
+                const double tangential_before=dot(velocity,velocity);
                 velocity=velocity*std::exp(-std::min(15.0,
                     0.10*material.viscosity_ratio)*dt);
-                dissipated_head_m+=std::max(0.0,before-
+                dissipated_head_m+=std::max(0.0,tangential_before-
                     dot(velocity,velocity))/(2.0*gravity_mps2);
             }
             // RPL1 has bounded pressure, but an ellipsoid repeatedly hitting
@@ -426,10 +428,14 @@ public:
                     suspend(state,report);continue;
                 }
                 normal=*estimated;
-                const double before_contact=dot(velocity,velocity);
+                // Charge only pre-existing inward momentum actually
+                // dissipated by a travelled impact. An acceleration into
+                // an immobile constraint is a zero-work reaction.
+                const double inward=std::min(0.0,dot(old_velocity,normal));
                 velocity=remove_inward(velocity,normal);
-                dissipated_head_m+=std::max(0.0,before_contact-
-                    dot(velocity,velocity))/(2.0*gravity_mps2);
+                if((safe-start).norm()>0.002)
+                    dissipated_head_m+=(inward*inward)/
+                        (2.0*gravity_mps2);
                 supported=normal.y>0.15;
                 ++report.collisions;
                 const double realized=(safe-start).norm();
