@@ -123,7 +123,7 @@ public:
         // Known samples are immutable for a revision, but cached storage is
         // NOT an unbounded memory obligation. FIFO eviction merely causes a
         // later authoritative re-probe: no missing value becomes SOLID.
-        constexpr std::size_t max_known=120000;
+        constexpr std::size_t max_known=240000;
         if(known_.size()>=max_known && !fifo_.empty()){
             known_.erase(fifo_.front());fifo_.pop_front();++evictions_;
         }
