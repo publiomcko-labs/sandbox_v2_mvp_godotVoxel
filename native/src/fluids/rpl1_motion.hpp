@@ -93,6 +93,7 @@ struct MotionReport {
     std::size_t energy_limited=0,blocked_contacts=0;
     std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
     std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
+    std::size_t narrowing_morphs=0;
     std::size_t reservoir_ticks=0;
 };
 class MotionCore {
@@ -281,6 +282,7 @@ public:
             Vec3 impact=start;
             double vertical_reseat=0.0;
             bool hit=false,unknown=false;
+            bool tried_packed_reshape=false;
             for(int i=1;i<=pieces;++i){
                 ++report.substeps;
                 const Vec3 at=start+movement*(static_cast<double>(i)/pieces)+
@@ -308,6 +310,73 @@ public:
                             safe=raised;
                             continue;
                         }
+                    }
+                }
+                if(verdict==GeometryState::Solid && supported &&
+                   stream_growth_enabled_ && !tried_packed_reshape &&
+                   state.blocked_contact_ticks>=3 &&
+                   (core_.tick_+p.id)%4==0){
+                    tried_packed_reshape=true;
+                    // Dense physical water column, not a timer or a target
+                    // receiver, supplies the hydrostatic head to narrow a
+                    // supported sheet. A solitary parcel cannot climb rock.
+                    const auto local=column.find({
+                        spatial_cell(start),p.material});
+                    const double depth=local==column.end()?0.0:
+                        static_cast<double>(local->second)/
+                        (1000.0*kCellMetres*kCellMetres);
+                    const double previous=p.half_axes_m.y;
+                    if(depth>2.0*previous+0.08){
+                        const double r=equivalent_radius(p.litres);
+                        const double cubic=r*r*r;
+                        const double ratio=p.half_axes_m.x/
+                            std::max(0.01,p.half_axes_m.z);
+                        bool adapted=false;
+                        for(const double factor:{1.35,1.80,2.50,3.0}){
+                            const double h=std::min({
+                                0.65,previous*factor,depth*0.52});
+                            if(h<=previous+0.018)continue;
+                            for(const double aspect_factor:{1.0,0.75,1.25}){
+                                const double aspect=std::clamp(
+                                    ratio*aspect_factor,0.35,2.6);
+                                const double horizontal=cubic/h;
+                                const Vec3 axes={
+                                    std::sqrt(horizontal*aspect),h,
+                                    std::sqrt(horizontal/aspect)};
+                                if(axes.x>0.90 || axes.z>0.90)continue;
+                                Parcel narrower=p;
+                                narrower.half_axes_m=axes;
+                                const double rise=h-previous;
+                                const Vec3 mid=safe+Vec3{0,rise*0.5,0};
+                                const Vec3 new_safe=safe+Vec3{0,rise,0};
+                                const Vec3 new_at=at+Vec3{0,rise,0};
+                                Parcel halfway=p;
+                                halfway.half_axes_m=
+                                    (p.half_axes_m+axes)*0.5;
+                                if(body_state(halfway,mid,revision,query,
+                                              0.002)!=GeometryState::Free ||
+                                   body_state(narrower,new_safe,revision,
+                                              query,0.002)!=GeometryState::Free ||
+                                   body_state(narrower,
+                                              (new_safe+new_at)*0.5,revision,
+                                              query,0.002)!=GeometryState::Free ||
+                                   body_state(narrower,new_at,revision,
+                                              query,margin)!=GeometryState::Free)
+                                    continue;
+                                // Each accepted deformation preserves
+                                // ellipsoid volume exactly. The rising
+                                // centre keeps the rock-contact bottom at
+                                // its original SDF-certified elevation.
+                                p.half_axes_m=axes;
+                                vertical_reseat+=rise;
+                                safe=new_at;
+                                ++report.narrowing_morphs;
+                                adapted=true;
+                                break;
+                            }
+                            if(adapted)break;
+                        }
+                        if(adapted)continue;
                     }
                 }
                 if(verdict==GeometryState::Unknown){unknown=true;break;}
