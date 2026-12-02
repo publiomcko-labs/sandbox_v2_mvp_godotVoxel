@@ -1310,20 +1310,20 @@ public:
         joined.channel_shape_locked=true;
         joined.supported=prior_a.supported&&prior_b.supported;
         joined.surface_normal=normalized_or(
-            prior_a.surface_normal*a+prior_b.surface_normal*b);
+            prior_a.surface_normal*w+prior_b.surface_normal*v);
         joined.realized_transport_mps=
-            prior_a.realized_transport_mps*a+
-            prior_b.realized_transport_mps*b;
+            prior_a.realized_transport_mps*w+
+            prior_b.realized_transport_mps*v;
         // A merge is not a physical departure or a new birth. Do not
         // reset contact age to zero just because two integer owners
         // became one: the mobile backlog diagnostic must reflect age
         // of the actual conserved water, not churn of parcel IDs.
         joined.blocked_contact_ticks=static_cast<std::uint32_t>(
-            std::llround(prior_a.blocked_contact_ticks*a+
-                         prior_b.blocked_contact_ticks*b));
+            std::llround(prior_a.blocked_contact_ticks*w+
+                         prior_b.blocked_contact_ticks*v));
         joined.quiet_contact_ticks=static_cast<std::uint32_t>(
-            std::llround(prior_a.quiet_contact_ticks*a+
-                         prior_b.quiet_contact_ticks*b));
+            std::llround(prior_a.quiet_contact_ticks*w+
+                         prior_b.quiet_contact_ticks*v));
         *ia=combined;
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;}));
