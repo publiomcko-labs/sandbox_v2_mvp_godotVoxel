@@ -221,8 +221,27 @@ public:
                 // its exact half-metre bin contains little water.
                 connected_depth_m=std::max({local_head,right,left,
                                             front,back});
-                const Vec3 gradient{(right-left)/(2*kCellMetres),0,
-                                    (front-back)/(2*kCellMetres)};
+                // Reconstruct pressure inside the occupied half-metre
+                // cell, not solely from its two OUTSIDE neighbors. The
+                // old centered difference was exactly zero when all
+                // overlapping parcels occupied one cell and both adjacent
+                // cells were empty; 1.6 m3 could then sit at the throat
+                // indefinitely despite measurable hydraulic head. A
+                // bounded quadratic finite-volume reconstruction gives
+                // the leading edge a downstream force and the trailing
+                // edge an upstream force, without specifying any route.
+                // Each neighbor head is already blocked if its actual
+                // SDF face is not proven free.
+                const Vec3 offset{
+                    p.position_m.x-kCellMetres*(cell.x+0.5),0,
+                    p.position_m.z-kCellMetres*(cell.z+0.5)};
+                const double squared=kCellMetres*kCellMetres;
+                const Vec3 gradient{
+                    (right-left)/(2*kCellMetres)+
+                      (right-2*local_head+left)*offset.x/squared,
+                    0,
+                    (front-back)/(2*kCellMetres)+
+                      (front-2*local_head+back)*offset.z/squared};
                 Vec3 pressure=gradient*(-gravity_mps2*0.75);
                 pressure=pressure-normal*dot(pressure,normal);
                 const double limit=12.0;
