@@ -571,10 +571,13 @@ private:
                                     const sandbox::fluids::DomainCertificate& cert,
                                     double joined_head,std::uint64_t rev,
                                     Sampler&& sample){
-        const double wet_y=joined_head-0.10;
-        if(!std::isfinite(wet_y) ||
-           wet_y<=std::max(base.bottom_m,other.bottom_m)+0.20 ||
+        const double floor=std::max(base.bottom_m,other.bottom_m);
+        const double depth=joined_head-floor;
+        // Shallow wet bridges are valid if SDF certifies free space. A fixed
+        // 20cm condition incorrectly rejected low-head edited connectors.
+        if(!std::isfinite(joined_head) || depth<=0.08 ||
            (base.anchor-other.anchor).norm()>14.0)return false;
+        const double wet_y=joined_head-std::min(0.10,depth*0.40);
         const sandbox::fluids::DomainFootprint* layer=nullptr;
         for(const auto& footprint:cert.slices){
             layer=&footprint;
@@ -794,8 +797,8 @@ private:
             const Litres sum=add_exact(joint_volume,candidate.litres);
             if(sum>updated.maximum())continue;
             const double head=updated.head(sum);
-            if(head>std::min(stored.head(),candidate.head())+0.10)
-                continue; // the other pool cannot yet wet this bridge
+            // Newly communicating pools equalize at the joint C(h).
+            // Prior unequal heads are not grounds to deny a proven bridge.
             if(!certified_wet_union(b,other,cert,head,rev,sample))
                 continue;
             joined.push_back(other_id);
@@ -940,8 +943,7 @@ private:
         for(const auto& id:known_outlets_){
             const auto& stored=core_.opening(id);
             if(!revision_changed &&
-               stored.state!=OutletState::Unknown &&
-               stored.state!=OutletState::Sealed)continue;
+                   stored.state!=OutletState::Unknown)continue;
             Opening opening=stored.geometry;
             const Vec3 outward=normalized_or(opening.outward);
             const Vec3 inside{
@@ -961,8 +963,7 @@ private:
             for(const Id& outlet_id:basin.outlets){
                 const auto& stored=core_.opening(outlet_id);
                 if(!revision_changed &&
-                   stored.state!=OutletState::Unknown &&
-                   stored.state!=OutletState::Sealed)continue;
+                   stored.state!=OutletState::Unknown)continue;
                 auto opening=stored.geometry;
                 if(revision_changed &&
                    stored.state!=OutletState::Unknown &&
