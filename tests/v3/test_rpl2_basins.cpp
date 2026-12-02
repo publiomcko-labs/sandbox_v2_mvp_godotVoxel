@@ -33,6 +33,37 @@ static auto bowl=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
     return p.y-floor;
 };
 int main(){
+    // G19: certified capacity saturation changes geometry CPU scheduling,
+    // not physical capacity or allowable spill. Four turns retain exactly
+    // the prior number of bounded surveys, with at least one independent
+    // mobile-region turn even when a provisional owner cannot absorb.
+    {
+        assert(!r14_capacity_exhausted(0,100));
+        assert(!r14_capacity_exhausted(99,100));
+        assert(r14_capacity_exhausted(100,100));
+        assert(r14_capacity_exhausted(120,100));
+        std::size_t normal_regions=0,normal_owners=0;
+        std::size_t pressure_regions=0,pressure_owners=0;
+        for(std::uint64_t tick=0;tick<20;++tick){
+            normal_regions+=r14_parcel_region_turn(tick,false);
+            normal_owners+=r14_owner_region_turn(tick,false);
+            pressure_regions+=r14_parcel_region_turn(tick,true);
+            pressure_owners+=r14_owner_region_turn(tick,true);
+            // The old two-survey burst remains two on the fourth tick;
+            // pressure never increases total calls on any frame.
+            const int before=
+                (r14_parcel_region_turn(tick,false)?1:0)+
+                (r14_owner_region_turn(tick,false)?1:0);
+            const int after=
+                (r14_parcel_region_turn(tick,true)?1:0)+
+                (r14_owner_region_turn(tick,true)?1:0);
+            assert(before==after);
+        }
+        assert(normal_regions==20 && normal_owners==5);
+        assert(pressure_regions==5 && pressure_owners==20);
+        assert(normal_regions+normal_owners==
+               pressure_regions+pressure_owners);
+    }
     // G17: independent FIFO fairness despite a permanently UNKNOWN first
     // owner; insertion/removal must not lose the persistent cursor.
     {
