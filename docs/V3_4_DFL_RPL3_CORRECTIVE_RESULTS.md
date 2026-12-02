@@ -1,6 +1,6 @@
 # Sandbox V3 — RPL3 corrective execution report
 Date: 2026-12-01. Branch: exp/v3-reservoir-parcels (isolated).
-Status: SOURCE_IMPLEMENTATION_IN_PROGRESS / GCC_MSVC_FOCAL_PASS / NATIVE_GPU_PENDING.
+Status atualizado em 2026-12-02: **RPL3_AUTOMATED_PASS / HOLD_HUMAN_FLOW_REVIEW**. Registros R0-R12 abaixo são históricos; aprovação humana permanece NOT_ISSUED.
 Human feedback remains authoritative; no human approval claimed.
 
 ## Measured baseline and required outcome
@@ -85,3 +85,34 @@ Human 10x stress F9, rev38, source 361d7fb1447842722c8bc13817f14025d60a3865:
 - Campanha independente [46852677130](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46852677130) com mesma DLL: **1x PASS** (evidence 15589539093), **10x FAIL `NO_EFFECTIVE_B_OUTFLOW`** (evidence 15589986633). F9 10x: volume móvel 128508L, 463 parcelas, 1 única bacia B1 com 277L e head -0.877m, mouth 1.808m, 19718L até a soleira; 442 parcelas concentradas na seção x≈102, com contato repetidamente bloqueado, e transporte efetivo insuficiente para alcançar a bacia. Ledger exato, 2 saídas principais, UNKNOWN retomado, sem passagem artificial. O 10x NÃO está aprovado; não confundir com insuficiência de água no reservatório B1, pois quase todo volume está bloqueado a montante.
 - Candidatos corretivos subsequentes: merge exato entre proprietários e tombstone de proveniência, união após edição com certificado SDF wet bridge, repartição conservativa de componentes anteriormente unidos, reconstrução de saídas físicas após alteração revisionada, apoio hidrostático local de parcelas comprovadamente bloqueadas, subdivisão que preserva elipsoide achatado e verifica trajetórias SDF. Foram acrescentados testes Core para merge, repartição e dormência; GCC/MSVC RPL0/RPL1 passaram nos Actions focais, compilação Native/GPU do conjunto ainda requer conclusão de novo Action.
 - Teste GPU focal agora registra amostras de volume e altura no MESMO ID durante enchimento e duas capturas de superfície, sem aceitar crescimento de raio como prova de subida de nível. A aprovação de RPL3 continua condicionada a **1x/10x positivos no mesmo runtime**, recirculação/microparcelas, remodelagem após edição e estabilidade fria demonstradas; `HOLD_HUMAN_FLOW_REVIEW` não foi emitido. O launcher continua bloqueado.
+
+## RPL3 R13 — checkpoint de execução corretiva final: 1x/10x e launcher PASS (2026-12-02)
+
+**Decisão:** `RPL3_AUTOMATED_PASS / HOLD_HUMAN_FLOW_REVIEW`, somente na branch `exp/v3-reservoir-parcels`; **`human_acceptance=NOT_ISSUED`**. Não promover para `v3/fluid-layer`, `main` ou arquitetura canônica. Sem persistência de líquidos, sem acabamento cosmético nem benchmark extensivo. Instruções completas: [V3_4_DFL_RPL3_HUMAN_REVIEW.md](V3_4_DFL_RPL3_HUMAN_REVIEW.md). Manifesto fixado: [V3_4_DFL_RPL3_EVALUATION_PIN.json](V3_4_DFL_RPL3_EVALUATION_PIN.json).
+
+### Código efetivo e identidade
+
+- Último commit **nativo compilado e testado** `e2d6738eb4b4c42cc4d5b9428edba4605412d8e3`, [Action 46858689150](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46858689150) GCC/MSVC/Native Windows/GPU normal-edit **PASS**. Artefato Native `15592494955`, DLL `CD8BFA72087EA5644684BACE3B4EBF7D91455925E35EDD7E7C2052CE8C8C7918` SHA-256, editor Godot `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`.
+- Após este commit, apenas documentação, testes focais e GDScript de instrumentação mudaram; comparação remota mostrou **nenhum drift de `native`, `godot/scripts`, `godot/scenes`, `godot/mods` ou `third_party.lock`**. Dois modos usam a MESMA DLL verificada.
+- Correções determinantes R10–R13: absorção parcial conservativa, proprietários frios, index de volume conectado, merge SDF molhado (não proximidade em XZ), survey revisionado expandido (raio 12→18 só em edição), split conservativo/restauração de donos históricos, revisão de saídas físicas após edição, pressão hidrostática local apoiada em SDF, subdivisão com elipsoides realmente livres, escalonamento justo dos bloqueios e separação do volume alvo das parcelas do multiplicador 10x de vazão. O fluxo não recebeu receptores, waypoints, head, volume ou trajetória fabricados para aprovação.
+
+### Evidência física isolada na GTX 1050 Ti
+
+[Action 46860099057](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46860099057): **GPU real 1x PASS** (artefato `15594770201`) e **10x PASS** (artefato `15593930528`), com as mesmas 95 edições normais/revisões e prova de A→B→C por proveniência de saída e recepção de proprietário distinto. Em ambos: duas saídas principais fisicamente emitindo, retoma de ID após `UNKNOWN` sem edit, caverna cárstica isolada seca, ledger inteiro exatamente conservado, nenhum self-return do overflow como falso transporte de B→C.
+
+- **10x:** B3 emitindo **1144L** na inspeção, C1 efetivamente recebendo **6L** do outlet de B no gate, `secondary_distinct_owner_received_litres=855L` no F9 final; 3 reservatórios estáticos; apenas **100 parcelas móveis / 3501L** ao final, versus **467 / 129260L** do 10x reprovado `46855697292`. Crescimento do mesmo B3 de **10570→69514L** e de **2.621158→2.925280m** ao longo da observação, sem criação de novo owner para simular crescimento lateral. `secondary_self_return_ratio=0.0`.
+- **10x desempenho focal:** referência inicial **49 FPS**, mínimo da janela final **59 FPS** (razão 1.204), pico SDF tardio **17.436ms / 15869 consultas**, abaixo dos limites focais definidos 100ms / 50000; sem queda progressiva. Renderer de água recortado por SDF e material compartilhado: **53 triângulos, 13 reconstruções por evento, 4197 consultas SDF de superfície acumuladas, 24 pontos válidos de espaço livre**. Nenhuma alegação de benchmark amplo/comparação DFL.
+- **1x:** 3 reservatórios, cabeça do mesmo B3 **2.497975→2.576203m**, volume **10453→27045L**, múltiplos outros corpos também elevaram; 60 FPS mínimos no final, zero self-return, superfície recortada com 36 triângulos / 19 sondas SDF de água livre e material comum.
+
+### Provas focais de topologia fria e edições
+
+- [Action 46854813147](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46854813147): **300 passos em repouso**, `reservoir_ticks=0`, `sdf_probes=0`, `surveys=0`, volume e head imutáveis, sem simulação periódica hidráulica de proprietário frio. Reconstrução gráfica é orientada a mudança de head/revisão; campanha GPU computa builds event-driven, não por frame de tela.
+- [Action 46857732361](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46857732361): edição SDF/mesmo owner, capacidade **283860→288648→286311L** sob remoção/adição de terreno; head ajusta por C(h), nenhum litro extraviado.
+- [Action 46858763200](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46858763200): duas bacias fechadas → **um proprietário SDF-conectado após escavação** → **dois após separação sólida**, `RPL3_SDF_MERGE_SPLIT_PASS component_litres=21660 revision=9 distinct_reservoirs=2`. O teste focal inicial falhou porque a nova bacia crescia além do horizonte artificial de survey; foi corrigido por certificação expandida limitada e exclusivamente revisionada, sem assumir o horizonte como parede.
+
+### Launcher e encerramento
+
+[Action 46861355075](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46861355075) **PASS** preflight Windows **1x** (`RPL3_HUMAN_1X_PREFLIGHT_PASS`) e **10x** (`RPL3_HUMAN_10X_PREFLIGHT_PASS`). Both preflights verified exact native source+artifact, SHA-256 DLL and locked Godot editor, exclusive branch and clean runtime code, interactive GPU Windows. O launcher está liberado para observação humana, **não equivale a aceite humano**. O jogo ainda não possui persistência de fluido e nenhum outro branch foi modificado nesta execução.
+
+Estado final experimental: **`HOLD_HUMAN_FLOW_REVIEW`**. Próxima decisão exclusivamente humana: executar os dois comandos de launcher, observar contorno, nível, escoamento e estabilização, anexar F9 e declarar PASS/FAIL. Sem ação autônoma adicional, promoção ou novas frentes até essa revisão.
+
