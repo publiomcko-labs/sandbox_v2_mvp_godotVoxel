@@ -47,6 +47,13 @@ struct SurveyResult {
     double spacing_m=0.75;
     std::uint64_t revision=0;
     bool certified()const{return status=="CLOSED"||status=="SPILL_CERTIFIED";}
+    // Safe lower closed slices may own water while a higher exterior sill
+    // remains undecided. This never grants permission to emit overflow.
+    bool retained_certified()const{
+        return domain.state=="r14_retained_pending" &&
+               domain.capacity.size()>=2 && !domain.slices.empty() &&
+               !domain.open_boundary && !domain.physical_sill;
+    }
 };
 // Each certified candidate belongs to one exact revisioned rectangle.
 // A completed exterior proof is reused across ticks. Even a *single* long
@@ -387,7 +394,36 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
     cache.reset_if_revision(revision);
     const auto status=[&](const std::string& reason){
         result.status=reason;result.queries=cache.queries();
-        result.cache_hits=cache.cache_hits();return result;
+        result.cache_hits=cache.cache_hits();
+        // Incomplete work above a fully traversed, rock-bounded lower
+        // layer does not revoke that layer's already measured C(h).
+        // The current breached slice is NEVER included: it can contain
+        // exterior air and would invent reservoir capacity.
+        if(!result.certified() && progress &&
+           progress->cert.capacity.size()>=2 &&
+           !progress->cert.slices.empty() &&
+           progress->layer>=1){
+            auto retained=progress->cert;
+            if(retained.open_boundary && retained.capacity.size()>1 &&
+               !retained.slices.empty()){
+                retained.capacity.pop_back();
+                retained.slices.pop_back();
+            }
+            if(retained.capacity.size()>=2 && !retained.slices.empty()){
+                retained.state="r14_retained_pending";
+                retained.open_boundary=false;
+                retained.physical_sill=false;
+                retained.spill_edges.clear();
+                retained.spill_exits.clear();
+                retained.spill_paths.clear();
+                retained.spill_frontier.clear();
+                retained.top_m=retained.capacity.back().head_m;
+                retained.spill_head_m=retained.top_m;
+                retained.wet_connected_cells.clear();
+                result.domain=std::move(retained);
+            }
+        }
+        return result;
     };
     result.bed=real_bed(witness,revision,sdf,cache);
     if(!result.bed.known)
@@ -578,8 +614,35 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                                requested_upper,spacing,
                                progress?&progress->coarse:nullptr,
                                progress?&progress->coarse_external:nullptr);
-    if(!coarse.certified() || spacing<=0.40 ||
-       coarse.rectangle_radius>24)return coarse;
+    if(!coarse.certified()){
+        if(!coarse.retained_certified() || spacing<=0.40)
+            return coarse;
+        // A coarse lattice can miss a sub-75cm through-channel. Verify the
+        // retained prefix independently on the 37.5cm lattice before it
+        // may absorb a single litre. A shorter review top is NOT proof
+        // that the complete basin is closed or has a valid spill.
+        const double verified_upper=std::min(requested_upper,std::max(
+            spacing,coarse.domain.top_m-coarse.bed.bottom_m));
+        auto fine=certify_coarse(witness,revision,sdf,cache,
+                                 verified_upper,spacing*0.5,
+                                 progress?&progress->fine:nullptr,
+                                 progress?&progress->fine_external:nullptr);
+        if(fine.status=="SPILL_CERTIFIED")return fine;
+        if(fine.status=="CLOSED" &&
+           fine.domain.capacity.size()>=2 &&
+           !fine.domain.slices.empty()){
+            fine.status="PENDING_FINE_RETENTION";
+            fine.domain.state="r14_retained_pending";
+            fine.domain.physical_sill=false;
+            fine.domain.spill_head_m=fine.domain.top_m;
+        }
+        if(fine.retained_certified())return fine;
+        coarse.domain.state="PENDING_FINE_VERIFICATION";
+        coarse.domain.capacity.clear();
+        coarse.domain.slices.clear();
+        return coarse;
+    }
+    if(spacing<=0.40 || coarse.rectangle_radius>24)return coarse;
     const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
     if(coarse.status=="SPILL_CERTIFIED" && rise<0.75)return coarse;
     // Only scan fine layers BELOW the coarse crest. Checking the entire
