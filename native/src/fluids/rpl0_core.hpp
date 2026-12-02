@@ -290,6 +290,34 @@ public:
         wake_source(survivor);
         // No ledger edit: the exact finite total was not injected or lost.
     }
+    // Repartition a previously joined wet body after a revisioned rock
+    // barrier re-separates two SDF-certified components. No new water is
+    // created and no mass is removed from the original ledger baseline.
+    void repartition_finite_owners(const Id& source,const Id& recipient,
+                                   Capacity source_capacity,
+                                   Capacity recipient_capacity,
+                                   Litres recipient_litres,
+                                   std::uint64_t revision){
+        require(source!=recipient,"invalid identical split owners");
+        auto& a=reservoirs_.at(source);
+        auto& b=reservoirs_.at(recipient);
+        require(a.kind==ReservoirKind::Finite &&
+                b.kind==ReservoirKind::Finite &&
+                a.material==b.material && b.litres==0,
+                "repartition requires same-material cold retired owner");
+        require(recipient_litres>=0 && recipient_litres<=a.litres,
+                "invalid conservative repartition share");
+        const Litres remaining=a.litres-recipient_litres;
+        require(remaining<=source_capacity.maximum() &&
+                recipient_litres<=recipient_capacity.maximum(),
+                "repartitioned physical capacity insufficient");
+        a.capacity=std::move(source_capacity);
+        a.litres=remaining;a.terrain_revision=revision;
+        b.capacity=std::move(recipient_capacity);
+        b.litres=recipient_litres;b.terrain_revision=revision;
+        wake_source(source);
+        // Recipient outlets remain sealed until SDF re-certification.
+    }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){
         auto& r=reservoirs_.at(owner);
