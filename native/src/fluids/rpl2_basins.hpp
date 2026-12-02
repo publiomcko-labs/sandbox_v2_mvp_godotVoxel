@@ -5,6 +5,7 @@
 #include "rpl1_motion.hpp"
 #include "rpl0_static_adapter.hpp"
 #include "dfl4_domain.hpp"
+#include "rpl3_adaptive_certificate.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -25,6 +26,12 @@ struct Basin {
     sandbox::fluids::DomainCertificate geometry;
     std::vector<Id> outlets;
     std::set<sandbox::fluids::DomainCell> connected_index;
+    std::string r14_status="R13_LEGACY";
+    std::string r14_bed_reason;
+    std::size_t r14_rectangle_radius=0,r14_pending_fronts=0;
+    std::size_t r14_sdf_queries=0,r14_cache_hits=0;
+    double r14_bed_m=0;
+    std::vector<r14::SillProof> r14_outlets;
 };
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
@@ -63,7 +70,8 @@ inline void index_certified_basin(Basin& basin){
                                  basin.geometry.wet_connected_cells.end());
     const auto& cert=basin.geometry;
     for(std::size_t i=0;i<cert.slices.size();++i){
-        if(cert.open_boundary && i+1==cert.slices.size())break;
+        if(cert.open_boundary && cert.state!="r14_spill_bounded" &&
+           i+1==cert.slices.size())break;
         const auto& slice=cert.slices[i];
         const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
         const auto y=static_cast<int>(std::llround(sy));
@@ -141,6 +149,8 @@ public:
         revision_=revision;
         last_edit_tick_=tick_;
         last_survey_tick_.clear();
+        r14_caches_.clear();r14_pending_keys_.clear();
+        r14_basin_caches_.clear();
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
         for(const auto& [id,basin]:basins_){
@@ -333,32 +343,33 @@ public:
                 static_cast<std::int32_t>(std::floor(parcel.position_m.z/2.0)),
                 revision);
             const auto attempt=last_survey_tick_.find(key);
-            if(attempt!=last_survey_tick_.end()&&
+            if(attempt!=last_survey_tick_.end() &&
                (attempt->second==std::numeric_limits<std::uint64_t>::max() ||
-                tick_-attempt->second<40)){
+                tick_-attempt->second<
+                    (r14_pending_keys_.contains(key)?5u:40u))){
                 ++parcel_index;continue;
             }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
-            const double bottom=parcel.position_m.y-
-                                parcel.half_axes_m.y-0.10;
-            auto read=[&](double x,double y,double z,double& sdf)->bool{
-                const auto val=sample(Vec3{x,y,z},revision);
-                if(!val||!std::isfinite(*val))return false;
-                sdf=*val;return true;
-            };
-            auto no_source=[](double,double,double){return false;};
-            const auto cert=sandbox::fluids::survey_local_domain(
-                parcel.position_m.x,parcel.position_m.z,
-                bottom,bottom+9.0,0.75,12,4096,read,no_source,
-                bottom+1.5);
-            last_survey_reason_=cert.state;
+            auto& witness=r14_caches_[key];
+            witness.next_frame(1800);
+            auto survey=r14::certify(parcel.position_m,revision,sample,
+                                      witness,9.0,0.75);
+            last_survey_reason_=survey.status;
             last_survey_position_=parcel.position_m;
-            last_survey_probes_=cert.sdf_probes;
-            last_survey_sill_m_=cert.spill_head_m;
-            ++survey_reasons_[cert.state];
-            if(cert.unknown){++result.unknown;++parcel_index;continue;}
+            last_survey_probes_=survey.queries;
+            last_survey_sill_m_=survey.domain.spill_head_m;
+            ++survey_reasons_[survey.status];
+            if(!survey.certified()){
+                r14_pending_keys_.insert(key);
+                if(survey.status=="PENDING_UNKNOWN")++result.unknown;
+                ++parcel_index;continue;
+            }
+            r14_pending_keys_.erase(key);
+            r14_caches_.erase(key);
             last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
+            const auto bottom=survey.bed.bottom_m+0.055;
+            auto cert=std::move(survey.domain);
             // The survey horizon is NEVER a fictitious rim. Prove an
             // actual rock-supported spill before minting a basin owner.
             const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
@@ -396,6 +407,14 @@ public:
             basin.id=bid;basin.anchor=parcel.position_m;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
+            basin.r14_status=survey.status;
+            basin.r14_bed_reason=survey.bed.reason;
+            basin.r14_bed_m=survey.bed.bottom_m;
+            basin.r14_rectangle_radius=survey.rectangle_radius;
+            basin.r14_pending_fronts=survey.pending_fronts;
+            basin.r14_sdf_queries=survey.queries;
+            basin.r14_cache_hits=survey.cache_hits;
+            basin.r14_outlets=std::move(survey.candidates);
             index_certified_basin(basin);
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
@@ -427,6 +446,11 @@ public:
                 spill&&edge_i<cert.spill_edges.size();++edge_i){
                 if(edge_i>=cert.spill_exits.size() ||
                    edge_i>=cert.spill_paths.size())continue;
+                const auto approved=std::find_if(
+                    discovered.r14_outlets.begin(),discovered.r14_outlets.end(),
+                    [&](const r14::SillProof& p){return p.candidate==edge_i &&
+                        p.accepted;});
+                if(approved==discovered.r14_outlets.end())continue;
                 const auto& edge=cert.spill_exits[edge_i];
                 const Vec3 from{edge[0],edge[1],edge[2]};
                 const Vec3 to{edge[3],edge[4],edge[5]};
@@ -616,6 +640,11 @@ private:
         for(std::size_t i=0;i<cert.spill_edges.size();++i){
             if(i>=cert.spill_exits.size() ||
                i>=cert.spill_paths.size())continue;
+            const auto approved=std::find_if(
+                basin.r14_outlets.begin(),basin.r14_outlets.end(),
+                [&](const r14::SillProof& p){return p.candidate==i &&
+                    p.accepted;});
+            if(approved==basin.r14_outlets.end())continue;
             const auto& edge=cert.spill_exits[i];
             const Vec3 from{edge[0],edge[1],edge[2]};
             const Vec3 to{edge[3],edge[4],edge[5]};
@@ -1069,6 +1098,11 @@ private:
     int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,
+                            std::uint64_t>;
+    std::map<R14Key,r14::RevisionCache> r14_caches_;
+    std::set<R14Key> r14_pending_keys_;
+    std::map<Id,r14::RevisionCache> r14_basin_caches_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> dirty_basins_;
