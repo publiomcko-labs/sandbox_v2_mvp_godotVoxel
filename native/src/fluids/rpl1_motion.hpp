@@ -70,7 +70,7 @@ public:
         }
         return true;
     }
-    std::vector<Occupant> near(Vec3 p)const{
+    std::vector<Occupant> occupants_at(Vec3 p)const{
         const auto it=bins_.find(spatial_cell(p));
         return it==bins_.end()?std::vector<Occupant>{}:it->second;
     }
@@ -383,7 +383,7 @@ public:
         auto grow=[&](const Parcel& proposed)
             ->std::optional<std::pair<std::size_t,Parcel>>{
             if(!stream_growth_enabled_)return std::nullopt;
-            for(const auto& occupant:births.near(proposed.position_m)){
+            for(const auto& occupant:births.occupants_at(proposed.position_m)){
                 const auto target=locations.find(occupant.id);
                 if(target==locations.end() ||
                    target->second>=core_.parcels_.size() ||
