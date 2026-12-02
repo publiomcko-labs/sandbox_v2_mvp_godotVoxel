@@ -73,26 +73,35 @@ if($Scenario -eq 'human36'){
     throw "R14_R13_REGRESSION_FAILED dir=$run"
   }
 }
-# Expose physically meaningful backlog in job logs even when the replay's
-# formal status is PASS. The owner must reject persistent old blocked mass.
+# The metadata snapshot contains only the FIRST 16 parcels, NOT all
+# mobile owners. Read the complete F9 snapshot: the measured blocked mass
+# must never be computed from this diagnostic sample.
+$f9=Get-ChildItem -LiteralPath $run -Filter 'rpl2-*.json' -File |
+  Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if($null -eq $f9){throw 'R14 full F9 owner snapshot missing'}
+$f9report=Get-Content -LiteralPath $f9.FullName -Raw | ConvertFrom-Json
+if($null -eq $f9report.owners -or
+   $f9report.owners.PSObject.Properties.Name -notcontains 'parcels'){
+  throw 'R14 full F9 parcel ledger missing'
+}
 [long]$mobileLitres=0
 [long]$blocked100=0
 [int]$blocked100Owners=0
-foreach($parcel in @($m.final.parcels)){
+foreach($parcel in @($f9report.owners.parcels)){
   $litres=[long]$parcel.litres
   $mobileLitres+=$litres
-  $blockedTicks=0
-  if($parcel.PSObject.Properties.Name -contains 'blocked_contact_ticks'){
-    $blockedTicks=[int]$parcel.blocked_contact_ticks
-  }
+  $blockedTicks=[int]$parcel.blocked_contact_ticks
   if($blockedTicks -ge 100){
     $blocked100+=$litres
     $blocked100Owners++
   }
 }
+if($mobileLitres -ne [long]$m.final.parcel_litres){
+  throw "R14 full F9/mobile ledger mismatch report=$mobileLitres metadata=$($m.final.parcel_litres)"
+}
 [long]$crossOwnerLitres=0
-if($m.final.PSObject.Properties.Name -contains 'secondary_distinct_owner_received_litres'){
-  $crossOwnerLitres=[long]$m.final.secondary_distinct_owner_received_litres
+if($f9report.owners.PSObject.Properties.Name -contains 'secondary_distinct_owner_received_litres'){
+  $crossOwnerLitres=[long]$f9report.owners.secondary_distinct_owner_received_litres
 }
 Write-Host "R14_HYDRAULIC_BACKLOG scenario=$Scenario scale=$Scale mobile_litres=$mobileLitres blocked100_litres=$blocked100 blocked100_owners=$blocked100Owners cross_owner_litres=$crossOwnerLitres"
 if($Scenario -eq 'human36'){
