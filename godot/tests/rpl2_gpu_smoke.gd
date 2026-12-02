@@ -301,6 +301,13 @@ func _run()->void:
     if not dry or not rock_shell:
         _finish("DRY_CAVE_OPEN_OR_WET",16)
         return
+    # Final authoritative observation must be consumed before the
+    # delivered-volume gates. In RPL3 10x a real B2 -> C1 intake of 10 L
+    # appeared after the last periodic _inspect, while final F9 correctly
+    # recorded the provenance. Do not fail on a stale boolean when an
+    # exact, positive, cross-owner receipt is present in the SAME snapshot.
+    # This does not inject a receiver, change thresholds or extend time.
+    _inspect(_snap())
     if not bool(report["basin_seen"]):
         _finish("NO_CERTIFIED_RECEIVING_BASIN",17)
         return
