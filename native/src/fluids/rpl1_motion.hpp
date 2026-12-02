@@ -626,19 +626,20 @@ public:
         combined.position_m=ia->position_m*w+ib->position_m*v;
         combined.velocity_mps=ia->velocity_mps*w+ib->velocity_mps*v;
         combined.terrain_revision=revision;
-        const double height=std::clamp(
-            ia->half_axes_m.y*w+ib->half_axes_m.y*v,0.055,0.40);
+        // Two flattened 100L sheets cannot fit as a single *equally
+        // flattened* 200L sheet in the same real channel: increasing only
+        // horizontal radius embedded R14 streams into rock, leaving 512/512
+        // parcels jammed. Conservatively stack the proven shared volume
+        // upward instead, keeping the previously supported rock contact.
+        // SDF must certify the COMPLETE resulting ellipsoid and both
+        // parent-to-merged deformation paths. An overhead ceiling or narrow
+        // cave remains an actual blocker and no litre is destroyed.
+        const double base_height=std::clamp(
+            ia->half_axes_m.y*w+ib->half_axes_m.y*v,0.055,0.65);
         const double aspect=std::clamp(
             (ia->half_axes_m.x*w+ib->half_axes_m.x*v)/
             std::max(0.01,ia->half_axes_m.z*w+ib->half_axes_m.z*v),
             0.4,2.5);
-        const double horizontal=(3.0*(static_cast<double>(total)/1000.0))/
-                                (4.0*pi*height);
-        combined.half_axes_m={
-            std::sqrt(horizontal*aspect),height,
-            std::sqrt(horizontal/aspect)};
-        if(combined.half_axes_m.x>0.90 ||
-           combined.half_axes_m.z>0.90)return false;
         auto query=[&](Vec3 p,std::uint64_t rev){return sdf(p,rev);};
         const int checks=std::max(2,static_cast<int>(
             std::ceil(distance/0.08)));
@@ -648,24 +649,71 @@ public:
             if(known_clear(from,0.005+distance/(2.0*checks),
                            revision,query)!=GeometryState::Free)return false;
         }
-        if(body_state(combined,combined.position_m,revision,query,0.004)!=
-           GeometryState::Free)return false;
-        // Merging cannot introduce a previously absent collision.
-        // Existing interpenetrating liquid neighbors are allowed only if
-        // they already intersected at least one of the original parcels.
+        const Vec3 centroid=combined.position_m;
+        const std::array<double,6> heights={
+            base_height,
+            std::max(base_height,base_height*1.35),
+            std::max(base_height,base_height*1.80),
+            std::max(base_height,base_height*2.50),
+            std::max(base_height,base_height*3.25),
+            0.65
+        };
+        const double volume=static_cast<double>(total)/1000.0;
         const double merged_radius=equivalent_radius(total);
-        for(const auto& neighbor:all){
-            if(neighbor.id==first||neighbor.id==second)continue;
-            const double radius=equivalent_radius(neighbor.litres);
-            if((neighbor.position_m-combined.position_m).norm()>=
-               0.96*(merged_radius+radius))continue;
-            const bool existing=
-                (neighbor.position_m-ia->position_m).norm()<
-                    0.96*(equivalent_radius(ia->litres)+radius) ||
-                (neighbor.position_m-ib->position_m).norm()<
-                    0.96*(equivalent_radius(ib->litres)+radius);
-            if(!existing)return false;
+        bool geometrically_clear=false;
+        for(const double h0:heights){
+            const double height=std::clamp(h0,base_height,0.65);
+            const double horizontal=(3.0*volume)/(4.0*pi*height);
+            const Vec3 axes={std::sqrt(horizontal*aspect),height,
+                             std::sqrt(horizontal/aspect)};
+            if(axes.x>0.90||axes.z>0.90)continue;
+            Parcel trial=combined;
+            trial.half_axes_m=axes;
+            // Incompressibility raises the free surface by precisely the
+            // extra half-thickness, not an arbitrary horizontal impulse.
+            trial.position_m=centroid+Vec3{0,height-base_height,0};
+            if(body_state(trial,trial.position_m,revision,query,0.004)!=
+               GeometryState::Free)continue;
+            bool bystander=false;
+            for(const auto& neighbor:all){
+                if(neighbor.id==first||neighbor.id==second)continue;
+                const double radius=equivalent_radius(neighbor.litres);
+                if((neighbor.position_m-trial.position_m).norm()>=
+                   0.96*(merged_radius+radius))continue;
+                const bool existing=
+                    (neighbor.position_m-ia->position_m).norm()<
+                        0.96*(equivalent_radius(ia->litres)+radius) ||
+                    (neighbor.position_m-ib->position_m).norm()<
+                        0.96*(equivalent_radius(ib->litres)+radius);
+                if(!existing){bystander=true;break;}
+            }
+            if(bystander)continue;
+            bool swept=true;
+            const std::array<Parcel,2> parents={*ia,*ib};
+            for(const auto& parent:parents){
+                const double span=(parent.position_m-trial.position_m).norm();
+                const int n=std::max(2,static_cast<int>(
+                    std::ceil(span/0.12)));
+                for(int k=1;k<n;++k){
+                    const double t=static_cast<double>(k)/n;
+                    Parcel intermediate=parent;
+                    intermediate.half_axes_m=
+                        parent.half_axes_m*(1.0-t)+axes*t;
+                    const Vec3 at=parent.position_m+
+                        (trial.position_m-parent.position_m)*t;
+                    if(body_state(intermediate,at,revision,query,0.004)!=
+                       GeometryState::Free){
+                        swept=false;break;
+                    }
+                }
+                if(!swept)break;
+            }
+            if(!swept)continue;
+            combined=trial;
+            geometrically_clear=true;
+            break;
         }
+        if(!geometrically_clear)return false;
         *ia=combined;
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;}));
