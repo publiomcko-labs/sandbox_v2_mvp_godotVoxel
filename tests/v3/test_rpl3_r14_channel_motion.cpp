@@ -1,0 +1,74 @@
+#include "fluids/rpl1_motion.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <optional>
+#include <algorithm>
+using namespace sandbox::rpl;
+
+int main(){
+    Core c(64,1);
+    c.add_material({"hydro:water",1000,1});
+    Reservoir source;
+    source.id="source";source.material="hydro:water";
+    source.capacity=Capacity({{0,0},{1,10000},{2,20000},{3,30000}});
+    source.litres=26000;source.terrain_revision=7;
+    c.add_reservoir(source);
+    Opening inlet;
+    inlet.id="narrow-physical-jet";
+    inlet.source="source";
+    inlet.throat={0,0.75,-2.4};inlet.exit=inlet.throat;
+    inlet.outward={0,0,1};
+    inlet.sill_m=0.3;
+    inlet.area_m2=0.8;inlet.max_lps=5000;
+    inlet.coefficient=0.62;inlet.target_parcel_litres=100;
+    inlet.terrain_revision=7;inlet.wet_connection_certified=true;
+    c.add_opening(inlet);
+    auto terrain=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        // Same connected channel, narrowed transversely to x +/- 0.36
+        // after z>0. The crest has NOT changed, no fake destination exists.
+        const double bank=(p.z<0.0)?0.70:0.36;
+        return std::min(p.y,bank-std::abs(p.x));
+    };
+    for(int i=0;i<16;++i){
+        auto emitted=c.step(0.05,7,terrain);
+        assert(emitted.parcels_spawned==1);
+        assert(c.audit("hydro:water").exact());
+    }
+    c.close_opening("narrow-physical-jet");
+    assert(c.parcels().size()==16);
+    MotionCore motion(c);
+    motion.enable_stream_growth(true);
+    bool squeezed=false,crossed=false;
+    std::size_t total_deformations=0;
+    const Litres original=c.audit("hydro:water").parcels;
+    for(int t=0;t<260;++t){
+        auto report=motion.step(0.05,7,terrain);
+        total_deformations+=report.narrowing_morphs;
+        assert(c.audit("hydro:water").exact());
+        assert(c.audit("hydro:water").parcels==original);
+        for(const auto& p:c.parcels()){
+            if(p.position_m.z>0.0 && p.half_axes_m.x<0.37)
+                squeezed=true;
+            if(p.position_m.z>0.8)crossed=true;
+            // Never certify motion through a known rock bank.
+            if(p.position_m.z>0.1)
+                assert(std::abs(p.position_m.x)+p.half_axes_m.x<=
+                       0.36+0.011);
+        }
+        if(total_deformations>0 && crossed)break;
+    }
+    if(total_deformations==0 || !crossed){
+        std::cerr<<"R14_CHANNEL_CONGESTION_DIAG deformations="
+                 <<total_deformations<<" crossed="<<crossed
+                 <<" squeezed="<<squeezed
+                 <<" first_z="<<c.parcels().front().position_m.z
+                 <<" first_half_x="<<c.parcels().front().half_axes_m.x
+                 <<" first_half_y="<<c.parcels().front().half_axes_m.y
+                 <<" blocked="<<motion.state(c.parcels().front().id)
+                                     .blocked_contact_ticks<<"\n";
+    }
+    assert(total_deformations>0 && squeezed && crossed);
+    std::cout<<"RPL3_R14_NARROW_FLOW_PASS morphs="<<total_deformations
+             <<" parcels="<<c.parcels().size()<<" litres="<<original<<"\n";
+}
