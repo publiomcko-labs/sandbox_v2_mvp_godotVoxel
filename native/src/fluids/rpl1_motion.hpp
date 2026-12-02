@@ -355,6 +355,26 @@ public:
                 const double margin=0.004+dist/(2.0*pieces);
                 Vec3 blocked_at=at;
                 auto verdict=body_state(p,at,revision,query,margin,&blocked_at);
+                if(verdict==GeometryState::Solid && margin>0.009){
+                    // A 20mm Lipschitz half-segment margin can falsely
+                    // reject a 13mm SDF-known lateral clearance even when
+                    // motion is tangent to a long straight rock bank.
+                    // Do not waive collision. Certify BOTH half-segments
+                    // at their midpoint and endpoint with the corresponding
+                    // tighter Lipschitz bound; UNKNOWN still suspends.
+                    const double refined=0.003+dist/(4.0*pieces);
+                    const auto before=body_state(p,safe,revision,query,refined);
+                    const auto midpoint=before==GeometryState::Free?
+                        body_state(p,(safe+at)*0.5,revision,query,refined):
+                        before;
+                    const auto endpoint=midpoint==GeometryState::Free?
+                        body_state(p,at,revision,query,refined):midpoint;
+                    if(endpoint==GeometryState::Free){
+                        verdict=GeometryState::Free;
+                    }else if(endpoint==GeometryState::Unknown){
+                        verdict=GeometryState::Unknown;
+                    }
+                }
                 if(verdict==GeometryState::Solid && supported){
                     // A shallow rising/uneven channel is not a static wall.
                     // Follow *certified free space* by lifting against the
