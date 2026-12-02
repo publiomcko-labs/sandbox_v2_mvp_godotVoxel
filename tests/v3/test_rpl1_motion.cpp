@@ -207,6 +207,38 @@ int main(){
         for(int i=0;i<25;++i){m.step(0.05,7,air);mass_ok(c);}
         assert(c.parcels().size()>1);
     }
+    // RPL3: a real 0.05s orifice can supply >20L while its first 20L
+    // parcel still occupies the mouth. SDF-proven same-outlet growth must
+    // debit ALL accepted litres without birth overlap or lost head flow.
+    // RPL1 strict birth exclusion above is unchanged by default.
+    {
+        Core c(20,12);source(c);
+        c.add_opening(exit_at("growing_jet",{0,1.8,0},{1,0,0},20));
+        MotionCore m(c);
+        m.enable_stream_growth();
+        const Litres before=c.reservoir("lake").litres;
+        const auto q=m.step(0.05,7,air);
+        assert(q.emission.parcels_spawned==1);
+        assert(q.emission.stream_grown_litres>0);
+        assert(q.emission.parcels_spawned<q.emission.emitted_litres);
+        assert(c.parcels().size()==1);
+        assert(c.parcels().front().litres==
+               q.emission.emitted_litres);
+        assert(before-c.reservoir("lake").litres==
+               q.emission.emitted_litres);
+        mass_ok(c);
+        // Growth always preserves the same owner ID, SDF-safe volume,
+        // full material/source provenance and exact integer litre accounting.
+        assert(c.parcels().front().id==1);
+        assert(c.parcels().front().source_opening=="growing_jet");
+        assert(c.parcels().front().material=="hydro:water");
+        const Litres received=c.parcels().front().litres;
+        const auto second=m.step(0.05,7,air);
+        assert(c.audit("hydro:water").exact());
+        assert(c.parcels().front().litres>0);
+        assert(received>20);
+        (void)second;
+    }
     // UNKNOWN prevents a split; a solid wall prevents coalescence.
     {
         Core c(16,1);source(c);
