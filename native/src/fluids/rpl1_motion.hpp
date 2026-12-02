@@ -433,16 +433,23 @@ public:
                         static_cast<double>(local->second)/
                         (1000.0*kCellMetres*kCellMetres));
                     const double previous=p.half_axes_m.y;
-                    if(depth>2.0*previous+0.08){
+                    if(depth>0.0){
+                        // Lateral extrusion at the SAME height requires
+                        // no invented uplift/head: a liquid ellipsoid can
+                        // trade width for length against a known rock bank
+                        // while conserving 4*pi*a*b*c/3 exactly. Hydrostatic
+                        // surplus is required only for a TALLER shape.
+                        const bool can_rise=depth>2.0*previous+0.08;
                         const double r=equivalent_radius(p.litres);
                         const double cubic=r*r*r;
                         const double ratio=p.half_axes_m.x/
                             std::max(0.01,p.half_axes_m.z);
                         bool adapted=false;
-                        for(const double factor:{1.35,1.80,2.50,3.0}){
-                            const double h=std::min({
-                                0.65,previous*factor,depth*0.52});
-                            if(h<=previous+0.018)continue;
+                        for(const double factor:{1.0,1.35,1.80,2.50,3.0}){
+                            if(factor>1.0 && !can_rise)continue;
+                            const double h=factor==1.0?previous:
+                                std::min({0.65,previous*factor,depth*0.52});
+                            if(factor>1.0 && h<=previous+0.018)continue;
                             // An SDF-certified channel can be narrow
                             // perpendicular to travel while remaining long
                             // along its axis. A fixed near-circular supported
