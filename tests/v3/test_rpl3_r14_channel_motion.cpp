@@ -65,6 +65,22 @@ int main(){
                 assert(std::abs(p.position_m.x)+p.half_axes_m.x<=
                        0.27+0.011);
         }
+        if(t==30 || t==100 || t==200){
+            double max_z=-1e9,min_z=1e9,min_energy=1e9,max_energy=-1e9;
+            std::size_t locked=0;
+            for(const auto& p:c.parcels()){
+                max_z=std::max(max_z,p.position_m.z);
+                min_z=std::min(min_z,p.position_m.z);
+                min_energy=std::min(min_energy,p.energy_head_m);
+                max_energy=std::max(max_energy,p.energy_head_m);
+                if(motion.state(p.id).channel_shape_locked)++locked;
+            }
+            std::cerr<<"R14_DENSE_HEAD_DIAG t="<<t
+                <<" z_range="<<min_z<<","<<max_z
+                <<" head_range="<<min_energy<<","<<max_energy
+                <<" locks="<<locked<<" energy_clamps="<<report.energy_limited
+                <<" blocked="<<report.blocked_contacts<<"\\n";
+        }
         if(total_deformations>0 && crossed)break;
     }
     if(total_deformations==0 || !crossed){
