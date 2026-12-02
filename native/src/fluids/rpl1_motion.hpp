@@ -236,12 +236,22 @@ public:
                     p.position_m.x-kCellMetres*(cell.x+0.5),0,
                     p.position_m.z-kCellMetres*(cell.z+0.5)};
                 const double squared=kCellMetres*kCellMetres;
+                // Remove the parcel's OWN litres from the centered
+                // pressure curvature. A solitary parcel cannot exert
+                // hydrostatic pressure on itself: otherwise the new
+                // packed-cell term pushes a lone downhill drop uphill.
+                // Only other colocated physical litres contribute.
+                const double neighboring_ownership_head=std::max(0.0,
+                    local_head-static_cast<double>(p.litres)/
+                    (1000.0*squared));
                 const Vec3 gradient{
                     (right-left)/(2*kCellMetres)+
-                      (right-2*local_head+left)*offset.x/squared,
+                      (right-2*neighboring_ownership_head+left)*
+                      offset.x/squared,
                     0,
                     (front-back)/(2*kCellMetres)+
-                      (front-2*local_head+back)*offset.z/squared};
+                      (front-2*neighboring_ownership_head+back)*
+                      offset.z/squared};
                 Vec3 pressure=gradient*(-gravity_mps2*0.75);
                 pressure=pressure-normal*dot(pressure,normal);
                 const double limit=12.0;
