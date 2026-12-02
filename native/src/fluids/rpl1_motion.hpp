@@ -1006,7 +1006,41 @@ public:
         const double available_head=head(*ia)*w+head(*ib)*v-
             std::max(0.0,incoming_kinetic-mixed_kinetic);
         if(!std::isfinite(available_head))return reject("invalid_energy");
-        combined.energy_head_m=available_head;
+        // Two physically contacted bodies carry a measured occupied water
+        // column. A blocked same-mouth patch can transmit that hydrostatic
+        // head from its still-connected, revision-certified upstream lake.
+        // The nominal kinetic head may have been dissipated at the rock,
+        // without consuming the pressure transmitted by adjacent water.
+        // Never grant this to an isolated, in-flight or disconnected owner.
+        double coupled_head=available_head;
+        const auto sa=states_.find(first),sb=states_.find(second);
+        const auto opening=core_.outlets_.find(ia->source_opening);
+        if(sa!=states_.end() && sb!=states_.end() &&
+           sa->second.blocked_contact_ticks>=6 &&
+           sb->second.blocked_contact_ticks>=6 &&
+           opening!=core_.outlets_.end() &&
+           opening->second.geometry.wet_connection_certified &&
+           opening->second.geometry.terrain_revision==revision){
+            const auto upstream=core_.reservoirs_.find(
+                opening->second.geometry.source);
+            if(upstream!=core_.reservoirs_.end() &&
+               upstream->second.material==ia->material){
+                // Project only the two independently ledger-owned parcels,
+                // not a fictitious 3D pressure source or all distant owners.
+                const double footprint=pi*std::max(
+                    ia->half_axes_m.x,ib->half_axes_m.x)*
+                    std::max(ia->half_axes_m.z,ib->half_axes_m.z);
+                const double measured_depth=
+                    static_cast<double>(total)/(1000.0*footprint);
+                // The source's *current actual head*, not its capacity
+                // maximum, limits any renewed hydraulic work.
+                const double source_head=upstream->second.head();
+                const double pressure_head=std::min(
+                    measured_depth,std::max(0.0,source_head-available_head));
+                coupled_head=available_head+pressure_head;
+            }
+        }
+        combined.energy_head_m=coupled_head;
         combined.terrain_revision=revision;
         // Two flattened 100L sheets cannot fit as a single *equally
         // flattened* 200L sheet in the same real channel: increasing only
@@ -1047,68 +1081,84 @@ public:
         std::size_t rejected_width=0,rejected_energy=0;
         std::size_t rejected_body=0,rejected_bystander=0;
         std::size_t rejected_sweep=0;
+        // Channel-aligned footprints can be much narrower than the
+        // isotropic shape inherited from a round source parcel. Trial
+        // alternative aspect ratios without changing volume or turning
+        // off any SDF checks. A narrow 200L sheet need not be a rock-
+        // embedded 620mm circle if the real channel permits a long ellipse.
+        const std::array<double,5> aspects={
+            aspect,std::clamp(aspect*1.5,0.4,2.5),
+            std::clamp(aspect*2.25,0.4,2.5),
+            std::clamp(aspect/1.5,0.4,2.5),
+            std::clamp(aspect/2.25,0.4,2.5)};
         for(const double h0:heights){
+            if(geometrically_clear)break;
             const double height=std::clamp(h0,base_height,0.65);
             const double horizontal=(3.0*volume)/(4.0*pi*height);
-            const Vec3 axes={std::sqrt(horizontal*aspect),height,
-                             std::sqrt(horizontal/aspect)};
-            if(axes.x>0.90||axes.z>0.90){
-                ++rejected_width;continue;
-            }
-            Parcel trial=combined;
-            trial.half_axes_m=axes;
-            // Incompressibility raises the free surface by precisely the
-            // extra half-thickness, not an arbitrary horizontal impulse.
-            trial.position_m=centroid+Vec3{0,height-base_height,0};
-            if(trial.position_m.y+mixed_kinetic>available_head+1e-8){
-                ++rejected_energy;continue;
-            }
-            if(body_state(trial,trial.position_m,revision,query,0.004)!=
-               GeometryState::Free){
-                ++rejected_body;continue;
-            }
-            bool bystander=false;
-            for(const auto& neighbor:all){
-                if(neighbor.id==first||neighbor.id==second)continue;
-                const double radius=equivalent_radius(neighbor.litres);
-                if((neighbor.position_m-trial.position_m).norm()>=
-                   0.96*(merged_radius+radius))continue;
-                const bool existing=
-                    (neighbor.position_m-ia->position_m).norm()<
-                        0.96*(equivalent_radius(ia->litres)+radius) ||
-                    (neighbor.position_m-ib->position_m).norm()<
-                        0.96*(equivalent_radius(ib->litres)+radius);
-                if(!existing){bystander=true;break;}
-            }
-            if(bystander){
-                ++rejected_bystander;continue;
-            }
-            bool swept=true;
-            const std::array<Parcel,2> parents={*ia,*ib};
-            for(const auto& parent:parents){
-                const double span=(parent.position_m-trial.position_m).norm();
-                const int n=std::max(2,static_cast<int>(
-                    std::ceil(span/0.12)));
-                for(int k=1;k<n;++k){
-                    const double t=static_cast<double>(k)/n;
-                    Parcel intermediate=parent;
-                    intermediate.half_axes_m=
-                        parent.half_axes_m*(1.0-t)+axes*t;
-                    const Vec3 at=parent.position_m+
-                        (trial.position_m-parent.position_m)*t;
-                    if(body_state(intermediate,at,revision,query,0.004)!=
-                       GeometryState::Free){
-                        swept=false;break;
-                    }
+            for(const double trial_aspect:aspects){
+                const Vec3 axes={
+                    std::sqrt(horizontal*trial_aspect),height,
+                    std::sqrt(horizontal/trial_aspect)};
+                if(axes.x>0.90||axes.z>0.90){
+                    ++rejected_width;continue;
                 }
-                if(!swept)break;
+                Parcel trial=combined;
+                trial.half_axes_m=axes;
+                // The upward shift is the extra half thickness. It must
+                // be paid by the parent heads plus measured, source-bounded
+                // hydrostatic pressure, never by the merger itself.
+                trial.position_m=centroid+Vec3{0,height-base_height,0};
+                if(trial.position_m.y+mixed_kinetic>coupled_head+1e-8){
+                    ++rejected_energy;continue;
+                }
+                if(body_state(trial,trial.position_m,revision,query,0.004)!=
+                   GeometryState::Free){
+                    ++rejected_body;continue;
+                }
+                bool bystander=false;
+                for(const auto& neighbor:all){
+                    if(neighbor.id==first||neighbor.id==second)continue;
+                    const double radius=equivalent_radius(neighbor.litres);
+                    if((neighbor.position_m-trial.position_m).norm()>=
+                       0.96*(merged_radius+radius))continue;
+                    const bool existing=
+                        (neighbor.position_m-ia->position_m).norm()<
+                            0.96*(equivalent_radius(ia->litres)+radius) ||
+                        (neighbor.position_m-ib->position_m).norm()<
+                            0.96*(equivalent_radius(ib->litres)+radius);
+                    if(!existing){bystander=true;break;}
+                }
+                if(bystander){
+                    ++rejected_bystander;continue;
+                }
+                bool swept=true;
+                const std::array<Parcel,2> parents={*ia,*ib};
+                for(const auto& parent:parents){
+                    const double span=
+                        (parent.position_m-trial.position_m).norm();
+                    const int n=std::max(2,static_cast<int>(
+                        std::ceil(span/0.12)));
+                    for(int k=1;k<n;++k){
+                        const double t=static_cast<double>(k)/n;
+                        Parcel intermediate=parent;
+                        intermediate.half_axes_m=
+                            parent.half_axes_m*(1.0-t)+axes*t;
+                        const Vec3 at=parent.position_m+
+                            (trial.position_m-parent.position_m)*t;
+                        if(body_state(intermediate,at,revision,query,0.004)!=
+                           GeometryState::Free){
+                            swept=false;break;
+                        }
+                    }
+                    if(!swept)break;
+                }
+                if(!swept){
+                    ++rejected_sweep;continue;
+                }
+                combined=trial;
+                geometrically_clear=true;
+                break;
             }
-            if(!swept){
-                ++rejected_sweep;continue;
-            }
-            combined=trial;
-            geometrically_clear=true;
-            break;
         }
         if(!geometrically_clear){
             // Each rejection is a physical diagnosis, not permission to
