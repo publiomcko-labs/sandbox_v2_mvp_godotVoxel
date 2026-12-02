@@ -1,0 +1,92 @@
+name: RPL3 R14 adaptive basin real GPU replay and R13 regressions
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/RPL3_R14_GPU_TRIGGER.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl3-r14-gpu-replay
+  cancel-in-progress: true
+jobs:
+  r14-real-gpu:
+    name: RPL3 R14 GPU ${{ matrix.scale }}x ${{ matrix.scenario }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 17
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [1, 10]
+        scenario: [regression, human36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify R14 source pin and protect R13 evidence
+        id: identity
+        shell: pwsh
+        working-directory: r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          if($p.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
+             $p.status -ne 'NATIVE_PASS_GPU_PENDING' -or
+             $p.human_acceptance -ne 'NOT_ISSUED' -or
+             $p.native_commit -notmatch '^[0-9a-f]{40}$' -or
+             [long]$p.native_run -lt 1){
+             throw 'R14 native pin incomplete'
+          }
+          & git diff --quiet $p.native_commit HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          if($LASTEXITCODE -ne 0){throw 'R14 gameplay source changed since binary build'}
+          if($p.r13_control.native_commit -ne 'e2d6738eb4b4c42cc4d5b9428edba4605412d8e3'){
+             throw 'R13 historical control identity drift'
+          }
+          "native_run=$($p.native_run)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ steps.identity.outputs.native_run }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: rpl2-windows-native
+          path: r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify exact DLL and Godot on interactive Windows GPU
+        shell: pwsh
+        working-directory: r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          $m=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($m.source_sha -ne $p.native_commit -or $m.dll_sha256 -ne $p.native_sha256){
+             throw 'R14 compiled source mismatch'
+          }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $p.native_sha256){throw 'DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $p.godot_sha256){throw 'Godot hash mismatch'}
+          Write-Host "R14_GPU_PIN_PASS native=$($p.native_commit) scale=${{ matrix.scale }} scenario=${{ matrix.scenario }}"
+      - name: Physical normal-edit regression or 36-edit 233-second replay
+        shell: pwsh
+        working-directory: r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ./scripts/rpl3-r14-gpu-windows.ps1 -Scale ${{ matrix.scale }} -Scenario '${{ matrix.scenario }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r14-${{ matrix.scale }}x-${{ matrix.scenario }}-real-gpu
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.json
+            r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.txt
+            r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.png
+            !r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/worlds/**
