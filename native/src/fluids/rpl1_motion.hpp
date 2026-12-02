@@ -175,6 +175,7 @@ public:
             }
             const auto& material=core_.materials_.at(p.material);
             Vec3 acceleration{0,-gravity_mps2,0};
+            double connected_depth_m=0.0;
             if(supported){
                 acceleration=acceleration-normal*dot(acceleration,normal);
                 // Pressure/concentration head gradient in neighboring
@@ -211,6 +212,11 @@ public:
                 const double left=transmitted(-1,0);
                 const double front=transmitted(0,1);
                 const double back=transmitted(0,-1);
+                // A parcel pressed against the lip by an SDF-connected
+                // upstream column has real hydrostatic backing even if
+                // its exact half-metre bin contains little water.
+                connected_depth_m=std::max({local_head,right,left,
+                                            front,back});
                 const Vec3 gradient{(right-left)/(2*kCellMetres),0,
                                     (front-back)/(2*kCellMetres)};
                 Vec3 pressure=gradient*(-gravity_mps2*0.75);
@@ -266,9 +272,11 @@ public:
                     p.energy_head_m=launch_energy;
                 const auto local=column.find({
                     spatial_cell(p.position_m),p.material});
-                const double water_head=local==column.end()?0.0:
-                    std::min(2.0,static_cast<double>(local->second)/
-                                   (1000.0*kCellMetres*kCellMetres));
+                const double local_head=local==column.end()?0.0:
+                    static_cast<double>(local->second)/
+                    (1000.0*kCellMetres*kCellMetres);
+                const double water_head=std::min(2.0,std::max(
+                    local_head,connected_depth_m));
                 // Positive head is measured, not a floor of 0.75 m plus a
                 // 0.5 m fictitious allowance. Existing launch energy
                 // survives source depletion; local owned-column pressure
@@ -343,9 +351,10 @@ public:
                     // supported sheet. A solitary parcel cannot climb rock.
                     const auto local=column.find({
                         spatial_cell(start),p.material});
-                    const double depth=local==column.end()?0.0:
+                    const double depth=std::max(connected_depth_m,
+                        local==column.end()?0.0:
                         static_cast<double>(local->second)/
-                        (1000.0*kCellMetres*kCellMetres);
+                        (1000.0*kCellMetres*kCellMetres));
                     const double previous=p.half_axes_m.y;
                     if(depth>2.0*previous+0.08){
                         const double r=equivalent_radius(p.litres);
@@ -917,15 +926,24 @@ private:
         // Loaded SDF residency is NOT guaranteed by 1-Lipschitz distance:
         // a nearby chunk may still be UNKNOWN even when the center is air.
         // Every extremal probe must remain known before movement is approved.
-        bool has_unknown=false;
+        bool has_unknown=false,has_solid=false;
+        double deepest=margin;
+        Vec3 obstructed{};
         for(const auto& offset:offsets){
             const Vec3 at=position+offset;
             const auto val=query(at,revision);
-            if(!val)has_unknown=true;
-            else if(*val<=margin){
-                if(first_blocker)*first_blocker=at;
-                return GeometryState::Solid;
+            if(!val){has_unknown=true;continue;}
+            // A floor probe may be barely obstructed while a diagonal
+            // bank is deeply penetrated. Reporting only the first blocker
+            // yields an upward normal and retains impossible sideways
+            // velocity against the true side wall for hundreds of ticks.
+            if(*val<=margin && (!has_solid || *val<deepest)){
+                has_solid=true;deepest=*val;obstructed=at;
             }
+        }
+        if(has_solid){
+            if(first_blocker)*first_blocker=obstructed;
+            return GeometryState::Solid;
         }
         return has_unknown?GeometryState::Unknown:GeometryState::Free;
     }
