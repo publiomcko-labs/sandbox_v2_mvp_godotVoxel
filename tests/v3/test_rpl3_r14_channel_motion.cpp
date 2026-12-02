@@ -40,7 +40,7 @@ int main(){
     assert(c.parcels().size()==16);
     MotionCore motion(c);
     motion.enable_stream_growth(true);
-    bool squeezed=false,crossed=false;
+    bool squeezed=false,crossed=false,lock_seen=false;
     std::size_t total_deformations=0;
     const Litres original=c.audit("hydro:water").parcels;
     for(int t=0;t<260;++t){
@@ -49,6 +49,14 @@ int main(){
         assert(c.audit("hydro:water").exact());
         assert(c.audit("hydro:water").parcels==original);
         for(const auto& p:c.parcels()){
+            const auto& state=motion.state(p.id);
+            if(state.channel_shape_locked){
+                lock_seen=true;
+                // The SDF-approved elongated ellipsoid survives the
+                // generic kinematic reshaping pass in the same tick.
+                assert(p.half_axes_m.y>0);
+                assert(p.half_axes_m.x>0 && p.half_axes_m.z>0);
+            }
             if(p.position_m.z>0.0 && p.half_axes_m.x<0.28)
                 squeezed=true;
             if(p.position_m.z>0.8)crossed=true;
@@ -69,7 +77,7 @@ int main(){
                  <<" blocked="<<motion.state(c.parcels().front().id)
                                      .blocked_contact_ticks<<"\n";
     }
-    assert(total_deformations>0 && squeezed && crossed);
+    assert(total_deformations>0 && squeezed && crossed && lock_seen);
     std::cout<<"RPL3_R14_NARROW_FLOW_PASS morphs="<<total_deformations
              <<" parcels="<<c.parcels().size()<<" litres="<<original<<"\n";
 }
