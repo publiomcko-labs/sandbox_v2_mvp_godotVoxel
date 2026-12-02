@@ -141,6 +141,31 @@ int main(){
     for(const auto& lip:large_result.candidates)
         externally_proven|=lip.accepted && lip.drop_m>=0.30;
     assert(externally_proven);
+    // Narrow 46cm SDF channel between 2m rock banks. It is truly
+    // connected (a 20L parcel fits) but can be invisible at the coarse
+    // 75cm survey grid.  The correct controlling sill is near 0m, NOT
+    // the surrounding 2m rock wall discovered by the coarse sweep.
+    auto narrow=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double radius=std::hypot(p.x,p.z);
+        double bed=0.0;
+        if(radius>=3.0 && radius<=4.0){
+            const bool through=p.x>2.4 && std::abs(p.z-0.375)<0.23;
+            bed=through?0.0:2.0;
+        }else if(radius>4.0)bed=-1.0;
+        return p.y-bed;
+    };
+    r14::RevisionCache fine(7);
+    r14::SurveyResult thin;
+    for(int attempt=0;attempt<80;++attempt){
+        fine.next_frame(2500);
+        thin=r14::certify({0,1.2,0},7,narrow,fine);
+        if(thin.certified())break;
+    }
+    if(!thin.certified() || thin.domain.spill_head_m>0.85)
+        std::cerr<<"R14_NARROW_CHANNEL_NOT_FOUND state="<<thin.status
+                 <<" selected_sill="<<thin.domain.spill_head_m
+                 <<" radius="<<thin.rectangle_radius<<"\\n";
+    assert(thin.certified() && thin.domain.spill_head_m<=0.85);
     // As long as SDF is unbounded on an open plain, even a known floor is
     // NOT permission to mint a new finite reservoir at the work horizon.
     r14::RevisionCache plain(7);
