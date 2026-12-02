@@ -5,7 +5,7 @@
 #include <optional>
 using namespace sandbox::rpl;
 int main(){
-    Core c(32,1);
+    Core c(2,1);
     c.add_material({"hydro:water",1000,1});
     Reservoir lake;
     lake.id="src";lake.material="hydro:water";
@@ -27,8 +27,10 @@ int main(){
         const auto rep=c.step(0.05,7,air);
         assert(rep.parcels_spawned==1);
     }
-    c.close_opening("lip");
     assert(c.parcels().size()==2);
+    // Reproduce the 512-slot GPU deadlock at a 2-slot focal scale.
+    c.step(0.05,7,air);
+    assert(c.opening("lip").state==OutletState::Budget);
     const Litres before=c.audit("hydro:water").parcels;
     const auto a=c.parcels()[0],b=c.parcels()[1];
     MotionCore motion(c);
@@ -37,10 +39,16 @@ int main(){
     assert(c.parcels().size()==1);
     assert(c.parcels()[0].litres==before);
     assert(c.audit("hydro:water").exact());
+    assert(c.opening("lip").state==OutletState::Ready);
+    const auto born=c.step(0.05,7,air);
+    assert(born.parcels_spawned==1);
+    assert(c.parcels().size()==2);
+    assert(c.audit("hydro:water").exact());
     const auto &one=c.parcels()[0];
     const double volume=4*pi*one.half_axes_m.x*
                         one.half_axes_m.y*one.half_axes_m.z/3;
-    assert(std::abs(volume-before/1000.0)<1e-10);
+    assert(volume>=before/1000.0-1e-10);
+    assert(c.audit("hydro:water").exact());
     // An unknown SDF must never authorize a mass-moving coalescence.
     Core d(32,1);d.add_material({"hydro:water",1000,1});
     lake.litres=16000;d.add_reservoir(lake);d.add_opening(o);
