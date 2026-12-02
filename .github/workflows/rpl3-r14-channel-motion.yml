@@ -4,6 +4,8 @@ on:
     branches: [exp/v3-reservoir-parcels]
     paths:
       - 'tests/v3/test_rpl3_r14_channel_motion.cpp'
+      - 'native/src/fluids/rpl1_motion.hpp'
+      - 'native/src/fluids/rpl0_core.hpp'
       - '.github/workflows/rpl3-r14-channel-motion.yml'
   workflow_dispatch:
 permissions:
