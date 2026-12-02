@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iostream>
 #include <optional>
+#include <set>
 using namespace sandbox::rpl;
 namespace r14=sandbox::rpl::r14;
 static std::optional<double> plane(Vec3 p,std::uint64_t){
@@ -131,6 +132,11 @@ int main(){
     assert(large_result.certified() &&
            large_result.rectangle_radius>=32);
     assert(large_result.domain.spill_head_m>1.0);
+    std::set<std::size_t> unique_sill_ordinals;
+    for(const auto& proof:large_result.candidates){
+        assert(proof.candidate<large_result.domain.spill_edges.size());
+        assert(unique_sill_ordinals.insert(proof.candidate).second);
+    }
     bool externally_proven=false;
     for(const auto& lip:large_result.candidates)
         externally_proven|=lip.accepted && lip.drop_m>=0.30;
