@@ -3,6 +3,19 @@ Data: 2026-12-02. Branch exclusiva: `exp/v3-reservoir-parcels`.
 Estado: `IMPLEMENTATION_AND_GPU_VALIDATION_IN_PROGRESS`. Sem aceite humano.
 Especificação normativa: [V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md](V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md).
 
+## R14-G13 — diagnóstico causal completo da GPU real (2026-12-02)
+
+- G13 compilada em `8c5275162b68eb08db2846aeee6f8eac03a44faa`. A Action [46924118269](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46924118269) passou GCC/MSVC/Native, mas GPU **FAIL** `NO_EFFECTIVE_B_OUTFLOW`; o upload da tentativa 1 deu `ECONNRESET`, porém a repetição produziu artefato `15643830457`.
+- Reexecução instrumentada e **mesma DLL SHA-256** `8467863C88FDA45805D8F262746D4591C13A94FD52641F10D06BE2554A45EF8F`: [Action 46949247490](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46949247490), F9 `15643239041`, GPU **FAIL** `NO_EFFECTIVE_B_OUTFLOW`. Massa exata: 307 parcels/50.780 L móveis; 246 parcels/38.080 L bloqueados por >=100 ticks. Uma bacia física, 2.480 L de 5.010 L para soleira, head -0,25256m vs spill0,11206m, sem garganta externa aprovada. No último tick, 88 tentativas e zero fusões; motion21,2198ms.
+- Contadores cumulativos autoritativos da mesma DLL: `trial_energy=312142`, `trial_body_sdf=61070`, `no_certified_shape=62519`, `trial_width=1793`, `trial_new_overlap=56`, `trial_sweep_sdf=53`, `volume_unrepresentable=425`. 245 parcelas de 100L originadas de `rpl:lake-opening:1` permaneciam comprimidas perto x≈101,85, y≈1,93, z≈33,34; a soma de massa contabilizada não corresponde a volumes geométricos espacialmente distribuídos. Isso é **diagnóstico, não autorização para forçar transbordamento**.
+- Recuperação de CI: `.github/workflows/rpl3-r14-g13-diagnostics.yml` com saída F9 no log, e `.github/workflows/rpl2-game.yml` com diagnóstico pós-falha e tentativa de upload adicional. Não afrouxar `NO_EFFECTIVE_B_OUTFLOW`.
+
+## R14-G14 — correção hidrogeométrica candidata, GPU pendente (2026-12-02)
+
+- Commit funcional `cbdcec522ccab6114a10d263d56a839e62039d78`: `coalesce_supported` mede coluna de massa de dois owners reais e permite trabalho hidrostático **somente** para dois contatos bloqueados de mesma boca/material/revisão, certificação de wet connection e pressão limitada pelo head atual da fonte física; não usa capacidade máxima nem força não suportada. Busca 5 proporções anisotrópicas e 6 alturas de volume exato, conservando teste completo de corpo SDF, barreira de bystanders e sweeps dos dois pais. Não altera roteamento, orçamento, soleira ou critérios físicos.
+- Teste focal final `f7bc848d8afd916b7b1aadd19aee752ef8c52ee8`: duas emissões reais de 100L em canal estreito SDF, veto UNKNOWN e fusão anisotrópica conservativa de 200L, sem aumentar energia; nenhuma rocha é atravessada. A Action [46959440355](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46959440355) **PASS GCC/MSVC**; integradora [46959440472](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46959440472) GCC/MSVC **PASS**, build nativo e GPU ainda em andamento na consulta.
+- O G14 é apenas candidato até confirmar GPU real, redução efetiva de bloqueios e fluxo B→C; em caso de FAIL, examinar novos `R14_F9_MERGE_GATE` e estatísticas de motion/SDF e corrigir. Não emitir `HOLD_HUMAN_FLOW_REVIEW` sem matriz de 4 replays 1x/10x regression/human36/233s mesma DLL e gates físicos íntegros.
+
 ## R14-G8 — correção física de movimento/absorção e provas pendentes (2026-12-02)
 
 - Revisão funcional `ffa5541264ef7c44e736c104c5b9a158f1847350`, branch isolada. Base G7 FAIL `46896525701`, 489 móveis/90514L, 69273L bloqueados >=100 ticks; este baseline não está aprovado nem foi sobreposto.
