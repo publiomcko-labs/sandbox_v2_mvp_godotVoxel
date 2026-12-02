@@ -40,6 +40,7 @@ int main(){
     const Litres initial_litres=world.core().reservoir(id).litres;
     const auto initial_capacity=world.core().reservoir(id).capacity.maximum();
     const double initial_head=world.core().reservoir(id).head();
+    const double initial_top=world.basins().at(id).geometry.top_m;
     assert(initial_litres>0);
     assert(world.core().parcels().empty());
     const auto rev7=world.remapped_basins();
@@ -56,6 +57,7 @@ int main(){
     assert(world.core().reservoir(id).terrain_revision==8);
     const Litres expanded_capacity=world.core().reservoir(id).capacity.maximum();
     const double expanded_head=world.core().reservoir(id).head();
+    assert(world.basins().at(id).geometry.top_m>=initial_top-0.01);
     if(expanded_capacity<=initial_capacity){
         std::cerr<<"R14_EDIT_CAPACITY_DEBUG before="<<initial_capacity
                  <<" after="<<expanded_capacity
