@@ -13,8 +13,8 @@ DomainCertificate survey_r14_domain(
         Sampler&& sample,SourceCut&& source_cut,
         double wet_head=std::numeric_limits<double>::infinity()) {
     ensure(spacing>=0.35 && spacing<=1.5 &&
-           horizontal_radius>=3 && horizontal_radius<=24 &&
-           max_cells>=64 && max_cells<=8192 &&
+           horizontal_radius>=3 && horizontal_radius<=64 &&
+           max_cells>=64 && max_cells<=32768 &&
            std::isfinite(anchor_x) && std::isfinite(anchor_z) &&
            std::isfinite(bottom) && std::isfinite(upper) &&
            upper-bottom>=spacing,
