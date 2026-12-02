@@ -1,23 +1,25 @@
 {
   "schema": "sandbox_rpl3_corrective_pin_v1",
-  "status": "NATIVE_PASS_GPU_PENDING",
+  "status": "AUTOMATED_PASS_READY_HUMAN",
   "human_acceptance": "NOT_ISSUED",
   "branch": "exp/v3-reservoir-parcels",
   "native_commit": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
   "native_run": 46858689150,
   "native_sha256": "CD8BFA72087EA5644684BACE3B4EBF7D91455925E35EDD7E7C2052CE8C8C7918",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
-  "gpu_1x_run": null,
-  "gpu_10x_run": null,
+  "gpu_1x_run": 46860099057,
+  "gpu_10x_run": 46860099057,
   "stress_modes": [
     1,
     10
   ],
-  "notes": "RPL3 R13 post-remap and fine physically sized quanta. GCC/MSVC/native Windows and Godot parser PASS Action 46858689150 commit e2d6738eb4b4c42cc4d5b9428edba4605412d8e3. GPU physical 1x/10x not yet approved. Independent SDF wet union/repartition focal Action 46858763200 PASS exact 21660L. No human approval.",
+  "notes": "RPL3 R13 automated PASS candidate. Source e2d6738eb4b4c42cc4d5b9428edba4605412d8e3, Native Action 46858689150 PASS GCC/MSVC/Native/real-GPU, SHA256 CD8BFA72087EA5644684BACE3B4EBF7D91455925E35EDD7E7C2052CE8C8C7918. Dedicated Action 46860099057 1x PASS artifact 15594770201 and 10x PASS artifact 15593930528, exactly same compiled DLL. 10x: real B3 outlet 1144L, receiver C1 positive 6L during sampled gate, final aggregate distinct-owner 855L, ledger exact, UNKNOWN same-ID recovery, two source exits, dry cave, three basins, level rose B3 2.621m to 2.925m with volume10570L to69514L, zero source self-recirculation, 100 mobile owners, late minimum59 FPS (early49), SDF 24 valid surface samples and consistent water material. Independent cold idle, conservative edit and merge/split focal PASS. Human acceptance NOT issued; Windows launcher preflight to run.",
   "native_artifact_id": 15592494955,
   "visual_script_sha256": "41F19602A7FE097157860261E0E883D315BE23ACDB49735C7CE8B859586AFF2F",
   "gpu_1x_hotfix_run": 46760959586,
   "gpu_1x_hotfix_artifact_id": 15547997050,
   "gpu_1x_native_run": 46778116133,
-  "gpu_1x_native_artifact_id": 15555932426
+  "gpu_1x_native_artifact_id": 15555932426,
+  "gpu_1x_artifact_id": 15594770201,
+  "gpu_10x_artifact_id": 15593930528
 }
