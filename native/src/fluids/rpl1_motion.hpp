@@ -204,6 +204,20 @@ public:
                 const double limit=12.0;
                 if(pressure.norm()>limit)pressure=pressure*(limit/pressure.norm());
                 acceleration=acceleration+pressure;
+                // A blocked, overfilled liquid column must be able to
+                // rise in physically SDF-free space and cross a true local
+                // obstruction. Otherwise dense 10x flows pin hundreds of
+                // flattened parcels against a few rock faces forever. The
+                // uplift comes ONLY from measured local owned volume above
+                // the parcel's supported thickness, never from a timer,
+                // destination, stress flag or an invented water surface.
+                if(state.blocked_contact_ticks>=6){
+                    const double owned_depth=head(cell);
+                    const double excess=std::clamp(
+                        owned_depth-2.0*p.half_axes_m.y,0.0,2.0);
+                    if(excess>0.0)
+                        acceleration.y+=gravity_mps2*std::min(1.0,excess);
+                }
             }
             Vec3 velocity=old_velocity+acceleration*dt;
             if(supported){
