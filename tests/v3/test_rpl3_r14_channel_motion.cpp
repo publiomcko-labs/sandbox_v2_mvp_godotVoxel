@@ -75,6 +75,24 @@ int main(){
                 max_energy=std::max(max_energy,p.energy_head_m);
                 if(motion.state(p.id).channel_shape_locked)++locked;
             }
+            const Parcel* front=nullptr;
+            for(const auto& p:c.parcels())
+                if(!front || p.position_m.z>front->position_m.z)
+                    front=&p;
+            if(front)
+                std::cerr<<"R14_FRONT_DIAG t="<<t<<" id="<<front->id
+                    <<" pos="<<front->position_m.x<<","
+                            <<front->position_m.y<<","
+                            <<front->position_m.z
+                    <<" v="<<front->velocity_mps.x<<","
+                          <<front->velocity_mps.y<<","
+                          <<front->velocity_mps.z
+                    <<" axes="<<front->half_axes_m.x<<","
+                             <<front->half_axes_m.y<<","
+                             <<front->half_axes_m.z
+                    <<" locked="<<motion.state(front->id).channel_shape_locked
+                    <<" blocked="<<motion.state(front->id).blocked_contact_ticks
+                    <<" energy="<<front->energy_head_m<<"\\n";
             std::cerr<<"R14_DENSE_HEAD_DIAG t="<<t
                 <<" z_range="<<min_z<<","<<max_z
                 <<" head_range="<<min_energy<<","<<max_energy
