@@ -413,7 +413,16 @@ public:
             last_survey_sill_m_=survey.domain.spill_head_m;
             ++survey_reasons_[survey.status];
             if(!survey.certified()){
-                r14_pending_keys_.insert(key);
+                // Explicit work-debt is retried promptly to complete its
+                // incremental SDF proof. A physically OPEN channel is not
+                // unresolved work debt: allow real parcels to move and
+                // resurvey much less often, otherwise hundreds of parcels
+                // pound the same 48m flood 4 times every second forever.
+                if(survey.status=="PENDING_BUDGET" ||
+                   survey.status=="PENDING_DOMAIN_BUDGET" ||
+                   survey.status=="PENDING_EXTERNAL")
+                    r14_pending_keys_.insert(key);
+                else r14_pending_keys_.erase(key);
                 if(survey.status=="PENDING_UNKNOWN")++result.unknown;
                 ++parcel_index;continue;
             }
