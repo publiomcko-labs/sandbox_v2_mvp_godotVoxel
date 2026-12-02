@@ -236,14 +236,17 @@ public:
                     p.position_m.x-kCellMetres*(cell.x+0.5),0,
                     p.position_m.z-kCellMetres*(cell.z+0.5)};
                 const double squared=kCellMetres*kCellMetres;
-                // Remove the parcel's OWN litres from the centered
-                // pressure curvature. A solitary parcel cannot exert
-                // hydrostatic pressure on itself: otherwise the new
-                // packed-cell term pushes a lone downhill drop uphill.
-                // Only other colocated physical litres contribute.
-                const double neighboring_ownership_head=std::max(0.0,
-                    local_head-static_cast<double>(p.litres)/
-                    (1000.0*squared));
+                // The local curved pressure reconstruction is a
+                // COLLECTIVE term: it requires independently owned water
+                // in this same hydraulic column. A solitary parcel is
+                // otherwise spuriously repelled uphill by its own centroid.
+                // When at least two parcels overlap, the total physical
+                // column head (not a synthetic impulse) provides the
+                // hydrostatic stress that pushes the leading fluid edge.
+                const double own_head=static_cast<double>(p.litres)/
+                    (1000.0*squared);
+                const double neighboring_ownership_head=
+                    local_head>own_head+1e-9?local_head:0.0;
                 const Vec3 gradient{
                     (right-left)/(2*kCellMetres)+
                       (right-2*neighboring_ownership_head+left)*
