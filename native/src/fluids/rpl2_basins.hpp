@@ -785,34 +785,25 @@ private:
         if(id.empty())return;
         auto& b=basins_.at(id);
         auto& stored=core_.reservoir(id);
-        auto read=[&](double x,double y,double z,double& sdf)->bool{
-            const auto v=sample(Vec3{x,y,z},rev);
-            if(!v||!std::isfinite(*v))return false;
-            sdf=*v;return true;
-        };
-        auto none=[](double,double,double){return false;};
-        const double top=std::max(b.bottom_m+9.0,stored.head()+1.0);
-        auto cert=sandbox::fluids::survey_local_domain(
-            b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
-            12,4096,read,none,stored.head());
+        auto& witness=r14_basin_caches_[id];
+        witness.next_frame(2000);
+        Vec3 center=b.anchor;
+        center.y=std::max(b.anchor.y,b.bottom_m+0.48);
+        const double upper=std::max(9.0,stored.head()-b.bottom_m+2.0);
+        auto survey=r14::certify(center,rev,sample,witness,upper,
+                                  b.spacing_m);
         ++survey_reasons_["basin_revisions_probed"];
-        // A new wet component can extend beyond the former 12-cell survey
-        // after real excavation. The survey horizon is NOT solid terrain.
-        // Retry with a larger bounded known-SDF certificate exactly once
-        // per dirty revision; stable reservoirs still do zero survey work.
-        if(!cert.unknown && !cert.certified() && cert.open_boundary &&
-           !cert.physical_sill){
-            auto expanded=sandbox::fluids::survey_local_domain(
-                b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
-                18,8192,read,none,stored.head());
-            ++survey_reasons_["basin_remap_expanded_sdf"];
-            if(expanded.certified() || expanded.unknown)
-                cert=std::move(expanded);
-        }
-        if(cert.unknown){
-            unknown_remap_retry_[id]=tick_+20;
+        if(!survey.certified()){
+            ++survey_reasons_["basin_remap_"+survey.status];
+            // PENDING is a state of knowledge, never a terrain wall. Replay
+            // only the unresolved revision in bounded slices; no repeated
+            // cold-owner work after certification.
+            unknown_remap_retry_[id]=tick_+
+                (survey.status=="PENDING_BUDGET"?5u:
+                 survey.status=="PENDING_UNKNOWN"?20u:120u);
             return;
         }
+        auto cert=std::move(survey.domain);
         const bool valid=cert.certified() &&
             (cert.physical_sill || !cert.open_boundary) &&
             cert.capacity.size()>=2;
@@ -878,12 +869,22 @@ private:
         }
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
+        b.bottom_m=survey.bed.bottom_m+0.055;
         b.revision=rev;
+        b.r14_status=survey.status;
+        b.r14_bed_reason=survey.bed.reason;
+        b.r14_bed_m=survey.bed.bottom_m;
+        b.r14_rectangle_radius=survey.rectangle_radius;
+        b.r14_pending_fronts=survey.pending_fronts;
+        b.r14_sdf_queries=survey.queries;
+        b.r14_cache_hits=survey.cache_hits;
+        b.r14_outlets=std::move(survey.candidates);
         index_certified_basin(b);
         rebuild_basin_outlets(b,rev,sample);
         dirty_basins_.erase(id);
         failed_remap_revision_.erase(id);
         unknown_remap_retry_.erase(id);
+        r14_basin_caches_.erase(id);
         ++remapped_basins_;
         ++survey_reasons_["basin_remapped"];
     }
