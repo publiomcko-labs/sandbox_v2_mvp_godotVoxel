@@ -138,6 +138,7 @@ public:
         for(auto& p:core_.parcels_){
             auto& state=states_.at(p.id);
             const Vec3 start=p.position_m,old_velocity=p.velocity_mps;
+            const Vec3 old_axes=p.half_axes_m;
             if(!start.finite()||!old_velocity.finite())
                 throw std::invalid_argument("invalid RPL1 parcel kinematics");
             const auto start_ok=body_state(p,start,revision,query,0.002);
@@ -283,6 +284,7 @@ public:
             double vertical_reseat=0.0;
             bool hit=false,unknown=false;
             bool tried_packed_reshape=false;
+            std::size_t accepted_narrowings=0;
             for(int i=1;i<=pieces;++i){
                 ++report.substeps;
                 const Vec3 at=start+movement*(static_cast<double>(i)/pieces)+
@@ -370,7 +372,7 @@ public:
                                 p.half_axes_m=axes;
                                 vertical_reseat+=rise;
                                 safe=new_at;
-                                ++report.narrowing_morphs;
+                                ++accepted_narrowings;
                                 adapted=true;
                                 break;
                             }
@@ -387,6 +389,7 @@ public:
             }
             if(unknown){
                 p.position_m=start;p.velocity_mps=old_velocity;
+                p.half_axes_m=old_axes; // UNKNOWN cannot commit deformation
                 suspend(state,report);continue;
             }
             p.position_m=safe;
@@ -394,6 +397,7 @@ public:
                 const auto estimated=normal_at(impact,revision,query);
                 if(!estimated){
                     p.position_m=start;p.velocity_mps=old_velocity;
+                    p.half_axes_m=old_axes;
                     suspend(state,report);continue;
                 }
                 normal=*estimated;
@@ -411,6 +415,7 @@ public:
                     ++report.blocked_contacts;
                 }else state.blocked_contact_ticks=0;
             }else state.blocked_contact_ticks=0;
+            report.narrowing_morphs+=accepted_narrowings;
             p.velocity_mps=velocity;
             p.terrain_revision=revision;
             state.supported=supported;
