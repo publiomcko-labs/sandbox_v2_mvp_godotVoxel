@@ -28,8 +28,14 @@ int main(){
         // Stress an actual 54cm channel after z>0: it is wide enough
         // for an anisotropic 100L sheet only when it elongates along z
         // and thickens vertically without crossing the real SDF banks.
-        const double bank=(p.z<0.0)?0.70:0.27;
-        return std::min(p.y,bank-std::abs(p.x));
+        // A measured distance field is 1-Lipschitz. The former instant
+        // 0.70->0.27m bank switch at z=0 was discontinuous by 43cm,
+        // so a millimetre cache legitimately aliased two contradictory
+        // pseudo-SDF samples. Test a physical 0.9m tapered rock throat.
+        const double t=std::clamp((p.z+0.9)/0.9,0.0,1.0);
+        const double bank=0.70-0.43*t;
+        const double bevel=std::sqrt(1.0+(0.43/0.9)*(0.43/0.9));
+        return std::min(p.y,(bank-std::abs(p.x))/bevel);
     };
     for(int i=0;i<16;++i){
         auto emitted=c.step(0.05,7,terrain);
