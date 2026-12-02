@@ -962,15 +962,40 @@ public:
         if(distance>1.18*(equivalent_radius(ia->litres)+
                           equivalent_radius(ib->litres)))return false;
         const Litres total=add_exact(ia->litres,ib->litres);
-        // A large wet parcel unable to fit an SDF-certified corridor must
-        // remain two independent real masses, without teleporting any litre.
-        if(total>650)return false;
+        // Bounds follow the maximum SDF-certifiable ellipsoid in the
+        // search below: a<=0.90m, b<=0.65m, c<=0.90m. The old hard
+        // 650L cap excluded 299 of the 339 blocked>=100 GPU parcels
+        // before ANY geometry probe, even in wide SDF-known air.
+        // Keep this a physical representability bound, not a budget bump.
+        const double geometric_limit_m3=
+            4.0*pi*0.90*0.65*0.90/3.0;
+        if(static_cast<double>(total)/1000.0>
+           geometric_limit_m3)return false;
         const double w=static_cast<double>(ia->litres)/total;
         const double v=1.0-w;
         Parcel combined=*ia;
         combined.litres=total;
         combined.position_m=ia->position_m*w+ib->position_m*v;
         combined.velocity_mps=ia->velocity_mps*w+ib->velocity_mps*v;
+        // Conserve the weighted mechanical head from both water masses
+        // and dissipate the kinetic energy lost in inelastic mixing.
+        // A vertical shape change may spend this head but cannot invent it.
+        const auto head=[](const Parcel& p){
+            return std::isfinite(p.energy_head_m)?p.energy_head_m:
+                p.position_m.y+dot(p.velocity_mps,p.velocity_mps)/
+                (2.0*gravity_mps2);
+        };
+        const double mixed_kinetic=dot(combined.velocity_mps,
+                                      combined.velocity_mps)/
+                                     (2.0*gravity_mps2);
+        const double incoming_kinetic=
+            (dot(ia->velocity_mps,ia->velocity_mps)*w+
+             dot(ib->velocity_mps,ib->velocity_mps)*v)/
+            (2.0*gravity_mps2);
+        const double available_head=head(*ia)*w+head(*ib)*v-
+            std::max(0.0,incoming_kinetic-mixed_kinetic);
+        if(!std::isfinite(available_head))return false;
+        combined.energy_head_m=available_head;
         combined.terrain_revision=revision;
         // Two flattened 100L sheets cannot fit as a single *equally
         // flattened* 200L sheet in the same real channel: increasing only
@@ -1018,6 +1043,8 @@ public:
             // Incompressibility raises the free surface by precisely the
             // extra half-thickness, not an arbitrary horizontal impulse.
             trial.position_m=centroid+Vec3{0,height-base_height,0};
+            if(trial.position_m.y+mixed_kinetic>available_head+1e-8)
+                continue;
             if(body_state(trial,trial.position_m,revision,query,0.004)!=
                GeometryState::Free)continue;
             bool bystander=false;
