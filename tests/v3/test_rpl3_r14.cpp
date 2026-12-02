@@ -58,6 +58,29 @@ int main(){
     cert.spill_head_m=1.5;
     auto blocked=r14::prove_exterior(cert,0,8,layered,ceiling,0.75);
     assert(!blocked.accepted);
+    // A true basin can contain two independent SDF crests at different
+    // elevations in the same first escaping stratum. The R14-specific
+    // survey retains the full ordered candidate set; it must not discard
+    // all but one arbitrary lowest 5cm band as R13 did.
+    auto two_lips=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double r=std::hypot(p.x,p.z);
+        double bed=0.0;
+        if(r>2.7 && r<4.8)bed=p.x>0.0?1.18:1.43;
+        else if(r>=4.8)bed=-1.0;
+        return p.y-bed;
+    };
+    std::vector<double> heights;
+    auto probe=[&](double x,double y,double z,double& value){
+        value=*two_lips({x,y,z},7);return true;
+    };
+    auto no_source=[](double,double,double){return false;};
+    const auto domain=sandbox::fluids::survey_r14_domain(
+        0,0,0.06,8.0,0.75,12,8192,heights,probe,no_source,1.5);
+    assert(domain.physical_sill && !heights.empty());
+    assert(heights.size()==domain.spill_edges.size());
+    for(std::size_t k=1;k<heights.size();++k)
+        assert(heights[k]+1e-9>=heights[k-1]);
+    assert(std::abs(domain.spill_head_m-heights[0])<1e-6);
     std::cout<<"RPL3_R14_GEOMETRY_FOCAL_PASS bed="<<floor.bottom_m
              <<" downhill_drop="<<physical.drop_m
              <<" unknown_and_budget=retained cache_hits="<<cache.cache_hits()<<"\n";
