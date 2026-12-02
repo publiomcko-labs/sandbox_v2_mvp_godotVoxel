@@ -25,9 +25,10 @@ int main(){
     inlet.terrain_revision=7;inlet.wet_connection_certified=true;
     c.add_opening(inlet);
     auto terrain=[](Vec3 p,std::uint64_t)->std::optional<double>{
-        // Same connected channel, narrowed transversely to x +/- 0.36
-        // after z>0. The crest has NOT changed, no fake destination exists.
-        const double bank=(p.z<0.0)?0.70:0.36;
+        // Stress an actual 54cm channel after z>0: it is wide enough
+        // for an anisotropic 100L sheet only when it elongates along z
+        // and thickens vertically without crossing the real SDF banks.
+        const double bank=(p.z<0.0)?0.70:0.27;
         return std::min(p.y,bank-std::abs(p.x));
     };
     for(int i=0;i<16;++i){
@@ -48,13 +49,13 @@ int main(){
         assert(c.audit("hydro:water").exact());
         assert(c.audit("hydro:water").parcels==original);
         for(const auto& p:c.parcels()){
-            if(p.position_m.z>0.0 && p.half_axes_m.x<0.37)
+            if(p.position_m.z>0.0 && p.half_axes_m.x<0.28)
                 squeezed=true;
             if(p.position_m.z>0.8)crossed=true;
             // Never certify motion through a known rock bank.
             if(p.position_m.z>0.1)
                 assert(std::abs(p.position_m.x)+p.half_axes_m.x<=
-                       0.36+0.011);
+                       0.27+0.011);
         }
         if(total_deformations>0 && crossed)break;
     }
