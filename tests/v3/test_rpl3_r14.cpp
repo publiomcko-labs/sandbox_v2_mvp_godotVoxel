@@ -81,6 +81,46 @@ int main(){
     for(std::size_t k=1;k<heights.size();++k)
         assert(heights[k]+1e-9>=heights[k-1]);
     assert(std::abs(domain.spill_head_m-heights[0])<1e-6);
+    // Physical ring beyond the initial 9m rectangle: the first search
+    // boundary is OPEN, but it is not an outlet or a rock barrier.  R14
+    // must keep ownership pending until the next bounded window is probed.
+    auto far_ring=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double radius=std::hypot(p.x,p.z);
+        const double bed=radius>=10.0 && radius<=14.0?2.25:
+                         radius>14.0?-1.0:0.0;
+        return p.y-bed;
+    };
+    r14::RevisionCache wider(7);
+    r14::SurveyResult wide;
+    for(int attempt=0;attempt<100;++attempt){
+        wider.next_frame(2500);
+        wide=r14::certify({0.0,1.2,0.0},7,far_ring,wider);
+        if(wide.certified())break;
+    }
+    assert(wide.certified() && wide.rectangle_radius>=18);
+    assert(wide.bed.known && wide.domain.capacity.size()>=2);
+    // As long as SDF is unbounded on an open plain, even a known floor is
+    // NOT permission to mint a new finite reservoir at the work horizon.
+    r14::RevisionCache plain(7);
+    r14::SurveyResult no_basin;
+    for(int attempt=0;attempt<30;++attempt){
+        plain.next_frame(2500);
+        no_basin=r14::certify({0.0,1.2,0.0},7,plane,plain);
+        if(no_basin.status=="PENDING_OPEN_FRONTIER")break;
+    }
+    assert(!no_basin.certified());
+    // Previously UNKNOWN coordinates remain unsampled, not cached as rock.
+    bool online=false;
+    r14::RevisionCache resident(7);
+    resident.next_frame(100);
+    auto streamed=[&](Vec3 p,std::uint64_t)->std::optional<double>{
+        if(!online)return std::nullopt;
+        return p.y;
+    };
+    assert(!resident.at({32.0,1.0,6.0},7,streamed));
+    online=true;resident.next_frame(100);
+    const auto recovered=resident.at({32.0,1.0,6.0},7,streamed);
+    assert(recovered && *recovered>0.9);
     std::cout<<"RPL3_R14_GEOMETRY_FOCAL_PASS bed="<<floor.bottom_m
              <<" downhill_drop="<<physical.drop_m
              <<" unknown_and_budget=retained cache_hits="<<cache.cache_hits()<<"\n";
