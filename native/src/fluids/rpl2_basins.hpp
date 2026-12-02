@@ -48,7 +48,8 @@ struct Basin {
 // head. UNKNOWN/solid along the line fails closed; no extra water is minted.
 template<class Sampler>
 inline bool certify_basin_intake(Vec3 parcel,double head_m,
-                                std::uint64_t rev,Sampler&& sample){
+                                std::uint64_t rev,Sampler&& sample,
+                                double min_air_m=0.07){
     if(!std::isfinite(head_m) ||
        parcel.y>head_m+0.5)return false;
     Vec3 contact{parcel.x,std::min(parcel.y,head_m+0.15),parcel.z};
@@ -59,7 +60,7 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
         const Vec3 p=parcel+(contact-parcel)*
             (static_cast<double>(i)/steps);
         const auto sdf=sample(p,rev);
-        if(!sdf || !std::isfinite(*sdf) || *sdf<=0.07)
+        if(!sdf || !std::isfinite(*sdf) || *sdf<=min_air_m)
             return false;
     }
     return true;
@@ -478,7 +479,9 @@ public:
                 // basin must not stay forever unable to absorb its own
                 // wet arrivals due to probing the solid at its C(0) level.
                 if(!certify_basin_intake(parcel.position_m,
-                                         receiver.head(),revision,sample))
+                                         receiver.head(),revision,sample,
+                                         basin.r14_status=="PENDING_FINE_RETENTION"?
+                                             0.015:0.07))
                     continue;
                 const Litres intake=core_.absorb_at(
                     parcel_index,bid,parcel.litres);
@@ -699,7 +702,7 @@ public:
                (parcel.position_m.y>cert.top_m+0.25 ||
                 !inside_connected(basin,parcel.position_m) ||
                 !certify_basin_intake(parcel.position_m,cert.top_m,
-                                      revision,sample))){
+                                      revision,sample,0.015))){
                 ++survey_reasons_["r14_retained_contact_pending"];
                 // The lower slices are valid but THIS parcel has not met
                 // them. Keep completing the upper survey without imposing
