@@ -355,24 +355,35 @@ public:
                 const double margin=0.004+dist/(2.0*pieces);
                 Vec3 blocked_at=at;
                 auto verdict=body_state(p,at,revision,query,margin,&blocked_at);
-                if(verdict==GeometryState::Solid && margin>0.009){
-                    // A 20mm Lipschitz half-segment margin can falsely
-                    // reject a 13mm SDF-known lateral clearance even when
-                    // motion is tangent to a long straight rock bank.
-                    // Do not waive collision. Certify BOTH half-segments
-                    // at their midpoint and endpoint with the corresponding
-                    // tighter Lipschitz bound; UNKNOWN still suspends.
-                    const double refined=0.003+dist/(4.0*pieces);
-                    const auto before=body_state(p,safe,revision,query,refined);
-                    const auto midpoint=before==GeometryState::Free?
-                        body_state(p,(safe+at)*0.5,revision,query,refined):
-                        before;
-                    const auto endpoint=midpoint==GeometryState::Free?
-                        body_state(p,at,revision,query,refined):midpoint;
-                    if(endpoint==GeometryState::Free){
-                        verdict=GeometryState::Free;
-                    }else if(endpoint==GeometryState::Unknown){
-                        verdict=GeometryState::Unknown;
+                if(verdict==GeometryState::Solid && margin>0.006){
+                    // Bounded adaptive Lipschitz sweep: a 20mm outer step
+                    // can be too conservative for a physically open 5-10mm
+                    // side clearance. Sample every refined segment instead
+                    // of waiving any SDF collision. All 17 body probes and
+                    // each subsegment's 1-Lipschitz half-length margin
+                    // must be known free. UNKNOWN never becomes rock.
+                    for(const int subdivisions:{2,4,8}){
+                        const double refined=0.0025+
+                            dist/(2.0*pieces*subdivisions);
+                        bool all_free=true,has_unknown=false;
+                        for(int sub=0;sub<=subdivisions;++sub){
+                            const Vec3 loc=safe+(at-safe)*
+                                (static_cast<double>(sub)/subdivisions);
+                            const auto check=body_state(
+                                p,loc,revision,query,refined);
+                            if(check==GeometryState::Unknown){
+                                has_unknown=true;all_free=false;break;
+                            }
+                            if(check!=GeometryState::Free){
+                                all_free=false;break;
+                            }
+                        }
+                        if(all_free){
+                            verdict=GeometryState::Free;break;
+                        }
+                        if(has_unknown){
+                            verdict=GeometryState::Unknown;break;
+                        }
                     }
                 }
                 if(verdict==GeometryState::Solid && supported){
