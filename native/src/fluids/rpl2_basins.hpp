@@ -562,6 +562,36 @@ private:
         }
         return proved;
     }
+    // A merge is legal only when the NEW surveyed connected SDF domain
+    // contains both anchors at the EQUILIBRATED waterline and the waterline
+    // itself has a real known-free wet bridge. Euclidean XZ overlap alone
+    // does not connect stacked dry caves, rock walls or distant basins.
+    template<class Sampler>
+    static bool certified_wet_union(const Basin& base,const Basin& other,
+                                    const sandbox::fluids::DomainCertificate& cert,
+                                    double joined_head,std::uint64_t rev,
+                                    Sampler&& sample){
+        const double wet_y=joined_head-0.10;
+        if(!std::isfinite(wet_y) ||
+           wet_y<=std::max(base.bottom_m,other.bottom_m)+0.20 ||
+           (base.anchor-other.anchor).norm()>14.0)return false;
+        const sandbox::fluids::DomainFootprint* layer=nullptr;
+        for(const auto& footprint:cert.slices){
+            layer=&footprint;
+            if(footprint.head>=wet_y)break;
+        }
+        if(!layer || layer->head+0.01<wet_y)return false;
+        auto present=[&](Vec3 anchor){
+            for(const auto& [x,z]:layer->centers_xz)
+                if(std::hypot(anchor.x-x,anchor.z-z)<=
+                   1.1*base.spacing_m)return true;
+            return false;
+        };
+        if(!present(base.anchor)||!present(other.anchor))return false;
+        const Vec3 from{base.anchor.x,wet_y,base.anchor.z};
+        const Vec3 to{other.anchor.x,wet_y,other.anchor.z};
+        return certify_line(from,to,rev,sample)==GeometryState::Free;
+    }
     template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
@@ -604,7 +634,53 @@ private:
         std::vector<CapacityPoint> points;
         for(const auto& p:cert.capacity)
             points.push_back({p.head_m,p.litres});
-        core_.revise_capacity(id,Capacity(std::move(points)),rev);
+        const Capacity updated(std::move(points));
+        // Terrain removal may join independent static owners. Compute an
+        // equilibrium at the REAL joined C(h), never merge on proximity or
+        // on a now-dry passage. If the new certificate cannot hold both
+        // volumes, keep separate owners and retry only after a real edit.
+        std::vector<Id> joined;
+        Litres joint_volume=stored.litres;
+        for(const auto& [other_id,other]:basins_){
+            if(other_id==id)continue;
+            const auto& candidate=core_.reservoir(other_id);
+            if(candidate.material!=stored.material)continue;
+            const Litres sum=add_exact(joint_volume,candidate.litres);
+            if(sum>updated.maximum())continue;
+            const double head=updated.head(sum);
+            if(head>std::min(stored.head(),candidate.head())+0.10)
+                continue; // the other pool cannot yet wet this bridge
+            if(!certified_wet_union(b,other,cert,head,rev,sample))
+                continue;
+            joined.push_back(other_id);
+            joint_volume=sum;
+        }
+        core_.revise_capacity(id,updated,rev);
+        for(const auto& donor:joined){
+            core_.merge_finite_owners(id,donor,updated,rev);
+            // Provenance is historical and material conserved: after the
+            // topology changes, the unified owner is the sole wet volume.
+            const auto received=received_litres_.find(donor);
+            if(received!=received_litres_.end()){
+                received_litres_[id]=add_exact(
+                    received_litres_[id],received->second);
+                received_litres_.erase(received);
+            }
+            auto from=received_from_outlet_.find(donor);
+            if(from!=received_from_outlet_.end()){
+                for(const auto& [outlet,litres]:from->second)
+                    received_from_outlet_[id][outlet]=add_exact(
+                        received_from_outlet_[id][outlet],litres);
+                received_from_outlet_.erase(from);
+            }
+            for(const auto& obsolete:basins_.at(donor).outlets)
+                spill_outlet_paths_.erase(obsolete);
+            basins_.erase(donor);
+            dirty_basins_.erase(donor);
+            failed_remap_revision_.erase(donor);
+            unknown_remap_retry_.erase(donor);
+            ++survey_reasons_["connected_basin_merge"];
+        }
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
         b.revision=rev;
