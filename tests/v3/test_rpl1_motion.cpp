@@ -102,6 +102,9 @@ int main(){
         assert(c.parcels().size()==1);
         const auto& merged=c.parcels().front();
         assert(merged.litres==1200);
+        assert(moving.merge_rejects().empty());
+        assert(!moving.coalesce_supported(first,second,7,air));
+        assert(moving.merge_rejects().at("incompatible")==1);
         assert(merged.energy_head_m<=mean_head+1.0e-8);
         assert(merged.energy_head_m+1.0e-8>=merged.position_m.y+
                dot(merged.velocity_mps,merged.velocity_mps)/
