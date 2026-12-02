@@ -1,0 +1,67 @@
+name: RPL3 R14 G17 extended 233s same-native real GPU proof
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-r14-g17-extended.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extended-real-gpu:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g17-extended-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          run-id: 46969752104
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: rpl2-windows-native
+          path: g17-extended-${{ github.run_id }}/verified-native
+      - name: Verify G17 DLL and exact unchanged physical native code
+        shell: pwsh
+        working-directory: g17-extended-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU session required'}
+          $native='ed1d6988907756672f649d1d9c1f8c522b891e47'
+          & git diff --quiet $native HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          if($LASTEXITCODE -ne 0){throw 'Gameplay source differs from G17 compiled DLL'}
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne $native -or
+             $pin.dll_sha256 -ne 'FE10029039DE0875A3F69E2D3AE3CB06745D5F319A48D94AE90A4FDDD6A52D31' -or
+             $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){
+             throw 'G17 compiled manifest identity mismatch'
+          }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll) | Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'G17 DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'G17 Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'G17 Godot binary hash mismatch'}
+          Copy-Item 'godot/tests/rpl2_gpu_extended.gd' 'godot/tests/rpl2_gpu_smoke.gd' -Force
+          Write-Host "G17_EXTENDED_IDENTITY_PASS native=$native harness=$env:GITHUB_SHA observation=233s"
+      - name: Long 233-second normal-edit real GPU with unchanged positive transfer gates
+        shell: pwsh
+        working-directory: g17-extended-${{ github.run_id }}
+        run: |
+          ./scripts/rpl2-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl3-r14-g17-extended-233s-real-gpu
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g17-extended-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.json
+            g17-extended-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.txt
+            g17-extended-${{ github.run_id }}/reports/generated/rpl2-gpu/**/*.png
+            !g17-extended-${{ github.run_id }}/reports/generated/rpl2-gpu/**/worlds/**
