@@ -6,6 +6,21 @@ var _perf:Array=[]
 var _last_perf_ms:int=0
 var _first_perf_ms:int=0
 var _basin_levels:Dictionary={}
+var _head_photo_owner:String=""
+var _head_photo_litres:int=0
+var _head_photo_level:float=0.0
+var _head_photos:Dictionary={}
+
+func _capture_head_photo(tag:String)->void:
+    var folder:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
+    if folder.is_empty():
+        return
+    var visual:Image=root.get_texture().get_image()
+    if visual==null or visual.is_empty():
+        return
+    var name:String=folder.path_join("rpl3-"+tag+".png")
+    if visual.save_png(name)==OK:
+        _head_photos[tag]=name
 
 func _inspect(snapshot:Dictionary)->void:
     super._inspect(snapshot)
@@ -26,6 +41,14 @@ func _inspect(snapshot:Dictionary)->void:
         entry["max_head_m"]=maxf(float(entry["max_head_m"]),head)
         entry["observations"]=int(entry["observations"])+1
         _basin_levels[id]=entry
+        if _head_photo_owner.is_empty() and litres>0:
+            _head_photo_owner=id
+            _head_photo_litres=litres
+            _head_photo_level=head
+            _capture_head_photo("same-owner-initial")
+        elif id==_head_photo_owner and not _head_photos.has("same-owner-risen") and (
+                litres>=_head_photo_litres+20 and head>=_head_photo_level+0.02):
+            _capture_head_photo("same-owner-risen")
     if runtime==null or player==null:
         return
     if player.global_position.distance_to(Vector3(107,18,35))>20.0:
@@ -116,6 +139,7 @@ func _complete_focal_stability(reason:String,code:int)->void:
             observed_growth.append(entry)
     report["rpl3_same_owner_level_growth"]=observed_growth
     report["rpl3_observed_basin_levels"]=_basin_levels
+    report["rpl3_head_screenshots"]=_head_photos
     if observed_growth.is_empty():
         super._finish("RPL3_SAME_OWNER_HEAD_RISE_NOT_PROVEN",34)
         return
