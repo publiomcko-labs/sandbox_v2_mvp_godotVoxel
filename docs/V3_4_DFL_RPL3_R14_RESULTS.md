@@ -3,6 +3,14 @@ Data: 2026-12-02. Branch exclusiva: `exp/v3-reservoir-parcels`.
 Estado: `IMPLEMENTATION_AND_GPU_VALIDATION_IN_PROGRESS`. Sem aceite humano.
 Especificação normativa: [V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md](V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md).
 
+## R14-G8 — correção física de movimento/absorção e provas pendentes (2026-12-02)
+
+- Revisão funcional `ffa5541264ef7c44e736c104c5b9a158f1847350`, branch isolada. Base G7 FAIL `46896525701`, 489 móveis/90514L, 69273L bloqueados >=100 ticks; este baseline não está aprovado nem foi sobreposto.
+- RPL0: captura de carga energética na EMISSÃO para cada parcela; evolução conservativa em colisões/viscosidade, sem usar capacidade máxima do reservatório nem rebaixar o teto após depleção da fonte. RPL1: preservação da deformação real, clock de movimento independente da emissão, gradiente de pressão de múltiplos corpos fisicamente ocupantes, impedindo autopressão isolada, resolução de contato SDF incluindo diagonais, varredura adaptativa 2/4/8 por critério Lipschitz, extrusão anisotrópica lateral sem alterar altura/volume. Sem direcionar massas a receptores.
+- RPL3: domínios inferiores comprovados C(h) podem ser retidos e absorver mesmo enquanto perfil externo/sill PENDING; verificação fina de 37,5cm do prefixo e continuidade SDF conhecida. Reservatórios provisórios têm saída desabilitada até prova física completa, revisam capacidade sem perder litros e continuam trabalho incremental. Testes de absorção anterior ao spill e de upgrade SDF foram incluídos.
+- Gate físico canal54cm `46906458815` GCC/MSVC PASS, 16×100L, 8 deformações, passagem real, conservação exata. Gate RPL0/1/2 `46906458728` GCC/MSVC PASS; compilação Native Windows e GPU básica aguardavam conclusão ao registrar. Não confundir com aprovação de 4× replay nem com redução medida do backlog em GPU.
+- Próximos gates obrigatórios, nesta ordem: GPU real básica e F9 longitudinal/revisões/basins/motion; fix se FAIL; Native hash exato, pin R14 e mesma DLL em `rpl3-r14-replay.yml` regressão hidráulica 1x/10x e rev36 humana 1x/10x com 233s após edit36; comparar estoque >=100 ticks, transporte, absorção, soleira, recirculação, FPS/SDF 1x/10x. Não aceitar PASS formal com backlog prolongado. Somente após todas as provas publicar `HOLD_HUMAN_FLOW_REVIEW`, preflight Windows e comandos humanos. R13 preservada como controle.
+
 ## Ponto de partida preservado
 HEAD documental inicial `9a30e6d3e8379da8b53e5a6979fc29d52f8842cf`.
 R13 runtime `e2d6738eb4b4c42cc4d5b9428edba4605412d8e3`, Native Action `46858689150` e stress 1x/10x `46860099057` **PASS históricos**. A avaliação humana rev36 não aprovou a R13: C emitiu 6300L, reabsorveu 5225L (82,9365%), microparcelas e possível falsa saída. Arquivo original de 36 edições: `docs/fixtures/rpl3_human_20261202_rev36_edits.json`, seed20261119, última observação humana 233s após edit36.
