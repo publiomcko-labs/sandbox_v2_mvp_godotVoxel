@@ -62,9 +62,43 @@ struct R14IncrementalDomain {
                close(floor,bottom)&&close(top,upper)&&
                close(step,spacing);
     }
+    // A truncated fine-level CLOSED proof means "closed up to this
+    // requested elevation", NOT a globally closed basin. Raising its upper
+    // elevation can continue from the next layer while retaining every
+    // previously SDF-certified slice. Reset only if the lattice, geometry,
+    // revision or a partial top-cell boundary changes.
+    bool extend_upper(double new_top,int requested_radius,
+                      std::size_t new_cells){
+        if(!ready || phase!=Phase::Ready || cert.open_boundary ||
+           cert.state!="domain_bounded_closed" ||
+           new_top<=upper+1e-7)return false;
+        const double old_count=(upper-bottom)/spacing;
+        const double new_count=(new_top-bottom)/spacing;
+        if(std::abs(old_count-std::round(old_count))>1e-6 ||
+           std::abs(new_count-std::round(new_count))>1e-6 ||
+           new_count>24.0+1e-6)return false;
+        const int target=static_cast<int>(std::llround(new_count));
+        if(target<=levels || layer+1!=levels)return false;
+        upper=new_top;levels=target;
+        radius=std::max(radius,requested_radius);
+        max_cells=std::max(max_cells,new_cells);
+        cert.spill_head_m=new_top; // an unproved work horizon, NOT a sill
+        cert.state="domain_extending_retained_prefix";
+        ready=false;
+        next_layer();
+        pending="PENDING_EXPANDED_UPPER";
+        return true;
+    }
     void prepare(std::uint64_t rev,double x,double z,double floor,double top,
                  double step,int r,std::size_t cells,double head){
         if(!same(rev,x,z,floor,top,step)){
+            const auto close=[](double a,double b){
+                return std::abs(a-b)<1e-6;
+            };
+            if(configured && revision==rev &&
+               close(x,anchor_x)&&close(z,anchor_z)&&
+               close(floor,bottom)&&close(step,spacing) &&
+               extend_upper(top,r,cells))return;
             reset(rev,x,z,floor,top,step,r,cells,head);return;
         }
         if(r>radius)expand(r,cells);
