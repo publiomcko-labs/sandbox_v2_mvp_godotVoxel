@@ -112,6 +112,36 @@ int main(){
     bounded.next_frame(10);
     assert(bounded.at({0.0,2.5,0},4,plane));
     assert(!bounded.pending_budget());
+    // Long known-free passage with more samples than one frame's CPU/SDF
+    // budget: return PENDING at an exact segment and finish on the same
+    // revision without ever restarting at the first path point.
+    sandbox::fluids::DomainCertificate long_rock;
+    long_rock.spill_edges.push_back({0,0,0,0.75,0,0});
+    long_rock.spill_exits.push_back({600,0,0,600.75,0,0});
+    std::vector<std::array<double,3>> long_path;
+    for(int n=0;n<=800;++n)
+        long_path.push_back({0.75*n,0.5,0.0});
+    long_rock.spill_paths.push_back(std::move(long_path));
+    r14::RevisionCache path_cache(7);
+    r14::ExteriorCursor cursor;
+    r14::SillProof long_proof;
+    std::size_t incomplete=0;
+    for(int tick=0;tick<1000;++tick){
+        path_cache.next_frame(60);
+        long_proof=r14::prove_exterior(long_rock,0,7,plane,
+                                      path_cache,0.75,0.20,&cursor);
+        assert(path_cache.frame_queries()<=60);
+        if(!long_proof.pending)break;
+        ++incomplete;
+    }
+    assert(incomplete>=20);
+    assert(!long_proof.pending);
+    assert(cursor.path_ready);
+    assert(cursor.path_segment==long_rock.spill_paths[0].size());
+    assert(cursor.profile_index==6);
+    assert(long_proof.bed_m.size()==6);
+    assert(long_proof.reason=="NO_DISTINCT_EXTERNAL_DROP");
+    std::cout<<"R14_EXTERNAL_PATH_CURSOR_PASS resumed="<<incomplete<<"\\n";
     std::cout<<"RPL3_R14_INCREMENTAL_PASS ticks="<<ticks
              <<" frame_queries_max="<<largest_work
              <<" resumed="<<progress.coarse.resumes
