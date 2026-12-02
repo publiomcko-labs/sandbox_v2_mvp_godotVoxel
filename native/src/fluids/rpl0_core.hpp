@@ -114,6 +114,9 @@ struct Parcel {
     Litres litres=0;
     Vec3 position_m,velocity_mps,half_axes_m,forward;
     std::uint64_t terrain_revision=0;
+    // Persist the head available at emission; never query the depleted
+    // source or its maximum capacity to bound an in-flight parcel.
+    double energy_head_m=std::numeric_limits<double>::quiet_NaN();
 };
 struct Ledger {
     Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
@@ -435,7 +438,7 @@ public:
                 GeometryState verdict=GeometryState::Solid;
                 while(amount>=1){
                     auto candidate=make_parcel(o,source.material,amount,delta,
-                                               terrain_revision);
+                                               source.head(),terrain_revision);
                     verdict=check_birth(o,candidate,terrain_revision,sample);
                     if(verdict==GeometryState::Free){
                         proposed=std::move(candidate);break;
@@ -562,7 +565,8 @@ private:
                 "opening cannot bridge distant geometry or face back into source");
     }
     static Parcel make_parcel(const Opening& o,const Id& material,
-                              Litres litres,double delta,std::uint64_t revision){
+                              Litres litres,double delta,double source_head,
+                              std::uint64_t revision){
         const Vec3 n=unit(o.outward);
         const double radius=std::cbrt(3.0*static_cast<double>(litres)/
                                       (4000.0*pi));
@@ -578,6 +582,8 @@ private:
         p.velocity_mps=n*(o.coefficient*
             std::sqrt(2*gravity_mps2*delta));
         p.terrain_revision=revision;
+        p.energy_head_m=std::max(source_head,p.position_m.y+
+            p.velocity_mps.norm()*p.velocity_mps.norm()/(2*gravity_mps2));
         return p;
     }
     template<class Sampler>
