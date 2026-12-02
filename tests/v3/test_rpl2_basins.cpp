@@ -116,9 +116,18 @@ int main(){
                 break;
             }
         }
-        if(!formed)
+        if(!formed){
             std::cerr<<"R14_RETAINED_DIAG reason="
-                     <<model.last_survey_reason()<<"\\n";
+                     <<model.last_survey_reason()
+                     <<" survey="<<model.last_survey_probes();
+            for(const auto& [why,count]:model.survey_reasons())
+                std::cerr<<" "<<why<<"="<<count;
+            for(const auto& parcel:model.core().parcels())
+                std::cerr<<" parcel="<<parcel.id<<":"<<parcel.position_m.x
+                    <<","<<parcel.position_m.y<<","<<parcel.position_m.z
+                    <<" litres="<<parcel.litres;
+            std::cerr<<"\\n";
+        }
         assert(formed);
         const auto& basin=model.basins().begin()->second;
         assert(basin.r14_status!="SPILL_CERTIFIED");
