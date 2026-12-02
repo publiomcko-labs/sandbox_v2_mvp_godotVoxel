@@ -98,6 +98,14 @@ int main(){
         wide=r14::certify({0.0,1.2,0.0},7,far_ring,wider);
         if(wide.certified())break;
     }
+    if(!wide.certified() || wide.rectangle_radius<18)
+        std::cerr<<"R14_MID_RING_STATUS="<<wide.status
+                 <<" radius="<<wide.rectangle_radius
+                 <<" domain="<<wide.domain.state
+                 <<" spacing="<<wide.spacing_m
+                 <<" queries="<<wider.queries()
+                 <<" hits="<<wider.cache_hits()
+                 <<" candidates="<<wide.candidates.size()<<"\\n";
     assert(wide.certified() && wide.rectangle_radius>=18);
     assert(wide.bed.known && wide.domain.capacity.size()>=2);
     // A much larger physical bowl must not be mistaken for a false wall
