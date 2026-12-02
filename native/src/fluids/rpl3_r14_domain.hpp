@@ -25,7 +25,9 @@ DomainCertificate survey_r14_domain(
     out.spill_head_m=upper;
     out.capacity.push_back({bottom,0});
     const int levels=std::min(24,static_cast<int>(
-        std::floor((upper-bottom)/spacing)));
+        std::ceil((upper-bottom)/spacing-1e-9)));
+    const double partial_thickness=std::clamp(
+        upper-(bottom+spacing*(levels-1)),0.0,spacing);
     constexpr double clearance=0.16;
     const std::array<DomainCell,6> adj={
         DomainCell{1,0,0},DomainCell{-1,0,0},
@@ -35,7 +37,8 @@ DomainCertificate survey_r14_domain(
     auto world=[&](DomainCell c) {
         return std::array<double,3>{
             anchor_x+spacing*c.x,
-            bottom+spacing*(static_cast<double>(c.y)+0.5),
+            bottom+spacing*static_cast<double>(c.y)+
+                (c.y==levels-1?partial_thickness*0.5:spacing*0.5),
             anchor_z+spacing*c.z};
     };
     std::map<DomainCell,double> sdf_cache;
@@ -56,7 +59,7 @@ DomainCertificate survey_r14_domain(
     const Litres full_voxel=static_cast<Litres>(
         std::llround(spacing*spacing*spacing*1000.0));
     for(int layer=0;layer<levels;++layer) {
-        const auto height=bottom+spacing*(layer+1);
+        const auto height=std::min(upper,bottom+spacing*(layer+1));
         std::set<DomainCell> visited;
         std::map<DomainCell,DomainCell> predecessor;
         std::vector<std::pair<DomainCell,DomainCell>> outside_crossings;
@@ -259,8 +262,10 @@ DomainCertificate survey_r14_domain(
             double v=sdf_cache.at(cell);
             const auto weight=std::clamp(
                 0.5+v/(spacing*1.3),0.0,1.0);
+            const double fraction=cell.y==levels-1?
+                partial_thickness/spacing:1.0;
             const Litres litres=static_cast<Litres>(
-                std::llround(static_cast<double>(full_voxel)*weight));
+                std::llround(static_cast<double>(full_voxel)*weight*fraction));
             volume=checked_sum(volume,litres);
             if(cell.y==layer && v>clearance) {
                 const auto p=world(cell);
