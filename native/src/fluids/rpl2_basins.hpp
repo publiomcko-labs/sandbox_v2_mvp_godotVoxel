@@ -628,7 +628,8 @@ public:
                    survey.status=="PENDING_SILL_SDF" ||
                    survey.status=="PENDING_EXPANDED_FRONT" ||
                    survey.status=="PENDING_DOMAIN_BUDGET" ||
-                   survey.status=="PENDING_EXTERNAL")
+                   survey.status=="PENDING_EXTERNAL" ||
+                   survey.status=="PENDING_FINE_VERIFICATION")
                     r14_pending_keys_.insert(key);
                 else r14_pending_keys_.erase(key);
                 if(survey.status=="PENDING_UNKNOWN")++result.unknown;
@@ -700,6 +701,10 @@ public:
                 !certify_basin_intake(parcel.position_m,cert.top_m,
                                       revision,sample))){
                 ++survey_reasons_["r14_retained_contact_pending"];
+                // The lower slices are valid but THIS parcel has not met
+                // them. Keep completing the upper survey without imposing
+                // the open-channel 200-tick backoff.
+                r14_pending_keys_.insert(key);
                 ++parcel_index;continue;
             }
             core_.add_reservoir(std::move(reservoir));
