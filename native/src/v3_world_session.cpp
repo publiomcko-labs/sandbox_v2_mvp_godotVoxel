@@ -717,6 +717,18 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["parcel_litres"]=static_cast<int64_t>(water.parcels);
         d["ledger_exact"]=water.exact()&&lava.exact();
         d["revision"]=static_cast<int64_t>(simulation.revision());
+        d["r14_active_incremental_components"]=static_cast<int64_t>(
+            simulation.r14_active_components());
+        d["r14_pending_frontier_queue_cells"]=static_cast<int64_t>(
+            simulation.r14_pending_queue_cells());
+        d["r14_retained_visited_cells"]=static_cast<int64_t>(
+            simulation.r14_visited_cells());
+        d["r14_resumed_geometric_nodes"]=static_cast<int64_t>(
+            simulation.r14_resumed_steps());
+        d["r14_revision_cache_samples"]=static_cast<int64_t>(
+            simulation.r14_sdf_cache_size());
+        d["r14_revision_cache_evictions"]=static_cast<int64_t>(
+            simulation.r14_sdf_cache_evictions());
         d["last_step_suspended"]=static_cast<int64_t>(
             state_->rpl_report.motion.suspended);
         d["last_step_resumed"]=static_cast<int64_t>(
