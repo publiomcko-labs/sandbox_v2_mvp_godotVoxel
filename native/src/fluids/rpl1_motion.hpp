@@ -842,6 +842,72 @@ public:
                0.96*(parent_radius+equivalent_radius(p.litres)))
                 original_overlaps.insert(p.id);
         }
+        // RPL3: a large immobile, SDF-certified sheet cannot necessarily
+        // split into two SIDE-BY-SIDE spheres in a narrow physical channel.
+        // Split it along its existing vertical water column first. Both
+        // children have exactly half the volume, share the original XZ
+        // footprint and are vertically tangent, never intersecting one
+        // another. The operation preserves the water centre of mass,
+        // mass-weighted mechanical head and original supported bottom.
+        // A complete revisioned SDF sweep must certify each deformation;
+        // UNKNOWN and rock keep the parent unchanged. This is decomposition
+        // of existing owned water, not a new source or forward teleport.
+        if(stream_growth_enabled_){
+            Parcel lower=*it,upper=*it;
+            lower.litres=a;upper.litres=b;
+            lower.id=id;upper.id=core_.next_parcel_id_;
+            const double lower_share=
+                static_cast<double>(a)/static_cast<double>(it->litres);
+            const double upper_share=1.0-lower_share;
+            lower.half_axes_m.y=it->half_axes_m.y*lower_share;
+            upper.half_axes_m.y=it->half_axes_m.y*upper_share;
+            lower.position_m.y=parent_origin.y-it->half_axes_m.y+
+                               lower.half_axes_m.y;
+            upper.position_m.y=parent_origin.y+it->half_axes_m.y-
+                               upper.half_axes_m.y;
+            // Redistribution of potential head balances exactly. An upper
+            // layer does not gain mechanical energy at the lower's expense
+            // without the corresponding lower-layer debit.
+            if(std::isfinite(it->energy_head_m)){
+                lower.energy_head_m=it->energy_head_m+
+                    (lower.position_m.y-parent_origin.y);
+                upper.energy_head_m=it->energy_head_m+
+                    (upper.position_m.y-parent_origin.y);
+            }
+            const auto q=[&](Vec3 v,std::uint64_t rev){
+                return sdf(v,rev);
+            };
+            const auto stack_certified=[&](const Parcel& child){
+                if(!occupied.clear_for_ellipsoid(child,original_overlaps))
+                    return false;
+                const Vec3 travel=child.position_m-parent_origin;
+                const int steps=std::max(2,static_cast<int>(
+                    std::ceil(travel.norm()/0.04)));
+                for(int step=0;step<=steps;++step){
+                    const double t=static_cast<double>(step)/steps;
+                    Parcel trial=*it;
+                    trial.position_m=parent_origin+travel*t;
+                    trial.half_axes_m=it->half_axes_m*(1.0-t)+
+                                      child.half_axes_m*t;
+                    if(body_state(trial,trial.position_m,revision,q,
+                                  0.005)!=GeometryState::Free)
+                        return false;
+                }
+                return true;
+            };
+            if(stack_certified(lower)&&stack_certified(upper)){
+                const auto old=states_.find(id);
+                MotionState state=old==states_.end()?
+                    MotionState{}:old->second;
+                state.channel_shape_locked=true;
+                *it=lower;
+                all.push_back(upper);
+                states_[id]=state;
+                states_[upper.id]=state;
+                ++core_.next_parcel_id_;
+                return true;
+            }
+        }
         const Vec3 travel=normalized_or(
             {it->velocity_mps.x,0,it->velocity_mps.z},{1,0,0});
         const std::array<Vec3,4> candidate_axes={
