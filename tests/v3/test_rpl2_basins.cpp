@@ -34,6 +34,27 @@ static auto bowl=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
 };
 int main(){
     {
+        // G16 GPU witness: the saddle is at x91, but the exterior path
+        // is not actually outside the certified basin until x103.
+        // Early self-return is NOT an external receipt. This test does
+        // not move any mass or invent a basin / pressure / sill.
+        const std::vector<std::array<double,3>> exterior={
+            {91.274,2.515,26.964},{91.649,2.515,26.964},
+            {103.274,2.515,26.964},{103.649,2.515,26.964}};
+        const Vec3 axes{0.3,0.2,0.3};
+        assert(!ReservoirSystem::crossed_exterior_witness(
+            exterior,{92.1,2.7,26.964},axes));
+        assert(!ReservoirSystem::crossed_exterior_witness(
+            exterior,{103.4,2.7,26.964},axes));
+        assert(ReservoirSystem::crossed_exterior_witness(
+            exterior,{103.9,2.7,26.964},axes));
+        assert(!ReservoirSystem::crossed_exterior_witness(
+            exterior,{103.9,2.7,29.1},axes));
+        assert(!ReservoirSystem::crossed_exterior_witness(
+            {{91.274,2.515,26.964}},
+            {103.9,2.7,26.964},axes));
+    }
+    {
         auto model=system();
         model.set_revision(7);
         assert(model.core().audit("hydro:water").exact());
