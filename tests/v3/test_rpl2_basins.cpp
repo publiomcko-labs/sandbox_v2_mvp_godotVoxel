@@ -66,6 +66,14 @@ int main(){
         // rock crest, automatically minted owner and physically absorbed
         // nonzero litres. Synthetic SDF is a CORE fixture only; GPU still
         // requires real VoxelTool SDF and A->B->C delivery.
+        if(!certified){
+            std::cerr<<"R14_FORMATION_DEFERRED status="
+                     <<model.last_survey_reason()<<" probes="
+                     <<model.last_survey_probes()<<" reasons=";
+            for(const auto& [reason,count]:model.survey_reasons())
+                std::cerr<<reason<<":"<<count<<",";
+            std::cerr<<"\\n";
+        }
         assert(certified);
         assert(model.basins().size()==1);
         const auto& basin=model.basins().begin()->second;
