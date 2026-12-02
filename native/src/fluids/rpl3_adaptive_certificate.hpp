@@ -49,14 +49,31 @@ struct SurveyResult {
     bool certified()const{return status=="CLOSED"||status=="SPILL_CERTIFIED";}
 };
 // Each certified candidate belongs to one exact revisioned rectangle.
-// A completed exterior proof is reused across ticks, and an unresolved
-// candidate is resumed without starting earlier completed profiles again.
+// A completed exterior proof is reused across ticks. Even a *single* long
+// SDF crossing is resumed at its precise chain segment / sample point.
+struct ExteriorCursor {
+    std::size_t candidate=std::numeric_limits<std::size_t>::max();
+    std::uint64_t revision=std::numeric_limits<std::uint64_t>::max();
+    double sill_m=0.0,crest_bed=0.0;
+    std::size_t path_segment=1,profile_index=0;
+    int path_sample=0;
+    bool crest_ready=false,path_ready=false;
+    SillProof proof;
+    void prepare(std::size_t i,std::uint64_t rev,double sill){
+        if(candidate==i && revision==rev &&
+           std::abs(sill_m-sill)<1e-6)return;
+        *this=ExteriorCursor{};
+        candidate=i;revision=rev;sill_m=sill;
+        proof.candidate=i;proof.sill_m=sill;
+    }
+};
 struct ExteriorProgress {
     std::uint64_t revision=std::numeric_limits<std::uint64_t>::max();
     int radius=0;
     double bottom=0,top=0,spacing=0;
     std::size_t next_candidate=0;
     std::vector<SillProof> finished;
+    ExteriorCursor unfinished;
     void prepare(std::uint64_t rev,int r,double b,double t,double step){
         if(revision==rev && radius==r &&
            std::abs(bottom-b)<1e-6 && std::abs(top-t)<1e-6 &&
@@ -250,11 +267,18 @@ std::optional<double> local_bed(Vec3 at,double sill,std::uint64_t rev,
 template<class Sampler>
 SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
                         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-                        double spacing,double candidate_sill=std::numeric_limits<double>::quiet_NaN()){
+                        double spacing,double candidate_sill=
+                            std::numeric_limits<double>::quiet_NaN(),
+                        ExteriorCursor* resumable=nullptr){
     const double sill=std::isfinite(candidate_sill)?candidate_sill:
         cert.spill_head_m;
-    SillProof p;p.candidate=i;p.sill_m=sill;
-    if(i>=cert.spill_exits.size() || i>=cert.spill_paths.size()){
+    ExteriorCursor local;
+    ExteriorCursor& cursor=resumable?*resumable:local;
+    cursor.prepare(i,rev,sill);
+    SillProof p=cursor.proof;
+    p.pending=false;
+    if(i>=cert.spill_edges.size() || i>=cert.spill_exits.size() ||
+       i>=cert.spill_paths.size()){
         p.reason="NO_SECTION";return p;
     }
     const auto& crossing=cert.spill_edges[i];
@@ -269,69 +293,90 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
     p.exit_x=b.x;p.exit_z=b.z;
     const double y=sill+std::max(0.12,spacing*0.20);
     const auto& path=cert.spill_paths[i];
-    // Full crossing is a physical route at the certified surface; a
-    // connection to the search horizon alone is not an outlet.
-    for(std::size_t k=1;k<path.size();++k){
-        Vec3 origin{path[k-1][0],y,path[k-1][2]};
-        Vec3 finish{path[k][0],y,path[k][2]};
-        const int n=std::max(1,static_cast<int>(
-            std::ceil((finish-origin).norm()/0.13)));
-        for(int j=0;j<=n;++j){
-            Vec3 at=origin+(finish-origin)*(static_cast<double>(j)/n);
-            auto v=cache.at(at,rev,sdf);
-            if(!v){p.pending=true;p.reason=cache.pending_budget()?
-                     "PENDING_BUDGET":"PENDING_UNKNOWN";return p;}
-            if(*v<=0.09){p.reason="SDF_PATH_BLOCKED";return p;}
+    const auto pending=[&](const char* reason)->SillProof{
+        p.pending=true;p.reason=reason;
+        cursor.proof=p;
+        return p;
+    };
+    // The full physical SDF route is required, but revisiting thousands
+    // of already proved rock-free path samples each 1800-probe tick made
+    // long certified saddles impossible to resolve on a busy GPU.
+    if(!cursor.path_ready){
+        for(std::size_t k=cursor.path_segment;k<path.size();++k){
+            Vec3 origin{path[k-1][0],y,path[k-1][2]};
+            Vec3 finish{path[k][0],y,path[k][2]};
+            const int n=std::max(1,static_cast<int>(
+                std::ceil((finish-origin).norm()/0.13)));
+            const int start=k==cursor.path_segment?
+                cursor.path_sample:0;
+            for(int j=start;j<=n;++j){
+                Vec3 at=origin+(finish-origin)*
+                    (static_cast<double>(j)/n);
+                auto v=cache.at(at,rev,sdf);
+                if(!v){
+                    cursor.path_segment=k;cursor.path_sample=j;
+                    return pending(cache.pending_budget()?
+                        "PENDING_BUDGET":"PENDING_UNKNOWN");
+                }
+                if(*v<=0.09){
+                    p.reason="SDF_PATH_BLOCKED";return p;
+                }
+            }
+            cursor.path_segment=k+1;cursor.path_sample=0;
         }
+        cursor.path_ready=true;
     }
-    // Start at the *physical crest*, never at the rectangular horizon.
-    // At a real bowl the downstream bed has ALREADY fallen by the time
-    // the BFS reaches its window edge; comparing only outside samples
-    // mistakenly rejects a legitimate 3 m fall as a flat plateau.
-    auto crest_bed=local_bed(Vec3{from.x,y,from.z},y,rev,sdf,cache);
-    if(!crest_bed){
-        p.pending=true;p.reason=cache.pending_budget()?
-            "PENDING_BUDGET":"PENDING_CREST_BED";return p;
+    if(!cursor.crest_ready){
+        auto bed=local_bed(Vec3{from.x,y,from.z},y,rev,sdf,cache);
+        if(!bed)return pending(cache.pending_budget()?
+            "PENDING_BUDGET":"PENDING_CREST_BED");
+        cursor.crest_bed=*bed;
+        cursor.crest_ready=true;
     }
-    const double first=*crest_bed;
-    const double lengths[]={0.0,0.75,1.5,2.5,3.5,5.0};
-    int drops=0;
-    for(double distance:lengths){
+    constexpr std::array<double,6> lengths={
+        0.0,0.75,1.5,2.5,3.5,5.0};
+    // A partially surveyed external profile belongs to the same candidate,
+    // so NEVER append the same bed height twice after budget/UNKNOWN return.
+    for(std::size_t k=cursor.profile_index;k<lengths.size();++k){
+        const double distance=lengths[k];
         Vec3 at=b+dir*distance;at.y=y;
         auto v=cache.at(at,rev,sdf);
-        if(!v){p.pending=true;p.reason=cache.pending_budget()?
-                 "PENDING_BUDGET":"PENDING_UNKNOWN";return p;}
+        if(!v)return pending(cache.pending_budget()?
+            "PENDING_BUDGET":"PENDING_UNKNOWN");
         if(*v<=0.09){p.reason="OUTER_SECTION_SOLID";return p;}
         if(distance>0){
             Vec3 mid=b+dir*(distance-0.35);mid.y=y;
             auto v2=cache.at(mid,rev,sdf);
-            if(!v2){p.pending=true;p.reason="PENDING_UNKNOWN";return p;}
-            if(*v2<=0.09){p.reason="OUTER_CORRIDOR_BLOCKED";return p;}
+            if(!v2)return pending(cache.pending_budget()?
+                "PENDING_BUDGET":"PENDING_UNKNOWN");
+            if(*v2<=0.09){
+                p.reason="OUTER_CORRIDOR_BLOCKED";return p;
+            }
         }
         auto bed=local_bed(at,y,rev,sdf,cache);
-        if(!bed){
-            p.pending=true;
-            p.reason=cache.pending_budget()?"PENDING_BUDGET":
-                 cache.pending_unknown()?"PENDING_UNKNOWN":
-                 "PENDING_DEEP_EXTERNAL_BED";
-            return p;
-        }
+        if(!bed)return pending(cache.pending_budget()?
+            "PENDING_BUDGET":cache.pending_unknown()?
+            "PENDING_UNKNOWN":"PENDING_DEEP_EXTERNAL_BED");
         p.bed_m.push_back(*bed);
         p.clearance_m.push_back(y-*bed);
-        if(distance>=1.5 && first-*bed>=std::max(0.22,spacing*0.28))
-            ++drops;
         p.profile_length_m=distance;
+        cursor.profile_index=k+1;
+        cursor.proof=p;
     }
+    const double first=cursor.crest_bed;
     p.drop_m=first-p.bed_m.back();
-    // Two or more supported outside sections drop beyond geometric
-    // uncertainty. The entire route is SDF-free; a mere open survey edge
-    // or immediate return on the same shelf cannot issue an outlet.
+    int drops=0;
+    for(std::size_t k=0;k<lengths.size();++k)
+        if(lengths[k]>=1.5 &&
+           first-p.bed_m[k]>=std::max(0.22,spacing*0.28))
+            ++drops;
     if(drops>=2){
         p.accepted=true;p.reason="SDF_EXTERNAL_DROP";
     }else p.reason="NO_DISTINCT_EXTERNAL_DROP";
+    p.pending=false;
+    cursor.proof=p;
     return p;
 }
-
 template<class Sampler>
 SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      RevisionCache& cache,double requested_upper=9.0,
@@ -436,7 +481,8 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                 const double sill=i<crests.size()?crests[i]:
                     result.domain.spill_head_m;
                 auto proof=prove_exterior(result.domain,i,revision,sdf,
-                                          cache,spacing,sill);
+                                          cache,spacing,sill,
+                                          exterior?&exterior->unfinished:nullptr);
                 if(proof.pending){
                     // Prior independently measured candidate profiles remain
                     // immutable; retry only the unfinished physical section.
