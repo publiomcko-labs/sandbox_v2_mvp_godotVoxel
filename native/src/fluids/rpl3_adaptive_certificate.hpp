@@ -360,6 +360,17 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                               bottom+requested_upper,spacing,radius,
                               cells,bottom+1.5);
             if(!progress->advance(sampler,none,280)){
+                // A work-cell cap is a revisable CPU bound, not proof of
+                // rock. Promote the same persisted traversal to the next
+                // larger bounded budget without clearing its queue.
+                if(progress->pending=="PENDING_DOMAIN_BUDGET" &&
+                   radius<64){
+                    const int enlarged=radius<18?18:radius<24?24:
+                                       radius<32?32:radius<48?48:64;
+                    const std::size_t enlarged_cells=enlarged<=24?8192u:
+                        enlarged<=32?16384u:32768u;
+                    progress->expand(enlarged,enlarged_cells);
+                }
                 result.pending_fronts=progress->frontier.size();
                 result.domain.state=progress->pending;
                 if(cache.pending_budget())return status("PENDING_BUDGET");
