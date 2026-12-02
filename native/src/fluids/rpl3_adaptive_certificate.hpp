@@ -327,6 +327,13 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
     // fabricate an exterior by reaching the selected radius.
     for(int radius:{12,18,24,32,48,64}){
         result.rectangle_radius=radius;
+        // Candidate ordinal is relative to THIS rectangle's spill paths.
+        // Mixing indices from previous smaller windows could accidentally
+        // approve a physically different outlet with the same index and
+        // recreate the exact artificial self-recirculation R14 must remove.
+        // Historical pending fronts remain in aggregate counters, not in
+        // the authoritative proof set of the final rectangle.
+        result.candidates.clear();
         std::vector<double> crests;
         const std::size_t cells=radius<=24?8192u:
                                   radius<=32?16384u:32768u;
