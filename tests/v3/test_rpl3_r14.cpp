@@ -99,6 +99,26 @@ int main(){
     }
     assert(wide.certified() && wide.rectangle_radius>=18);
     assert(wide.bed.known && wide.domain.capacity.size()>=2);
+    // A much larger physical bowl must not be mistaken for a false wall
+    // at the old 18m horizon. Incremental revision caching is expected to
+    // prove the actual rock-supported ring near 25m, or remain PENDING if
+    // the bounded evidence budget really cannot be completed.
+    auto distant_ring=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double radius=std::hypot(p.x,p.z);
+        const double bed=radius>=24.0 && radius<=26.0?2.25:
+                         radius>26.0?-1.0:0.0;
+        return p.y-bed;
+    };
+    r14::RevisionCache large(7);
+    r14::SurveyResult large_result;
+    for(int n=0;n<130;++n){
+        large.next_frame(2500);
+        large_result=r14::certify({0,1.2,0},7,distant_ring,large);
+        if(large_result.certified())break;
+    }
+    assert(large_result.certified() &&
+           large_result.rectangle_radius>=48);
+    assert(large_result.domain.spill_head_m>1.0);
     // As long as SDF is unbounded on an open plain, even a known floor is
     // NOT permission to mint a new finite reservoir at the work horizon.
     r14::RevisionCache plain(7);
