@@ -459,6 +459,7 @@ public:
             basin.id=bid;basin.anchor=parcel.position_m;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
+            basin.spacing_m=survey.spacing_m;
             basin.r14_status=survey.status;
             basin.r14_bed_reason=survey.bed.reason;
             basin.r14_bed_m=survey.bed.bottom_m;
@@ -941,6 +942,7 @@ private:
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
         b.bottom_m=survey.bed.bottom_m+0.055;
+        b.spacing_m=survey.spacing_m;
         b.revision=rev;
         b.r14_status=survey.status;
         b.r14_bed_reason=survey.bed.reason;
