@@ -1,0 +1,22 @@
+name: RPL3 cold basin SDF expansion and solid addition
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-edit-focal.yml'
+      - 'tests/v3/test_rpl3_edit.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate revisioned SDF expansion and conservative refilling
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_edit.cpp -o /tmp/rpl3-edit
+          /tmp/rpl3-edit
