@@ -23,3 +23,4 @@ jobs:
 # R14 revised connected SDF and exact-volume regression recheck (2026-12-02)
 # Trigger R14 independent regression for this fixture
 # R14 expanded survey shared-revision cache focal rerun
+# R14 fine SDF channel correction conservative regression rerun
