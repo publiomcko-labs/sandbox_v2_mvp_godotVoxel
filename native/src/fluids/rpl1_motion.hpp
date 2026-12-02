@@ -123,6 +123,10 @@ public:
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         MotionReport report;
+        // RPL0 tick is emission-event-only: after the source closes it
+        // does not advance. Motion retries must instead rotate on a real
+        // physics clock or some parcel IDs never get another chance.
+        ++motion_tick_;
         auto query=make_cached_sampler(sdf,report);
         SpatialIndex occupied;
         for(const auto& p:core_.parcels_){
@@ -344,7 +348,7 @@ public:
                 if(verdict==GeometryState::Solid && supported &&
                    stream_growth_enabled_ && !tried_packed_reshape &&
                    state.blocked_contact_ticks>=3 &&
-                   (core_.tick_+p.id)%4==0){
+                   (motion_tick_+p.id)%4==0){
                     tried_packed_reshape=true;
                     // Dense physical water column, not a timer or a target
                     // receiver, supplies the hydrostatic head to narrow a
@@ -972,6 +976,7 @@ private:
         return {r*stretch,t,t};
     }
     Core& core_;
+    std::uint64_t motion_tick_=0;
     std::map<std::uint64_t,MotionState> states_;
 };
 } // namespace sandbox::rpl
