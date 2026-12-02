@@ -613,7 +613,8 @@ public:
         // receiver absorption. It never creates a new mass owner or executes
         // when there are no mobile parcels.
         const auto absorbed_at=Clock::now();
-        if(core_.parcels().size()>1 && tick_%2==0)
+        if(core_.parcels().size()>1 &&
+           (core_.parcels().size()>=160 || tick_%2==0))
             consolidate_local(revision,sample,result);
         const auto consolidated_at=Clock::now();
         result.motion_ms=std::chrono::duration<double,std::milli>(
@@ -1009,15 +1010,19 @@ private:
             candidates.emplace(p.id,p);
             neighbors[spatial_cell(p.position_m)].push_back(p.id);
         }
+        const bool dense=core_.parcels().size()>=160;
+        const std::size_t max_merges=dense?20u:6u;
+        const std::size_t max_attempts=dense?88u:24u;
         std::set<std::uint64_t> consumed;
         for(const auto& [cell,ids]:neighbors) {
-            if(report.coalesced>=6||report.coalesce_attempts>=24)break;
+            if(report.coalesced>=max_merges ||
+               report.coalesce_attempts>=max_attempts)break;
             for(const auto first:ids) {
                 if(consumed.contains(first))continue;
                 const auto& p=candidates.at(first);
                 const auto state=motion_.states().find(first);
-                if(p.velocity_mps.norm()>1.0 ||
-                   (state!=motion_.states().end() &&
+                if(p.velocity_mps.norm()>(dense?3.5:1.0) ||
+                   (!dense && state!=motion_.states().end() &&
                     state->second.blocked_contact_ticks>=8))continue;
                 bool merged=false;
                 for(int x=-2;x<=2&&!merged;++x)
@@ -1031,30 +1036,35 @@ private:
                                     continue;
                                 const auto& q=candidates.at(second);
                                 const auto st=motion_.states().find(second);
-                                if(st!=motion_.states().end() &&
+                                if(!dense && st!=motion_.states().end() &&
                                    st->second.blocked_contact_ticks>=8)
                                     continue;
                                 if(p.material!=q.material ||
                                    p.source_opening!=q.source_opening ||
-                                   (p.velocity_mps-q.velocity_mps).norm()>0.6 ||
+                                   (p.velocity_mps-q.velocity_mps).norm()>
+                                       (dense?2.2:0.6) ||
                                    (p.position_m-q.position_m).norm()>
-                                       1.1*(equivalent_radius(p.litres)+
-                                            equivalent_radius(q.litres)))
+                                       (dense?1.18:1.1)*
+                                       (equivalent_radius(p.litres)+
+                                        equivalent_radius(q.litres)))
                                     continue;
                                 // Preserve the provenance per physical
                                 // emitter. A valid coalescence must have
                                 // free SDF and no collision with bystanders.
                                 ++report.coalesce_attempts;
-                                if(motion_.coalesce(first,second,rev,sample)){
+                                if((dense && motion_.coalesce_supported(
+                                        first,second,rev,sample)) ||
+                                   motion_.coalesce(first,second,rev,sample)){
                                     consumed.insert(first);
                                     consumed.insert(second);
                                     ++report.coalesced;
                                     merged=true;break;
                                 }
-                                if(report.coalesce_attempts>=24)break;
+                                if(report.coalesce_attempts>=max_attempts)break;
                             }
                         }
-                if(report.coalesced>=6||report.coalesce_attempts>=24)break;
+                if(report.coalesced>=max_merges ||
+                   report.coalesce_attempts>=max_attempts)break;
             }
         }
         // Subdivide only an actually blocked moving owner in known geometry;
