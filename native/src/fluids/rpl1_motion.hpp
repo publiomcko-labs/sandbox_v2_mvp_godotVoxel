@@ -128,6 +128,11 @@ struct MotionState {
     // Certified center travel, excluding changes of center caused solely
     // by a volume-preserving shape change.
     double realized_transport_mps=0.0;
+    // Numerical ownership partition, not a physical spring or cooldown:
+    // do not immediately undo a SDF-certified split while both children
+    // still occupy the original physical water column.
+    std::uint64_t split_lineage_id=0;
+    Vec3 split_reference_position{};
     Vec3 surface_normal{0,1,0};
 };
 struct MotionReport {
@@ -900,10 +905,15 @@ public:
                 MotionState state=old==states_.end()?
                     MotionState{}:old->second;
                 state.channel_shape_locked=true;
+                state.split_lineage_id=state.split_lineage_id?
+                    state.split_lineage_id:id;
+                MotionState lower_state=state,upper_state=state;
+                lower_state.split_reference_position=lower.position_m;
+                upper_state.split_reference_position=upper.position_m;
                 *it=lower;
                 all.push_back(upper);
-                states_[id]=state;
-                states_[upper.id]=state;
+                states_[id]=lower_state;
+                states_[upper.id]=upper_state;
                 ++core_.next_parcel_id_;
                 return true;
             }
@@ -945,7 +955,20 @@ public:
         const auto old=states_.find(id);
         const MotionState state=old==states_.end()?MotionState{}:old->second;
         *it=left;all.push_back(right);
-        states_[id]=state;states_[right.id]=state;
+        if(stream_growth_enabled_){
+            const auto lineage=state.split_lineage_id?
+                state.split_lineage_id:id;
+            MotionState left_state=state,right_state=state;
+            left_state.split_lineage_id=lineage;
+            right_state.split_lineage_id=lineage;
+            left_state.split_reference_position=left.position_m;
+            right_state.split_reference_position=right.position_m;
+            states_[id]=left_state;
+            states_[right.id]=right_state;
+        }else{
+            states_[id]=state;
+            states_[right.id]=state;
+        }
         ++core_.next_parcel_id_;
         return true;
     }
@@ -1034,6 +1057,17 @@ public:
            ib->terrain_revision!=revision ||
            (ia->velocity_mps-ib->velocity_mps).norm()>2.2)
             return reject("incompatible");
+        const auto split_a=states_.find(first);
+        const auto split_b=states_.find(second);
+        if(split_a!=states_.end()&&split_b!=states_.end() &&
+           split_a->second.split_lineage_id!=0 &&
+           split_a->second.split_lineage_id==
+               split_b->second.split_lineage_id &&
+           (ia->position_m-
+            split_a->second.split_reference_position).norm()<0.12 &&
+           (ib->position_m-
+            split_b->second.split_reference_position).norm()<0.12)
+            return reject("split_not_transported");
         const auto distance=(ia->position_m-ib->position_m).norm();
         if(distance>1.18*(equivalent_radius(ia->litres)+
                           equivalent_radius(ib->litres)))
