@@ -193,6 +193,26 @@ int main(){
         assert((c.parcels().front().velocity_mps-v).norm()<1.0e-10);
         mass_ok(c);
     }
+    // Dense fluid arriving from two separate physically open mouths can
+    // already overlap in a continuous jet. Exact subdivision must remain
+    // possible if both child shapes/sweeps fit the same known-free SDF.
+    {
+        Core c(16,1);source(c);
+        const auto id=release(c,exit_at("packed_a",
+                                      {0,2,0},{0,0,1},20),air);
+        release(c,exit_at("packed_b",{0,2,0},{0,0,1},20),air);
+        assert(c.parcels().size()==2);
+        assert((c.parcels()[0].position_m-
+                c.parcels()[1].position_m).norm()<0.01);
+        const Litres total=c.parcels()[0].litres+c.parcels()[1].litres;
+        MotionCore m(c);
+        assert(m.split(id,7,air));
+        assert(c.parcels().size()==3);
+        Litres sum=0;
+        for(const auto& p:c.parcels())sum+=p.litres;
+        assert(sum==total);
+        mass_ok(c);
+    }
     // Strict birth exclusion: only first of many equal-position births is
     // owned, and a moving parcel eventually frees the emitter.
     {
