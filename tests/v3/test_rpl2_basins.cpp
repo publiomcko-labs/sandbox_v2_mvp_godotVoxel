@@ -33,6 +33,48 @@ static auto bowl=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
     return p.y-floor;
 };
 int main(){
+    // G17: independent FIFO fairness despite a permanently UNKNOWN first
+    // owner; insertion/removal must not lose the persistent cursor.
+    {
+        std::map<int,int> pending{{1,10},{2,20},{3,30}};
+        std::optional<int> last;
+        for(int round=0;round<4;++round)
+            for(int id=1;id<=3;++id){
+                const auto choice=r14_fair_pending_turn(pending,last);
+                assert(choice!=pending.end());
+                assert(choice->first==id);
+            }
+        pending.erase(2);
+        assert(r14_fair_pending_turn(pending,last)->first==1);
+        assert(r14_fair_pending_turn(pending,last)->first==3);
+        pending.emplace(2,20);
+        assert(r14_fair_pending_turn(pending,last)->first==1);
+        assert(r14_fair_pending_turn(pending,last)->first==2);
+        assert(r14_fair_pending_turn(pending,last)->first==3);
+        pending.clear();
+        assert(r14_fair_pending_turn(pending,last)==pending.end());
+    }
+    // A partial capacity must be a strict extension of the same certified
+    // lower SDF layers, not a replacement from an incompatible lattice.
+    {
+        sandbox::fluids::DomainCertificate base,next;
+        base.capacity={{0.1,0},{0.475,100}};
+        sandbox::fluids::DomainFootprint layer;
+        layer.head=0.475;
+        layer.centers_xz={{0.0,0.0},{0.375,0.0}};
+        base.slices.push_back(layer);
+        next=base;
+        next.capacity.push_back({0.85,210});
+        auto next_layer=layer;
+        next_layer.head=0.85;
+        next.slices.push_back(next_layer);
+        assert(r14_same_retained_prefix(base,next));
+        next.capacity[1].litres=99;
+        assert(!r14_same_retained_prefix(base,next));
+        next.capacity[1].litres=100;
+        next.slices[0].centers_xz.push_back({0.75,0.0});
+        assert(!r14_same_retained_prefix(base,next));
+    }
     {
         // G16 GPU witness: the saddle is at x91, but the exterior path
         // is not actually outside the certified basin until x103.
@@ -129,10 +171,16 @@ int main(){
         auto lip=test_lip(model);
         lip.id="focal:pending_sill";
         model.core().add_opening(lip);
-        auto retained_sdf=[](Vec3 p,std::uint64_t rev)
+        // Rock rim >4m: increasing resident SDF height from 1.7 to 2.7m
+        // reveals strictly more closed C(h), but cannot prove any spill.
+        double resident_top=1.70;
+        auto retained_sdf=[&](Vec3 p,std::uint64_t rev)
                 ->std::optional<double>{
-            if(p.y>1.70)return std::nullopt;
-            return bowl(p,rev);
+            if(rev!=7 || p.y>resident_top)return std::nullopt;
+            const double radial=std::hypot(p.x,p.z);
+            const double floor=radial>3.0&&radial<5.0?4.2:
+                               radial>=5.0?-1.0:0.0;
+            return p.y-floor;
         };
         auto first=model.step(0.05,7,retained_sdf);
         assert(first.ledger_exact);
@@ -165,6 +213,36 @@ int main(){
         assert(basin.geometry.capacity.size()>=2);
         assert(basin.geometry.state=="r14_retained_pending");
         assert(model.core().reservoir(basin.id).litres>0);
+        const Id established_id=basin.id;
+        const Litres initial_volume=
+            model.core().reservoir(established_id).litres;
+        const Litres initial_capacity=
+            model.core().reservoir(established_id).capacity.maximum();
+        resident_top=2.70; // same terrain revision; UNKNOWN becomes known
+        bool extended=false;
+        for(int n=0;n<1600;++n){
+            const auto q=model.step(0.05,7,retained_sdf);
+            assert(q.ledger_exact);
+            assert(model.basins().contains(established_id));
+            assert(model.core().reservoir(established_id).litres==
+                   initial_volume);
+            if(model.core().reservoir(established_id).capacity.maximum()>
+               initial_capacity){
+                extended=true;
+                break;
+            }
+        }
+        if(!extended){
+            std::cerr<<"G17_INCREMENTAL_EXTENSION_DIAG max_old="
+                     <<initial_capacity<<" max_now="
+                     <<model.core().reservoir(established_id)
+                        .capacity.maximum();
+            for(const auto& [name,count]:model.survey_reasons())
+                std::cerr<<" "<<name<<"="<<count;
+            std::cerr<<"\\n";
+        }
+        assert(extended);
+        assert(model.basins().at(established_id).outlets.empty());
         assert(model.core().audit("hydro:water").exact());
     }
     {
