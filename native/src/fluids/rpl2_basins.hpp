@@ -185,6 +185,7 @@ public:
         last_survey_tick_.clear();
         r14_shared_cache_.reset_if_revision(revision);
         r14_witness_origins_.clear();r14_pending_keys_.clear();
+        r14_pending_owner_.clear();
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
         r14_basin_caches_.clear();r14_basin_incremental_.clear();
         // Only real edits intersecting a certified basin invalidate its
@@ -329,6 +330,93 @@ public:
                 selected_region=ranking[(tick_/4)%ranking.size()].first;
             }
         }
+        // A single physical-sill installer is shared by newly certified
+        // owners and provisional owners upgraded after exterior proof.
+        // No partial domain receives an opening.
+        auto install_lips=[&](const Id& bid,Basin& discovered,
+            const sandbox::fluids::DomainCertificate& cert,
+            bool spill,bool closed){
+            // Survey may report multiple physically SDF-open mouths for
+            // the SAME rock crest. The first three in BFS order can all be
+            // high, leaving an already wet basin unable to spill despite a
+            // *lower* valid mouth later in the certified set. Prove ALL
+            // bounded candidates, then choose the three lowest distinct
+            // external mouths; never order by floodfill insertion order.
+            struct PhysicalLip {
+                std::size_t index=0;
+                Vec3 from,to,direction;
+                double y=0;
+            };
+            std::vector<PhysicalLip> proved;
+            for(std::size_t edge_i=0;
+                spill&&edge_i<cert.spill_edges.size();++edge_i){
+                if(edge_i>=cert.spill_exits.size() ||
+                   edge_i>=cert.spill_paths.size())continue;
+                const auto approved=std::find_if(
+                    discovered.r14_outlets.begin(),discovered.r14_outlets.end(),
+                    [&](const r14::SillProof& p){return p.candidate==edge_i &&
+                        p.accepted;});
+                if(approved==discovered.r14_outlets.end())continue;
+                // Physical gate is the SDF-controlled rock throat,
+                // not the arbitrary edge where the search rectangle ends.
+                const auto& edge=cert.spill_edges[edge_i];
+                const Vec3 from{edge[0],edge[1],edge[2]};
+                const Vec3 to{edge[3],edge[4],edge[5]};
+                const Vec3 direction=normalized_or(to-from);
+                const double high=std::max(
+                    approved->sill_m+0.10,std::min(from.y,to.y));
+                // Each candidate has its own controlling saddle, not the
+                // lowest UNVERIFIED path in the rectangular search horizon.
+                for(double y=approved->sill_m+0.10;
+                    y<=high+0.001;y+=0.10){
+                    if(certify_spill_path(cert.spill_paths[edge_i],
+                                           y,revision,sample)!=
+                       GeometryState::Free)continue;
+                    proved.push_back({edge_i,from,to,direction,y});
+                    break;
+                }
+            }
+            std::sort(proved.begin(),proved.end(),
+                [](const PhysicalLip& a,const PhysicalLip& b){
+                    if(std::abs(a.y-b.y)>0.00001)return a.y<b.y;
+                    return a.index<b.index;
+                });
+            std::vector<Vec3> accepted_mouths;
+            for(const auto& lip:proved){
+                if(discovered.outlets.size()>=3)break;
+                Vec3 throat{lip.from.x,lip.y,lip.from.z};
+                Vec3 exit{lip.to.x,lip.y,lip.to.z};
+                bool redundant=false;
+                for(const auto& previous:accepted_mouths)
+                    if((previous-exit).norm()<1.25){
+                        redundant=true;break;
+                    }
+                if(redundant)continue;
+                Opening o;
+                o.id=bid+":overflow:"+
+                    std::to_string(discovered.outlets.size());
+                o.source=bid;o.kind=OpeningKind::Overflow;
+                o.terrain_revision=revision;
+                o.throat=throat;o.exit=exit;
+                o.outward=lip.direction;
+                // The real lip includes the exterior mouth height; the
+                // inner rock sill alone is not the waterline requirement.
+                o.sill_m=lip.y-0.10;
+                o.area_m2=0.20;o.weir_width_m=0.75;
+                o.coefficient=0.62;o.max_lps=1400*stress_scale_;
+                o.target_parcel_litres=20;
+                o.wet_connection_certified=true;
+                core_.add_opening(o);
+                accepted_mouths.push_back(exit);
+                discovered.outlets.push_back(o.id);
+                spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
+                ++result.opened;
+            }
+            survey_reasons_["physical_lip_candidates"]+=proved.size();
+            if(spill && proved.empty())
+                ++survey_reasons_["rock_sill_no_waterline_mouth"];
+            if(closed)++survey_reasons_["closed_basin_formed"];
+        };
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
         for(std::size_t parcel_index=0;
@@ -481,6 +569,11 @@ public:
                     (r14_pending_keys_.contains(key)?1u:200u))){
                 ++parcel_index;continue;
             }
+            // A provisional owner already exists for this patch; only the
+            // owner-upgrade path may advance its immutable certificate.
+            if(r14_pending_owner_.contains(key)){
+                ++parcel_index;continue;
+            }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
             // The witness must remain the same physical SDF point across
@@ -498,10 +591,14 @@ public:
                 const auto oldest=std::min_element(
                     r14_incremental_last_tick_.begin(),
                     r14_incremental_last_tick_.end(),
-                    [](const auto& a,const auto& b){
+                    [&](const auto& a,const auto& b){
+                        const bool protected_a=r14_pending_owner_.contains(a.first);
+                        const bool protected_b=r14_pending_owner_.contains(b.first);
+                        if(protected_a!=protected_b)return !protected_a;
                         return a.second<b.second;
                     });
-                if(oldest!=r14_incremental_last_tick_.end()){
+                if(oldest!=r14_incremental_last_tick_.end() &&
+                   !r14_pending_owner_.contains(oldest->first)){
                     r14_incremental_.erase(oldest->first);
                     r14_witness_origins_.erase(oldest->first);
                     r14_pending_keys_.erase(oldest->first);
@@ -519,7 +616,7 @@ public:
             last_survey_probes_=survey.queries;
             last_survey_sill_m_=survey.domain.spill_head_m;
             ++survey_reasons_[survey.status];
-            if(!survey.certified()){
+            if(!survey.certified() && !survey.retained_certified()){
                 // Explicit work-debt is retried promptly to complete its
                 // incremental SDF proof. A physically OPEN channel is not
                 // unresolved work debt: allow real parcels to move and
@@ -537,18 +634,23 @@ public:
                 if(survey.status=="PENDING_UNKNOWN")++result.unknown;
                 ++parcel_index;continue;
             }
-            r14_pending_keys_.erase(key);
-            r14_witness_origins_.erase(key);
-            r14_incremental_.erase(key);
-            r14_incremental_last_tick_.erase(key);
-            last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
+            if(survey.certified()){
+                r14_pending_keys_.erase(key);
+                r14_witness_origins_.erase(key);
+                r14_incremental_.erase(key);
+                r14_incremental_last_tick_.erase(key);
+                last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
+            }
             const auto bottom=survey.bed.bottom_m+0.055;
             auto cert=std::move(survey.domain);
             // The survey horizon is NEVER a fictitious rim. Prove an
             // actual rock-supported spill before minting a basin owner.
-            const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
-            const bool closed=cert.certified()&&!cert.open_boundary;
-            if(!cert.certified()||(!spill&&!closed)||
+            const bool spill=survey.certified() &&
+                cert.physical_sill&&!cert.spill_edges.empty();
+            const bool closed=survey.certified() &&
+                cert.certified()&&!cert.open_boundary;
+            const bool retained=survey.retained_certified();
+            if(!cert.certified()||(!spill&&!closed&&!retained)||
                cert.capacity.size()<2){++parcel_index;continue;}
             const auto& endpoint=cert.capacity.back();
             if(endpoint.litres<=0){
@@ -578,7 +680,7 @@ public:
             reservoir.litres=0;reservoir.terrain_revision=revision;
             core_.add_reservoir(reservoir);
             Basin basin;
-            basin.id=bid;basin.anchor=parcel.position_m;
+            basin.id=bid;basin.anchor=fixed_witness;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
             basin.spacing_m=survey.spacing_m;
@@ -591,6 +693,16 @@ public:
             basin.r14_cache_hits=survey.cache_hits;
             basin.r14_outlets=std::move(survey.candidates);
             index_certified_basin(basin);
+            // A partial C(h) can accept only SDF-connected water within
+            // its proved retained slices, never the unresolved spill layer.
+            if(retained &&
+               (parcel.position_m.y>cert.top_m+0.25 ||
+                !inside_connected(basin,parcel.position_m) ||
+                !certify_basin_intake(parcel.position_m,cert.top_m,
+                                      revision,sample))){
+                ++survey_reasons_["r14_retained_contact_pending"];
+                ++parcel_index;continue;
+            }
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(
@@ -605,87 +717,66 @@ public:
             result.absorbed_litres=add_exact(result.absorbed_litres,
                                             first);
             auto& discovered=placed->second;
-            // Survey may report multiple physically SDF-open mouths for
-            // the SAME rock crest. The first three in BFS order can all be
-            // high, leaving an already wet basin unable to spill despite a
-            // *lower* valid mouth later in the certified set. Prove ALL
-            // bounded candidates, then choose the three lowest distinct
-            // external mouths; never order by floodfill insertion order.
-            struct PhysicalLip {
-                std::size_t index=0;
-                Vec3 from,to,direction;
-                double y=0;
-            };
-            std::vector<PhysicalLip> proved;
-            for(std::size_t edge_i=0;
-                spill&&edge_i<cert.spill_edges.size();++edge_i){
-                if(edge_i>=cert.spill_exits.size() ||
-                   edge_i>=cert.spill_paths.size())continue;
-                const auto approved=std::find_if(
-                    discovered.r14_outlets.begin(),discovered.r14_outlets.end(),
-                    [&](const r14::SillProof& p){return p.candidate==edge_i &&
-                        p.accepted;});
-                if(approved==discovered.r14_outlets.end())continue;
-                // Physical gate is the SDF-controlled rock throat,
-                // not the arbitrary edge where the search rectangle ends.
-                const auto& edge=cert.spill_edges[edge_i];
-                const Vec3 from{edge[0],edge[1],edge[2]};
-                const Vec3 to{edge[3],edge[4],edge[5]};
-                const Vec3 direction=normalized_or(to-from);
-                const double high=std::max(
-                    approved->sill_m+0.10,std::min(from.y,to.y));
-                // Each candidate has its own controlling saddle, not the
-                // lowest UNVERIFIED path in the rectangular search horizon.
-                for(double y=approved->sill_m+0.10;
-                    y<=high+0.001;y+=0.10){
-                    if(certify_spill_path(cert.spill_paths[edge_i],
-                                           y,revision,sample)!=
-                       GeometryState::Free)continue;
-                    proved.push_back({edge_i,from,to,direction,y});
-                    break;
+            if(retained){
+                r14_pending_owner_[key]=bid;
+                r14_pending_keys_.insert(key);
+                ++survey_reasons_["r14_retained_owner_formed"];
+            }
+            install_lips(bid,discovered,cert,spill,closed);
+            if(!erased)++parcel_index;
+        }
+        // Advance one revisioned provisional owner's unresolved higher
+        // domain independently of mobile parcels. Exact retained litres
+        // stay in Core; only a fully proved sill can install an outlet.
+        if(!r14_pending_owner_.empty() && tick_%4==0){
+            const auto key=r14_pending_owner_.begin()->first;
+            const Id bid=r14_pending_owner_.begin()->second;
+            const auto origin=r14_witness_origins_.find(key);
+            const auto progress=r14_incremental_.find(key);
+            if(!basins_.contains(bid) ||
+               origin==r14_witness_origins_.end() ||
+               progress==r14_incremental_.end() ||
+               std::get<3>(key)!=revision){
+                r14_pending_owner_.erase(key);
+            }else{
+                r14_shared_cache_.next_frame(1800);
+                const auto survey=r14::certify(origin->second,revision,sample,
+                    r14_shared_cache_,9.0,0.75,&progress->second);
+                ++survey_reasons_["r14_retained_owner_resumes"];
+                if(survey.certified() && survey.domain.certified() &&
+                   survey.domain.capacity.size()>=2){
+                    auto& basin=basins_.at(bid);
+                    auto& receiver=core_.reservoir(bid);
+                    const auto& cert=survey.domain;
+                    if(cert.capacity.back().litres>=receiver.litres){
+                        std::vector<CapacityPoint> knots;
+                        for(const auto& point:cert.capacity)
+                            knots.push_back({point.head_m,point.litres});
+                        core_.revise_capacity(bid,Capacity(std::move(knots)),
+                                              revision);
+                        basin.geometry=cert;
+                        basin.bottom_m=survey.bed.bottom_m+0.055;
+                        basin.spill_m=cert.spill_head_m;
+                        basin.spacing_m=survey.spacing_m;
+                        basin.r14_status=survey.status;
+                        basin.r14_outlets=survey.candidates;
+                        basin.r14_pending_fronts=survey.pending_fronts;
+                        index_certified_basin(basin);
+                        const bool spill=cert.physical_sill &&
+                            !cert.spill_edges.empty();
+                        const bool closed=!cert.open_boundary;
+                        install_lips(bid,basin,cert,spill,closed);
+                        ++survey_reasons_["r14_retained_owner_upgraded"];
+                        r14_pending_owner_.erase(key);
+                        r14_pending_keys_.erase(key);
+                        r14_incremental_.erase(key);
+                        r14_incremental_last_tick_.erase(key);
+                        r14_witness_origins_.erase(key);
+                    }else{
+                        ++survey_reasons_["r14_retained_upgrade_capacity_pending"];
+                    }
                 }
             }
-            std::sort(proved.begin(),proved.end(),
-                [](const PhysicalLip& a,const PhysicalLip& b){
-                    if(std::abs(a.y-b.y)>0.00001)return a.y<b.y;
-                    return a.index<b.index;
-                });
-            std::vector<Vec3> accepted_mouths;
-            for(const auto& lip:proved){
-                if(discovered.outlets.size()>=3)break;
-                Vec3 throat{lip.from.x,lip.y,lip.from.z};
-                Vec3 exit{lip.to.x,lip.y,lip.to.z};
-                bool redundant=false;
-                for(const auto& previous:accepted_mouths)
-                    if((previous-exit).norm()<1.25){
-                        redundant=true;break;
-                    }
-                if(redundant)continue;
-                Opening o;
-                o.id=bid+":overflow:"+
-                    std::to_string(discovered.outlets.size());
-                o.source=bid;o.kind=OpeningKind::Overflow;
-                o.terrain_revision=revision;
-                o.throat=throat;o.exit=exit;
-                o.outward=lip.direction;
-                // The real lip includes the exterior mouth height; the
-                // inner rock sill alone is not the waterline requirement.
-                o.sill_m=lip.y-0.10;
-                o.area_m2=0.20;o.weir_width_m=0.75;
-                o.coefficient=0.62;o.max_lps=1400*stress_scale_;
-                o.target_parcel_litres=20;
-                o.wet_connection_certified=true;
-                core_.add_opening(o);
-                accepted_mouths.push_back(exit);
-                discovered.outlets.push_back(o.id);
-                spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
-                ++result.opened;
-            }
-            survey_reasons_["physical_lip_candidates"]+=proved.size();
-            if(spill && proved.empty())
-                ++survey_reasons_["rock_sill_no_waterline_mouth"];
-            if(closed)++survey_reasons_["closed_basin_formed"];
-            if(!erased)++parcel_index;
         }
         // Clean topology-only history for owners that were wholly absorbed
         // or coalesced. No lifetime accumulation with total emissions.
@@ -1335,6 +1426,7 @@ private:
     // search deterministic and reuse work among neighboring water parcels.
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
+    std::map<R14Key,Id> r14_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::IncrementalCertificate> r14_incremental_;
     std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
