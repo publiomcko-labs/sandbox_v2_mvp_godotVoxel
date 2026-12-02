@@ -641,6 +641,7 @@ public:
                 r14_incremental_last_tick_.erase(key);
                 last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
             }
+            const bool retained=survey.retained_certified();
             const auto bottom=survey.bed.bottom_m+0.055;
             auto cert=std::move(survey.domain);
             // The survey horizon is NEVER a fictitious rim. Prove an
@@ -649,7 +650,6 @@ public:
                 cert.physical_sill&&!cert.spill_edges.empty();
             const bool closed=survey.certified() &&
                 cert.certified()&&!cert.open_boundary;
-            const bool retained=survey.retained_certified();
             if(!cert.certified()||(!spill&&!closed&&!retained)||
                cert.capacity.size()<2){++parcel_index;continue;}
             const auto& endpoint=cert.capacity.back();
@@ -678,7 +678,6 @@ public:
             reservoir.id=bid;reservoir.material=parcel.material;
             reservoir.capacity=Capacity(std::move(knots));
             reservoir.litres=0;reservoir.terrain_revision=revision;
-            core_.add_reservoir(reservoir);
             Basin basin;
             basin.id=bid;basin.anchor=fixed_witness;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
@@ -703,6 +702,7 @@ public:
                 ++survey_reasons_["r14_retained_contact_pending"];
                 ++parcel_index;continue;
             }
+            core_.add_reservoir(std::move(reservoir));
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(
