@@ -1,0 +1,102 @@
+#include "fluids/rpl3_adaptive_certificate.hpp"
+#include "fluids/rpl2_basins.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <optional>
+
+using namespace sandbox::rpl;
+namespace r14=sandbox::rpl::r14;
+
+int main(){
+    auto bowl=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double radial=std::hypot(p.x,p.z);
+        return p.y-(radial>=3.0&&radial<5.0?2.2:
+                    radial>=5.0?-1.0:0.0);
+    };
+    r14::RevisionCache cache(7);
+    r14::IncrementalCertificate progress;
+    r14::SurveyResult result;
+    bool queue_seen=false,front_seen=false;
+    std::size_t ticks=0,largest_work=0;
+    for(;ticks<5000;++ticks){
+        cache.next_frame(1200);
+        result=r14::certify({0,1.3,0},7,bowl,cache,9.0,0.75,&progress);
+        largest_work=std::max(largest_work,cache.frame_queries());
+        queue_seen|=progress.coarse.steps_total>10;
+        front_seen|=!progress.coarse.frontier.empty();
+        assert(cache.frame_queries()<=1200);
+        if(result.certified())break;
+        assert(result.status.find("PENDING")==0);
+    }
+    assert(ticks<5000 && result.certified());
+    assert(queue_seen && front_seen && progress.coarse.resumes>2);
+    assert(progress.coarse.completed_layers>0);
+    assert(result.domain.capacity.size()>=2);
+    const std::size_t resume_count=progress.coarse.resumes;
+    cache.next_frame(1200);
+    const auto repeat=r14::certify({0,1.3,0},7,bowl,cache,9.0,0.75,
+                                   &progress);
+    assert(repeat.certified());
+    assert(progress.coarse.resumes==resume_count+1);
+    assert(repeat.domain.capacity.back().litres==
+           result.domain.capacity.back().litres);
+    // Even after partial work, one edit invalidates the SDF and resets the
+    // entire frontier. A new geological state can never inherit old rock.
+    auto lower=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        const double radial=std::hypot(p.x,p.z);
+        const double bottom=rev==8?-0.4:0.0;
+        return p.y-(radial>=3&&radial<5?2.2:
+                    radial>=5?-1.0:bottom);
+    };
+    cache.next_frame(1200);
+    auto next=r14::certify({0,1.3,0},8,lower,cache,9.0,0.75,&progress);
+    assert(progress.coarse.revision==8);
+    assert(next.revision==8);
+    // UNKNOWN never enters the persistent solid set and can recover on
+    // the SAME revision, without terrain editing or a new stream.
+    bool online=false;
+    auto loading=[&](Vec3 p,std::uint64_t)->std::optional<double>{
+        if(!online && p.x>1.0)return std::nullopt;
+        return bowl(p,7);
+    };
+    r14::RevisionCache streaming(7);
+    r14::IncrementalCertificate pending;
+    for(int n=0;n<20;++n){
+        streaming.next_frame(700);
+        auto v=r14::certify({0,1.3,0},7,loading,streaming,
+                             9.0,0.75,&pending);
+        assert(!v.certified());
+    }
+    const auto prior=pending.coarse.steps_total;
+    online=true;
+    bool recovered=false;
+    for(int n=0;n<5000;++n){
+        streaming.next_frame(1000);
+        auto v=r14::certify({0,1.3,0},7,loading,streaming,
+                             9.0,0.75,&pending);
+        if(v.certified()){recovered=true;break;}
+    }
+    assert(recovered && pending.coarse.steps_total>=prior);
+    // The old hard 350k point cache became permanently PENDING_BUDGET.
+    // FIFO eviction is bounded and re-reading an evicted position probes
+    // SDF authoritatively again (not UNKNOWN, not SOLID).
+    r14::RevisionCache bounded(4);
+    auto plane=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        return p.y;
+    };
+    bounded.next_frame(130000);
+    for(int k=0;k<120100;++k){
+        auto q=bounded.at({double(k)/1000.0,2.5,0},4,plane);
+        assert(q && *q==2.5);
+    }
+    assert(bounded.evictions()>0);
+    assert(bounded.cached_samples()<=120000);
+    bounded.next_frame(10);
+    assert(bounded.at({0.0,2.5,0},4,plane));
+    assert(!bounded.pending_budget());
+    std::cout<<"RPL3_R14_INCREMENTAL_PASS ticks="<<ticks
+             <<" frame_queries_max="<<largest_work
+             <<" resumed="<<progress.coarse.resumes
+             <<" evictions="<<bounded.evictions()<<'\n';
+}
