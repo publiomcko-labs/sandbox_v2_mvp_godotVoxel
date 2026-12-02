@@ -159,16 +159,16 @@ public:
                                               x*kCellMetres);
                     const double right=std::min(p.position_m.x+rx,
                                               (x+1)*kCellMetres);
-                    const double near=std::max(p.position_m.z-rz,
+                    const double near_z=std::max(p.position_m.z-rz,
                                               z*kCellMetres);
-                    const double far=std::min(p.position_m.z+rz,
+                    const double far_z=std::min(p.position_m.z+rz,
                                               (z+1)*kCellMetres);
-                    if(right<=left || far<=near)continue;
+                    if(right<=left || far_z<=near_z)continue;
                     const double dx=((left+right)*0.5-p.position_m.x)/rx;
-                    const double dz=((near+far)*0.5-p.position_m.z)/rz;
+                    const double dz=((near_z+far_z)*0.5-p.position_m.z)/rz;
                     const double thickness=std::sqrt(std::max(
                         0.0,1.0-dx*dx-dz*dz));
-                    const double weight=(right-left)*(far-near)*thickness;
+                    const double weight=(right-left)*(far_z-near_z)*thickness;
                     if(weight<=0.0)continue;
                     weighted.push_back({{x,center.y,z},weight});
                     sum+=weight;
