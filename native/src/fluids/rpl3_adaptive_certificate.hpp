@@ -621,8 +621,22 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         // retained prefix independently on the 37.5cm lattice before it
         // may absorb a single litre. A shorter review top is NOT proof
         // that the complete basin is closed or has a valid spill.
-        const double verified_upper=std::min(requested_upper,std::max(
-            spacing,coarse.domain.top_m-coarse.bed.bottom_m));
+        // Coarse and fine start at the same certified bed +55mm. The
+        // previous subtraction of the unadjusted rock level created a
+        // fractional 55mm top cell. Every newly completed coarse slice
+        // then reset the unfinished fine flood and discarded its queue.
+        double verified_upper=std::min(requested_upper,std::max(
+            spacing,coarse.domain.top_m-(coarse.bed.bottom_m+0.055)));
+        if(progress && progress->fine.configured &&
+           progress->fine.revision==revision &&
+           !progress->fine.ready &&
+           std::abs(progress->fine.spacing-spacing*0.5)<1e-9 &&
+           std::abs(progress->fine.bottom-
+                    (coarse.bed.bottom_m+0.055))<1e-6){
+            // Let the prior fine segment finish; when READY, the same
+            // fine grid can extend upward without discarding its layers.
+            verified_upper=progress->fine.upper-progress->fine.bottom;
+        }
         auto fine=certify_coarse(witness,revision,sdf,cache,
                                  verified_upper,spacing*0.5,
                                  progress?&progress->fine:nullptr,
