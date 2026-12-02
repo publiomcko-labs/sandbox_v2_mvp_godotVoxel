@@ -129,6 +129,12 @@ public:
     double last_survey_sill_m()const{return last_survey_sill_m_;}
     const std::map<Id,Litres>& received_litres()const{return received_litres_;}
     const std::map<Id,std::map<Id,Litres>>& received_from_outlet()const{return received_from_outlet_;}
+    const std::map<Id,Litres>& r14_internal_mouth_litres()const{
+        return r14_uncrossed_litres_;
+    }
+    bool r14_mouth_invalid(const Id& id)const{
+        return r14_uncrossed_invalid_.contains(id);
+    }
     void set_revision(std::uint64_t revision){revision_=revision;}
     bool edit_would_overlap_water(Vec3 p,double radius)const{
         for(const auto& parcel:core_.parcels())
@@ -158,8 +164,11 @@ public:
                 dirty_basins_.insert(id);
                 failed_remap_revision_.erase(id);
                 unknown_remap_retry_.erase(id);
-                for(const auto& outlet:basin.outlets)
+                for(const auto& outlet:basin.outlets){
                     core_.close_opening(outlet);
+                    r14_uncrossed_invalid_.erase(outlet);
+                    r14_uncrossed_litres_.erase(outlet);
+                }
             }
         }
         if(add)return 0; // never emit from a solid addition
@@ -256,10 +265,27 @@ public:
                 origin_basin=outlet->second.geometry.source;
             bool strict_inside_parent=false;
             if(!origin_basin.empty()){
+                const Basin& parent=basins_.at(origin_basin);
                 strict_inside_parent=inside_connected(
-                    basins_.at(origin_basin),parcel.position_m,0.8);
-                if(!strict_inside_parent)
-                    confirmed_departure_.insert(parcel.id);
+                    parent,parcel.position_m,0.8);
+                // R13 incorrectly considered 'outside a 0.8 cell-radius'
+                // evidence of leaving the hydraulic component. Require an
+                // ORIENTED crossing of the actual R14 saddle and an SDF
+                // known-free trajectory to the exterior. A parcel merely
+                // drifting sideways inside C never earns departure status.
+                if(!confirmed_departure_.contains(parcel.id)){
+                    const auto& mouth=outlet->second.geometry;
+                    const Vec3 outward=normalized_or(mouth.outward);
+                    const double past=dot(parcel.position_m-mouth.throat,
+                                          outward);
+                    const double threshold=std::max(
+                        parent.spacing_m,2.0*parcel.half_axes_m.x);
+                    if(past>threshold &&
+                       !inside_connected(parent,parcel.position_m,1.0) &&
+                       certify_line(mouth.exit,parcel.position_m,
+                                    revision,sample)==GeometryState::Free)
+                        confirmed_departure_.insert(parcel.id);
+                }
             }
             const bool physical_return=origin_basin.empty() ||
                 (confirmed_departure_.contains(parcel.id) &&
@@ -269,7 +295,11 @@ public:
             bool accepted=false;
             for(auto& [bid,basin]:basins_){
                 if(core_.reservoir(bid).material!=parcel.material)continue;
-                if(bid==origin_basin&&!physical_return)continue;
+                // Physically un-departed liquid may fall back into its
+                // own real wet component. Retain mass and mark the mouth
+                // invalid, not as a legitimate external return receipt.
+                const bool internal=(bid==origin_basin && !physical_return);
+                if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
                 if(parcel.position_m.y>receiver.head()+0.5 ||
                    parcel.position_m.y<basin.bottom_m-0.6)continue;
@@ -289,7 +319,22 @@ public:
                         result.absorbed_litres,intake);
                     Parcel receipt=parcel;
                     receipt.litres=intake;
-                    record_arrival(bid,receipt);
+                    if(internal){
+                        r14_uncrossed_litres_[parcel.source_opening]=add_exact(
+                            r14_uncrossed_litres_[parcel.source_opening],
+                            intake);
+                        const auto& mouth=core_.opening(parcel.source_opening);
+                        if(r14_uncrossed_litres_[parcel.source_opening]>=
+                           std::max<Litres>(60,
+                               4*mouth.geometry.target_parcel_litres) &&
+                           !r14_uncrossed_invalid_.contains(
+                               parcel.source_opening)){
+                            r14_uncrossed_invalid_.insert(
+                                parcel.source_opening);
+                            core_.close_opening(parcel.source_opening);
+                            ++survey_reasons_["r14_internal_mouth_sealed"];
+                        }
+                    }else record_arrival(bid,receipt);
                     erased=intake==parcel.litres;
                     if(erased)confirmed_departure_.erase(parcel.id);
                     accepted=true;
@@ -1026,6 +1071,7 @@ private:
         for(const auto& [id,basin]:basins_){
             if(dirty_basins_.contains(id))continue;
             for(const Id& outlet_id:basin.outlets){
+                if(r14_uncrossed_invalid_.contains(outlet_id))continue;
                 const auto& stored=core_.opening(outlet_id);
                 if(!revision_changed &&
                    stored.state!=OutletState::Unknown)continue;
@@ -1110,6 +1156,8 @@ private:
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
+    std::set<Id> r14_uncrossed_invalid_;
+    std::map<Id,Litres> r14_uncrossed_litres_;
     std::set<Id> dirty_basins_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
