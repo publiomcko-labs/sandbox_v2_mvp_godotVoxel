@@ -3,9 +3,9 @@
   "status": "NATIVE_PASS_GPU_PENDING",
   "human_acceptance": "NOT_ISSUED",
   "branch": "exp/v3-reservoir-parcels",
-  "native_commit": "8500c21547461c73ffdd7c7afa53b0b390a951f4",
-  "native_run": 46766985334,
-  "native_sha256": "00D460AFD0A5A63919AA0F69479DDB148B5DB7863050751D2D9812C80A16F93E",
+  "native_commit": "c9e293954c4506d9a1bb598459a32300c7a90811",
+  "native_run": 46778116133,
+  "native_sha256": "6E46D285D46E31BC8BE8AE1B262FB86F421BBAD1A7EC001DBEA6CAE1BF72C72E",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
   "gpu_1x_run": null,
   "gpu_10x_run": null,
@@ -13,11 +13,11 @@
     1,
     10
   ],
-  "notes": "RPL3 corrective physical shoreline cut candidate 8500c21 has focal GCC/MSVC, Windows native, Godot scene parser and physical real GPU 1x PASS in Action 46766985334; exact SHA DLL 00D460...; real A->B->C and zero self-return. Isolated same-script 1x/10x stress still NOT approved; human launcher remains blocked until both stress modes pass.",
-  "native_artifact_id": 15549159871,
+  "notes": "RPL3 R6 c9e2939 GCC/MSVC/Windows native/Godot real GPU 1x PASS Action 46778116133. Physical 200L cross-owner received, 27 moving parcels (prior 512), F9 SDF 3721 (prior 144951), self-return zero, exact ledger, UNKNOWN same-ID, dry cave. Isolated 1x and 10x long-frame stress awaiting validation. Human approval/launcher still blocked.",
+  "native_artifact_id": 15557400317,
   "visual_script_sha256": "41F19602A7FE097157860261E0E883D315BE23ACDB49735C7CE8B859586AFF2F",
   "gpu_1x_hotfix_run": 46760959586,
   "gpu_1x_hotfix_artifact_id": 15547997050,
-  "gpu_1x_native_run": 46766985334,
-  "gpu_1x_native_artifact_id": 15550957577
+  "gpu_1x_native_run": 46778116133,
+  "gpu_1x_native_artifact_id": 15555932426
 }
