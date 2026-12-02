@@ -895,8 +895,12 @@ private:
         const Vec3 axes=parcel.half_axes_m;
         if(!axes.finite()||axes.x<=0||axes.y<=0||axes.z<=0||
            !position.finite())return GeometryState::Solid;
-        // 13 locations on the ellipsoid + a 1-Lipschitz SDF travel margin.
-        const std::array<Vec3,13> offsets={
+        // Sample diagonal XZ quadrants as well as cardinal extrema.
+        // A channel can narrow in Z while an ellipsoid is wide in X:
+        // cardinal probes on DIFFERENT Z slices do not certify their
+        // simultaneous XZ diagonal (which previously embedded a parcel
+        // at the transition with no terrain edit).
+        const std::array<Vec3,17> offsets={
             Vec3{},Vec3{axes.x,0,0},Vec3{-axes.x,0,0},
             Vec3{0,axes.y,0},Vec3{0,-axes.y,0},
             Vec3{0,0,axes.z},Vec3{0,0,-axes.z},
@@ -905,7 +909,11 @@ private:
             Vec3{axes.x*0.7,-axes.y*0.7,0},
             Vec3{-axes.x*0.7,-axes.y*0.7,0},
             Vec3{0,-axes.y*0.7,axes.z*0.7},
-            Vec3{0,-axes.y*0.7,-axes.z*0.7}};
+            Vec3{0,-axes.y*0.7,-axes.z*0.7},
+            Vec3{axes.x*0.70710678,0,axes.z*0.70710678},
+            Vec3{-axes.x*0.70710678,0,axes.z*0.70710678},
+            Vec3{axes.x*0.70710678,0,-axes.z*0.70710678},
+            Vec3{-axes.x*0.70710678,0,-axes.z*0.70710678}};
         // Loaded SDF residency is NOT guaranteed by 1-Lipschitz distance:
         // a nearby chunk may still be UNKNOWN even when the center is air.
         // Every extremal probe must remain known before movement is approved.
