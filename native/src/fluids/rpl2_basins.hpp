@@ -451,7 +451,9 @@ public:
                     [&](const r14::SillProof& p){return p.candidate==edge_i &&
                         p.accepted;});
                 if(approved==discovered.r14_outlets.end())continue;
-                const auto& edge=cert.spill_exits[edge_i];
+                // Physical gate is the SDF-controlled rock throat,
+                // not the arbitrary edge where the search rectangle ends.
+                const auto& edge=cert.spill_edges[edge_i];
                 const Vec3 from{edge[0],edge[1],edge[2]};
                 const Vec3 to{edge[3],edge[4],edge[5]};
                 const Vec3 direction=normalized_or(to-from);
@@ -645,7 +647,9 @@ private:
                 [&](const r14::SillProof& p){return p.candidate==i &&
                     p.accepted;});
             if(approved==basin.r14_outlets.end())continue;
-            const auto& edge=cert.spill_exits[i];
+            // A genuine mouth straddles the measured controlling SDF
+            // saddle, not the open edge of a rectangle 9 m away.
+            const auto& edge=cert.spill_edges[i];
             const Vec3 from{edge[0],edge[1],edge[2]};
             const Vec3 to{edge[3],edge[4],edge[5]};
             const double upper=std::max(cert.spill_head_m+0.10,
