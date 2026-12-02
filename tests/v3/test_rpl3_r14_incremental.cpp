@@ -102,13 +102,13 @@ int main(){
     auto plane=[](Vec3 p,std::uint64_t)->std::optional<double>{
         return p.y;
     };
-    bounded.next_frame(130000);
-    for(int k=0;k<120100;++k){
+    bounded.next_frame(250000);
+    for(int k=0;k<240100;++k){
         auto q=bounded.at({double(k)/1000.0,2.5,0},4,plane);
         assert(q && *q==2.5);
     }
     assert(bounded.evictions()>0);
-    assert(bounded.cached_samples()<=120000);
+    assert(bounded.cached_samples()<=240000);
     bounded.next_frame(10);
     assert(bounded.at({0.0,2.5,0},4,plane));
     assert(!bounded.pending_budget());
