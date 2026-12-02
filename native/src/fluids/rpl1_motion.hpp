@@ -587,6 +587,10 @@ public:
             [&](const Parcel& p){return p.id==removed;}));
         states_.erase(removed);
         states_[first]=MotionState{};
+        // A conservative merge releases a real parcel slot. The RPL0
+        // source is often parked in Budget state at the 512-owner cap;
+        // wake only budgeted physical outlets, never fabricate discharge.
+        core_.wake_budget();
         return true;
     }
     // RPL3 ONLY: fold two physically adjacent parcels into a conservative
@@ -667,6 +671,7 @@ public:
             [&](const Parcel& p){return p.id==second;}));
         states_.erase(second);
         states_[first]=MotionState{};
+        core_.wake_budget();
         return true;
     }
 private:
