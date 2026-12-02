@@ -155,7 +155,8 @@ public:
         revision_=revision;
         last_edit_tick_=tick_;
         last_survey_tick_.clear();
-        r14_caches_.clear();r14_pending_keys_.clear();
+        r14_shared_cache_.reset_if_revision(revision);
+        r14_witness_origins_.clear();r14_pending_keys_.clear();
         r14_basin_caches_.clear();
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
@@ -396,9 +397,15 @@ public:
             }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
-            auto& witness=r14_caches_[key];
+            // The witness must remain the same physical SDF point across
+            // incremental retries. Tiny kinematic drift previously forced
+            // fresh surveys on every attempt, while hundreds of parcels
+            // created duplicate maps and stalled the regional flood.
+            const Vec3 fixed_witness=r14_witness_origins_
+                .try_emplace(key,parcel.position_m).first->second;
+            auto& witness=r14_shared_cache_;
             witness.next_frame(1800);
-            auto survey=r14::certify(parcel.position_m,revision,sample,
+            auto survey=r14::certify(fixed_witness,revision,sample,
                                       witness,9.0,0.75);
             last_survey_reason_=survey.status;
             last_survey_position_=parcel.position_m;
@@ -411,7 +418,7 @@ public:
                 ++parcel_index;continue;
             }
             r14_pending_keys_.erase(key);
-            r14_caches_.erase(key);
+            r14_witness_origins_.erase(key);
             last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
             const auto bottom=survey.bed.bottom_m+0.055;
             auto cert=std::move(survey.domain);
@@ -1166,7 +1173,11 @@ private:
     std::map<Id,Basin> basins_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,
                             std::uint64_t>;
-    std::map<R14Key,r14::RevisionCache> r14_caches_;
+    // Revision-shared SDF samples are immutable until the next accepted
+    // VoxelTools edit.  Patch-anchored witnesses keep each interrupted
+    // search deterministic and reuse work among neighboring water parcels.
+    r14::RevisionCache r14_shared_cache_;
+    std::map<R14Key,Vec3> r14_witness_origins_;
     std::set<R14Key> r14_pending_keys_;
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
     std::map<Id,std::vector<Basin>> retired_basins_;
