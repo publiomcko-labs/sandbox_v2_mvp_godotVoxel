@@ -1,7 +1,7 @@
 #pragma once
 // RPL3-R14 isolated adaptive SDF certificates.  This module is geometry
 // metadata, never a fluid grid or a replacement for the RPL parcel solver.
-#include "dfl4_domain.hpp"
+#include "rpl3_r14_domain.hpp"
 #include "rpl0_core.hpp"
 #include <algorithm>
 #include <array>
@@ -215,8 +215,10 @@ std::optional<double> local_bed(Vec3 at,double sill,std::uint64_t rev,
 template<class Sampler>
 SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
                         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-                        double spacing){
-    SillProof p;p.candidate=i;p.sill_m=cert.spill_head_m;
+                        double spacing,double candidate_sill=std::numeric_limits<double>::quiet_NaN()){
+    const double sill=std::isfinite(candidate_sill)?candidate_sill:
+        cert.spill_head_m;
+    SillProof p;p.candidate=i;p.sill_m=sill;
     if(i>=cert.spill_exits.size() || i>=cert.spill_paths.size()){
         p.reason="NO_SECTION";return p;
     }
@@ -230,7 +232,7 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
     dir=unit(dir);
     p.departure_x=from.x;p.departure_z=from.z;
     p.exit_x=b.x;p.exit_z=b.z;
-    const double y=cert.spill_head_m+std::max(0.12,spacing*0.20);
+    const double y=sill+std::max(0.12,spacing*0.20);
     const auto& path=cert.spill_paths[i];
     // Full crossing is a physical route at the certified surface; a
     // connection to the search horizon alone is not an outlet.
@@ -319,9 +321,10 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
     const auto none=[](double,double,double){return false;};
     for(int radius:{12,18,24}){
         result.rectangle_radius=radius;
-        auto cert=sandbox::fluids::survey_local_domain(
+        std::vector<double> crests;
+        auto cert=sandbox::fluids::survey_r14_domain(
             witness.x,witness.z,bottom,bottom+requested_upper,
-            spacing,radius,8192,sampler,none,bottom+1.5);
+            spacing,radius,8192,crests,sampler,none,bottom+1.5);
         result.domain=std::move(cert);
         if(cache.pending_budget())return status("PENDING_BUDGET");
         if(result.domain.unknown)return status("PENDING_UNKNOWN");
@@ -334,15 +337,25 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
             // whose path flows straight BACK INTO the same lake. Its
             // exterior must be separately proven before any outlet exists.
             bool any=false,unresolved=false;
+            double minimum_accepted=std::numeric_limits<double>::infinity();
             for(std::size_t i=0;i<result.domain.spill_edges.size();++i){
+                const double sill=i<crests.size()?crests[i]:
+                    result.domain.spill_head_m;
                 auto p=prove_exterior(result.domain,i,revision,sdf,
-                                      cache,spacing);
-                any|=p.accepted;unresolved|=p.pending;
+                                      cache,spacing,sill);
+                if(p.accepted){
+                    any=true;
+                    minimum_accepted=std::min(minimum_accepted,p.sill_m);
+                }
+                unresolved|=p.pending;
                 result.candidates.push_back(std::move(p));
             }
             if(cache.pending_budget())return status("PENDING_BUDGET");
+            // A lower unresolved candidate could still be the true minimum.
+            // Fail closed instead of declaring a higher exit proven lowest.
             if(unresolved)return status("PENDING_EXTERNAL");
             if(any){
+                result.domain.spill_head_m=minimum_accepted;
                 // The first breached slice contains *outside* air and is
                 // never finite owner capacity. Retain only the last truly
                 // bounded footprint, then integrate its SDF-known interior
