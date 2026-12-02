@@ -110,6 +110,42 @@ int main(){
                dot(merged.velocity_mps,merged.velocity_mps)/
                (2.0*gravity_mps2));
         mass_ok(c);
+        // G15: the same certified, stationary 1200L mass can be peeled
+        // vertically into two non-intersecting 600L water layers *inside
+        // the original XZ footprint*. Horizontal splitting would require
+        // 2x wider clearance. This is not parcel duplication: the owned
+        // litres, mass-weighted gravitational head and centre of mass are
+        // unchanged; both full swept shapes must remain known free.
+        const Vec3 prior_center=c.parcels().front().position_m;
+        const Vec3 prior_axes=c.parcels().front().half_axes_m;
+        const double prior_head=c.parcels().front().energy_head_m;
+        moving.enable_stream_growth();
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{
+            return std::nullopt;
+        };
+        assert(!moving.split(first,7,unknown));
+        assert(c.parcels().size()==1);
+        auto floor=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return p.y;
+        };
+        assert(moving.split(first,7,floor));
+        assert(c.parcels().size()==2);
+        const auto& lower=c.parcels()[0];
+        const auto& upper=c.parcels()[1];
+        assert(lower.litres==600&&upper.litres==600);
+        assert(std::abs(lower.half_axes_m.x-prior_axes.x)<1e-10);
+        assert(std::abs(upper.half_axes_m.z-prior_axes.z)<1e-10);
+        assert(std::abs(lower.half_axes_m.y-prior_axes.y*0.5)<1e-10);
+        assert(std::abs(upper.half_axes_m.y-prior_axes.y*0.5)<1e-10);
+        assert(std::abs(lower.position_m.y+upper.position_m.y-
+                        2.0*prior_center.y)<1e-10);
+        assert(std::abs(upper.position_m.y-lower.position_m.y-
+                        prior_axes.y)<1e-10);
+        assert(std::abs((lower.energy_head_m+upper.energy_head_m)*0.5-
+                        prior_head)<1e-10);
+        assert(moving.state(first).channel_shape_locked);
+        mass_ok(c);
     }
     // G14: two physically emitted 100L spheres fit the narrow channel.
     // Their unmodified isotropic 200L combined footprint does not. An
