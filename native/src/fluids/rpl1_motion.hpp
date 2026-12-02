@@ -193,10 +193,19 @@ public:
                     }
                     return true;
                 };
-                const double right=open_face(1,0)?head({cell.x+1,cell.y,cell.z}):head(cell);
-                const double left=open_face(-1,0)?head({cell.x-1,cell.y,cell.z}):head(cell);
-                const double front=open_face(0,1)?head({cell.x,cell.y,cell.z+1}):head(cell);
-                const double back=open_face(0,-1)?head({cell.x,cell.y,cell.z-1}):head(cell);
+                const double local_head=head(cell);
+                auto transmitted=[&](int dx,int dz)->double{
+                    const auto candidate=head({cell.x+dx,cell.y,cell.z+dz});
+                    // Identical heads have precisely zero pressure jump
+                    // regardless of unknown/solid obstacles. Skip expensive
+                    // SDF checks ONLY for that physically force-free case.
+                    if(candidate==local_head)return local_head;
+                    return open_face(dx,dz)?candidate:local_head;
+                };
+                const double right=transmitted(1,0);
+                const double left=transmitted(-1,0);
+                const double front=transmitted(0,1);
+                const double back=transmitted(0,-1);
                 const Vec3 gradient{(right-left)/(2*kCellMetres),0,
                                     (front-back)/(2*kCellMetres)};
                 Vec3 pressure=gradient*(-gravity_mps2*0.75);
@@ -258,7 +267,11 @@ public:
             // Moving support points; <=15mm certified swept bound. The
             // half-segment SDF margin must remain below the resting gap;
             // otherwise tangential flow falsely collides with flat ground.
-            const int pieces=std::max(1,static_cast<int>(std::ceil(dist/0.015)));
+            // RPL3's moving stream uses a 20mm Lipschitz-bounded sweep
+            // rather than 15mm. The existing half-segment SDF margin
+            // still certifies the entire swept path, including narrow cuts.
+            const double sweep=stream_growth_enabled_?0.020:0.015;
+            const int pieces=std::max(1,static_cast<int>(std::ceil(dist/sweep)));
             if(pieces>256){
                 state.phase=MotionPhase::WorkDeferred;
                 ++report.work_deferred;
