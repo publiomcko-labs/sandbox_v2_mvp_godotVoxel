@@ -87,6 +87,9 @@ struct MotionState {
     // An SDF-approved narrow section must not be reset to a generic
     // spheroid by the very next kinematic update.
     bool channel_shape_locked=false;
+    // Certified center travel, excluding changes of center caused solely
+    // by a volume-preserving shape change.
+    double realized_transport_mps=0.0;
     Vec3 surface_normal{0,1,0};
 };
 struct MotionReport {
@@ -97,6 +100,7 @@ struct MotionReport {
     std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
     std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
     std::size_t narrowing_morphs=0;
+    std::size_t stalled_velocity_reconciled=0;
     std::size_t reservoir_ticks=0;
 };
 class MotionCore {
@@ -600,6 +604,28 @@ public:
                     ++report.blocked_contacts;
                 }else state.blocked_contact_ticks=0;
             }else state.blocked_contact_ticks=0;
+            // Rock can reject nearly the entire *proposed* trajectory.
+            // The old solver retained the rejected high tangential velocity
+            // (8-10 m/s on 489 stalled F9 parcels for 100+ ticks). It then
+            // re-swept that impossible 40-50cm displacement on every tick,
+            // repeatedly clipped against terrain, blocked all 88 candidate
+            // coalescence probes by nominal speed, and monopolized SDF CPU.
+            // After repeated confirmed low-progress contacts, reconcile
+            // nominal kinematics with actual SDF-approved translation.
+            // Exclude vertical re-seating that arises from conservative
+            // deformation: a shape change is not center-of-mass transport.
+            const Vec3 physical_delta=safe-start-
+                Vec3{0,vertical_reseat,0};
+            const Vec3 realized_velocity=physical_delta*(1.0/dt);
+            state.realized_transport_mps=realized_velocity.norm();
+            if(hit && state.blocked_contact_ticks>=12 &&
+               state.realized_transport_mps<velocity.norm()){
+                const double before=dot(velocity,velocity);
+                velocity=realized_velocity;
+                dissipated_head_m+=std::max(0.0,before-
+                    dot(velocity,velocity))/(2.0*gravity_mps2);
+                ++report.stalled_velocity_reconciled;
+            }
             report.narrowing_morphs+=accepted_narrowings;
             p.velocity_mps=velocity;
             // Friction and inelastic normal impacts consume the parcel's
