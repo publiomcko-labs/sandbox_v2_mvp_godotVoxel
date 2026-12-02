@@ -60,7 +60,7 @@ jobs:
               Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if($null -eq $file){throw 'Full F9 is missing'}
           $f9=Get-Content $file.FullName -Raw | ConvertFrom-Json
-          if($f9.runtime_source_sha -ne '8c5275162b68eb08db2846aeee6f8eac03a44faa' -or !$f9.owners.ledger_exact){
+          if($f9.native_sha256 -ne '8467863C88FDA45805D8F262746D4591C13A94FD52641F10D06BE2554A45EF8F' -or !$f9.owners.ledger_exact){
               throw 'F9 runtime SHA or ledger mismatch'
           }
           [long]$mobile=0
