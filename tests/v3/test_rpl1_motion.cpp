@@ -194,6 +194,23 @@ int main(){
         assert(c.parcels()[0].litres==actual_total);
         assert(c.parcels()[0].half_axes_m.z<0.347);
         assert(c.parcels()[0].energy_head_m<=incoming_head+1e-8);
+        // G18: an SDF-certified, channel-aligned merge must not forget its
+        // anisotropic footprint on the next supported motion step. The
+        // open flat floor also permits the generic shape_for() sheet,
+        // so a missing geometry lock would silently widen the parcel.
+        assert(m.state(first).channel_shape_locked);
+        const Vec3 proved_axes=c.parcels()[0].half_axes_m;
+        const double bed=c.parcels()[0].position_m.y-proved_axes.y-0.02;
+        auto certified_floor=[bed](Vec3 p,std::uint64_t rev)
+                ->std::optional<double>{
+            return rev==7?std::optional<double>(p.y-bed):
+                          std::nullopt;
+        };
+        const auto supported_tick=m.step(0.05,7,certified_floor);
+        assert(supported_tick.moved==1);
+        assert(m.state(first).supported);
+        assert(m.state(first).channel_shape_locked);
+        assert((c.parcels()[0].half_axes_m-proved_axes).norm()<1e-10);
         mass_ok(c);
     }
     // Free fall is semi-implicit, the lateral jet retains its x inertia.
