@@ -278,6 +278,57 @@ public:
         remap_one_dirty_basin(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
+        // Select ONE geometrically eligible component, not the first
+        // qualifying parcel in vector order. The old head-of-line policy
+        // retried the same OPEN channel 1253 times while downstream 512
+        // parcels starved their own independent certification attempts.
+        using WorkKey=std::tuple<std::int32_t,std::int32_t,
+                                 std::int32_t,std::uint64_t>;
+        const auto patch_key=[&](const Parcel& p)->WorkKey{
+            return {static_cast<std::int32_t>(std::floor(p.position_m.x/4.0)),
+                    static_cast<std::int32_t>(std::floor(p.position_m.y/3.0)),
+                    static_cast<std::int32_t>(std::floor(p.position_m.z/4.0)),
+                    revision};
+        };
+        std::map<WorkKey,Litres> eligible_regions;
+        for(const auto& p:core_.parcels()){
+            const auto st=motion_.states().find(p.id);
+            if(st==motion_.states().end() ||
+               st->second.phase==MotionPhase::SuspendedUnknown ||
+               st->second.phase==MotionPhase::TerrainConflict ||
+               st->second.phase==MotionPhase::WorkDeferred ||
+               p.velocity_mps.norm()>3.0 ||
+               (!st->second.supported &&
+                st->second.blocked_contact_ticks<6 &&
+                st->second.phase!=MotionPhase::SettlingCandidate))continue;
+            const auto key=patch_key(p);
+            eligible_regions[key]=add_exact(eligible_regions[key],p.litres);
+        }
+        std::optional<WorkKey> selected_region;
+        if(!eligible_regions.empty()){
+            std::vector<WorkKey> pending;
+            for(const auto& [key,litres]:eligible_regions){
+                (void)litres;
+                if(r14_pending_keys_.contains(key) &&
+                   r14_incremental_.contains(key))pending.push_back(key);
+            }
+            // Three ticks continue a known pending flood; the fourth
+            // probes the weighted active catchments, preventing starvation
+            // of new valleys. Weights affect CPU scheduling ONLY, never
+            // basin ownership, SDF geometry, level or flow direction.
+            if(!pending.empty() && tick_%4!=0){
+                selected_region=pending[tick_%pending.size()];
+            }else{
+                std::vector<std::pair<WorkKey,Litres>> ranking(
+                    eligible_regions.begin(),eligible_regions.end());
+                std::stable_sort(ranking.begin(),ranking.end(),
+                    [](const auto& a,const auto& b){
+                        if(a.second!=b.second)return a.second>b.second;
+                        return a.first<b.first;
+                    });
+                selected_region=ranking[(tick_/4)%ranking.size()].first;
+            }
+        }
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
         for(std::size_t parcel_index=0;
@@ -409,6 +460,12 @@ public:
             // edit before minting a permanent owner; motion/emission continue.
             if(tick_-last_edit_tick_<20){++parcel_index;continue;}
             if(result.surveyed>=1){++parcel_index;continue;}
+            // Only the fair regional turn may spend this tick's bounded
+            // geometric work; other parcels keep moving/absorbing normally.
+            if(!selected_region || patch_key(parcel)!=*selected_region){
+                ++parcel_index;continue;
+            }
+            ++survey_reasons_["r14_component_turns"];
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
             // 512 copies of a costly flood at the same terrain revision.
