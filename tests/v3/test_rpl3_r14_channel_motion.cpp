@@ -92,6 +92,9 @@ int main(){
                              <<front->half_axes_m.z
                     <<" locked="<<motion.state(front->id).channel_shape_locked
                     <<" blocked="<<motion.state(front->id).blocked_contact_ticks
+                    <<" phase="<<static_cast<int>(motion.state(front->id).phase)
+                    <<" terrain_conflicts="<<report.terrain_conflicts
+                    <<" suspended="<<report.suspended
                     <<" energy="<<front->energy_head_m<<"\\n";
             std::cerr<<"R14_DENSE_HEAD_DIAG t="<<t
                 <<" z_range="<<min_z<<","<<max_z
