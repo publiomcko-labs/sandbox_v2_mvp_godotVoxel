@@ -77,6 +77,37 @@ int main(){
         side.position_m.x=1.25;
         assert(index.clear_for_ellipsoid(side));
     }
+    // Two independently owned 600L wet bodies can merge into a certified
+    // 1200L ellipsoid if SDF is air, the swept shape fits, and the
+    // weighted premerge mechanical head can pay for its position/velocity.
+    // The historical 650L hard cutoff rejected this without ever sampling
+    // geometry, leaving densely blocked sheets permanently at source.
+    {
+        Core c(8,1);source(c);
+        auto mouth=exit_at("large-merge",{0,1,0},{1,0,0},600);
+        mouth.area_m2=4.0;mouth.max_lps=20000;
+        c.add_opening(mouth);
+        assert(c.step(0.05,7,air).parcels_spawned==1);
+        assert(c.step(0.05,7,air).parcels_spawned==1);
+        c.close_opening(mouth.id);
+        assert(c.parcels().size()==2);
+        assert(c.audit("hydro:water").parcels==1200);
+        const auto& before_a=c.parcels()[0];
+        const auto& before_b=c.parcels()[1];
+        const double mean_head=(before_a.energy_head_m+
+                                before_b.energy_head_m)*0.5;
+        const auto first=before_a.id,second=before_b.id;
+        MotionCore moving(c);
+        assert(moving.coalesce_supported(first,second,7,air));
+        assert(c.parcels().size()==1);
+        const auto& merged=c.parcels().front();
+        assert(merged.litres==1200);
+        assert(merged.energy_head_m<=mean_head+1.0e-8);
+        assert(merged.energy_head_m+1.0e-8>=merged.position_m.y+
+               dot(merged.velocity_mps,merged.velocity_mps)/
+               (2.0*gravity_mps2));
+        mass_ok(c);
+    }
     // Free fall is semi-implicit, the lateral jet retains its x inertia.
     {
         Core c(32,1);source(c);
