@@ -72,7 +72,7 @@ public:
         if(auto i=known_.find(key);i!=known_.end()){
             ++total_hits_;return i->second;
         }
-        if(frame_queries_>=budget_ || known_.size()>=120000){
+        if(frame_queries_>=budget_ || known_.size()>=350000){
             budget_hit_=true;return std::nullopt;
         }
         ++frame_queries_;++total_queries_;
@@ -319,12 +319,20 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         v=*sampled;return true;
     };
     const auto none=[](double,double,double){return false;};
-    for(int radius:{12,18,24}){
+    // Expand the same known connected SDF component only when its
+    // previous rectangular frontier is physically unresolved. The 24-cell
+    // work horizon is NOT a dam: downstream caves and the next basin may
+    // lie 30-48m away, particularly in the human C rev36 valley.
+    // Larger windows raise bounded cell limits but never waive UNKNOWN or
+    // fabricate an exterior by reaching the selected radius.
+    for(int radius:{12,18,24,32,48,64}){
         result.rectangle_radius=radius;
         std::vector<double> crests;
+        const std::size_t cells=radius<=24?8192u:
+                                  radius<=32?16384u:32768u;
         auto cert=sandbox::fluids::survey_r14_domain(
             witness.x,witness.z,bottom,bottom+requested_upper,
-            spacing,radius,8192,crests,sampler,none,bottom+1.5);
+            spacing,radius,cells,crests,sampler,none,bottom+1.5);
         result.domain=std::move(cert);
         if(cache.pending_budget())return status("PENDING_BUDGET");
         if(result.domain.unknown)return status("PENDING_UNKNOWN");
