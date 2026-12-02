@@ -202,6 +202,10 @@ int main(){
                 furthest=std::max(furthest,p.position_m.z);
             }
         }
+        // A repeated false high-speed wall contact must be reconciled
+        // with actual, certified displacement instead of retried forever.
+        assert(reconciled>0);
+        assert(max_blocked<100);
         std::cout<<"R14_LARGE_PARCEL_SDF_DIAG litres="<<exact
                  <<" bodies="<<heavy.parcels().size()
                  <<" max_blocked_ticks="<<max_blocked
