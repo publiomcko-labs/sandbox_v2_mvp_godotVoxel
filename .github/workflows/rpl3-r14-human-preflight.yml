@@ -1,0 +1,63 @@
+name: RPL3 R14 corrective Windows human launcher pinned preflight
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/RPL3 R14_HUMAN_TRIGGER.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rpl3-r14-human-pin-preflight
+  cancel-in-progress: true
+jobs:
+  windows-gpu-preflight:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: rpl3-r14-human-eval
+      - name: Read fully validated real-GPU evaluation pin
+        id: pin
+        shell: pwsh
+        working-directory: rpl3-r14-human-eval
+        run: |
+          $ErrorActionPreference='Stop'
+          $pin=Get-Content docs/V3_4_DFL_RPL3 R14_EVALUATION_PIN.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
+             $pin.status -ne 'AUTOMATED_PASS_READY_HUMAN' -or
+             $pin.human_acceptance -ne 'NOT_ISSUED' -or
+             [long]$pin.native_run -lt 1 -or
+             [long]$pin.r14_1x_replay_run -lt 1 -or
+             [long]$pin.r14_10x_replay_run -lt 1 -or
+             [long]$pin.r13_regression_1x_run -lt 1 -or
+             [long]$pin.r13_regression_10x_run -lt 1){
+             throw 'RPL3 R14 human candidate not fully validated'
+          }
+          & git diff --quiet $pin.native_commit HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          if($LASTEXITCODE -ne 0){throw 'RPL3 R14 human game source drift'}
+          "native_run=$($pin.native_run)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: ${{ steps.pin.outputs.native_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          path: rpl3-r14-human-eval/verified-native
+      - name: Verify 1x human executable, DLL and Godot hashes
+        shell: pwsh
+        working-directory: rpl3-r14-human-eval
+        run: |
+          ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly
+          if(-not $?){throw 'RPL3 R14 1x launcher preflight failed'}
+          Write-Host 'RPL3 R14_HUMAN_1X_PREFLIGHT_PASS'
+      - name: Verify independently isolated 10x launcher mode
+        shell: pwsh
+        working-directory: rpl3-r14-human-eval
+        run: |
+          ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly -Stress10x
+          if(-not $?){throw 'RPL3 R14 10x launcher preflight failed'}
+          Write-Host 'RPL3 R14_HUMAN_10X_PREFLIGHT_PASS'
