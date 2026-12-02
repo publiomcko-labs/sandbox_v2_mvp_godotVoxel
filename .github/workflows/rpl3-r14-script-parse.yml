@@ -1,0 +1,56 @@
+name: RPL3 R14 human replay Godot parser and PowerShell smoke
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-r14-script-parse.yml'
+      - 'godot/tests/rpl3_r14_human_replay.gd'
+      - 'scripts/rpl3-r14-gpu-windows.ps1'
+      - 'scripts/launch-rpl3-r14.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scripts:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerShell syntax and UTF8 validity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('scripts/rpl3-r14-gpu-windows.ps1','scripts/launch-rpl3-r14.ps1')){
+            $tokens=$null;$errors=$null
+            $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path,[ref]$tokens,[ref]$errors)
+            if($null -eq $ast -or @($errors).Count){throw ("R14 PowerShell parser: "+$f+':'+($errors|Out-String))}
+          }
+          Write-Host 'R14_POWERSHELL_PARSE_PASS'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 46858689150
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: historical-native
+      - name: Validate R14 GDScript with R13 compatible pinned API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $lib='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $lib)|Out-Null
+          Copy-Item (Join-Path 'historical-native' $lib) $lib -Force
+          Copy-Item 'historical-native/extension_api.json' 'extension_api.json' -Force
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Runtime bootstrap failed'}
+          New-Item -ItemType Directory -Force 'godot/.godot'|Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),'res://sandbox_native.gdextension'+[Environment]::NewLine)
+          $gd=(Resolve-Path '.tools/godot.exe').Path
+          & $gd --headless --editor --path (Resolve-Path godot).Path --quit
+          if($LASTEXITCODE -ne 0){throw 'R14 editor import failed'}
+          foreach($script in @('res://tests/rpl3_r14_human_replay.gd','res://tests/rpl3_gpu_stress.gd')){
+            & $gd --headless --path (Resolve-Path godot).Path --check-only --script $script
+            if($LASTEXITCODE -ne 0){throw "R14 Godot script parse failed: $script"}
+          }
+          Write-Host 'R14_GDSCRIPT_PARSE_PASS'
