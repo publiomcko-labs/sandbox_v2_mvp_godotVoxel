@@ -1,0 +1,22 @@
+name: RPL3 SDF wet union and conservative partition focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-topology-focal.yml'
+      - 'tests/v3/test_rpl3_merge_split.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-topology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Certify two SDF basins merge on excavation and split on rock edit
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_merge_split.cpp -o /tmp/rpl3-topology
+          /tmp/rpl3-topology
