@@ -126,6 +126,34 @@ public:
     const std::string& last_survey_reason()const{return last_survey_reason_;}
     Vec3 last_survey_position()const{return last_survey_position_;}
     std::size_t last_survey_probes()const{return last_survey_probes_;}
+    std::size_t r14_active_components()const{return r14_incremental_.size();}
+    std::size_t r14_pending_queue_cells()const{
+        std::size_t n=0;
+        for(const auto& [key,p]:r14_incremental_){
+            (void)key;n+=p.coarse.queue.size()+p.fine.queue.size();
+        }
+        return n;
+    }
+    std::size_t r14_visited_cells()const{
+        std::size_t n=0;
+        for(const auto& [key,p]:r14_incremental_){
+            (void)key;n+=p.coarse.visited.size()+p.fine.visited.size();
+        }
+        return n;
+    }
+    std::size_t r14_resumed_steps()const{
+        std::size_t n=0;
+        for(const auto& [key,p]:r14_incremental_){
+            (void)key;n+=p.coarse.steps_total+p.fine.steps_total;
+        }
+        return n;
+    }
+    std::size_t r14_sdf_cache_size()const{
+        return r14_shared_cache_.cached_samples();
+    }
+    std::size_t r14_sdf_cache_evictions()const{
+        return r14_shared_cache_.evictions();
+    }
     double last_survey_sill_m()const{return last_survey_sill_m_;}
     const std::map<Id,Litres>& received_litres()const{return received_litres_;}
     const std::map<Id,std::map<Id,Litres>>& received_from_outlet()const{return received_from_outlet_;}
