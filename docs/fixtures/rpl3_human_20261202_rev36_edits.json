@@ -1,0 +1,449 @@
+{
+  "schema": "rpl3_human_edit_replay_v1",
+  "runtime_sha": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
+  "seed": 20261119,
+  "stress_scale": 1,
+  "source_zip_sha256": "1005b22a7eb80c4237682c69b4662f967d7d7bfea2de2a410abaabac59ea18a9",
+  "geometry_profile": "earth:temperate",
+  "cave_profile": "karst:natural",
+  "cave_spawn": [
+    90,
+    22,
+    20
+  ],
+  "notes": "Human F9 accepted edits transcribed from report; event_monotonic_usec relative to original engine process, not hydraulic simulation time. Replay normal brushes with residency, preserve intervals where possible. Camera path not recorded; exact dynamics may differ. Original last F9 UTC 10:38:49, 233s after last edit.",
+  "edits": [
+    {
+      "revision": 1,
+      "center": [
+        90,
+        15.02452,
+        2.735071
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 5438167,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 2,
+      "center": [
+        89.8014,
+        4.790824,
+        55.07403
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 12990303,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 3,
+      "center": [
+        88.06023,
+        4.264256,
+        54.11536
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 13180834,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 4,
+      "center": [
+        86.244,
+        3.714986,
+        53.11536
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 13380829,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 5,
+      "center": [
+        84.42777,
+        3.165716,
+        52.11536
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 13597703,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 6,
+      "center": [
+        82.61155,
+        2.616447,
+        51.11536
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 13798737,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 7,
+      "center": [
+        80.8014,
+        2.069017,
+        50.11871
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 14192442,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 8,
+      "center": [
+        78.8014,
+        1.464171,
+        49.01752
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 14263404,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 9,
+      "center": [
+        76.8014,
+        0.859325,
+        47.91634
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 14730963,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 10,
+      "center": [
+        74.8014,
+        0.254478,
+        46.81516
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 14847243,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 11,
+      "center": [
+        89.77536,
+        6.360381,
+        55.66338
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 24770277,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 12,
+      "center": [
+        87.77536,
+        6.337612,
+        54.57519
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25155089,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 13,
+      "center": [
+        85.77536,
+        6.314842,
+        53.48701
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25269241,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 14,
+      "center": [
+        83.98166,
+        5.509454,
+        52.08202
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25572075,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 15,
+      "center": [
+        81.50694,
+        4.378753,
+        50.70005
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 27220516,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 16,
+      "center": [
+        95.80072,
+        4.956948,
+        42.15799
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 57796701,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 17,
+      "center": [
+        93.80072,
+        4.304866,
+        41.08916
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 57887407,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 18,
+      "center": [
+        91.80072,
+        3.652784,
+        40.02034
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 58156359,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 19,
+      "center": [
+        89.80072,
+        3.000702,
+        38.95152
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 58270420,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 20,
+      "center": [
+        87.78151,
+        2.726299,
+        38.53769
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 58721398,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 21,
+      "center": [
+        85.78151,
+        2.135918,
+        37.57578
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 58837512,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 22,
+      "center": [
+        83.78151,
+        1.545536,
+        36.61387
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 59138194,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 23,
+      "center": [
+        81.78151,
+        0.955155,
+        35.65195
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 59256831,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 24,
+      "center": [
+        79.78151,
+        0.364775,
+        34.69004
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 59608113,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 25,
+      "center": [
+        77.7815,
+        -0.225607,
+        33.72813
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 59743570,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 26,
+      "center": [
+        75.7815,
+        -0.815988,
+        32.76622
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 59938025,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 27,
+      "center": [
+        73.7815,
+        -1.406369,
+        31.8043
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 60055924,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 28,
+      "center": [
+        71.7815,
+        -1.99675,
+        30.84239
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 60171784,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 29,
+      "center": [
+        93.76502,
+        5.567734,
+        41.33555
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 61157933,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 30,
+      "center": [
+        91.76502,
+        5.310132,
+        40.34889
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 61272020,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 31,
+      "center": [
+        89.76502,
+        5.05253,
+        39.36223
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 61439283,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 32,
+      "center": [
+        86.76141,
+        3.929541,
+        38.29401
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 62490550,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 33,
+      "center": [
+        95.73697,
+        6.931978,
+        42.89558
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 67225825,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 34,
+      "center": [
+        93.74461,
+        7.130025,
+        41.89766
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 68142508,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 35,
+      "center": [
+        91.74461,
+        7.337222,
+        41.04429
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 68261161,
+      "material": "earth:grass"
+    },
+    {
+      "revision": 36,
+      "center": [
+        89.74461,
+        7.544419,
+        40.19092
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 68543370,
+      "material": "earth:grass"
+    }
+  ]
+}
