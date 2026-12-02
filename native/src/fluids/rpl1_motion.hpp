@@ -576,6 +576,86 @@ public:
         states_[first]=MotionState{};
         return true;
     }
+    // RPL3 ONLY: fold two physically adjacent parcels into a conservative
+    // supported sheet, not into a larger sphere embedded in its rock floor.
+    // Existing RPL1 coalesce() remains unchanged for isolated contracts.
+    template<class Sampler>
+    bool coalesce_supported(std::uint64_t first,std::uint64_t second,
+                            std::uint64_t revision,Sampler&& sdf){
+        if(first==second)return false;
+        auto& all=core_.parcels_;
+        const auto ia=std::find_if(all.begin(),all.end(),
+            [&](const Parcel& v){return v.id==first;});
+        const auto ib=std::find_if(all.begin(),all.end(),
+            [&](const Parcel& v){return v.id==second;});
+        if(ia==all.end()||ib==all.end() ||
+           ia->material!=ib->material ||
+           ia->source_opening!=ib->source_opening ||
+           ia->terrain_revision!=revision ||
+           ib->terrain_revision!=revision ||
+           (ia->velocity_mps-ib->velocity_mps).norm()>2.2)
+            return false;
+        const auto distance=(ia->position_m-ib->position_m).norm();
+        if(distance>1.18*(equivalent_radius(ia->litres)+
+                          equivalent_radius(ib->litres)))return false;
+        const Litres total=add_exact(ia->litres,ib->litres);
+        // A large wet parcel unable to fit an SDF-certified corridor must
+        // remain two independent real masses, without teleporting any litre.
+        if(total>650)return false;
+        const double w=static_cast<double>(ia->litres)/total;
+        const double v=1.0-w;
+        Parcel combined=*ia;
+        combined.litres=total;
+        combined.position_m=ia->position_m*w+ib->position_m*v;
+        combined.velocity_mps=ia->velocity_mps*w+ib->velocity_mps*v;
+        combined.terrain_revision=revision;
+        const double height=std::clamp(
+            ia->half_axes_m.y*w+ib->half_axes_m.y*v,0.055,0.40);
+        const double aspect=std::clamp(
+            (ia->half_axes_m.x*w+ib->half_axes_m.x*v)/
+            std::max(0.01,ia->half_axes_m.z*w+ib->half_axes_m.z*v),
+            0.4,2.5);
+        const double horizontal=(3.0*(static_cast<double>(total)/1000.0))/
+                                (4.0*pi*height);
+        combined.half_axes_m={
+            std::sqrt(horizontal*aspect),height,
+            std::sqrt(horizontal/aspect)};
+        if(combined.half_axes_m.x>0.90 ||
+           combined.half_axes_m.z>0.90)return false;
+        auto query=[&](Vec3 p,std::uint64_t rev){return sdf(p,rev);};
+        const int checks=std::max(2,static_cast<int>(
+            std::ceil(distance/0.08)));
+        for(int k=0;k<=checks;++k){
+            const Vec3 from=ia->position_m+
+                (ib->position_m-ia->position_m)*(double(k)/checks);
+            if(known_clear(from,0.005+distance/(2.0*checks),
+                           revision,query)!=GeometryState::Free)return false;
+        }
+        if(body_state(combined,combined.position_m,revision,query,0.004)!=
+           GeometryState::Free)return false;
+        // Merging cannot introduce a previously absent collision.
+        // Existing interpenetrating liquid neighbors are allowed only if
+        // they already intersected at least one of the original parcels.
+        const double merged_radius=equivalent_radius(total);
+        for(const auto& neighbor:all){
+            if(neighbor.id==first||neighbor.id==second)continue;
+            const double radius=equivalent_radius(neighbor.litres);
+            if((neighbor.position_m-combined.position_m).norm()>=
+               0.96*(merged_radius+radius))continue;
+            const bool existing=
+                (neighbor.position_m-ia->position_m).norm()<
+                    0.96*(equivalent_radius(ia->litres)+radius) ||
+                (neighbor.position_m-ib->position_m).norm()<
+                    0.96*(equivalent_radius(ib->litres)+radius);
+            if(!existing)return false;
+        }
+        *ia=combined;
+        all.erase(std::find_if(all.begin(),all.end(),
+            [&](const Parcel& p){return p.id==second;}));
+        states_.erase(second);
+        states_[first]=MotionState{};
+        return true;
+    }
 private:
     bool stream_growth_enabled_=false;
     static void suspend(MotionState& state,MotionReport& report){
