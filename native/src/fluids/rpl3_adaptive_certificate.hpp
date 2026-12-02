@@ -444,16 +444,22 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
        coarse.rectangle_radius>24)return coarse;
     const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
     if(coarse.status=="SPILL_CERTIFIED" && rise<0.75)return coarse;
+    // Only scan fine layers BELOW the coarse crest. Checking the entire
+    // 9m column at twice the XZ resolution needlessly exceeds the bounded
+    // regional cell budget in a valid medium-size closed ring. A verified
+    // absence of a LOWER through-channel leaves the already-certified
+    // coarse C(h), waterline and physical high mouth intact.
     const double review_upper=coarse.status=="SPILL_CERTIFIED"?
-        std::min(requested_upper,std::max(2.1,rise+0.60)):
-        requested_upper; // Preserve the original closed C(h) survey ceiling.
+        std::min(requested_upper,std::max(0.75,rise-0.16)):
+        std::min(requested_upper,3.0);
     auto fine=certify_coarse(witness,revision,sdf,cache,
                              review_upper,spacing*0.5);
     if(fine.certified()){
-        // A finer connected SDF component is always the better geometric
-        // witness for a local bank. It may reveal an unseen lower mouth or
-        // invalidate the coarse alleged saddle entirely.
-        return fine;
+        if(fine.status=="SPILL_CERTIFIED" &&
+           (coarse.status=="CLOSED" ||
+            fine.domain.spill_head_m<coarse.domain.spill_head_m-0.05))
+            return fine; // A real lower SDF saddle outranks the coarse one.
+        return coarse; // Verified below lip; preserve full coarse C(h).
     }
     // Unknown, exhausted per-tick work, or an open fine through-channel is
     // NOT a solid wall: keep the parcel owned in RPL motion until the full
