@@ -1,0 +1,355 @@
+#pragma once
+// RPL3-R14 isolated adaptive SDF certificates.  This module is geometry
+// metadata, never a fluid grid or a replacement for the RPL parcel solver.
+#include "dfl4_domain.hpp"
+#include "rpl0_core.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace sandbox::rpl::r14 {
+using sandbox::fluids::DomainCertificate;
+
+struct BedProof {
+    bool known=false;
+    bool downward_open=false;
+    double bottom_m=0.0;
+    std::size_t probes=0;
+    std::string reason="unexamined";
+};
+struct SillProof {
+    std::size_t candidate=0;
+    bool accepted=false;
+    bool pending=false;
+    double sill_m=0, drop_m=0,profile_length_m=0;
+    double departure_x=0,departure_z=0,exit_x=0,exit_z=0;
+    std::vector<double> bed_m;
+    std::vector<double> clearance_m;
+    std::string reason="unexamined";
+};
+struct SurveyResult {
+    DomainCertificate domain;
+    BedProof bed;
+    std::vector<SillProof> candidates;
+    std::string status="PENDING";
+    std::size_t pending_fronts=0,rectangle_radius=0;
+    std::size_t queries=0,cache_hits=0;
+    double spacing_m=0.75;
+    std::uint64_t revision=0;
+    bool certified()const{return status=="CLOSED"||status=="SPILL_CERTIFIED";}
+};
+
+// Samples are keyed by the exact millimetre position + revision; UNKNOWN,
+// work budget and known SOLID remain different states.  Cache belongs to one
+// physical patch/revision, not to a global or mass-owning world grid.
+class RevisionCache {
+public:
+    explicit RevisionCache(std::uint64_t revision=0):revision_(revision){}
+    void reset_if_revision(std::uint64_t rev){
+        if(revision_==rev)return;
+        known_.clear();revision_=rev;total_queries_=0;total_hits_=0;
+    }
+    void next_frame(std::size_t budget=1600){
+        budget_=budget;frame_queries_=0;budget_hit_=false;unknown_=false;
+    }
+    template<class Sampler>
+    std::optional<double> at(Vec3 point,std::uint64_t rev,Sampler&& sdf){
+        reset_if_revision(rev);
+        if(!point.finite())return std::nullopt;
+        const auto key=std::make_tuple(
+            static_cast<std::int64_t>(std::llround(point.x*1000)),
+            static_cast<std::int64_t>(std::llround(point.y*1000)),
+            static_cast<std::int64_t>(std::llround(point.z*1000)));
+        if(auto i=known_.find(key);i!=known_.end()){
+            ++total_hits_;return i->second;
+        }
+        if(frame_queries_>=budget_ || known_.size()>=120000){
+            budget_hit_=true;return std::nullopt;
+        }
+        ++frame_queries_;++total_queries_;
+        auto v=sdf(point,rev);
+        if(!v || !std::isfinite(*v)){unknown_=true;return std::nullopt;}
+        known_.emplace(key,*v);return v;
+    }
+    bool pending_budget()const{return budget_hit_;}
+    bool pending_unknown()const{return unknown_;}
+    std::size_t queries()const{return total_queries_;}
+    std::size_t cache_hits()const{return total_hits_;}
+    std::size_t frame_queries()const{return frame_queries_;}
+private:
+    using Key=std::tuple<std::int64_t,std::int64_t,std::int64_t>;
+    std::uint64_t revision_=0;
+    std::map<Key,double> known_;
+    std::size_t total_queries_=0,total_hits_=0;
+    std::size_t frame_queries_=0,budget_=1600;
+    bool budget_hit_=false,unknown_=false;
+};
+
+template<class Sampler>
+BedProof real_bed(Vec3 witness,std::uint64_t rev,Sampler&& sdf,
+                  RevisionCache& cache,double max_descent_m=14.0){
+    BedProof answer;
+    if(!witness.finite()){answer.reason="INVALID_WITNESS";return answer;}
+    constexpr double step=0.25;
+    constexpr double clear=0.08;
+    // The incoming parcel centre is not the floor.  Descend through SDF-
+    // known air, refine the actual air/rock crossing with binary search.
+    auto descent=[&](Vec3 origin)->std::optional<double>{
+        auto a=cache.at(origin,rev,sdf);
+        if(!a || *a<=clear)return std::nullopt;
+        Vec3 high=origin;
+        for(int n=0;n<static_cast<int>(max_descent_m/step);++n){
+            Vec3 low=high;low.y-=step;
+            const auto v=cache.at(low,rev,sdf);
+            if(!v)return std::nullopt;
+            if(*v<=0.0){
+                for(int k=0;k<7;++k){
+                    Vec3 middle=(low+high)*0.5;
+                    const auto mid=cache.at(middle,rev,sdf);
+                    if(!mid)return std::nullopt;
+                    if(*mid>0.0)high=middle;else low=middle;
+                }
+                return (high.y+low.y)*0.5;
+            }
+            high=low;
+        }
+        return std::nullopt;
+    };
+    Vec3 current=witness;
+    if(auto v=cache.at(current,rev,sdf);!v || *v<=clear){
+        current.y+=0.375;
+        if(auto raised=cache.at(current,rev,sdf);!raised||*raised<=clear){
+            answer.reason=cache.pending_budget()?"BUDGET":
+                cache.pending_unknown()?"UNKNOWN":"WITNESS_NOT_FREE";
+            return answer;
+        }
+    }
+    auto first=descent(current);
+    if(!first){
+        answer.reason=cache.pending_budget()?"BUDGET":
+            cache.pending_unknown()?"UNKNOWN":"DESCENT_OPEN";
+        answer.downward_open=!cache.pending_budget()&&!cache.pending_unknown();
+        return answer;
+    }
+    answer.bottom_m=*first;
+    // Search laterally for *connected* descending space, not unrelated
+    // deeper terrain at the same XZ.  Every link is checked in free SDF.
+    const std::array<Vec3,8> dirs={Vec3{1,0,0},Vec3{-1,0,0},
+        Vec3{0,0,1},Vec3{0,0,-1},Vec3{1,0,1},Vec3{1,0,-1},
+        Vec3{-1,0,1},Vec3{-1,0,-1}};
+    std::set<std::pair<int,int>> visited;
+    std::vector<std::pair<Vec3,double>> frontier{{current,*first}};
+    visited.insert({0,0});
+    for(std::size_t idx=0;idx<frontier.size() && idx<80;++idx){
+        const auto [pos,base]=frontier[idx];
+        for(const auto& delta:dirs){
+            Vec3 at=pos+delta*0.75;
+            const int gx=static_cast<int>(std::llround((at.x-witness.x)/0.75));
+            const int gz=static_cast<int>(std::llround((at.z-witness.z)/0.75));
+            if(std::abs(gx)>6 || std::abs(gz)>6 ||
+               !visited.insert({gx,gz}).second)continue;
+            at.y=base+0.48;
+            const Vec3 halfway=(at+Vec3{pos.x,base+0.48,pos.z})*0.5;
+            const auto mid=cache.at(halfway,rev,sdf);
+            const auto free=cache.at(at,rev,sdf);
+            if(!mid || !free){
+                answer.reason=cache.pending_budget()?"BUDGET":"UNKNOWN";
+                return answer;
+            }
+            if(*mid<=clear || *free<=clear)continue;
+            const auto floor=descent(at);
+            if(!floor){
+                if(cache.pending_budget()||cache.pending_unknown()){
+                    answer.reason=cache.pending_budget()?"BUDGET":"UNKNOWN";
+                    return answer;
+                }
+                answer.downward_open=true;continue;
+            }
+            // Ignore steep drops without a real connected open segment.
+            if(*floor<base-1.5 || *floor>base+1.5)continue;
+            answer.bottom_m=std::min(answer.bottom_m,*floor);
+            frontier.push_back({at,*floor});
+        }
+    }
+    answer.known=true;answer.reason="SDF_BED_CERTIFIED";
+    answer.probes=cache.queries();
+    return answer;
+}
+
+template<class Sampler>
+std::optional<double> local_bed(Vec3 at,double sill,std::uint64_t rev,
+                                 Sampler&& sdf,RevisionCache& cache){
+    // Profile spans 4 m below the crest, never assumes a heightmap can
+    // connect distinct vertical components: the horizontal path is separately
+    // required to be known free at waterline and at midpoints.
+    Vec3 high=at;high.y=sill+0.28;
+    auto sample=cache.at(high,rev,sdf);
+    if(!sample || *sample<=0.09)return std::nullopt;
+    for(int i=0;i<16;++i){
+        Vec3 low=high;low.y-=0.25;
+        auto v=cache.at(low,rev,sdf);
+        if(!v)return std::nullopt;
+        if(*v<=0.0){
+            for(int k=0;k<6;++k){
+                Vec3 middle=(low+high)*0.5;
+                auto vm=cache.at(middle,rev,sdf);
+                if(!vm)return std::nullopt;
+                if(*vm>0)high=middle;else low=middle;
+            }
+            return (high.y+low.y)*0.5;
+        }
+        high=low;
+    }
+    return std::nullopt;
+}
+
+template<class Sampler>
+SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
+                        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+                        double spacing){
+    SillProof p;p.candidate=i;p.sill_m=cert.spill_head_m;
+    if(i>=cert.spill_exits.size() || i>=cert.spill_paths.size()){
+        p.reason="NO_SECTION";return p;
+    }
+    const auto& crossing=cert.spill_edges[i];
+    const auto& mouth=cert.spill_exits[i];
+    Vec3 from{crossing[0],crossing[1],crossing[2]};
+    Vec3 to{crossing[3],crossing[4],crossing[5]};
+    Vec3 a{mouth[0],mouth[1],mouth[2]};
+    Vec3 b{mouth[3],mouth[4],mouth[5]};
+    Vec3 dir=b-a;dir.y=0.0;
+    if(dir.norm()<0.1){p.reason="NO_OUTWARD_DIRECTION";return p;}
+    dir=unit(dir);
+    p.departure_x=from.x;p.departure_z=from.z;
+    p.exit_x=b.x;p.exit_z=b.z;
+    const double y=cert.spill_head_m+std::max(0.12,spacing*0.20);
+    const auto& path=cert.spill_paths[i];
+    // Full crossing is a physical route at the certified surface; a
+    // connection to the search horizon alone is not an outlet.
+    for(std::size_t k=1;k<path.size();++k){
+        Vec3 origin{path[k-1][0],y,path[k-1][2]};
+        Vec3 finish{path[k][0],y,path[k][2]};
+        const int n=std::max(1,static_cast<int>(
+            std::ceil((finish-origin).norm()/0.13)));
+        for(int j=0;j<=n;++j){
+            Vec3 at=origin+(finish-origin)*(static_cast<double>(j)/n);
+            auto v=cache.at(at,rev,sdf);
+            if(!v){p.pending=true;p.reason=cache.pending_budget()?
+                     "PENDING_BUDGET":"PENDING_UNKNOWN";return p;}
+            if(*v<=0.09){p.reason="SDF_PATH_BLOCKED";return p;}
+        }
+    }
+    const double lengths[]={0.0,0.75,1.5,2.5,3.5,5.0};
+    double first=std::numeric_limits<double>::quiet_NaN();
+    int drops=0;
+    for(double distance:lengths){
+        Vec3 at=b+dir*distance;at.y=y;
+        auto v=cache.at(at,rev,sdf);
+        if(!v){p.pending=true;p.reason=cache.pending_budget()?
+                 "PENDING_BUDGET":"PENDING_UNKNOWN";return p;}
+        if(*v<=0.09){p.reason="OUTER_SECTION_SOLID";return p;}
+        if(distance>0){
+            Vec3 mid=b+dir*(distance-0.35);mid.y=y;
+            auto v2=cache.at(mid,rev,sdf);
+            if(!v2){p.pending=true;p.reason="PENDING_UNKNOWN";return p;}
+            if(*v2<=0.09){p.reason="OUTER_CORRIDOR_BLOCKED";return p;}
+        }
+        auto bed=local_bed(at,y,rev,sdf,cache);
+        if(!bed){
+            p.pending=true;
+            p.reason=cache.pending_budget()?"PENDING_BUDGET":
+                 cache.pending_unknown()?"PENDING_UNKNOWN":
+                 "PENDING_DEEP_EXTERNAL_BED";
+            return p;
+        }
+        if(!std::isfinite(first))first=*bed;
+        p.bed_m.push_back(*bed);
+        p.clearance_m.push_back(y-*bed);
+        if(distance>=1.5 && first-*bed>=std::max(0.22,spacing*0.28))
+            ++drops;
+        p.profile_length_m=distance;
+    }
+    p.drop_m=first-p.bed_m.back();
+    // Two or more supported outside sections drop beyond geometric
+    // uncertainty. The entire route is SDF-free; a mere open survey edge
+    // or immediate return on the same shelf cannot issue an outlet.
+    if(drops>=2){
+        p.accepted=true;p.reason="SDF_EXTERNAL_DROP";
+    }else p.reason="NO_DISTINCT_EXTERNAL_DROP";
+    return p;
+}
+
+template<class Sampler>
+SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
+                     RevisionCache& cache,double requested_upper=9.0,
+                     double spacing=0.75){
+    SurveyResult result;result.revision=revision;result.spacing_m=spacing;
+    cache.reset_if_revision(revision);
+    const auto status=[&](const std::string& reason){
+        result.status=reason;result.queries=cache.queries();
+        result.cache_hits=cache.cache_hits();return result;
+    };
+    result.bed=real_bed(witness,revision,sdf,cache);
+    if(!result.bed.known)
+        return status(result.bed.reason=="BUDGET"?"PENDING_BUDGET":
+                      result.bed.reason=="UNKNOWN"?"PENDING_UNKNOWN":
+                      "PENDING_CONNECTED_BED");
+    const double bottom=result.bed.bottom_m+0.055;
+    auto sampler=[&](double x,double y,double z,double& v)->bool{
+        auto sampled=cache.at(Vec3{x,y,z},revision,sdf);
+        if(!sampled)return false;
+        v=*sampled;return true;
+    };
+    const auto none=[](double,double,double){return false;};
+    for(int radius:{12,18,24}){
+        result.rectangle_radius=radius;
+        auto cert=sandbox::fluids::survey_local_domain(
+            witness.x,witness.z,bottom,bottom+requested_upper,
+            spacing,radius,8192,sampler,none,bottom+1.5);
+        result.domain=std::move(cert);
+        if(cache.pending_budget())return status("PENDING_BUDGET");
+        if(result.domain.unknown)return status("PENDING_UNKNOWN");
+        if(result.domain.state=="domain_work_budget")
+            return status("PENDING_DOMAIN_BUDGET");
+        if(result.domain.certified()&&!result.domain.open_boundary)
+            return status("CLOSED");
+        if(result.domain.physical_sill){
+            // The previous horizon algorithm may nominate a rock crest
+            // whose path flows straight BACK INTO the same lake. Its
+            // exterior must be separately proven before any outlet exists.
+            bool any=false,unresolved=false;
+            for(std::size_t i=0;i<result.domain.spill_edges.size();++i){
+                auto p=prove_exterior(result.domain,i,revision,sdf,
+                                      cache,spacing);
+                any|=p.accepted;unresolved|=p.pending;
+                result.candidates.push_back(std::move(p));
+            }
+            if(cache.pending_budget())return status("PENDING_BUDGET");
+            if(unresolved)return status("PENDING_EXTERNAL");
+            if(any){
+                // Do not count the first breached layer's outside air as
+                // the finite owner. Preserve bounded wet slices ONLY.
+                if(result.domain.capacity.size()>2 &&
+                   result.domain.slices.size()>=2){
+                    result.domain.capacity.pop_back();
+                    result.domain.slices.pop_back();
+                }
+                return status("SPILL_CERTIFIED");
+            }
+        }
+        // An opening or uncertain horizon at radius r is NOT a solid
+        // physical wall. The window expands solely to resolve that front.
+        ++result.pending_fronts;
+    }
+    return status("PENDING_OPEN_FRONTIER");
+}
+} // namespace sandbox::rpl::r14
