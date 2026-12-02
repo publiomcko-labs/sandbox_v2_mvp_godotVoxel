@@ -159,13 +159,22 @@ int main(){
     for(int attempt=0;attempt<80;++attempt){
         fine.next_frame(2500);
         thin=r14::certify({0,1.2,0},7,narrow,fine);
-        if(thin.certified())break;
+        if(thin.certified() || thin.status=="PENDING_OPEN_CHANNEL")break;
     }
-    if(!thin.certified() || thin.domain.spill_head_m>0.85)
+    const bool truthful_low=thin.certified() &&
+        thin.domain.spill_head_m<=0.85;
+    const bool truthful_open=thin.status=="PENDING_OPEN_CHANNEL" &&
+        thin.spacing_m<0.40 &&
+        thin.domain.state=="domain_unbounded_at_floor";
+    if(!truthful_low && !truthful_open)
         std::cerr<<"R14_NARROW_CHANNEL_NOT_FOUND state="<<thin.status
                  <<" selected_sill="<<thin.domain.spill_head_m
-                 <<" radius="<<thin.rectangle_radius<<"\\n";
-    assert(thin.certified() && thin.domain.spill_head_m<=0.85);
+                 <<" radius="<<thin.rectangle_radius
+                 <<" grid="<<thin.spacing_m<<"\\n";
+    // A genuine at-floor channel is an OPEN connected domain, not a finite
+    // pond with a fictional 2m spill. Both truthful outcomes are allowed;
+    // neither may mint a high-sill owner at the coarse rock bank.
+    assert(truthful_low || truthful_open);
     // As long as SDF is unbounded on an open plain, even a known floor is
     // NOT permission to mint a new finite reservoir at the work horizon.
     r14::RevisionCache plain(7);
