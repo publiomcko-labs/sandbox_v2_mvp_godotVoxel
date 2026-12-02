@@ -145,6 +145,13 @@ int main(){
         assert(std::abs((lower.energy_head_m+upper.energy_head_m)*0.5-
                         prior_head)<1e-10);
         assert(moving.state(first).channel_shape_locked);
+        // Without true transport, remerging these tangent layers would
+        // immediately recreate the same immobile 1200L blob. The split is
+        // a numerical partition of one connected volume, not oscillation.
+        assert(!moving.coalesce_supported(
+            lower.id,upper.id,7,air));
+        assert(moving.merge_rejects().at("split_not_transported")==1);
+        assert(c.parcels().size()==2);
         mass_ok(c);
     }
     // G14: two physically emitted 100L spheres fit the narrow channel.
