@@ -261,6 +261,35 @@ public:
         const Litres original=it->litres;
         return absorb_at(index,receiver,original)==original;
     }
+    // Two certified wet owners may transfer exactly their integer litres.
+    // Donor remains as a zero-litre historical source: already emitted
+    // parcels can still resolve their provenance and source energy ceiling.
+    void merge_finite_owners(const Id& survivor,const Id& donor,
+                             Capacity joined_capacity,
+                             std::uint64_t revision){
+        require(survivor!=donor,"cannot merge identical reservoirs");
+        auto& a=reservoirs_.at(survivor);
+        auto& b=reservoirs_.at(donor);
+        require(a.kind==ReservoirKind::Finite &&
+                b.kind==ReservoirKind::Finite &&
+                a.material==b.material,
+                "merge requires same material finite owners");
+        const Litres combined=add_exact(a.litres,b.litres);
+        require(combined<=joined_capacity.maximum(),
+                "merged connected capacity insufficient for water");
+        a.capacity=std::move(joined_capacity);
+        a.litres=combined;
+        a.terrain_revision=revision;
+        b.litres=0;
+        b.terrain_revision=revision;
+        for(auto& [outlet_id,outlet]:outlets_){
+            if(outlet.geometry.source!=donor)continue;
+            outlet.state=OutletState::Sealed;
+            active_.erase(outlet_id);
+        }
+        wake_source(survivor);
+        // No ledger edit: the exact finite total was not injected or lost.
+    }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){
         auto& r=reservoirs_.at(owner);
