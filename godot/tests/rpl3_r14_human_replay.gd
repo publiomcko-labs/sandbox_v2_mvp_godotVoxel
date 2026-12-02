@@ -232,5 +232,39 @@ func _run() -> void:
             if not proved:
                 _finish("R14_EMISSION_WITHOUT_EXTERNAL_PROFILE",20)
                 return
+    # Reuse the previously verified isolated karst fixture. The final
+    # rev36 cavity must remain real known air, rock-sealed in six directions
+    # and free from all physical parcel and reservoir ownership. Residency
+    # is established by moving the real camera, not by inventing a cave.
+    var cave:=Vector3(112,-80,48)
+    await _move(cave+Vector3(0,6,0),100)
+    var cave_air:Dictionary=_probe(cave)
+    var rock_shell:bool=not cave_air.is_empty() and float(
+        cave_air.get("sdf",-1.0))>0.6
+    var shell_samples:Array=[]
+    for axis in [Vector3.RIGHT,Vector3.LEFT,Vector3.UP,
+            Vector3.DOWN,Vector3.FORWARD,Vector3.BACK]:
+        var shell:Dictionary=_probe(cave+axis*11.0)
+        shell_samples.append(shell.get("sdf","UNKNOWN"))
+        if shell.is_empty() or float(shell.get("sdf",1.0))>0.16:
+            rock_shell=false
+    var cave_dry:bool=true
+    var cave_after:Dictionary=_snap()
+    for parcel:Dictionary in cave_after.get("parcels",[]):
+        if Vector3(parcel.get("position",Vector3.ZERO)).distance_to(cave)<12:
+            cave_dry=false
+    for basin:Dictionary in cave_after.get("basins",[]):
+        if Vector3(basin.get("center",Vector3.ZERO)).distance_to(cave)<12:
+            cave_dry=false
+    report["r14_cave"]={
+        "position":cave,"known_air":not cave_air.is_empty(),
+        "rock_shell":rock_shell,"dry":cave_dry,
+        "shell_sdf":shell_samples}
+    if not rock_shell or not cave_dry:
+        _finish("R14_DRY_CAVE_SDF_ISOLATION_FAILED",21)
+        return
+    if not bool(cave_after.get("ledger_exact",false)):
+        _finish("R14_CAVE_VISIT_LEDGER",22)
+        return
     report["r14_ending_survey"]="PHYSICAL_FINITE_OR_CERTIFIED_SILL"
     super._finish("R14_REPLAY_36_EDITS_233_SECONDS",0)
