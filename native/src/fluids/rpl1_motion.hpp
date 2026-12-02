@@ -245,8 +245,18 @@ public:
                 // hydrostatic stress that pushes the leading fluid edge.
                 const double own_head=static_cast<double>(p.litres)/
                     (1000.0*squared);
+                // Contact at a measured narrow wall also creates
+                // asymmetric stress within a single deformed liquid
+                // body. A free solitary parcel has no self-pressure
+                // acceleration, but a SDF-supported physically confined
+                // body may convert its measured column head to tangential
+                // motion without penetrating the wall.
+                const bool confined=stream_growth_enabled_ &&
+                    (state.blocked_contact_ticks>0 ||
+                     state.channel_shape_locked);
                 const double neighboring_ownership_head=
-                    local_head>own_head+1e-9?local_head:0.0;
+                    (local_head>own_head+1e-9 || confined)?
+                        local_head:0.0;
                 const Vec3 gradient{
                     (right-left)/(2*kCellMetres)+
                       (right-2*neighboring_ownership_head+left)*
