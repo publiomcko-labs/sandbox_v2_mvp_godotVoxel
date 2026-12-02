@@ -184,7 +184,7 @@ int main(){
         const Litres exact=heavy.audit("hydro:water").parcels;
         MotionCore thick(heavy);
         thick.enable_stream_growth(true);
-        std::size_t max_blocked=0,all_morphs=0,limited=0;
+        std::size_t max_blocked=0,all_morphs=0,limited=0,reconciled=0;
         double furthest=-100.0;
         for(int t=0;t<145;++t){
             const auto q=thick.step(0.05,7,terrain);
@@ -193,7 +193,10 @@ int main(){
             assert(q.terrain_conflicts==0);
             all_morphs+=q.narrowing_morphs;
             limited+=q.energy_limited;
+            reconciled+=q.stalled_velocity_reconciled;
             for(const auto& p:heavy.parcels()){
+                assert(std::isfinite(p.velocity_mps.norm()));
+                assert(std::isfinite(p.energy_head_m));
                 max_blocked=std::max<std::size_t>(max_blocked,
                     thick.state(p.id).blocked_contact_ticks);
                 furthest=std::max(furthest,p.position_m.z);
@@ -204,6 +207,7 @@ int main(){
                  <<" max_blocked_ticks="<<max_blocked
                  <<" morphs="<<all_morphs
                  <<" energy_limited_ticks="<<limited
+                 <<" reconciled_ticks="<<reconciled
                  <<" max_z="<<furthest<<"\\n";
     }
     std::cout<<"RPL3_R14_NARROW_FLOW_PASS morphs="<<total_deformations
