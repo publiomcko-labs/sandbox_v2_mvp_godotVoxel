@@ -692,7 +692,7 @@ private:
             // of a cell is not a proof of topological separation.
             if(std::hypot(base.anchor.x-prior.anchor.x,
                           base.anchor.z-prior.anchor.z)>
-               9.0*base.spacing_m)continue;
+               std::min(14.0,18.0*base.spacing_m))continue;
             const auto other_cert=sandbox::fluids::survey_local_domain(
                 prior.anchor.x,prior.anchor.z,prior.bottom_m,
                 std::max(prior.bottom_m+9.0,current_head+1.0),
@@ -767,6 +767,19 @@ private:
             b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
             12,4096,read,none,stored.head());
         ++survey_reasons_["basin_revisions_probed"];
+        // A new wet component can extend beyond the former 12-cell survey
+        // after real excavation. The survey horizon is NOT solid terrain.
+        // Retry with a larger bounded known-SDF certificate exactly once
+        // per dirty revision; stable reservoirs still do zero survey work.
+        if(!cert.unknown && !cert.certified() && cert.open_boundary &&
+           !cert.physical_sill){
+            auto expanded=sandbox::fluids::survey_local_domain(
+                b.anchor.x,b.anchor.z,b.bottom_m,top,b.spacing_m,
+                18,8192,read,none,stored.head());
+            ++survey_reasons_["basin_remap_expanded_sdf"];
+            if(expanded.certified() || expanded.unknown)
+                cert=std::move(expanded);
+        }
         if(cert.unknown){
             unknown_remap_retry_[id]=tick_+20;
             return;
