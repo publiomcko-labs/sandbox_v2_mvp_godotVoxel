@@ -85,6 +85,38 @@ inline void index_certified_basin(Basin& basin){
         }
     }
 }
+// A cursor over stable region keys, not map.begin() or a parcel ID.
+// The next owner is independent of whether a previous one returned UNKNOWN,
+// exhausted CPU work or disappeared after an SDF revision.
+template<class Key,class Value>
+typename std::map<Key,Value>::const_iterator r14_fair_pending_turn(
+        const std::map<Key,Value>& pending,std::optional<Key>& last){
+    if(pending.empty())return pending.end();
+    auto it=last?pending.upper_bound(*last):pending.begin();
+    if(it==pending.end())it=pending.begin();
+    last=it->first;
+    return it;
+}
+// Partial capacity may grow only by extending the same proven SDF-connected
+// footprint at the same resolution. A different lattice or a revised
+// lower-layer capacity must not silently replace water already owned.
+inline bool r14_same_retained_prefix(
+        const sandbox::fluids::DomainCertificate& old_domain,
+        const sandbox::fluids::DomainCertificate& extension){
+    if(old_domain.capacity.size()<2 ||
+       extension.capacity.size()<=old_domain.capacity.size() ||
+       extension.slices.size()<old_domain.slices.size())return false;
+    for(std::size_t i=0;i<old_domain.capacity.size();++i){
+        if(std::abs(old_domain.capacity[i].head_m-
+                    extension.capacity[i].head_m)>1e-7 ||
+           old_domain.capacity[i].litres!=extension.capacity[i].litres)
+            return false;
+    }
+    for(std::size_t i=0;i<old_domain.slices.size();++i)
+        if(old_domain.slices[i].centers_xz!=
+           extension.slices[i].centers_xz)return false;
+    return true;
+}
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
@@ -780,8 +812,11 @@ public:
         // domain independently of mobile parcels. Exact retained litres
         // stay in Core; only a fully proved sill can install an outlet.
         if(!r14_pending_owner_.empty() && tick_%4==0){
-            const auto key=r14_pending_owner_.begin()->first;
-            const Id bid=r14_pending_owner_.begin()->second;
+            const auto turn=r14_fair_pending_turn(
+                r14_pending_owner_,r14_last_pending_owner_);
+            const auto key=turn->first;
+            const Id bid=turn->second;
+            ++survey_reasons_["r14_pending_owner_fair_turns"];
             const auto origin=r14_witness_origins_.find(key);
             const auto progress=r14_incremental_.find(key);
             if(!basins_.contains(bid) ||
@@ -794,11 +829,42 @@ public:
                 const auto survey=r14::certify(origin->second,revision,sample,
                     r14_shared_cache_,9.0,0.75,&progress->second);
                 ++survey_reasons_["r14_retained_owner_resumes"];
-                if(survey.certified() && survey.domain.certified() &&
-                   survey.domain.capacity.size()>=2){
-                    auto& basin=basins_.at(bid);
-                    auto& receiver=core_.reservoir(bid);
-                    const auto& cert=survey.domain;
+                auto& basin=basins_.at(bid);
+                const auto& receiver=core_.reservoir(bid);
+                const auto& cert=survey.domain;
+                // A provisional reservoir can acquire additional measured
+                // C(h) while its higher exterior/sill remains UNKNOWN or
+                // CPU-deferred. Never install a lip from such a prefix.
+                // Require identical previously certified lower layers:
+                // changing resolution or losing a layer is NOT extension.
+                if(survey.retained_certified() &&
+                   basin.geometry.state=="r14_retained_pending" &&
+                   std::abs(basin.spacing_m-survey.spacing_m)<1e-9 &&
+                   std::abs(basin.bottom_m-
+                            (survey.bed.bottom_m+0.055))<1e-7 &&
+                   r14_same_retained_prefix(basin.geometry,cert) &&
+                   cert.capacity.back().litres>=receiver.litres){
+                    std::vector<CapacityPoint> additional;
+                    additional.reserve(cert.capacity.size());
+                    for(const auto& point:cert.capacity)
+                        additional.push_back({point.head_m,point.litres});
+                    core_.revise_capacity(
+                        bid,Capacity(std::move(additional)),revision);
+                    basin.geometry=cert;
+                    basin.spill_m=cert.spill_head_m; // provisional upper bound
+                    basin.r14_status=survey.status;
+                    basin.r14_pending_fronts=survey.pending_fronts;
+                    basin.r14_rectangle_radius=survey.rectangle_radius;
+                    basin.r14_sdf_queries=survey.queries;
+                    basin.r14_cache_hits=survey.cache_hits;
+                    index_certified_basin(basin);
+                    ++survey_reasons_["r14_retained_owner_capacity_extended"];
+                }else if(survey.retained_certified() &&
+                         cert.capacity.size()>basin.geometry.capacity.size()){
+                    ++survey_reasons_["r14_retained_prefix_not_compatible"];
+                }
+                if(survey.certified() && cert.certified() &&
+                   cert.capacity.size()>=2){
                     if(cert.capacity.back().litres>=receiver.litres){
                         std::vector<CapacityPoint> knots;
                         for(const auto& point:cert.capacity)
@@ -1477,6 +1543,7 @@ private:
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
     std::map<R14Key,Id> r14_pending_owner_;
+    std::optional<R14Key> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::IncrementalCertificate> r14_incremental_;
     std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
