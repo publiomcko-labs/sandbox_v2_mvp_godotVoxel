@@ -758,6 +758,11 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             survey_histogram[String::utf8(reason.c_str())]=
                 static_cast<int64_t>(count);
         d["survey_reasons"]=survey_histogram;
+        Dictionary merge_rejection_histogram;
+        for(const auto& [reason,count]:simulation.motion().merge_rejects())
+            merge_rejection_histogram[String::utf8(reason.c_str())]=
+                static_cast<int64_t>(count);
+        d["r14_merge_rejections"]=merge_rejection_histogram;
         d["last_survey_reason"]=String::utf8(
             simulation.last_survey_reason().c_str());
         const auto pos=simulation.last_survey_position();
