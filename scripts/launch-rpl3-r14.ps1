@@ -79,10 +79,10 @@ New-Item -ItemType Directory -Force $cache|Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     'res://sandbox_native.gdextension'+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
-$env:RPL3_R14_STRESS_SCALE=if($Stress10x){'10'}else{'1'}
+$env:RPL3_STRESS_SCALE=if($Stress10x){'10'}else{'1'}
 $env:V3_WORLD_ID=if($Stress10x){'rpl3_r14_human_10x'}else{'rpl3_r14_human_1x'}
 if($PreflightOnly) {
-    Write-Host "RPL3_R14_HUMAN_PREFLIGHT_PASS scale=$env:RPL3_R14_STRESS_SCALE source=$expected native_run=$run dll=$actual godot=$editorHash"
+    Write-Host "RPL3_R14_HUMAN_PREFLIGHT_PASS scale=$env:RPL3_STRESS_SCALE source=$expected native_run=$run dll=$actual godot=$editorHash"
     return
 }
 $env:V3_WORLD_ROOT=Join-Path $runRoot 'worlds'
@@ -98,7 +98,7 @@ $env:RPL2_GODOT_SHA256=$editorHash
 New-Item -ItemType Directory -Force $env:V3_WORLD_ROOT | Out-Null
 $out=Join-Path $runRoot 'stdout.txt'
 $err=Join-Path $runRoot 'stderr.txt'
-Write-Warning "RPL3_R14 corrective experimental $($env:RPL3_R14_STRESS_SCALE)x. Press F9 for hydraulic telemetry. Fluid persistence is disabled."
+Write-Warning "RPL3_R14 corrective experimental $($env:RPL3_STRESS_SCALE)x. Press F9 for hydraulic telemetry. Fluid persistence is disabled."
 Write-Host "RPL3_R14_HUMAN_START source=$expected native=$actual engine=$editorHash"
 $p=Start-Process -FilePath $engine -ArgumentList @('--path',
     ('"'+(Join-Path $root 'godot')+'"'),'--rendering-method',
@@ -112,7 +112,7 @@ $p.WaitForExit()
     native_sha256=$actual
     godot_sha256=$editorHash
     exit_code=$p.ExitCode
-    stress_scale=$env:RPL3_R14_STRESS_SCALE
+    stress_scale=$env:RPL3_STRESS_SCALE
     human_acceptance='PENDING_OBSERVATION'
     persistence='DISABLED'
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runRoot 'metadata.json') -Encoding UTF8
