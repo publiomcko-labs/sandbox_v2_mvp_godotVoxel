@@ -656,6 +656,86 @@ private:
         }
         survey_reasons_["remapped_physical_lip_candidates"]+=proved.size();
     }
+    // Reopen a retired component only when two independent SDF surveys
+    // prove the edited geometry has separated it from the merged owner.
+    // Missing/UNKNOWN geometry never authorizes a destructive split.
+    template<class Sampler>
+    bool repartition_retired(Basin& base,
+           const sandbox::fluids::DomainCertificate& main_cert,
+           std::uint64_t rev,Sampler&& sample){
+        auto history=retired_basins_.find(base.id);
+        if(history==retired_basins_.end()||history->second.empty())
+            return false;
+        auto& stored=core_.reservoir(base.id);
+        auto read=[&](double x,double y,double z,double& sdf){
+            const auto v=sample(Vec3{x,y,z},rev);
+            if(!v || !std::isfinite(*v))return false;
+            sdf=*v;return true;
+        };
+        auto none=[](double,double,double){return false;};
+        std::vector<CapacityPoint> main_points;
+        for(const auto& p:main_cert.capacity)
+            main_points.push_back({p.head_m,p.litres});
+        const Capacity main_capacity(std::move(main_points));
+        for(std::size_t i=0;i<history->second.size();++i){
+            const Basin prior=history->second[i];
+            const double current_head=stored.head();
+            if(certified_wet_union(base,prior,main_cert,
+                                   current_head,rev,sample))continue;
+            // If the other anchor is beyond this bounded survey, absence
+            // of a cell is not a proof of topological separation.
+            if(std::hypot(base.anchor.x-prior.anchor.x,
+                          base.anchor.z-prior.anchor.z)>
+               9.0*base.spacing_m)continue;
+            const auto other_cert=sandbox::fluids::survey_local_domain(
+                prior.anchor.x,prior.anchor.z,prior.bottom_m,
+                std::max(prior.bottom_m+9.0,current_head+1.0),
+                prior.spacing_m,12,4096,read,none,current_head);
+            if(!other_cert.certified() ||
+               (other_cert.open_boundary && !other_cert.physical_sill) ||
+               other_cert.capacity.size()<2 ||
+               other_cert.capacity.back().litres<=0)continue;
+            if(certified_wet_union(prior,base,other_cert,
+                                   current_head,rev,sample))continue;
+            std::vector<CapacityPoint> other_points;
+            for(const auto& p:other_cert.capacity)
+                other_points.push_back({p.head_m,p.litres});
+            const Capacity other_capacity(std::move(other_points));
+            const Litres total=stored.litres;
+            if(add_exact(main_capacity.maximum(),
+                         other_capacity.maximum())<total)continue;
+            const Litres wa=main_capacity.volume_at(current_head);
+            const Litres wb=other_capacity.volume_at(current_head);
+            if(wa+wb<=0)continue;
+            const auto fraction=static_cast<double>(wb)/
+                                static_cast<double>(wa+wb);
+            Litres share=static_cast<Litres>(std::llround(
+                static_cast<double>(total)*fraction));
+            share=std::clamp(share,
+                std::max<Litres>(0,total-main_capacity.maximum()),
+                std::min(total,other_capacity.maximum()));
+            if(share<=0||share>=total)continue;
+            core_.repartition_finite_owners(base.id,prior.id,
+                main_capacity,other_capacity,share,rev);
+            Basin resurrected=prior;
+            resurrected.geometry=other_cert;
+            resurrected.revision=rev;
+            resurrected.spill_m=other_cert.spill_head_m;
+            index_certified_basin(resurrected);
+            auto [inserted,ok]=basins_.emplace(prior.id,
+                                               std::move(resurrected));
+            require(ok,"retired basin was already active");
+            rebuild_basin_outlets(inserted->second,rev,sample);
+            dirty_basins_.erase(prior.id);
+            failed_remap_revision_.erase(prior.id);
+            unknown_remap_retry_.erase(prior.id);
+            history->second.erase(history->second.begin()+
+                static_cast<std::ptrdiff_t>(i));
+            ++survey_reasons_["connected_basin_repartition"];
+            return true;
+        }
+        return false;
+    }
     template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
@@ -688,6 +768,8 @@ private:
         const bool valid=cert.certified() &&
             (cert.physical_sill || !cert.open_boundary) &&
             cert.capacity.size()>=2;
+        if(valid && retired_basins_.contains(id))
+            repartition_retired(b,cert,rev,sample);
         if(!valid || cert.capacity.back().litres<stored.litres){
             // No silent mass deletion and no invented outlet. Retry only on
             // another edit, not 20 ticks of unchanged known terrain.
@@ -737,6 +819,7 @@ private:
                         received_from_outlet_[id][outlet],litres);
                 received_from_outlet_.erase(from);
             }
+            retired_basins_[id].push_back(basins_.at(donor));
             for(const auto& obsolete:basins_.at(donor).outlets)
                 spill_outlet_paths_.erase(obsolete);
             basins_.erase(donor);
@@ -954,6 +1037,7 @@ private:
     int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> dirty_basins_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
