@@ -247,8 +247,17 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
             if(*v<=0.09){p.reason="SDF_PATH_BLOCKED";return p;}
         }
     }
+    // Start at the *physical crest*, never at the rectangular horizon.
+    // At a real bowl the downstream bed has ALREADY fallen by the time
+    // the BFS reaches its window edge; comparing only outside samples
+    // mistakenly rejects a legitimate 3 m fall as a flat plateau.
+    auto crest_bed=local_bed(Vec3{from.x,y,from.z},y,rev,sdf,cache);
+    if(!crest_bed){
+        p.pending=true;p.reason=cache.pending_budget()?
+            "PENDING_BUDGET":"PENDING_CREST_BED";return p;
+    }
+    const double first=*crest_bed;
     const double lengths[]={0.0,0.75,1.5,2.5,3.5,5.0};
-    double first=std::numeric_limits<double>::quiet_NaN();
     int drops=0;
     for(double distance:lengths){
         Vec3 at=b+dir*distance;at.y=y;
@@ -270,7 +279,6 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
                  "PENDING_DEEP_EXTERNAL_BED";
             return p;
         }
-        if(!std::isfinite(first))first=*bed;
         p.bed_m.push_back(*bed);
         p.clearance_m.push_back(y-*bed);
         if(distance>=1.5 && first-*bed>=std::max(0.22,spacing*0.28))
