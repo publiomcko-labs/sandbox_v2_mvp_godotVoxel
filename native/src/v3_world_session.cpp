@@ -693,6 +693,11 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["fraction_litres"]=o.fraction_litres;
             entry["emitted_litres"]=static_cast<int64_t>(o.emitted_litres);
             entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
+            const auto internal=simulation.r14_internal_mouth_litres().find(oid);
+            entry["r14_uncrossed_internal_litres"]=static_cast<int64_t>(
+                internal==simulation.r14_internal_mouth_litres().end()?0:
+                internal->second);
+            entry["r14_invalid_internal_mouth"]=simulation.r14_mouth_invalid(oid);
             openings.push_back(entry);
         }
         Dictionary heads;
@@ -780,6 +785,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             }
         }
         d["secondary_gross_emitted_litres"]=static_cast<int64_t>(gross);
+        sandbox::rpl::Litres internal=0;
+        for(const auto& [id,litres]:simulation.r14_internal_mouth_litres()){
+            (void)id;
+            internal=sandbox::rpl::add_exact(internal,litres);
+        }
+        d["r14_internal_mouth_reabsorbed_litres"]=static_cast<int64_t>(internal);
+        d["r14_legitimate_external_return_litres"]=static_cast<int64_t>(self_return);
         d["secondary_self_return_litres"]=static_cast<int64_t>(self_return);
         d["secondary_distinct_owner_received_litres"]=
             static_cast<int64_t>(cross_owner);
