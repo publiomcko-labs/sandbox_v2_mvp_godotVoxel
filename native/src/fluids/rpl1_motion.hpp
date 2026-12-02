@@ -471,14 +471,28 @@ public:
         right.half_axes_m=it->half_axes_m*std::cbrt(
             static_cast<double>(b)/static_cast<double>(it->litres));
         SpatialIndex occupied;
-        for(const auto& p:all)if(p.id!=id)occupied.insert(p);
+        std::set<std::uint64_t> original_overlaps;
+        const Vec3 parent_origin=it->position_m;
+        const double parent_radius=equivalent_radius(it->litres);
+        for(const auto& p:all){
+            if(p.id==id)continue;
+            occupied.insert(p);
+            // RPL3 stream growth can already pack multiple physical water
+            // parcels into one occupied liquid section. Those *preexisting*
+            // overlaps must not block a smaller, mass-conserving split: it
+            // does not introduce new collision with any previously separate
+            // parcel. New overlaps are still rejected by the index below.
+            if((p.position_m-parent_origin).norm()<
+               0.96*(parent_radius+equivalent_radius(p.litres)))
+                original_overlaps.insert(p.id);
+        }
         const Vec3 travel=normalized_or(
             {it->velocity_mps.x,0,it->velocity_mps.z},{1,0,0});
         const std::array<Vec3,4> candidate_axes={
             travel,Vec3{-travel.z,0,travel.x},Vec3{1,0,0},Vec3{0,0,1}};
         const Vec3 origin=it->position_m;
         auto check=[&](const Parcel& p){
-            if(!occupied.clear_for(p))return false;
+            if(!occupied.clear_for(p,original_overlaps))return false;
             const auto q=[&](Vec3 v,std::uint64_t rev){return sdf(v,rev);};
             if(body_state(p,p.position_m,revision,q,0.005)!=
                GeometryState::Free)return false;
