@@ -34,6 +34,29 @@ struct Basin {
 // Each closed layer's footprint was already proved by the bounded flood.
 // Exclude the FINAL breached slice: it may include downstream exterior air
 // and must never silently steal physically emitted parcels from another owner.
+// A cold basin's C(h) may put the initial waterline *at* the bed.
+// Probing down to head exactly will see solid even though a physical parcel
+// is sitting in the SDF-certified connected air volume just above it.
+// Check an actual known-free contact line to an interior point 15cm above
+// head. UNKNOWN/solid along the line fails closed; no extra water is minted.
+template<class Sampler>
+inline bool certify_basin_intake(Vec3 parcel,double head_m,
+                                std::uint64_t rev,Sampler&& sample){
+    if(!std::isfinite(head_m) ||
+       parcel.y>head_m+0.5)return false;
+    Vec3 contact{parcel.x,std::min(parcel.y,head_m+0.15),parcel.z};
+    const double length=(contact-parcel).norm();
+    if(!std::isfinite(length)||length>0.5)return false;
+    const int steps=std::max(1,static_cast<int>(std::ceil(length/0.10)));
+    for(int i=0;i<=steps;++i){
+        const Vec3 p=parcel+(contact-parcel)*
+            (static_cast<double>(i)/steps);
+        const auto sdf=sample(p,rev);
+        if(!sdf || !std::isfinite(*sdf) || *sdf<=0.07)
+            return false;
+    }
+    return true;
+}
 inline void index_certified_basin(Basin& basin){
     basin.connected_index.clear();
     basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
@@ -230,10 +253,13 @@ public:
                 if(parcel.position_m.y>receiver.head()+0.5 ||
                    parcel.position_m.y<basin.bottom_m-0.6)continue;
                 if(!inside_connected(basin,parcel.position_m))continue;
-                const Vec3 touch{parcel.position_m.x,
-                                  std::min(parcel.position_m.y,receiver.head()),
-                                  parcel.position_m.z};
-                if(!open_line(parcel.position_m,touch,revision,sample))continue;
+                // SDF-certified connected footprint AND known-free
+                // contact above the physical bottom. An empty 20L cold
+                // basin must not stay forever unable to absorb its own
+                // wet arrivals due to probing the solid at its C(0) level.
+                if(!certify_basin_intake(parcel.position_m,
+                                         receiver.head(),revision,sample))
+                    continue;
                 const Litres intake=core_.absorb_at(
                     parcel_index,bid,parcel.litres);
                 if(intake>0){
