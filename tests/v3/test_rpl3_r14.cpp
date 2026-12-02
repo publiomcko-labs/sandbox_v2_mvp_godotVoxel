@@ -1,0 +1,64 @@
+#include "fluids/rpl3_adaptive_certificate.hpp"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <optional>
+using namespace sandbox::rpl;
+namespace r14=sandbox::rpl::r14;
+static std::optional<double> plane(Vec3 p,std::uint64_t){
+    return p.y;
+}
+int main(){
+    r14::RevisionCache cache(7);
+    cache.next_frame(50000);
+    const auto floor=r14::real_bed({0,2.2,0},7,plane,cache);
+    assert(floor.known && std::abs(floor.bottom_m)<0.04);
+    assert(cache.queries()>0);
+    const auto before=cache.queries();
+    const auto duplicate=r14::real_bed({0,2.2,0},7,plane,cache);
+    assert(duplicate.known && cache.queries()==before);
+    assert(cache.cache_hits()>0);
+    cache.next_frame(1);
+    auto next=cache.at({20,0.5,12},7,plane);
+    assert(next && *next>0);
+    auto pending=cache.at({20,0.7,12},7,plane);
+    assert(!pending && cache.pending_budget());
+    // UNKNOWN is not solid, nor an implicitly certified barrier.
+    cache.next_frame(100);
+    auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        if(p.x>1)return std::nullopt;
+        return p.y;
+    };
+    auto result=cache.at({2,0.5,0},7,unknown);
+    assert(!result && cache.pending_unknown());
+    sandbox::fluids::DomainCertificate cert;
+    cert.spill_head_m=1.0;
+    cert.spill_edges.push_back({0,1.20,0,1,1.20,0});
+    cert.spill_exits.push_back({2,1.20,0,3,1.20,0});
+    cert.spill_paths.push_back({{0,1.2,0},{1,1.2,0},{2,1.2,0},{3,1.2,0}});
+    auto real_down=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double floor=(p.x>2)?-0.27*(p.x-2):0.0;
+        return p.y-floor;
+    };
+    r14::RevisionCache downhill(8);downhill.next_frame(50000);
+    const auto physical=r14::prove_exterior(cert,0,8,real_down,downhill,0.75);
+    assert(physical.accepted && physical.drop_m>0.30 &&
+           physical.bed_m.size()==6);
+    r14::RevisionCache shelf(8);shelf.next_frame(50000);
+    auto flat=r14::prove_exterior(cert,0,8,plane,shelf,0.75);
+    assert(!flat.accepted && !flat.pending &&
+           flat.reason=="NO_DISTINCT_EXTERNAL_DROP");
+    // Real vertical cavern-isolation test: rock between two air intervals
+    // prevents line proof even when a deeper chamber exists at same XZ.
+    r14::RevisionCache ceiling(8);ceiling.next_frame(50000);
+    auto layered=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        if(p.x>0.5 && p.x<1.5 && p.y>1.0 && p.y<2.0)return -1.0;
+        return p.y;
+    };
+    cert.spill_head_m=1.5;
+    auto blocked=r14::prove_exterior(cert,0,8,layered,ceiling,0.75);
+    assert(!blocked.accepted);
+    std::cout<<"RPL3_R14_GEOMETRY_FOCAL_PASS bed="<<floor.bottom_m
+             <<" downhill_drop="<<physical.drop_m
+             <<" unknown_and_budget=retained cache_hits="<<cache.cache_hits()<<"\n";
+}
