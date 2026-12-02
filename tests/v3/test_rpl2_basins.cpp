@@ -56,11 +56,20 @@ int main(){
         assert(first.ledger_exact);
         assert(model.core().parcels().size()>=1);
         model.core().close_opening(o.id);
-        bool certified=false;
-        for(int n=0;n<130;++n){
+        bool retained_owner=false,certified=false;
+        for(int n=0;n<700;++n){
             auto q=model.step(0.05,7,bowl);
             assert(q.ledger_exact);
-            if(!model.basins().empty()){certified=true;break;}
+            if(!model.basins().empty()){
+                retained_owner=true;
+                if(model.basins().begin()->second.geometry.physical_sill){
+                    certified=true;
+                    break;
+                }
+                // A provisional retained owner is permitted before the
+                // independent physical exterior path is certified.
+                assert(model.basins().begin()->second.outlets.empty());
+            }
         }
         // Positive proof, NOT an optional assertion: actual SDF-connected
         // rock crest, automatically minted owner and physically absorbed
@@ -74,7 +83,7 @@ int main(){
                 std::cerr<<reason<<":"<<count<<",";
             std::cerr<<"\\n";
         }
-        assert(certified);
+        assert(retained_owner && certified);
         assert(model.basins().size()==1);
         const auto& basin=model.basins().begin()->second;
         assert(basin.geometry.certified());
