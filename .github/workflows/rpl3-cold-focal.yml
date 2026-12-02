@@ -20,3 +20,4 @@ jobs:
           set -euo pipefail
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_cold.cpp -o /tmp/rpl3-cold
           /tmp/rpl3-cold
+# R14 revised connected SDF and exact-volume regression recheck (2026-12-02)
