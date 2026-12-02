@@ -298,7 +298,7 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
 }
 
 template<class Sampler>
-SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
+SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      RevisionCache& cache,double requested_upper=9.0,
                      double spacing=0.75){
     SurveyResult result;result.revision=revision;result.spacing_m=spacing;
@@ -426,5 +426,40 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         ++result.pending_fronts;
     }
     return status("PENDING_OPEN_FRONTIER");
+}
+
+// A 75cm lattice can skip a physically SDF-free ~45cm throat and report a
+// fictitious high rock saddle. When the current rock bank is substantially
+// above the real bottom and the region is locally bounded, recheck its lower
+// horizontal slices at 37.5cm. Until fine geometry becomes known we must
+// NOT mint a false high outlet. Large distant basins preserve the bounded
+// coarse proof (fine regional expansion is separately deferred).
+template<class Sampler>
+SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
+                     RevisionCache& cache,double requested_upper=9.0,
+                     double spacing=0.75){
+    auto coarse=certify_coarse(witness,revision,sdf,cache,
+                               requested_upper,spacing);
+    if(!coarse.certified() || spacing<=0.40 ||
+       coarse.rectangle_radius>18)return coarse;
+    const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
+    if(coarse.status=="SPILL_CERTIFIED" && rise<0.75)return coarse;
+    const double review_upper=coarse.status=="SPILL_CERTIFIED"?
+        std::min(requested_upper,std::max(2.1,rise+0.60)):
+        std::min(requested_upper,5.0);
+    auto fine=certify_coarse(witness,revision,sdf,cache,
+                             review_upper,spacing*0.5);
+    if(fine.certified()){
+        // A finer connected SDF component is always the better geometric
+        // witness for a local bank. It may reveal an unseen lower mouth or
+        // invalidate the coarse alleged saddle entirely.
+        return fine;
+    }
+    // Unknown, exhausted per-tick work, or an open fine through-channel is
+    // NOT a solid wall: keep the parcel owned in RPL motion until the full
+    // physical region is certified (or remains flowing in its real channel).
+    if(fine.domain.state=="domain_unbounded_at_floor")
+        fine.status="PENDING_OPEN_CHANNEL";
+    return fine;
 }
 } // namespace sandbox::rpl::r14
