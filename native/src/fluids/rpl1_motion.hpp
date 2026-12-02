@@ -412,11 +412,14 @@ public:
                 supported=normal.y>0.15;
                 ++report.collisions;
                 const double realized=(safe-start).norm();
-                // Completely blocked sweeps cannot preserve a fictitious
-                // 3D momentum vector: inelastic rock contact removes it.
-                // Unobstructed tangential motion is untouched.
+                // Rock collision already projected away the *inward normal*
+                // velocity above. Multiplying the remaining tangent by 0.45
+                // on each blocked 20mm sweep erroneously killed real downhill
+                // channel flow after 300+ contacts (G5 76kL jammed). Keep the
+                // SDF-certified tangent; ordinary viscosity has already
+                // dissipated energy this tick. No velocity through rock,
+                // artificial lateral impulse or uphill discharge is added.
                 if(dist>0.01 && realized<dist*0.12){
-                    velocity=velocity*0.45;
                     if(state.blocked_contact_ticks<10000)
                         ++state.blocked_contact_ticks;
                     ++report.blocked_contacts;
