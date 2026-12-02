@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -156,6 +157,9 @@ public:
     }
     const std::map<std::uint64_t,MotionState>& states()const{
         return states_;
+    }
+    const std::map<std::string,std::uint64_t>& merge_rejects()const{
+        return merge_rejects_;
     }
 
     // One fixed physical step, including RPL0 emission behind a spatial guard.
@@ -945,7 +949,13 @@ public:
     template<class Sampler>
     bool coalesce_supported(std::uint64_t first,std::uint64_t second,
                             std::uint64_t revision,Sampler&& sdf){
-        if(first==second)return false;
+        // Stable cumulative counters are exposed by F9; they never change
+        // geometry or permit a failed merge. Count the earliest gate, then
+        // rank all attempted trial causes when no candidate fits.
+        const auto reject=[&](const char* why){
+            ++merge_rejects_[why];return false;
+        };
+        if(first==second)return reject("same_owner");
         auto& all=core_.parcels_;
         const auto ia=std::find_if(all.begin(),all.end(),
             [&](const Parcel& v){return v.id==first;});
@@ -957,10 +967,11 @@ public:
            ia->terrain_revision!=revision ||
            ib->terrain_revision!=revision ||
            (ia->velocity_mps-ib->velocity_mps).norm()>2.2)
-            return false;
+            return reject("incompatible");
         const auto distance=(ia->position_m-ib->position_m).norm();
         if(distance>1.18*(equivalent_radius(ia->litres)+
-                          equivalent_radius(ib->litres)))return false;
+                          equivalent_radius(ib->litres)))
+            return reject("out_of_contact");
         const Litres total=add_exact(ia->litres,ib->litres);
         // Bounds follow the maximum SDF-certifiable ellipsoid in the
         // search below: a<=0.90m, b<=0.65m, c<=0.90m. The old hard
@@ -970,7 +981,7 @@ public:
         const double geometric_limit_m3=
             4.0*pi*0.90*0.65*0.90/3.0;
         if(static_cast<double>(total)/1000.0>
-           geometric_limit_m3)return false;
+           geometric_limit_m3)return reject("volume_unrepresentable");
         const double w=static_cast<double>(ia->litres)/total;
         const double v=1.0-w;
         Parcel combined=*ia;
@@ -994,7 +1005,7 @@ public:
             (2.0*gravity_mps2);
         const double available_head=head(*ia)*w+head(*ib)*v-
             std::max(0.0,incoming_kinetic-mixed_kinetic);
-        if(!std::isfinite(available_head))return false;
+        if(!std::isfinite(available_head))return reject("invalid_energy");
         combined.energy_head_m=available_head;
         combined.terrain_revision=revision;
         // Two flattened 100L sheets cannot fit as a single *equally
@@ -1018,7 +1029,8 @@ public:
             const Vec3 from=ia->position_m+
                 (ib->position_m-ia->position_m)*(double(k)/checks);
             if(known_clear(from,0.005+distance/(2.0*checks),
-                           revision,query)!=GeometryState::Free)return false;
+                           revision,query)!=GeometryState::Free)
+                return reject("parent_bridge_sdf");
         }
         const Vec3 centroid=combined.position_m;
         const std::array<double,6> heights={
@@ -1032,21 +1044,29 @@ public:
         const double volume=static_cast<double>(total)/1000.0;
         const double merged_radius=equivalent_radius(total);
         bool geometrically_clear=false;
+        std::size_t rejected_width=0,rejected_energy=0;
+        std::size_t rejected_body=0,rejected_bystander=0;
+        std::size_t rejected_sweep=0;
         for(const double h0:heights){
             const double height=std::clamp(h0,base_height,0.65);
             const double horizontal=(3.0*volume)/(4.0*pi*height);
             const Vec3 axes={std::sqrt(horizontal*aspect),height,
                              std::sqrt(horizontal/aspect)};
-            if(axes.x>0.90||axes.z>0.90)continue;
+            if(axes.x>0.90||axes.z>0.90){
+                ++rejected_width;continue;
+            }
             Parcel trial=combined;
             trial.half_axes_m=axes;
             // Incompressibility raises the free surface by precisely the
             // extra half-thickness, not an arbitrary horizontal impulse.
             trial.position_m=centroid+Vec3{0,height-base_height,0};
-            if(trial.position_m.y+mixed_kinetic>available_head+1e-8)
-                continue;
+            if(trial.position_m.y+mixed_kinetic>available_head+1e-8){
+                ++rejected_energy;continue;
+            }
             if(body_state(trial,trial.position_m,revision,query,0.004)!=
-               GeometryState::Free)continue;
+               GeometryState::Free){
+                ++rejected_body;continue;
+            }
             bool bystander=false;
             for(const auto& neighbor:all){
                 if(neighbor.id==first||neighbor.id==second)continue;
@@ -1060,7 +1080,9 @@ public:
                         0.96*(equivalent_radius(ib->litres)+radius);
                 if(!existing){bystander=true;break;}
             }
-            if(bystander)continue;
+            if(bystander){
+                ++rejected_bystander;continue;
+            }
             bool swept=true;
             const std::array<Parcel,2> parents={*ia,*ib};
             for(const auto& parent:parents){
@@ -1081,12 +1103,24 @@ public:
                 }
                 if(!swept)break;
             }
-            if(!swept)continue;
+            if(!swept){
+                ++rejected_sweep;continue;
+            }
             combined=trial;
             geometrically_clear=true;
             break;
         }
-        if(!geometrically_clear)return false;
+        if(!geometrically_clear){
+            // Each rejection is a physical diagnosis, not permission to
+            // merge. The mix can fail energy even in SDF-open space.
+            ++merge_rejects_["no_certified_shape"];
+            merge_rejects_["trial_width"]+=rejected_width;
+            merge_rejects_["trial_energy"]+=rejected_energy;
+            merge_rejects_["trial_body_sdf"]+=rejected_body;
+            merge_rejects_["trial_new_overlap"]+=rejected_bystander;
+            merge_rejects_["trial_sweep_sdf"]+=rejected_sweep;
+            return false;
+        }
         *ia=combined;
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;}));
@@ -1096,6 +1130,7 @@ public:
         return true;
     }
 private:
+    std::map<std::string,std::uint64_t> merge_rejects_;
     bool stream_growth_enabled_=false;
     static void suspend(MotionState& state,MotionReport& report){
         state.phase=MotionPhase::SuspendedUnknown;
