@@ -1,0 +1,298 @@
+#pragma once
+// RPL3-R14 exclusively: a local copy of the geometric survey with ALL
+// SDF rock saddle candidates preserved for independent downstream proof.
+// It does not change the shared ED-DFL survey or implement fluid cells.
+#include "dfl4_domain.hpp"
+#include <numeric>
+namespace sandbox::fluids {
+template<class Sampler,class SourceCut>
+DomainCertificate survey_r14_domain(
+        double anchor_x,double anchor_z,double bottom,double upper,
+        double spacing,int horizontal_radius,
+        std::size_t max_cells,std::vector<double>& candidate_sills,
+        Sampler&& sample,SourceCut&& source_cut,
+        double wet_head=std::numeric_limits<double>::infinity()) {
+    ensure(spacing>=0.35 && spacing<=1.5 &&
+           horizontal_radius>=3 && horizontal_radius<=24 &&
+           max_cells>=64 && max_cells<=8192 &&
+           std::isfinite(anchor_x) && std::isfinite(anchor_z) &&
+           std::isfinite(bottom) && std::isfinite(upper) &&
+           upper-bottom>=spacing,
+           "invalid bounded SDF domain survey");
+    DomainCertificate out;
+    out.bottom_m=bottom;
+    out.top_m=upper;
+    out.spill_head_m=upper;
+    out.capacity.push_back({bottom,0});
+    const int levels=std::min(24,static_cast<int>(
+        std::floor((upper-bottom)/spacing)));
+    constexpr double clearance=0.16;
+    const std::array<DomainCell,6> adj={
+        DomainCell{1,0,0},DomainCell{-1,0,0},
+        DomainCell{0,0,1},DomainCell{0,0,-1},
+        DomainCell{0,1,0},DomainCell{0,-1,0}
+    };
+    auto world=[&](DomainCell c) {
+        return std::array<double,3>{
+            anchor_x+spacing*c.x,
+            bottom+spacing*(static_cast<double>(c.y)+0.5),
+            anchor_z+spacing*c.z};
+    };
+    std::map<DomainCell,double> sdf_cache;
+    auto check=[&](DomainCell c,double& value)->bool {
+        if(auto it=sdf_cache.find(c);it!=sdf_cache.end()) {
+            value=it->second;return true;
+        }
+        const auto p=world(c);
+        ++out.sdf_probes;
+        if(!sample(p[0],p[1],p[2],value)) {
+            out.unknown=true;
+            out.state="domain_unknown";
+            return false;
+        }
+        sdf_cache.emplace(c,value);
+        return true;
+    };
+    const Litres full_voxel=static_cast<Litres>(
+        std::llround(spacing*spacing*spacing*1000.0));
+    for(int layer=0;layer<levels;++layer) {
+        const auto height=bottom+spacing*(layer+1);
+        std::set<DomainCell> visited;
+        std::map<DomainCell,DomainCell> predecessor;
+        std::vector<std::pair<DomainCell,DomainCell>> outside_crossings;
+        std::deque<DomainCell> queue;
+        DomainCell seed{0,0,0};
+        double seed_sdf=0;
+        if(!check(seed,seed_sdf))return out;
+        if(seed_sdf<=clearance) {
+            out.state="domain_seed_solid";
+            return out;
+        }
+        queue.push_back(seed);
+        visited.insert(seed);
+        bool breached=false;
+        while(!queue.empty()) {
+            if(visited.size()>max_cells) {
+                out.state="domain_work_budget";
+                out.open_boundary=true;
+                return out;
+            }
+            const auto node=queue.front();queue.pop_front();
+            const auto origin=world(node);
+            for(const auto& d:adj) {
+                const DomainCell next{node.x+d.x,node.y+d.y,node.z+d.z};
+                if(next.y<0 || next.y>layer || visited.contains(next))
+                    continue;
+                const auto dest=world(next);
+                if(source_cut(dest[0],dest[1],dest[2])) {
+                    out.source_aperture=true;
+                    continue;
+                }
+                double next_sdf=0;
+                if(!check(next,next_sdf))return out;
+                if(next_sdf<=clearance)continue;
+                const bool outside=std::abs(next.x)>horizontal_radius ||
+                                   std::abs(next.z)>horizontal_radius;
+                double middle=0;
+                ++out.sdf_probes;
+                if(!sample((origin[0]+dest[0])*0.5,
+                           (origin[1]+dest[1])*0.5,
+                           (origin[2]+dest[2])*0.5,middle)) {
+                    out.unknown=true;
+                    out.state="domain_edge_unknown";
+                    return out;
+                }
+                if(middle<=clearance)continue;
+                if(outside) {
+                    // Two air *centres* separated by solid are NOT an
+                    // open spill corridor. Only the certified midpoint
+                    // can register a real open boundary.
+                    breached=true;
+                    if(outside_crossings.size()<64)
+                        outside_crossings.emplace_back(node,next);
+                    continue;
+                }
+                visited.insert(next);
+                predecessor[next]=node;
+                queue.push_back(next);
+            }
+        }
+        if(breached && layer==0) {
+            // No lower closed contour: an open slope is a reach, not a
+            // fabricated finite reservoir at the sample window.
+            out.open_boundary=true;
+            out.state="domain_unbounded_at_floor";
+            return out;
+        }
+        if(breached) {
+            // The survey radius is only a work horizon, NOT a spill sill.
+            // Backtrace causally connected air to a sample-window exit,
+            // then prove an interior crest: air over the earlier pond,
+            // air over a newly solid-supported lip, with both edge and
+            // midpoint SDF positive at the prospective overflow height.
+            // Each escape path must clear its HIGHEST supported rock crest:
+            // hydraulic min-max saddle, never the first/minimum bump.
+            // Select the lowest bottleneck among genuinely SDF-open exits.
+            // R14: order the all-candidate saddle list by controlling crest.
+            // Choosing a near-source low crest prematurely activated B
+            // inside its own old wet footprint (GPU R4 false C=121 L).
+            double minimum_sill=std::numeric_limits<double>::infinity();
+            std::vector<std::array<double,6>> crossings;
+            std::vector<std::array<double,6>> exits;
+            std::vector<std::vector<std::array<double,3>>> paths;
+            for(const auto& [inside,outside]:outside_crossings) {
+                std::vector<DomainCell> chain;
+                DomainCell cursor=inside;
+                chain.push_back(cursor);
+                while(!(cursor.x==seed.x &&cursor.y==seed.y &&
+                         cursor.z==seed.z)) {
+                    const auto it=predecessor.find(cursor);
+                    if(it==predecessor.end())break;
+                    cursor=it->second;
+                    chain.push_back(cursor);
+                    if(chain.size()>max_cells+1)break;
+                }
+                std::reverse(chain.begin(),chain.end());
+                // The actual measured exit is the last directed edge,
+                // not a vertex registered into the bounded component.
+                chain.push_back(outside);
+                double controlling_sill=
+                    -std::numeric_limits<double>::infinity();
+                std::array<double,6> controlling_edge{};
+                for(std::size_t k=1;k<chain.size();++k) {
+                    const auto before=chain[k-1];
+                    const auto after=chain[k];
+                    if(before.y!=after.y)continue;
+                    const auto b=world(before),a=world(after);
+                    const double below_y=b[1]-spacing;
+                    double lower_before=0,lower_after=0;
+                    ++out.sdf_probes;
+                    if(!sample(b[0],below_y,b[2],lower_before)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    ++out.sdf_probes;
+                    if(!sample(a[0],below_y,a[2],lower_after)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    if(lower_before<=clearance ||
+                       lower_after>clearance)continue;
+                    double crest_above=0;
+                    ++out.sdf_probes;
+                    if(!sample(a[0],a[1],a[2],crest_above)) {
+                        out.unknown=true;
+                        out.state="domain_sill_unknown";
+                        return out;
+                    }
+                    if(crest_above<=clearance)continue;
+                    // Linear SDF crossing is an approximation of the
+                    // VoxelTools solid lip at this local resolution.
+                    const double div=crest_above-lower_after;
+                    if(div<=1e-9)continue;
+                    const double crest=std::clamp(
+                        below_y+spacing*(-lower_after/div),
+                        below_y,a[1]);
+                    const double sill=crest+0.10;
+                    if(sill>controlling_sill) {
+                        controlling_sill=sill;
+                        controlling_edge={
+                            b[0],b[1],b[2],a[0],a[1],a[2]};
+                    }
+                }
+                if(!std::isfinite(controlling_sill))continue;
+                // Keep ALL distinct candidates, not only the first lowest
+                // within a 5cm band: a low but self-returning ridge cannot
+                // suppress a higher genuine exterior saddle. The external
+                // profile later decides which is a legitimate escape.
+                minimum_sill=std::min(minimum_sill,controlling_sill);
+                crossings.push_back(controlling_edge);
+                candidate_sills.push_back(controlling_sill);
+                std::vector<std::array<double,3>> surveyed_path;
+                surveyed_path.reserve(chain.size());
+                for(const auto& cell:chain)
+                    surveyed_path.push_back(world(cell));
+                paths.push_back(std::move(surveyed_path));
+                const auto boundary_inner=world(inside);
+                const auto boundary_outer=world(outside);
+                exits.push_back({
+                    boundary_inner[0],boundary_inner[1],boundary_inner[2],
+                    boundary_outer[0],boundary_outer[1],boundary_outer[2]});
+            }
+            if(crossings.empty()) {
+                out.open_boundary=true;
+                out.state="domain_horizon_without_physical_sill";
+                return out;
+            }
+            out.physical_sill=true;
+            out.spill_head_m=minimum_sill;
+            std::vector<std::size_t> priority(crossings.size());
+            for(std::size_t k=0;k<priority.size();++k)priority[k]=k;
+            std::stable_sort(priority.begin(),priority.end(),
+                [&](std::size_t a,std::size_t b){
+                    return candidate_sills[a]<candidate_sills[b];
+                });
+            auto original_heights=std::move(candidate_sills);
+            candidate_sills.clear();
+            for(const auto k:priority) {
+                if(out.spill_edges.size()>=64)break;
+                const auto& crossing=crossings[k];
+                out.spill_edges.push_back(crossing);
+                out.spill_exits.push_back(exits[k]);
+                out.spill_paths.push_back(std::move(paths[k]));
+                candidate_sills.push_back(original_heights[k]);
+                out.spill_frontier.push_back({
+                    (crossing[0]+crossing[3])*0.5,
+                    (crossing[1]+crossing[4])*0.5,
+                    (crossing[2]+crossing[5])*0.5});
+            }
+        }
+        // Only a new opening ABOVE independently bounded lower
+        // contours can certify a transition to the outside domain.
+        // Integrate the bounded cells up to that measured opening.
+        Litres volume=0;
+        DomainFootprint footprint;
+        footprint.head=height;
+        for(const auto& cell:visited) {
+            double v=sdf_cache.at(cell);
+            const auto weight=std::clamp(
+                0.5+v/(spacing*1.3),0.0,1.0);
+            const Litres litres=static_cast<Litres>(
+                std::llround(static_cast<double>(full_voxel)*weight));
+            volume=checked_sum(volume,litres);
+            if(cell.y==layer && v>clearance) {
+                const auto p=world(cell);
+                footprint.centers_xz.emplace_back(p[0],p[2]);
+            }
+        }
+        out.connected_cells=std::max(out.connected_cells,visited.size());
+        if(height<=wet_head+spacing*0.35) {
+            out.wet_connected_cells.assign(
+                visited.begin(),visited.end());
+            out.wet_survey_top_m=height;
+        }
+        if(volume>out.capacity.back().litres) {
+            out.capacity.push_back({height,volume});
+            footprint.connected_volume=volume;
+            out.slices.push_back(std::move(footprint));
+        }
+        if(breached) {
+            out.open_boundary=true;
+            // The head threshold is the separately measured rock crest,
+            // never the radius or the last sampled centre height.
+            out.state="domain_physical_spill_sill";
+            break;
+        }
+    }
+    if(out.capacity.size()<2) {
+        if(out.state=="not_started")out.state="domain_zero_capacity";
+        return out;
+    }
+    out.top_m=out.capacity.back().head_m;
+    out.state=out.open_boundary?"domain_spill_known":
+              "domain_bounded_closed";
+    return out;
+}
+} // namespace sandbox::fluids
