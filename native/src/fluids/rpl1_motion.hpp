@@ -234,11 +234,15 @@ public:
                 }
             }
             Vec3 velocity=old_velocity+acceleration*dt;
+            double dissipated_head_m=0.0;
             if(supported){
+                const double before=dot(velocity,velocity);
                 velocity=remove_inward(velocity,normal);
                 // Viscosity dampens tangential motion, never thresholds it to zero.
                 velocity=velocity*std::exp(-std::min(15.0,
                     0.10*material.viscosity_ratio)*dt);
+                dissipated_head_m+=std::max(0.0,before-
+                    dot(velocity,velocity))/(2.0*gravity_mps2);
             }
             // RPL1 has bounded pressure, but an ellipsoid repeatedly hitting
             // a concave rock contact can otherwise accumulate vertical kinetic
@@ -422,7 +426,10 @@ public:
                     suspend(state,report);continue;
                 }
                 normal=*estimated;
+                const double before_contact=dot(velocity,velocity);
                 velocity=remove_inward(velocity,normal);
+                dissipated_head_m+=std::max(0.0,before_contact-
+                    dot(velocity,velocity))/(2.0*gravity_mps2);
                 supported=normal.y>0.15;
                 ++report.collisions;
                 const double realized=(safe-start).norm();
@@ -441,6 +448,13 @@ public:
             }else state.blocked_contact_ticks=0;
             report.narrowing_morphs+=accepted_narrowings;
             p.velocity_mps=velocity;
+            // Friction and inelastic normal impacts consume the parcel's
+            // available mechanical head. Descending converts potential
+            // energy into motion; a later source drawdown cannot retroactively
+            // remove energy from an already released parcel.
+            if(std::isfinite(p.energy_head_m))
+                p.energy_head_m=std::max(p.position_m.y,
+                    p.energy_head_m-dissipated_head_m);
             p.terrain_revision=revision;
             state.supported=supported;
             state.surface_normal=normal;
@@ -540,6 +554,10 @@ public:
                                   proposed.position_m*new_share;
                 merged.velocity_mps=old.velocity_mps*old_share+
                                     proposed.velocity_mps*new_share;
+                if(std::isfinite(old.energy_head_m) &&
+                   std::isfinite(proposed.energy_head_m))
+                    merged.energy_head_m=old.energy_head_m*old_share+
+                                         proposed.energy_head_m*new_share;
                 merged.half_axes_m=old.half_axes_m*
                     std::cbrt(static_cast<double>(total)/
                               static_cast<double>(old.litres));
@@ -668,6 +686,13 @@ public:
         merged.litres=total;
         merged.position_m=ia->position_m*a+ib->position_m*b;
         merged.velocity_mps=ia->velocity_mps*a+ib->velocity_mps*b;
+        const auto mechanical_head=[](const Parcel& p){
+            return std::isfinite(p.energy_head_m)?p.energy_head_m:
+                p.position_m.y+dot(p.velocity_mps,p.velocity_mps)/
+                (2.0*gravity_mps2);
+        };
+        merged.energy_head_m=mechanical_head(*ia)*a+
+                             mechanical_head(*ib)*b;
         merged.half_axes_m={equivalent_radius(total),equivalent_radius(total),
                             equivalent_radius(total)};
         merged.terrain_revision=revision;
