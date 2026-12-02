@@ -847,42 +847,29 @@ public:
                0.96*(parent_radius+equivalent_radius(p.litres)))
                 original_overlaps.insert(p.id);
         }
-        // RPL3: a large immobile, SDF-certified sheet cannot necessarily
-        // split into two SIDE-BY-SIDE spheres in a narrow physical channel.
-        // Split it along its existing vertical water column first. Both
-        // children have exactly half the volume, share the original XZ
-        // footprint and are vertically tangent, never intersecting one
-        // another. The operation preserves the water centre of mass,
-        // mass-weighted mechanical head and original supported bottom.
-        // A complete revisioned SDF sweep must certify each deformation;
-        // UNKNOWN and rock keep the parent unchanged. This is decomposition
-        // of existing owned water, not a new source or forward teleport.
+        // RPL3: conservative in-place volume bisection. A wide, blocked
+        // 2200L sheet should not have to create two full spheres outside
+        // the existing water footprint. Cut the existing SDF-certified
+        // shape along its rock-contact normal (XZ first, Y fallback).
+        // Two tangent children occupy the SAME axis-aligned bounding box,
+        // preserve exact integer litres and mass-weighted centre/head.
+        // Every intermediate deformation is SDF-certified at this revision.
+        // No water is transported or created by this partition itself.
         if(stream_growth_enabled_){
-            Parcel lower=*it,upper=*it;
-            lower.litres=a;upper.litres=b;
-            lower.id=id;upper.id=core_.next_parcel_id_;
+            const auto previous=states_.find(id);
+            const Vec3 normal=previous==states_.end()?
+                Vec3{0,1,0}:previous->second.surface_normal;
+            const int primary_axis=std::abs(normal.z)>std::abs(normal.x)?
+                2:0;
+            const std::array<int,3> cuts={
+                primary_axis,primary_axis==0?2:0,1};
             const double lower_share=
                 static_cast<double>(a)/static_cast<double>(it->litres);
             const double upper_share=1.0-lower_share;
-            lower.half_axes_m.y=it->half_axes_m.y*lower_share;
-            upper.half_axes_m.y=it->half_axes_m.y*upper_share;
-            lower.position_m.y=parent_origin.y-it->half_axes_m.y+
-                               lower.half_axes_m.y;
-            upper.position_m.y=parent_origin.y+it->half_axes_m.y-
-                               upper.half_axes_m.y;
-            // Redistribution of potential head balances exactly. An upper
-            // layer does not gain mechanical energy at the lower's expense
-            // without the corresponding lower-layer debit.
-            if(std::isfinite(it->energy_head_m)){
-                lower.energy_head_m=it->energy_head_m+
-                    (lower.position_m.y-parent_origin.y);
-                upper.energy_head_m=it->energy_head_m+
-                    (upper.position_m.y-parent_origin.y);
-            }
             const auto q=[&](Vec3 v,std::uint64_t rev){
                 return sdf(v,rev);
             };
-            const auto stack_certified=[&](const Parcel& child){
+            const auto piece_certified=[&](const Parcel& child){
                 if(!occupied.clear_for_ellipsoid(child,original_overlaps))
                     return false;
                 const Vec3 travel=child.position_m-parent_origin;
@@ -900,10 +887,45 @@ public:
                 }
                 return true;
             };
-            if(stack_certified(lower)&&stack_certified(upper)){
-                const auto old=states_.find(id);
-                MotionState state=old==states_.end()?
-                    MotionState{}:old->second;
+            for(const int axis:cuts){
+                Parcel lower=*it,upper=*it;
+                lower.litres=a;upper.litres=b;
+                lower.id=id;upper.id=core_.next_parcel_id_;
+                const double full_axis=axis==0?it->half_axes_m.x:
+                    axis==1?it->half_axes_m.y:it->half_axes_m.z;
+                const double lo_axis=full_axis*lower_share;
+                const double hi_axis=full_axis*upper_share;
+                const double lo_shift=-full_axis+lo_axis;
+                const double hi_shift=full_axis-hi_axis;
+                if(axis==0){
+                    lower.half_axes_m.x=lo_axis;
+                    upper.half_axes_m.x=hi_axis;
+                    lower.position_m.x+=lo_shift;
+                    upper.position_m.x+=hi_shift;
+                }else if(axis==1){
+                    lower.half_axes_m.y=lo_axis;
+                    upper.half_axes_m.y=hi_axis;
+                    lower.position_m.y+=lo_shift;
+                    upper.position_m.y+=hi_shift;
+                }else{
+                    lower.half_axes_m.z=lo_axis;
+                    upper.half_axes_m.z=hi_axis;
+                    lower.position_m.z+=lo_shift;
+                    upper.position_m.z+=hi_shift;
+                }
+                // A vertical lamination must transfer equal and opposite
+                // gravitational potential head; horizontal cuts cost no
+                // potential work. Their mass-weighted heads remain exact.
+                if(std::isfinite(it->energy_head_m)){
+                    lower.energy_head_m=it->energy_head_m+
+                        (lower.position_m.y-parent_origin.y);
+                    upper.energy_head_m=it->energy_head_m+
+                        (upper.position_m.y-parent_origin.y);
+                }
+                if(!piece_certified(lower)||!piece_certified(upper))
+                    continue;
+                MotionState state=previous==states_.end()?
+                    MotionState{}:previous->second;
                 state.channel_shape_locked=true;
                 state.split_lineage_id=state.split_lineage_id?
                     state.split_lineage_id:id;
