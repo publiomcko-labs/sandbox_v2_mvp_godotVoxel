@@ -338,7 +338,14 @@ public:
                             const double h=std::min({
                                 0.65,previous*factor,depth*0.52});
                             if(h<=previous+0.018)continue;
-                            for(const double aspect_factor:{1.0,0.75,1.25}){
+                            // An SDF-certified channel can be narrow
+                            // perpendicular to travel while remaining long
+                            // along its axis. A fixed near-circular supported
+                            // sheet strands physical water at the bank.
+                            // Probe both elongated axes; SDF and swept
+                            // deformation still decide every acceptance.
+                            for(const double aspect_factor:{
+                                    1.0,0.75,1.25,0.45,2.2,0.35,2.6}){
                                 const double aspect=std::clamp(
                                     ratio*aspect_factor,0.35,2.6);
                                 const double horizontal=cubic/h;
