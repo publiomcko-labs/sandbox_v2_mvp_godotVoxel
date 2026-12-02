@@ -48,9 +48,28 @@ struct SurveyResult {
     std::uint64_t revision=0;
     bool certified()const{return status=="CLOSED"||status=="SPILL_CERTIFIED";}
 };
+// Each certified candidate belongs to one exact revisioned rectangle.
+// A completed exterior proof is reused across ticks, and an unresolved
+// candidate is resumed without starting earlier completed profiles again.
+struct ExteriorProgress {
+    std::uint64_t revision=std::numeric_limits<std::uint64_t>::max();
+    int radius=0;
+    double bottom=0,top=0,spacing=0;
+    std::size_t next_candidate=0;
+    std::vector<SillProof> finished;
+    void prepare(std::uint64_t rev,int r,double b,double t,double step){
+        if(revision==rev && radius==r &&
+           std::abs(bottom-b)<1e-6 && std::abs(top-t)<1e-6 &&
+           std::abs(spacing-step)<1e-6)return;
+        *this=ExteriorProgress{};
+        revision=rev;radius=r;bottom=b;top=t;spacing=step;
+    }
+};
 struct IncrementalCertificate {
     sandbox::fluids::R14IncrementalDomain coarse;
     sandbox::fluids::R14IncrementalDomain fine;
+    ExteriorProgress coarse_external;
+    ExteriorProgress fine_external;
 };
 
 // Samples are keyed by the exact millimetre position + revision; UNKNOWN,
@@ -317,7 +336,8 @@ template<class Sampler>
 SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      RevisionCache& cache,double requested_upper=9.0,
                      double spacing=0.75,
-                     sandbox::fluids::R14IncrementalDomain* progress=nullptr){
+                     sandbox::fluids::R14IncrementalDomain* progress=nullptr,
+                     ExteriorProgress* exterior=nullptr){
     SurveyResult result;result.revision=revision;result.spacing_m=spacing;
     cache.reset_if_revision(revision);
     const auto status=[&](const std::string& reason){
@@ -395,24 +415,49 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
             // The previous horizon algorithm may nominate a rock crest
             // whose path flows straight BACK INTO the same lake. Its
             // exterior must be separately proven before any outlet exists.
-            bool any=false,unresolved=false;
+            if(exterior){
+                // Never reuse evidence from another physical candidate
+                // numbering, revision or rectangle. A work horizon is not
+                // an outlet; only the final directed path earns proof.
+                const int actual_radius=progress?progress->radius:radius;
+                exterior->prepare(revision,actual_radius,bottom,
+                                  bottom+requested_upper,spacing);
+                if(exterior->finished.size()>
+                    result.domain.spill_edges.size())
+                    exterior->prepare(revision,0,bottom,
+                                      bottom+requested_upper,spacing);
+                result.candidates=exterior->finished;
+            }
+            bool any=false;
             double minimum_accepted=std::numeric_limits<double>::infinity();
-            for(std::size_t i=0;i<result.domain.spill_edges.size();++i){
+            const std::size_t first=exterior?
+                exterior->next_candidate:std::size_t{0};
+            for(std::size_t i=first;i<result.domain.spill_edges.size();++i){
                 const double sill=i<crests.size()?crests[i]:
                     result.domain.spill_head_m;
-                auto p=prove_exterior(result.domain,i,revision,sdf,
-                                      cache,spacing,sill);
-                if(p.accepted){
-                    any=true;
-                    minimum_accepted=std::min(minimum_accepted,p.sill_m);
+                auto proof=prove_exterior(result.domain,i,revision,sdf,
+                                          cache,spacing,sill);
+                if(proof.pending){
+                    // Prior independently measured candidate profiles remain
+                    // immutable; retry only the unfinished physical section.
+                    return status(cache.pending_budget()? "PENDING_BUDGET":
+                                  "PENDING_EXTERNAL");
                 }
-                unresolved|=p.pending;
-                result.candidates.push_back(std::move(p));
+                result.candidates.push_back(proof);
+                if(exterior){
+                    exterior->finished.push_back(std::move(proof));
+                    exterior->next_candidate=i+1;
+                }
+            }
+            // Lower unresolved candidates cannot be silently skipped.
+            for(const auto& proof:result.candidates){
+                if(proof.accepted){
+                    any=true;
+                    minimum_accepted=std::min(minimum_accepted,
+                                              proof.sill_m);
+                }
             }
             if(cache.pending_budget())return status("PENDING_BUDGET");
-            // A lower unresolved candidate could still be the true minimum.
-            // Fail closed instead of declaring a higher exit proven lowest.
-            if(unresolved)return status("PENDING_EXTERNAL");
             if(any){
                 result.domain.spill_head_m=minimum_accepted;
                 // The first breached slice contains *outside* air and is
@@ -485,7 +530,8 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      IncrementalCertificate* progress=nullptr){
     auto coarse=certify_coarse(witness,revision,sdf,cache,
                                requested_upper,spacing,
-                               progress?&progress->coarse:nullptr);
+                               progress?&progress->coarse:nullptr,
+                               progress?&progress->coarse_external:nullptr);
     if(!coarse.certified() || spacing<=0.40 ||
        coarse.rectangle_radius>24)return coarse;
     const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
@@ -500,7 +546,8 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         std::min(requested_upper,3.0);
     auto fine=certify_coarse(witness,revision,sdf,cache,
                              review_upper,spacing*0.5,
-                             progress?&progress->fine:nullptr);
+                             progress?&progress->fine:nullptr,
+                             progress?&progress->fine_external:nullptr);
     if(fine.certified()){
         if(fine.status=="SPILL_CERTIFIED" &&
            (coarse.status=="CLOSED" ||
