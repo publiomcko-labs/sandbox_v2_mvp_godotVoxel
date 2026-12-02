@@ -393,7 +393,7 @@ public:
             if(attempt!=last_survey_tick_.end() &&
                (attempt->second==std::numeric_limits<std::uint64_t>::max() ||
                 tick_-attempt->second<
-                    (r14_pending_keys_.contains(key)?5u:40u))){
+                    (r14_pending_keys_.contains(key)?1u:40u))){
                 ++parcel_index;continue;
             }
             last_survey_tick_[key]=tick_;
@@ -441,6 +441,10 @@ public:
                 // resurvey much less often, otherwise hundreds of parcels
                 // pound the same 48m flood 4 times every second forever.
                 if(survey.status=="PENDING_BUDGET" ||
+                   survey.status=="PENDING_CPU_BUDGET" ||
+                   survey.status=="PENDING_SDF" ||
+                   survey.status=="PENDING_SILL_SDF" ||
+                   survey.status=="PENDING_EXPANDED_FRONT" ||
                    survey.status=="PENDING_DOMAIN_BUDGET" ||
                    survey.status=="PENDING_EXTERNAL")
                     r14_pending_keys_.insert(key);
