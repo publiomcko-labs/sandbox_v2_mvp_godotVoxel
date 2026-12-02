@@ -59,7 +59,8 @@ int main(){
     world.core().add_opening(fill_b);
     for(int k=0;k<80;++k){
         const auto e=world.core().step(0.05,7,sdf);
-        assert(e.ledger_exact);
+        (void)e;
+        assert(world.core().audit("hydro:water").exact());
         for(std::size_t i=0;i<world.core().parcels().size();){
             const auto p=world.core().parcels()[i];
             const Id recipient=p.source_opening==fill_a.id?left:right;
