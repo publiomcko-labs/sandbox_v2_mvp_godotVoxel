@@ -2,6 +2,7 @@
 // RPL3-R14 isolated adaptive SDF certificates.  This module is geometry
 // metadata, never a fluid grid or a replacement for the RPL parcel solver.
 #include "rpl3_r14_domain.hpp"
+#include "rpl3_r14_incremental.hpp"
 #include "rpl0_core.hpp"
 #include <algorithm>
 #include <array>
@@ -47,6 +48,10 @@ struct SurveyResult {
     std::uint64_t revision=0;
     bool certified()const{return status=="CLOSED"||status=="SPILL_CERTIFIED";}
 };
+struct IncrementalCertificate {
+    sandbox::fluids::R14IncrementalDomain coarse;
+    sandbox::fluids::R14IncrementalDomain fine;
+};
 
 // Samples are keyed by the exact millimetre position + revision; UNKNOWN,
 // work budget and known SOLID remain different states.  Cache belongs to one
@@ -56,7 +61,8 @@ public:
     explicit RevisionCache(std::uint64_t revision=0):revision_(revision){}
     void reset_if_revision(std::uint64_t rev){
         if(revision_==rev)return;
-        known_.clear();revision_=rev;total_queries_=0;total_hits_=0;
+        known_.clear();fifo_.clear();revision_=rev;
+        total_queries_=0;total_hits_=0;evictions_=0;
     }
     void next_frame(std::size_t budget=1600){
         budget_=budget;frame_queries_=0;budget_hit_=false;unknown_=false;
@@ -72,24 +78,34 @@ public:
         if(auto i=known_.find(key);i!=known_.end()){
             ++total_hits_;return i->second;
         }
-        if(frame_queries_>=budget_ || known_.size()>=350000){
+        if(frame_queries_>=budget_){
             budget_hit_=true;return std::nullopt;
         }
         ++frame_queries_;++total_queries_;
         auto v=sdf(point,rev);
         if(!v || !std::isfinite(*v)){unknown_=true;return std::nullopt;}
-        known_.emplace(key,*v);return v;
+        // Known samples are immutable for a revision, but cached storage is
+        // NOT an unbounded memory obligation. FIFO eviction merely causes a
+        // later authoritative re-probe: no missing value becomes SOLID.
+        constexpr std::size_t max_known=120000;
+        if(known_.size()>=max_known && !fifo_.empty()){
+            known_.erase(fifo_.front());fifo_.pop_front();++evictions_;
+        }
+        known_.emplace(key,*v);fifo_.push_back(key);return v;
     }
     bool pending_budget()const{return budget_hit_;}
     bool pending_unknown()const{return unknown_;}
     std::size_t queries()const{return total_queries_;}
     std::size_t cache_hits()const{return total_hits_;}
+    std::size_t evictions()const{return evictions_;}
+    std::size_t cached_samples()const{return known_.size();}
     std::size_t frame_queries()const{return frame_queries_;}
 private:
     using Key=std::tuple<std::int64_t,std::int64_t,std::int64_t>;
     std::uint64_t revision_=0;
     std::map<Key,double> known_;
-    std::size_t total_queries_=0,total_hits_=0;
+    std::deque<Key> fifo_;
+    std::size_t total_queries_=0,total_hits_=0,evictions_=0;
     std::size_t frame_queries_=0,budget_=1600;
     bool budget_hit_=false,unknown_=false;
 };
@@ -300,7 +316,8 @@ SillProof prove_exterior(const DomainCertificate& cert,std::size_t i,
 template<class Sampler>
 SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      RevisionCache& cache,double requested_upper=9.0,
-                     double spacing=0.75){
+                     double spacing=0.75,
+                     sandbox::fluids::R14IncrementalDomain* progress=nullptr){
     SurveyResult result;result.revision=revision;result.spacing_m=spacing;
     cache.reset_if_revision(revision);
     const auto status=[&](const std::string& reason){
@@ -337,9 +354,25 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         std::vector<double> crests;
         const std::size_t cells=radius<=24?8192u:
                                   radius<=32?16384u:32768u;
-        auto cert=sandbox::fluids::survey_r14_domain(
-            witness.x,witness.z,bottom,bottom+requested_upper,
-            spacing,radius,cells,crests,sampler,none,bottom+1.5);
+        sandbox::fluids::DomainCertificate cert;
+        if(progress){
+            progress->prepare(revision,witness.x,witness.z,bottom,
+                              bottom+requested_upper,spacing,radius,
+                              cells,bottom+1.5);
+            if(!progress->advance(sampler,none,280)){
+                result.pending_fronts=progress->frontier.size();
+                result.domain.state=progress->pending;
+                if(cache.pending_budget())return status("PENDING_BUDGET");
+                if(cache.pending_unknown())return status("PENDING_UNKNOWN");
+                return status(progress->pending);
+            }
+            cert=progress->cert;
+            crests=progress->candidate_sills;
+        }else{
+            cert=sandbox::fluids::survey_r14_domain(
+                witness.x,witness.z,bottom,bottom+requested_upper,
+                spacing,radius,cells,crests,sampler,none,bottom+1.5);
+        }
         result.domain=std::move(cert);
         if(cache.pending_budget())return status("PENDING_BUDGET");
         if(result.domain.unknown)return status("PENDING_UNKNOWN");
@@ -437,9 +470,11 @@ SurveyResult certify_coarse(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
 template<class Sampler>
 SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
                      RevisionCache& cache,double requested_upper=9.0,
-                     double spacing=0.75){
+                     double spacing=0.75,
+                     IncrementalCertificate* progress=nullptr){
     auto coarse=certify_coarse(witness,revision,sdf,cache,
-                               requested_upper,spacing);
+                               requested_upper,spacing,
+                               progress?&progress->coarse:nullptr);
     if(!coarse.certified() || spacing<=0.40 ||
        coarse.rectangle_radius>24)return coarse;
     const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
@@ -453,7 +488,8 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
         std::min(requested_upper,std::max(0.75,rise-0.16)):
         std::min(requested_upper,3.0);
     auto fine=certify_coarse(witness,revision,sdf,cache,
-                             review_upper,spacing*0.5);
+                             review_upper,spacing*0.5,
+                             progress?&progress->fine:nullptr);
     if(fine.certified()){
         if(fine.status=="SPILL_CERTIFIED" &&
            (coarse.status=="CLOSED" ||
