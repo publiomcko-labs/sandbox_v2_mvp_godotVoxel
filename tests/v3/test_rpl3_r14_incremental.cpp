@@ -9,6 +9,44 @@ using namespace sandbox::rpl;
 namespace r14=sandbox::rpl::r14;
 
 int main(){
+    // G17 regression: a previously completed *truncated* fine survey must
+    // extend from the next SDF layer, preserving the entire earlier C(h)
+    // prefix, visited-work counters and revisioned lattice. Changed
+    // revision or grid spacing must still invalidate it.
+    {
+        sandbox::fluids::R14IncrementalDomain grid;
+        constexpr double floor=0.055,step=0.375;
+        grid.reset(7,0.0,0.0,floor,floor+2*step,step,12,
+                   8192,floor+1.0);
+        grid.ready=true;
+        grid.phase=sandbox::fluids::R14IncrementalDomain::Phase::Ready;
+        grid.layer=1;
+        grid.completed_layers=2;
+        grid.steps_total=235;
+        grid.cert.state="domain_bounded_closed";
+        grid.cert.capacity.push_back({floor+step,120});
+        grid.cert.capacity.push_back({floor+2*step,260});
+        sandbox::fluids::DomainFootprint lower;
+        lower.head=floor+step;lower.centers_xz={{0.0,0.0}};
+        grid.cert.slices.push_back(lower);
+        lower.head=floor+2*step;
+        grid.cert.slices.push_back(lower);
+        grid.prepare(7,0.0,0.0,floor,floor+4*step,step,
+                     12,8192,floor+1.0);
+        assert(grid.configured && !grid.ready);
+        assert(grid.phase==sandbox::fluids::R14IncrementalDomain::Phase::Seed);
+        assert(grid.layer==2 && grid.completed_layers==3);
+        assert(grid.steps_total==235);
+        assert(grid.cert.capacity.size()==3);
+        assert(grid.cert.capacity[2].litres==260);
+        assert(grid.cert.slices.size()==2);
+        assert(grid.cert.state=="domain_extending_retained_prefix");
+        grid.prepare(8,0.0,0.0,floor,floor+4*step,step,
+                     12,8192,floor+1.0);
+        assert(grid.revision==8);
+        assert(grid.steps_total==0);
+        assert(grid.cert.capacity.size()==1);
+    }
     auto bowl=[](Vec3 p,std::uint64_t)->std::optional<double>{
         const double radial=std::hypot(p.x,p.z);
         return p.y-(radial>=3.0&&radial<5.0?2.2:
