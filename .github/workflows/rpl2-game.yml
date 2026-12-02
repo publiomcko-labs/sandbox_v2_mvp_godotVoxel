@@ -162,8 +162,47 @@ jobs:
         working-directory: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ./scripts/rpl2-gpu-windows.ps1
-      - uses: actions/upload-artifact@v4
+      - name: Preserve complete physical F9 and merge-rejection diagnostics in job log
         if: always()
+        shell: pwsh
+        working-directory: rpl2-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $dir='reports/generated/rpl2-gpu'
+          if(!(Test-Path $dir)){Write-Host 'R14_F9_DIAGNOSTIC_NOT_PRODUCED';exit 0}
+          $file=Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'rpl2-*.json' |
+             Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if($null -eq $file){Write-Host 'R14_F9_REPORT_NOT_FOUND';exit 0}
+          $f9=Get-Content $file.FullName -Raw | ConvertFrom-Json
+          if($null -eq $f9.owners){Write-Host 'R14_F9_OWNER_MISSING';exit 0}
+          [long]$mobile=0
+          [long]$blocked=0
+          [int]$stalled=0
+          foreach($parcel in @($f9.owners.parcels)){
+             $mobile+=[long]$parcel.litres
+             if([int]$parcel.blocked_contact_ticks -ge 100){
+                 $blocked+=[long]$parcel.litres
+                 $stalled++
+             }
+          }
+          Write-Host "R14_F9_PHYSICAL_DIAG native=$($f9.native_sha256) exact=$($f9.owners.ledger_exact) mobile=$mobile blocked100=$blocked blocked_owners=$stalled basins=$(@($f9.owners.basins).Count) attempts=$($f9.owners.last_step_coalesce_attempts) merges=$($f9.owners.last_step_coalesced) motion_ms=$($f9.owners.last_step_motion_ms)"
+          if($mobile -ne [long]$f9.owners.parcel_litres){
+              throw 'F9 complete parcel mass inconsistent with ledger'
+          }
+          if($null -eq $f9.owners.r14_merge_rejections){
+              Write-Host 'R14_F9_MERGE_REJECTION_HISTOGRAM_ABSENT'
+          }else{
+              foreach($reason in $f9.owners.r14_merge_rejections.PSObject.Properties){
+                  Write-Host "R14_F9_MERGE_GATE reason=$($reason.Name) total=$($reason.Value)"
+              }
+          }
+          Write-Host "R14_F9_SURVEYS $($f9.owners.survey_reasons | ConvertTo-Json -Compress -Depth 5)"
+          foreach($basin in @($f9.owners.basins)){
+              Write-Host "R14_F9_BASIN $($basin | ConvertTo-Json -Compress -Depth 5)"
+          }
+      - uses: actions/upload-artifact@v4
+        id: f9upload
+        if: always()
+        continue-on-error: true
         with:
           name: rpl2-real-gpu-evidence
           retention-days: 14
@@ -172,4 +211,16 @@ jobs:
             rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
             rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
             rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.png
+            !rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.f9upload.outcome == 'failure'
+        continue-on-error: true
+        with:
+          name: rpl2-real-gpu-evidence-retry
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
+            rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
             !rpl2-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
