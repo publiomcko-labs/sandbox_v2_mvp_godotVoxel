@@ -441,7 +441,7 @@ SurveyResult certify(Vec3 witness,std::uint64_t revision,Sampler&& sdf,
     auto coarse=certify_coarse(witness,revision,sdf,cache,
                                requested_upper,spacing);
     if(!coarse.certified() || spacing<=0.40 ||
-       coarse.rectangle_radius>18)return coarse;
+       coarse.rectangle_radius>24)return coarse;
     const double rise=coarse.domain.spill_head_m-coarse.bed.bottom_m;
     if(coarse.status=="SPILL_CERTIFIED" && rise<0.75)return coarse;
     const double review_upper=coarse.status=="SPILL_CERTIFIED"?
