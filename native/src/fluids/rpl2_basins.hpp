@@ -117,6 +117,21 @@ inline bool r14_same_retained_prefix(
            extension.slices[i].centers_xz)return false;
     return true;
 }
+// Scheduling only. A provisional owner whose already-certified C(h) is
+// physically filled has no room for further conservative absorption until
+// higher layers are certified. Give its pending geometry the CPU slot that
+// would otherwise survey yet another mobile patch. The total number of
+// survey turns is unchanged over four ticks, and other patches still get
+// one fair turn in four. UNKNOWN cannot authorize additional water.
+inline bool r14_capacity_exhausted(Litres owned,Litres certified_max){
+    return owned>0 && certified_max>0 && owned>=certified_max;
+}
+inline bool r14_parcel_region_turn(std::uint64_t tick,bool full_pending){
+    return !full_pending || tick%4==0;
+}
+inline bool r14_owner_region_turn(std::uint64_t tick,bool full_pending){
+    return full_pending || tick%4==0;
+}
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
@@ -388,6 +403,30 @@ public:
                         return a.first<b.first;
                     });
                 selected_region=ranking[(tick_/4)%ranking.size()].first;
+            }
+        }
+        // SDF-proved retention has reached its exact capacity maximum.
+        // Without new proof, a real parcel cannot be absorbed: the water
+        // piles up outside B while the active-region scheduler repeatedly
+        // revisits open source channels. Transfer existing *certification*
+        // work slots to this pending owner, without increasing the per-tick
+        // CPU budget or authorizing extra capacity or spill. The fourth
+        // tick still surveys a mobile region so new valleys cannot starve.
+        bool pending_capacity_full=false;
+        for(const auto& [key,bid]:r14_pending_owner_){
+            if(std::get<3>(key)!=revision || !basins_.contains(bid))
+                continue;
+            const auto& owner=core_.reservoir(bid);
+            if(r14_capacity_exhausted(owner.litres,
+                                      owner.capacity.maximum())){
+                pending_capacity_full=true;break;
+            }
+        }
+        if(pending_capacity_full){
+            ++survey_reasons_["r14_retained_capacity_saturated_ticks"];
+            if(!r14_parcel_region_turn(tick_,pending_capacity_full)){
+                selected_region.reset();
+                ++survey_reasons_["r14_region_turns_reallocated_to_owner"];
             }
         }
         // A single physical-sill installer is shared by newly certified
@@ -811,7 +850,10 @@ public:
         // Advance one revisioned provisional owner's unresolved higher
         // domain independently of mobile parcels. Exact retained litres
         // stay in Core; only a fully proved sill can install an outlet.
-        if(!r14_pending_owner_.empty() && tick_%4==0){
+        if(!r14_pending_owner_.empty() &&
+           r14_owner_region_turn(tick_,pending_capacity_full)){
+            if(pending_capacity_full && tick_%4!=0)
+                ++survey_reasons_["r14_capacity_pressure_owner_turns"];
             const auto turn=r14_fair_pending_turn(
                 r14_pending_owner_,r14_last_pending_owner_);
             const auto key=turn->first;
