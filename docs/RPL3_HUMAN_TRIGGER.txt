@@ -1,0 +1,9 @@
+RPL3_CORRECTIVE_WINDOWS_HUMAN_PREFLIGHT
+branch=exp/v3-reservoir-parcels
+native_source=e2d6738eb4b4c42cc4d5b9428edba4605412d8e3
+native_action=46858689150
+native_sha256=CD8BFA72087EA5644684BACE3B4EBF7D91455925E35EDD7E7C2052CE8C8C7918
+isolated_gpu_action=46860099057
+isolated_1x=PASS
+isolated_10x=PASS
+mode=preflight_only_no_human_acceptance
