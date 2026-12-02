@@ -67,6 +67,23 @@ int main(){
         assert(p.velocity_mps.x>0.9*initial.x);
         mass_ok(c);
     }
+    // An in-flight parcel retains its measured release head even when the
+    // finite source has already debited water. Its cap is not C(maximum).
+    {
+        Core c(16,1);source(c);
+        release(c,exit_at("head-at-release",
+                          {0,1.6,0},{1,0,0},20),air);
+        const auto& newborn=c.parcels().front();
+        const double stored=newborn.energy_head_m;
+        assert(std::isfinite(stored));
+        assert(stored>=c.reservoir("lake").head());
+        assert(stored<3.0);
+        MotionCore m(c);
+        const auto step=m.step(0.05,7,air);
+        assert(step.moved==1);
+        assert(std::abs(c.parcels().front().energy_head_m-stored)<1.0e-8);
+        mass_ok(c);
+    }
     // Swept collision against a wall plus floor, even with substantial speed.
     {
         Core c(16,1);source(c);
