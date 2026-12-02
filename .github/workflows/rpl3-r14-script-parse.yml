@@ -47,10 +47,15 @@ jobs:
           New-Item -ItemType Directory -Force 'godot/.godot'|Out-Null
           [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),'res://sandbox_native.gdextension'+[Environment]::NewLine)
           $gd=(Resolve-Path '.tools/godot.exe').Path
-          & $gd --headless --editor --path (Resolve-Path godot).Path --quit
-          if($LASTEXITCODE -ne 0){throw 'R14 editor import failed'}
+          $gpath=(Resolve-Path 'godot').Path
+          $p=Start-Process -FilePath $gd -ArgumentList @('--headless','--editor','--path',('"'+$gpath+'"'),'--quit','--verbose') -Wait -PassThru -RedirectStandardOutput 'r14-editor-out.txt' -RedirectStandardError 'r14-editor-err.txt'
+          Get-Content 'r14-editor-out.txt' | Select-Object -Last 80
+          Get-Content 'r14-editor-err.txt' | Select-Object -Last 80
+          if($p.ExitCode -ne 0){throw "R14 editor import failed code=$($p.ExitCode)"}
           foreach($script in @('res://tests/rpl3_r14_human_replay.gd','res://tests/rpl3_gpu_stress.gd')){
-            & $gd --headless --path (Resolve-Path godot).Path --check-only --script $script
-            if($LASTEXITCODE -ne 0){throw "R14 Godot script parse failed: $script"}
+            $p=Start-Process -FilePath $gd -ArgumentList @('--headless','--path',('"'+$gpath+'"'),'--check-only','--script',$script) -Wait -PassThru -RedirectStandardOutput 'r14-test-out.txt' -RedirectStandardError 'r14-test-err.txt'
+            Get-Content 'r14-test-out.txt' | Select-Object -Last 40
+            Get-Content 'r14-test-err.txt' | Select-Object -Last 80
+            if($p.ExitCode -ne 0){throw "R14 Godot script parse failed: $script code=$($p.ExitCode)"}
           }
           Write-Host 'R14_GDSCRIPT_PARSE_PASS'
