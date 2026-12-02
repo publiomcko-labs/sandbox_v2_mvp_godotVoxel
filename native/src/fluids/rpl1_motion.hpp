@@ -460,23 +460,52 @@ public:
         if(it==all.end()||it->litres<2||all.size()>=core_.max_parcels_)
             return false;
         const Litres a=it->litres/2,b=it->litres-a;
-        const double separation=1.05*(equivalent_radius(a)+equivalent_radius(b));
-        const Vec3 axis={1,0,0};
+        // Decomposing a flattened sheet into full spheres wrongly embeds
+        // both children in the supporting rock. Scale the actual ellipsoid:
+        // its geometric volume remains proportional to each integer share.
         Parcel left=*it,right=*it;
         left.litres=a;right.litres=b;
-        left.position_m=it->position_m-axis*(separation*0.5);
-        right.position_m=it->position_m+axis*(separation*0.5);
         left.id=id;right.id=core_.next_parcel_id_;
-        left.half_axes_m={equivalent_radius(a),equivalent_radius(a),equivalent_radius(a)};
-        right.half_axes_m={equivalent_radius(b),equivalent_radius(b),equivalent_radius(b)};
+        left.half_axes_m=it->half_axes_m*std::cbrt(
+            static_cast<double>(a)/static_cast<double>(it->litres));
+        right.half_axes_m=it->half_axes_m*std::cbrt(
+            static_cast<double>(b)/static_cast<double>(it->litres));
         SpatialIndex occupied;
         for(const auto& p:all)if(p.id!=id)occupied.insert(p);
+        const Vec3 travel=normalized_or(
+            {it->velocity_mps.x,0,it->velocity_mps.z},{1,0,0});
+        const std::array<Vec3,4> candidate_axes={
+            travel,Vec3{-travel.z,0,travel.x},Vec3{1,0,0},Vec3{0,0,1}};
+        const Vec3 origin=it->position_m;
         auto check=[&](const Parcel& p){
             if(!occupied.clear_for(p))return false;
             const auto q=[&](Vec3 v,std::uint64_t rev){return sdf(v,rev);};
-            return body_state(p,p.position_m,revision,q,0.005)==GeometryState::Free;
+            if(body_state(p,p.position_m,revision,q,0.005)!=
+               GeometryState::Free)return false;
+            const double distance=(p.position_m-origin).norm();
+            const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
+            for(int i=1;i<=n;++i){
+                const Vec3 at=origin+(p.position_m-origin)*
+                    (static_cast<double>(i)/n);
+                if(body_state(p,at,revision,q,0.005)!=
+                   GeometryState::Free)return false;
+            }
+            return true;
         };
-        if(!check(left)||!check(right))return false;
+        bool certified=false;
+        for(const auto& axis:candidate_axes){
+            const double extent=std::abs(axis.x)*
+                    (left.half_axes_m.x+right.half_axes_m.x)+
+                std::abs(axis.z)*
+                    (left.half_axes_m.z+right.half_axes_m.z);
+            const double separation=extent*1.05;
+            left.position_m=origin-axis*(separation*0.5);
+            right.position_m=origin+axis*(separation*0.5);
+            if(check(left)&&check(right)){
+                certified=true;break;
+            }
+        }
+        if(!certified)return false;
         const auto old=states_.find(id);
         const MotionState state=old==states_.end()?MotionState{}:old->second;
         *it=left;all.push_back(right);
