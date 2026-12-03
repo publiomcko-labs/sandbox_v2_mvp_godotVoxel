@@ -1,0 +1,1 @@
+G20.4 technical gates approved; verify pinned candidate c28c09baa153b2aeaa795a2d9e93e7b9a389f497 in 1x and 10x preflight only.

@@ -16,17 +16,23 @@ jobs:
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 10
     steps:
+      - name: Read-only workspace disk before preflight
+        shell: pwsh
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
+          Write-Host "G204_PREFLIGHT_FREE_BYTES=$($d.AvailableFreeSpace)"
+          if($d.AvailableFreeSpace -lt 3GB){throw 'Insufficient runtime workspace space'}
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          path: rpl3-r14-human-eval
+          path: rpl3-r14-human-eval-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Read fully validated real-GPU evaluation pin
         id: pin
         shell: pwsh
-        working-directory: rpl3-r14-human-eval
+        working-directory: rpl3-r14-human-eval-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference='Stop'
-          $pin=Get-Content docs/V3_4_DFL_RPL3 R14_EVALUATION_PIN.json -Raw | ConvertFrom-Json
+          $pin=Get-Content docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json -Raw | ConvertFrom-Json
           if($pin.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
              $pin.status -ne 'AUTOMATED_PASS_READY_HUMAN' -or
              $pin.human_acceptance -ne 'NOT_ISSUED' -or
@@ -37,7 +43,7 @@ jobs:
              [long]$pin.r13_regression_10x_run -lt 1){
              throw 'RPL3 R14 human candidate not fully validated'
           }
-          & git diff --quiet $pin.native_commit HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          & git diff --quiet $pin.native_commit HEAD -- native godot/scripts godot/scenes godot/mods godot/project.godot godot/sandbox_native.gdextension examples/v3/mods third_party.lock scripts/bootstrap-windows.ps1
           if($LASTEXITCODE -ne 0){throw 'RPL3 R14 human game source drift'}
           "native_run=$($pin.native_run)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
@@ -46,17 +52,17 @@ jobs:
           run-id: ${{ steps.pin.outputs.native_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
-          path: rpl3-r14-human-eval/verified-native
+          path: rpl3-r14-human-eval-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
       - name: Verify 1x human executable, DLL and Godot hashes
         shell: pwsh
-        working-directory: rpl3-r14-human-eval
+        working-directory: rpl3-r14-human-eval-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly
           if(-not $?){throw 'RPL3 R14 1x launcher preflight failed'}
           Write-Host 'RPL3_R14_HUMAN_1X_PREFLIGHT_PASS'
       - name: Verify independently isolated 10x launcher mode
         shell: pwsh
-        working-directory: rpl3-r14-human-eval
+        working-directory: rpl3-r14-human-eval-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           ./scripts/launch-rpl3-r14.ps1 -ArtifactRoot 'verified-native' -PreflightOnly -Stress10x
           if(-not $?){throw 'RPL3 R14 10x launcher preflight failed'}

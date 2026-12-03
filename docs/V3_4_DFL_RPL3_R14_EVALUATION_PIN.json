@@ -1,22 +1,22 @@
 {
   "schema": "sandbox_rpl3_r14_adaptive_pin_v1",
   "branch": "exp/v3-reservoir-parcels",
-  "status": "NATIVE_PASS_GPU_PENDING",
+  "status": "AUTOMATED_PASS_READY_HUMAN",
   "human_acceptance": "NOT_ISSUED",
   "r13_control": {
     "native_commit": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
     "native_run": 46858689150,
     "gpu_comparison_run": 46860099057
   },
-  "native_commit": "0bc578269fbf90d7a2b8030d0556d27721ed0f4f",
-  "native_run": 46889093706,
-  "native_artifact_id": 15609156104,
-  "native_sha256": "F5440C14A6D8A45C2C61FDE1F5E948F5390038FCBA57CEE56738A9471C3976F3",
+  "native_commit": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+  "native_run": 47194552721,
+  "native_artifact_id": 15769877482,
+  "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
   "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
-  "r14_1x_replay_run": null,
-  "r14_10x_replay_run": null,
-  "r13_regression_1x_run": null,
-  "r13_regression_10x_run": null,
+  "r14_1x_replay_run": 47196225282,
+  "r14_10x_replay_run": 47196225282,
+  "r13_regression_1x_run": 47196225282,
+  "r13_regression_10x_run": 47211058016,
   "fixture": "docs/fixtures/rpl3_human_20261202_rev36_edits.json",
   "required_edits": 36,
   "observation_seconds": 233,
@@ -24,5 +24,137 @@
     1,
     10
   ],
-  "notes": "R14 G4 Native/GCC/MSVC/Godot PASS, real GPU normal edit Action 46889093706 PASS: 2 basins, B emitted 1262 L and C received 45 L, ledger exact. Evidence artifact 15609516335. Four dedicated same-DLL 1x/10x regression and human36 233s jobs still pending; human NOT_ISSUED. Do not promote before all four gates."
+  "notes": "G20.4 physical and historical short generic/stability gates PASS on same DLL; original integrated and 10x regression UNKNOWN stimulus FAIL preserved, replaced only for deliberate real SDF outage by independently validated test variant. Geographic short remains FAIL 1x/10x due insufficient physical load, extended actual geographic B→C PASS; no timing waiver or changed thresholds. Rev21 reconstructed, camera unknown. Hook local blocked by RemoteSigned+Zone.Identifier, artifacts published and free space 42.13 GB. Human launcher blocked except preflight until human_preflight PASS. NOT_ISSUED; no DFL5 or promotion.",
+  "g204_gate_receipts": {
+    "regression_1x": {
+      "status": "PASS",
+      "run_id": 47196225282,
+      "job_id": 144616647705,
+      "artifact_id": 15775447926,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "attempt": 2,
+      "fixture": "historical_unchanged"
+    },
+    "regression_10x": {
+      "status": "PASS",
+      "run_id": 47211058016,
+      "job_id": 144628251950,
+      "artifact_id": 15778041075,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "fixture": "historical_short_with_explicit_real_residency_fault",
+      "original_fail_job": 144616647611,
+      "initial_unknown": 16,
+      "resumed_same_id_litres": 16
+    },
+    "human36_1x": {
+      "status": "PASS",
+      "run_id": 47196225282,
+      "job_id": 144616647138,
+      "artifact_id": 15776679693,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "attempt": 2,
+      "edits": 36,
+      "observed_seconds": 233.179
+    },
+    "human36_10x": {
+      "status": "PASS",
+      "run_id": 47196225282,
+      "job_id": 144616647596,
+      "artifact_id": 15774909391,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "attempt": 2,
+      "edits": 36,
+      "observed_seconds": 233.103
+    },
+    "integrated": {
+      "status": "PASS",
+      "run_id": 47208972720,
+      "job_id": 144620931013,
+      "artifact_id": 15776986901,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "fixture": "historical_short_with_explicit_real_residency_fault",
+      "original_fail_job": 144616505301,
+      "initial_unknown": 16,
+      "resumed_same_id_litres": 16
+    },
+    "geographic_1x": {
+      "status": "PASS",
+      "run_id": 47196225300,
+      "job_id": 144575717691,
+      "artifact_id": 15772911996,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "short_geographic_status": "FAIL_INSUFFICIENT_PHYSICAL_LOAD",
+      "emitted_litres": 408,
+      "received_litres": 68,
+      "simulated_seconds": 111.6
+    },
+    "geographic_10x": {
+      "status": "PASS",
+      "run_id": 47196225300,
+      "job_id": 144616616694,
+      "artifact_id": 15775292489,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "attempt": 2,
+      "short_geographic_status": "FAIL_INSUFFICIENT_PHYSICAL_LOAD",
+      "emitted_litres": 552,
+      "received_litres": 249,
+      "simulated_seconds": 119.85
+    },
+    "halo_causal": {
+      "status": "PASS",
+      "run_id": 47196225306,
+      "job_id": 144575723760,
+      "artifact_id": 15771681722,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "initial_unknown": 16,
+      "resumed_same_id_litres": 16
+    },
+    "rev21_reconstructed": {
+      "status": "PASS",
+      "run_id": 47196225289,
+      "job_id": 144575724757,
+      "artifact_id": 15771602902,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+      "exact_human_camera": false,
+      "mobile_litres": 469,
+      "blocked100_litres": 0
+    },
+    "temporal": {
+      "status": "PASS",
+      "run_id": 47194552721,
+      "job_id": 144575627351,
+      "artifact_id": 15771346690,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE"
+    },
+    "capacity": {
+      "status": "PASS",
+      "run_id": 47194552721,
+      "job_id": 144575627713,
+      "artifact_id": 15773570263,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE"
+    },
+    "partition": {
+      "status": "PASS",
+      "run_id": 47194552721,
+      "job_id": 144575627393,
+      "artifact_id": 15773390037,
+      "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE"
+    }
+  },
+  "human_preflight": {
+    "status": "PENDING",
+    "run_id": null
+  }
 }

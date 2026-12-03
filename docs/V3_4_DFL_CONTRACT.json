@@ -905,5 +905,25 @@
         }
       }
     }
-  ]
+  ],
+  "experimental_rpl3_r14": {
+    "branch": "exp/v3-reservoir-parcels",
+    "status": "TECHNICAL_GATES_PASS_HUMAN_PREFLIGHT_PENDING",
+    "human_acceptance": "NOT_ISSUED",
+    "runtime_commit": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+    "native_run": 47194552721,
+    "native_artifact_id": 15769877482,
+    "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+    "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+    "evaluation_pin": "docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json",
+    "results": "docs/V3_4_DFL_RPL3_R14_RESULTS.md",
+    "g20_progress": "docs/V3_4_DFL_RPL3_G20_4_PROGRESS.md",
+    "authority": "Voxel Tools Clipbox data-only demand leases; no second streamer, no global LOD0/colliders",
+    "constraints": [
+      "Exact integer ledger, UNKNOWN not air, revisioned SDF, 2s simulated retention, local certified capacity, conservative split/merge, physical sill and provenance",
+      "No geometric short gate waiver; independent geographic short FAIL 1x/10x remains recorded, historical generic short gates PASS",
+      "No other branch promotion, no DFL5, no human acceptance"
+    ],
+    "canonical_dfl_status_unchanged": true
+  }
 }

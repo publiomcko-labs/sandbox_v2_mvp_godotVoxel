@@ -21,6 +21,20 @@ if($pin.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
    [long]$pin.r13_regression_10x_run -lt 1){
     throw 'RPL3_R14 1x/10x has not passed automated real-GPU gates; human launcher is blocked'
 }
+# The mixed-result historical run is not treated as an all-green run.
+# Require the individual final gate receipts, including the separate 10x retest.
+$required=@('regression_1x','regression_10x','human36_1x','human36_10x','integrated','geographic_1x','geographic_10x','halo_causal','rev21_reconstructed','temporal','capacity','partition')
+foreach($key in $required){
+    $entry=$pin.g204_gate_receipts.PSObject.Properties[$key]
+    if($null -eq $entry){throw "Missing G20.4 gate receipt: $key"}
+    $g=$entry.Value
+    if($g.status -ne 'PASS' -or [long]$g.run_id -lt 1 -or [long]$g.job_id -lt 1 -or [long]$g.artifact_id -lt 1 -or $g.runtime_sha -ne $pin.native_commit -or $g.native_sha256 -ne $pin.native_sha256){
+        throw "G20.4 gate receipt inconsistent: $key"
+    }
+}
+if(!$PreflightOnly -and $pin.human_preflight.status -ne 'PASS'){
+    throw 'R14 human launcher preflight has not passed'
+}
 $expected=[string]$pin.native_commit
 $run=[long]$pin.native_run
 $hash=[string]$pin.native_sha256
@@ -34,7 +48,7 @@ $branch=(& git -C $root branch --show-current).Trim()
 if($LASTEXITCODE -ne 0 -or $branch -ne 'exp/v3-reservoir-parcels'){
     throw 'RPL3_R14 launcher requires exclusive experimental branch'
 }
-$paths=@('native','godot/scripts','godot/scenes','godot/mods','third_party.lock')
+$paths=@('native','godot/scripts','godot/scenes','godot/mods','godot/project.godot','godot/sandbox_native.gdextension','examples/v3/mods','third_party.lock','scripts/bootstrap-windows.ps1')
 & git -C $root diff --quiet $expected HEAD -- $paths
 if($LASTEXITCODE -ne 0){throw 'RPL3_R14 code differs from approved native run'}
 & git -C $root diff --quiet HEAD -- $paths
@@ -59,6 +73,12 @@ if($ArtifactRoot) {
 }else{
     throw 'Pass -ArtifactZip from pinned workflow or install authenticated GitHub CLI'
 }
+$manifest=Join-Path $stage 'native-build-manifest.json'
+if(!(Test-Path -LiteralPath $manifest)){throw 'Pinned native build manifest missing'}
+$m=Get-Content -LiteralPath $manifest -Raw|ConvertFrom-Json
+if($m.schema -ne 'rpl2_native_artifact_pin_v1' -or $m.source_sha -ne $expected -or $m.dll_sha256 -ne $hash -or $m.godot_sha256 -ne $godotExpected){
+    throw 'Pinned native build manifest identity mismatch'
+}
 $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
 foreach($file in @($dll,'extension_api.json')){
     $source=Join-Path $stage $file
@@ -79,6 +99,7 @@ New-Item -ItemType Directory -Force $cache|Out-Null
 [IO.File]::WriteAllText((Join-Path $cache 'extension_list.cfg'),
     'res://sandbox_native.gdextension'+[Environment]::NewLine,
     (New-Object Text.UTF8Encoding($false)))
+$env:G20_HALO_DISABLED='0'
 $env:RPL3_STRESS_SCALE=if($Stress10x){'10'}else{'1'}
 $env:V3_WORLD_ID=if($Stress10x){'rpl3_r14_human_10x'}else{'rpl3_r14_human_1x'}
 if($PreflightOnly) {
@@ -98,7 +119,7 @@ $env:RPL2_GODOT_SHA256=$editorHash
 New-Item -ItemType Directory -Force $env:V3_WORLD_ROOT | Out-Null
 $out=Join-Path $runRoot 'stdout.txt'
 $err=Join-Path $runRoot 'stderr.txt'
-Write-Warning "RPL3_R14 corrective experimental $($env:RPL3_STRESS_SCALE)x. Press F9 for hydraulic telemetry. Fluid persistence is disabled."
+Write-Warning "RPL3_R14 corrective experimental $($env:RPL3_STRESS_SCALE)x. F9 hydraulic/halo telemetry; F10 certified cuts and halo request overlay. Fluid persistence is disabled."
 Write-Host "RPL3_R14_HUMAN_START source=$expected native=$actual engine=$editorHash"
 $p=Start-Process -FilePath $engine -ArgumentList @('--path',
     ('"'+(Join-Path $root 'godot')+'"'),'--rendering-method',
