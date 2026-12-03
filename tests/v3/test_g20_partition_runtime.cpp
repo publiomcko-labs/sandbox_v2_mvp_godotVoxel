@@ -76,8 +76,44 @@ static void natural_valley_merge(){
     std::cout<<"G20_3_NATURAL_VALLEY_MERGE_PASS transfer="<<model.g20_direct_litres()
              <<" merges="<<model.g20_auto_merges()<<"\n";
 }
+// Disconnected cups within the SAME coarse 4m XZ retention patch:
+// a duplicate of the first certificate must never starve the second cup.
+static void separate_same_patch(){
+    sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+    ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+    auto cups=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        const double a=0.72-std::hypot(p.x-0.85,p.z-1.0);
+        const double b=0.72-std::hypot(p.x-2.85,p.z-1.0);
+        return std::min(p.y,std::max(a,b));
+    };
+    auto a=inlet(model,"cups:a",0.85),b=inlet(model,"cups:b",2.85);
+    for(auto* o:{&a,&b}){
+        o->throat.z=1.0;o->exit=o->throat;o->area_m2=0.12;
+        o->max_lps=20;o->target_parcel_litres=3;
+    }
+    model.core().add_opening(a);
+    for(int i=0;i<1200&&model.basins().empty();++i)
+        assert(model.step(0.05,7,cups).ledger_exact);
+    assert(model.basins().size()==1);
+    model.core().add_opening(b);
+    for(int i=0;i<2400&&model.basins().size()<2;++i)
+        assert(model.step(0.05,7,cups).ledger_exact);
+    if(model.basins().size()!=2){
+        std::cerr<<"G20_SAME_PATCH_DIAG basins="<<model.basins().size()<<" reasons=";
+        for(const auto& [why,n]:model.survey_reasons())std::cerr<<why<<":"<<n<<",";
+        std::cerr<<"\n";
+    }
+    assert(model.basins().size()==2&&model.g20_auto_merges()==0);
+    auto i=model.basins().begin();const auto& first=i->second;++i;const auto& second=i->second;
+    assert(!g20_domains_overlap(first.geometry,first.spacing_m,second.geometry,second.spacing_m));
+    assert(std::abs(first.anchor.x-second.anchor.x)>1.0);
+    assert(model.core().reservoir(first.id).litres>0&&model.core().reservoir(second.id).litres>0);
+    std::cout<<"G20_SAME_PATCH_INDEPENDENT_CUPS_PASS\n";
+}
 int main(){
     natural_valley_merge();
+    separate_same_patch();
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
     ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
     auto valley=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
