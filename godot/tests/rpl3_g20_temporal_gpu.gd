@@ -53,7 +53,7 @@ func _run()->void:
     var revision:int=runtime.last_revision
     var initial:Dictionary=_snap()
     var t0:float=float(initial.get("g20_simulated_seconds",-1.0))
-    if t0<0 or absf(float(initial.get("g20_retention_seconds",0))-5.0)>0.0001 or absf(float(initial.get("g20_tolerance_m",0))-0.05)>0.0001:
+    if t0<0 or absf(float(initial.get("g20_retention_seconds",0))-2.0)>0.0001 or absf(float(initial.get("g20_tolerance_m",0))-0.05)>0.0001:
         _finish("G20_MISSING_CONFIG",22)
         return
     await _move(Vector3(107,18,35),60)
@@ -71,10 +71,10 @@ func _run()->void:
         for p in s.get("parcels",[]):
             max_age=maxf(max_age,float(p.get("g20_retention_s",0)))
             if bool(p.get("g20_candidate",false)):
-                if float(p.get("g20_retention_s",0))<4.999999 or not bool(p.get("g20_floor_contact",false)) or not bool(p.get("g20_current_known",false)):
+                if float(p.get("g20_retention_s",0))<1.999999 or not bool(p.get("g20_floor_contact",false)) or not bool(p.get("g20_current_known",false)):
                     _finish("G20_INVALID_CANDIDATE",24)
                     return
-        if int(receipt.get("id",0))>0 and int(receipt.get("revision",-1))==revision and float(receipt.get("age_s",0))>=4.999999 and elapsed>=5.0:
+        if int(receipt.get("id",0))>0 and int(receipt.get("revision",-1))==revision and float(receipt.get("age_s",0))>=1.999999 and elapsed>=2.0:
             var floor:Vector3=receipt.get("floor",Vector3.ZERO)
             var above:Dictionary=_probe(floor+Vector3(0,0.03,0))
             var below:Dictionary=_probe(floor-Vector3(0,0.03,0))

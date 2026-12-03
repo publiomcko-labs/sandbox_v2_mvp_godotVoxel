@@ -8,7 +8,7 @@
 
 namespace sandbox::rpl {
 struct RetentionConfig {
-    double seconds=5.0;
+    double seconds=2.0;
     double tolerance_m=0.05;
 };
 struct RetentionObservation {

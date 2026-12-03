@@ -564,6 +564,7 @@ int main(){
     // G20.1 pure temporal history + authoritative local floor proof.
     {
         RetentionConfig cfg;
+        assert(cfg.seconds==2.0 && cfg.tolerance_m==0.05);
         RetentionHistory h;
         h.observe({{0,20,0},false},7,0.05,cfg);
         for(int i=1;i<=180;++i){
@@ -571,12 +572,14 @@ int main(){
             assert(!h.candidate(cfg));
         }
         h.observe({{0,0,0},true},7,0.05,cfg);
-        for(int i=1;i<100;++i){
+        for(int i=1;i<40;++i){
             h.observe({{0.2*i,(i%2?0.02:-0.02),0},true},7,0.05,cfg);
             assert(!h.candidate(cfg));
         }
-        h.observe({{20,0,0},true},7,0.05,cfg);
+        h.observe({{8,0,0},true},7,0.05,cfg);
         assert(h.candidate(cfg));
+        auto previous=cfg;previous.seconds=5.0;
+        assert(!h.candidate(previous));
         assert(std::abs(h.minimum.y)<1e-9);
         const auto age=h.age_s;
         h.pause("motion_unknown");

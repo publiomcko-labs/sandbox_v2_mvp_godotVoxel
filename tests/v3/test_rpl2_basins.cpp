@@ -78,7 +78,7 @@ int main(){
             assert(model.basins().empty());
         }
         assert(model.survey_reasons().contains("g20_temporal_candidate_selected"));
-        assert(model.last_temporal_candidate().age_s>=5.0-1e-9);
+        assert(model.last_temporal_candidate().age_s>=2.0-1e-9);
         assert(model.core().audit("hydro:water").exact());
         std::cout<<"G20_1_OPEN_CHANNEL_NO_OWNER_PASS\n";
     }
