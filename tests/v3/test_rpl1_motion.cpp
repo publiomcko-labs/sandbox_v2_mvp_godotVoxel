@@ -613,5 +613,37 @@ int main(){
         assert(at&&!at->floor);
         std::cout<<"G20_1_TEMPORAL_HISTORY_PASS\n";
     }
+    // Exercise the actual motion integration, not just the history object.
+    {
+        Core c(16,1);source(c);
+        auto floor=[](Vec3 p,std::uint64_t)->std::optional<double>{return p.y;};
+        const auto id=release(c,exit_at("g20-retention",{0,0.85,0},{0,-1,0}),floor);
+        MotionCore m(c);m.enable_stream_growth();
+        bool retained=false;
+        for(int i=0;i<240;++i){
+            m.step(0.05,7,floor);mass_ok(c);
+            if(m.retention_candidate(id)){retained=true;break;}
+        }
+        assert(retained);
+        const double age=m.state(id).retention.age_s;
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{
+            return std::nullopt;
+        };
+        for(int i=0;i<20;++i){
+            m.step(0.05,7,unknown);mass_ok(c);
+            assert(!m.retention_candidate(id));
+            assert(m.state(id).retention.age_s==age);
+        }
+        m.step(0.05,7,floor);
+        assert(m.state(id).retention.age_s==age);
+        assert(m.retention_candidate(id));
+        m.invalidate_retention(8);
+        assert(!m.retention_candidate(id));
+        m.step(0.05,8,floor);
+        assert(!m.retention_candidate(id));
+        assert(m.state(id).retention.age_s==0);
+        mass_ok(c);
+        std::cout<<"G20_1_MOTION_RETENTION_PASS\n";
+    }
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
 }

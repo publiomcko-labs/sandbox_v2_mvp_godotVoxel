@@ -165,7 +165,18 @@ public:
     const RetentionConfig& retention_config()const{return retention_config_;}
     bool retention_candidate(std::uint64_t id)const{
         const auto it=states_.find(id);
-        return it!=states_.end()&&it->second.retention.candidate(retention_config_);
+        if(it==states_.end())return false;
+        const auto& s=it->second;
+        return (s.phase==MotionPhase::Active||
+                s.phase==MotionPhase::SettlingCandidate)&&
+               s.retention.candidate(retention_config_);
+    }
+    void invalidate_retention(std::uint64_t revision){
+        for(auto& [id,state]:states_){
+            (void)id;
+            if(state.retention.revision!=revision)
+                state.retention.pause("terrain_revision_pending");
+        }
     }
     MotionCore(const MotionCore&)=delete;
     MotionCore& operator=(const MotionCore&)=delete;
@@ -825,7 +836,9 @@ public:
             auto& state=states_.try_emplace(p.id).first->second;
             // Same physical jet grew; validate its new bottom without
             // double-counting the simulated interval or resetting its age.
-            if(stream_growth_enabled_&&grown_owners.contains(p.id))
+            if(stream_growth_enabled_&&grown_owners.contains(p.id)&&
+               (state.phase==MotionPhase::Active||
+                state.phase==MotionPhase::SettlingCandidate))
                 update_retention(state,p,revision,0.0,query);
         }
         report.spatial_cells=std::max(report.spatial_cells,births.cells());
@@ -953,6 +966,8 @@ public:
                 state.split_lineage_id=state.split_lineage_id?
                     state.split_lineage_id:id;
                 MotionState lower_state=state,upper_state=state;
+                lower_state.retention.revalidate("split_revalidate");
+                upper_state.retention.revalidate("split_revalidate");
                 lower_state.split_reference_position=lower.position_m;
                 upper_state.split_reference_position=upper.position_m;
                 *it=lower;
@@ -1004,6 +1019,8 @@ public:
             const auto lineage=state.split_lineage_id?
                 state.split_lineage_id:id;
             MotionState left_state=state,right_state=state;
+            left_state.retention.revalidate("split_revalidate");
+            right_state.retention.revalidate("split_revalidate");
             left_state.split_lineage_id=lineage;
             right_state.split_lineage_id=lineage;
             left_state.split_reference_position=left.position_m;

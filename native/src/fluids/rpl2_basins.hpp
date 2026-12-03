@@ -168,6 +168,11 @@ public:
     const Id& primary_id()const{return primary_id_;}
     std::uint64_t revision()const{return revision_;}
     int stress_scale()const{return stress_scale_;}
+    double simulated_seconds()const{return simulated_seconds_;}
+    const RetentionHistory& last_temporal_candidate()const{return last_temporal_candidate_;}
+    std::uint64_t last_temporal_parcel()const{return last_temporal_parcel_;}
+    Vec3 last_temporal_velocity()const{return last_temporal_velocity_;}
+    const r14::BedProof& last_temporal_bed()const{return last_temporal_bed_;}
     bool basin_dirty(const Id& owner)const{return dirty_basins_.contains(owner);}
     std::size_t pending_basins()const{return dirty_basins_.size();}
     std::uint64_t remapped_basins()const{return remapped_basins_;}
@@ -257,6 +262,7 @@ public:
     std::size_t on_edit(Vec3 center,double radius,bool add,
                         std::uint64_t revision,Sampler&& sample){
         revision_=revision;
+        motion_.invalidate_retention(revision);
         last_edit_tick_=tick_;
         last_survey_tick_.clear();
         r14_shared_cache_.reset_if_revision(revision);
@@ -362,9 +368,10 @@ public:
         using WorkKey=std::tuple<std::int32_t,std::int32_t,
                                  std::int32_t,std::uint64_t>;
         const auto patch_key=[&](const Parcel& p)->WorkKey{
-            return {static_cast<std::int32_t>(std::floor(p.position_m.x/4.0)),
-                    static_cast<std::int32_t>(std::floor(p.position_m.y/3.0)),
-                    static_cast<std::int32_t>(std::floor(p.position_m.z/4.0)),
+            const auto floor=motion_.state(p.id).retention.current;
+            return {static_cast<std::int32_t>(std::floor(floor.x/4.0)),
+                    static_cast<std::int32_t>(std::floor(floor.y/3.0)),
+                    static_cast<std::int32_t>(std::floor(floor.z/4.0)),
                     revision};
         };
         std::map<WorkKey,Litres> eligible_regions;
@@ -651,11 +658,7 @@ public:
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
             // 512 copies of a costly flood at the same terrain revision.
-            const auto key=std::make_tuple(
-                static_cast<std::int32_t>(std::floor(parcel.position_m.x/4.0)),
-                static_cast<std::int32_t>(std::floor(parcel.position_m.y/3.0)),
-                static_cast<std::int32_t>(std::floor(parcel.position_m.z/4.0)),
-                revision);
+            const auto key=patch_key(parcel);
             const auto attempt=last_survey_tick_.find(key);
             if(attempt!=last_survey_tick_.end() &&
                (attempt->second==std::numeric_limits<std::uint64_t>::max() ||
@@ -671,6 +674,9 @@ public:
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
             ++survey_reasons_["g20_temporal_candidate_selected"];
+            last_temporal_candidate_=state->second.retention;
+            last_temporal_parcel_=parcel.id;
+            last_temporal_velocity_=parcel.velocity_mps;
             // The witness must remain the same physical SDF point across
             // incremental retries. Tiny kinematic drift previously forced
             // fresh surveys on every attempt, while hundreds of parcels
@@ -706,6 +712,7 @@ public:
             auto& progress=r14_incremental_[key];
             auto survey=r14::certify(fixed_witness,revision,sample,
                                       witness,9.0,0.75,&progress);
+            last_temporal_bed_=survey.bed;
             if(survey.bed.known)
                 ++survey_reasons_["g20_connected_bed_confirmed"];
             else
@@ -945,6 +952,7 @@ public:
         result.consolidate_ms=std::chrono::duration<double,std::milli>(
             consolidated_at-absorbed_at).count();
         ++tick_;
+        simulated_seconds_+=dt;
         result.basin_count=basins_.size();
         result.parcel_count=core_.parcels().size();
         result.ledger_exact=core_.audit("hydro:water").exact()&&
@@ -1593,6 +1601,11 @@ private:
     std::map<Id,Litres> received_litres_;
     std::map<Id,std::map<Id,Litres>> received_from_outlet_;
     std::uint64_t revision_=0,tick_=0,next_basin_=1;
+    double simulated_seconds_=0;
+    RetentionHistory last_temporal_candidate_;
+    std::uint64_t last_temporal_parcel_=0;
+    Vec3 last_temporal_velocity_{};
+    r14::BedProof last_temporal_bed_;
     std::uint64_t coalesce_round_robin_=0;
     std::uint64_t last_edit_tick_=0;
     std::uint64_t last_openings_checked_revision_=

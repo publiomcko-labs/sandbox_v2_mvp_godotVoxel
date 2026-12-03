@@ -577,6 +577,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 item["g20_resets"]=static_cast<int64_t>(h.resets);
                 item["g20_revision"]=static_cast<int64_t>(h.revision);
                 item["g20_reason"]=String::utf8(h.reason);
+                item["g20_last_reset_reason"]=String::utf8(h.last_reset_reason);
                 item["g20_candidate"]=simulation.motion().retention_candidate(p.id);
             }
             parcels.push_back(item);
@@ -733,6 +734,22 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["revision"]=static_cast<int64_t>(simulation.revision());
         d["g20_retention_seconds"]=simulation.motion().retention_config().seconds;
         d["g20_tolerance_m"]=simulation.motion().retention_config().tolerance_m;
+        d["g20_simulated_seconds"]=simulation.simulated_seconds();
+        const auto& temporal=simulation.last_temporal_candidate();
+        Dictionary candidate;
+        candidate["id"]=static_cast<int64_t>(simulation.last_temporal_parcel());
+        candidate["revision"]=static_cast<int64_t>(temporal.revision);
+        candidate["age_s"]=temporal.age_s;
+        candidate["minimum"]=Vector3(temporal.minimum.x,temporal.minimum.y,temporal.minimum.z);
+        candidate["floor"]=Vector3(temporal.current.x,temporal.current.y,temporal.current.z);
+        const auto tv=simulation.last_temporal_velocity();
+        candidate["velocity"]=Vector3(tv.x,tv.y,tv.z);
+        candidate["last_reset_reason"]=String::utf8(temporal.last_reset_reason);
+        candidate["bed_known"]=simulation.last_temporal_bed().known;
+        candidate["bed_downward_open"]=simulation.last_temporal_bed().downward_open;
+        candidate["bed_reason"]=String::utf8(simulation.last_temporal_bed().reason.c_str());
+        candidate["bed_bottom_m"]=simulation.last_temporal_bed().bottom_m;
+        d["g20_last_candidate"]=candidate;
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());
         d["r14_pending_frontier_queue_cells"]=static_cast<int64_t>(

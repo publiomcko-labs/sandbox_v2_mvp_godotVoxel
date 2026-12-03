@@ -22,10 +22,16 @@ struct RetentionHistory {
     double age_s=0;
     std::uint64_t revision=0, resets=0;
     const char* reason="new";
+    const char* last_reset_reason="none";
     void pause(const char* why){
         current_known=false;
         current_floor=false;
         reason=why;
+    }
+    // A certified shape transition occupies no extra simulated interval.
+    // Require a new floor observation without discarding the prior clock.
+    void revalidate(const char* why){
+        current_floor=false;reason=why;
     }
     void observe(const RetentionObservation& at,std::uint64_t rev,double dt,
                  const RetentionConfig& config,bool component_changed=false){
@@ -38,7 +44,7 @@ struct RetentionHistory {
             reset="new_significant_minimum";
         if(reset){
             valid=true;revision=rev;minimum=at.lower;age_s=0;
-            ++resets;reason=reset;ever_floor=false;
+            ++resets;reason=reset;last_reset_reason=reset;ever_floor=false;
         }else{
             if(previous_known)age_s+=dt;
             reason=previous_known?"retaining":"resumed_known";
@@ -60,7 +66,8 @@ struct RetentionHistory {
         if(!a.valid||!b.valid||a.revision!=b.revision){
             auto h=a.valid?a:b;
             if(a.valid&&b.valid&&b.revision>a.revision)h=b;
-            h.age_s=0;++h.resets;h.pause("merge_unmatched_history");
+            h.age_s=0;++h.resets;h.last_reset_reason="merge_unmatched_history";
+            h.pause("merge_unmatched_history");
             return h;
         }
         auto h=a.minimum.y<=b.minimum.y?a:b;
@@ -69,9 +76,9 @@ struct RetentionHistory {
            a.current_known&&b.current_known&&a.current_floor&&b.current_floor){
             h.age_s=std::max(a.age_s,b.age_s);
         }else{
-            h.age_s=0;++h.resets;
+            h.age_s=0;++h.resets;h.last_reset_reason="merge_floor_change";
         }
-        h.pause("merge_revalidate");
+        h.revalidate("merge_revalidate");
         return h;
     }
 };

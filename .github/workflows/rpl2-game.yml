@@ -13,6 +13,7 @@ on:
       - 'godot/scripts/v3_runtime.gd'
       - 'godot/scenes/v3_rpl2_main.tscn'
       - 'godot/tests/rpl2_gpu_smoke.gd'
+      - 'godot/tests/rpl3_g20_temporal_gpu.gd'
       - 'scripts/rpl2-gpu-windows.ps1'
   workflow_dispatch:
 permissions:
@@ -122,8 +123,58 @@ jobs:
             native-build-manifest.json
             godot-rpl2-out.txt
             godot-rpl2-err.txt
-  real-gpu:
+  g20-temporal-real-gpu:
     needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: g20-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g20-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Prepare exact source and newly built native engine on GPU host
+        shell: pwsh
+        working-directory: g20-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive GPU required' }
+          $source='verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $source)) { throw 'Native DLL artifact missing' }
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item $source $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          $pin=Get-Content -LiteralPath verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:GITHUB_SHA) {
+            throw 'Native artifact compiled from different commit'
+          }
+          $hash=(Get-FileHash $dest -Algorithm SHA256).Hash
+          if ($hash -ne $pin.dll_sha256) { throw 'Native artifact DLL SHA mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Pinned engine bootstrap failed' }
+          $engineHash=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engineHash -ne $pin.godot_sha256) { throw 'Godot engine SHA mismatch' }
+          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$hash godot=$engineHash"
+      - name: G20.1 real GPU temporal floor and F9
+        shell: pwsh
+        working-directory: g20-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ./scripts/rpl2-gpu-windows.ps1 -TemporalFocal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl3-g20-real-gpu-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/*.json
+            g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/*.txt
+            !g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/worlds/**
+  real-gpu:
+    needs: [native-windows, g20-temporal-real-gpu]
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 18
     steps:

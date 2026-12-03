@@ -33,6 +33,26 @@ static auto bowl=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
     return p.y-floor;
 };
 int main(){
+    // An unbounded flat channel can qualify temporally, but cannot mint
+    // a finite reservoir from the investigation horizon.
+    {
+        auto model=system();
+        auto flat=[](Vec3 p,std::uint64_t)->std::optional<double>{return p.y;};
+        auto o=test_lip(model);
+        model.core().add_opening(o);
+        assert(model.step(0.05,7,flat).ledger_exact);
+        model.core().close_opening(o.id);
+        for(int i=0;i<260;++i){
+            const auto step=model.step(0.05,7,flat);
+            assert(step.ledger_exact);
+            assert(model.basins().empty());
+        }
+        assert(model.survey_reasons().contains("g20_temporal_candidate_selected"));
+        assert(model.last_temporal_candidate().age_s>=5.0-1e-9);
+        assert(model.core().audit("hydro:water").exact());
+        std::cout<<"G20_1_OPEN_CHANNEL_NO_OWNER_PASS\n";
+    }
+
     // G19: certified capacity saturation changes geometry CPU scheduling,
     // not physical capacity or allowable spill. Four turns retain exactly
     // the prior number of bounded surveys, with at least one independent
