@@ -111,7 +111,54 @@ static void separate_same_patch(){
     assert(model.core().reservoir(first.id).litres>0&&model.core().reservoir(second.id).litres>0);
     std::cout<<"G20_SAME_PATCH_INDEPENDENT_CUPS_PASS\n";
 }
+// A parcel has travelled over a wide bed: the historical minimum still
+// points to the left tile although its current floor is in the next tile.
+// The same known-free floor witnesses must certify distinct reciprocal
+// tiles after the duplicate recovery, not repeat the old owner.
+static void adjacent_tile_reanchor(){
+    using namespace sandbox::rpl::r14;
+    auto valley=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min(p.y,4.5-std::abs(p.z));
+    };
+    RetentionHistory history;
+    history.valid=history.current_known=history.current_floor=true;
+    history.revision=7;history.age_s=10;
+    history.minimum={-6,0,0.1};history.current={2,0,0.1};
+    G20RuntimeCertificate prior;
+    RevisionCache cache;
+    for(int i=0;i<500&&prior.geometry.retained.capacity.size()<2;++i){
+        cache.next_frame(1800);
+        prior.tracked(history.current+Vec3{0,0.045,0},&history,7,valley,cache);
+    }
+    assert(prior.minimum_used&&prior.geometry.retained.virtual_partition);
+    assert(g20_tile_of(prior.geometry.closed.anchor)!=g20_tile_of(history.current));
+    bool adjacent=false;
+    for(const auto& f:prior.geometry.retained.virtual_faces)
+        if(g20_tile_of({f.outside[0],f.outside[1],f.outside[2]})==g20_tile_of(history.current))adjacent=true;
+    assert(adjacent);
+    cache.next_frame(1800);
+    const auto seed=g20_adjacent_tile_seed(history,7,valley,cache);
+    assert(seed&&g20_tile_of(*seed)==g20_tile_of(history.current));
+    G20RuntimeCertificate next;next.forced_tile_anchor=*seed;
+    for(int i=0;i<500&&next.geometry.retained.capacity.size()<2;++i){
+        cache.next_frame(1800);next.tracked(*seed,&history,7,valley,cache);
+    }
+    assert(next.seed_reason=="current_adjacent_tile_sdf"&&!next.minimum_used);
+    assert(next.geometry.retained.virtual_partition&&next.geometry.retained.certified());
+    assert(g20_tile_of(next.geometry.closed.anchor)==g20_tile_of(history.current));
+    assert(!g20_domains_overlap(prior.geometry.retained,g20_horizontal_spacing,
+        next.geometry.retained,g20_horizontal_spacing));
+    const auto sections=g20_match_virtual_faces(prior.geometry.retained,next.geometry.retained,g20_horizontal_spacing);
+    assert(!sections.empty());
+    // UNKNOWN cannot be turned into a tile seed.
+    RevisionCache unknown_cache;unknown_cache.next_frame(1800);
+    auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+    assert(!g20_adjacent_tile_seed(history,7,unknown,unknown_cache));
+    std::cout<<"G20_ADJACENT_TILE_REANCHOR_PASS sections="<<sections.size()<<"\n";
+}
 int main(){
+    adjacent_tile_reanchor();
     natural_valley_merge();
     separate_same_patch();
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;

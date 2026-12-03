@@ -18,6 +18,37 @@ inline const char* g20_verdict_name(CutVerdict v){
     return "PENDING";
 }
 
+// Canonical tile identity is geometric, not a scheduling patch key.
+inline std::pair<int,int> g20_tile_of(Vec3 p){
+    return {g20_tile_index(static_cast<int>(std::floor(p.x/g20_horizontal_spacing))),
+            g20_tile_index(static_cast<int>(std::floor(p.z/g20_horizontal_spacing)))};
+}
+// A retained parcel can have a perfectly valid historical minimum in
+// another tile. After an overlapping certificate, use its CURRENT known
+// floor to seed the adjacent tile, not the already-owned minimum.
+// The caller must have found a certified virtual face into this tile.
+// No owner is created here; the subsequent flood, overlap and intake
+// gates still decide whether any litres may be stored.
+template<class Sampler>
+std::optional<Vec3> g20_adjacent_tile_seed(const RetentionHistory& h,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    if(!h.valid||!h.current_known||!h.current_floor||h.revision!=rev||
+       !h.current.finite())return std::nullopt;
+    const double s=g20_horizontal_spacing;
+    const int ix=static_cast<int>(std::floor(h.current.x/s));
+    const int iz=static_cast<int>(std::floor(h.current.z/s));
+    const Vec3 from=h.current+Vec3{0,0.045,0};
+    const Vec3 to{(ix+0.5)*s,from.y,(iz+0.5)*s};
+    const int n=std::max(1,static_cast<int>(std::ceil((to-from).norm()/0.035)));
+    for(int j=0;j<=n;++j){
+        const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/n),rev,sdf);
+        if(!v||*v<=g20_cut_margin)return std::nullopt;
+    }
+    const auto floor=g20_column_floor(to,rev,sdf,cache);
+    if(!floor||std::abs(*floor-h.current.y)>0.025)return std::nullopt;
+    return Vec3{to.x,*floor+0.045,to.z};
+}
+
 struct G20BedCursor {
     Vec3 seed{},minimum{};
     std::vector<Vec3> queue;
@@ -309,7 +340,9 @@ struct G20RuntimeCertificate {
         if(!selected){
             seed=witness;revision=rev;query_base=cache.queries();hit_base=cache.cache_hits();
             seed_reason="current_witness";
-            if(history){
+            // An explicitly reanchored tile uses the proved current seed.
+            // Historical minima cannot pull it back across the tile face.
+            if(history && !forced_tile_anchor){
                 auto minimum=g20_connected_minimum(*history,rev,sdf,cache);
                 if(minimum){seed=*minimum+Vec3{0,0.008,0};minimum_used=true;seed_reason="historical_minimum_sdf_connected";}
                 else if(history->current_known && history->current_floor){
@@ -320,6 +353,7 @@ struct G20RuntimeCertificate {
                 }
             }
             if(forced_tile_anchor){
+                if(history)seed_reason="current_adjacent_tile_sdf";
                 const auto tile=*forced_tile_anchor;
                 bed_cursor.fixed_tile=std::make_pair(
                     g20_tile_index(static_cast<int>(std::floor(tile.x/g20_horizontal_spacing))),

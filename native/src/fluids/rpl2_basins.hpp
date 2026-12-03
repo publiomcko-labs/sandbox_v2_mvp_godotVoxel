@@ -1151,6 +1151,38 @@ public:
             }
             if(duplicate){
                 ++survey_reasons_["already_owned"];
+                // On broad flat beds the historical minimum can remain in
+                // an already-owned tile for minutes while the actual water
+                // has moved across its virtual face. Repeating the same
+                // retained C(h) cannot form the intervening component.
+                const auto& history=state->second.retention;
+                const auto target=r14::g20_tile_of(history.current);
+                if(cert.virtual_partition && !progress.forced_tile_anchor &&
+                   history.current_known && history.current_floor &&
+                   target!=r14::g20_tile_of(progress.geometry.closed.anchor)){
+                    bool adjacent=false;
+                    for(const auto& [owner,owned]:basins_){
+                        if(dirty_basins_.contains(owner)||!owned.geometry.virtual_partition||
+                           core_.reservoir(owner).material!=parcel.material)continue;
+                        for(const auto& face:owned.geometry.virtual_faces){
+                            const Vec3 outside{face.outside[0],face.outside[1],face.outside[2]};
+                            const Vec3 inside{face.inside[0],face.inside[1],face.inside[2]};
+                            if(r14::g20_tile_of(outside)==target && r14::g20_tile_of(inside)!=target){
+                                adjacent=true;break;
+                            }
+                        }
+                        if(adjacent)break;
+                    }
+                    if(adjacent){
+                        if(auto seed=r14::g20_adjacent_tile_seed(history,revision,sample,witness)){
+                            progress=r14::G20RuntimeCertificate{};
+                            progress.forced_tile_anchor=*seed;
+                            r14_witness_origins_[key]=*seed;
+                            r14_pending_keys_.insert(key);
+                            ++survey_reasons_["g20_duplicate_adjacent_tile_reanchor"];
+                        }else ++survey_reasons_["g20_adjacent_tile_seed_pending"];
+                    }
+                }
                 ++parcel_index;continue;
             }
             const Id bid="rpl:basin:"+std::to_string(next_basin_++);
