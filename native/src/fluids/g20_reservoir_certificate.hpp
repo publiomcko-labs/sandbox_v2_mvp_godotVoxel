@@ -2,6 +2,7 @@
 // G20.2 bridge from revisioned SDF geometry to reservoir certificates.
 // No owner, volume debit, terrain edit or hydraulic transfer occurs here.
 #include "g20_cut_geometry.hpp"
+#include <chrono>
 
 namespace sandbox::rpl::r14 {
 
@@ -213,6 +214,7 @@ struct G20Diagnostic {
     int target_cm=10,increment_cm=10,closed_cm=0,open_cm=-1,radius=0;
     std::size_t queries=0,cache_hits=0,nodes=0,queue=0,steps=0,expansions=0,starts=0,frontier_expansions=0;
     std::uint64_t attempts=0;
+    double work_ms=0,started_sim_s=-1;
     Litres capacity_litres=0;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -227,7 +229,9 @@ struct G20RuntimeCertificate {
     bool selected=false,minimum_used=false,finite_ceiling=false;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
-    std::size_t query_base=0,hit_base=0;
+    std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
+    double work_ms=0,started_sim_s=-1;
+    void begin(double sim_s){if(started_sim_s<0)started_sim_s=sim_s;}
     G20Diagnostic diagnostic(const RevisionCache& cache) const {
         G20Diagnostic d;
         d.initialized=geometry.initialized;d.minimum_used=minimum_used;d.seed_reason=seed_reason;
@@ -242,12 +246,26 @@ struct G20RuntimeCertificate {
         d.queue=geometry.trial.queue.size();d.steps=geometry.active_cm?geometry.trial.steps:geometry.closed.steps;
         d.expansions=geometry.expansions;d.starts=geometry.trial_starts;
         d.frontier_expansions=geometry.frontier_expansions;d.attempts=geometry.search.attempts;
-        d.queries=cache.queries()>=query_base?cache.queries()-query_base:cache.queries();
-        d.cache_hits=cache.cache_hits()>=hit_base?cache.cache_hits()-hit_base:cache.cache_hits();
+        (void)cache;
+        d.queries=own_queries;d.cache_hits=own_hits;
+        d.work_ms=work_ms;d.started_sim_s=started_sim_s;
         d.capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
         d.cuts=geometry.search.cuts;return d;
     }
     void rebind_revision(std::uint64_t rev){revision=rev;geometry.revision=rev;query_base=0;hit_base=0;}
+    template<class Sampler>
+    SurveyResult tracked(Vec3 witness,const RetentionHistory* history,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        const auto start=std::chrono::steady_clock::now();
+        const auto q=cache.queries(),h=cache.cache_hits();
+        auto result=advance(witness,history,rev,sdf,cache,recertify_top);
+        own_queries+=cache.queries()>=q?cache.queries()-q:cache.queries();
+        own_hits+=cache.cache_hits()>=h?cache.cache_hits()-h:cache.cache_hits();
+        work_ms+=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-start).count();
+        return result;
+    }
     template<class Sampler>
     SurveyResult advance(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
@@ -263,9 +281,8 @@ struct G20RuntimeCertificate {
                 else if(history->current_known && history->current_floor){
                     seed=history->current+Vec3{0,0.008,0};seed_reason="current_floor_fallback";
                 }
-                if(cache.pending_budget()||cache.pending_unknown()){
-                    out.status=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";
-                    state=out.status;return out;
+                if(cache.pending_budget()){
+                    out.status="PENDING_BUDGET";state=out.status;return out;
                 }
             }
             selected=true;

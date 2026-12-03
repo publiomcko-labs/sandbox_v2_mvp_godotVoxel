@@ -18,3 +18,6 @@ Vertical policy 47119045739 GCC/MSVC PASS. Implementada prova 3D adaptativa com 
 
 ## Geometria focal comprovada; integração em andamento
 Action 47120365028 GCC/MSVC PASS: shallow 6:7, 103L, 11.483 queries; ascending 135:136, 5 expansões, 67.127 queries e 136.837 hits; UNKNOWN/caverna PASS. Introduzida ponte G20RuntimeCertificate, leito conectado de baixa cota, seed histórico validado e extensão interior de carga para soleira (ainda não integrada ao owner e não validada). Próxima ação: conectar ReserviorSystem e testes de demanda/overflow, corrigir e compilar.
+
+## Runtime candidato
+G20.2 ligada à seleção temporal, criação de owner pelo primeiro prefixo, expansão somente saturada, mouth certificado por seção e carga, índice Y independente, recertificação até cota absoluta anterior e dormência. Ainda não aprovada: testes antigos que exigem expansão especulativa/soleira com 1L são semanticamente incompatíveis com demanda e serão requalificados com entrada real, sem reduzir gates físicos. F9/F10 e GPU focal ainda pendentes. Corrigido C4456 MSVC da geometria (47121430762).

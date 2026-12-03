@@ -6,6 +6,7 @@
 #include "rpl0_static_adapter.hpp"
 #include "dfl4_domain.hpp"
 #include "rpl3_adaptive_certificate.hpp"
+#include "g20_reservoir_certificate.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +33,8 @@ struct Basin {
     std::size_t r14_sdf_queries=0,r14_cache_hits=0;
     double r14_bed_m=0;
     std::vector<r14::SillProof> r14_outlets;
+    r14::G20Diagnostic g20;
+    double g20_formed_sim_s=0;
 };
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
@@ -67,15 +70,17 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
 }
 inline void index_certified_basin(Basin& basin){
     basin.connected_index.clear();
-    basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
-                                 basin.geometry.wet_connected_cells.end());
+    if(!basin.g20.initialized)
+        basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
+                                     basin.geometry.wet_connected_cells.end());
     const auto& cert=basin.geometry;
     for(std::size_t i=0;i<cert.slices.size();++i){
         if(cert.open_boundary && cert.state!="r14_spill_bounded" &&
            i+1==cert.slices.size())break;
         const auto& slice=cert.slices[i];
         const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
-        const auto y=static_cast<int>(std::llround(sy));
+        const auto y=basin.g20.initialized?static_cast<int>(i):
+            static_cast<int>(std::llround(sy));
         for(const auto& [wx,wz]:slice.centers_xz){
             const auto x=static_cast<int>(std::llround(
                 (wx-basin.anchor.x)/basin.spacing_m));
@@ -180,25 +185,46 @@ public:
     const std::string& last_survey_reason()const{return last_survey_reason_;}
     Vec3 last_survey_position()const{return last_survey_position_;}
     std::size_t last_survey_probes()const{return last_survey_probes_;}
-    std::size_t r14_active_components()const{return r14_incremental_.size();}
+    const r14::G20Diagnostic& g20_last_cut()const{return g20_last_cut_;}
+    std::size_t g20_dormant_owners()const{
+        std::size_t n=0;
+        for(const auto& [id,p]:g20_owner_progress_){
+            (void)p;
+            if(basins_.contains(id) && !dirty_basins_.contains(id)){
+                const auto& owner=core_.reservoir(id);
+                if(owner.litres<owner.capacity.maximum())++n;
+            }
+        }
+        return n;
+    }
+    std::size_t r14_active_components()const{return r14_incremental_.size()+g20_owner_progress_.size();}
     std::size_t r14_pending_queue_cells()const{
         std::size_t n=0;
         for(const auto& [key,p]:r14_incremental_){
-            (void)key;n+=p.coarse.queue.size()+p.fine.queue.size();
+            (void)key;n+=(p.geometry.trial.queue.size());
+        }
+        for(const auto& [id,p]:g20_owner_progress_){
+            (void)id;n+=(p.geometry.trial.queue.size());
         }
         return n;
     }
     std::size_t r14_visited_cells()const{
         std::size_t n=0;
         for(const auto& [key,p]:r14_incremental_){
-            (void)key;n+=p.coarse.visited.size()+p.fine.visited.size();
+            (void)key;n+=(p.geometry.closed.visited.size()+p.geometry.trial.visited.size());
+        }
+        for(const auto& [id,p]:g20_owner_progress_){
+            (void)id;n+=(p.geometry.closed.visited.size()+p.geometry.trial.visited.size());
         }
         return n;
     }
     std::size_t r14_resumed_steps()const{
         std::size_t n=0;
         for(const auto& [key,p]:r14_incremental_){
-            (void)key;n+=p.coarse.steps_total+p.fine.steps_total;
+            (void)key;n+=(p.geometry.active_cm?p.geometry.trial.steps:p.geometry.closed.steps);
+        }
+        for(const auto& [id,p]:g20_owner_progress_){
+            (void)id;n+=(p.geometry.active_cm?p.geometry.trial.steps:p.geometry.closed.steps);
         }
         return n;
     }
@@ -267,14 +293,26 @@ public:
         last_survey_tick_.clear();
         r14_shared_cache_.reset_if_revision(revision);
         r14_witness_origins_.clear();r14_pending_keys_.clear();
+        auto old_owner_regions=std::move(r14_pending_owner_);
         r14_pending_owner_.clear();
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
         r14_basin_caches_.clear();r14_basin_incremental_.clear();
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
         for(const auto& [id,basin]:basins_){
-            if((center-basin.anchor).norm()<=18.0+radius){
+            // Include the complete surveyed XZ window and any in-flight
+            // outward profile, not just the historical 18m anchor ball.
+            double reach=18.0;
+            if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
+                reach=std::max(reach,static_cast<double>(std::max(
+                    p->second.geometry.closed.radius,p->second.geometry.trial.radius))*
+                    basin.spacing_m*1.42+3.0);
+            }
+            reach=std::max(reach,static_cast<double>(basin.r14_rectangle_radius)*
+                basin.spacing_m*1.42+3.0);
+            if(std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius){
                 dirty_basins_.insert(id);
+                g20_owner_progress_.erase(id);
                 failed_remap_revision_.erase(id);
                 unknown_remap_retry_.erase(id);
                 for(const auto& outlet:basin.outlets){
@@ -282,6 +320,14 @@ public:
                     r14_uncrossed_invalid_.erase(outlet);
                     r14_uncrossed_litres_.erase(outlet);
                 }
+            }else if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
+                // Local proof survives a geographically disjoint normal edit.
+                p->second.rebind_revision(revision);
+                for(const auto& [key,owner]:old_owner_regions)
+                    if(owner==id){
+                        auto fresh=key;std::get<3>(fresh)=revision;
+                        r14_pending_owner_.emplace(fresh,id);
+                    }
             }
         }
         if(add)return 0; // never emit from a solid addition
@@ -412,16 +458,15 @@ public:
         // work slots to this pending owner, without increasing the per-tick
         // CPU budget or authorizing extra capacity or spill. The fourth
         // tick still surveys a mobile region so new valleys cannot starve.
-        bool pending_capacity_full=false;
-        for(const auto& [key,bid]:r14_pending_owner_){
-            if(std::get<3>(key)!=revision || !basins_.contains(bid))
-                continue;
+        std::map<Id,int> demanded_owners;
+        for(const auto& [bid,progress]:g20_owner_progress_){
+            if(progress.revision!=revision || !basins_.contains(bid) ||
+               dirty_basins_.contains(bid))continue;
             const auto& owner=core_.reservoir(bid);
-            if(r14_capacity_exhausted(owner.litres,
-                                      owner.capacity.maximum())){
-                pending_capacity_full=true;break;
-            }
+            if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))
+                demanded_owners.emplace(bid,0);
         }
+        const bool pending_capacity_full=!demanded_owners.empty();
         if(pending_capacity_full){
             ++survey_reasons_["r14_retained_capacity_saturated_ticks"];
             if(!r14_parcel_region_turn(tick_,pending_capacity_full)){
@@ -446,6 +491,10 @@ public:
                 Vec3 from,to,direction;
                 double y=0;
             };
+            if(discovered.g20.initialized){
+                if(spill)result.opened+=install_g20_lips(discovered,revision);
+                return;
+            }
             std::vector<PhysicalLip> proved;
             for(std::size_t edge_i=0;
                 spill&&edge_i<cert.spill_edges.size();++edge_i){
@@ -578,7 +627,8 @@ public:
             // wet domain, and positive SDF along the short contact segment.
             bool accepted=false;
             for(auto& [bid,basin]:basins_){
-                if(core_.reservoir(bid).material!=parcel.material)continue;
+                if(dirty_basins_.contains(bid) ||
+                   core_.reservoir(bid).material!=parcel.material)continue;
                 // Physically un-departed liquid may fall back into its
                 // own real wet component. Retain mass and mark the mouth
                 // invalid, not as a legitimate external return receipt.
@@ -592,7 +642,9 @@ public:
                 // contact above the physical bottom. An empty 20L cold
                 // basin must not stay forever unable to absorb its own
                 // wet arrivals due to probing the solid at its C(0) level.
-                if(!certify_basin_intake(parcel.position_m,
+                if(basin.g20.initialized){
+                    if(!g20_intake(basin,parcel.position_m,receiver.head(),revision,sample))continue;
+                }else if(!certify_basin_intake(parcel.position_m,
                                          receiver.head(),revision,sample,
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07))
@@ -710,8 +762,21 @@ public:
             auto& witness=r14_shared_cache_;
             witness.next_frame(1800);
             auto& progress=r14_incremental_[key];
-            auto survey=r14::certify(fixed_witness,revision,sample,
-                                      witness,9.0,0.75,&progress);
+            progress.begin(simulated_seconds_);
+            r14::SurveyResult survey;
+            if(progress.geometry.retained.capacity.size()>=2 &&
+               progress.geometry.retained.state=="r14_retained_pending" &&
+               progress.geometry.last==r14::CutVerdict::Closed){
+                // The first closed capacity is already sufficient to form
+                // a receiver; never expand merely because contact is pending.
+                survey.domain=progress.geometry.retained;survey.bed=progress.bed;
+                survey.spacing_m=r14::g20_horizontal_spacing;survey.revision=revision;
+                survey.status="PENDING_G20_DEMAND";
+                survey.rectangle_radius=static_cast<std::size_t>(progress.geometry.closed.radius);
+                survey.queries=witness.queries();survey.cache_hits=witness.cache_hits();
+            }else survey=progress.tracked(fixed_witness,&state->second.retention,
+                                         revision,sample,witness);
+            g20_last_cut_=progress.diagnostic(witness);
             last_temporal_bed_=survey.bed;
             if(survey.bed.known)
                 ++survey_reasons_["g20_connected_bed_confirmed"];
@@ -735,21 +800,18 @@ public:
                    survey.status=="PENDING_EXPANDED_FRONT" ||
                    survey.status=="PENDING_DOMAIN_BUDGET" ||
                    survey.status=="PENDING_EXTERNAL" ||
-                   survey.status=="PENDING_FINE_VERIFICATION")
+                   survey.status=="PENDING_FINE_VERIFICATION" ||
+                   survey.status=="PENDING_UNKNOWN" ||
+                   survey.status=="PENDING_G20_BRACKET" ||
+                   survey.status=="PENDING_OPEN_FRONTIER" ||
+                   survey.status=="PENDING_CONNECTED_BED")
                     r14_pending_keys_.insert(key);
                 else r14_pending_keys_.erase(key);
                 if(survey.status=="PENDING_UNKNOWN")++result.unknown;
                 ++parcel_index;continue;
             }
-            if(survey.certified()){
-                r14_pending_keys_.erase(key);
-                r14_witness_origins_.erase(key);
-                r14_incremental_.erase(key);
-                r14_incremental_last_tick_.erase(key);
-                last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
-            }
             const bool retained=survey.retained_certified();
-            const auto bottom=survey.bed.bottom_m+0.055;
+            const auto bottom=survey.domain.bottom_m;
             auto cert=std::move(survey.domain);
             // The survey horizon is NEVER a fictitious rim. Prove an
             // actual rock-supported spill before minting a basin owner.
@@ -768,7 +830,10 @@ public:
             bool duplicate=false;
             for(const auto& [bid,basin]:basins_){
                 (void)bid;
-                if(inside_connected(basin,parcel.position_m)){
+                if(inside_connected(basin,parcel.position_m) ||
+                   (progress.geometry.initialized &&
+                    inside_connected(basin,progress.geometry.closed.anchor+
+                        Vec3{0,0.04,0},0.8))){
                     duplicate=true;break;
                 }
             }
@@ -786,7 +851,7 @@ public:
             reservoir.capacity=Capacity(std::move(knots));
             reservoir.litres=0;reservoir.terrain_revision=revision;
             Basin basin;
-            basin.id=bid;basin.anchor=fixed_witness;
+            basin.id=bid;basin.anchor=progress.geometry.closed.anchor;
             basin.bottom_m=bottom;basin.spill_m=cert.spill_head_m;
             basin.revision=revision;basin.geometry=cert;
             basin.spacing_m=survey.spacing_m;
@@ -798,14 +863,12 @@ public:
             basin.r14_sdf_queries=survey.queries;
             basin.r14_cache_hits=survey.cache_hits;
             basin.r14_outlets=std::move(survey.candidates);
+            basin.g20=progress.diagnostic(witness);
+            basin.g20_formed_sim_s=simulated_seconds_;
             index_certified_basin(basin);
             // A partial C(h) can accept only SDF-connected water within
             // its proved retained slices, never the unresolved spill layer.
-            if(retained &&
-               (parcel.position_m.y>cert.top_m+0.25 ||
-                !inside_connected(basin,parcel.position_m) ||
-                !certify_basin_intake(parcel.position_m,cert.top_m,
-                                      revision,sample,0.015))){
+            if(!g20_intake(basin,parcel.position_m,cert.top_m,revision,sample)){
                 ++survey_reasons_["r14_retained_contact_pending"];
                 // The lower slices are valid but THIS parcel has not met
                 // them. Keep completing the upper survey without imposing
@@ -830,100 +893,73 @@ public:
             auto& discovered=placed->second;
             if(retained){
                 r14_pending_owner_[key]=bid;
-                r14_pending_keys_.insert(key);
+                g20_owner_progress_.emplace(bid,std::move(progress));
                 ++survey_reasons_["r14_retained_owner_formed"];
             }
+            r14_pending_keys_.erase(key);
+            r14_witness_origins_.erase(key);
+            r14_incremental_.erase(key);
+            r14_incremental_last_tick_.erase(key);
+            last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
             install_lips(bid,discovered,cert,spill,closed);
             if(!erased)++parcel_index;
         }
-        // Advance one revisioned provisional owner's unresolved higher
-        // domain independently of mobile parcels. Exact retained litres
-        // stay in Core; only a fully proved sill can install an outlet.
-        if(!r14_pending_owner_.empty() &&
-           r14_owner_region_turn(tick_,pending_capacity_full)){
-            if(pending_capacity_full && tick_%4!=0)
-                ++survey_reasons_["r14_capacity_pressure_owner_turns"];
-            const auto turn=r14_fair_pending_turn(
-                r14_pending_owner_,r14_last_pending_owner_);
-            const auto key=turn->first;
-            const Id bid=turn->second;
+        // G20.2: no speculative C(h) growth. An unsaturated cold owner
+        // retains its proof with ZERO periodic survey or head changes.
+        if(!demanded_owners.empty() && r14_owner_region_turn(tick_,pending_capacity_full)){
+            if(tick_%4!=0)++survey_reasons_["r14_capacity_pressure_owner_turns"];
+            const auto turn=r14_fair_pending_turn(demanded_owners,r14_last_pending_owner_);
+            const Id bid=turn->first;
             ++survey_reasons_["r14_pending_owner_fair_turns"];
-            const auto origin=r14_witness_origins_.find(key);
-            const auto progress=r14_incremental_.find(key);
-            if(!basins_.contains(bid) ||
-               origin==r14_witness_origins_.end() ||
-               progress==r14_incremental_.end() ||
-               std::get<3>(key)!=revision){
-                r14_pending_owner_.erase(key);
-            }else{
-                r14_shared_cache_.next_frame(1800);
-                const auto survey=r14::certify(origin->second,revision,sample,
-                    r14_shared_cache_,9.0,0.75,&progress->second);
-                ++survey_reasons_["r14_retained_owner_resumes"];
-                auto& basin=basins_.at(bid);
-                const auto& receiver=core_.reservoir(bid);
-                const auto& cert=survey.domain;
-                // A provisional reservoir can acquire additional measured
-                // C(h) while its higher exterior/sill remains UNKNOWN or
-                // CPU-deferred. Never install a lip from such a prefix.
-                // Require identical previously certified lower layers:
-                // changing resolution or losing a layer is NOT extension.
-                if(survey.retained_certified() &&
-                   basin.geometry.state=="r14_retained_pending" &&
-                   std::abs(basin.spacing_m-survey.spacing_m)<1e-9 &&
-                   std::abs(basin.bottom_m-
-                            (survey.bed.bottom_m+0.055))<1e-7 &&
-                   r14_same_retained_prefix(basin.geometry,cert) &&
-                   cert.capacity.back().litres>=receiver.litres){
-                    std::vector<CapacityPoint> additional;
-                    additional.reserve(cert.capacity.size());
-                    for(const auto& point:cert.capacity)
-                        additional.push_back({point.head_m,point.litres});
-                    core_.revise_capacity(
-                        bid,Capacity(std::move(additional)),revision);
-                    basin.geometry=cert;
-                    basin.spill_m=cert.spill_head_m; // provisional upper bound
-                    basin.r14_status=survey.status;
-                    basin.r14_pending_fronts=survey.pending_fronts;
-                    basin.r14_rectangle_radius=survey.rectangle_radius;
-                    basin.r14_sdf_queries=survey.queries;
-                    basin.r14_cache_hits=survey.cache_hits;
-                    index_certified_basin(basin);
-                    ++survey_reasons_["r14_retained_owner_capacity_extended"];
-                }else if(survey.retained_certified() &&
-                         cert.capacity.size()>basin.geometry.capacity.size()){
-                    ++survey_reasons_["r14_retained_prefix_not_compatible"];
-                }
-                if(survey.certified() && cert.certified() &&
-                   cert.capacity.size()>=2){
-                    if(cert.capacity.back().litres>=receiver.litres){
-                        std::vector<CapacityPoint> knots;
-                        for(const auto& point:cert.capacity)
-                            knots.push_back({point.head_m,point.litres});
-                        core_.revise_capacity(bid,Capacity(std::move(knots)),
-                                              revision);
-                        basin.geometry=cert;
-                        basin.bottom_m=survey.bed.bottom_m+0.055;
-                        basin.spill_m=cert.spill_head_m;
-                        basin.spacing_m=survey.spacing_m;
-                        basin.r14_status=survey.status;
-                        basin.r14_outlets=survey.candidates;
-                        basin.r14_pending_fronts=survey.pending_fronts;
-                        index_certified_basin(basin);
-                        const bool spill=cert.physical_sill &&
-                            !cert.spill_edges.empty();
-                        const bool closed=!cert.open_boundary;
-                        install_lips(bid,basin,cert,spill,closed);
-                        ++survey_reasons_["r14_retained_owner_upgraded"];
-                        r14_pending_owner_.erase(key);
-                        r14_pending_keys_.erase(key);
-                        r14_incremental_.erase(key);
-                        r14_incremental_last_tick_.erase(key);
-                        r14_witness_origins_.erase(key);
-                    }else{
-                        ++survey_reasons_["r14_retained_upgrade_capacity_pending"];
+            auto& progress=g20_owner_progress_.at(bid);
+            auto& basin=basins_.at(bid);
+            const auto& receiver=core_.reservoir(bid);
+            r14_shared_cache_.next_frame(1800);
+            auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_);
+            g20_last_cut_=progress.diagnostic(r14_shared_cache_);
+            basin.g20=g20_last_cut_;
+            basin.r14_status=survey.status;
+            basin.r14_pending_fronts=survey.pending_fronts;
+            basin.r14_rectangle_radius=survey.rectangle_radius;
+            basin.r14_sdf_queries=survey.queries;
+            basin.r14_cache_hits=survey.cache_hits;
+            ++survey_reasons_["r14_retained_owner_resumes"];
+            const auto& cert=survey.domain;
+            const bool strict_extension=r14_same_retained_prefix(basin.geometry,cert);
+            bool same_prefix=cert.capacity.size()==basin.geometry.capacity.size() &&
+                cert.slices.size()==basin.geometry.slices.size();
+            if(same_prefix){
+                for(std::size_t i=0;i<cert.capacity.size();++i)
+                    if(cert.capacity[i].head_m!=basin.geometry.capacity[i].head_m ||
+                       cert.capacity[i].litres!=basin.geometry.capacity[i].litres)
+                        same_prefix=false;
+                for(std::size_t i=0;i<cert.slices.size();++i)
+                    if(cert.slices[i].centers_xz!=basin.geometry.slices[i].centers_xz)
+                        same_prefix=false;
+            }
+            if((survey.retained_certified()||survey.certified()) && cert.certified() &&
+               (strict_extension || (survey.certified()&&same_prefix)) &&
+               cert.capacity.back().litres>=receiver.litres){
+                std::vector<CapacityPoint> knots;
+                for(const auto& point:cert.capacity)knots.push_back({point.head_m,point.litres});
+                core_.revise_capacity(bid,Capacity(std::move(knots)),revision);
+                basin.geometry=cert;
+                basin.spill_m=cert.spill_head_m;
+                basin.r14_outlets=survey.candidates;
+                basin.revision=revision;
+                index_certified_basin(basin);
+                if(strict_extension)++survey_reasons_["r14_retained_owner_capacity_extended"];
+                if(survey.certified()){
+                    const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
+                    install_lips(bid,basin,cert,spill,!cert.open_boundary);
+                    ++survey_reasons_["r14_retained_owner_upgraded"];
+                    g20_owner_progress_.erase(bid);
+                    for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
+                        if(it->second==bid)it=r14_pending_owner_.erase(it);else ++it;
                     }
                 }
+            }else if(cert.capacity.size()>basin.geometry.capacity.size()){
+                ++survey_reasons_["r14_retained_prefix_not_compatible"];
             }
         }
         // Clean topology-only history for owners that were wholly absorbed
@@ -1040,6 +1076,33 @@ private:
         const Vec3 to{other.anchor.x,wet_y,other.anchor.z};
         return certify_line(from,to,rev,sample)==GeometryState::Free;
     }
+    std::size_t install_g20_lips(Basin& basin,std::uint64_t rev){
+        if(!basin.geometry.physical_sill || !basin.g20.refined)return 0;
+        std::size_t installed=0;
+        for(const auto& proof:basin.r14_outlets){
+            if(!proof.accepted || proof.flow_area_m2<=0 || proof.flow_width_m<=0 ||
+               proof.candidate>=basin.geometry.spill_edges.size() ||
+               proof.candidate>=basin.geometry.spill_paths.size())continue;
+            const auto& edge=basin.geometry.spill_edges[proof.candidate];
+            Opening o;
+            o.id=basin.id+":overflow:"+std::to_string(installed);
+            o.source=basin.id;o.kind=OpeningKind::Overflow;
+            o.terrain_revision=rev;o.sill_m=proof.sill_m;
+            o.throat={edge[0],proof.flow_y,edge[2]};
+            o.exit={edge[3],proof.flow_y,edge[5]};
+            o.outward=normalized_or(o.exit-o.throat);
+            o.area_m2=proof.flow_area_m2;o.weir_width_m=proof.flow_width_m;
+            o.max_lps=1400*stress_scale_;o.target_parcel_litres=20;
+            o.wet_connection_certified=true;
+            if(core_.openings().contains(o.id))core_.recertify_opening(o);
+            else core_.add_opening(o);
+            basin.outlets.push_back(o.id);
+            spill_outlet_paths_[o.id]=basin.geometry.spill_paths[proof.candidate];
+            ++installed;
+        }
+        survey_reasons_["g20_physical_mouths_installed"]+=installed;
+        return installed;
+    }
     // After a real terrain revision, a basin's old mouth geometry is no
     // longer authoritative. Re-prove its actual SDF lips instead of leaving
     // old outlets silently sealed or reactivating obsolete high exits.
@@ -1053,6 +1116,7 @@ private:
         basin.outlets.clear();
         const auto& cert=basin.geometry;
         if(!cert.physical_sill)return;
+        if(basin.g20.initialized){install_g20_lips(basin,rev);return;}
         struct Lip {std::size_t index;Vec3 from,to,direction;double y;};
         std::vector<Lip> proved;
         for(std::size_t i=0;i<cert.spill_edges.size();++i){
@@ -1208,34 +1272,20 @@ private:
         auto& witness=r14_basin_caches_[id];
         witness.next_frame(2000);
         Vec3 center=b.anchor;
-        center.y=std::max(b.anchor.y,b.bottom_m+0.48);
-        // Preserve the ABSOLUTE certified top through an excavation.
-        // A deeper real SDF bed adds capacity between the old surface and
-        // the lower rock; shifting the survey window down with its bed
-        // incorrectly kept C_max identical and moved the head by exactly
-        // the brush depth.  An unresolved bed leaves litres untouched.
-        const auto new_bed=r14::real_bed(center,rev,sample,witness);
-        if(!new_bed.known){
-            ++survey_reasons_["basin_remap_bed_"+new_bed.reason];
-            unknown_remap_retry_[id]=tick_+
-                (witness.pending_budget()?5u:20u);
-            return;
-        }
-        const double top_absolute=std::max(
-            b.geometry.top_m,stored.head()+2.0);
-        const double upper=std::max(9.0,
-            top_absolute-new_bed.bottom_m-0.055);
-        auto survey=r14::certify(center,rev,sample,witness,upper,
-                                  b.spacing_m,&r14_basin_incremental_[id]);
+        center.y=std::max(b.anchor.y+0.025,b.geometry.top_m+0.025);
+        const double top_absolute=b.geometry.top_m;
+        auto& progress=r14_basin_incremental_[id];
+        progress.begin(simulated_seconds_);
+        auto survey=progress.tracked(center,nullptr,rev,sample,witness,top_absolute);
+        g20_last_cut_=progress.diagnostic(witness);
         ++survey_reasons_["basin_revisions_probed"];
-        if(!survey.certified()){
+        const bool remap_ready=survey.certified() ||
+            (survey.retained_certified() &&
+             survey.domain.top_m>=top_absolute-0.01 &&
+             survey.domain.capacity.back().litres>=stored.litres);
+        if(!remap_ready){
             ++survey_reasons_["basin_remap_"+survey.status];
-            // PENDING is a state of knowledge, never a terrain wall. Replay
-            // only the unresolved revision in bounded slices; no repeated
-            // cold-owner work after certification.
-            unknown_remap_retry_[id]=tick_+
-                (survey.status=="PENDING_BUDGET"?5u:
-                 survey.status=="PENDING_UNKNOWN"?20u:120u);
+            unknown_remap_retry_[id]=tick_+(survey.status=="PENDING_UNKNOWN"?5u:1u);
             return;
         }
         auto cert=std::move(survey.domain);
@@ -1297,6 +1347,10 @@ private:
             for(const auto& obsolete:basins_.at(donor).outlets)
                 spill_outlet_paths_.erase(obsolete);
             basins_.erase(donor);
+            g20_owner_progress_.erase(donor);
+            for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
+                if(it->second==donor)it=r14_pending_owner_.erase(it);else ++it;
+            }
             dirty_basins_.erase(donor);
             failed_remap_revision_.erase(donor);
             unknown_remap_retry_.erase(donor);
@@ -1304,7 +1358,8 @@ private:
         }
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
-        b.bottom_m=survey.bed.bottom_m+0.055;
+        b.bottom_m=b.geometry.bottom_m;
+        b.anchor=progress.geometry.closed.anchor;
         b.spacing_m=survey.spacing_m;
         b.revision=rev;
         b.r14_status=survey.status;
@@ -1315,6 +1370,14 @@ private:
         b.r14_sdf_queries=survey.queries;
         b.r14_cache_hits=survey.cache_hits;
         b.r14_outlets=std::move(survey.candidates);
+        b.g20=progress.diagnostic(witness);
+        if(survey.retained_certified()){
+            auto key=R14Key{static_cast<std::int32_t>(std::floor(b.anchor.x/4.0)),
+                static_cast<std::int32_t>(std::floor(b.bottom_m/3.0)),
+                static_cast<std::int32_t>(std::floor(b.anchor.z/4.0)),rev};
+            r14_pending_owner_.emplace(key,id);
+            g20_owner_progress_.insert_or_assign(id,std::move(progress));
+        }
         index_certified_basin(b);
         rebuild_basin_outlets(b,rev,sample);
         dirty_basins_.erase(id);
@@ -1538,10 +1601,59 @@ private:
     static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
         return certify_line(a,b,rev,sample)==GeometryState::Free;
     }
+    // Verify a short actual SDF path to a measured connected column,
+    // not merely proximity to the rectangular survey or another cave.
+    template<class Sampler>
+    static bool g20_intake(const Basin& basin,Vec3 position,double head,
+                           std::uint64_t rev,Sampler&& sdf){
+        if(!inside_connected(basin,position) ||
+           position.y>head+0.5 || position.y<basin.bottom_m-0.02)return false;
+        const double s=basin.spacing_m;
+        const int cx=static_cast<int>(std::llround((position.x-basin.anchor.x)/s));
+        const int cz=static_cast<int>(std::llround((position.z-basin.anchor.z)/s));
+        const auto& slices=basin.geometry.slices;
+        auto first=std::lower_bound(slices.begin(),slices.end(),position.y-0.5,
+            [](const auto& layer,double y){return layer.head<y;});
+        for(auto it=first;it!=slices.end()&&it->head<=position.y+0.5;++it){
+            const int y=static_cast<int>(it-slices.begin());
+            for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
+                if(!basin.connected_index.contains({x,y,z}))continue;
+                const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
+                                  basin.anchor.z+s*z};
+                const double distance=(target-position).norm();
+                if(distance>0.5)continue;
+                const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
+                bool free=true;
+                for(int j=0;j<=n;++j){
+                    const auto v=sdf(position+(target-position)*(static_cast<double>(j)/n),rev);
+                    if(!v || !std::isfinite(*v) || *v<=r14::g20_cut_margin){free=false;break;}
+                }
+                if(free)return true;
+            }
+        }
+        return false;
+    }
     static bool inside_connected(const Basin& basin,Vec3 position,
                                  double radius_multiplier=1.8){
         if(basin.connected_index.empty())return false;
         const double s=basin.spacing_m;
+        if(basin.g20.initialized){
+            const int cx=static_cast<int>(std::llround((position.x-basin.anchor.x)/s));
+            const int cz=static_cast<int>(std::llround((position.z-basin.anchor.z)/s));
+            const auto& slices=basin.geometry.slices;
+            const double reach=s*radius_multiplier;
+            auto first=std::lower_bound(slices.begin(),slices.end(),position.y-reach,
+                [](const auto& layer,double y){return layer.head<y;});
+            for(auto it=first;it!=slices.end() && it->head<=position.y+reach;++it){
+                const int y=static_cast<int>(it-slices.begin());
+                for(int x=cx-2;x<=cx+2;++x)for(int z=cz-2;z<=cz+2;++z){
+                    if(!basin.connected_index.contains({x,y,z}))continue;
+                    const Vec3 at{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,basin.anchor.z+s*z};
+                    if((position-at).norm()<=reach)return true;
+                }
+            }
+            return false;
+        }
         const int cx=static_cast<int>(std::llround(
             (position.x-basin.anchor.x)/s));
         const int cy=static_cast<int>(std::llround(
@@ -1575,12 +1687,14 @@ private:
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
     std::map<R14Key,Id> r14_pending_owner_;
-    std::optional<R14Key> r14_last_pending_owner_;
+    std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
-    std::map<R14Key,r14::IncrementalCertificate> r14_incremental_;
+    std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
+    std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
+    r14::G20Diagnostic g20_last_cut_;
     std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
-    std::map<Id,r14::IncrementalCertificate> r14_basin_incremental_;
+    std::map<Id,r14::G20RuntimeCertificate> r14_basin_incremental_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> r14_uncrossed_invalid_;

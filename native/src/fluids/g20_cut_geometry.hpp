@@ -36,7 +36,7 @@ std::optional<Vec3> g20_connected_minimum(const RetentionHistory& h,
     }
     // Try several known-free elevations, including a shallow wet path.
     // No inference from two matching XZ footprints or a shared region key.
-    for(double rise:{0.025,0.075,0.20,0.40}){
+    for(double rise:{0.025,0.075}){
         const double y=std::max(a.y,b.y)+rise;
         Vec3 from{a.x,y,a.z},to{b.x,y,b.z};
         const double length=(to-from).norm();
@@ -213,8 +213,8 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-    const std::size_t end=std::min(flood.frontier.size(),work.index+4);
-    while(work.index<end){
+    const std::size_t candidate_end=std::min(flood.frontier.size(),work.index+4);
+    while(work.index<candidate_end){
         if(work.path.empty()){
             auto route=flood.path(flood.frontier[work.index]);
             if(route.size()<2){++work.index;continue;}
