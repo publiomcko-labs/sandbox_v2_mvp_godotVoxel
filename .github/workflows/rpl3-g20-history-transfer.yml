@@ -1,0 +1,28 @@
+name: G20.1 actual aged parcel split and merge
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['tests/v3/test_rpl3_g20_history_transfer.cpp', '.github/workflows/rpl3-g20-history-transfer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_g20_history_transfer.cpp -o /tmp/g20-history
+          /tmp/g20-history
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_rpl3_g20_history_transfer.cpp /Fe:g20-history.exe
+          if errorlevel 1 exit /b 1
+          g20-history.exe
