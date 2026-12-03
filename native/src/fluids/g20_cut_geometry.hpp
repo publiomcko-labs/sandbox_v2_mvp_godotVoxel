@@ -89,6 +89,12 @@ struct G20Flood {
     Vec3 anchor{};
     double bottom=0,spacing=g20_horizontal_spacing;
     int radius=12;
+    bool tiled=false;
+    int min_x=0,max_x=0,min_z=0,max_z=0;
+    bool outside(DomainCell c)const{
+        return tiled?(c.x<min_x||c.x>max_x||c.z<min_z||c.z>max_z):
+            (std::abs(c.x)>radius||std::abs(c.z)>radius);
+    }
     std::size_t max_nodes=32768,steps=0;
     std::vector<int> levels; // top of each vertical integration band in cm
     std::set<DomainCell> visited;
@@ -115,7 +121,8 @@ struct G20Flood {
         // needs new vertical edges; new nodes may then reach lower cavities.
         for(const auto& c:visited)
             if(c.y==previous_count-1)queue.push_back(c);
-        cursor.reset();neighbor=0;edge_probe=0;done=false;frontier.clear();
+        cursor.reset();neighbor=0;edge_probe=0;done=false;
+        if(!tiled)frontier.clear();
     }
     void expand(int next_radius){
         radius=next_radius;
@@ -162,8 +169,11 @@ struct G20Flood {
                 if(*v<=g20_cut_margin){blocked=true;break;}
             }
             if(!blocked){
-                if(std::abs(n.x)>radius || std::abs(n.z)>radius)
-                    frontier.emplace_back(c,n);
+                if(outside(n)){
+                    if(std::none_of(frontier.begin(),frontier.end(),[&](const auto& e){
+                        return g20_same_cell(e.first,c)&&g20_same_cell(e.second,n);
+                    }))frontier.emplace_back(c,n);
+                }
                 else if(visited.insert(n).second){
                     parents.emplace(n,c);queue.push_back(n);
                 }
@@ -347,6 +357,86 @@ struct G20VolumeCursor {
     }
 };
 
+// A local partition is allowed only for a broad, known, approximately
+// level continuation, not for a single open horizon edge or narrow drain.
+// The canonical XZ grid makes adjacent tiles exactly disjoint in volume.
+inline constexpr int g20_tile_cells=24;
+inline int g20_tile_index(int cell){
+    return static_cast<int>(std::floor(static_cast<double>(cell)/g20_tile_cells));
+}
+template<class Sampler>
+bool g20_wide_continuation(const G20Flood& f,std::uint64_t rev,
+                           Sampler&& sdf,RevisionCache& cache){
+    std::map<std::tuple<int,int,int,int>,std::set<int>> rows;
+    for(const auto& [a,b]:f.frontier){
+        const bool x=a.x!=b.x;
+        rows[{a.y,x?0:1,x?a.x:a.z,x?b.x-a.x:b.z-a.z}].insert(x?a.z:a.x);
+    }
+    for(const auto& [key,positions]:rows){
+        int count=0,prev=std::numeric_limits<int>::min(),first=0;
+        for(int t:positions){
+            if(count==0 || t!=prev+1){count=1;first=t;}else ++count;
+            prev=t;if(count<4)continue;
+            const auto [level,axis,fixed,dir]=key;
+            bool known=true;
+            for(int offset:{0,1,3}){
+                const int v=first+offset;
+                const DomainCell a=axis==0?DomainCell{fixed,level,v}:DomainCell{v,level,fixed};
+                const Vec3 in=f.world(a);
+                const Vec3 delta=axis==0?Vec3{dir*f.spacing,0,0}:Vec3{0,0,dir*f.spacing};
+                const auto left=g20_column_floor(in,rev,sdf,cache);
+                const auto right=g20_column_floor(in+delta,rev,sdf,cache);
+                if(!left||!right || std::abs(*left-*right)>0.035 ||
+                   *right<f.bottom-0.04){known=false;break;}
+                const auto next=cache.at(in+delta*1.5,rev,sdf);
+                if(!next||*next<=g20_cut_margin){known=false;break;}
+            }
+            if(known)return true;
+            if(cache.pending_budget()||cache.pending_unknown())return false;
+        }
+    }
+    return false;
+}
+template<class Sampler>
+std::optional<G20Flood> g20_canonical_partition(const G20Flood& f,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    if(!g20_wide_continuation(f,rev,sdf,cache))return std::nullopt;
+    const double s=f.spacing;
+    const int ix=static_cast<int>(std::floor(f.anchor.x/s));
+    const int iz=static_cast<int>(std::floor(f.anchor.z/s));
+    const double y=f.bottom+0.045;
+    const Vec3 from{f.anchor.x,y,f.anchor.z},to{(ix+0.5)*s,y,(iz+0.5)*s};
+    const int n=std::max(1,static_cast<int>(std::ceil((to-from).norm()/0.035)));
+    for(int k=0;k<=n;++k){
+        const auto v=cache.at(from+(to-from)*(static_cast<double>(k)/n),rev,sdf);
+        if(!v||*v<=g20_cut_margin)return std::nullopt;
+    }
+    const auto floor=g20_column_floor(to,rev,sdf,cache);
+    if(!floor||std::abs(*floor-f.bottom)>0.025)return std::nullopt;
+    G20Flood tile;
+    tile.anchor={to.x,*floor,to.z};tile.bottom=*floor;tile.spacing=s;
+    tile.tiled=true;tile.radius=g20_tile_cells;
+    tile.min_x=g20_tile_index(ix)*g20_tile_cells-ix;
+    tile.max_x=tile.min_x+g20_tile_cells-1;
+    tile.min_z=g20_tile_index(iz)*g20_tile_cells-iz;
+    tile.max_z=tile.min_z+g20_tile_cells-1;
+    return tile;
+}
+inline void g20_save_virtual_faces(const G20Flood& f,DomainCertificate& cert){
+    cert.virtual_partition=f.tiled;
+    if(!f.tiled)return;
+    cert.virtual_faces.clear();
+    for(const auto& [a,b]:f.frontier){
+        const auto p=f.world(a),q=f.world(b);
+        const auto i=static_cast<std::size_t>(a.y);
+        const double low=f.bottom+(i?f.levels[i-1]:0)*0.01;
+        const double high=f.bottom+f.levels[i]*0.01;
+        if(high>cert.top_m+1e-7)continue;
+        cert.virtual_faces.push_back({{p.x,p.y,p.z},{q.x,q.y,q.z},low,high});
+    }
+    cert.open_boundary=!cert.virtual_faces.empty();
+}
+
 struct G20Geometry {
     VerticalSearch search;
     G20Flood closed,trial;
@@ -357,7 +447,7 @@ struct G20Geometry {
     std::uint64_t revision=0;
     int active_cm=0;
     std::size_t expansions=0,trial_starts=0,frontier_expansions=0;
-    bool initialized=false;
+    bool initialized=false,allow_local_partition=false;
     CutVerdict last=CutVerdict::CpuDebt;
     void initialize(Vec3 anchor,double floor,std::uint64_t rev,double spacing=g20_horizontal_spacing){
         *this=G20Geometry{};initialized=true;revision=rev;
@@ -380,6 +470,17 @@ struct G20Geometry {
         };
         const bool flooded=trial.advance(rev,sdf,cache);
         if(!trial.frontier.empty()){
+            if(allow_local_partition && !trial.tiled && retained.capacity.size()==1){
+                if(auto tile=g20_canonical_partition(trial,rev,sdf,cache)){
+                    closed=std::move(*tile);trial=G20Flood{};
+                    retained=DomainCertificate{};retained.bottom_m=closed.bottom;
+                    retained.top_m=closed.bottom;retained.spill_head_m=closed.bottom;
+                    retained.capacity.push_back({closed.bottom,0});
+                    search=VerticalSearch{};active_cm=0;
+                    exterior=G20Exterior{};volume=G20VolumeCursor{};
+                    return pause(CutVerdict::Frontier);
+                }
+            }
             auto proved=g20_exterior(trial,exterior,rev,sdf,cache);
             if(proved){
                 opening=std::move(proved);
@@ -389,12 +490,17 @@ struct G20Geometry {
             if(cache.pending_budget()||cache.pending_unknown() ||
                exterior.index<trial.frontier.size() || !flooded)
                 return pause(g20_debt(cache));
-            if(trial.radius<64){
-                const int next=trial.radius<18?18:trial.radius<24?24:
-                    trial.radius<32?32:trial.radius<48?48:64;
-                trial.expand(next);exterior=G20Exterior{};++frontier_expansions;
+            if(!trial.tiled){
+                if(trial.radius<64){
+                    const int next=trial.radius<18?18:trial.radius<24?24:
+                        trial.radius<32?32:trial.radius<48?48:64;
+                    trial.expand(next);exterior=G20Exterior{};++frontier_expansions;
+                }
+                return pause(CutVerdict::Frontier);
             }
-            return pause(CutVerdict::Frontier);
+            // Known local interior may own C(h); no physical closure is
+            // inferred from the tile face. The hydraulic interface remains
+            // distinct from an exterior sill, and UNKNOWN still suspends.
         }
         if(!flooded)return pause(g20_debt(cache));
         if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256)
@@ -403,8 +509,10 @@ struct G20Geometry {
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;
         volume.commit(trial,retained);
+        g20_save_virtual_faces(trial,retained);
         if(before>0 && retained.capacity.back().litres>before)++expansions;
-        closed=std::move(trial);last=CutVerdict::Closed;
+        closed=std::move(trial);
+        last=closed.tiled&&!retained.virtual_faces.empty()?CutVerdict::LocalPartition:CutVerdict::Closed;
         search.observe(last);active_cm=0;
         return last;
     }

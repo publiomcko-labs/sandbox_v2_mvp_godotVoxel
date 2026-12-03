@@ -54,7 +54,7 @@ struct SurveyResult {
     bool retained_certified()const{
         return domain.state=="r14_retained_pending" &&
                domain.capacity.size()>=2 && !domain.slices.empty() &&
-               !domain.open_boundary && !domain.physical_sill;
+               (!domain.open_boundary || domain.virtual_partition) && !domain.physical_sill;
     }
 };
 // Each certified candidate belongs to one exact revisioned rectangle.

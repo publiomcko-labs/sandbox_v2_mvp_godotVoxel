@@ -13,6 +13,7 @@ inline const char* g20_verdict_name(CutVerdict v){
         case CutVerdict::Frontier:return "PENDING_OPEN_FRONTIER";
         case CutVerdict::Unknown:return "PENDING_UNKNOWN";
         case CutVerdict::CpuDebt:return "PENDING_CPU_BUDGET";
+        case CutVerdict::LocalPartition:return "LOCAL_PARTITION_CUT";
     }
     return "PENDING";
 }
@@ -159,7 +160,7 @@ struct G20SpillWork {
         if(!interior_ready){
             interior=g.closed;
             prefix=static_cast<int>(interior.levels.size());
-            const int top=std::max(g.search.closed_cm+1,static_cast<int>(
+            const int top=std::max(g.search.retained_cm()+1,static_cast<int>(
                 std::ceil((flow_y+0.10-interior.bottom)*100.0)));
             interior.extend(top);
             interior.visited.clear();interior.queue.clear();interior.parents.clear();
@@ -211,7 +212,9 @@ struct G20SpillWork {
 struct G20Diagnostic {
     Vec3 anchor{};
     double floor_m=0,certified_top_m=0,physical_sill_m=0;
-    int target_cm=10,increment_cm=10,closed_cm=0,open_cm=-1,radius=0;
+    int target_cm=10,increment_cm=10,closed_cm=0,open_cm=-1,radius=0,local_cm=0;
+    bool virtual_partition=false;
+    std::size_t virtual_faces=0;
     std::size_t queries=0,cache_hits=0,nodes=0,queue=0,steps=0,expansions=0,starts=0,frontier_expansions=0;
     std::uint64_t attempts=0;
     double work_ms=0,started_sim_s=-1;
@@ -241,6 +244,9 @@ struct G20RuntimeCertificate {
         d.physical_sill=geometry.retained.physical_sill;d.refined=geometry.search.refined();
         d.target_cm=geometry.search.target_cm;d.increment_cm=geometry.search.increment_cm;
         d.closed_cm=geometry.search.closed_cm;d.open_cm=geometry.search.open_cm;
+        d.local_cm=geometry.search.local_cm;
+        d.virtual_partition=geometry.retained.virtual_partition;
+        d.virtual_faces=geometry.retained.virtual_faces.size();
         d.radius=geometry.active_cm?geometry.trial.radius:geometry.closed.radius;
         d.nodes=geometry.active_cm?geometry.trial.visited.size():geometry.closed.visited.size();
         d.queue=geometry.trial.queue.size();d.steps=geometry.active_cm?geometry.trial.steps:geometry.closed.steps;
@@ -304,6 +310,7 @@ struct G20RuntimeCertificate {
             bed.known=!bed.downward_open;bed.reason=bed_cursor.reason;
             if(!bed.known)return finish("PENDING_CONNECTED_DESCENT");
             geometry.initialize(bed_cursor.minimum,bed.bottom_m,rev);
+            geometry.allow_local_partition=true;
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){
@@ -316,12 +323,12 @@ struct G20RuntimeCertificate {
         if(std::isfinite(recertify_top) && !geometry.search.bracketed() && geometry.active_cm==0){
             const int needed=std::max(1,static_cast<int>(std::ceil(
                 (recertify_top-geometry.closed.bottom)*100.0-1e-7)));
-            if(needed>geometry.search.closed_cm && needed<geometry.search.target_cm)
+            if(needed>geometry.search.retained_cm() && needed<geometry.search.target_cm)
                 geometry.search.target_cm=needed;
         }
         const auto old_levels=geometry.closed.levels.size();
         const auto verdict=geometry.advance(rev,sdf,cache);
-        if(verdict==CutVerdict::Closed){
+        if(verdict==CutVerdict::Closed || verdict==CutVerdict::LocalPartition){
             bool new_nodes=false;
             for(const auto& c:geometry.closed.visited)
                 if(static_cast<std::size_t>(c.y)>=old_levels){new_nodes=true;break;}

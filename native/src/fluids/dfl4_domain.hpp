@@ -27,6 +27,13 @@ struct DomainFootprint {
     Litres connected_volume=0;
     std::vector<std::pair<double,double>> centers_xz;
 };
+// A known crossing of a local geometric partition; never a wall or a
+// physical sill. Both endpoint samples and the crossing are SDF-known.
+// A hydraulic transfer additionally requires a revisioned wet section.
+struct DomainInterfaceFace {
+    std::array<double,3> inside{},outside{};
+    double low_m=0,high_m=0;
+};
 struct DomainCertificate {
     std::string state="not_started";
     std::vector<CapacityPoint> capacity;
@@ -34,6 +41,8 @@ struct DomainCertificate {
     double bottom_m=0,top_m=0,spill_head_m=0;
     bool unknown=false,open_boundary=false,source_aperture=false;
     bool physical_sill=false; // sampled rock crest, never the survey radius
+    bool virtual_partition=false;
+    std::vector<DomainInterfaceFace> virtual_faces;
     std::size_t sdf_probes=0,connected_cells=0;
     // One bounded, revisioned connected air component only up to the
     // current physical water head. This is a geometric certificate, not
@@ -55,7 +64,7 @@ struct DomainCertificate {
     std::vector<std::vector<std::array<double,3>>> spill_paths;
     bool certified() const {
         return capacity.size()>=2 && !unknown &&
-               (!open_boundary || physical_sill);
+               (!open_boundary || physical_sill || virtual_partition);
     }
 };
 // SDF sampler(x,y,z, sdf) is true only for known authoritative terrain;

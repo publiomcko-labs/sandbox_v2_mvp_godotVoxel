@@ -75,7 +75,7 @@ inline void index_certified_basin(Basin& basin){
                                      basin.geometry.wet_connected_cells.end());
     const auto& cert=basin.geometry;
     for(std::size_t i=0;i<cert.slices.size();++i){
-        if(cert.open_boundary && cert.state!="r14_spill_bounded" &&
+        if(cert.open_boundary && !cert.virtual_partition && cert.state!="r14_spill_bounded" &&
            i+1==cert.slices.size())break;
         const auto& slice=cert.slices[i];
         const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
@@ -809,8 +809,12 @@ public:
             }
             // A provisional owner already exists for this patch; only the
             // owner-upgrade path may advance its immutable certificate.
-            if(r14_pending_owner_.contains(key)){
-                ++parcel_index;continue;
+            if(auto pending=r14_pending_owner_.find(key);pending!=r14_pending_owner_.end()){
+                const auto owner=basins_.find(pending->second);
+                if(owner!=basins_.end() &&
+                   g20_parcel_contact(owner->second,parcel,owner->second.geometry.top_m,revision,sample)){
+                    ++parcel_index;continue;
+                }
             }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
@@ -855,7 +859,8 @@ public:
             r14::SurveyResult survey;
             if(progress.geometry.retained.capacity.size()>=2 &&
                progress.geometry.retained.state=="r14_retained_pending" &&
-               progress.geometry.last==r14::CutVerdict::Closed){
+               (progress.geometry.last==r14::CutVerdict::Closed ||
+                progress.geometry.last==r14::CutVerdict::LocalPartition)){
                 // The first closed capacity is already sufficient to form
                 // a receiver; never expand merely because contact is pending.
                 survey.domain=progress.geometry.retained;survey.bed=progress.bed;
@@ -919,10 +924,7 @@ public:
             bool duplicate=false;
             for(const auto& [bid,basin]:basins_){
                 (void)bid;
-                if(inside_connected(basin,parcel.position_m) ||
-                   (progress.geometry.initialized &&
-                    inside_connected(basin,progress.geometry.closed.anchor+
-                        Vec3{0,0.04,0},0.8))){
+                if(g20_domains_overlap(basin.geometry,basin.spacing_m,cert,survey.spacing_m)){
                     duplicate=true;break;
                 }
             }
@@ -981,7 +983,7 @@ public:
                                             first);
             auto& discovered=placed->second;
             if(retained){
-                r14_pending_owner_[key]=bid;
+                r14_pending_owner_.insert_or_assign(key,bid);
                 g20_owner_progress_.emplace(bid,std::move(progress));
                 ++survey_reasons_["r14_retained_owner_formed"];
             }
@@ -989,7 +991,7 @@ public:
             r14_witness_origins_.erase(key);
             r14_incremental_.erase(key);
             r14_incremental_last_tick_.erase(key);
-            last_survey_tick_[key]=std::numeric_limits<std::uint64_t>::max();
+            last_survey_tick_[key]=tick_;
             install_lips(bid,discovered,cert,spill,closed);
             if(!erased)++parcel_index;
         }
@@ -1416,7 +1418,7 @@ private:
         const bool retained_remap=survey.retained_certified();
         auto cert=std::move(survey.domain);
         const bool valid=cert.certified() &&
-            (cert.physical_sill || !cert.open_boundary) &&
+            (cert.physical_sill || !cert.open_boundary || cert.virtual_partition) &&
             cert.capacity.size()>=2;
         if(valid && retired_basins_.contains(id)){
             const auto split=repartition_retired(b,cert,rev,sample);
