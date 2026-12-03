@@ -835,6 +835,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["g20_virtual_interfaces"]=virtual_links;
         d["g20_direct_transfer_litres"]=static_cast<int64_t>(simulation.g20_direct_litres());
         d["g20_automatic_merges"]=static_cast<int64_t>(simulation.g20_auto_merges());
+        d["g20_virtual_splits"]=static_cast<int64_t>(simulation.g20_virtual_splits());
         d["g20_dormant_owners"]=static_cast<int64_t>(simulation.g20_dormant_owners());
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());

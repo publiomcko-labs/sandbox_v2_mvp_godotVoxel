@@ -101,4 +101,30 @@ int main(){
     }
     assert(model.core().parcels().empty() && probes==0);
     std::cout<<"G20_3_MERGED_DORMANCY_PASS probes="<<probes<<"\n";
+
+    const Litres before_split=model.core().reservoir(merged.id).litres;
+    const auto direct_before=model.g20_direct_litres();
+    auto wall=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=8)return std::nullopt;
+        return std::min({p.y,4.5-std::abs(p.z),std::abs(p.x)-0.08});
+    };
+    model.on_edit({0,0.05,0.1},1.5,true,8,wall);
+    for(int i=0;i<2600&&model.g20_virtual_splits()==0;++i)
+        assert(model.step(0.05,8,wall).ledger_exact);
+    if(model.g20_virtual_splits()==0){
+        std::cerr<<"G20_VIRTUAL_SPLIT_DIAG pending="<<model.pending_basins()<<" reasons=";
+        for(const auto& [why,n]:model.survey_reasons())std::cerr<<why<<":"<<n<<",";
+        std::cerr<<"\n";
+    }
+    assert(model.g20_virtual_splits()==1 && model.basins().size()==2);
+    Litres after_split=0;
+    for(const auto& [id,basin]:model.basins()){
+        after_split=add_exact(after_split,model.core().reservoir(id).litres);
+        assert(!model.basin_dirty(id)&&basin.revision==8);
+        assert(model.g20_patch_count(id)==1);
+    }
+    assert(after_split==before_split);
+    for(int i=0;i<100;++i)assert(model.step(0.05,8,wall).ledger_exact);
+    assert(model.g20_direct_litres()==direct_before && model.basins().size()==2);
+    std::cout<<"G20_3_RUNTIME_VIRTUAL_SPLIT_PASS litres="<<after_split<<"\n";
 }

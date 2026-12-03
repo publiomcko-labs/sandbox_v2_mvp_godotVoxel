@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <tuple>
@@ -376,6 +377,7 @@ public:
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
     std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
+    std::uint64_t g20_virtual_splits()const{return g20_virtual_splits_;}
     std::size_t g20_patch_count(const Id& id)const{auto p=g20_merged_patches_.find(id);return p==g20_merged_patches_.end()?1:p->second.size();}
     std::uint64_t revision()const{return revision_;}
     int stress_scale()const{return stress_scale_;}
@@ -520,7 +522,11 @@ public:
             }
             reach=std::max(reach,static_cast<double>(basin.r14_rectangle_radius)*
                 basin.spacing_m*1.42+3.0);
-            if(std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius){
+            bool affected=std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius;
+            if(auto parts=g20_merged_patches_.find(id);parts!=g20_merged_patches_.end())
+                for(const auto& patch:parts->second)
+                    if(std::hypot(center.x-patch.anchor.x,center.z-patch.anchor.z)<=18.0+radius)affected=true;
+            if(affected){
                 dirty_basins_.insert(id);
                 g20_owner_progress_.erase(id);
                 g20_merged_progress_.erase(id);
@@ -539,6 +545,8 @@ public:
                         auto fresh=key;std::get<3>(fresh)=revision;
                         r14_pending_owner_.emplace(fresh,id);
                     }
+            }else if(auto merged=g20_merged_progress_.find(id);merged!=g20_merged_progress_.end()){
+                for(auto& [patch,proof]:merged->second){(void)patch;proof.rebind_revision(revision);}
             }
         }
         for(const auto& [key,link]:g20_interfaces_){
@@ -1541,6 +1549,165 @@ private:
         return SplitResult::NotSeparated;
     }
     template<class Sampler>
+    void g20_remap_joined(const Id& id,std::uint64_t rev,Sampler&& sdf){
+        // The old merged certificate remains frozen (and all mouths
+        // closed) until each original tile has a new revisioned proof.
+        const auto old_parts=g20_merged_patches_.at(id);
+        const auto old_owner=core_.reservoir(id);
+        const double previous_top=basins_.at(id).geometry.top_m;
+        const double previous_head=old_owner.head();
+        std::vector<Basin> updated;
+        updated.reserve(old_parts.size());
+        for(const auto& old:old_parts){
+            auto& progress=r14_basin_incremental_[old.id];
+            auto& cache=r14_basin_caches_[old.id];
+            progress.allow_local_partition=true;progress.forced_tile_anchor=old.anchor;
+            progress.begin(simulated_seconds_);
+            auto ready=g20_remap_ready_.find(old.id);
+            if(ready==g20_remap_ready_.end()){
+                cache.next_frame(2000);
+                Vec3 seed=old.anchor+Vec3{0,0.025,0};
+                const auto seed_value=cache.at(seed,rev,sdf);
+                if(!seed_value||*seed_value<=r14::g20_cut_margin){
+                    bool found=false;
+                    // Try known columns of the OLD tile only; a displaced
+                    // seed cannot move ownership to a detached component.
+                    for(const auto& slice:old.geometry.slices){
+                        if(slice.head>previous_top+1e-7)break;
+                        for(const auto& [x,z]:slice.centers_xz){
+                            const Vec3 candidate{x,slice.head-r14::g20_cut_margin,z};
+                            const auto v=cache.at(candidate,rev,sdf);
+                            if(v&&*v>r14::g20_cut_margin){seed=candidate;found=true;break;}
+                            if(cache.pending_budget())break;
+                        }
+                        if(found||cache.pending_budget())break;
+                    }
+                    if(!found){++survey_reasons_["g20_patch_remap_seed_pending"];return;}
+                }
+                auto survey=progress.tracked(seed,nullptr,rev,sdf,cache,previous_top);
+                g20_last_cut_=progress.diagnostic(cache);
+                if(!(survey.certified() || (survey.retained_certified()&&
+                        survey.domain.top_m>=previous_top-0.01))){
+                    ++survey_reasons_["g20_patch_remap_"+survey.status];return;
+                }
+                if(!survey.domain.virtual_partition||!survey.domain.certified()){
+                    ++survey_reasons_["g20_patch_remap_unproved"];return;
+                }
+                g20_remap_ready_.insert_or_assign(old.id,std::move(survey));
+                return; // one tile proof per tick
+            }
+            Basin patch=old;
+            patch.geometry=ready->second.domain;patch.anchor=progress.geometry.closed.anchor;
+            patch.bottom_m=patch.geometry.bottom_m;patch.spill_m=patch.geometry.spill_head_m;
+            patch.revision=rev;patch.r14_status=ready->second.status;
+            patch.r14_outlets=ready->second.candidates;patch.g20=progress.diagnostic(cache);
+            index_certified_basin(patch);
+            updated.push_back(std::move(patch));
+        }
+        std::vector<std::size_t> group(updated.size());
+        std::iota(group.begin(),group.end(),0);
+        auto root=[&](std::size_t k){while(group[k]!=k)k=group[k];return k;};
+        for(std::size_t i=0;i<updated.size();++i)for(std::size_t j=0;j<i;++j){
+            if(g20_domains_overlap(updated[i].geometry,updated[i].spacing_m,
+                                   updated[j].geometry,updated[j].spacing_m)){
+                ++survey_reasons_["g20_patch_remap_overlap"];return;
+            }
+            const auto sections=r14::g20_match_virtual_faces(updated[i].geometry,updated[j].geometry,
+                r14::g20_horizontal_spacing);
+            if(sections.empty())continue;
+            const auto proof=r14::g20_wet_section_area(sections,previous_head,previous_head,rev,sdf);
+            if(proof.state==GeometryState::Unknown){
+                ++survey_reasons_["g20_patch_remap_unknown_section"];return;
+            }
+            if(proof.state==GeometryState::Free)group[root(i)]=root(j);
+        }
+        std::map<std::size_t,std::vector<Basin>> components;
+        std::map<std::size_t,Litres> pre_edit;
+        for(std::size_t i=0;i<updated.size();++i){
+            const auto k=root(i);
+            components[k].push_back(updated[i]);
+            std::vector<CapacityPoint> knots;
+            for(const auto& p:old_parts[i].geometry.capacity)knots.push_back({p.head_m,p.litres});
+            pre_edit[k]=add_exact(pre_edit[k],Capacity(std::move(knots)).volume_at(previous_head));
+        }
+        struct NewOwner {Id id;Basin basin;std::vector<Basin> patches;Litres weight=0;};
+        std::vector<NewOwner> owners;
+        Litres weight_total=0;
+        for(auto& [k,patches]:components){
+            Id recipient=patches.front().id;
+            for(const auto& patch:patches)if(patch.id==id)recipient=id;
+            Basin basin=patches.front();basin.id=recipient;
+            if(patches.size()>1){
+                auto cert=g20_join_disjoint_patches(patches);
+                if(!cert){++survey_reasons_["g20_patch_remap_join_pending"];return;}
+                g20_apply_joined(basin,std::move(*cert),rev);
+            }
+            owners.push_back({recipient,std::move(basin),std::move(patches),pre_edit[k]});
+            weight_total=add_exact(weight_total,pre_edit[k]);
+        }
+        if(weight_total<=0)return;
+        std::vector<std::pair<Id,Capacity>> capacities;
+        std::vector<Litres> volumes;
+        Litres assigned=0;
+        std::size_t source_index=0;
+        for(std::size_t i=0;i<owners.size();++i){
+            auto& component=owners[i];
+            std::vector<CapacityPoint> knots;
+            for(const auto& p:component.basin.geometry.capacity)knots.push_back({p.head_m,p.litres});
+            capacities.emplace_back(component.id,Capacity(std::move(knots)));
+            if(component.id==id)source_index=i;
+            const auto share=static_cast<Litres>(std::floor(
+                static_cast<long double>(old_owner.litres)*component.weight/weight_total));
+            volumes.push_back(share);assigned=add_exact(assigned,share);
+        }
+        volumes[source_index]=add_exact(volumes[source_index],old_owner.litres-assigned);
+        for(std::size_t i=0;i<owners.size();++i){
+            if(volumes[i]>capacities[i].second.maximum()){
+                // No teleportation across a newly closed wall. Keep the
+                // old litres pending until this component proves more room.
+                for(const auto& patch:owners[i].patches)g20_remap_ready_.erase(patch.id);
+                ++survey_reasons_["g20_patch_remap_capacity_pending"];return;
+            }
+        }
+        core_.repartition_finite_components(id,capacities,volumes,rev);
+        g20_remove_interfaces(id);
+        for(const auto& outlet:basins_.at(id).outlets){core_.close_opening(outlet);spill_outlet_paths_.erase(outlet);}
+        basins_.erase(id);g20_merged_patches_.erase(id);g20_merged_progress_.erase(id);
+        retired_basins_.erase(id);g20_owner_progress_.erase(id);
+        for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
+            if(it->second==id)it=r14_pending_owner_.erase(it);else ++it;
+        }
+        for(auto& component:owners){
+            const Id recipient=component.id;
+            auto [placed,ok]=basins_.emplace(recipient,std::move(component.basin));
+            require(ok,"split resurrected live owner");
+            auto& basin=placed->second;
+            std::map<Id,r14::G20RuntimeCertificate> pending;
+            for(const auto& patch:component.patches){
+                const auto& survey=g20_remap_ready_.at(patch.id);
+                if(survey.retained_certified())
+                    pending.emplace(patch.id,std::move(r14_basin_incremental_.at(patch.id)));
+                r14_basin_incremental_.erase(patch.id);
+                r14_basin_caches_.erase(patch.id);
+                g20_remap_ready_.erase(patch.id);
+                if(patch.id!=recipient)retired_basins_[recipient].push_back(patch);
+            }
+            if(component.patches.size()>1){
+                g20_merged_patches_[recipient]=std::move(component.patches);
+                g20_merged_progress_[recipient]=std::move(pending);
+            }else if(!pending.empty())g20_owner_progress_.insert_or_assign(recipient,std::move(pending.begin()->second));
+            dirty_basins_.erase(recipient);failed_remap_revision_.erase(recipient);
+            unknown_remap_retry_.erase(recipient);g20_merged_exhausted_.erase(recipient);
+            rebuild_basin_outlets(basin,rev,sdf);
+            g20_queue_interfaces(recipient);
+        }
+        ++remapped_basins_;
+        if(owners.size()>1){
+            ++survey_reasons_["g20_virtual_partition_split"];
+            ++g20_virtual_splits_;
+        }else ++survey_reasons_["g20_virtual_partition_recertified"];
+    }
+    template<class Sampler>
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
         Id id;
@@ -1552,6 +1719,9 @@ private:
             id=candidate;break;
         }
         if(id.empty())return;
+        if(g20_merged_patches_.contains(id)){
+            g20_remap_joined(id,rev,sample);return;
+        }
         auto& b=basins_.at(id);
         auto& stored=core_.reservoir(id);
         auto& witness=r14_basin_caches_[id];
@@ -1561,6 +1731,9 @@ private:
         const double top_absolute=b.geometry.top_m;
         auto& progress=r14_basin_incremental_[id];
         progress.allow_local_partition=b.geometry.virtual_partition;
+        if(b.geometry.virtual_partition){
+            progress.forced_tile_anchor=b.anchor;center=b.anchor+Vec3{0,0.025,0};
+        }
         progress.begin(simulated_seconds_);
         r14::SurveyResult survey;
         if(auto ready=g20_remap_ready_.find(id);ready!=g20_remap_ready_.end())
@@ -2173,7 +2346,7 @@ private:
     std::set<G20LinkKey> g20_active_interfaces_;
     std::optional<G20LinkKey> g20_last_interface_;
     Litres g20_direct_litres_=0;
-    std::uint64_t g20_auto_merges_=0;
+    std::uint64_t g20_auto_merges_=0,g20_virtual_splits_=0;
     std::map<Id,std::vector<Basin>> g20_merged_patches_;
     std::map<Id,std::map<Id,r14::G20RuntimeCertificate>> g20_merged_progress_;
     std::set<Id> g20_merged_exhausted_;

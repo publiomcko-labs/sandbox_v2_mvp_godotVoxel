@@ -338,6 +338,29 @@ public:
         wake_source(source);
         // Recipient outlets remain sealed until SDF re-certification.
     }
+    // Atomic N-component repartition after a geometric edit. Each
+    // recipient already exists as a zero-litre retired finite owner.
+    void repartition_finite_components(const Id& source,
+            const std::vector<std::pair<Id,Capacity>>& capacities,
+            const std::vector<Litres>& volumes,std::uint64_t revision){
+        require(capacities.size()==volumes.size()&&!capacities.empty(),"invalid component split");
+        auto& old=reservoirs_.at(source);
+        require(old.kind==ReservoirKind::Finite,"split source not finite");
+        Litres sum=0;std::set<Id> unique;
+        for(std::size_t i=0;i<capacities.size();++i){
+            const auto& [id,capacity]=capacities[i];const auto& target=reservoirs_.at(id);
+            require(unique.insert(id).second&&target.kind==ReservoirKind::Finite&&
+                target.material==old.material&&(id==source||target.litres==0)&&
+                volumes[i]>=0&&volumes[i]<=capacity.maximum(),"invalid split recipient");
+            sum=add_exact(sum,volumes[i]);
+        }
+        require(unique.contains(source)&&sum==old.litres,"split does not conserve mass");
+        for(std::size_t i=0;i<capacities.size();++i){
+            const auto& [id,capacity]=capacities[i];auto& target=reservoirs_.at(id);
+            target.capacity=capacity;target.litres=volumes[i];target.terrain_revision=revision;
+            wake_source(id);
+        }
+    }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){
         auto& r=reservoirs_.at(owner);

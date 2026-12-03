@@ -25,6 +25,7 @@ struct G20BedCursor {
     std::size_t next=0;
     int direction=0;
     bool seeded=false,done=false,downward_open=false;
+    std::optional<std::pair<int,int>> fixed_tile;
     std::string reason="PENDING_CONNECTED_BED";
     template<class Sampler>
     bool advance(Vec3 witness,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
@@ -50,6 +51,8 @@ struct G20BedCursor {
                 const int x=static_cast<int>(std::llround((q.x-seed.x)/step));
                 const int z=static_cast<int>(std::llround((q.z-seed.z)/step));
                 if(visited.contains({x,z}))continue;
+                if(fixed_tile && (g20_tile_index(static_cast<int>(std::floor(q.x/step)))!=fixed_tile->first ||
+                    g20_tile_index(static_cast<int>(std::floor(q.z/step)))!=fixed_tile->second))continue;
                 // Investigate below any plausible rim, not at a fixed 48cm
                 // above the bed (which crossed real shallow saddles).
                 const Vec3 from=base+Vec3{0,0.018,0};
@@ -231,6 +234,7 @@ struct G20RuntimeCertificate {
     Vec3 seed{};
     bool selected=false,minimum_used=false,finite_ceiling=false;
     bool allow_local_partition=true;
+    std::optional<Vec3> forced_tile_anchor;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -292,6 +296,12 @@ struct G20RuntimeCertificate {
                     out.status="PENDING_BUDGET";state=out.status;return out;
                 }
             }
+            if(forced_tile_anchor){
+                const auto tile=*forced_tile_anchor;
+                bed_cursor.fixed_tile=std::make_pair(
+                    g20_tile_index(static_cast<int>(std::floor(tile.x/g20_horizontal_spacing))),
+                    g20_tile_index(static_cast<int>(std::floor(tile.z/g20_horizontal_spacing))));
+            }
             selected=true;
         }
         auto finish=[&](const std::string& status){
@@ -312,6 +322,25 @@ struct G20RuntimeCertificate {
             if(!bed.known)return finish("PENDING_CONNECTED_DESCENT");
             geometry.initialize(bed_cursor.minimum,bed.bottom_m,rev);
             geometry.allow_local_partition=allow_local_partition;
+            if(forced_tile_anchor){
+                auto& tile=geometry.closed;
+                const double s=tile.spacing;
+                const int ix=static_cast<int>(std::floor(tile.anchor.x/s));
+                const int iz=static_cast<int>(std::floor(tile.anchor.z/s));
+                if(!bed_cursor.fixed_tile ||
+                    g20_tile_index(ix)!=bed_cursor.fixed_tile->first ||
+                    g20_tile_index(iz)!=bed_cursor.fixed_tile->second ||
+                    std::abs(tile.anchor.x-(ix+0.5)*s)>1e-6 ||
+                    std::abs(tile.anchor.z-(iz+0.5)*s)>1e-6){
+                    geometry.initialized=false;
+                    return finish("PENDING_G20_TILE_SEED");
+                }
+                tile.tiled=true;tile.radius=g20_tile_cells;
+                tile.min_x=g20_tile_index(ix)*g20_tile_cells-ix;
+                tile.max_x=tile.min_x+g20_tile_cells-1;
+                tile.min_z=g20_tile_index(iz)*g20_tile_cells-iz;
+                tile.max_z=tile.min_z+g20_tile_cells-1;
+            }
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){
