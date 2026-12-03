@@ -282,6 +282,55 @@ int main(){
                  <<std::endl;
         assert(c.parcels().front().position_m.x<start-0.08);
     }
+    // A large SDF-certified ellipsoid may rest on a lower diagonal
+    // while the centre underside is much too high to trigger the old
+    // support gate. This exactly reproduces the G20 B-approach mechanism,
+    // using a 1-Lipschitz inclined plane and ledger-owned real births.
+    {
+        Core c(8,1);source(c);
+        auto mouth=exit_at("offcentre-slope",{0,1.2,0},{0,0,1},800);
+        mouth.area_m2=6.0;mouth.max_lps=20000;
+        c.add_opening(mouth);
+        assert(c.step(0.05,7,air).parcels_spawned==1);
+        assert(c.step(0.05,7,air).parcels_spawned==1);
+        c.close_opening(mouth.id);
+        MotionCore m(c);m.enable_stream_growth();
+        const auto a=c.parcels()[0].id,b=c.parcels()[1].id;
+        assert(m.coalesce_supported(a,b,7,air));
+        const auto prior=c.parcels().front();
+        const Vec3 axes=prior.half_axes_m;
+        const Vec3 n=normalized_or({axes.y,axes.x,0});
+        const double support=std::hypot(n.x*axes.x,n.y*axes.y);
+        // Entire mathematical ellipsoid is initially free, not merely
+        // the 17 discrete probes. Align the plane to the diagonal sample.
+        const double offset=dot(n,prior.position_m)-support-0.004;
+        auto slope=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return dot(n,p)-offset;
+        };
+        const auto central=slope(prior.position_m-Vec3{0,axes.y+0.022,0},7);
+        const auto flank=slope(prior.position_m-Vec3{0.7*axes.x,0.7*axes.y,0},7);
+        assert(central&&*central>0.11&&flank&&*flank>0.002&&*flank<0.025);
+        const auto first=m.step(0.05,7,slope);
+        mass_ok(c);
+        const auto after=c.parcels().front();
+        std::cout<<"G20_OFFCENTRE_SUPPORT_DIAG central="<<*central
+                 <<" flank="<<*flank<<" dx="<<after.position_m.x-prior.position_m.x
+                 <<" dy="<<after.position_m.y-prior.position_m.y
+                 <<" collisions="<<first.collisions<<std::endl;
+        // At the first tick only measured projected gravity can supply
+        // this positive x translation: both parents had zero x velocity.
+        assert(after.position_m.x>prior.position_m.x+0.003);
+        assert(after.position_m.y<prior.position_m.y);
+        assert(first.terrain_conflicts==0&&first.suspended==0);
+        for(int i=0;i<40;++i){
+            const auto step=m.step(0.05,7,slope);
+            assert(step.terrain_conflicts==0&&step.suspended==0);
+            mass_ok(c);
+        }
+        assert(c.parcels().front().position_m.x>prior.position_m.x+0.15);
+        std::cout<<"G20_OFFCENTRE_SUPPORT_PASS"<<std::endl;
+    }
     // Flat ground: deformation forms a shallow footprint without losing water.
     {
         Core c(16,1);source(c);

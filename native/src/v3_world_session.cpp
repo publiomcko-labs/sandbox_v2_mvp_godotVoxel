@@ -884,6 +884,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             state_->rpl_report.motion.suspended);
         d["last_step_resumed"]=static_cast<int64_t>(
             state_->rpl_report.motion.resumed);
+        d["last_step_offcentre_supports"]=static_cast<int64_t>(
+            state_->rpl_report.motion.offcentre_supports);
         d["last_step_collisions"]=static_cast<int64_t>(
             state_->rpl_report.motion.collisions);
         d["last_step_sdf_queries"]=static_cast<int64_t>(

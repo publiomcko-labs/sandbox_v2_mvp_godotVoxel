@@ -145,7 +145,7 @@ struct MotionReport {
     std::size_t energy_limited=0,blocked_contacts=0;
     std::size_t spatial_cells=0,sdf_queries=0,sdf_cache_hits=0;
     std::size_t pressure_cells=0,substeps=0,birth_blocked=0;
-    std::size_t narrowing_morphs=0;
+    std::size_t narrowing_morphs=0,offcentre_supports=0;
     std::size_t stalled_velocity_reconciled=0;
     std::size_t reservoir_ticks=0;
 };
@@ -269,7 +269,14 @@ public:
             const Vec3 old_axes=p.half_axes_m;
             if(!start.finite()||!old_velocity.finite())
                 throw std::invalid_argument("invalid RPL1 parcel kinematics");
-            const auto start_ok=body_state(p,start,revision,query,0.002);
+            // Retain the nearest lower/flank point from the same complete
+            // body certificate. An inclined bank can support an ellipsoid
+            // away from its central underside (real G20 F9: 17cm central
+            // gap, 4.8mm flank clearance, zero transport for 376 ticks).
+            Vec3 flank_point=start;
+            double flank_clearance=std::numeric_limits<double>::infinity();
+            const auto start_ok=body_state(p,start,revision,query,0.002,
+                nullptr,&flank_point,&flank_clearance);
             if(start_ok==GeometryState::Unknown){
                 suspend(state,report);continue;
             }
@@ -298,6 +305,24 @@ public:
                 }
                 normal=*estimated;
                 supported=normal.y>0.15;
+            }
+            // A vertical fall into an already contacted inclined flank
+            // repeatedly collides, discards the tangential velocity and
+            // stalls. Recover the physical supporting normal BEFORE
+            // integrating gravity. No new SDF reach, position or energy:
+            // the point belongs to the current body certificate, all
+            // swept/deformation checks still decide actual movement.
+            if(!supported && stream_growth_enabled_ &&
+               old_velocity.y<=0.6 && flank_clearance<=0.025){
+                const auto estimated=normal_at(flank_point,revision,query);
+                if(!estimated){
+                    suspend(state,report);continue;
+                }
+                if(estimated->y>0.15){
+                    normal=*estimated;
+                    supported=true;
+                    ++report.offcentre_supports;
+                }
             }
             const auto& material=core_.materials_.at(p.material);
             Vec3 acceleration{0,-gravity_mps2,0};
@@ -1461,7 +1486,9 @@ private:
     template<class Sampler>
     static GeometryState body_state(const Parcel& parcel,Vec3 position,
                                     std::uint64_t revision,Sampler&& query,
-                                    double margin,Vec3* first_blocker=nullptr){
+                                    double margin,Vec3* first_blocker=nullptr,
+                                    Vec3* flank_point=nullptr,
+                                    double* flank_clearance=nullptr){
         const Vec3 axes=parcel.half_axes_m;
         if(!axes.finite()||axes.x<=0||axes.y<=0||axes.z<=0||
            !position.finite())return GeometryState::Solid;
@@ -1494,6 +1521,11 @@ private:
             const Vec3 at=position+offset;
             const auto val=query(at,revision);
             if(!val){has_unknown=true;continue;}
+            if(flank_point && flank_clearance && offset.y<=0.0 &&
+               offset.norm()>0.0 && *val<*flank_clearance){
+                *flank_clearance=*val;
+                *flank_point=at;
+            }
             // A floor probe may be barely obstructed while a diagonal
             // bank is deeply penetrated. Reporting only the first blocker
             // yields an upward normal and retains impossible sideways
