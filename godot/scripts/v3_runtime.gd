@@ -8,6 +8,7 @@ const DFL_LAYER := preload("res://scripts/dfl_static_layer.gd")
 const DFL_RECIPE := preload("res://scripts/dfl_recipe.gd")
 const DFL_DYNAMIC := preload("res://scripts/dfl_dynamic_layer.gd")
 const RPL_DIAGNOSTIC := preload("res://scripts/rpl2_diagnostic_layer.gd")
+const G20_HALO := preload("res://scripts/g20_sdf_halo.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
 @export var caves_enabled := false
@@ -22,6 +23,7 @@ var fluid_config: Dictionary = {}
 var fluid_layer: Node3D
 var dynamic_layer: Node3D
 var rpl_diagnostic_layer: Node3D
+var g20_halo: Node3D
 var last_rpl2_step: Dictionary = {}
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
@@ -120,6 +122,9 @@ func _ready() -> void:
     OS.set_environment("A4_ROCK_STATE_PATH", path.path_join("rocks.json"))
     world = WORLD_SCENE.instantiate() as WorldBootstrap
     terrain = world.get_node("Terrain") as VoxelLodTerrain
+    # Clipbox is the pinned native multi-viewer streamer, RPL only.
+    if rpl_enabled:
+        terrain.streaming_system=VoxelLodTerrain.STREAMING_SYSTEM_CLIPBOX
     terrain.set("world_seed", seed_text.to_int())
     terrain.set("geology_config", geology_config)
     terrain.set("cave_config", cave_config)
@@ -159,6 +164,9 @@ func _ready() -> void:
         rpl_diagnostic_layer.configure(
             fluid_layer.lake_material() if fluid_layer!=null else null)
         world.add_child(rpl_diagnostic_layer)
+        g20_halo=G20_HALO.new()
+        g20_halo.configure(terrain,OS.get_environment("G20_HALO_DISABLED")!="1")
+        world.add_child(g20_halo)
         print("RPL2_GAME_RUNTIME_READY")
     if dfl_flow_enabled:
         if not dfl_enabled or not session.enable_dfl3(world):
@@ -212,6 +220,7 @@ func _process(_delta: float) -> void:
         # A no-tick frame cannot change RPL mass or its C(h); never rebuild
         # dictionaries, MultiMesh transforms or cold-reservoir meshes.
         if int(last_rpl2_step.get("ticks",0))>0:
+            g20_halo.update_demands(last_rpl2_step)
             var hydraulic:Dictionary=session.rpl2_snapshot()
             if not bool(hydraulic.get("ledger_exact",false)):
                 _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
@@ -424,6 +433,7 @@ func export_rpl2_diagnostics() -> String:
         "engine_sha256":OS.get_environment("RPL2_GODOT_SHA256"),
         "revision":last_revision,
         "last_step":last_rpl2_step,
+        "g20_halo":g20_halo.get_report() if g20_halo!=null else {},
         "owners":session.rpl2_snapshot(),
         "renderer":rpl_diagnostic_layer.get_report()
             if rpl_diagnostic_layer!=null else {},
@@ -465,7 +475,9 @@ func _input(event: InputEvent) -> void:
     elif rpl_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F10:
         if rpl_diagnostic_layer!=null:
             var enabled:bool=rpl_diagnostic_layer.toggle_g20_cuts()
-            _set_status("G20 F10: search cut window " + ("ON" if enabled else "OFF"))
+            if g20_halo!=null:
+                g20_halo.toggle_overlay()
+            _set_status("G20 F10: search cut + halo requests " + ("ON" if enabled else "OFF"))
         get_viewport().set_input_as_handled()
     elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
         export_dfl4_diagnostics()

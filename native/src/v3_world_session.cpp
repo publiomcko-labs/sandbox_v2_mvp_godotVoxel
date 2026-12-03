@@ -14,6 +14,8 @@
 #include "content_registry/dfl_materials.hpp"
 #include "fluids/dfl3_flow.hpp"
 #include "fluids/rpl2_basins.hpp"
+#include "fluids/g20_halo_demand.hpp"
+#include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
@@ -108,7 +110,8 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::uint64_t revision_;
     Ref<VoxelTool> tool_;
     std::int64_t elapsed_us_=0;
-    std::size_t count_=0;
+    std::size_t count_=0, resident_hits_=0, unavailable_=0;
+    sandbox::rpl::HaloDemandCollector* demand_=nullptr;
     static constexpr int kTile=8, kSize=10, kMaxTiles=128;
     std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
     static int tile_axis(int v) {
@@ -130,8 +133,12 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
 public:
     double acquisition_ms() const {return static_cast<double>(elapsed_us_)/1000.0;}
     std::size_t sample_count() const {return count_;}
-    RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev)
-        :world_(world),revision_(rev){
+    std::size_t unavailable_count() const {return unavailable_;}
+    std::size_t tile_hits() const {return resident_hits_;}
+    std::size_t tile_count() const {return tiles_.size();}
+    RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev,
+            sandbox::rpl::HaloDemandCollector* demand=nullptr)
+        :world_(world),revision_(rev),demand_(demand){
         if(world_){
             auto *terrain=Object::cast_to<VoxelLodTerrain>(
                 world_->get_node_or_null(NodePath("Terrain")));
@@ -167,20 +174,25 @@ public:
                 }
             }
             if(it!=tiles_.end()) {
+                ++resident_hits_;
                 const Vector3i o=voxel-corner;
                 result=interpolated(it->second,o.x,o.y,o.z,fx,fy,fz);
                 return std::isfinite(result);
             }
             // A larger tile may straddle unavailable LOD0. A two-voxel
             // fallback still only reads a valid, local 2x2x2 resident area.
-            if(!tool->is_area_editable(AABB(Vector3(voxel),Vector3(2,2,2))))
+            if(!tool->is_area_editable(AABB(Vector3(voxel),Vector3(2,2,2)))) {
+                ++unavailable_;
+                if(demand_)demand_->observe({p.x,p.y,p.z},true);
                 return false; // UNKNOWN never means air.
+            }
             Ref<VoxelBuffer> mini_buffer;mini_buffer.instantiate();
             mini_buffer->create(2,2,2);
             tool->copy(voxel,mini_buffer,1<<VoxelBuffer::CHANNEL_SDF,false);
             result=interpolated(mini_buffer,0,0,0,fx,fy,fz);
             return std::isfinite(result);
         }();
+        if(valid&&demand_)demand_->observe({p.x,p.y,p.z},false);
         elapsed_us_+=Time::get_singleton()->get_ticks_usec()-started;
         ++count_;
         return valid;
@@ -415,7 +427,10 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_pending_ns+std::min<std::int64_t>(elapsed_ns,150000000),
             150000000);
         const auto rev=state_->core->revision();
-        RevisionedVoxelProbe probe(world,rev);
+        auto* player=Object::cast_to<Node3D>(world->get_node_or_null(NodePath("Player")));
+        const auto camera=player?player->get_global_position():Vector3();
+        sandbox::rpl::HaloDemandCollector demand({camera.x,camera.y,camera.z});
+        RevisionedVoxelProbe probe(world,rev,&demand);
         auto sample=[&](sandbox::rpl::Vec3 p,std::uint64_t revision)
                 ->std::optional<double> {
             double val=0;
@@ -447,6 +462,22 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();
+        d["g20_residency_unknown_samples"]=static_cast<int64_t>(probe.unavailable_count());
+        d["g20_probe_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
+        d["g20_probe_tiles"]=static_cast<int64_t>(probe.tile_count());
+        if(ticks>0)for(const auto& parcel:state_->rpl->core().parcels())demand.predict(parcel);
+        Array requests;
+        for(const auto& [key,request]:demand.demands){
+            (void)key;
+            Dictionary entry;
+            entry["point"]=Vector3(request.point.x,request.point.y,request.point.z);
+            entry["center"]=Vector3(request.center.x,request.center.y,request.center.z);
+            entry["missing"]=request.missing;entry["predicted"]=request.predicted;
+            entry["reach_m"]=request.reach;
+            requests.append(entry);
+        }
+        d["g20_halo_demands"]=requests;
+        d["g20_halo_demand_deferred"]=static_cast<int64_t>(demand.deferred);
         d["stress_scale"]=state_->rpl->stress_scale();
         d["rpl3_step_ms"]=state_->rpl_report.total_ms;
         d["rpl3_motion_ms"]=state_->rpl_report.motion_ms;
