@@ -90,6 +90,49 @@ inline void index_certified_basin(Basin& basin){
         }
     }
 }
+// G20.3 intake uses the actual lower surface, not a deformable parcel's
+// centre. An SDF-known path to a measured column is still mandatory. No
+// absorption from a detached cave, UNKNOWN, or an unsupported higher pool.
+template<class Sampler>
+inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
+        double head,std::uint64_t rev,Sampler&& sdf){
+    if(!std::isfinite(head)||!parcel.position_m.finite()||
+       !parcel.half_axes_m.finite()||parcel.half_axes_m.y<=0)return false;
+    const double inset=std::min(0.025,parcel.half_axes_m.y*0.2);
+    const Vec3 lower=parcel.position_m-Vec3{0,parcel.half_axes_m.y-inset,0};
+    if(lower.y>head+0.5 || lower.y<basin.bottom_m-0.05)return false;
+    const double s=basin.spacing_m;
+    const int cx=static_cast<int>(std::llround((lower.x-basin.anchor.x)/s));
+    const int cz=static_cast<int>(std::llround((lower.z-basin.anchor.z)/s));
+    const auto& slices=basin.geometry.slices;
+    const auto first=std::lower_bound(slices.begin(),slices.end(),lower.y-0.5,
+        [](const auto& layer,double y){return layer.head<y;});
+    auto known_path=[&](Vec3 from,Vec3 to){
+        const double distance=(to-from).norm();
+        if(!std::isfinite(distance)||distance>2.0)return false;
+        const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
+        for(int j=0;j<=n;++j){
+            const auto v=sdf(from+(to-from)*(static_cast<double>(j)/n),rev);
+            if(!v||!std::isfinite(*v)||*v<=r14::g20_cut_margin)return false;
+        }
+        return true;
+    };
+    // Verify the path from the lower occupied water surface into a
+    // certified column, staying within the available hydraulic depth.
+    for(auto it=first;it!=slices.end() && it->head<=lower.y+0.5 &&
+            it->head<=head+0.15;++it){
+        const int y=static_cast<int>(it-slices.begin());
+        for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
+            if(!basin.connected_index.contains({x,y,z}))continue;
+            const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
+                              basin.anchor.z+s*z};
+            if((target-lower).norm()>0.5)continue;
+            if(known_path(lower,target)&&known_path(parcel.position_m,lower))return true;
+        }
+    }
+    return false;
+}
+
 // A cursor over stable region keys, not map.begin() or a parcel ID.
 // The next owner is independent of whether a previous one returned UNKNOWN,
 // exhausted CPU work or disappeared after an SDF revision.
@@ -626,6 +669,12 @@ public:
             // Arrival is physical: same material, location inside the current
             // wet domain, and positive SDF along the short contact segment.
             bool accepted=false;
+            const auto intake_state=motion_.states().find(parcel.id);
+            if(intake_state!=motion_.states().end() &&
+               (intake_state->second.phase==MotionPhase::SuspendedUnknown ||
+                intake_state->second.phase==MotionPhase::TerrainConflict)){
+                ++parcel_index;continue;
+            }
             for(auto& [bid,basin]:basins_){
                 if(dirty_basins_.contains(bid) ||
                    core_.reservoir(bid).material!=parcel.material)continue;
@@ -635,15 +684,17 @@ public:
                 const bool internal=(bid==origin_basin && !physical_return);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
-                if(parcel.position_m.y>receiver.head()+0.5 ||
-                   parcel.position_m.y<basin.bottom_m-0.6)continue;
-                if(!inside_connected(basin,parcel.position_m))continue;
+                if(receiver.litres>=receiver.capacity.maximum())continue;
+                if(!basin.g20.initialized &&
+                   (parcel.position_m.y>receiver.head()+0.5 ||
+                    parcel.position_m.y<basin.bottom_m-0.6 ||
+                    !inside_connected(basin,parcel.position_m)))continue;
                 // SDF-certified connected footprint AND known-free
                 // contact above the physical bottom. An empty 20L cold
                 // basin must not stay forever unable to absorb its own
                 // wet arrivals due to probing the solid at its C(0) level.
                 if(basin.g20.initialized){
-                    if(!g20_intake(basin,parcel.position_m,receiver.head(),revision,sample))continue;
+                    if(!g20_parcel_contact(basin,parcel,receiver.head(),revision,sample))continue;
                 }else if(!certify_basin_intake(parcel.position_m,
                                          receiver.head(),revision,sample,
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
@@ -868,7 +919,7 @@ public:
             index_certified_basin(basin);
             // A partial C(h) can accept only SDF-connected water within
             // its proved retained slices, never the unresolved spill layer.
-            if(!g20_intake(basin,parcel.position_m,cert.top_m,revision,sample)){
+            if(!g20_parcel_contact(basin,parcel,cert.top_m,revision,sample)){
                 ++survey_reasons_["r14_retained_contact_pending"];
                 // The lower slices are valid but THIS parcel has not met
                 // them. Keep completing the upper survey without imposing
@@ -1601,38 +1652,6 @@ private:
     template<class Sampler>
     static bool open_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sample){
         return certify_line(a,b,rev,sample)==GeometryState::Free;
-    }
-    // Verify a short actual SDF path to a measured connected column,
-    // not merely proximity to the rectangular survey or another cave.
-    template<class Sampler>
-    static bool g20_intake(const Basin& basin,Vec3 position,double head,
-                           std::uint64_t rev,Sampler&& sdf){
-        if(!inside_connected(basin,position) ||
-           position.y>head+0.5 || position.y<basin.bottom_m-0.02)return false;
-        const double s=basin.spacing_m;
-        const int cx=static_cast<int>(std::llround((position.x-basin.anchor.x)/s));
-        const int cz=static_cast<int>(std::llround((position.z-basin.anchor.z)/s));
-        const auto& slices=basin.geometry.slices;
-        auto first=std::lower_bound(slices.begin(),slices.end(),position.y-0.5,
-            [](const auto& layer,double y){return layer.head<y;});
-        for(auto it=first;it!=slices.end()&&it->head<=position.y+0.5;++it){
-            const int y=static_cast<int>(it-slices.begin());
-            for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
-                if(!basin.connected_index.contains({x,y,z}))continue;
-                const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
-                                  basin.anchor.z+s*z};
-                const double distance=(target-position).norm();
-                if(distance>0.5)continue;
-                const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
-                bool free=true;
-                for(int j=0;j<=n;++j){
-                    const auto v=sdf(position+(target-position)*(static_cast<double>(j)/n),rev);
-                    if(!v || !std::isfinite(*v) || *v<=r14::g20_cut_margin){free=false;break;}
-                }
-                if(free)return true;
-            }
-        }
-        return false;
     }
     static bool inside_connected(const Basin& basin,Vec3 position,
                                  double radius_multiplier=1.8){
