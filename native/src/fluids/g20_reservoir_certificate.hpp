@@ -129,6 +129,72 @@ struct G20BedCursor {
     }
 };
 
+// A certified connected route can turn immediately AFTER the controlling
+// crest. The old mouth always prolonged the incoming edge through the
+// turn, whereas the Core correctly rejects a swept parcel in solid rock.
+// Prefer the original geometry if its minimum birth is feasible. Otherwise
+// try ONLY the next segment of the already certified exterior path, with a
+// short exit after the crest, a newly measured cross-section, and the SAME
+// Core entrance/swept-birth proof. No new destination or hydraulic head.
+struct G20BirthMouth {
+    std::array<double,6> edge{};
+    double width=0,area=0;
+    bool redirected=false;
+};
+template<class Sampler>
+std::optional<G20BirthMouth> g20_emittable_mouth(const G20PhysicalPath& path,
+        double y,double width,double area,std::uint64_t rev,
+        Sampler&& sdf,RevisionCache& cache){
+    auto checked=[&](const std::array<double,6>& edge,double a){
+        Opening o;
+        o.throat={edge[0],y,edge[2]};o.exit={edge[3],y,edge[5]};
+        o.outward=unit(o.exit-o.throat);o.area_m2=a;
+        auto sample=[&](Vec3 at,std::uint64_t r){return cache.at(at,r,sdf);};
+        return Core::minimum_birth_geometry(o,rev,sample);
+    };
+    const auto original=checked(path.saddle,area);
+    if(original==GeometryState::Free)return G20BirthMouth{path.saddle,width,area,false};
+    if(original==GeometryState::Unknown)return std::nullopt;
+    const Vec3 crest{path.saddle[3],y,path.saddle[5]};
+    for(std::size_t i=0;i+1<path.path.size();++i){
+        const Vec3 at{path.path[i][0],y,path.path[i][2]};
+        if((at-crest).norm()>1e-6)continue;
+        const Vec3 next{path.path[i+1][0],y,path.path[i+1][2]};
+        const double length=(next-at).norm();
+        if(length<0.12)continue;
+        const auto dir=unit(next-at);
+        const Vec3 end=at+dir*std::min(0.08,length*0.25);
+        const Vec3 side{-dir.z,0,dir.x};
+        const std::array<double,6> edge={at.x,y,at.z,end.x,y,end.z};
+        // Width is never increased beyond the controlling crest section.
+        // Re-measure the outgoing section; do not assume a curved passage
+        // accepts the same cross section everywhere.
+        double proved_width=0;
+        for(double half:{0.08,0.12,0.18,0.25,0.375}){
+            if(2*half>width+1e-8)break;
+            bool free=true;
+            for(int k=0;k<=8&&free;++k){
+                const auto mid=at+(end-at)*(static_cast<double>(k)/8);
+                for(double x:{-half,0.,half})for(double dy:{-0.04,0.,0.04}){
+                    const auto v=cache.at(mid+side*x+Vec3{0,dy,0},rev,sdf);
+                    if(!v)return std::nullopt;
+                    if(*v<=0.012)free=false;
+                }
+            }
+            if(!free)break;
+            proved_width=2*half;
+        }
+        if(proved_width<=0)break;
+        const double proved_area=std::min(area,proved_width*0.08);
+        if(proved_area<0.006)break;
+        const auto proof=checked(edge,proved_area);
+        if(proof==GeometryState::Free)
+            return G20BirthMouth{edge,proved_width,proved_area,true};
+        break;
+    }
+    return std::nullopt;
+}
+
 // After locating a sill we still need an actual passage wide enough for
 // RPL parcels at a reachable hydraulic head. Do not install an outlet at
 // an abstract cut or inflate the owner with all exterior air above the lip.
@@ -193,7 +259,23 @@ struct G20SpillWork {
                     if(!clear)break;
                     width=2*half;area=width*0.08;
                 }
-                if(area>=0.006){mouth_ready=true;break;}
+                if(area>=0.006){
+                    const auto birth=g20_emittable_mouth(opening,flow_y,width,area,rev,sdf,cache);
+                    if(cache.pending_unknown()||cache.pending_budget())return false;
+                    // A physical sill is not invalidated by a limitation of
+                    // the discrete parcel representation. Keep the known
+                    // original section if no alternate birth is certified;
+                    // Core remains the final authority and will refuse it.
+                    opening.proof.minimum_birth_certified=static_cast<bool>(birth);
+                    opening.proof.birth_redirected=birth&&birth->redirected;
+                    if(birth){
+                        opening.saddle=birth->edge;
+                        width=birth->width;area=birth->area;
+                        opening.proof.departure_x=birth->edge[0];
+                        opening.proof.departure_z=birth->edge[2];
+                    }
+                    mouth_ready=true;break;
+                }
             }
             ++rise_index;segment=1;sample_index=0;path_ready=false;width=0;area=0;
         }

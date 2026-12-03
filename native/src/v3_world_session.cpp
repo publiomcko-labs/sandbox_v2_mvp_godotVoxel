@@ -716,6 +716,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 detail["flow_y_m"]=proof.flow_y;
                 detail["flow_width_m"]=proof.flow_width_m;
                 detail["flow_area_m2"]=proof.flow_area_m2;
+                detail["minimum_birth_certified"]=proof.minimum_birth_certified;
+                detail["birth_redirected"]=proof.birth_redirected;
                 detail["external_profile_length_m"]=proof.profile_length_m;
                 detail["exit"]=Vector3(proof.exit_x,proof.sill_m,
                                         proof.exit_z);

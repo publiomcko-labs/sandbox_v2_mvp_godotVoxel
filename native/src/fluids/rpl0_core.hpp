@@ -419,16 +419,9 @@ public:
                 runtime.state=OutletState::OutOfWater;active_.erase(id);
                 credits.push_back(credit);continue;
             }
-            // A bridge with clear endpoints but rock in the middle is sealed.
-            GeometryState entrance=GeometryState::Free;
-            const double reach=(o.exit-o.throat).norm();
-            const int crossings=std::max(1,static_cast<int>(std::ceil(reach/0.1)));
-            for(int k=0;k<=crossings;++k){
-                const auto p=o.throat+(o.exit-o.throat)*
-                    (static_cast<double>(k)/crossings);
-                entrance=known_clear(p,0.01+reach/(2.0*crossings),terrain_revision,sample);
-                if(entrance!=GeometryState::Free)break;
-            }
+            // Shared with G20 certification: the exact birth/entrance
+            // proof must not disagree with the mouth's physical direction.
+            const auto entrance=check_entrance(o,terrain_revision,sample);
             if(entrance!=GeometryState::Free){
                 runtime.state=entrance==GeometryState::Unknown?
                     OutletState::Unknown:OutletState::Sealed;
@@ -586,7 +579,31 @@ public:
         require(result.exact(),"RPL0 ownership conservation violated");
         return result;
     }
+    // Read-only compatibility witness, not a discharge or ledger action.
+    // One litre is the smallest exact representable parcel. The production
+    // step still checks the actual chosen volume and available head.
+    template<class Sampler>
+    static GeometryState minimum_birth_geometry(const Opening& o,
+            std::uint64_t revision,Sampler&& sample){
+        const auto entrance=check_entrance(o,revision,sample);
+        if(entrance!=GeometryState::Free)return entrance;
+        return check_birth(o,make_parcel(o,Id{},1,0.0,o.throat.y,revision),
+                           revision,sample);
+    }
 private:
+    template<class Sampler>
+    static GeometryState check_entrance(const Opening& o,
+            std::uint64_t revision,Sampler&& sample){
+        const double reach=(o.exit-o.throat).norm();
+        const int crossings=std::max(1,static_cast<int>(std::ceil(reach/0.1)));
+        for(int k=0;k<=crossings;++k){
+            const auto p=o.throat+(o.exit-o.throat)*
+                (static_cast<double>(k)/crossings);
+            const auto state=known_clear(p,0.01+reach/(2.0*crossings),revision,sample);
+            if(state!=GeometryState::Free)return state;
+        }
+        return GeometryState::Free;
+    }
     void validate_opening(const Opening& o)const{
         require(!o.id.empty()&&!o.source.empty()&&o.throat.finite()&&
                 o.exit.finite()&&o.outward.finite()&&o.outward.norm()>1e-9&&
