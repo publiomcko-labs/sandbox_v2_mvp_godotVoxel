@@ -153,6 +153,14 @@ int main(){
         const auto e=world.step(0.05,9,sdf);
         assert(e.ledger_exact);
     }
+    if(world.basins().size()!=2){
+        std::cerr<<"G20_SPLIT_NOT_READY remaps="<<world.remapped_basins()
+                 <<" pending="<<world.pending_basins()<<" reasons=";
+        for(const auto& [why,n]:world.survey_reasons())std::cerr<<why<<":"<<n<<",";
+        std::cerr<<" cut="<<world.g20_last_cut().state
+            <<" top="<<world.g20_last_cut().certified_top_m
+            <<" litres="<<world.g20_last_cut().capacity_litres<<"\n";
+    }
     assert(world.basins().size()==2);
     assert(world.remapped_basins()>split_rev);
     assert(world.core().reservoir(surviving).litres>0);
