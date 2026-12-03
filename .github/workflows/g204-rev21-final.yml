@@ -76,7 +76,7 @@ jobs:
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
           $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
           $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64} -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
@@ -94,30 +94,6 @@ jobs:
         if: always()
         with:
           name: g204-rev21-corrected-${{ matrix.mode }}
-          retention-days: 14
-          path: |
-            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.json
-            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.txt
-            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.png
-            !g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/worlds/**
- -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
-          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
-          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
-          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
-          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
-          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
-          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
-          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
-          $h='../g204-rev21-harness-${{ matrix.mode }}-${{ github.run_id }}'
-          Copy-Item "$h/godot/tests/rpl3_g204_rev21.gd" 'godot/tests/rpl3_g204_rev21.gd'
-          Copy-Item "$h/scripts/g204-rev21.ps1" 'scripts/g204-rev21.ps1'
-          $fixture=Resolve-Path "$h/docs/fixtures/rpl3_human_20261203_rev21_edits.json"
-          Write-Host "G204_REV21_PIN mode=${{ matrix.mode }} native=$env:G20_RUNTIME_SHA fixture=$((Get-FileHash $fixture -Algorithm SHA256).Hash)"
-          ./scripts/g204-rev21.ps1 -Mode '${{ matrix.mode }}' -Fixture $fixture
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: g204-rev21-${{ matrix.mode }}
           retention-days: 14
           path: |
             g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.json

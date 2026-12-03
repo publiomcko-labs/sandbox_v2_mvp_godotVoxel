@@ -105,40 +105,11 @@ jobs:
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
           $m=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($m.schema -ne 'rpl2_native_artifact_pin_v1' -or $m.source_sha -ne $p.native_commit -or $m.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}
+          if($m.schema -ne 'rpl2_native_artifact_pin_v1' -or $m.source_sha -ne $p.native_commit -or $m.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or $m.godot_sha256 -ne $p.godot_sha256){
              throw 'R14 compiled source mismatch'
           }
           $p.native_sha256=$m.dll_sha256
           $p|ConvertTo-Json -Depth 10|Set-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json'
-          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
-          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
-          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
-          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
-          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $p.native_sha256){throw 'DLL hash mismatch'}
-          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
-          if(-not $?){throw 'Godot bootstrap failed'}
-          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $p.godot_sha256){throw 'Godot hash mismatch'}
-          Write-Host "R14_GPU_PIN_PASS native=$($p.native_commit) scale=${{ matrix.scale }} scenario=${{ matrix.scenario }}"
-      - name: Physical normal-edit regression or 36-edit 233-second replay
-        shell: pwsh
-        working-directory: g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          $env:G20_HALO_DISABLED='0'
-          ./scripts/rpl3-r14-gpu-windows.ps1 -Scale ${{ matrix.scale }} -Scenario '${{ matrix.scenario }}'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: g204-r14-${{ matrix.scale }}x-${{ matrix.scenario }}-real-gpu
-          retention-days: 14
-          if-no-files-found: warn
-          path: |
-            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.json
-            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.txt
-            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.png
-            !g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/worlds/**
- -or $m.godot_sha256 -ne $p.godot_sha256){
-             throw 'R14 compiled source mismatch'
-          }
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
