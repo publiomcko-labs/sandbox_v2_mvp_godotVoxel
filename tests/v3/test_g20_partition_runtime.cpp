@@ -8,7 +8,55 @@ static Opening inlet(const ReservoirSystem& model,Id id,double x){
     o.sill_m=0.25;o.area_m2=0.09;o.max_lps=20;o.target_parcel_litres=3;
     o.wet_connection_certified=true;return o;
 }
+// Independent scenario: all initial and subsequent litres travel through
+// ordinary model.step; no direct test-only absorption or owner placement.
+static void natural_valley_merge(){
+    sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+    ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+    auto valley=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min(p.y,4.5-std::abs(p.z));
+    };
+    auto left=inlet(model,"natural:left",-4),right=inlet(model,"natural:right",4);
+    left.area_m2=0.4;right.area_m2=0.4;
+    left.max_lps=80;right.max_lps=20;
+    left.target_parcel_litres=8;right.target_parcel_litres=3;
+    model.core().add_opening(left);model.core().add_opening(right);
+    std::size_t max_owners=0;
+    bool merged=false;
+    for(int i=0;i<5000;++i){
+        const auto report=model.step(0.05,7,valley);
+        assert(report.ledger_exact);
+        max_owners=std::max(max_owners,model.basins().size());
+        if(model.g20_auto_merges()>0 && model.g20_direct_litres()>0){
+            merged=true;break;
+        }
+    }
+    if(!merged){
+        std::cerr<<"G20_NATURAL_MERGE_DIAG owners="<<model.basins().size()
+                 <<" peak="<<max_owners<<" transfers="<<model.g20_direct_litres()
+                 <<" merges="<<model.g20_auto_merges()
+                 <<" mobile="<<model.core().parcels().size()<<" reasons=";
+        for(const auto& [why,n]:model.survey_reasons())std::cerr<<why<<":"<<n<<",";
+        std::cerr<<"\n";
+        for(const auto& [id,b]:model.basins()){
+            const auto& owner=model.core().reservoir(id);
+            std::cerr<<id<<" litres="<<owner.litres<<" head="<<owner.head()
+                     <<" capacity="<<owner.capacity.maximum()<<" patches="<<model.g20_patch_count(id)<<"\n";
+        }
+    }
+    assert(merged);
+    assert(model.g20_direct_litres()>0);
+    assert(max_owners>=2);
+    for(const auto& [id,basin]:model.basins()){
+        assert(basin.outlets.empty());
+        (void)id;
+    }
+    std::cout<<"G20_3_NATURAL_VALLEY_MERGE_PASS transfer="<<model.g20_direct_litres()
+             <<" merges="<<model.g20_auto_merges()<<"\n";
+}
 int main(){
+    natural_valley_merge();
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
     ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
     auto valley=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
