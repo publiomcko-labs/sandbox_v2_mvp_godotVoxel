@@ -41,10 +41,17 @@ inline std::vector<G20WetSection> g20_match_virtual_faces(
     }
     return result;
 }
+struct G20MergeReceipt {
+    Id owner_a,owner_b,material;
+    std::uint64_t revision=0;
+    double head_a=0,head_b=0,wet_area_m2=0,merged_head=0;
+    Litres litres_a=0,litres_b=0,merged_litres=0,merged_capacity=0,direct_before=0;
+    std::size_t sections=0,wet_sections=0,probes=0;
+};
 struct G20AreaProof {
     GeometryState state=GeometryState::Solid;
     double area_m2=0;
-    std::size_t probes=0;
+    std::size_t probes=0,wet_sections=0;
 };
 // Count only sampled mutually wet portions. A virtual boundary alone has
 // zero flow authority. Reprobe the actual passage even at unchanged revision
@@ -81,7 +88,7 @@ G20AreaProof g20_wet_section_area(const std::vector<G20WetSection>& sections,
         }
         // Only the inset rectangular section is credited, not the whole
         // square between centre samples or an unprobed exterior strip.
-        if(clear)out.area_m2+=2*half*h*0.6;
+        if(clear){out.area_m2+=2*half*h*0.6;++out.wet_sections;}
     }
     if(out.area_m2>0)out.state=GeometryState::Free;
     return out;

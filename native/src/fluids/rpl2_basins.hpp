@@ -378,6 +378,7 @@ public:
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
     std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
+    const std::optional<r14::G20MergeReceipt>& g20_last_merge()const{return g20_last_merge_;}
     std::uint64_t g20_virtual_splits()const{return g20_virtual_splits_;}
     std::size_t g20_patch_count(const Id& id)const{auto p=g20_merged_patches_.find(id);return p==g20_merged_patches_.end()?1:p->second.size();}
     std::uint64_t revision()const{return revision_;}
@@ -2054,12 +2055,15 @@ private:
         index_certified_basin(owner);
     }
     template<class Sampler>
-    bool g20_merge_virtual_pair(const G20LinkKey& key,std::uint64_t rev,Sampler&& sdf){
+    bool g20_merge_virtual_pair(const G20LinkKey& key,std::uint64_t rev,
+            const r14::G20AreaProof& proof,std::size_t sections,Sampler&& sdf){
         // Caller already proved the mutually submerged section at both
         // current heads. Merge is an atomic topology event, not flow.
         auto& a=basins_.at(key.first);auto& b=basins_.at(key.second);
         const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
-        if(ra.material!=rb.material||std::abs(ra.head()-rb.head())>0.02)return false;
+        if(ra.material!=rb.material||std::abs(ra.head()-rb.head())>0.02||
+           proof.state!=GeometryState::Free||proof.area_m2<=0||proof.wet_sections==0||
+           a.revision!=rev||b.revision!=rev)return false;
         std::vector<Basin> patches;
         for(const auto& id:{key.first,key.second}){
             if(auto it=g20_merged_patches_.find(id);it!=g20_merged_patches_.end())
@@ -2077,6 +2081,13 @@ private:
             ++survey_reasons_["g20_merge_head_incompatible"];return false;
         }
         const Id survivor=key.first,donor=key.second;
+        r14::G20MergeReceipt receipt;
+        receipt.owner_a=survivor;receipt.owner_b=donor;receipt.material=ra.material;
+        receipt.revision=rev;receipt.head_a=ra.head();receipt.head_b=rb.head();
+        receipt.wet_area_m2=proof.area_m2;receipt.sections=sections;
+        receipt.wet_sections=proof.wet_sections;receipt.probes=proof.probes;
+        receipt.litres_a=ra.litres;receipt.litres_b=rb.litres;
+        receipt.direct_before=g20_direct_litres_;
         std::map<Id,r14::G20RuntimeCertificate> pending;
         for(const auto& id:{survivor,donor}){
             if(auto it=g20_merged_progress_.find(id);it!=g20_merged_progress_.end()){
@@ -2107,6 +2118,11 @@ private:
         g20_apply_joined(a,std::move(*joined),rev);
         rebuild_basin_outlets(a,rev,sdf);
         g20_queue_interfaces(survivor);
+        const auto& merged=core_.reservoir(survivor);
+        receipt.merged_litres=merged.litres;receipt.merged_head=merged.head();
+        receipt.merged_capacity=merged.capacity.maximum();
+        require(receipt.merged_litres==total,"virtual merge must conserve litres");
+        g20_last_merge_=std::move(receipt);
         ++g20_auto_merges_;++survey_reasons_["g20_automatic_virtual_merge"];
         return true;
     }
@@ -2178,7 +2194,7 @@ private:
             link.state="PENDING_UNKNOWN";return;
         }
         if(proof.state!=GeometryState::Free){sleep("DRY_OR_BLOCKED_SECTION");return;}
-        if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,sdf))return;
+        if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf))return;
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         if(std::abs(ra.head()-rb.head())<=0.002 ||
@@ -2349,6 +2365,7 @@ private:
     std::map<G20LinkKey,r14::G20InterfaceReceipt> g20_interfaces_;
     std::set<G20LinkKey> g20_active_interfaces_;
     std::optional<G20LinkKey> g20_last_interface_;
+    std::optional<r14::G20MergeReceipt> g20_last_merge_;
     Litres g20_direct_litres_=0;
     std::uint64_t g20_auto_merges_=0,g20_virtual_splits_=0;
     std::map<Id,std::vector<Basin>> g20_merged_patches_;

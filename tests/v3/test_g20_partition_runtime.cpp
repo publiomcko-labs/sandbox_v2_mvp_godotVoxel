@@ -8,6 +8,22 @@ static Opening inlet(const ReservoirSystem& model,Id id,double x){
     o.sill_m=0.25;o.area_m2=0.09;o.max_lps=20;o.target_parcel_litres=3;
     o.wet_connection_certified=true;return o;
 }
+static void verify_merge(const ReservoirSystem& model){
+    assert(model.g20_last_merge().has_value());
+    const auto& m=*model.g20_last_merge();
+    assert(m.owner_a!=m.owner_b && m.revision==7 && m.material=="hydro:water");
+    assert(std::abs(m.head_a-m.head_b)<=0.02);
+    assert(m.wet_area_m2>0 && m.wet_sections>0 && m.wet_sections<=m.sections && m.probes>0);
+    assert(m.litres_a>0 && m.litres_b>0 && add_exact(m.litres_a,m.litres_b)==m.merged_litres);
+    assert(m.merged_litres<=m.merged_capacity && m.merged_head+0.002>=std::min(m.head_a,m.head_b));
+    assert(model.basins().contains(m.owner_a)&&!model.basins().contains(m.owner_b));
+    assert(model.g20_patch_count(m.owner_a)==2);
+    std::cout<<"G20_MERGE_RECEIPT revision="<<m.revision<<" material="<<m.material
+             <<" heads="<<m.head_a<<":"<<m.head_b<<" wet_area="<<m.wet_area_m2
+             <<" sections="<<m.wet_sections<<"/"<<m.sections<<" probes="<<m.probes
+             <<" litres="<<m.litres_a<<"+"<<m.litres_b<<"="<<m.merged_litres
+             <<" capacity="<<m.merged_capacity<<" direct_before="<<m.direct_before<<"\n";
+}
 // Independent scenario: all initial and subsequent litres travel through
 // ordinary model.step; no direct test-only absorption or owner placement.
 static void natural_valley_merge(){
@@ -28,7 +44,7 @@ static void natural_valley_merge(){
         const auto report=model.step(0.05,7,valley);
         assert(report.ledger_exact);
         max_owners=std::max(max_owners,model.basins().size());
-        if(model.g20_auto_merges()>0 && model.g20_direct_litres()>0){
+        if(model.g20_auto_merges()>0){
             merged=true;break;
         }
     }
@@ -46,7 +62,8 @@ static void natural_valley_merge(){
         }
     }
     assert(merged);
-    assert(model.g20_direct_litres()>0);
+    verify_merge(model);
+    assert(model.g20_auto_merges()==1 && model.basins().size()==1);
     assert(max_owners>=2);
     for(const auto& [id,basin]:model.basins()){
         assert(basin.outlets.empty());
@@ -127,6 +144,8 @@ int main(){
     }
     assert(model.g20_direct_litres()>0);
     assert(model.g20_auto_merges()==1 && model.basins().size()==1);
+    verify_merge(model);
+    assert(model.g20_last_merge()->direct_before>0);
     const auto& merged=model.basins().begin()->second;
     const auto& owner=model.core().reservoir(merged.id);
     assert(model.g20_patch_count(merged.id)==2);

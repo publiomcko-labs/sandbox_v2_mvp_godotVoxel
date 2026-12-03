@@ -838,6 +838,25 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["g20_virtual_interfaces"]=virtual_links;
         d["g20_direct_transfer_litres"]=static_cast<int64_t>(simulation.g20_direct_litres());
         d["g20_automatic_merges"]=static_cast<int64_t>(simulation.g20_auto_merges());
+        Dictionary last_merge;
+        if(const auto& m=simulation.g20_last_merge();m){
+            last_merge["owner_a"]=String::utf8(m->owner_a.c_str());
+            last_merge["owner_b"]=String::utf8(m->owner_b.c_str());
+            last_merge["material"]=String::utf8(m->material.c_str());
+            last_merge["revision"]=static_cast<int64_t>(m->revision);
+            last_merge["head_a_m"]=m->head_a;last_merge["head_b_m"]=m->head_b;
+            last_merge["wet_area_m2"]=m->wet_area_m2;
+            last_merge["section_count"]=static_cast<int64_t>(m->sections);
+            last_merge["wet_sections"]=static_cast<int64_t>(m->wet_sections);
+            last_merge["sdf_queries"]=static_cast<int64_t>(m->probes);
+            last_merge["litres_a"]=static_cast<int64_t>(m->litres_a);
+            last_merge["litres_b"]=static_cast<int64_t>(m->litres_b);
+            last_merge["merged_litres"]=static_cast<int64_t>(m->merged_litres);
+            last_merge["merged_capacity"]=static_cast<int64_t>(m->merged_capacity);
+            last_merge["merged_head_m"]=m->merged_head;
+            last_merge["direct_before_litres"]=static_cast<int64_t>(m->direct_before);
+        }
+        d["g20_last_merge"]=last_merge;
         d["g20_virtual_splits"]=static_cast<int64_t>(simulation.g20_virtual_splits());
         d["g20_dormant_owners"]=static_cast<int64_t>(simulation.g20_dormant_owners());
         d["r14_active_incremental_components"]=static_cast<int64_t>(
