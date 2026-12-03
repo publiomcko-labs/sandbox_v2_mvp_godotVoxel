@@ -9,6 +9,10 @@ var _last_basins := 0
 var _rebuilds := 0
 var _sdf_queries := 0
 var _triangles := 0
+var _show_g20_cuts := false
+var _g20_cut_mesh: MeshInstance3D
+var _g20_label: Label3D
+var _g20_cut_signature := ""
 
 func configure(shared_material: StandardMaterial3D = null) -> void:
     _water=shared_material
@@ -70,11 +74,11 @@ func _gather_surface_sdf(session:Object,world:Node,
     return cache
 
 func _clip_cell(p:Vector2,h:float,size:float,
-        cache:Dictionary) -> Array:
+        cache:Dictionary, margin:float=0.02) -> Array:
     var middle:Dictionary=cache.get(
         Vector3(p.x,h,p.y),{})
     if not bool(middle.get("known",false)) or float(
-            middle.get("sdf",-1.0))<=0.02:
+            middle.get("sdf",-1.0))<=margin:
         return []
     var a:float=size*0.5
     var corners:Array=[
@@ -86,7 +90,7 @@ func _clip_cell(p:Vector2,h:float,size:float,
             Vector3(corner.x,h,corner.y),{})
         if not bool(q.get("known",false)):
             return []
-        distances.append(float(q.get("sdf",-1.0))-0.02)
+        distances.append(float(q.get("sdf",-1.0))-margin)
     var polygon:Array=[]
     for i in range(4):
         var n:int=(i+1)%4
@@ -117,8 +121,11 @@ func _build(owner:String,node:MeshInstance3D,session:Object,
         node.mesh=null
         return {"revision":-1,"head":head}
     var triangles:=0
+    # A physically shallow G20 waterline must not be clipped away by
+    # the legacy 2cm visual clearance. Keep real SDF signs authoritative.
+    var margin:float=0.0 if bool(g.get("g20_adaptive",false)) else 0.02
     for center:Vector2 in cells:
-        var polygon:Array=_clip_cell(center,head,size,cache)
+        var polygon:Array=_clip_cell(center,head,size,cache,margin)
         for j in range(1,polygon.size()-1):
             for vertex:Vector2 in [polygon[0],polygon[j+1],polygon[j]]:
                 st.set_normal(Vector3.UP)
@@ -133,7 +140,8 @@ func _build(owner:String,node:MeshInstance3D,session:Object,
     node.position.y=0.0
     _rebuilds+=1
     _triangles=triangles
-    return {"revision":int(g.get("revision",-1)),"head":head}
+    return {"revision":int(g.get("revision",-1)),"head":head,
+        "knots":int(g.get("capacity_knots",0))}
 
 func update_snapshot(data:Dictionary,session:Object=null,
         world:Node=null) -> void:
@@ -158,6 +166,8 @@ func update_snapshot(data:Dictionary,session:Object=null,
         var id:String=String(basin.get("id",""))
         var head:float=float(basin.get("head_m",0.0))
         var revision:int=int(basin.get("revision",-1))
+        var knots:int=int(basin.get("g20_capacity_knots",0))
+        var threshold:float=0.005 if bool(basin.get("g20_adaptive",false)) else 0.05
         existing[id]=true
         if not _meshes.has(id):
             var node:=MeshInstance3D.new()
@@ -168,7 +178,8 @@ func update_snapshot(data:Dictionary,session:Object=null,
         var target:MeshInstance3D=entry["node"]
         if session!=null and world!=null and (
                 int(entry["revision"])!=revision or
-                absf(float(entry["head"])-head)>=0.05):
+                int(entry.get("knots",0))!=knots or
+                absf(float(entry["head"])-head)>=threshold):
             var new_entry:Dictionary=_build(id,target,session,world,head)
             new_entry["node"]=target
             _meshes[id]=new_entry
@@ -182,6 +193,86 @@ func update_snapshot(data:Dictionary,session:Object=null,
             _meshes.erase(id)
     _last_parcels=parcels.size()
     _last_basins=basins.size()
+    if _show_g20_cuts:
+        _update_g20_cut(data.get("g20_last_cut",{}))
+
+func toggle_g20_cuts() -> bool:
+    _show_g20_cuts=not _show_g20_cuts
+    _g20_cut_signature=""
+    if _g20_cut_mesh!=null:
+        _g20_cut_mesh.visible=_show_g20_cuts
+    if _g20_label!=null:
+        _g20_label.visible=_show_g20_cuts
+    return _show_g20_cuts
+
+func _update_g20_cut(cut:Dictionary) -> void:
+    if not bool(cut.get("initialized",false)):
+        if _g20_cut_mesh!=null:
+            _g20_cut_mesh.visible=false
+        if _g20_label!=null:
+            _g20_label.visible=false
+        return
+    var anchor:Vector3=cut.get("anchor",Vector3.ZERO)
+    var radius:float=float(cut.get("rectangle_radius_m",0.0))
+    var target:float=float(cut.get("target_m",anchor.y))
+    var closed:float=float(cut.get("closed_m",anchor.y))
+    var opened:float=float(cut.get("open_m",target))
+    var has_open:bool=int(cut.get("open_cm",-1))>=0
+    var signature:String=str(anchor,radius,target,closed,opened,cut.get("state"),
+        cut.get("capacity_litres"),cut.get("sdf_queries"),cut.get("increment_cm"))
+    if signature==_g20_cut_signature:
+        return
+    _g20_cut_signature=signature
+    if _g20_cut_mesh==null:
+        _g20_cut_mesh=MeshInstance3D.new()
+        _g20_cut_mesh.name="G20CutSearchWindow_NOT_TERRAIN"
+        var mat:=StandardMaterial3D.new()
+        mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.vertex_color_use_as_albedo=true
+        _g20_cut_mesh.material_override=mat
+        add_child(_g20_cut_mesh)
+        _g20_label=Label3D.new()
+        _g20_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+        _g20_label.font_size=28
+        _g20_label.pixel_size=0.007
+        add_child(_g20_label)
+    var mesh:=ImmediateMesh.new()
+    mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+    # Window outlines are diagnostic work horizons, NOT walls or liquid.
+    _append_cut_outline(mesh,anchor,target,radius,Color(1.0,0.8,0.15))
+    if int(cut.get("closed_cm",0))>0:
+        _append_cut_outline(mesh,anchor,closed,radius,Color(0.2,1.0,0.35))
+    if has_open:
+        _append_cut_outline(mesh,anchor,opened,radius,Color(1.0,0.2,0.2))
+    mesh.surface_end()
+    _g20_cut_mesh.mesh=mesh
+    _g20_cut_mesh.visible=true
+    _g20_label.position=Vector3(anchor.x,target+0.45,anchor.z)
+    _g20_label.text="G20 %s | cut %d cm / step %d cm\nclosed %d cm / open %d cm | %d L\n%d SDF | %.2f ms | window, not wall" % [
+        String(cut.get("state","")),int(cut.get("target_cm",0)),
+        int(cut.get("increment_cm",0)),int(cut.get("closed_cm",0)),
+        int(cut.get("open_cm",-1)),int(cut.get("capacity_litres",0)),
+        int(cut.get("sdf_queries",0)),float(cut.get("work_ms",0.0))]
+    _g20_label.visible=true
+
+func _append_cut_outline(mesh:ImmediateMesh,anchor:Vector3,h:float,
+        r:float,color:Color) -> void:
+    var corners:Array[Vector3]=[
+        Vector3(anchor.x-r,h,anchor.z-r),Vector3(anchor.x+r,h,anchor.z-r),
+        Vector3(anchor.x+r,h,anchor.z+r),Vector3(anchor.x-r,h,anchor.z+r)]
+    for i in range(4):
+        mesh.surface_set_color(color)
+        mesh.surface_add_vertex(corners[i])
+        mesh.surface_set_color(color)
+        mesh.surface_add_vertex(corners[(i+1)%4])
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(Vector3(anchor.x-r,h,anchor.z))
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(Vector3(anchor.x+r,h,anchor.z))
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(Vector3(anchor.x,h,anchor.z-r))
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(Vector3(anchor.x,h,anchor.z+r))
 
 func get_report() -> Dictionary:
     return {"parcel_instances":_last_parcels,
@@ -190,4 +281,5 @@ func get_report() -> Dictionary:
         "surface_rebuilds":_rebuilds,
         "surface_sdf_queries":_sdf_queries,
         "surface_triangles":_triangles,
+        "g20_cut_overlay":_show_g20_cuts,
         "mass_owner":"native_RPL"}

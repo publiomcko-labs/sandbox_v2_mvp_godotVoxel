@@ -32,6 +32,36 @@ static auto bowl=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
                        radius>=5.0?-1.0:0.0;
     return p.y-floor;
 };
+// Controlled fixture driver: saturate only with real RPL0 births in a
+// known-free part of this test basin. No direct litre assignment/injection,
+// and no speculative survey. This driver isolates the owner geometry gate;
+// the separate G20 runtime test exercises normal parcel intake.
+template<class Sampler>
+static void saturate(ReservoirSystem& model,const Id& id,Sampler&& sdf){
+    Opening inlet=test_lip(model);
+    inlet.id="focal:controlled_saturation";
+    inlet.throat={0,0.3,0};inlet.exit={0,0.3,0};
+    inlet.outward={1,0,0};inlet.area_m2=0.40;
+    inlet.target_parcel_litres=20;
+    for(int i=0;i<1000;++i){
+        const auto& owner=model.core().reservoir(id);
+        const auto remaining=owner.capacity.maximum()-owner.litres;
+        if(remaining==0)break;
+        inlet.max_lps=std::min(5000.0,static_cast<double>(remaining)/0.05);
+        if(model.core().openings().contains(inlet.id))model.core().recertify_opening(inlet);
+        else model.core().add_opening(inlet);
+        model.core().step(0.05,7,sdf);
+        for(std::size_t p=0;p<model.core().parcels().size();){
+            const auto parcel=model.core().parcels()[p];
+            if(parcel.source_opening!=inlet.id){++p;continue;}
+            assert(certify_basin_intake(parcel.position_m,model.core().reservoir(id).head(),7,sdf,0.001));
+            assert(model.core().absorb_at(p,id,parcel.litres)==parcel.litres);
+        }
+        assert(model.core().audit("hydro:water").exact());
+    }
+    model.core().close_opening(inlet.id);
+    assert(model.core().reservoir(id).litres==model.core().reservoir(id).capacity.maximum());
+}
 int main(){
     // An unbounded flat channel can qualify temporally, but cannot mint
     // a finite reservoir from the investigation horizon.
@@ -171,10 +201,17 @@ int main(){
         assert(model.core().parcels().size()>=1);
         model.core().close_opening(o.id);
         bool retained_owner=false,certified=false;
-        for(int n=0;n<700;++n){
+        for(int n=0;n<2400;++n){
+            if(!model.basins().empty() && !model.basins().begin()->second.geometry.physical_sill)
+                saturate(model,model.basins().begin()->first,bowl);
             auto q=model.step(0.05,7,bowl);
             assert(q.ledger_exact);
             if(!model.basins().empty()){
+                if(!retained_owner){
+                    const auto& first_basin=model.basins().begin()->second;
+                    assert(model.received_from_outlet().at(first_basin.id).at(o.id)==1);
+                    assert(model.core().reservoir(first_basin.id).litres==1);
+                }
                 retained_owner=true;
                 if(model.basins().begin()->second.geometry.physical_sill){
                     certified=true;
@@ -209,9 +246,9 @@ int main(){
         // The test lip is capped at 20 L/s: over a 50 ms tick its first
         // owner is exactly 1L, not the 3L target parcel size.
         assert(model.received_litres().at(basin.id)>0);
-        assert(model.received_litres().at(basin.id)==owner.litres);
-        assert(model.received_from_outlet().at(basin.id).at(o.id)==
-               owner.litres);
+        // Initial physical 1L receipt was checked before demand.
+        // Subsequent test-driver births are separately ledger-audited.
+        assert(model.received_from_outlet().at(basin.id).at(o.id)==1);
         assert(model.core().audit("hydro:water").exact());
     }
     // Lower SDF-closed capacity must absorb physical arrivals without an
@@ -265,11 +302,20 @@ int main(){
         assert(basin.geometry.state=="r14_retained_pending");
         assert(model.core().reservoir(basin.id).litres>0);
         const Id established_id=basin.id;
-        const Litres initial_volume=
-            model.core().reservoir(established_id).litres;
+        const Litres cold_volume=model.core().reservoir(established_id).litres;
         const Litres initial_capacity=
             model.core().reservoir(established_id).capacity.maximum();
         resident_top=2.70; // same terrain revision; UNKNOWN becomes known
+        // A cold owner must not spend work or change C(h) merely because
+        // higher SDF became resident. Actual fill is the new authorization.
+        for(int n=0;n<100;++n){
+            const auto q=model.step(0.05,7,retained_sdf);
+            assert(q.ledger_exact);
+            assert(model.core().reservoir(established_id).capacity.maximum()==initial_capacity);
+            assert(model.core().reservoir(established_id).litres==cold_volume);
+        }
+        saturate(model,established_id,retained_sdf);
+        const Litres initial_volume=model.core().reservoir(established_id).litres;
         bool extended=false;
         for(int n=0;n<1600;++n){
             const auto q=model.step(0.05,7,retained_sdf);

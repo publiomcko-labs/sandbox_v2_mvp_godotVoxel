@@ -518,6 +518,8 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         result["head_m"]=head;
         result["revision"]=static_cast<int64_t>(b.revision);
         result["spacing_m"]=b.spacing_m;
+        result["g20_adaptive"]=b.g20.initialized;
+        result["capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
         result["cells"]=coords;
         result["truncated"]=footprint->centers_xz.size()>max_cells;
         return result;
@@ -525,6 +527,49 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         result["error"]=String::utf8(e.what());
         return result;
     }
+}
+static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut){
+    Dictionary d;
+    d["initialized"]=cut.initialized;d["minimum_used"]=cut.minimum_used;
+    d["seed_reason"]=String::utf8(cut.seed_reason.c_str());
+    d["state"]=String::utf8(cut.state.c_str());
+    d["anchor"]=Vector3(cut.anchor.x,cut.anchor.y,cut.anchor.z);
+    d["floor_m"]=cut.floor_m;d["target_m"]=cut.floor_m+cut.target_cm*0.01;
+    d["target_cm"]=cut.target_cm;d["increment_cm"]=cut.increment_cm;
+    d["closed_cm"]=cut.closed_cm;d["open_cm"]=cut.open_cm;
+    d["closed_m"]=cut.floor_m+cut.closed_cm*0.01;
+    if(cut.open_cm>=0)d["open_m"]=cut.floor_m+cut.open_cm*0.01;
+    d["bracket_refined"]=cut.refined;
+    d["certified_top_m"]=cut.certified_top_m;
+    d["capacity_litres"]=static_cast<int64_t>(cut.capacity_litres);
+    d["physical_sill"]=cut.physical_sill;
+    if(cut.physical_sill)d["physical_sill_m"]=cut.physical_sill_m;
+    d["horizontal_spacing_m"]=sandbox::rpl::r14::g20_horizontal_spacing;
+    d["vertical_band_max_m"]=0.10;
+    d["numeric_bracket_cm"]=1;
+    d["physical_precision_cm_proven"]=false;
+    d["rectangle_radius_cells"]=cut.radius;
+    d["rectangle_radius_m"]=cut.radius*sandbox::rpl::r14::g20_horizontal_spacing;
+    d["frontier_expansions"]=static_cast<int64_t>(cut.frontier_expansions);
+    d["capacity_expansions"]=static_cast<int64_t>(cut.expansions);
+    d["trial_starts"]=static_cast<int64_t>(cut.starts);
+    d["attempts"]=static_cast<int64_t>(cut.attempts);
+    d["visited_nodes"]=static_cast<int64_t>(cut.nodes);
+    d["queued_nodes"]=static_cast<int64_t>(cut.queue);
+    d["geometric_steps"]=static_cast<int64_t>(cut.steps);
+    d["sdf_queries"]=static_cast<int64_t>(cut.queries);
+    d["cache_hits"]=static_cast<int64_t>(cut.cache_hits);
+    d["work_ms"]=cut.work_ms;d["started_sim_s"]=cut.started_sim_s;
+    Array history;
+    for(const auto& c:cut.cuts){
+        Dictionary row;
+        row["cm"]=c.cm;row["increment_cm"]=c.increment_cm;
+        row["closed_cm"]=c.closed_cm;row["open_cm"]=c.open_cm;
+        row["state"]=String::utf8(sandbox::rpl::r14::g20_verdict_name(c.verdict));
+        history.push_back(row);
+    }
+    d["cuts"]=history;
+    return d;
 }
 Dictionary V3WorldSession::rpl2_snapshot() const {
     Dictionary d;
@@ -608,6 +653,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 b.r14_sdf_queries);
             item["r14_cache_hits"]=static_cast<int64_t>(
                 b.r14_cache_hits);
+            item["g20_cut"]=g20_cut_dictionary(b.g20);
+            item["g20_adaptive"]=b.g20.initialized;
+            item["g20_capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
+            item["g20_formation_sim_s"]=b.g20_formed_sim_s;
+            item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
+                b.g20_formed_sim_s-b.g20.started_sim_s:0.0;
+            item["g20_capacity_saturated"]=reservoir.litres>=reservoir.capacity.maximum();
             Array r14_mouths;
             for(const auto& proof:b.r14_outlets){
                 Dictionary detail;
@@ -617,6 +669,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 detail["pending"]=proof.pending;
                 detail["sill_m"]=proof.sill_m;
                 detail["external_drop_m"]=proof.drop_m;
+                detail["flow_y_m"]=proof.flow_y;
+                detail["flow_width_m"]=proof.flow_width_m;
+                detail["flow_area_m2"]=proof.flow_area_m2;
                 detail["external_profile_length_m"]=proof.profile_length_m;
                 detail["exit"]=Vector3(proof.exit_x,proof.sill_m,
                                         proof.exit_z);
@@ -750,6 +805,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         candidate["bed_reason"]=String::utf8(simulation.last_temporal_bed().reason.c_str());
         candidate["bed_bottom_m"]=simulation.last_temporal_bed().bottom_m;
         d["g20_last_candidate"]=candidate;
+        d["g20_last_cut"]=g20_cut_dictionary(simulation.g20_last_cut());
+        d["g20_dormant_owners"]=static_cast<int64_t>(simulation.g20_dormant_owners());
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());
         d["r14_pending_frontier_queue_cells"]=static_cast<int64_t>(

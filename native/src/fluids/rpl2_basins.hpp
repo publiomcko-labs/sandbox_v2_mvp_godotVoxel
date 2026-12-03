@@ -1288,6 +1288,7 @@ private:
             unknown_remap_retry_[id]=tick_+(survey.status=="PENDING_UNKNOWN"?5u:1u);
             return;
         }
+        const bool retained_remap=survey.retained_certified();
         auto cert=std::move(survey.domain);
         const bool valid=cert.certified() &&
             (cert.physical_sill || !cert.open_boundary) &&
@@ -1371,7 +1372,7 @@ private:
         b.r14_cache_hits=survey.cache_hits;
         b.r14_outlets=std::move(survey.candidates);
         b.g20=progress.diagnostic(witness);
-        if(survey.retained_certified()){
+        if(retained_remap){
             auto key=R14Key{static_cast<std::int32_t>(std::floor(b.anchor.x/4.0)),
                 static_cast<std::int32_t>(std::floor(b.bottom_m/3.0)),
                 static_cast<std::int32_t>(std::floor(b.anchor.z/4.0)),rev};

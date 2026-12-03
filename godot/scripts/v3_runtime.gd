@@ -462,6 +462,11 @@ func _input(event: InputEvent) -> void:
     elif rpl_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
         export_rpl2_diagnostics()
         get_viewport().set_input_as_handled()
+    elif rpl_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F10:
+        if rpl_diagnostic_layer!=null:
+            var enabled:bool=rpl_diagnostic_layer.toggle_g20_cuts()
+            _set_status("G20 F10: search cut window " + ("ON" if enabled else "OFF"))
+        get_viewport().set_input_as_handled()
     elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
         export_dfl4_diagnostics()
         get_viewport().set_input_as_handled()
