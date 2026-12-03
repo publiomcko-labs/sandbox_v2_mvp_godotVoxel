@@ -737,6 +737,21 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["litres_to_spill"]=static_cast<int64_t>(
                 std::max<sandbox::rpl::Litres>(0,
                     reservoir.capacity.volume_at(b.spill_m)-reservoir.litres));
+            item["g21_has_physical_sill"]=b.geometry.physical_sill;
+            if(b.geometry.physical_sill)
+                item["g21_nominal_sill_litres"]=static_cast<int64_t>(
+                    reservoir.capacity.volume_at(b.spill_m));
+            item["g21_certified_capacity_litres"]=static_cast<int64_t>(reservoir.capacity.maximum());
+            item["g21_static_litres"]=static_cast<int64_t>(reservoir.litres);
+            item["g21_dynamic_contact_litres"]=static_cast<int64_t>(b.g21_contact_pending_litres);
+            // Dynamic contact is already counted in the global parcel
+            // ledger; this regional total is not a new global owner.
+            item["g21_total_associated_litres"]=static_cast<int64_t>(
+                sandbox::rpl::add_exact(reservoir.litres,b.g21_contact_pending_litres));
+            item["g21_effective_head_m"]=reservoir.head();
+            item["g21_previous_capacity_litres"]=static_cast<int64_t>(b.g21_previous_capacity);
+            item["g21_extensions"]=static_cast<int64_t>(b.g21_extensions);
+            item["g21_expansion_state"]=String::utf8(b.g21_expansion_state.c_str());
             item["maximum_head_m"]=reservoir.capacity.head(
                 reservoir.capacity.maximum());
             item["revision"]=static_cast<int64_t>(b.revision);

@@ -48,6 +48,12 @@ struct Basin {
     std::vector<r14::SillProof> r14_outlets;
     r14::G20Diagnostic g20;
     double g20_formed_sim_s=0;
+    // The dynamic excess is still an independently visible parcel. This
+    // receipt is a diagnostic association, never a second mass owner.
+    Litres g21_contact_pending_litres=0;
+    Litres g21_previous_capacity=0;
+    std::uint64_t g21_extensions=0;
+    std::string g21_expansion_state="IDLE";
 };
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
@@ -570,6 +576,7 @@ public:
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
         r14_basin_caches_.clear();r14_basin_incremental_.clear();
         g20_remap_ready_.clear();
+        g21_surcharge_.clear();
         g20_merged_exhausted_.clear();
         g20_active_interfaces_.clear();
         for(auto& [key,link]:g20_interfaces_){(void)key;link.geometry_dirty=true;link.state="INVALIDATED_EDIT";link.residual_litres=0;}
@@ -691,6 +698,8 @@ public:
         const auto started=Clock::now();
         revision_=revision;
         Rpl2Report result;
+        g21_demands_.clear();
+        for(auto& [id,b]:basins_){(void)id;b.g21_contact_pending_litres=0;}
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
@@ -936,7 +945,12 @@ public:
                 const bool internal=(bid==origin_basin && !physical_return);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
-                if(receiver.litres>=receiver.capacity.maximum())continue;
+                const bool full=receiver.litres>=receiver.capacity.maximum();
+                // Legacy/closed and provisional owners keep the existing
+                // bounded certification path. A completed spill certificate
+                // may extend only after a real wet-contact demand.
+                const bool surcharge=basin.g20.initialized&&basin.geometry.physical_sill;
+                if(full&&!surcharge)continue;
                 if(!basin.g20.initialized &&
                    (parcel.position_m.y>receiver.head()+0.5 ||
                     parcel.position_m.y<basin.bottom_m-0.6 ||
@@ -959,6 +973,21 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07))
                     continue;
+                if(full){
+                    // Do not swallow into an unproved volume. The same
+                    // visible parcel ID/litres remain mobile until C(h)
+                    // grows. Only one matching full owner may claim this
+                    // diagnostic demand in the current tick.
+                    if(!internal){
+                        basin.g21_contact_pending_litres=add_exact(
+                            basin.g21_contact_pending_litres,parcel.litres);
+                        g21_demands_.insert(bid);
+                        ++survey_reasons_["g21_wet_contact_capacity_pending"];
+                        accepted=true;
+                        break;
+                    }
+                    continue;
+                }
                 const Litres intake=core_.absorb_at(
                     parcel_index,bid,parcel.litres);
                 if(intake>0){
@@ -984,6 +1013,11 @@ public:
                         }
                     }else record_arrival(bid,receipt);
                     erased=intake==parcel.litres;
+                    if(!erased&&surcharge&&!internal){
+                        basin.g21_contact_pending_litres=add_exact(
+                            basin.g21_contact_pending_litres,parcel.litres-intake);
+                        g21_demands_.insert(bid);
+                    }
                     if(erased)confirmed_departure_.erase(parcel.id);
                     accepted=true;
                     break;
@@ -1250,6 +1284,11 @@ public:
             if(!erased)++parcel_index;
         }
         process_g20_interfaces(dt,revision,sample);
+        for(const auto& id:g21_demands_){
+            if(basins_.contains(id)&&!dirty_basins_.contains(id)&&
+               core_.reservoir(id).litres>=core_.reservoir(id).capacity.maximum())
+                demanded_owners.emplace(id,0);
+        }
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
             // A natural merge above can retire a demanded donor this tick.
             // Check identity before dereferencing the erased Core owner.
@@ -1264,7 +1303,10 @@ public:
             const auto turn=r14_fair_pending_turn(demanded_owners,r14_last_pending_owner_);
             const Id bid=turn->first;
             ++survey_reasons_["r14_pending_owner_fair_turns"];
-            if(g20_merged_patches_.contains(bid)){
+            if(g21_demands_.contains(bid)&&basins_.at(bid).geometry.physical_sill &&
+               !g20_owner_progress_.contains(bid)){
+                g21_advance_surcharge(bid,revision,sample);
+            }else if(g20_merged_patches_.contains(bid)){
                 g20_advance_joined(bid,revision,sample);
             }else{
             auto& progress=g20_owner_progress_.at(bid);
@@ -1326,6 +1368,10 @@ public:
                 ++survey_reasons_["r14_retained_prefix_not_compatible"];
             }
             }
+        }
+        for(auto it=g21_surcharge_.begin();it!=g21_surcharge_.end();){
+            if(!basins_.contains(it->first))it=g21_surcharge_.erase(it);
+            else ++it;
         }
         // Clean topology-only history for owners that were wholly absorbed
         // or coalesced. No lifetime accumulation with total emissions.
@@ -2104,6 +2150,85 @@ private:
         return GeometryState::Free;
     }
     using G20LinkKey=std::pair<Id,Id>;
+    template<class Sampler>
+    void g21_advance_surcharge(const Id& id,std::uint64_t rev,Sampler&& sdf){
+        auto& basin=basins_.at(id);
+        auto& work=g21_surcharge_[id];
+        // Shared budget, one owner turn. Do not spend additional periodic
+        // work on owners that no longer receive physical contact demand.
+        r14_shared_cache_.next_frame(1800);
+        if(g20_merged_patches_.contains(id)){
+            auto& parts=g20_merged_patches_.at(id);
+            auto lowest=std::min_element(parts.begin(),parts.end(),[](const Basin& a,const Basin& b){
+                return a.geometry.top_m<b.geometry.top_m;
+            });
+            if(lowest==parts.end()||!lowest->geometry.physical_sill){
+                // A still-provisional virtual patch is handled by G20's
+                // existing certified extension, not by inventing a sill.
+                if(g20_merged_progress_.contains(id)&&!g20_merged_progress_.at(id).empty())
+                    g20_advance_joined(id,rev,sdf);
+                else basin.g21_expansion_state="PENDING_VIRTUAL_PATCH_CAPACITY";
+                return;
+            }
+            auto cert=lowest->geometry;
+            if(!work.advance(cert,lowest->anchor,lowest->spacing_m,rev,sdf,r14_shared_cache_)){
+                basin.g21_expansion_state=work.state;return;
+            }
+            for(const auto& [other,owned]:basins_)
+                if(other!=id&&g20_domains_overlap(cert,lowest->spacing_m,owned.geometry,owned.spacing_m)){
+                    basin.g21_expansion_state="PENDING_OWNER_OVERLAP";return;
+                }
+            for(const auto& patch:parts)
+                if(patch.id!=lowest->id&&g20_domains_overlap(cert,lowest->spacing_m,patch.geometry,patch.spacing_m)){
+                    basin.g21_expansion_state="PENDING_PATCH_OVERLAP";return;
+                }
+            auto prior=lowest->geometry;
+            lowest->geometry=std::move(cert);
+            auto joined=g20_join_disjoint_patches(parts);
+            if(!joined){lowest->geometry=std::move(prior);basin.g21_expansion_state="PENDING_JOIN";return;}
+            const auto& current=core_.reservoir(id);
+            const Litres old=current.capacity.maximum();
+            if(joined->domain.capacity.back().litres<old){
+                lowest->geometry=std::move(prior);basin.g21_expansion_state="PENDING_JOIN_CAPACITY";return;
+            }
+            if(joined->domain.capacity.back().litres>old){
+                std::vector<CapacityPoint> points;
+                for(const auto& k:joined->domain.capacity)points.push_back({k.head_m,k.litres});
+                core_.revise_capacity(id,Capacity(std::move(points)),rev);
+                basin.g21_previous_capacity=old;++basin.g21_extensions;
+                g20_apply_joined(basin,std::move(*joined),rev);
+                rebuild_basin_outlets(basin,rev,sdf);g20_queue_interfaces(id);
+            }
+            work=r14::G21SurchargeWork{};
+            basin.g21_expansion_state="EXTENDED_PATCH";
+            return;
+        }
+        auto cert=basin.geometry;
+        if(!work.advance(cert,basin.anchor,basin.spacing_m,rev,sdf,r14_shared_cache_)){
+            basin.g21_expansion_state=work.state;
+            return;
+        }
+        if(!r14_same_retained_prefix(basin.geometry,cert)){
+            basin.g21_expansion_state="PENDING_PREFIX";return;
+        }
+        for(const auto& [other,owned]:basins_)
+            if(other!=id&&g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m)){
+                basin.g21_expansion_state="PENDING_OWNER_OVERLAP";return;
+            }
+        const Litres old=core_.reservoir(id).capacity.maximum();
+        std::vector<CapacityPoint> points;
+        for(const auto& k:cert.capacity)points.push_back({k.head_m,k.litres});
+        core_.revise_capacity(id,Capacity(std::move(points)),rev);
+        basin.geometry=std::move(cert);basin.revision=rev;
+        basin.g20.certified_top_m=basin.geometry.top_m;
+        basin.g20.capacity_litres=basin.geometry.capacity.back().litres;
+        basin.g21_previous_capacity=old;++basin.g21_extensions;
+        basin.g21_expansion_state="EXTENDED";
+        index_certified_basin(basin);g20_queue_interfaces(id);
+        ++survey_reasons_["g21_surcharge_capacity_extended"];
+        work=r14::G21SurchargeWork{};
+    }
+
     void g20_wake_interfaces(const Id& owner){
         for(const auto& [key,link]:g20_interfaces_){
             (void)link;
@@ -2306,6 +2431,12 @@ private:
         if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf))return;
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
+        if(from.head()>to.head()+0.002 && to.litres>=to.capacity.maximum()&&
+           basins_.at(to.id).geometry.physical_sill){
+            g21_demands_.insert(to.id);
+            link.state="PENDING_G21_RECEIVER_CAPACITY";
+            return;
+        }
         if(std::abs(ra.head()-rb.head())<=0.002 ||
            r14::g20_equalization_limit(from,to)==0){
             sleep("WET_EQUILIBRIUM");return;
@@ -2466,6 +2597,8 @@ private:
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
     std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
+    std::map<Id,r14::G21SurchargeWork> g21_surcharge_;
+    std::set<Id> g21_demands_;
     r14::G20Diagnostic g20_last_cut_;
     std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
     std::map<Id,r14::RevisionCache> r14_basin_caches_;

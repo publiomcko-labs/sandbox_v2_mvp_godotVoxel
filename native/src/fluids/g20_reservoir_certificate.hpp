@@ -348,6 +348,80 @@ struct G20SpillWork {
     }
 };
 
+// G21.1: demand-driven extension of the SAME retained wet columns.
+// An open upper surface is not a closed basin or a new outlet. The
+// previous certified spill paths remain authoritative; no exterior
+// column or detached void is credited. The increment is a work unit,
+// not a fixed maximum height. Unknown or unfinished geometry commits
+// nothing. A column blocked by rock cannot reconnect above that rock.
+struct G21SurchargeWork {
+    G20Flood layer;
+    G20VolumeCursor volume;
+    std::vector<std::pair<double,double>> columns;
+    std::size_t cursor=0;
+    std::uint64_t revision=0;
+    double base_top=0,depth=0.10;
+    Litres base_capacity=0;
+    bool initialized=false,blocked=false;
+    std::string state="IDLE";
+    template<class Sampler>
+    bool advance(DomainCertificate& cert,Vec3 anchor,double spacing,
+            std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(!cert.certified()||cert.slices.empty()||!cert.physical_sill){
+            state="NO_PHYSICAL_SILL";return false;
+        }
+        if(cert.capacity.size()>=256){state="CAPACITY_KNOT_BUDGET";return false;}
+        if(!initialized||revision!=rev||base_top!=cert.top_m||
+           base_capacity!=cert.capacity.back().litres){
+            *this=G21SurchargeWork{};
+            initialized=true;revision=rev;base_top=cert.top_m;
+            base_capacity=cert.capacity.back().litres;
+            columns=cert.slices.back().centers_xz;
+            layer.anchor=anchor;layer.spacing=spacing;layer.bottom=base_top;
+            layer.levels={10};
+        }
+        if(blocked)return false;
+        for(std::size_t work=0;cursor<columns.size()&&work<280;++work){
+            const auto [x,z]=columns[cursor];
+            const DomainCell c{static_cast<int>(std::llround((x-anchor.x)/spacing)),
+                0,static_cast<int>(std::llround((z-anchor.z)/spacing))};
+            const Vec3 top=layer.world(c);
+            if(std::abs(top.x-x)>1e-6||std::abs(top.z-z)>1e-6){
+                state="LATTICE_MISMATCH";blocked=true;return false;
+            }
+            bool clear=true;
+            for(int n=0;n<=5;++n){
+                const Vec3 at{x,base_top-g20_cut_margin+depth*static_cast<double>(n)/5.0,z};
+                const auto v=cache.at(at,rev,sdf);
+                if(!v){state=cache.pending_unknown()?"PENDING_UNKNOWN":"PENDING_BUDGET";return false;}
+                if(*v<=g20_cut_margin){clear=false;break;}
+            }
+            if(clear)layer.visited.insert(c);
+            ++cursor;
+        }
+        if(cursor<columns.size()){state="PENDING_COLUMN_WORK";return false;}
+        if(!volume.advance(layer,0,rev,sdf,cache)){
+            state=cache.pending_unknown()?"PENDING_UNKNOWN":cache.pending_budget()?"PENDING_BUDGET":"PENDING_VOLUME_WORK";
+            return false;
+        }
+        const double sill=cert.spill_head_m;
+        const auto old_state=cert.state;
+        const auto old_cells=cert.connected_cells;
+        const auto old_size=cert.capacity.size();
+        volume.commit(layer,cert);
+        cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
+        cert.state=old_state;cert.connected_cells+=old_cells;
+        if(cert.capacity.size()==old_size){
+            // No positive 10cm band. Preserve the old certificate exactly;
+            // do not treat a numerical work limit as an actual rock wall.
+            cert.connected_cells=old_cells;
+            state="NO_POSITIVE_UPPER_BAND";blocked=true;return false;
+        }
+        state="EXTENDED";
+        return true;
+    }
+};
+
 struct G20Diagnostic {
     Vec3 anchor{};
     double floor_m=0,certified_top_m=0,physical_sill_m=0;
@@ -367,6 +441,7 @@ struct G20RuntimeCertificate {
     G20BedCursor bed_cursor;
     BedProof bed;
     G20SpillWork spill;
+    G21SurchargeWork surcharge;
     Vec3 seed{};
     bool selected=false,minimum_used=false,finite_ceiling=false;
     bool allow_local_partition=true;
@@ -485,7 +560,22 @@ struct G20RuntimeCertificate {
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){
-            if(spill.advance(geometry,rev,sdf,cache))return finish("SPILL_CERTIFIED");
+            if(spill.advance(geometry,rev,sdf,cache)){
+                // Revision repair must also reprove already-owned surcharge,
+                // never truncate its volume to the first certified spill top.
+                if(std::isfinite(recertify_top)&&geometry.retained.top_m<recertify_top-0.005){
+                    if(surcharge.advance(geometry.retained,geometry.closed.anchor,
+                            geometry.closed.spacing,rev,sdf,cache)){
+                        surcharge=G21SurchargeWork{};
+                        if(geometry.retained.top_m>=recertify_top-0.005)
+                            return finish("SPILL_CERTIFIED");
+                        return finish("PENDING_G21_REMAP_SURCHARGE");
+                    }
+                    if(surcharge.blocked)return finish("SPILL_CERTIFIED");
+                    return finish(surcharge.state);
+                }
+                return finish("SPILL_CERTIFIED");
+            }
             return finish(cache.pending_unknown()?"PENDING_UNKNOWN":
                 cache.pending_budget()?"PENDING_BUDGET":spill.reason);
         }
