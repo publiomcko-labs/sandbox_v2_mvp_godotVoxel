@@ -2160,6 +2160,7 @@ private:
         receipt.wet_sections=proof.wet_sections;receipt.probes=proof.probes;
         receipt.litres_a=ra.litres;receipt.litres_b=rb.litres;
         receipt.direct_before=g20_direct_litres_;
+        receipt.owners_before=basins_.size();
         std::map<Id,r14::G20RuntimeCertificate> pending;
         for(const auto& id:{survivor,donor}){
             if(auto it=g20_merged_progress_.find(id);it!=g20_merged_progress_.end()){
@@ -2195,6 +2196,8 @@ private:
         const auto& merged=core_.reservoir(survivor);
         receipt.merged_litres=merged.litres;receipt.merged_head=merged.head();
         receipt.merged_capacity=merged.capacity.maximum();
+        receipt.owners_after=basins_.size();
+        require(receipt.owners_before==receipt.owners_after+1,"virtual merge must retire one owner");
         require(receipt.merged_litres==total,"virtual merge must conserve litres");
         g20_last_merge_=std::move(receipt);
         ++g20_auto_merges_;++survey_reasons_["g20_automatic_virtual_merge"];

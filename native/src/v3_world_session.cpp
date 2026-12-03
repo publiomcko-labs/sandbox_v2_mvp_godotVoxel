@@ -862,6 +862,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             last_merge["merged_capacity"]=static_cast<int64_t>(m->merged_capacity);
             last_merge["merged_head_m"]=m->merged_head;
             last_merge["direct_before_litres"]=static_cast<int64_t>(m->direct_before);
+            last_merge["owners_before"]=static_cast<int64_t>(m->owners_before);
+            last_merge["owners_after"]=static_cast<int64_t>(m->owners_after);
         }
         d["g20_last_merge"]=last_merge;
         d["g20_virtual_splits"]=static_cast<int64_t>(simulation.g20_virtual_splits());

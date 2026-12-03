@@ -1,0 +1,38 @@
+name: G20.3 controlled integrated and motion differential
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['native/src/fluids/rpl1_motion.hpp','native/src/fluids/rpl2_basins.hpp','native/src/fluids/g20_*.hpp','tests/v3/benchmark_g20_integrated.cpp','.github/workflows/rpl3-g20-integrated-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 79f260bef39a2930ed168a50355e685c2cca0e37
+          path: g20-2-baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: b1a0b084806698b2322b35457fac900c8e97c922
+          path: g20-3-baseline
+      - name: Same host compiler and fixture, three paired rounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-2-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-2
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-3-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-3
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/candidate
+          for round in 1 2 3; do
+            for name in g20-2 g20-3 candidate; do
+              echo "ROUND=$round VERSION=$name"
+              "/tmp/$name" 2
+              "/tmp/$name" 2 motion
+            done
+            echo "ROUND=$round VERSION=g20-2-default"
+            /tmp/g20-2 5
+          done

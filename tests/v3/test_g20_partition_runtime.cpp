@@ -12,6 +12,7 @@ static void verify_merge(const ReservoirSystem& model){
     assert(model.g20_last_merge().has_value());
     const auto& m=*model.g20_last_merge();
     assert(m.owner_a!=m.owner_b && m.revision==7 && m.material=="hydro:water");
+    assert(m.owners_before>=2 && m.owners_before==m.owners_after+1);
     assert(std::abs(m.head_a-m.head_b)<=0.02);
     assert(m.wet_area_m2>0 && m.wet_sections>0 && m.wet_sections<=m.sections && m.probes>0);
     assert(m.litres_a>0 && m.litres_b>0 && add_exact(m.litres_a,m.litres_b)==m.merged_litres);
@@ -22,7 +23,8 @@ static void verify_merge(const ReservoirSystem& model){
              <<" heads="<<m.head_a<<":"<<m.head_b<<" wet_area="<<m.wet_area_m2
              <<" sections="<<m.wet_sections<<"/"<<m.sections<<" probes="<<m.probes
              <<" litres="<<m.litres_a<<"+"<<m.litres_b<<"="<<m.merged_litres
-             <<" capacity="<<m.merged_capacity<<" direct_before="<<m.direct_before<<"\n";
+             <<" capacity="<<m.merged_capacity<<" direct_before="<<m.direct_before
+             <<" owners="<<m.owners_before<<"->"<<m.owners_after<<"\n";
 }
 // Independent scenario: all initial and subsequent litres travel through
 // ordinary model.step; no direct test-only absorption or owner placement.
@@ -64,7 +66,9 @@ static void natural_valley_merge(){
     assert(merged);
     verify_merge(model);
     assert(model.g20_auto_merges()==1 && model.basins().size()==1);
-    assert(max_owners>=2);
+    // Both natural births may coexist and merge within one model.step.
+    // The transaction receipt measures the real peak, not just the post-tick snapshot.
+    assert(std::max(max_owners,model.g20_last_merge()->owners_before)>=2);
     for(const auto& [id,basin]:model.basins()){
         assert(basin.outlets.empty());
         (void)id;

@@ -13,6 +13,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox::rpl {
@@ -201,7 +202,7 @@ public:
         // does not advance. Motion retries must instead rotate on a real
         // physics clock or some parcel IDs never get another chance.
         ++motion_tick_;
-        auto query=make_cached_sampler(sdf,report);
+        auto query=make_cached_sampler(sdf,report,core_.parcels_.size());
         SpatialIndex occupied;
         for(const auto& p:core_.parcels_){
             occupied.insert(p);
@@ -1254,6 +1255,7 @@ public:
             std::clamp(aspect*2.25,0.4,2.5),
             std::clamp(aspect/1.5,0.4,2.5),
             std::clamp(aspect/2.25,0.4,2.5)};
+        std::set<std::pair<double,double>> tried_shapes;
         for(std::size_t height_index=0;height_index<heights.size();++height_index){
             if(geometrically_clear)break;
             const double height=std::clamp(heights[height_index],base_height,0.65);
@@ -1265,6 +1267,9 @@ public:
                 // anisotropic solution remains a fallback, never an
                 // exemption from energy, body or sweep checks.
                 if(height_index==0 && trial_aspect!=aspect)continue;
+                // Clamping produces identical height/aspect trials. Keep
+                // the first in the original physical order, never reprobe it.
+                if(!tried_shapes.emplace(height,trial_aspect).second)continue;
                 const Vec3 axes={
                     std::sqrt(horizontal*trial_aspect),height,
                     std::sqrt(horizontal/trial_aspect)};
@@ -1413,12 +1418,30 @@ private:
         state.blocked_contact_ticks=0;
         ++report.suspended;
     }
+    using MotionSampleKey=std::tuple<std::int64_t,std::int64_t,std::int64_t,std::uint64_t>;
+    struct MotionSampleHash {
+        std::size_t operator()(const MotionSampleKey& key)const noexcept{
+            std::uint64_t h=0x9e3779b97f4a7c15ULL;
+            auto mix=[&](std::uint64_t x){
+                x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+                x=(x^(x>>27))*0x94d049bb133111ebULL;
+                h^=(x^(x>>31))+0x9e3779b97f4a7c15ULL+(h<<6)+(h>>2);
+            };
+            mix(static_cast<std::uint64_t>(std::get<0>(key)));
+            mix(static_cast<std::uint64_t>(std::get<1>(key)));
+            mix(static_cast<std::uint64_t>(std::get<2>(key)));
+            mix(std::get<3>(key));
+            return static_cast<std::size_t>(h);
+        }
+    };
     template<class Sampler>
-    static auto make_cached_sampler(Sampler& sampler,MotionReport& report){
-        // Millimetre key is a cache, not a replacement geometric authority.
-        return [&sampler,&report,
-                cache=std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t,
-                                          std::uint64_t>,std::optional<double>>{}]
+    static auto make_cached_sampler(Sampler& sampler,MotionReport& report,std::size_t parcels){
+        // Same revisioned millimetre key and first sampled value as before.
+        // No iteration order is observable; replace the per-probe tree walk
+        // with expected constant-time lookup. Cache still dies this tick.
+        std::unordered_map<MotionSampleKey,std::optional<double>,MotionSampleHash> storage;
+        if(parcels>0)storage.reserve(std::min<std::size_t>(parcels*128,65536));
+        return [&sampler,&report,cache=std::move(storage)]
                 (Vec3 p,std::uint64_t revision)mutable -> std::optional<double>{
             if(!p.finite())return std::nullopt;
             const auto key=std::make_tuple(
