@@ -659,6 +659,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 b.r14_cache_hits);
             item["g20_cut"]=g20_cut_dictionary(b.g20);
             item["g20_adaptive"]=b.g20.initialized;
+            item["g20_partition_count"]=static_cast<int64_t>(simulation.g20_patch_count(id));
             item["g20_capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
             item["g20_formation_sim_s"]=b.g20_formed_sim_s;
             item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
@@ -832,6 +833,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             virtual_links.push_back(item);
         }
         d["g20_virtual_interfaces"]=virtual_links;
+        d["g20_direct_transfer_litres"]=static_cast<int64_t>(simulation.g20_direct_litres());
+        d["g20_automatic_merges"]=static_cast<int64_t>(simulation.g20_auto_merges());
         d["g20_dormant_owners"]=static_cast<int64_t>(simulation.g20_dormant_owners());
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());

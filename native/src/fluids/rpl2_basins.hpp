@@ -171,6 +171,127 @@ inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,doub
     return false;
 }
 
+struct G20JoinedGeometry {
+    sandbox::fluids::DomainCertificate domain;
+    std::vector<r14::SillProof> mouths;
+};
+// Build a common C(h) from disjoint measured patches. Use only the
+// common certified vertical range, not extrapolated capacity. Adjacent
+// canonical cells share an edge, never a litre of volume.
+inline std::optional<G20JoinedGeometry> g20_join_disjoint_patches(
+        const std::vector<Basin>& patches){
+    if(patches.size()<2)return std::nullopt;
+    double floor=std::numeric_limits<double>::infinity();
+    double top=std::numeric_limits<double>::infinity();
+    std::vector<Capacity> curves;
+    std::set<double> levels;
+    for(std::size_t i=0;i<patches.size();++i){
+        const auto& p=patches[i];
+        if(!p.geometry.virtual_partition||!p.geometry.certified()||
+           p.spacing_m!=r14::g20_horizontal_spacing)return std::nullopt;
+        for(std::size_t j=0;j<i;++j)
+            if(g20_domains_overlap(p.geometry,p.spacing_m,patches[j].geometry,patches[j].spacing_m))
+                return std::nullopt;
+        floor=std::min(floor,p.geometry.bottom_m);
+        top=std::min(top,p.geometry.top_m);
+        std::vector<CapacityPoint> points;
+        for(const auto& knot:p.geometry.capacity){
+            points.push_back({knot.head_m,knot.litres});levels.insert(knot.head_m);
+        }
+        curves.emplace_back(std::move(points));
+    }
+    if(!(top>floor))return std::nullopt;
+    G20JoinedGeometry result;
+    auto& cert=result.domain;
+    cert.bottom_m=floor;cert.top_m=top;cert.spill_head_m=top;
+    cert.virtual_partition=true;cert.state="g20_joined_partitions";
+    cert.capacity.push_back({floor,0});levels.insert(top);
+    for(double h:levels){
+        if(h<=floor||h>top+1e-9)continue;
+        Litres litres=0;
+        for(const auto& curve:curves)litres=add_exact(litres,curve.volume_at(h));
+        if(litres<=cert.capacity.back().litres)continue;
+        if(cert.capacity.size()>=256)return std::nullopt;
+        sandbox::fluids::DomainFootprint slice;slice.head=h;slice.connected_volume=litres;
+        for(const auto& p:patches){
+            if(h<=p.geometry.bottom_m||h>p.geometry.top_m+1e-9)continue;
+            const auto it=std::lower_bound(p.geometry.slices.begin(),p.geometry.slices.end(),h,
+                [](const auto& layer,double y){return layer.head<y;});
+            if(it==p.geometry.slices.end())continue;
+            slice.centers_xz.insert(slice.centers_xz.end(),it->centers_xz.begin(),it->centers_xz.end());
+        }
+        std::sort(slice.centers_xz.begin(),slice.centers_xz.end());
+        slice.centers_xz.erase(std::unique(slice.centers_xz.begin(),slice.centers_xz.end()),slice.centers_xz.end());
+        cert.capacity.push_back({h,litres});cert.slices.push_back(std::move(slice));
+    }
+    if(cert.capacity.size()<2)return std::nullopt;
+    cert.top_m=cert.capacity.back().head_m;cert.spill_head_m=cert.top_m;
+    std::multimap<r14::G20FaceKey,std::pair<std::size_t,const sandbox::fluids::DomainInterfaceFace*>> faces;
+    for(std::size_t i=0;i<patches.size();++i)
+        for(const auto& f:patches[i].geometry.virtual_faces)
+            faces.emplace(r14::g20_face_key(f.inside,f.outside),std::make_pair(i,&f));
+    for(std::size_t i=0;i<patches.size();++i){
+        const auto& p=patches[i];
+        cert.connected_cells+=p.geometry.connected_cells;
+        for(auto f:p.geometry.virtual_faces){
+            f.high_m=std::min(f.high_m,cert.top_m);
+            if(f.high_m<=f.low_m+0.002)continue;
+            // Subtract only the reciprocal proven internal band, retaining
+            // external/partly uncovered faces. No internal outlet is minted.
+            std::vector<std::pair<double,double>> remains{{f.low_m,f.high_m}};
+            const auto reverse=faces.equal_range(r14::g20_face_key(f.outside,f.inside));
+            for(auto it=reverse.first;it!=reverse.second;++it){
+                if(it->second.first==i)continue;
+                const auto& other=*it->second.second;
+                std::vector<std::pair<double,double>> next;
+                for(const auto& [low,high]:remains){
+                    if(other.high_m<=low||other.low_m>=high)next.emplace_back(low,high);
+                    else{
+                        if(other.low_m>low+0.002)next.emplace_back(low,other.low_m);
+                        if(other.high_m<high-0.002)next.emplace_back(other.high_m,high);
+                    }
+                }
+                remains=std::move(next);
+            }
+            for(const auto& [low,high]:remains){
+                auto exterior=f;exterior.low_m=low;exterior.high_m=high;
+                cert.virtual_faces.push_back(exterior);
+            }
+        }
+        // Keep an independently certified physical mouth only when its
+        // exterior is not now part of another merged patch.
+        for(auto proof:p.r14_outlets){
+            const auto k=proof.candidate;
+            if(!proof.accepted||proof.flow_area_m2<=0||
+               k>=p.geometry.spill_edges.size()||k>=p.geometry.spill_exits.size()||
+               k>=p.geometry.spill_paths.size())continue;
+            const auto& e=p.geometry.spill_exits[k];
+            bool internal=false;
+            for(std::size_t j=0;j<patches.size()&&!internal;++j){
+                if(j==i)continue;
+                const auto& other=patches[j];
+                for(const auto& layer:other.geometry.slices){
+                    if(layer.head+0.01<proof.flow_y)continue;
+                    for(const auto& q:layer.centers_xz)
+                        if(std::abs(q.first-e[3])<=other.spacing_m*0.5 &&
+                           std::abs(q.second-e[5])<=other.spacing_m*0.5){internal=true;break;}
+                    break;
+                }
+            }
+            if(internal)continue;
+            proof.candidate=cert.spill_edges.size();
+            cert.spill_edges.push_back(p.geometry.spill_edges[k]);
+            cert.spill_exits.push_back(p.geometry.spill_exits[k]);
+            cert.spill_paths.push_back(p.geometry.spill_paths[k]);
+            result.mouths.push_back(std::move(proof));
+        }
+    }
+    cert.physical_sill=!result.mouths.empty();
+    for(const auto& p:result.mouths)cert.spill_head_m=std::min(cert.spill_head_m,p.sill_m);
+    cert.open_boundary=cert.physical_sill||!cert.virtual_faces.empty();
+    return result;
+}
+
 // A cursor over stable region keys, not map.begin() or a parcel ID.
 // The next owner is independent of whether a previous one returned UNKNOWN,
 // exhausted CPU work or disappeared after an SDF revision.
@@ -253,6 +374,9 @@ public:
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
+    Litres g20_direct_litres()const{return g20_direct_litres_;}
+    std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
+    std::size_t g20_patch_count(const Id& id)const{auto p=g20_merged_patches_.find(id);return p==g20_merged_patches_.end()?1:p->second.size();}
     std::uint64_t revision()const{return revision_;}
     int stress_scale()const{return stress_scale_;}
     double simulated_seconds()const{return simulated_seconds_;}
@@ -380,6 +504,7 @@ public:
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
         r14_basin_caches_.clear();r14_basin_incremental_.clear();
         g20_remap_ready_.clear();
+        g20_merged_exhausted_.clear();
         g20_active_interfaces_.clear();
         for(auto& [key,link]:g20_interfaces_){(void)key;link.geometry_dirty=true;link.state="INVALIDATED_EDIT";link.residual_litres=0;}
         // Only real edits intersecting a certified basin invalidate its
@@ -398,6 +523,7 @@ public:
             if(std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius){
                 dirty_basins_.insert(id);
                 g20_owner_progress_.erase(id);
+                g20_merged_progress_.erase(id);
                 failed_remap_revision_.erase(id);
                 unknown_remap_retry_.erase(id);
                 for(const auto& outlet:basin.outlets){
@@ -555,6 +681,13 @@ public:
             const auto& owner=core_.reservoir(bid);
             if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))
                 demanded_owners.emplace(bid,0);
+        }
+        for(const auto& [bid,parts]:g20_merged_patches_){
+            (void)parts;
+            if(dirty_basins_.contains(bid)||g20_merged_exhausted_.contains(bid)||
+               !g20_merged_progress_.contains(bid)||g20_merged_progress_.at(bid).empty())continue;
+            const auto& owner=core_.reservoir(bid);
+            if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))demanded_owners.emplace(bid,0);
         }
         const bool pending_capacity_full=!demanded_owners.empty();
         if(pending_capacity_full){
@@ -1008,7 +1141,7 @@ public:
         process_g20_interfaces(dt,revision,sample);
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
             const auto& owner=core_.reservoir(it->first);
-            if(owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
+            if(!basins_.contains(it->first)||owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -1017,6 +1150,9 @@ public:
             const auto turn=r14_fair_pending_turn(demanded_owners,r14_last_pending_owner_);
             const Id bid=turn->first;
             ++survey_reasons_["r14_pending_owner_fair_turns"];
+            if(g20_merged_patches_.contains(bid)){
+                g20_advance_joined(bid,revision,sample);
+            }else{
             auto& progress=g20_owner_progress_.at(bid);
             auto& basin=basins_.at(bid);
             const auto& receiver=core_.reservoir(bid);
@@ -1043,7 +1179,14 @@ public:
                     if(cert.slices[i].centers_xz!=basin.geometry.slices[i].centers_xz)
                         same_prefix=false;
             }
-            if((survey.retained_certified()||survey.certified()) && cert.certified() &&
+            bool overlaps_owner=false;
+            if(strict_extension)for(const auto& [other,owned]:basins_){
+                if(other!=bid && g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m)){
+                    overlaps_owner=true;break;
+                }
+            }
+            if(overlaps_owner)++survey_reasons_["g20_capacity_overlap_pending"];
+            if(!overlaps_owner && (survey.retained_certified()||survey.certified()) && cert.certified() &&
                (strict_extension || (survey.certified()&&same_prefix)) &&
                cert.capacity.back().litres>=receiver.litres){
                 std::vector<CapacityPoint> knots;
@@ -1067,6 +1210,7 @@ public:
                 }
             }else if(cert.capacity.size()>basin.geometry.capacity.size()){
                 ++survey_reasons_["r14_retained_prefix_not_compatible"];
+            }
             }
         }
         // Clean topology-only history for owners that were wholly absorbed
@@ -1515,6 +1659,7 @@ private:
             unknown_remap_retry_.erase(donor);
             ++survey_reasons_["connected_basin_merge"];
         }
+        g20_merged_patches_.erase(id);g20_merged_progress_.erase(id);
         b.geometry=std::move(cert);
         b.spill_m=b.geometry.spill_head_m;
         b.bottom_m=b.geometry.bottom_m;
@@ -1702,6 +1847,125 @@ private:
             g20_active_interfaces_.insert(key);
         }
     }
+    void g20_accumulate_provenance(const Id& receiver,const Id& donor){
+        if(auto received=received_litres_.find(donor);received!=received_litres_.end()){
+            received_litres_[receiver]=add_exact(received_litres_[receiver],received->second);
+            received_litres_.erase(received);
+        }
+        if(auto from=received_from_outlet_.find(donor);from!=received_from_outlet_.end()){
+            for(const auto& [outlet,litres]:from->second)
+                received_from_outlet_[receiver][outlet]=add_exact(received_from_outlet_[receiver][outlet],litres);
+            received_from_outlet_.erase(from);
+        }
+    }
+    void g20_apply_joined(Basin& owner,G20JoinedGeometry joined,std::uint64_t rev){
+        owner.geometry=std::move(joined.domain);
+        owner.r14_outlets=std::move(joined.mouths);
+        owner.bottom_m=owner.geometry.bottom_m;owner.spill_m=owner.geometry.spill_head_m;
+        owner.revision=rev;owner.r14_status="G20_MERGED_PARTITIONS";
+        owner.g20.initialized=true;owner.g20.virtual_partition=true;
+        owner.g20.state=owner.r14_status;
+        owner.g20.floor_m=owner.bottom_m;owner.g20.certified_top_m=owner.geometry.top_m;
+        owner.g20.capacity_litres=owner.geometry.capacity.back().litres;
+        owner.g20.virtual_faces=owner.geometry.virtual_faces.size();
+        owner.g20.physical_sill=owner.geometry.physical_sill;
+        owner.g20.physical_sill_m=owner.geometry.physical_sill?owner.spill_m:0;
+        owner.g20.refined=owner.geometry.physical_sill;
+        owner.g20.local_cm=static_cast<int>(std::llround((owner.geometry.top_m-owner.bottom_m)*100));
+        index_certified_basin(owner);
+    }
+    template<class Sampler>
+    bool g20_merge_virtual_pair(const G20LinkKey& key,std::uint64_t rev,Sampler&& sdf){
+        // Caller already proved the mutually submerged section at both
+        // current heads. Merge is an atomic topology event, not flow.
+        auto& a=basins_.at(key.first);auto& b=basins_.at(key.second);
+        const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
+        if(ra.material!=rb.material||std::abs(ra.head()-rb.head())>0.02)return false;
+        std::vector<Basin> patches;
+        for(const auto& id:{key.first,key.second}){
+            if(auto it=g20_merged_patches_.find(id);it!=g20_merged_patches_.end())
+                patches.insert(patches.end(),it->second.begin(),it->second.end());
+            else patches.push_back(basins_.at(id));
+        }
+        auto joined=g20_join_disjoint_patches(patches);
+        if(!joined){++survey_reasons_["g20_merge_geometry_overlap_or_limit"];return false;}
+        std::vector<CapacityPoint> points;
+        for(const auto& k:joined->domain.capacity)points.push_back({k.head_m,k.litres});
+        Capacity capacity(std::move(points));
+        const Litres total=add_exact(ra.litres,rb.litres);
+        if(total>capacity.maximum()){++survey_reasons_["g20_merge_capacity_pending"];return false;}
+        if(capacity.head(total)+0.002<std::min(ra.head(),rb.head())){
+            ++survey_reasons_["g20_merge_head_incompatible"];return false;
+        }
+        const Id survivor=key.first,donor=key.second;
+        std::map<Id,r14::G20RuntimeCertificate> pending;
+        for(const auto& id:{survivor,donor}){
+            if(auto it=g20_merged_progress_.find(id);it!=g20_merged_progress_.end()){
+                pending.merge(it->second);g20_merged_progress_.erase(it);
+            }
+            if(auto it=g20_owner_progress_.find(id);it!=g20_owner_progress_.end()){
+                pending.emplace(id,std::move(it->second));g20_owner_progress_.erase(it);
+            }
+        }
+        core_.merge_finite_owners(survivor,donor,std::move(capacity),rev);
+        g20_accumulate_provenance(survivor,donor);
+        retired_basins_[survivor].push_back(b);
+        if(auto it=retired_basins_.find(donor);it!=retired_basins_.end()){
+            auto& history=retired_basins_[survivor];
+            history.insert(history.end(),it->second.begin(),it->second.end());
+            retired_basins_.erase(it);
+        }
+        for(const auto& old:b.outlets)spill_outlet_paths_.erase(old);
+        g20_remove_interfaces(survivor);g20_remove_interfaces(donor);
+        basins_.erase(donor);
+        g20_merged_patches_.erase(donor);
+        g20_merged_patches_.insert_or_assign(survivor,std::move(patches));
+        g20_merged_progress_.insert_or_assign(survivor,std::move(pending));
+        g20_merged_exhausted_.erase(survivor);g20_merged_exhausted_.erase(donor);
+        for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
+            if(it->second==donor||it->second==survivor)it=r14_pending_owner_.erase(it);else ++it;
+        }
+        g20_apply_joined(a,std::move(*joined),rev);
+        rebuild_basin_outlets(a,rev,sdf);
+        g20_queue_interfaces(survivor);
+        ++g20_auto_merges_;++survey_reasons_["g20_automatic_virtual_merge"];
+        return true;
+    }
+    template<class Sampler>
+    void g20_advance_joined(const Id& id,std::uint64_t rev,Sampler&& sdf){
+        auto& parts=g20_merged_patches_.at(id);
+        auto& pending=g20_merged_progress_.at(id);
+        auto lowest=std::min_element(parts.begin(),parts.end(),[](const Basin& a,const Basin& b){
+            return a.geometry.top_m<b.geometry.top_m;
+        });
+        if(lowest==parts.end()||!pending.contains(lowest->id)){
+            g20_merged_exhausted_.insert(id);return;
+        }
+        auto& progress=pending.at(lowest->id);
+        r14_shared_cache_.next_frame(1800);
+        auto survey=progress.tracked(lowest->anchor,nullptr,rev,sdf,r14_shared_cache_);
+        g20_last_cut_=progress.diagnostic(r14_shared_cache_);
+        if(!(survey.certified()||survey.retained_certified())||!survey.domain.certified())return;
+        const auto& cert=survey.domain;
+        if(cert.capacity.back().litres<lowest->geometry.capacity.back().litres)return;
+        if(cert.capacity.size()>lowest->geometry.capacity.size() &&
+           !r14_same_retained_prefix(lowest->geometry,cert))return;
+        lowest->geometry=cert;lowest->r14_outlets=survey.candidates;
+        lowest->g20=progress.diagnostic(r14_shared_cache_);
+        if(survey.certified())pending.erase(lowest->id);
+        auto joined=g20_join_disjoint_patches(parts);
+        auto& owner=core_.reservoir(id);
+        if(!joined||joined->domain.capacity.back().litres<owner.capacity.maximum())return;
+        std::vector<CapacityPoint> points;
+        for(const auto& k:joined->domain.capacity)points.push_back({k.head_m,k.litres});
+        if(points.back().litres>owner.capacity.maximum()){
+            core_.revise_capacity(id,Capacity(std::move(points)),rev);
+            ++survey_reasons_["g20_joined_capacity_extended"];
+        }
+        auto& basin=basins_.at(id);
+        g20_apply_joined(basin,std::move(*joined),rev);
+        rebuild_basin_outlets(basin,rev,sdf);g20_queue_interfaces(id);
+    }
     template<class Sampler>
     void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf){
         // No periodic SDF work for cold reservoirs. One fair active pair
@@ -1735,6 +1999,7 @@ private:
             link.state="PENDING_UNKNOWN";return;
         }
         if(proof.state!=GeometryState::Free){sleep("DRY_OR_BLOCKED_SECTION");return;}
+        if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,sdf))return;
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         if(std::abs(ra.head()-rb.head())<=0.002 ||
@@ -1748,6 +2013,7 @@ private:
             if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
             else link.b_to_a=add_exact(link.b_to_a,moved);
             link.state="DIRECT_WET_TRANSFER";
+            g20_direct_litres_=add_exact(g20_direct_litres_,moved);
             ++survey_reasons_["g20_direct_transfer"];
             g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
         }
@@ -1904,6 +2170,11 @@ private:
     std::map<G20LinkKey,r14::G20InterfaceReceipt> g20_interfaces_;
     std::set<G20LinkKey> g20_active_interfaces_;
     std::optional<G20LinkKey> g20_last_interface_;
+    Litres g20_direct_litres_=0;
+    std::uint64_t g20_auto_merges_=0;
+    std::map<Id,std::vector<Basin>> g20_merged_patches_;
+    std::map<Id,std::map<Id,r14::G20RuntimeCertificate>> g20_merged_progress_;
+    std::set<Id> g20_merged_exhausted_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> r14_uncrossed_invalid_;

@@ -16,10 +16,12 @@ int main(){
     auto third=second;third.id="lava";third.material="lava";
     c.add_reservoir(first);c.add_reservoir(second);c.add_reservoir(third);
     auto free=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
-        if(rev!=7)return std::nullopt;return p.y;
+        if(rev!=7)return std::nullopt;
+        return p.y;
     };
     auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
-        if(std::abs(p.x)<0.08)return -1.0;return p.y;
+        if(std::abs(p.x)<0.08)return -1.0;
+        return p.y;
     };
     assert(g20_wet_section_area(sections,0.15,0.05,7,wall).state==GeometryState::Solid);
     assert(g20_wet_section_area(sections,0.15,0.05,8,free).state==GeometryState::Unknown);
