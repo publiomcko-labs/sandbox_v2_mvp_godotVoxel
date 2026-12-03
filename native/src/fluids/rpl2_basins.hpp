@@ -7,6 +7,7 @@
 #include "dfl4_domain.hpp"
 #include "rpl3_adaptive_certificate.hpp"
 #include "g20_reservoir_certificate.hpp"
+#include "g20_virtual_flow.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -251,6 +252,7 @@ public:
     void configure_retention(RetentionConfig config){motion_.configure_retention(config);}
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
+    const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     std::uint64_t revision()const{return revision_;}
     int stress_scale()const{return stress_scale_;}
     double simulated_seconds()const{return simulated_seconds_;}
@@ -378,6 +380,8 @@ public:
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
         r14_basin_caches_.clear();r14_basin_incremental_.clear();
         g20_remap_ready_.clear();
+        g20_active_interfaces_.clear();
+        for(auto& [key,link]:g20_interfaces_){(void)key;link.geometry_dirty=true;link.state="INVALIDATED_EDIT";link.residual_litres=0;}
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
         for(const auto& [id,basin]:basins_){
@@ -410,6 +414,11 @@ public:
                         r14_pending_owner_.emplace(fresh,id);
                     }
             }
+        }
+        for(const auto& [key,link]:g20_interfaces_){
+            (void)link;
+            if(!dirty_basins_.contains(key.first)&&!dirty_basins_.contains(key.second))
+                g20_active_interfaces_.insert(key);
         }
         if(add)return 0; // never emit from a solid addition
         std::size_t opened=0;
@@ -993,7 +1002,13 @@ public:
             r14_incremental_last_tick_.erase(key);
             last_survey_tick_[key]=tick_;
             install_lips(bid,discovered,cert,spill,closed);
+            g20_queue_interfaces(bid);
             if(!erased)++parcel_index;
+        }
+        process_g20_interfaces(dt,revision,sample);
+        for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
+            const auto& owner=core_.reservoir(it->first);
+            if(owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -1039,6 +1054,7 @@ public:
                 basin.r14_outlets=survey.candidates;
                 basin.revision=revision;
                 index_certified_basin(basin);
+                g20_queue_interfaces(bid);
                 if(strict_extension)++survey_reasons_["r14_retained_owner_capacity_extended"];
                 if(survey.certified()){
                     const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
@@ -1373,6 +1389,7 @@ private:
             r14_basin_incremental_.erase(prior.id);
             g20_remap_ready_.erase(prior.id);
             history->second.erase(history->second.begin()+static_cast<std::ptrdiff_t>(i));
+            g20_queue_interfaces(prior.id);
             ++survey_reasons_["connected_basin_repartition"];
             return SplitResult::Split;
         }
@@ -1487,6 +1504,7 @@ private:
             retired_basins_[id].push_back(basins_.at(donor));
             for(const auto& obsolete:basins_.at(donor).outlets)
                 spill_outlet_paths_.erase(obsolete);
+            g20_remove_interfaces(donor);
             basins_.erase(donor);
             g20_owner_progress_.erase(donor);
             for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
@@ -1528,6 +1546,7 @@ private:
         r14_basin_incremental_.erase(id);
         g20_remap_ready_.erase(id);
         ++remapped_basins_;
+        g20_queue_interfaces(id);
         ++survey_reasons_["basin_remapped"];
     }
     template<class Sampler>
@@ -1658,7 +1677,83 @@ private:
         }
         return GeometryState::Free;
     }
+    using G20LinkKey=std::pair<Id,Id>;
+    void g20_wake_interfaces(const Id& owner){
+        for(const auto& [key,link]:g20_interfaces_){
+            (void)link;
+            if(key.first==owner||key.second==owner)g20_active_interfaces_.insert(key);
+        }
+    }
+    void g20_remove_interfaces(const Id& owner){
+        for(auto it=g20_interfaces_.begin();it!=g20_interfaces_.end();){
+            if(it->first.first==owner||it->first.second==owner){
+                g20_active_interfaces_.erase(it->first);it=g20_interfaces_.erase(it);
+            }else ++it;
+        }
+    }
+    void g20_queue_interfaces(const Id& owner){
+        if(!basins_.contains(owner)||!basins_.at(owner).geometry.virtual_partition)return;
+        const auto& a=basins_.at(owner);
+        for(const auto& [other,b]:basins_){
+            if(other==owner||!b.geometry.virtual_partition||
+               std::hypot(a.anchor.x-b.anchor.x,a.anchor.z-b.anchor.z)>30.0)continue;
+            const G20LinkKey key=owner<other?G20LinkKey{owner,other}:G20LinkKey{other,owner};
+            auto& link=g20_interfaces_[key];link.geometry_dirty=true;
+            g20_active_interfaces_.insert(key);
+        }
+    }
+    template<class Sampler>
+    void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf){
+        // No periodic SDF work for cold reservoirs. One fair active pair
+        // per tick; geometry changes or real volume arrivals wake it.
+        if(g20_active_interfaces_.empty())return;
+        auto it=g20_last_interface_?g20_active_interfaces_.upper_bound(*g20_last_interface_):
+            g20_active_interfaces_.begin();
+        if(it==g20_active_interfaces_.end())it=g20_active_interfaces_.begin();
+        const auto key=*it;g20_last_interface_=key;
+        auto& link=g20_interfaces_.at(key);
+        auto sleep=[&](const char* state){link.state=state;g20_active_interfaces_.erase(key);};
+        if(!basins_.contains(key.first)||!basins_.contains(key.second)){
+            sleep("RETIRED_OWNER");return;
+        }
+        if(dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)){
+            sleep("PENDING_EDIT_REMAP");return;
+        }
+        const auto& a=basins_.at(key.first);const auto& b=basins_.at(key.second);
+        const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
+        link.head_a=ra.head();link.head_b=rb.head();
+        if(ra.material!=rb.material){sleep("MATERIAL_MISMATCH");return;}
+        if(link.geometry_dirty||link.revision!=rev){
+            link.sections=r14::g20_match_virtual_faces(a.geometry,b.geometry,
+                std::min(a.spacing_m,b.spacing_m));
+            link.geometry_dirty=false;link.revision=rev;link.residual_litres=0;
+        }
+        if(link.sections.empty()){sleep("NO_RECIPROCAL_SECTION");return;}
+        const auto proof=r14::g20_wet_section_area(link.sections,ra.head(),rb.head(),rev,sdf);
+        link.queries+=proof.probes;link.area_m2=proof.area_m2;
+        if(proof.state==GeometryState::Unknown){
+            link.state="PENDING_UNKNOWN";return;
+        }
+        if(proof.state!=GeometryState::Free){sleep("DRY_OR_BLOCKED_SECTION");return;}
+        const bool forward=ra.head()>rb.head();
+        const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
+        if(std::abs(ra.head()-rb.head())<=0.002 ||
+           r14::g20_equalization_limit(from,to)==0){
+            sleep("WET_EQUILIBRIUM");return;
+        }
+        const Litres amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
+        if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
+        const auto moved=core_.transfer_finite_owners(from.id,to.id,amount,rev);
+        if(moved>0){
+            if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
+            else link.b_to_a=add_exact(link.b_to_a,moved);
+            link.state="DIRECT_WET_TRANSFER";
+            ++survey_reasons_["g20_direct_transfer"];
+            g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
+        }
+    }
     void record_arrival(const Id& basin,const Parcel& parcel){
+        g20_wake_interfaces(basin);
         received_litres_[basin]=add_exact(received_litres_[basin],parcel.litres);
         auto& from=received_from_outlet_[basin];
         from[parcel.source_opening]=
@@ -1806,6 +1901,9 @@ private:
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
     std::map<Id,r14::G20RuntimeCertificate> r14_basin_incremental_;
     std::map<Id,r14::SurveyResult> g20_remap_ready_;
+    std::map<G20LinkKey,r14::G20InterfaceReceipt> g20_interfaces_;
+    std::set<G20LinkKey> g20_active_interfaces_;
+    std::optional<G20LinkKey> g20_last_interface_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> r14_uncrossed_invalid_;

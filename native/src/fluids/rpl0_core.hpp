@@ -264,6 +264,23 @@ public:
         const Litres original=it->litres;
         return absorb_at(index,receiver,original)==original;
     }
+    // Atomic direct transfer: the geometry layer must already have
+    // certified a wet, revisioned physical section and hydraulic direction.
+    // No new parcel, injection, drainage or ledger entry is created.
+    Litres transfer_finite_owners(const Id& from,const Id& to,Litres requested,
+                                  std::uint64_t revision){
+        if(from==to||requested<=0)return 0;
+        auto& a=reservoirs_.at(from);auto& b=reservoirs_.at(to);
+        if(a.kind!=ReservoirKind::Finite||b.kind!=ReservoirKind::Finite||
+           a.material!=b.material||a.terrain_revision>revision||
+           b.terrain_revision>revision)return 0;
+        const Litres moved=std::min({requested,a.litres,b.capacity.maximum()-b.litres});
+        if(moved<=0)return 0;
+        const auto destination=add_exact(b.litres,moved);
+        a.litres-=moved;b.litres=destination;
+        wake_source(from);wake_source(to);
+        return moved;
+    }
     // Two certified wet owners may transfer exactly their integer litres.
     // Donor remains as a zero-litre historical source: already emitted
     // parcels can still resolve their provenance and source energy ceiling.

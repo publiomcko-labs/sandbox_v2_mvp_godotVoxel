@@ -537,6 +537,9 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["floor_m"]=cut.floor_m;d["target_m"]=cut.floor_m+cut.target_cm*0.01;
     d["target_cm"]=cut.target_cm;d["increment_cm"]=cut.increment_cm;
     d["closed_cm"]=cut.closed_cm;d["open_cm"]=cut.open_cm;
+    d["local_partition_cm"]=cut.local_cm;
+    d["virtual_partition"]=cut.virtual_partition;
+    d["virtual_face_count"]=static_cast<int64_t>(cut.virtual_faces);
     d["closed_m"]=cut.floor_m+cut.closed_cm*0.01;
     if(cut.open_cm>=0)d["open_m"]=cut.floor_m+cut.open_cm*0.01;
     d["bracket_refined"]=cut.refined;
@@ -565,6 +568,7 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         Dictionary row;
         row["cm"]=c.cm;row["increment_cm"]=c.increment_cm;
         row["closed_cm"]=c.closed_cm;row["open_cm"]=c.open_cm;
+        row["local_partition_cm"]=c.local_cm;
         row["state"]=String::utf8(sandbox::rpl::r14::g20_verdict_name(c.verdict));
         history.push_back(row);
     }
@@ -806,6 +810,28 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         candidate["bed_bottom_m"]=simulation.last_temporal_bed().bottom_m;
         d["g20_last_candidate"]=candidate;
         d["g20_last_cut"]=g20_cut_dictionary(simulation.g20_last_cut());
+        Array virtual_links;
+        for(const auto& [key,link]:simulation.g20_interfaces()){
+            Dictionary item;
+            item["type"]="VIRTUAL_PARTITION";
+            item["owner_a"]=String::utf8(key.first.c_str());
+            item["owner_b"]=String::utf8(key.second.c_str());
+            item["state"]=String::utf8(link.state.c_str());
+            item["revision"]=static_cast<int64_t>(link.revision);
+            item["head_a_m"]=link.head_a;item["head_b_m"]=link.head_b;
+            item["wet_area_m2"]=link.area_m2;
+            item["section_count"]=static_cast<int64_t>(link.sections.size());
+            item["a_to_b_litres"]=static_cast<int64_t>(link.a_to_b);
+            item["b_to_a_litres"]=static_cast<int64_t>(link.b_to_a);
+            item["sdf_queries"]=static_cast<int64_t>(link.queries);
+            if(!link.sections.empty()){
+                const auto& section=link.sections.front();
+                item["section_from"]=Vector3(section.a.x,section.low_m,section.a.z);
+                item["section_to"]=Vector3(section.b.x,section.high_m,section.b.z);
+            }
+            virtual_links.push_back(item);
+        }
+        d["g20_virtual_interfaces"]=virtual_links;
         d["g20_dormant_owners"]=static_cast<int64_t>(simulation.g20_dormant_owners());
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());

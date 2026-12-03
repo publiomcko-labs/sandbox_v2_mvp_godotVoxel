@@ -17,3 +17,6 @@ Split histórico Action47131381196 GCC PASS: 20000L, revision9, dois reservatór
 
 ## Correção do gate de formação local
 Checkpoint869432d0: Action47132467792 GCC/MSVC PASS local 11469L,192 faces,30cm; G20.2 Action47132467743 GCC/MSVC PASS. Integrador47132468077 FAIL plano infinito formou owner; topologia47132467881 FAIL merge no prazo após partição prematura em corredor. Critério local agora exige faixa conhecida de 8 cruzamentos adjacentes (3m) e rocha transversal conhecida em ambos lados; não transforma plano ilimitado/canal estreito em retenção. Testes originais mantidos.
+
+## Checkpoint 5 — transferência virtual direta
+Conectividade exige faces recíprocas XZ e interseção vertical, seção submersa reprovida por SDF na revisão atual, sem emissão para UNKNOWN/rocha e sem inversão de carga. API Core transferência finita atômica; scheduler de pares acionado por criação/alteração/chegada, sem varredura SDF de owners frios. F9 separa interfaces virtuais, seção, heads, litros por sentido e estado. Novo teste focal mede transferência 500L sem parcelas, parede/UNKNOWN/material distinto. Merge automático e expansão multi-patch ainda pendentes. Aguardar Actions.
