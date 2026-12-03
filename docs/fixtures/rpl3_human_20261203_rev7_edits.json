@@ -1,0 +1,149 @@
+{
+  "schema": "rpl3_human_edit_replay_v1",
+  "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+  "native_run": 47194552721,
+  "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+  "seed": 20261119,
+  "stress_scale": 10,
+  "source_zip_sha256": "0e2bec6f7bf34025e7ac36aa233d9e4b86e6a9626f94185fb2639070bb65a4da",
+  "source_f9_sha256": "93b0443576535909e5007ac40e941e1a7fe063b0eb3495b4ed2730b60c1e9fdb",
+  "geometry_profile": "earth:temperate",
+  "cave_profile": "karst:natural",
+  "cave_spawn": [
+    90,
+    22,
+    20
+  ],
+  "notes": "Sete remoções aceitas transcritas do F9. Tempos monotônicos relativos ao processo original; preservar intervalos, não confundir com tempo hidráulico simulado. Material não registrado no F9; usar remoção normal do launcher e documentar parâmetro. Câmera e interações não hidráulicas não registradas integralmente: reconstrução controlada, não replay exato.",
+  "observation_seconds_after_last_edit_utc": 261,
+  "observation_utc": "2026-12-03 22:29:24",
+  "observed_simulated_seconds": 277.45,
+  "edits": [
+    {
+      "revision": 1,
+      "center": [
+        90,
+        15.02452,
+        2.735071
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 9354358,
+      "utc": "2026-12-03 22:24:54"
+    },
+    {
+      "revision": 2,
+      "center": [
+        89.83645,
+        3.103707,
+        55.87521
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 17359271,
+      "utc": "2026-12-03 22:25:02"
+    },
+    {
+      "revision": 3,
+      "center": [
+        87.83645,
+        2.938536,
+        54.40686
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 17447654,
+      "utc": "2026-12-03 22:25:02"
+    },
+    {
+      "revision": 4,
+      "center": [
+        85.93769,
+        2.781727,
+        53.01284
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 17681352,
+      "utc": "2026-12-03 22:25:03"
+    },
+    {
+      "revision": 5,
+      "center": [
+        83.83645,
+        2.608195,
+        51.47016
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 18015550,
+      "utc": "2026-12-03 22:25:03"
+    },
+    {
+      "revision": 6,
+      "center": [
+        81.85147,
+        2.444265,
+        50.01284
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 18177660,
+      "utc": "2026-12-03 22:25:03"
+    },
+    {
+      "revision": 7,
+      "center": [
+        79.83645,
+        2.277854,
+        48.53345
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 18398134,
+      "utc": "2026-12-03 22:25:03"
+    }
+  ],
+  "observed_f9": {
+    "revision": 7,
+    "ledger_exact": true,
+    "primary_emitted_litres": 104420,
+    "primary_mobile_litres": 23754,
+    "secondary_B": {
+      "id": "rpl:basin:52",
+      "center": [
+        90.99643,
+        0.40376,
+        58.07972
+      ],
+      "received_litres": 80666,
+      "stored_litres": 79468,
+      "certified_capacity_litres": 79468,
+      "litres_at_sill": 61896,
+      "emitted_litres": 1198,
+      "sill_m": 0.159635151338567,
+      "head_m": 0.403760151338567,
+      "certified_top_m": 0.403760151338567,
+      "outlet_area_m2": 0.06
+    },
+    "secondary_C": {
+      "id": "rpl:basin:53",
+      "received_litres": 1051
+    },
+    "mobile_litres": 23901,
+    "parcel_count": 159,
+    "secondary_mobile_litres": 147,
+    "secondary_parcel_count": 96,
+    "last_step": {
+      "absorbed_litres": 0,
+      "emitted_litres": 0,
+      "unknown": 0,
+      "birth_blocked": 2,
+      "motion_ms": 38.6012,
+      "total_ms": 40.4275,
+      "sdf_queries": 42179
+    },
+    "halo_active_viewers": 0,
+    "halo_residency_unknown_samples": 0
+  }
+}
