@@ -1,0 +1,248 @@
+{
+  "schema": "rpl3_human_edit_replay_rev21_v1",
+  "runtime_sha": "393633fc0523ea9857b6f0f71e7d1936757066be",
+  "source_f9_sha256": "733b20cd512ee9a8818c9756ccc91e527908af3582399010efca1409924f94c3",
+  "source_f9_utc": "2026-12-03 11:19:54",
+  "seed": 20261119,
+  "geology": "earth:temperate",
+  "caves": "karst:natural",
+  "stress_scale": 1,
+  "observed_after_final_edit_wall_s": 141,
+  "original_mobile_litres": 59379,
+  "original_basins": 0,
+  "original_blocked100_litres": 28493,
+  "camera_path": "unrecorded; controlled reconstruction uses edit controller camera and fixed (78,15,48) for all candidates",
+  "edits": [
+    {
+      "revision": 1,
+      "center": [
+        90,
+        15.02452,
+        2.735071
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 4657463
+    },
+    {
+      "revision": 2,
+      "center": [
+        88.56639,
+        4.570607,
+        57.03052
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 23449802
+    },
+    {
+      "revision": 3,
+      "center": [
+        86.88664,
+        3.776874,
+        55.74481
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 23855454
+    },
+    {
+      "revision": 4,
+      "center": [
+        84.88664,
+        2.831811,
+        54.21398
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 23971904
+    },
+    {
+      "revision": 5,
+      "center": [
+        82.86597,
+        2.693146,
+        52.98621
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 24372764
+    },
+    {
+      "revision": 6,
+      "center": [
+        80.86597,
+        1.908008,
+        51.51786
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 24516444
+    },
+    {
+      "revision": 7,
+      "center": [
+        78.86597,
+        1.12287,
+        50.04951
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25006141
+    },
+    {
+      "revision": 8,
+      "center": [
+        76.86597,
+        0.337733,
+        48.58116
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25105265
+    },
+    {
+      "revision": 9,
+      "center": [
+        85.85759,
+        4.304755,
+        55.18258
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 25906176
+    },
+    {
+      "revision": 10,
+      "center": [
+        82.92338,
+        3.33067,
+        53.02835
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 26022478
+    },
+    {
+      "revision": 11,
+      "center": [
+        75.66353,
+        0.216961,
+        47.01586
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 26589576
+    },
+    {
+      "revision": 12,
+      "center": [
+        73.87399,
+        -0.449447,
+        45.63187
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 26705971
+    },
+    {
+      "revision": 13,
+      "center": [
+        71.87399,
+        -1.19423,
+        44.08511
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 27022847
+    },
+    {
+      "revision": 14,
+      "center": [
+        70.42689,
+        -1.73312,
+        42.96595
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 27139288
+    },
+    {
+      "revision": 15,
+      "center": [
+        86.84711,
+        4.571603,
+        56.1674
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 27592204
+    },
+    {
+      "revision": 16,
+      "center": [
+        67.85861,
+        -2.074799,
+        42.06501
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 28058092
+    },
+    {
+      "revision": 17,
+      "center": [
+        66.39507,
+        -2.725195,
+        40.68764
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 28200195
+    },
+    {
+      "revision": 18,
+      "center": [
+        64.8626,
+        -3.266615,
+        39.5507
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 28440309
+    },
+    {
+      "revision": 19,
+      "center": [
+        87.79285,
+        6.013532,
+        56.13175
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 34711467
+    },
+    {
+      "revision": 20,
+      "center": [
+        85.79285,
+        5.969265,
+        54.93072
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 34827726
+    },
+    {
+      "revision": 21,
+      "center": [
+        83.79285,
+        5.924999,
+        53.7297
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "event_monotonic_usec": 35045041
+    }
+  ]
+}

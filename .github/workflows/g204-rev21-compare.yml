@@ -1,0 +1,82 @@
+name: G20.4 rev21 reconstruction controlled runtime comparison
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g204-rev21-compare.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - mode: g19
+            sha: 393633fc0523ea9857b6f0f71e7d1936757066be
+            run: 46975836169
+            dll: 4A4BE431AFEA7AB77FDC4B8B14152144A7C681C4289E0CBAD7C3D0C1047383FD
+          - mode: g203
+            sha: 00f3b51c05b0abb8c964a88c0be473692035744b
+            run: 47169921399
+            dll: 2B1F0FAA92C0EB614A7A940B145CD27EFE3FA1650E8A2DDA0EBE5F2BCC06E6AD
+          - mode: g204_off
+            sha: dbd06c97d99d6b09089c3ff14ccb075da5e11316
+            run: 47181475665
+            dll: 80D62AB0FD7ADF2865B531FF1EFEFDC1F7A4591603E80F56A71F2EE9722E5F89
+          - mode: g204_on
+            sha: dbd06c97d99d6b09089c3ff14ccb075da5e11316
+            run: 47181475665
+            dll: 80D62AB0FD7ADF2865B531FF1EFEFDC1F7A4591603E80F56A71F2EE9722E5F89
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: g204-rev21-harness-${{ matrix.mode }}-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/verified-native
+      - name: Pin identical harness, fixture and exact historical Native
+        shell: pwsh
+        working-directory: g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '${{ matrix.dll }}' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g204-rev21-harness-${{ matrix.mode }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g204_rev21.gd" 'godot/tests/rpl3_g204_rev21.gd'
+          Copy-Item "$h/scripts/g204-rev21.ps1" 'scripts/g204-rev21.ps1'
+          $fixture=Resolve-Path "$h/docs/fixtures/rpl3_human_20261203_rev21_edits.json"
+          Write-Host "G204_REV21_PIN mode=${{ matrix.mode }} native=$env:G20_RUNTIME_SHA fixture=$((Get-FileHash $fixture -Algorithm SHA256).Hash)"
+          ./scripts/g204-rev21.ps1 -Mode '${{ matrix.mode }}' -Fixture $fixture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g204-rev21-${{ matrix.mode }}
+          retention-days: 14
+          path: |
+            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.json
+            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.txt
+            g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/*.png
+            !g204-rev21-runtime-${{ matrix.mode }}-${{ github.run_id }}/reports/generated/g204-rev21/**/worlds/**
