@@ -1,0 +1,152 @@
+name: G20.4 geographic physical chain with independent short gate
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g204-geographic-physical.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require the exact successful Native build, without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/47181475665"
+          test "$(gh api "$api" --jq .head_sha)" = "dbd06c97d99d6b09089c3ff14ccb075da5e11316"
+          for n in $(seq 1 90); do
+            state="$(gh api "$api/jobs?per_page=100" --jq '.jobs[] | select(.name=="native-windows") | .status + ":" + (.conclusion // "")')"
+            if [[ "$state" == "completed:success" ]]; then
+              artifact="$(gh api "$api/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="rpl2-windows-native" and .expired==false) | .id')"
+              if [[ -n "$artifact" ]]; then
+                echo "G20_NATIVE_ARTIFACT_READY=$artifact"
+                exit 0
+              fi
+            elif [[ "$state" == completed:* ]]; then
+              echo "Pinned Native failed: $state"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Pinned Native artifact not available"
+          exit 1
+  witness:
+    needs: native-ready
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    env:
+      G20_RUNTIME_SHA: dbd06c97d99d6b09089c3ff14ccb075da5e11316
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g204-physical-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 47181475665
+          github-token: ${{ github.token }}
+          path: g204-physical-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify equivalence and exact Native artifact
+        shell: pwsh
+        working-directory: g204-physical-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime sources differ' }
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- godot/tests/rpl2_gpu_smoke.gd
+          if ($LASTEXITCODE -ne 0) { throw 'Original fixture differs' }
+          # Diagnostic files were added after the compiled runtime. Pin their
+          # actual reviewed blobs separately; do not demand they existed at build time.
+          $fixturePins=@{
+            'godot/tests/rpl3_g20_target_chain_gpu.gd'='8e6877dd43535a546603ef0625df9c8b3e762e43'
+            'godot/tests/rpl3_g20_saturation_probe_gpu.gd'='5bd91a14218b966758bc7f620d515fa305fab884'
+            'scripts/g20-saturation-probe-gpu.ps1'='24adeb59a096acd89360f2accca2e3edf3024d3a'
+          }
+          foreach ($entry in $fixturePins.GetEnumerator()) {
+            $actual=git hash-object --path=$($entry.Key) $entry.Key
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $entry.Value) { throw "Diagnostic fixture mismatch: $($entry.Key)" }
+          }
+          Write-Host 'G20_DIAGNOSTIC_FIXTURE_PIN_PASS'
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '80D62AB0FD7ADF2865B531FF1EFEFDC1F7A4591603E80F56A71F2EE9722E5F89') { throw 'Source pin mismatch' }
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if ((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256) { throw 'DLL hash mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Engine bootstrap failed' }
+          if ((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256) { throw 'Engine hash mismatch' }
+          Write-Host "G20_TRANSPORT_PIN_PASS runtime=$env:G20_RUNTIME_SHA dll=$($pin.dll_sha256)"
+      - name: Independently qualify actual B to C under sufficient physical head
+        shell: pwsh
+        working-directory: g204-physical-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          # The existing diagnostic deliberately returns the original short
+          # gate failure even when its separate extended observation succeeds.
+          # Never turn unrelated infrastructure/physics failures into PASS.
+          $shortError=$null
+          try {
+            ./scripts/g20-saturation-probe-gpu.ps1
+          } catch {
+            $shortError=$_.Exception.Message
+            if ($shortError -notmatch '^RPL2_GPU_NOT_APPROVED reason=(NO_EFFECTIVE_B_OUTFLOW|NO_POSITIVE_B_TO_C_TRANSFER) ') { throw }
+          }
+          $files=@(Get-ChildItem reports/generated/rpl2-gpu -Recurse -Filter metadata.json)
+          if ($files.Count -ne 1) { throw 'Expected exactly one replay metadata' }
+          $m=Get-Content $files[0].FullName -Raw | ConvertFrom-Json -AsHashtable
+          if ($m['status'] -eq 'FAIL') {
+            $original=$m['original_geographic_gate']
+            $extended=$m['extended_original_camera']
+            if (!$shortError -or !$original -or $original['status'] -ne 'FAIL' -or
+                $original['reason'] -ne $m['reason'] -or !$extended -or
+                !$extended['chain_seen'] -or !$extended['spill_seen'] -or
+                $m.ContainsKey('shifted_camera_sdf')) {
+              throw 'Extended original-camera physical chain not proven'
+            }
+            if ($extended['sim_s'] -le $original['sim_s']) { throw 'Invalid continued simulated time' }
+            Write-Host "G20_SHORT_GEOGRAPHIC_GATE=FAIL reason=$($original['reason']) sim_s=$($original['sim_s'])"
+          } elseif ($m['status'] -eq 'PASS' -and !$shortError) {
+            Write-Host 'G20_SHORT_GEOGRAPHIC_GATE=PASS'
+          } else { throw 'Inconsistent original gate result' }
+          foreach ($key in @('emission_seen','basin_seen','multiple_source_outlets','spill_seen','chain_seen','unknown_seen','same_id_resumed','resume_without_edit','F9')) {
+            if (!$m[$key]) { throw "Missing preserved physical gate: $key" }
+          }
+          if (!$m['final']['ledger_exact'] -or @($m['caves']).Count -lt 1) { throw 'Ledger or cave witness missing' }
+          foreach ($cave in $m['caves']) {
+            if (!$cave['air_known'] -or !$cave['rock_shell'] -or !$cave['dry']) { throw 'Cave gate failed' }
+          }
+          $bid=[string]$m['b_basin_id']; $cid=[string]$m['c_basin_id']
+          if (!$bid -or !$cid -or $bid -eq $cid -or !$m['target_B'][$bid] -or !$m['target_C'][$cid]) {
+            throw 'Geographic owner IDs not verified'
+          }
+          $b=@($m['final']['basins'] | Where-Object { $_['id'] -eq $bid })
+          $c=@($m['final']['basins'] | Where-Object { $_['id'] -eq $cid })
+          if ($b.Count -ne 1 -or $c.Count -ne 1 -or !$b[0]['g20_cut']['physical_sill']) { throw 'Missing certified B or C' }
+          $proven=$false
+          foreach ($o in $m['final']['openings']) {
+            if ($o['source'] -ne $bid -or [long]$o['emitted_litres'] -le 0) { continue }
+            $arrived=[long]$c[0]['received_from_outlet_litres'][$o['id']]
+            if ($arrived -gt 0 -and $arrived -le [long]$o['emitted_litres'] -and $arrived -ge [long]$m['c_received_litres']) {
+              $proven=$true
+              Write-Host "G20_PHYSICAL_GEOGRAPHIC_CHAIN_PASS B=$bid C=$cid emitted=$($o['emitted_litres']) received=$arrived sim_s=$($m['sim_s'])"
+            }
+          }
+          if (!$proven) { throw 'No exact positive B outlet provenance in C' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g204-geographic-physical-evidence
+          retention-days: 14
+          path: |
+            g204-physical-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
+            g204-physical-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
+            !g204-physical-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
