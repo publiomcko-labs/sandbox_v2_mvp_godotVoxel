@@ -1,0 +1,43 @@
+name: G20.2 actual demand and differential G19
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['tests/v3/test_g20_capacity_runtime.cpp','tests/v3/benchmark_g20_capacity.cpp','.github/workflows/rpl3-g20-capacity-runtime.yml','native/src/fluids/g20_*.hpp','native/src/fluids/rpl2_basins.hpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6
+          path: g19-baseline
+      - name: Compare identical SDF, inlet schedule and 640 ticks on one host
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g19-baseline/native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g19-compare
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g20-compare
+          echo G19_BASELINE_6e313ecf
+          /tmp/g19-compare
+          echo G20_CANDIDATE
+          /tmp/g20-compare
+      - name: Actual normal parcel absorption, saturation and overflow
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g20_capacity_runtime.cpp -o /tmp/g20-capacity
+          /tmp/g20-capacity
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g20_capacity_runtime.cpp /Fe:g20-capacity.exe
+          if errorlevel 1 exit /b 1
+          g20-capacity.exe
