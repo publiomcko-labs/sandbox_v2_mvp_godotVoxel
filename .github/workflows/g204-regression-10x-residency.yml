@@ -1,0 +1,100 @@
+name: G20.4 10x historical regression with real residency fault
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g204-regression-10x-residency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  regression-10x:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    env:
+      G20_RUNTIME_SHA: c28c09baa153b2aeaa795a2d9e93e7b9a389f497
+      G20_HALO_DISABLED: '0'
+      RPL3_STRESS_SCALE: '10'
+    steps:
+      - name: Read-only disk and maintenance audit
+        shell: pwsh
+        run: |
+          $root=[IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G204_DISK_BEFORE drive=$root free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+          $path='C:\SandboxRunnerMaintenance\sandbox-runner-maintenance.ps1'
+          if(Test-Path -LiteralPath $path){
+            Write-Host "G204_HOOK_SIGNATURE=$((Get-AuthenticodeSignature -LiteralPath $path).Status)"
+            Get-ExecutionPolicy -List | Format-Table -AutoSize
+            $zone=Get-Item -LiteralPath $path -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            Write-Host "G204_HOOK_ZONE_PRESENT=$($null -ne $zone)"
+          }
+          if($d.AvailableFreeSpace -lt 3GB){throw 'G204_INSUFFICIENT_FREE_SPACE_FOR_RUNTIME'}
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47194552721
+          github-token: ${{ github.token }}
+          name: rpl2-windows-native
+          path: g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify exact runtime and unchanged historical fixture
+        shell: pwsh
+        working-directory: g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension godot/mods examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl3_gpu_stress.gd scripts/rpl3-r14-gpu-windows.ps1 docs/fixtures/rpl3_human_20261202_rev36_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Runtime or original fixture differs'}
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl2_gpu_smoke.gd) -ne '88e7f08e5d2ee70dcf0f2d28da1ac38342371e21'){throw 'Historical fixture hash drift'}
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke_halo_fault.gd godot/tests/rpl2_gpu_smoke_halo_fault.gd) -ne 'f391ef906e919676d47befb71666937294616507'){throw 'Fault-only fixture hash drift'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path verified-native $dll) $dll -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $? -or (Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot hash mismatch'}
+          # Only this isolated test checkout receives the alternate fixture.
+          Copy-Item godot/tests/rpl2_gpu_smoke_halo_fault.gd godot/tests/rpl2_gpu_smoke.gd -Force
+          Write-Host "G204_REAL_FAULT_PIN_PASS native=$($pin.source_sha) dll=$($pin.dll_sha256) original=88e7f08e5d2ee70dcf0f2d28da1ac38342371e21 alternate=f391ef906e919676d47befb71666937294616507"
+      - name: Retest original short and full 10x stability gates with actual SDF outage
+        shell: pwsh
+        working-directory: g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          # Candidate pin in isolated checkout only. Repository formal pin is unchanged.
+          $p=Get-Content docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json -Raw | ConvertFrom-Json
+          if($p.status -ne 'NATIVE_PASS_GPU_PENDING' -or $p.human_acceptance -ne 'NOT_ISSUED' -or $p.r13_control.native_commit -ne 'e2d6738eb4b4c42cc4d5b9428edba4605412d8e3'){throw 'Historical pin mismatch'}
+          $p.native_commit=$env:G20_RUNTIME_SHA
+          $p.native_run=47194552721
+          $p.native_artifact_id=15769877482
+          $p.native_sha256='8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE'
+          $p.godot_sha256='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          $p|ConvertTo-Json -Depth 10|Set-Content docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json
+          ./scripts/rpl3-r14-gpu-windows.ps1 -Scale 10 -Scenario regression
+          if(-not $?){throw 'Historical 10x launcher failed'}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g204-regression-10x-real-residency-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.json
+            g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.txt
+            g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.png
+            !g204-regression-10x-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/worlds/**
+      - name: Read-only disk after evidence publication
+        if: always()
+        shell: pwsh
+        run: |
+          $root=[IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G204_DISK_AFTER drive=$root free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
