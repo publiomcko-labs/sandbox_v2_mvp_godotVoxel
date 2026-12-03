@@ -6,6 +6,7 @@ on:
       - '.github/workflows/rpl3-g20-corrective-core.yml'
       - 'native/src/fluids/rpl1_motion.hpp'
       - 'native/src/fluids/rpl2_basins.hpp'
+      - 'tests/v3/test_rpl3_merge_split.cpp'
   workflow_dispatch:
 permissions:
   contents: read

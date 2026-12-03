@@ -112,7 +112,7 @@ int main(){
         for(const auto& [reason,count]:world.survey_reasons())
             std::cerr<<reason<<":"<<count<<",";
         std::cerr<<"\\n";
-        const auto& first=world.basins().begin()->second;
+        const auto& diagnostic_basin=world.basins().begin()->second;
         const auto sample=[&](double x,double y,double z,double& v){
             const auto read=sdf(Vec3{x,y,z},8);
             if(!read)return false;
@@ -121,10 +121,10 @@ int main(){
         auto no_inlet=[](double,double,double){return false;};
         for(int radius:{12,18}){
             const auto cert=sandbox::fluids::survey_local_domain(
-                first.anchor.x,first.anchor.z,first.bottom_m,
-                first.bottom_m+9.0,first.spacing_m,radius,
+                diagnostic_basin.anchor.x,diagnostic_basin.anchor.z,diagnostic_basin.bottom_m,
+                diagnostic_basin.bottom_m+9.0,diagnostic_basin.spacing_m,radius,
                 radius==12?4096u:8192u,sample,no_inlet,
-                world.core().reservoir(first.id).head());
+                world.core().reservoir(diagnostic_basin.id).head());
             std::cerr<<"radius="<<radius<<" state="<<cert.state
                      <<" open="<<cert.open_boundary
                      <<" sill="<<cert.physical_sill
