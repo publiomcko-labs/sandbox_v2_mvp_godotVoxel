@@ -1,0 +1,65 @@
+name: G20 corrective complete Core and off-centre differential
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-g20-corrective-core.yml'
+      - 'native/src/fluids/rpl1_motion.hpp'
+      - 'native/src/fluids/rpl2_basins.hpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: All G20 geometry, topology, demand and historical regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          for %%T in (test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce) do (
+            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if errorlevel 1 exit /b 1
+            %%T.exe
+            if errorlevel 1 exit /b 1
+          )
+  previous-support:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the same off-centre test fails specifically on prior motion
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/previous 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I /tmp/previous/native/src tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
+          set +e
+          /tmp/previous-motion >/tmp/previous.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/previous.log
+          test "$status" -ne 0
+          grep 'G20_OFFCENTRE_SUPPORT_DIAG' /tmp/previous.log
+          grep 'Assertion.*after.position_m.x' /tmp/previous.log
+          if grep -q 'G20_OFFCENTRE_SUPPORT_PASS' /tmp/previous.log; then exit 1; fi
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl1_motion.cpp -o /tmp/current-motion
+          /tmp/current-motion | tee /tmp/current.log
+          grep G20_OFFCENTRE_SUPPORT_PASS /tmp/current.log
+          echo G20_OFFCENTRE_DIFFERENTIAL_PASS
