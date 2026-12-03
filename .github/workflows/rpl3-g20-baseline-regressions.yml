@@ -1,0 +1,27 @@
+name: G20.1 differential G19 baseline regression diagnosis
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/rpl3-g20-baseline-regressions.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [test_rpl3_cold, test_rpl3_edit, test_rpl3_merge_split, test_rpl3_r14_coalesce]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6
+      - name: Run unmodified G19 fixture on immutable baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/${{ matrix.test }}.cpp" -o /tmp/baseline
+          /tmp/baseline
