@@ -24,7 +24,7 @@
     1,
     10
   ],
-  "notes": "G20.4 physical and historical short generic/stability gates PASS on same DLL; original integrated and 10x regression UNKNOWN stimulus FAIL preserved, replaced only for deliberate real SDF outage by independently validated test variant. Geographic short remains FAIL 1x/10x due insufficient physical load, extended actual geographic B→C PASS; no timing waiver or changed thresholds. Rev21 reconstructed, camera unknown. Hook local blocked by RemoteSigned+Zone.Identifier, artifacts published and free space 42.13 GB. Human launcher blocked except preflight until human_preflight PASS. NOT_ISSUED; no DFL5 or promotion.",
+  "notes": "G20.4 physical and historical short generic/stability gates PASS on same DLL; original integrated and 10x regression UNKNOWN stimulus FAIL preserved, replaced only for deliberate real SDF outage by independently validated test variant. Geographic short remains FAIL 1x/10x due insufficient physical load, extended actual geographic B→C PASS; no timing waiver or changed thresholds. Rev21 reconstructed, camera unknown. Hook local blocked by RemoteSigned+Zone.Identifier, artifacts published and free space 42.13 GB. Human launcher preflight PASS 1x/10x (47212817669), parser PASS (47212817713); HOLD_HUMAN_FLOW_REVIEW. No human acceptance. NOT_ISSUED; no DFL5 or promotion.",
   "g204_gate_receipts": {
     "regression_1x": {
       "status": "PASS",
@@ -154,7 +154,17 @@
     }
   },
   "human_preflight": {
-    "status": "PENDING",
-    "run_id": null
+    "status": "PASS",
+    "run_id": 47212817669,
+    "job_id": 144634402247,
+    "source_sha": "a0cdf3782a32f8384bc6a5911d240a89204ef5ff",
+    "scales": [
+      1,
+      10
+    ],
+    "parser_run_id": 47212817713,
+    "parser_job_id": 144634402496,
+    "native_sha256": "8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE",
+    "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3"
   }
 }
