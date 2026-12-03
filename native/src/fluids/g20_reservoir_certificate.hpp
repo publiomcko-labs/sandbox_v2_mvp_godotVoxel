@@ -107,6 +107,9 @@ struct G20SpillWork {
     int sample_index=0;
     bool path_ready=false,mouth_ready=false,interior_ready=false,done=false;
     double flow_y=0,width=0,area=0;
+    double highest_flow_y=-std::numeric_limits<double>::infinity();
+    std::size_t mouth_index=0;
+    std::vector<G20PhysicalPath> mouths;
     G20Flood interior;
     G20VolumeCursor volume;
     std::vector<DomainCell> columns,next_columns;
@@ -117,9 +120,13 @@ struct G20SpillWork {
     bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
         if(done)return true;
         if(!g.opening || g.retained.slices.empty())return false;
-        auto& opening=*g.opening;
-        const double crest=opening.proof.sill_m;
+        if(!g.collect_open_paths(rev,sdf,cache)){
+            reason="PENDING_G20_RELEVANT_OUTLETS";return false;
+        }
         constexpr std::array<double,4> rises={0.14,0.20,0.30,0.40};
+        while(mouth_index<g.open_paths.size()){
+        auto& opening=g.open_paths[mouth_index];
+        const double crest=opening.proof.sill_m;
         while(!mouth_ready && rise_index<static_cast<int>(rises.size())){
             flow_y=crest+rises[static_cast<std::size_t>(rise_index)];
             bool blocked=false;
@@ -159,7 +166,17 @@ struct G20SpillWork {
             }
             ++rise_index;segment=1;sample_index=0;path_ready=false;width=0;area=0;
         }
-        if(!mouth_ready){reason="PENDING_G20_NO_HYDRAULIC_PASSAGE";return false;}
+        if(mouth_ready){
+            opening.proof.flow_y=flow_y;
+            opening.proof.flow_width_m=width;opening.proof.flow_area_m2=area;
+            highest_flow_y=std::max(highest_flow_y,flow_y);
+            mouths.push_back(opening);
+        }
+        ++mouth_index;rise_index=0;segment=1;sample_index=0;
+        path_ready=false;mouth_ready=false;width=0;area=0;
+        }
+        if(mouths.empty()){reason="PENDING_G20_NO_HYDRAULIC_PASSAGE";return false;}
+        flow_y=highest_flow_y;
         if(!interior_ready){
             interior=g.closed;
             prefix=static_cast<int>(interior.levels.size());
@@ -202,10 +219,16 @@ struct G20SpillWork {
         if(cert.top_m<flow_y+0.05 || cert.capacity.back().litres<=g.retained.capacity.back().litres){
             reason="PENDING_G20_INTERIOR_HEAD";return false;
         }
-        opening.proof.flow_y=flow_y;opening.proof.flow_width_m=width;opening.proof.flow_area_m2=area;
-        cert.spill_edges={opening.saddle};cert.spill_exits={opening.exit};
-        cert.spill_paths={opening.path};
-        cert.spill_head_m=crest;cert.physical_sill=true;cert.open_boundary=true;
+        cert.spill_edges.clear();cert.spill_exits.clear();cert.spill_paths.clear();
+        cert.spill_head_m=std::numeric_limits<double>::infinity();
+        for(auto& mouth:mouths){
+            mouth.proof.candidate=cert.spill_edges.size();
+            cert.spill_edges.push_back(mouth.saddle);cert.spill_exits.push_back(mouth.exit);
+            cert.spill_paths.push_back(mouth.path);
+            cert.spill_head_m=std::min(cert.spill_head_m,mouth.proof.sill_m);
+        }
+        g.certified_mouths=mouths;g.opening=mouths.front();
+        cert.physical_sill=true;cert.open_boundary=true;
         cert.state="r14_spill_bounded";
         g.retained=std::move(cert);
         done=true;reason="SPILL_CERTIFIED";return true;
@@ -309,7 +332,9 @@ struct G20RuntimeCertificate {
             out.domain=geometry.retained;out.queries=cache.queries();out.cache_hits=cache.cache_hits();
             out.rectangle_radius=static_cast<std::size_t>(geometry.active_cm?geometry.trial.radius:geometry.closed.radius);
             out.pending_fronts=geometry.trial.frontier.size();
-            if(geometry.opening)out.candidates.push_back(geometry.opening->proof);
+            if(!geometry.certified_mouths.empty()){
+                for(const auto& mouth:geometry.certified_mouths)out.candidates.push_back(mouth.proof);
+            }else if(geometry.opening)out.candidates.push_back(geometry.opening->proof);
             return out;
         };
         if(!geometry.initialized){

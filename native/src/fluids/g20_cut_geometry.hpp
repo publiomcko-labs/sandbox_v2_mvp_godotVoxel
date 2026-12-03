@@ -283,6 +283,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
                 const auto at=work.path[i];result.path.push_back({at.x,at.y,at.z});
                 p.clearance_m.push_back(at.y-work.beds[i]);
             }
+            ++work.index;work.reset_candidate();
             return result;
         }
         ++work.index;work.reset_candidate();
@@ -455,6 +456,10 @@ struct G20Geometry {
     G20VolumeCursor volume;
     DomainCertificate retained;
     std::optional<G20PhysicalPath> opening;
+    G20Flood open_trial;
+    G20Exterior open_exterior;
+    std::vector<G20PhysicalPath> open_paths,certified_mouths;
+    bool open_paths_complete=false;
     std::uint64_t revision=0;
     int active_cm=0;
     std::size_t expansions=0,trial_starts=0,frontier_expansions=0;
@@ -465,6 +470,39 @@ struct G20Geometry {
         closed.anchor=anchor;closed.bottom=floor;closed.spacing=spacing;
         retained.bottom_m=floor;retained.top_m=floor;retained.spill_head_m=floor;
         retained.capacity.push_back({floor,0});
+    }
+    // The first path establishes an upper bracket, not a complete
+    // minimum/outlet set. Resume the FINAL open trial and examine every
+    // relevant known frontier before installing any hydraulic mouth.
+    template<class Sampler>
+    bool collect_open_paths(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(open_paths_complete)return true;
+        if(!search.refined()||!opening)return false;
+        const bool flooded=open_trial.advance(rev,sdf,cache);
+        if(auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache)){
+            const auto& e=path->saddle;
+            bool duplicate=false;
+            for(auto& prior:open_paths){
+                const auto& p=prior.saddle;
+                const double dx=(e[0]+e[3]-p[0]-p[3])*0.5;
+                const double dz=(e[2]+e[5]-p[2]-p[5])*0.5;
+                if(std::hypot(dx,dz)<1.25){
+                    if(path->proof.sill_m<prior.proof.sill_m)prior=*path;
+                    duplicate=true;break;
+                }
+            }
+            if(!duplicate){
+                if(open_paths.size()>=64)return false;
+                open_paths.push_back(std::move(*path));
+            }
+        }
+        if(!flooded||cache.pending_unknown()||cache.pending_budget()||
+           open_exterior.index<open_trial.frontier.size())return false;
+        std::sort(open_paths.begin(),open_paths.end(),[](const G20PhysicalPath& a,const G20PhysicalPath& b){
+            return a.proof.sill_m<b.proof.sill_m;
+        });
+        opening=open_paths.front();
+        open_paths_complete=true;return true;
     }
     // Exactly one completed cut per call. A caller with a cold owner must
     // not invoke this routine again unless capacity is demanded.
@@ -495,6 +533,8 @@ struct G20Geometry {
             auto proved=g20_exterior(trial,exterior,rev,sdf,cache);
             if(proved){
                 opening=std::move(proved);
+                open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
+                open_trial=std::move(trial);open_exterior=std::move(exterior);
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
