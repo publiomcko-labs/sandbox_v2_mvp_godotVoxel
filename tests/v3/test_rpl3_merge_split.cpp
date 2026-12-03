@@ -57,7 +57,21 @@ int main(){
     auto fill_b=lip(world,"fixture:fill_b",{8,0.85,0},3.0,250);
     world.core().add_opening(fill_a);
     world.core().add_opening(fill_b);
-    for(int k=0;k<80;++k){
+    // G20.2 initial capacity is intentionally shallow. Keep the old
+    // 10kL-per-owner topology workload, but drive the real capacity
+    // expansion before depositing further batches. No merge/split
+    // assertion, target volume or geometric gate is relaxed.
+    for(int k=0;k<800;++k){
+        const auto configure=[&](Opening& inlet,const Id& id){
+            const auto& owner=world.core().reservoir(id);
+            const auto wanted=std::min<Litres>(
+                std::max<Litres>(0,10000-owner.litres),
+                owner.capacity.maximum()-owner.litres);
+            if(wanted<=0){world.core().close_opening(inlet.id);return;}
+            inlet.max_lps=std::min(20000.0,static_cast<double>(wanted)/0.05);
+            world.core().recertify_opening(inlet);
+        };
+        configure(fill_a,left);configure(fill_b,right);
         const auto e=world.core().step(0.05,7,sdf);
         (void)e;
         assert(world.core().audit("hydro:water").exact());
@@ -67,12 +81,16 @@ int main(){
             const Litres transferred=world.core().absorb_at(i,recipient,p.litres);
             assert(transferred==p.litres);
         }
+        world.core().close_opening(fill_a.id);world.core().close_opening(fill_b.id);
         assert(world.core().audit("hydro:water").exact());
         if(world.core().reservoir(left).litres>=10000 &&
            world.core().reservoir(right).litres>=10000)break;
+        // A saturated owner requests its next measured C(h) in the
+        // actual ReservoirSystem scheduler, not by assigning capacity.
+        assert(world.step(0.05,7,sdf).ledger_exact);
     }
-    world.core().close_opening(fill_a.id);
-    world.core().close_opening(fill_b.id);
+    assert(world.core().reservoir(left).litres>=10000 &&
+           world.core().reservoir(right).litres>=10000);
     assert(world.core().parcels().empty());
     const Litres before=world.core().reservoir(left).litres+
                         world.core().reservoir(right).litres;

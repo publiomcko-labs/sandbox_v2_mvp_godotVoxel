@@ -80,4 +80,45 @@ int main(){
     assert(cave.retained.capacity.back().litres>0);
     for(const auto& c:cave.closed.visited)assert(cave.closed.world(c).y>0);
     std::cout<<"G20_2_UNKNOWN_CAVE_PASS\n";
+    // A 45cm off-centre channel is real free space. It cannot become a
+    // reservoir simply because the local flood reaches a work horizon.
+    G20Geometry channel;RevisionCache channel_cache(7);
+    channel.initialize({0,0,0},0,7);
+    auto narrow=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        const double bowl_air=1.0-std::hypot(p.x,p.z);
+        const double channel_air=std::min(p.x+0.5,0.225-std::abs(p.z-0.16));
+        return std::min(p.y,std::max(bowl_air,channel_air));
+    };
+    for(int i=0;i<180;++i){
+        channel_cache.next_frame(1800);
+        auto verdict=channel.advance(7,narrow,channel_cache);
+        assert(verdict!=CutVerdict::Closed && verdict!=CutVerdict::PhysicalOpen);
+        assert(channel.retained.capacity.size()==1);
+    }
+    assert(channel.search.closed_cm==0 && channel.search.open_cm==-1);
+    assert(channel.frontier_expansions>0);
+    // A real missing upper slab freezes the same active trial, and
+    // restored residency resumes it without redoing the closed prefix.
+    G20Geometry resumed;RevisionCache resume_cache(7);
+    resumed.initialize({0,0,0},0,7);
+    auto closed=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        return std::min(p.y,1.0-std::hypot(p.x,p.z));
+    };
+    assert(completed(resumed,closed,resume_cache)==CutVerdict::Closed);
+    const auto retained=resumed.retained;
+    auto missing_upper=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(p.y>0.11)return std::nullopt;
+        return closed(p,rev);
+    };
+    for(int i=0;i<10;++i){
+        resume_cache.next_frame(1800);
+        assert(resumed.advance(7,missing_upper,resume_cache)==CutVerdict::Unknown);
+        assert(resumed.retained.capacity.back().litres==retained.capacity.back().litres);
+    }
+    const auto trials=resumed.trial_starts;
+    assert(completed(resumed,closed,resume_cache)==CutVerdict::Closed);
+    assert(resumed.trial_starts==trials);
+    assert(resumed.retained.capacity.back().litres>retained.capacity.back().litres);
+    assert(resumed.retained.capacity[1].litres==retained.capacity[1].litres);
+    std::cout<<"G20_2_NARROW_CHANNEL_AND_UNKNOWN_RESUME_PASS\n";
 }
