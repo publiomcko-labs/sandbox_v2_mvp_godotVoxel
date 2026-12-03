@@ -1,0 +1,14 @@
+# G20.2 — checkpoint de execução
+objective: busca vertical adaptativa e capacidade sob demanda
+branch: exp/v3-reservoir-parcels
+baseline_approved: e9190c16f53031fb3b377c8da4cfa84d4645df78 (G20.1 focal)
+candidate: commit que contém este registro
+status: IN_PROGRESS
+implemented: política de cotas inteiras, passos 10/20/40/80/100cm, bissecção descendente e ascendente, suspensão sem estreitar bracket por UNKNOWN/fronteira/CPU; ainda isolada do runtime.
+verified: baseline remoto confirmado, G20.1 preservada. Checkout Windows do proprietário não acessível diretamente; container sem checkout e DNS GitHub indisponível. Escrita remota por fast-forward com lease, sem tocar working tree do proprietário.
+pending_runs: workflow focal GCC/MSVC disparado pelo commit.
+last_failure: dívida histórica cold/edit/topology/coalesce e GPU NO_EFFECTIVE_B_OUTFLOW, não reclassificada.
+next_action: integrar política com prova geométrica revisionada e C(h) incremental, demanda de capacidade, diagnóstico F9/F10.
+remaining_gates: todos os gates geométricos, integração, estabilidade/recertificação, comparação G19 e GPU real.
+human_dependency: NONE comprovada.
+launcher: pin histórico intacto; G20.2 não aprovado.
