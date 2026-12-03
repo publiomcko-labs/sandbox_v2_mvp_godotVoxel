@@ -813,6 +813,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["physical_mouth_y"]=o.geometry.throat.y;
             entry["source_head_m"]=source_head;
             entry["certified_area_m2"]=o.geometry.area_m2;
+            const bool current=o.flow_step==core.flow_step();
+            entry["g21_requested_lps"]=current?o.requested_lps:0.0;
+            entry["g21_realizable_lps"]=current?o.realizable_lps:0.0;
+            entry["g21_accepted_step_litres"]=static_cast<int64_t>(current?o.accepted_step_litres:0);
+            entry["g21_effective_lps"]=current&&core.flow_dt()>0?
+                static_cast<double>(o.accepted_step_litres)/core.flow_dt():0.0;
+            entry["g21_residual_litres"]=o.fraction_litres;
             entry["sill_m"]=o.geometry.sill_m;
             const double necessary=std::max(
                 o.geometry.sill_m,o.geometry.throat.y);

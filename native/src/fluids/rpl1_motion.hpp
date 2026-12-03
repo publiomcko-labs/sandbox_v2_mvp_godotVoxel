@@ -856,8 +856,11 @@ public:
         };
         report.emission=core_.step(dt,revision,query,
             std::function<bool(const Parcel&)>(guard),
-            std::function<std::optional<std::pair<std::size_t,Parcel>>(
-                const Parcel&)>(grow));
+            stream_growth_enabled_?
+                std::function<std::optional<std::pair<std::size_t,Parcel>>(
+                    const Parcel&)>(grow):
+                std::function<std::optional<std::pair<std::size_t,Parcel>>(
+                    const Parcel&)>{});
         for(const auto& p:core_.parcels_){
             auto& state=states_.try_emplace(p.id).first->second;
             // Same physical jet grew; validate its new bottom without

@@ -138,6 +138,10 @@ struct OutletRuntime {
     OutletState state=OutletState::Ready;
     Litres emitted_litres=0;  // strictly accepted parcel births, never attempts
     std::uint64_t emitted_parcels=0;
+    // Stamp only serviced mouths; no cold-reservoir scan to clear a rate.
+    std::uint64_t flow_step=0;
+    double requested_lps=0,realizable_lps=0;
+    Litres accepted_step_litres=0;
 };
 struct StepReport {
     Litres emitted_litres=0,stream_grown_litres=0;
@@ -379,6 +383,7 @@ public:
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
         StepReport out;
+        ++flow_step_;flow_dt_=dt_s;
         if(active_.empty()){
             out.outstanding_parcels=parcels_.size();return out;
         }
@@ -395,6 +400,9 @@ public:
             const auto& o=runtime.geometry;
             const auto& source=reservoirs_.at(o.source);
             Credit credit{id};
+            runtime.flow_step=flow_step_;
+            runtime.requested_lps=runtime.realizable_lps=0;
+            runtime.accepted_step_litres=0;
             if(o.terrain_revision!=terrain_revision||
                source.terrain_revision>terrain_revision){
                 runtime.state=OutletState::Unknown;active_.erase(id);
@@ -430,8 +438,11 @@ public:
             const double cubic_mps=o.kind==OpeningKind::Orifice?
                 o.coefficient*o.area_m2*std::sqrt(2*gravity_mps2*delta):
                 o.coefficient*1.7*o.weir_width_m*std::pow(delta,1.5);
-            const double amount=std::min(o.max_lps,cubic_mps*1000.0)*dt_s+
-                                runtime.fraction_litres;
+            runtime.requested_lps=cubic_mps*1000.0;
+            runtime.realizable_lps=std::min(o.max_lps,runtime.requested_lps);
+            if(source.kind==ReservoirKind::Finite)
+                runtime.realizable_lps=std::min(runtime.realizable_lps,static_cast<double>(available)/dt_s);
+            const double amount=runtime.realizable_lps*dt_s+runtime.fraction_litres;
             require(std::isfinite(amount)&&amount>=0&&amount<1.0e12,
                     "invalid computed discharge");
             credit.remaining=std::min(available,static_cast<Litres>(std::floor(amount)));
@@ -449,14 +460,15 @@ public:
         std::size_t spawned=0;
         bool progress=true;
         while(progress&&spawned<max_spawn_per_step_&&
-              parcels_.size()<max_parcels_){
+              (parcels_.size()<max_parcels_||stream_grow)){
             progress=false;
             for(auto& credit:credits){
                 if(!credit.viable||credit.remaining==0)continue;
-                if(spawned==max_spawn_per_step_||parcels_.size()==max_parcels_)
-                    break;
+                if(spawned==max_spawn_per_step_)break;
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
+                const bool full=parcels_.size()==max_parcels_;
+                if(full&&(!stream_grow||o.kind!=OpeningKind::Overflow))continue;
                 auto& source=reservoirs_.at(o.source);
                 const double effective_head=std::max(o.sill_m,o.downstream_head_m);
                 const double delta=std::max(0.0,source.head()-effective_head);
@@ -492,7 +504,10 @@ public:
                 // centroid. This adds the new litres to that EXISTING owner;
                 // no duplicate parcel, hidden debt or fictitious receiver.
                 std::optional<std::pair<std::size_t,Parcel>> grown;
-                if(birth_guard && !birth_guard(*proposed)){
+                // At the entity cap never reserve a phantom new birth.
+                // A real overflow may grow an existing same-mouth stream
+                // even when no new parcel slot is available.
+                if(full || (birth_guard && !birth_guard(*proposed))){
                     if(stream_grow)grown=stream_grow(*proposed);
                     if(!grown){
                         runtime.state=OutletState::Budget;
@@ -539,6 +554,7 @@ public:
                 owned_parcels_.at(source.material)=owned;
                 out.emitted_litres=reported;
                 runtime.emitted_litres=add_exact(runtime.emitted_litres,amount);
+                runtime.accepted_step_litres=add_exact(runtime.accepted_step_litres,amount);
                 progress=true;
                 credit.remaining-=amount;
                 runtime.fraction_litres=credit.remainder;
@@ -555,12 +571,16 @@ public:
                (parcels_.size()==max_parcels_||spawned==max_spawn_per_step_)){
                 auto& runtime=outlets_.at(credit.id);
                 runtime.state=OutletState::Budget;
-                if(parcels_.size()==max_parcels_)active_.erase(credit.id);
+                if(parcels_.size()==max_parcels_&&
+                   (!stream_grow||runtime.geometry.kind!=OpeningKind::Overflow))
+                    active_.erase(credit.id);
             }
         }
         out.outstanding_parcels=parcels_.size();
         return out;
     }
+    std::uint64_t flow_step()const{return flow_step_;}
+    double flow_dt()const{return flow_dt_;}
     const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
     const std::map<Id,OutletRuntime>& openings()const{return outlets_;}
@@ -684,6 +704,7 @@ private:
     std::set<Id> active_; // no periodic reservoir scan
     std::vector<Parcel> parcels_;
     std::size_t max_parcels_,max_spawn_per_step_;
-    std::uint64_t next_parcel_id_=1,tick_=0;
+    std::uint64_t next_parcel_id_=1,tick_=0,flow_step_=0;
+    double flow_dt_=0;
 };
 } // namespace sandbox::rpl

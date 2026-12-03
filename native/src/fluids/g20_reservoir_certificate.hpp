@@ -362,10 +362,10 @@ struct G21SurchargeWork {
     std::uint64_t revision=0;
     double base_top=0,depth=0.10;
     Litres base_capacity=0;
-    bool initialized=false,blocked=false;
+    bool initialized=false,blocked=false,ready=false;
     std::string state="IDLE";
     template<class Sampler>
-    bool advance(DomainCertificate& cert,Vec3 anchor,double spacing,
+    bool advance(const DomainCertificate& cert,Vec3 anchor,double spacing,
             std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
         if(!cert.certified()||cert.slices.empty()||!cert.physical_sill){
             state="NO_PHYSICAL_SILL";return false;
@@ -381,6 +381,7 @@ struct G21SurchargeWork {
             layer.levels={10};
         }
         if(blocked)return false;
+        if(ready)return true;
         for(std::size_t work=0;cursor<columns.size()&&work<280;++work){
             const auto [x,z]=columns[cursor];
             const DomainCell c{static_cast<int>(std::llround((x-anchor.x)/spacing)),
@@ -404,21 +405,29 @@ struct G21SurchargeWork {
             state=cache.pending_unknown()?"PENDING_UNKNOWN":cache.pending_budget()?"PENDING_BUDGET":"PENDING_VOLUME_WORK";
             return false;
         }
+        if(volume.litres.empty()||std::floor(volume.litres.front()+1e-8)<1.0){
+            // Retry a smaller numerical band before declaring no certified
+            // space. The previous prefix is unchanged, not a solid wall.
+            if(depth>0.021){
+                depth=depth>0.051?0.05:0.02;
+                layer.levels={static_cast<int>(std::llround(depth*100.0))};
+                layer.visited.clear();volume=G20VolumeCursor{};cursor=0;
+                state="PENDING_SMALLER_BAND";return false;
+            }
+            state="NO_POSITIVE_UPPER_BAND";blocked=true;return false;
+        }
+        ready=true;state="EXTENSION_PROVED";
+        return true;
+    }
+    void commit(DomainCertificate& cert)const{
+        require(ready&&cert.top_m==base_top&&cert.capacity.back().litres==base_capacity,
+            "stale G21 surcharge proof");
         const double sill=cert.spill_head_m;
         const auto old_state=cert.state;
         const auto old_cells=cert.connected_cells;
-        const auto old_size=cert.capacity.size();
         volume.commit(layer,cert);
         cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
         cert.state=old_state;cert.connected_cells+=old_cells;
-        if(cert.capacity.size()==old_size){
-            // No positive 10cm band. Preserve the old certificate exactly;
-            // do not treat a numerical work limit as an actual rock wall.
-            cert.connected_cells=old_cells;
-            state="NO_POSITIVE_UPPER_BAND";blocked=true;return false;
-        }
-        state="EXTENDED";
-        return true;
     }
 };
 
@@ -566,6 +575,7 @@ struct G20RuntimeCertificate {
                 if(std::isfinite(recertify_top)&&geometry.retained.top_m<recertify_top-0.005){
                     if(surcharge.advance(geometry.retained,geometry.closed.anchor,
                             geometry.closed.spacing,rev,sdf,cache)){
+                        surcharge.commit(geometry.retained);
                         surcharge=G21SurchargeWork{};
                         if(geometry.retained.top_m>=recertify_top-0.005)
                             return finish("SPILL_CERTIFIED");

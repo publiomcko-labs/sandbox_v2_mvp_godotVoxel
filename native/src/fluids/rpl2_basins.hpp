@@ -698,8 +698,10 @@ public:
         const auto started=Clock::now();
         revision_=revision;
         Rpl2Report result;
+        auto prior_g21_demands=std::move(g21_demands_);
         g21_demands_.clear();
-        for(auto& [id,b]:basins_){(void)id;b.g21_contact_pending_litres=0;}
+        for(const auto& id:prior_g21_demands)
+            if(basins_.contains(id))basins_.at(id).g21_contact_pending_litres=0;
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
@@ -770,6 +772,11 @@ public:
             const auto& owner=core_.reservoir(bid);
             if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))demanded_owners.emplace(bid,0);
         }
+        for(const auto& id:prior_g21_demands)
+            if(basins_.contains(id)&&!dirty_basins_.contains(id)&&
+               basins_.at(id).geometry.physical_sill&&
+               core_.reservoir(id).litres>=core_.reservoir(id).capacity.maximum())
+                demanded_owners.emplace(id,0);
         const bool pending_capacity_full=!demanded_owners.empty();
         if(pending_capacity_full){
             ++survey_reasons_["r14_retained_capacity_saturated_ticks"];
@@ -1294,7 +1301,13 @@ public:
             // Check identity before dereferencing the erased Core owner.
             if(!basins_.contains(it->first)){it=demanded_owners.erase(it);continue;}
             const auto& owner=core_.reservoir(it->first);
-            if(owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
+            if(owner.litres<owner.capacity.maximum()||
+               (!g21_demands_.contains(it->first)&&
+                !g20_owner_progress_.contains(it->first)&&
+                (!g20_merged_progress_.contains(it->first)||
+                 g20_merged_progress_.at(it->first).empty())))
+                it=demanded_owners.erase(it);
+            else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -1369,9 +1382,10 @@ public:
             }
             }
         }
-        for(auto it=g21_surcharge_.begin();it!=g21_surcharge_.end();){
-            if(!basins_.contains(it->first))it=g21_surcharge_.erase(it);
-            else ++it;
+        // A retired donor's cursor cannot migrate into an unrelated
+        // merged footprint. Drop it at topology change (not per cold tick).
+        if(g20_auto_merges_!=g21_last_merge_count_){
+            g21_surcharge_.clear();g21_last_merge_count_=g20_auto_merges_;
         }
         // Clean topology-only history for owners that were wholly absorbed
         // or coalesced. No lifetime accumulation with total emissions.
@@ -2170,10 +2184,11 @@ private:
                 else basin.g21_expansion_state="PENDING_VIRTUAL_PATCH_CAPACITY";
                 return;
             }
-            auto cert=lowest->geometry;
-            if(!work.advance(cert,lowest->anchor,lowest->spacing_m,rev,sdf,r14_shared_cache_)){
+            if(!work.advance(lowest->geometry,lowest->anchor,lowest->spacing_m,rev,sdf,r14_shared_cache_)){
                 basin.g21_expansion_state=work.state;return;
             }
+            auto cert=lowest->geometry;
+            work.commit(cert);
             for(const auto& [other,owned]:basins_)
                 if(other!=id&&g20_domains_overlap(cert,lowest->spacing_m,owned.geometry,owned.spacing_m)){
                     basin.g21_expansion_state="PENDING_OWNER_OVERLAP";return;
@@ -2203,11 +2218,12 @@ private:
             basin.g21_expansion_state="EXTENDED_PATCH";
             return;
         }
-        auto cert=basin.geometry;
-        if(!work.advance(cert,basin.anchor,basin.spacing_m,rev,sdf,r14_shared_cache_)){
+        if(!work.advance(basin.geometry,basin.anchor,basin.spacing_m,rev,sdf,r14_shared_cache_)){
             basin.g21_expansion_state=work.state;
             return;
         }
+        auto cert=basin.geometry;
+        work.commit(cert);
         if(!r14_same_retained_prefix(basin.geometry,cert)){
             basin.g21_expansion_state="PENDING_PREFIX";return;
         }
@@ -2599,6 +2615,7 @@ private:
     std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
     std::map<Id,r14::G21SurchargeWork> g21_surcharge_;
     std::set<Id> g21_demands_;
+    std::uint64_t g21_last_merge_count_=0;
     r14::G20Diagnostic g20_last_cut_;
     std::map<R14Key,std::uint64_t> r14_incremental_last_tick_;
     std::map<Id,r14::RevisionCache> r14_basin_caches_;
