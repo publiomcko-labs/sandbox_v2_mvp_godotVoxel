@@ -78,7 +78,7 @@ std::optional<double> g20_column_floor(Vec3 high,std::uint64_t rev,
                 if(!m)return std::nullopt;
                 if(*m>0)high=mid;else low=mid;
             }
-            return (high.y+low.y)*0.5;
+            return high.y; // known-free upper endpoint of the floor bracket
         }
         high=low;v=w;
     }
@@ -213,7 +213,8 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-    while(work.index<flood.frontier.size()){
+    const std::size_t end=std::min(flood.frontier.size(),work.index+4);
+    while(work.index<end){
         if(work.path.empty()){
             auto route=flood.path(flood.frontier[work.index]);
             if(route.size()<2){++work.index;continue;}
@@ -377,9 +378,7 @@ struct G20Geometry {
         const auto pause=[&](CutVerdict v){
             last=v;search.observe(v);return v;
         };
-        if(!trial.advance(rev,sdf,cache)){
-            return pause(g20_debt(cache));
-        }
+        const bool flooded=trial.advance(rev,sdf,cache);
         if(!trial.frontier.empty()){
             auto proved=g20_exterior(trial,exterior,rev,sdf,cache);
             if(proved){
@@ -387,7 +386,8 @@ struct G20Geometry {
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
-            if(cache.pending_budget()||cache.pending_unknown())
+            if(cache.pending_budget()||cache.pending_unknown() ||
+               exterior.index<trial.frontier.size() || !flooded)
                 return pause(g20_debt(cache));
             if(trial.radius<64){
                 const int next=trial.radius<18?18:trial.radius<24?24:
@@ -396,6 +396,9 @@ struct G20Geometry {
             }
             return pause(CutVerdict::Frontier);
         }
+        if(!flooded)return pause(g20_debt(cache));
+        if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256)
+            return pause(CutVerdict::CpuDebt);
         if(!volume.advance(trial,static_cast<int>(closed.levels.size()),rev,sdf,cache))
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;

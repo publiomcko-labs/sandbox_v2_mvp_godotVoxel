@@ -32,6 +32,8 @@ struct SillProof {
     bool accepted=false;
     bool pending=false;
     double sill_m=0, drop_m=0,profile_length_m=0;
+    // G20.2 independently sampled hydraulic mouth; zero for legacy proof.
+    double flow_y=0, flow_width_m=0, flow_area_m2=0;
     double departure_x=0,departure_z=0,exit_x=0,exit_z=0;
     std::vector<double> bed_m;
     std::vector<double> clearance_m;

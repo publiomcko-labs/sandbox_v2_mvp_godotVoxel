@@ -1,0 +1,322 @@
+#pragma once
+// G20.2 bridge from revisioned SDF geometry to reservoir certificates.
+// No owner, volume debit, terrain edit or hydraulic transfer occurs here.
+#include "g20_cut_geometry.hpp"
+
+namespace sandbox::rpl::r14 {
+
+inline const char* g20_verdict_name(CutVerdict v){
+    switch(v){
+        case CutVerdict::Closed:return "CLOSED_CUT";
+        case CutVerdict::PhysicalOpen:return "PHYSICAL_OPEN_CUT";
+        case CutVerdict::Frontier:return "PENDING_OPEN_FRONTIER";
+        case CutVerdict::Unknown:return "PENDING_UNKNOWN";
+        case CutVerdict::CpuDebt:return "PENDING_CPU_BUDGET";
+    }
+    return "PENDING";
+}
+
+struct G20BedCursor {
+    Vec3 seed{},minimum{};
+    std::vector<Vec3> queue;
+    std::set<std::pair<int,int>> visited;
+    std::size_t next=0;
+    int direction=0;
+    bool seeded=false,done=false,downward_open=false;
+    std::string reason="PENDING_CONNECTED_BED";
+    template<class Sampler>
+    bool advance(Vec3 witness,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(done)return true;
+        if(!seeded){
+            const auto floor=g20_column_floor(witness,rev,sdf,cache,14.0);
+            if(!floor){
+                reason=cache.pending_budget()?"PENDING_BUDGET":
+                    cache.pending_unknown()?"PENDING_UNKNOWN":"PENDING_CONNECTED_BED";
+                return false;
+            }
+            seed={witness.x,*floor,witness.z};minimum=seed;
+            queue.push_back(seed);visited.insert({0,0});seeded=true;
+        }
+        constexpr double step=g20_horizontal_spacing;
+        const std::array<Vec3,4> dirs={Vec3{step,0,0},Vec3{-step,0,0},
+                                      Vec3{0,0,step},Vec3{0,0,-step}};
+        std::size_t work=0;
+        while(next<queue.size() && work<96){
+            const Vec3 base=queue[next];
+            for(;direction<4;++direction){
+                const Vec3 q=base+dirs[static_cast<std::size_t>(direction)];
+                const int x=static_cast<int>(std::llround((q.x-seed.x)/step));
+                const int z=static_cast<int>(std::llround((q.z-seed.z)/step));
+                if(visited.contains({x,z}))continue;
+                // Investigate below any plausible rim, not at a fixed 48cm
+                // above the bed (which crossed real shallow saddles).
+                const Vec3 from=base+Vec3{0,0.018,0};
+                const Vec3 to=q+Vec3{0,0.018,0};
+                bool open=true;
+                for(int j=1;j<=6;++j){
+                    const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/6),rev,sdf);
+                    if(!v){reason=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";return false;}
+                    if(*v<=g20_cut_margin){open=false;break;}
+                }
+                if(!open)continue;
+                // Most adjacent floor points are on the same bed band.
+                // Avoid tracing a whole column when two local samples
+                // already bracket its floor to within 5mm.
+                const auto lower=cache.at(q-Vec3{0,0.003,0},rev,sdf);
+                const auto upper=cache.at(q+Vec3{0,0.002,0},rev,sdf);
+                if(!lower||!upper){reason=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";return false;}
+                std::optional<double> floor;
+                if(*lower<=0 && *upper>0)floor=q.y+0.002;
+                else floor=g20_column_floor(to,rev,sdf,cache,4.0);
+                if(!floor){
+                    if(cache.pending_budget()||cache.pending_unknown()){
+                        reason=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";return false;
+                    }
+                    downward_open=true;continue;
+                }
+                if(*floor>base.y+0.005)continue;
+                if(std::abs(x)>12 || std::abs(z)>12){
+                    // A continuing downhill front is not a retained bed.
+                    if(*floor<base.y-0.01)downward_open=true;
+                    continue;
+                }
+                visited.insert({x,z});
+                const Vec3 at{q.x,*floor,q.z};
+                if(at.y<minimum.y)minimum=at;
+                queue.push_back(at);
+            }
+            direction=0;++next;++work;
+        }
+        if(next<queue.size()){reason="PENDING_CPU_BUDGET";return false;}
+        done=true;reason=downward_open?"CONNECTED_DESCENT_OPEN":"SDF_BED_CERTIFIED";
+        return true;
+    }
+};
+
+// After locating a sill we still need an actual passage wide enough for
+// RPL parcels at a reachable hydraulic head. Do not install an outlet at
+// an abstract cut or inflate the owner with all exterior air above the lip.
+struct G20SpillWork {
+    int rise_index=0;
+    std::size_t segment=1;
+    int sample_index=0;
+    bool path_ready=false,mouth_ready=false,interior_ready=false,done=false;
+    double flow_y=0,width=0,area=0;
+    G20Flood interior;
+    G20VolumeCursor volume;
+    std::vector<DomainCell> columns,next_columns;
+    std::size_t column=0;
+    int layer=0,prefix=0;
+    std::string reason="PENDING_G20_SPILL_HEAD";
+    template<class Sampler>
+    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(done)return true;
+        if(!g.opening || g.retained.slices.empty())return false;
+        auto& opening=*g.opening;
+        const double crest=opening.proof.sill_m;
+        constexpr std::array<double,4> rises={0.14,0.20,0.30,0.40};
+        while(!mouth_ready && rise_index<static_cast<int>(rises.size())){
+            flow_y=crest+rises[static_cast<std::size_t>(rise_index)];
+            bool blocked=false;
+            if(!path_ready){
+                for(;segment<opening.path.size();++segment){
+                    const auto& aa=opening.path[segment-1];const auto& bb=opening.path[segment];
+                    const Vec3 a{aa[0],flow_y,aa[2]},b{bb[0],flow_y,bb[2]};
+                    const int n=std::max(1,static_cast<int>(std::ceil((b-a).norm()/0.0625)));
+                    for(int j=sample_index;j<=n;++j){
+                        const auto v=cache.at(a+(b-a)*(static_cast<double>(j)/n),rev,sdf);
+                        if(!v){sample_index=j;return false;}
+                        if(*v<=0.09){blocked=true;break;}
+                    }
+                    if(blocked)break;
+                    sample_index=0;
+                }
+                if(!blocked)path_ready=true;
+            }
+            const auto& e=opening.saddle;
+            const Vec3 from{e[0],flow_y,e[2]},to{e[3],flow_y,e[5]};
+            const Vec3 dir=unit(to-from),side{-dir.z,0,dir.x};
+            if(!blocked){
+                for(double half:{0.08,0.12,0.18,0.25,0.375}){
+                    bool clear=true;
+                    for(int i=0;i<=8&&clear;++i){
+                        const Vec3 p=from+(to-from)*(static_cast<double>(i)/8);
+                        for(double x:{-half,0.0,half})for(double y:{-0.04,0.0,0.04}){
+                            const auto v=cache.at(p+side*x+Vec3{0,y,0},rev,sdf);
+                            if(!v)return false;
+                            if(*v<=0.012)clear=false;
+                        }
+                    }
+                    if(!clear)break;
+                    width=2*half;area=width*0.08;
+                }
+                if(area>=0.006){mouth_ready=true;break;}
+            }
+            ++rise_index;segment=1;sample_index=0;path_ready=false;width=0;area=0;
+        }
+        if(!mouth_ready){reason="PENDING_G20_NO_HYDRAULIC_PASSAGE";return false;}
+        if(!interior_ready){
+            interior=g.closed;
+            prefix=static_cast<int>(interior.levels.size());
+            const int top=std::max(g.search.closed_cm+1,static_cast<int>(
+                std::ceil((flow_y+0.10-interior.bottom)*100.0)));
+            interior.extend(top);
+            interior.visited.clear();interior.queue.clear();interior.parents.clear();
+            interior.cursor.reset();interior.frontier.clear();
+            for(const auto& [x,z]:g.retained.slices.back().centers_xz)
+                columns.push_back({static_cast<int>(std::llround((x-interior.anchor.x)/interior.spacing)),
+                    prefix-1,static_cast<int>(std::llround((z-interior.anchor.z)/interior.spacing))});
+            layer=prefix;interior_ready=true;
+        }
+        std::size_t work=0;
+        while(layer<static_cast<int>(interior.levels.size()) && work<280){
+            if(column>=columns.size()){
+                columns=std::move(next_columns);next_columns.clear();column=0;++layer;
+                continue;
+            }
+            auto c=columns[column];c.y=layer-1;
+            auto n=c;n.y=layer;
+            const Vec3 a=interior.world(c),b=interior.world(n);
+            bool clear=true;
+            const int steps=std::max(1,static_cast<int>(std::ceil((b-a).norm()/0.025)));
+            for(int i=0;i<=steps;++i){
+                const auto v=cache.at(a+(b-a)*(static_cast<double>(i)/steps),rev,sdf);
+                if(!v)return false;
+                if(*v<=g20_cut_margin){clear=false;break;}
+            }
+            if(clear){interior.visited.insert(n);next_columns.push_back(n);}
+            ++column;++work;
+        }
+        if(layer<static_cast<int>(interior.levels.size()))return false;
+        if(!volume.advance(interior,prefix,rev,sdf,cache))return false;
+        auto cert=g.retained;
+        if(cert.capacity.size()+interior.levels.size()-static_cast<std::size_t>(prefix)>256){
+            reason="PENDING_G20_CAPACITY_KNOT_LIMIT";return false;
+        }
+        volume.commit(interior,cert);
+        if(cert.top_m<flow_y+0.05 || cert.capacity.back().litres<=g.retained.capacity.back().litres){
+            reason="PENDING_G20_INTERIOR_HEAD";return false;
+        }
+        opening.proof.flow_y=flow_y;opening.proof.flow_width_m=width;opening.proof.flow_area_m2=area;
+        cert.spill_edges={opening.saddle};cert.spill_exits={opening.exit};
+        cert.spill_paths={opening.path};
+        cert.spill_head_m=crest;cert.physical_sill=true;cert.open_boundary=true;
+        cert.state="r14_spill_bounded";
+        g.retained=std::move(cert);
+        done=true;reason="SPILL_CERTIFIED";return true;
+    }
+};
+
+struct G20Diagnostic {
+    Vec3 anchor{};
+    double floor_m=0,certified_top_m=0,physical_sill_m=0;
+    int target_cm=10,increment_cm=10,closed_cm=0,open_cm=-1,radius=0;
+    std::size_t queries=0,cache_hits=0,nodes=0,queue=0,steps=0,expansions=0,starts=0,frontier_expansions=0;
+    std::uint64_t attempts=0;
+    Litres capacity_litres=0;
+    bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
+    std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
+    std::vector<CutReceipt> cuts;
+};
+struct G20RuntimeCertificate {
+    G20Geometry geometry;
+    G20BedCursor bed_cursor;
+    BedProof bed;
+    G20SpillWork spill;
+    Vec3 seed{};
+    bool selected=false,minimum_used=false,finite_ceiling=false;
+    std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
+    std::uint64_t revision=0;
+    std::size_t query_base=0,hit_base=0;
+    G20Diagnostic diagnostic(const RevisionCache& cache) const {
+        G20Diagnostic d;
+        d.initialized=geometry.initialized;d.minimum_used=minimum_used;d.seed_reason=seed_reason;
+        d.state=state;d.anchor=geometry.initialized?geometry.closed.anchor:seed;
+        d.floor_m=geometry.initialized?geometry.closed.bottom:bed.bottom_m;
+        d.certified_top_m=geometry.retained.top_m;d.physical_sill_m=geometry.retained.physical_sill?geometry.retained.spill_head_m:0;
+        d.physical_sill=geometry.retained.physical_sill;d.refined=geometry.search.refined();
+        d.target_cm=geometry.search.target_cm;d.increment_cm=geometry.search.increment_cm;
+        d.closed_cm=geometry.search.closed_cm;d.open_cm=geometry.search.open_cm;
+        d.radius=geometry.active_cm?geometry.trial.radius:geometry.closed.radius;
+        d.nodes=geometry.active_cm?geometry.trial.visited.size():geometry.closed.visited.size();
+        d.queue=geometry.trial.queue.size();d.steps=geometry.active_cm?geometry.trial.steps:geometry.closed.steps;
+        d.expansions=geometry.expansions;d.starts=geometry.trial_starts;
+        d.frontier_expansions=geometry.frontier_expansions;d.attempts=geometry.search.attempts;
+        d.queries=cache.queries()>=query_base?cache.queries()-query_base:cache.queries();
+        d.cache_hits=cache.cache_hits()>=hit_base?cache.cache_hits()-hit_base:cache.cache_hits();
+        d.capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
+        d.cuts=geometry.search.cuts;return d;
+    }
+    void rebind_revision(std::uint64_t rev){revision=rev;geometry.revision=rev;query_base=0;hit_base=0;}
+    template<class Sampler>
+    SurveyResult advance(Vec3 witness,const RetentionHistory* history,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        SurveyResult out;out.revision=rev;out.spacing_m=g20_horizontal_spacing;
+        if(selected && revision!=rev)*this=G20RuntimeCertificate{};
+        if(!selected){
+            seed=witness;revision=rev;query_base=cache.queries();hit_base=cache.cache_hits();
+            seed_reason="current_witness";
+            if(history){
+                auto minimum=g20_connected_minimum(*history,rev,sdf,cache);
+                if(minimum){seed=*minimum+Vec3{0,0.008,0};minimum_used=true;seed_reason="historical_minimum_sdf_connected";}
+                else if(history->current_known && history->current_floor){
+                    seed=history->current+Vec3{0,0.008,0};seed_reason="current_floor_fallback";
+                }
+                if(cache.pending_budget()||cache.pending_unknown()){
+                    out.status=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";
+                    state=out.status;return out;
+                }
+            }
+            selected=true;
+        }
+        auto finish=[&](const std::string& status){
+            out.bed=bed;out.status=status;state=status;
+            out.domain=geometry.retained;out.queries=cache.queries();out.cache_hits=cache.cache_hits();
+            out.rectangle_radius=static_cast<std::size_t>(geometry.active_cm?geometry.trial.radius:geometry.closed.radius);
+            out.pending_fronts=geometry.trial.frontier.size();
+            if(geometry.opening)out.candidates.push_back(geometry.opening->proof);
+            return out;
+        };
+        if(!geometry.initialized){
+            if(!bed_cursor.advance(seed,rev,sdf,cache)){
+                bed.reason=bed_cursor.reason;return finish(bed.reason);
+            }
+            bed.bottom_m=bed_cursor.minimum.y;bed.probes=cache.queries();
+            bed.downward_open=bed_cursor.downward_open;
+            bed.known=!bed.downward_open;bed.reason=bed_cursor.reason;
+            if(!bed.known)return finish("PENDING_CONNECTED_DESCENT");
+            geometry.initialize(bed_cursor.minimum,bed.bottom_m,rev);
+        }
+        if(finite_ceiling)return finish("CLOSED");
+        if(geometry.search.refined()){
+            if(spill.advance(geometry,rev,sdf,cache))return finish("SPILL_CERTIFIED");
+            return finish(cache.pending_unknown()?"PENDING_UNKNOWN":
+                cache.pending_budget()?"PENDING_BUDGET":spill.reason);
+        }
+        // Revision repair may target the previous ABSOLUTE certified top,
+        // avoiding a spurious head/capacity shift after excavation.
+        if(std::isfinite(recertify_top) && !geometry.search.bracketed() && geometry.active_cm==0){
+            const int needed=std::max(1,static_cast<int>(std::ceil(
+                (recertify_top-geometry.closed.bottom)*100.0-1e-7)));
+            if(needed>geometry.search.closed_cm && needed<geometry.search.target_cm)
+                geometry.search.target_cm=needed;
+        }
+        const auto old_levels=geometry.closed.levels.size();
+        const auto verdict=geometry.advance(rev,sdf,cache);
+        if(verdict==CutVerdict::Closed){
+            bool new_nodes=false;
+            for(const auto& c:geometry.closed.visited)
+                if(static_cast<std::size_t>(c.y)>=old_levels){new_nodes=true;break;}
+            if(!new_nodes && old_levels>0 && geometry.retained.capacity.size()>=2){
+                finite_ceiling=true;geometry.retained.state="domain_bounded_closed";
+                return finish("CLOSED");
+            }
+            return finish("PENDING_G20_DEMAND");
+        }
+        if(verdict==CutVerdict::PhysicalOpen)return finish("PENDING_G20_BRACKET");
+        if(cache.pending_budget())return finish("PENDING_BUDGET");
+        return finish(g20_verdict_name(verdict));
+    }
+};
+} // namespace sandbox::rpl::r14

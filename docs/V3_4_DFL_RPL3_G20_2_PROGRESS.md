@@ -15,3 +15,6 @@ launcher: pin histórico intacto; G20.2 não aprovado.
 
 ## Checkpoint geometria isolada
 Vertical policy 47119045739 GCC/MSVC PASS. Implementada prova 3D adaptativa com resolução XZ 0,375m e bandas Y independentes, cursor de aresta, reutilização de prefixo fechado, prova de escape com subida de leito e queda exterior, integração amostrada conservativa, teste de depressão rasa/alta/UNKNOWN/caverna. Ainda não conectada ao runtime; aguarda focal GCC/MSVC. Próxima ação: corrigir focal e integrar à criação, demanda, recertificação, emissão e F9/F10. Precisão de terreno não equivale ao bracket numérico.
+
+## Geometria focal comprovada; integração em andamento
+Action 47120365028 GCC/MSVC PASS: shallow 6:7, 103L, 11.483 queries; ascending 135:136, 5 expansões, 67.127 queries e 136.837 hits; UNKNOWN/caverna PASS. Introduzida ponte G20RuntimeCertificate, leito conectado de baixa cota, seed histórico validado e extensão interior de carga para soleira (ainda não integrada ao owner e não validada). Próxima ação: conectar ReserviorSystem e testes de demanda/overflow, corrigir e compilar.
