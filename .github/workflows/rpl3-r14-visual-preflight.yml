@@ -1,0 +1,52 @@
+name: RPL3 R14 G19 visual diagnostic parser and identity
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/rpl3-r14-visual-preflight.yml'
+      - 'godot/scripts/rpl3_r14_visual_runtime.gd'
+      - 'godot/scenes/v3_rpl3_r14_visual.tscn'
+      - 'scripts/launch-rpl3-r14-diagnostic.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  parser:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 46975836169
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: pinned-g19
+      - name: Parse PowerShell and check G19 native identity and diagnostic GDScript
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $tokens=$null;$errors=$null
+          $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/launch-rpl3-r14-diagnostic.ps1').Path,[ref]$tokens,[ref]$errors)
+          if($null -eq $ast -or @($errors).Count){throw ($errors|Out-String)}
+          $lib='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $lib)|Out-Null
+          Copy-Item (Join-Path 'pinned-g19' $lib) $lib -Force
+          Copy-Item 'pinned-g19/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $lib -Algorithm SHA256).Hash -ne '4A4BE431AFEA7AB77FDC4B8B14152144A7C681C4289E0CBAD7C3D0C1047383FD'){throw 'DLL identity mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Bootstrap failed'}
+          $gd=(Resolve-Path '.tools/godot.exe').Path
+          if((Get-FileHash $gd -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Godot identity mismatch'}
+          New-Item -ItemType Directory -Force 'godot/.godot'|Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),'res://sandbox_native.gdextension'+[Environment]::NewLine)
+          $gpath=(Resolve-Path godot).Path
+          $p=Start-Process -FilePath $gd -ArgumentList @('--headless','--editor','--path',('"'+$gpath+'"'),'--quit') -Wait -PassThru -RedirectStandardOutput 'editor-out.txt' -RedirectStandardError 'editor-err.txt'
+          Get-Content 'editor-err.txt' | Select-Object -Last 80
+          if($p.ExitCode -ne 0 -or (Select-String -LiteralPath @('editor-out.txt','editor-err.txt') -Pattern 'SCRIPT ERROR:|Parse Error:|Parser Error:' -Quiet)){throw 'Editor import failed'}
+          $p=Start-Process -FilePath $gd -ArgumentList @('--headless','--path',('"'+$gpath+'"'),'--check-only','--script','res://scripts/rpl3_r14_visual_runtime.gd') -Wait -PassThru -RedirectStandardOutput 'check-out.txt' -RedirectStandardError 'check-err.txt'
+          Get-Content 'check-err.txt'
+          if($p.ExitCode -ne 0 -or (Select-String -LiteralPath @('check-out.txt','check-err.txt') -Pattern 'SCRIPT ERROR:|Parse Error:|Parser Error:' -Quiet)){throw 'Diagnostic parse failed'}
+          Write-Host 'R14_G19_VISUAL_PARSER_IDENTITY_PASS'

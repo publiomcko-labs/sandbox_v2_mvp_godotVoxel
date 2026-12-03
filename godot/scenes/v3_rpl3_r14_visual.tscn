@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rpl3_r14_visual_runtime.gd" id="1_visual"]
+
+[node name="RPL3R14VisualDiagnostic" type="Node"]
+script = ExtResource("1_visual")
+geology_enabled = true
+caves_enabled = true
+dfl_enabled = true
+dfl_flow_enabled = false
+rpl_enabled = true

@@ -1,3 +1,7 @@
+## G19 diagnóstico visual autorizado (2026-12-03)
+
+Solicitação explícita do usuário: inspecionar visualmente saturação provisória e corte/soleira com F10. Cena e launcher exclusivos, fixados à DLL G19 reprovada, sem modificar física, pin formal ou critérios de aceitação. F9 original preservado. Ver `docs/V3_4_DFL_RPL3_R14_VISUAL_DIAGNOSTIC.md`. A janela XZ é referência aproximada dos metadados exportados, não contorno SDF exato. Workflow separado de parser/identidade, sem aprovação GPU. R14 segue incompleta; não iniciar nova correção física antes da análise da observação se usuário desejar propor solução.
+
 ## Parecer independente G19 — FAIL curto e longo; saturação permanece (2026-12-02)
 
 HEAD c50d2d64c946f1e198a68b3521f19eee27259c4c. Action46975836169 source393633fc0523ea9857b6f0f71e7d1936757066be GCC/MSVC/Native PASS, GPU143809440933 FAIL NO_EFFECTIVE_B_OUTFLOW, DLL4A4BE431AFEA7AB77FDC4B8B14152144A7C681C4289E0CBAD7C3D0C1047383FD, artifact15658370367. F9 log: 31960L móveis,12540L blocked>=100 (69 owners), motion25.6249ms, 9 extensões/1 upgrade, 273 retomadas, B x123.46 4240/21376L provisórios PENDING_CPU_BUDGET; C x114.81 16240L/395636L até soleira certificada, sem carga de spill. Melhor snapshot curto que G18, mas não aprovação.
