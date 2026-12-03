@@ -1,9 +1,10 @@
 # RPL3-R14 G20 — implementação em quatro checkpoints
 Data: 2026-12-03. Branch exclusiva exp/v3-reservoir-parcels.
-Estado: PLANNED; nenhuma implementação G20 iniciada. Base documental db508279b6060726cd12a7ce6538fadbf3badba9; runtime G19 393633fc0523ea9857b6f0f71e7d1936757066be, Native 46975836169, GPU curto e longo FAIL. 
+Estado: G20.1 FOCAL_PASS_WITH_PREEXISTING_REGRESSION_DEBT; G20.2–G20.4 não iniciadas. Base documental db508279b6060726cd12a7ce6538fadbf3badba9; runtime G19 393633fc0523ea9857b6f0f71e7d1936757066be, Native 46975836169, GPU curto e longo FAIL. 
 Leitura: SANDBOX_PROJECT_EVALUATOR_HANDOFF.md, SANDBOX_PROJECT_ORCHESTRATOR.md, V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md, V3_4_DFL_RPL3_R14_RESULTS.md. Este plano detalha a revisão G20 proposta pelo proprietário: preserva invariantes e gates R14, substitui a exigência de delimitação global prévia por capacidade local comprovada e interfaces conservativas, sem transformar horizonte em soleira física. Executar somente a subetapa expressamente autorizada, sem avançar automaticamente para a seguinte. 
 
 ## G20.1 — Gatilho temporal e fundo
+**Checkpoint focal aprovado em 2026-12-03**: runtime `93b24b485e2fe647e067dbda5e07e5e3fa0f288a`, Core/Native/GPU focal PASS (47104459863, job focal 144251961932), split/merge real PASS (47106277696). Quatro regressões históricas FAIL reproduzidas no G19, GPU legado FAIL NO_EFFECTIVE_B_OUTFLOW; não são gates aprovados. Evidências detalhadas em RESULTS e handoff. G20.2 aguarda autorização explícita.
 - Menor cota significativa e testemunho espacial por parcela/componente, tempo simulado válido desde a última descida; parâmetro inicial 5s e tolerância inicial 5cm (ajustável, não máscara de falha). Usar leito/cota inferior comprovada, não centro variável por deformação; reancorar por edição ou mudança de componente; preservar histórico coerente em split/merge, não duplicar trabalho por parcela.
 - Candidato em circulação lateral mesmo sem velocidade baixa. Não congelar massa nem fabricar owner por temporizador. Confirmar contato, fundo real e conectividade descendente SDF; UNKNOWN e trabalho suspenso não contam como evidência temporal de retenção.
 - F9: mínimo, testemunho, idade, resets/motivos, candidatos aceitos/recusados e razão. Reutilizar seleção regional justa.
