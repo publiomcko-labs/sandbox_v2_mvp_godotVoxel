@@ -1,0 +1,59 @@
+name: G20.3 legacy transport SDF witnesses (same Native)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g20-transport-probe.yml'
+      - 'godot/tests/rpl3_g20_transport_probe_gpu.gd'
+      - 'scripts/g20-transport-probe-gpu.ps1'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  witness:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    env:
+      G20_RUNTIME_SHA: 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g20-witness-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 47148747618
+          github-token: ${{ github.token }}
+          path: g20-witness-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify equivalence and exact Native artifact
+        shell: pwsh
+        working-directory: g20-witness-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/tests/rpl2_gpu_smoke.gd examples scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime sources differ' }
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.source_sha -ne $env:G20_RUNTIME_SHA) { throw 'Source pin mismatch' }
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if ((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256) { throw 'DLL hash mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Engine bootstrap failed' }
+          if ((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256) { throw 'Engine hash mismatch' }
+          Write-Host "G20_TRANSPORT_PIN_PASS runtime=$env:G20_RUNTIME_SHA dll=$($pin.dll_sha256)"
+      - name: Replay unchanged legacy gate with read-only witnesses
+        shell: pwsh
+        working-directory: g20-witness-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/g20-transport-probe-gpu.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g20-transport-witness-evidence
+          retention-days: 14
+          path: |
+            g20-witness-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
+            g20-witness-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
+            !g20-witness-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
