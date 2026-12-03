@@ -3,6 +3,10 @@ Data: 2026-12-02. Branch exclusiva: `exp/v3-reservoir-parcels`.
 Estado: `IMPLEMENTATION_AND_GPU_VALIDATION_IN_PROGRESS`. Sem aceite humano.
 Especificação normativa: [V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md](V3_4_DFL_RPL3_BASIN_CERTIFICATION_PLAN.md).
 
+## G20.1 — candidato temporal (implementação inicial, gates pendentes; 2026-12-03)
+
+Base documental 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6; escopo exclusivo G20.1. Histórico por parcela de cota inferior significativa, testemunho, idade simulada, revisão e motivo; contato local por travessia vertical de SDF, suspensão sem contabilizar tempo UNKNOWN/CPU, histórico conservado por split e união conectada com revalidação. Seleção regional passa a exigir 5s/5cm configuráveis no lugar do limite de velocidade. A certificação R14 existente permanece responsável por qualquer posse/capacidade/soleira; nenhum algoritmo de capacidade alterado. F9 inclui histórico e razões de seleção/confirmação. Testes focais iniciais adicionados ao RPL1. **PENDING_VALIDATION:** ainda requer GCC/MSVC, regressões, Native e GPU focal; sem promoção do pin, sem G20.2. Não considerar campanha GPU histórica como prova desta subetapa.
+
 ## R14-G18 GPU 233s e G19 — prioridade SDF de C(h) saturada (2026-12-02)
 
 - G18 fonte `0683ff1c6f44e54c52884ac34c1079b85ae297e2`, DLL exata SHA-256 `A5344E5481ED47C1E8A9B4384E369610006B7EA55A32BB34C194A2C855469B0D`, Native artifact `15657925214`. Action [46972446530](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/46972446530) **GCC/MSVC/Native/Godot PASS e GPU FAIL `NO_EFFECTIVE_B_OUTFLOW`**, F9 `15655709922`: ledger exato; 51.680L móveis, 15.680L bloqueados >=100 ticks; uma bacia B1 em x122.53, 1.340L retidos, **soleira e via exterior SDF certificadas** em cota≈1,786885m, abertura real em x125.53 na cota≈1,986885m com 22.561L necessários à boca. Ainda não havia água/carga física para emitir. Motion40,26ms/tick; SDF27.147 consultas no último tick. A quantidade de água em x105–125 aumentou comparada ao G17 curto, mas isso não prova recebimento B→C.

@@ -2,6 +2,7 @@
 // RPL1 — local, conservative Lagrangian movement, not an SPH/PBF solver.
 // Authoritative signed distance is supplied by a revisioned Voxel Tools adapter.
 #include "rpl0_core.hpp"
+#include "rpl3_temporal_retention.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -134,6 +135,7 @@ struct MotionState {
     std::uint64_t split_lineage_id=0;
     Vec3 split_reference_position{};
     Vec3 surface_normal{0,1,0};
+    RetentionHistory retention;
 };
 struct MotionReport {
     StepReport emission;
@@ -153,6 +155,17 @@ public:
     // consolidation. Standalone RPL1 retains strict non-overlap births.
     void enable_stream_growth(bool enabled=true){
         stream_growth_enabled_=enabled;
+    }
+    void configure_retention(RetentionConfig config){
+        require(std::isfinite(config.seconds)&&config.seconds>0&&
+                std::isfinite(config.tolerance_m)&&config.tolerance_m>0,
+                "invalid G20 retention config");
+        retention_config_=config;
+    }
+    const RetentionConfig& retention_config()const{return retention_config_;}
+    bool retention_candidate(std::uint64_t id)const{
+        const auto it=states_.find(id);
+        return it!=states_.end()&&it->second.retention.candidate(retention_config_);
     }
     MotionCore(const MotionCore&)=delete;
     MotionCore& operator=(const MotionCore&)=delete;
@@ -252,6 +265,7 @@ public:
                 // Terrain edit conflict is NOT UNKNOWN. RPL2 terrain preflight
                 // must provide a certified refuge; do not teleport this owner.
                 state.phase=MotionPhase::TerrainConflict;
+                state.retention.pause("terrain_conflict");
                 ++report.terrain_conflicts;continue;
             }
             if(state.phase==MotionPhase::SuspendedUnknown){
@@ -454,6 +468,7 @@ public:
             const int pieces=std::max(1,static_cast<int>(std::ceil(dist/sweep)));
             if(pieces>256){
                 state.phase=MotionPhase::WorkDeferred;
+                state.retention.pause("work_deferred");
                 ++report.work_deferred;
                 continue; // bounded work is exposed; owner is retained
             }
@@ -720,6 +735,8 @@ public:
                     ++report.settling;
                 }
             }else state.quiet_contact_ticks=0;
+            if(stream_growth_enabled_)
+                update_retention(state,p,revision,dt,query);
             ++report.moved;
         }
         // Clean metadata after RPL0 accounting-only absorption.
@@ -804,7 +821,13 @@ public:
             std::function<bool(const Parcel&)>(guard),
             std::function<std::optional<std::pair<std::size_t,Parcel>>(
                 const Parcel&)>(grow));
-        for(const auto& p:core_.parcels_)states_.try_emplace(p.id);
+        for(const auto& p:core_.parcels_){
+            auto& state=states_.try_emplace(p.id).first->second;
+            // Same physical jet grew; validate its new bottom without
+            // double-counting the simulated interval or resetting its age.
+            if(stream_growth_enabled_&&grown_owners.contains(p.id))
+                update_retention(state,p,revision,0.0,query);
+        }
         report.spatial_cells=std::max(report.spatial_cells,births.cells());
         // Reservoir state is event-only; no per-reservoir integration.
         report.reservoir_ticks=0;
@@ -1308,6 +1331,8 @@ public:
             MotionState{}:state_b->second;
         MotionState joined;
         joined.channel_shape_locked=true;
+        joined.retention=RetentionHistory::joined(
+            prior_a.retention,prior_b.retention,retention_config_);
         joined.supported=prior_a.supported&&prior_b.supported;
         joined.surface_normal=normalized_or(
             prior_a.surface_normal*w+prior_b.surface_normal*v);
@@ -1335,8 +1360,30 @@ public:
 private:
     std::map<std::string,std::uint64_t> merge_rejects_;
     bool stream_growth_enabled_=false;
+    RetentionConfig retention_config_;
+    template<class Sampler>
+    void update_retention(MotionState& state,const Parcel& p,
+                 std::uint64_t revision,double dt,Sampler&& query){
+        auto at=retention_observe(p,revision,query);
+        if(!at){state.retention.pause("bottom_unknown");return;}
+        auto& h=state.retention;
+        bool component_changed=false;
+        // On a higher rock contact, test whether the old low band still
+        // exists at this location. Rock at the old level is evidence that
+        // its historical minimum is no longer a local floor witness.
+        if(h.valid&&h.revision==revision&&h.ever_floor&&at->floor&&
+           at->lower.y>h.minimum.y+std::max(0.25,2*retention_config_.tolerance_m)){
+            const Vec3 old_band{at->lower.x,
+                h.minimum.y+retention_config_.tolerance_m,at->lower.z};
+            const auto v=query(old_band,revision);
+            if(!v){h.pause("component_unknown");return;}
+            component_changed=*v<=0.0;
+        }
+        h.observe(*at,revision,dt,retention_config_,component_changed);
+    }
     static void suspend(MotionState& state,MotionReport& report){
         state.phase=MotionPhase::SuspendedUnknown;
+        state.retention.pause("motion_unknown");
         state.supported=false;
         state.quiet_contact_ticks=0;
         state.blocked_contact_ticks=0;

@@ -163,6 +163,7 @@ public:
     Core& core(){return core_;}
     const Core& core()const{return core_;}
     const MotionCore& motion()const{return motion_;}
+    void configure_retention(RetentionConfig config){motion_.configure_retention(config);}
     const std::map<Id,Basin>& basins()const{return basins_;}
     const Id& primary_id()const{return primary_id_;}
     std::uint64_t revision()const{return revision_;}
@@ -368,15 +369,7 @@ public:
         };
         std::map<WorkKey,Litres> eligible_regions;
         for(const auto& p:core_.parcels()){
-            const auto st=motion_.states().find(p.id);
-            if(st==motion_.states().end() ||
-               st->second.phase==MotionPhase::SuspendedUnknown ||
-               st->second.phase==MotionPhase::TerrainConflict ||
-               st->second.phase==MotionPhase::WorkDeferred ||
-               p.velocity_mps.norm()>3.0 ||
-               (!st->second.supported &&
-                st->second.blocked_contact_ticks<6 &&
-                st->second.phase!=MotionPhase::SettlingCandidate))continue;
+            if(!motion_.retention_candidate(p.id))continue;
             const auto key=patch_key(p);
             eligible_regions[key]=add_exact(eligible_regions[key],p.litres);
         }
@@ -638,28 +631,12 @@ public:
                state->second.phase==MotionPhase::WorkDeferred){
                 ++parcel_index;continue;
             }
-            // A quasi-static speed threshold alone misses an active stream
-            // constantly circulating *inside* a real depression. Only SDF-
-            // supported floor contact may trigger a survey; the survey itself
-            // still MUST prove connected capacity and a physical rock sill.
-            bool contact=state->second.supported;
-            if(!contact && parcel.velocity_mps.norm()<3.0){
-                const auto underneath=sample(
-                    parcel.position_m-Vec3{0,parcel.half_axes_m.y+0.035,0},
-                    revision);
-                contact=underneath && std::isfinite(*underneath) &&
-                        *underneath>=-0.12 && *underneath<=0.26;
+            // G20.1: elapsed simulated time without a significant lower
+            // SDF-known observation, regardless of lateral speed. This is
+            // only a survey trigger; existing capacity proof remains mandatory.
+            if(!motion_.retention_candidate(parcel.id)){
+                ++parcel_index;continue;
             }
-            // Contact with several converging rock faces may not have a
-            // single upwards normal. Repeated inelastic blocked sweeps are
-            // also a physical contact witness, never a basin certificate.
-            const bool contact_blocked=
-                state->second.blocked_contact_ticks>=6;
-            const bool candidate=
-                state->second.phase==MotionPhase::SettlingCandidate ||
-                ((contact || contact_blocked) &&
-                 parcel.velocity_mps.norm()<3.0);
-            if(!candidate){++parcel_index;continue;}
             // A partly excavated channel is not a stable SDF catchment.
             // Wait for 20 actual RPL physics ticks since the last accepted
             // edit before minting a permanent owner; motion/emission continue.
@@ -693,6 +670,7 @@ public:
             }
             last_survey_tick_[key]=tick_;
             ++result.surveyed;
+            ++survey_reasons_["g20_temporal_candidate_selected"];
             // The witness must remain the same physical SDF point across
             // incremental retries. Tiny kinematic drift previously forced
             // fresh surveys on every attempt, while hundreds of parcels
@@ -728,6 +706,10 @@ public:
             auto& progress=r14_incremental_[key];
             auto survey=r14::certify(fixed_witness,revision,sample,
                                       witness,9.0,0.75,&progress);
+            if(survey.bed.known)
+                ++survey_reasons_["g20_connected_bed_confirmed"];
+            else
+                ++survey_reasons_["g20_bed_unconfirmed_"+survey.bed.reason];
             last_survey_reason_=survey.status;
             last_survey_position_=parcel.position_m;
             last_survey_probes_=survey.queries;

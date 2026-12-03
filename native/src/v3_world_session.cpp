@@ -565,6 +565,20 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["blocked_contact_ticks"]=static_cast<int64_t>(
                 it==simulation.motion().states().end()?0:
                 it->second.blocked_contact_ticks);
+            if(it!=simulation.motion().states().end()){
+                const auto& h=it->second.retention;
+                item["g20_minimum_known"]=h.valid;
+                item["g20_minimum_m"]=h.minimum.y;
+                item["g20_minimum_witness"]=Vector3(h.minimum.x,h.minimum.y,h.minimum.z);
+                item["g20_current_lower"]=Vector3(h.current.x,h.current.y,h.current.z);
+                item["g20_current_known"]=h.current_known;
+                item["g20_floor_contact"]=h.current_floor;
+                item["g20_retention_s"]=h.age_s;
+                item["g20_resets"]=static_cast<int64_t>(h.resets);
+                item["g20_revision"]=static_cast<int64_t>(h.revision);
+                item["g20_reason"]=String::utf8(h.reason);
+                item["g20_candidate"]=simulation.motion().retention_candidate(p.id);
+            }
             parcels.push_back(item);
         }
         for(const auto& [id,b]:simulation.basins()) {
@@ -717,6 +731,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["parcel_litres"]=static_cast<int64_t>(water.parcels);
         d["ledger_exact"]=water.exact()&&lava.exact();
         d["revision"]=static_cast<int64_t>(simulation.revision());
+        d["g20_retention_seconds"]=simulation.motion().retention_config().seconds;
+        d["g20_tolerance_m"]=simulation.motion().retention_config().tolerance_m;
         d["r14_active_incremental_components"]=static_cast<int64_t>(
             simulation.r14_active_components());
         d["r14_pending_frontier_queue_cells"]=static_cast<int64_t>(

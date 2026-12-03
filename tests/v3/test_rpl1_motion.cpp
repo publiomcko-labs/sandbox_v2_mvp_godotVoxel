@@ -561,5 +561,57 @@ int main(){
         assert(parcel.position_m.z>1.5);
         assert(m.state(id).phase!=MotionPhase::TerrainConflict);
     }
+    // G20.1 pure temporal history + authoritative local floor proof.
+    {
+        RetentionConfig cfg;
+        RetentionHistory h;
+        h.observe({{0,20,0},false},7,0.05,cfg);
+        for(int i=1;i<=180;++i){
+            h.observe({{0,20-0.1*i,0},false},7,0.05,cfg);
+            assert(!h.candidate(cfg));
+        }
+        h.observe({{0,0,0},true},7,0.05,cfg);
+        for(int i=1;i<100;++i){
+            h.observe({{0.2*i,(i%2?0.02:-0.02),0},true},7,0.05,cfg);
+            assert(!h.candidate(cfg));
+        }
+        h.observe({{20,0,0},true},7,0.05,cfg);
+        assert(h.candidate(cfg));
+        assert(std::abs(h.minimum.y)<1e-9);
+        const auto age=h.age_s;
+        h.pause("motion_unknown");
+        assert(!h.candidate(cfg));
+        h.observe({{20,0,0},true},7,0.05,cfg);
+        assert(h.age_s==age);
+        auto child=h;
+        auto joined=RetentionHistory::joined(h,child,cfg);
+        assert(joined.age_s==age&&!joined.candidate(cfg));
+        joined.observe({{20,0,0},true},7,0.05,cfg);
+        assert(joined.candidate(cfg));
+        child.observe({{20,-0.1,0},true},7,0.05,cfg);
+        assert(!child.candidate(cfg)&&child.age_s==0);
+        assert(RetentionHistory::joined(h,child,cfg).age_s==0);
+        h.observe({{20,0,0},true},8,0.05,cfg);
+        assert(h.age_s==0&&!h.candidate(cfg));
+        h.observe({{20,1,0},true},8,0.05,cfg,true);
+        assert(h.minimum.y==1&&h.age_s==0);
+        Parcel p;p.position_m={0,0.3,0};p.half_axes_m={0.1,0.2,0.1};
+        auto floor=[](Vec3 at,std::uint64_t)->std::optional<double>{return at.y;};
+        auto at=retention_observe(p,7,floor);
+        assert(at&&at->floor&&std::abs(at->lower.y)<0.002);
+        p.position_m.y=0.5;p.half_axes_m.y=0.4;
+        const auto changed_shape=retention_observe(p,7,floor);
+        assert(changed_shape&&changed_shape->floor&&
+            std::abs(changed_shape->lower.y-at->lower.y)<0.002);
+        auto unknown=[](Vec3 at,std::uint64_t)->std::optional<double>{
+            if(at.y<0.05)return std::nullopt;
+            return at.y;
+        };
+        assert(!retention_observe(p,7,unknown));
+        p.position_m.y=10;
+        at=retention_observe(p,7,floor);
+        assert(at&&!at->floor);
+        std::cout<<"G20_1_TEMPORAL_HISTORY_PASS\n";
+    }
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
 }
