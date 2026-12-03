@@ -12,7 +12,40 @@ concurrency:
   group: g204-r14-candidate-matrix
   cancel-in-progress: false
 jobs:
+  native-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    outputs:
+      artifact_id: ${{ steps.ready.outputs.artifact_id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require the exact successful Native build, without rebuilding
+        id: ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/47194552721"
+          test "$(gh api "$api" --jq .head_sha)" = "c28c09baa153b2aeaa795a2d9e93e7b9a389f497"
+          for n in $(seq 1 300); do
+            state="$(gh api "$api/jobs?per_page=100" --jq '.jobs[] | select(.name=="native-windows") | .status + ":" + (.conclusion // "")')"
+            if [[ "$state" == "completed:success" ]]; then
+              artifact="$(gh api "$api/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="rpl2-windows-native" and .expired==false) | .id')"
+              if [[ -n "$artifact" ]]; then
+                echo "G20_NATIVE_ARTIFACT_READY=$artifact"
+                echo "artifact_id=$artifact" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif [[ "$state" == completed:* ]]; then
+              echo "Pinned Native failed: $state"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Pinned Native artifact not available"
+          exit 1
   r14-real-gpu:
+    needs: native-ready
     name: RPL3 R14 GPU ${{ matrix.scale }}x ${{ matrix.scenario }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 17
@@ -36,10 +69,10 @@ jobs:
           # Runner-local provisional pin only. Never publish/modify the
           # formal repository pin until all technical gates have passed.
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
-          $p.native_commit='dbd06c97d99d6b09089c3ff14ccb075da5e11316'
-          $p.native_run=47181475665
-          $p.native_artifact_id=15763506675
-          $p.native_sha256='80D62AB0FD7ADF2865B531FF1EFEFDC1F7A4591603E80F56A71F2EE9722E5F89'
+          $p.native_commit='c28c09baa153b2aeaa795a2d9e93e7b9a389f497'
+          $p.native_run=47194552721
+          $p.native_artifact_id=[long]'${{ needs.native-ready.outputs.artifact_id }}'
+          $p.native_sha256='UNVERIFIED_UNTIL_ARTIFACT_DOWNLOAD'
           $p.godot_sha256='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
           if($p.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
              $p.status -ne 'NATIVE_PASS_GPU_PENDING' -or
@@ -72,7 +105,38 @@ jobs:
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
           $m=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($m.source_sha -ne $p.native_commit -or $m.dll_sha256 -ne $p.native_sha256){
+          if($m.schema -ne 'rpl2_native_artifact_pin_v1' -or $m.source_sha -ne $p.native_commit -or $m.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}
+             throw 'R14 compiled source mismatch'
+          }
+          $p.native_sha256=$m.dll_sha256
+          $p|ConvertTo-Json -Depth 10|Set-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json'
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $p.native_sha256){throw 'DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $p.godot_sha256){throw 'Godot hash mismatch'}
+          Write-Host "R14_GPU_PIN_PASS native=$($p.native_commit) scale=${{ matrix.scale }} scenario=${{ matrix.scenario }}"
+      - name: Physical normal-edit regression or 36-edit 233-second replay
+        shell: pwsh
+        working-directory: g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $env:G20_HALO_DISABLED='0'
+          ./scripts/rpl3-r14-gpu-windows.ps1 -Scale ${{ matrix.scale }} -Scenario '${{ matrix.scenario }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g204-r14-${{ matrix.scale }}x-${{ matrix.scenario }}-real-gpu
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.json
+            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.txt
+            g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.png
+            !g204-r14-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/worlds/**
+ -or $m.godot_sha256 -ne $p.godot_sha256){
              throw 'R14 compiled source mismatch'
           }
           $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'

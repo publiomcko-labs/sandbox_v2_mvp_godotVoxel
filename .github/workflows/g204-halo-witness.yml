@@ -11,11 +11,44 @@ permissions:
   contents: read
   actions: read
 jobs:
+  native-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    outputs:
+      artifact_id: ${{ steps.ready.outputs.artifact_id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require the exact successful Native build, without rebuilding
+        id: ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/47194552721"
+          test "$(gh api "$api" --jq .head_sha)" = "c28c09baa153b2aeaa795a2d9e93e7b9a389f497"
+          for n in $(seq 1 300); do
+            state="$(gh api "$api/jobs?per_page=100" --jq '.jobs[] | select(.name=="native-windows") | .status + ":" + (.conclusion // "")')"
+            if [[ "$state" == "completed:success" ]]; then
+              artifact="$(gh api "$api/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="rpl2-windows-native" and .expired==false) | .id')"
+              if [[ -n "$artifact" ]]; then
+                echo "G20_NATIVE_ARTIFACT_READY=$artifact"
+                echo "artifact_id=$artifact" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif [[ "$state" == completed:* ]]; then
+              echo "Pinned Native failed: $state"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Pinned Native artifact not available"
+          exit 1
   witness:
+    needs: native-ready
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 25
     env:
-      G20_RUNTIME_SHA: dbd06c97d99d6b09089c3ff14ccb075da5e11316
+      G20_RUNTIME_SHA: c28c09baa153b2aeaa795a2d9e93e7b9a389f497
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,7 +57,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: rpl2-windows-native
-          run-id: 47181475665
+          run-id: 47194552721
           github-token: ${{ github.token }}
           path: g204-halo-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
       - name: Verify equivalence and exact Native artifact
@@ -49,7 +82,35 @@ jobs:
           }
           Write-Host 'G20_DIAGNOSTIC_FIXTURE_PIN_PASS'
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if ($pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '80D62AB0FD7ADF2865B531FF1EFEFDC1F7A4591603E80F56A71F2EE9722E5F89' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw 'Source pin mismatch' }
+          if ($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64} -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw 'Source pin mismatch' }
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if ((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256) { throw 'DLL hash mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Engine bootstrap failed' }
+          if ((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256) { throw 'Engine hash mismatch' }
+          Write-Host "G20_TRANSPORT_PIN_PASS runtime=$env:G20_RUNTIME_SHA dll=$($pin.dll_sha256)"
+      - name: Identical Clipbox fixture, halo disabled
+        shell: pwsh
+        working-directory: g204-halo-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/g204-halo-witness.ps1 -Mode off
+      - name: Identical Clipbox fixture, enable only after real UNKNOWN
+        if: always()
+        shell: pwsh
+        working-directory: g204-halo-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/g204-halo-witness.ps1 -Mode on
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g204-causal-halo-evidence
+          retention-days: 14
+          path: |
+            g204-halo-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/g204-halo/**/*.json
+            g204-halo-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/g204-halo/**/*.txt
+            !g204-halo-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/g204-halo/**/worlds/**
+ -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3') { throw 'Source pin mismatch' }
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll $dest -Force
