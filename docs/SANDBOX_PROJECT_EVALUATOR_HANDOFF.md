@@ -1,3 +1,9 @@
+## G20.3 — GPU focal aprovado, transporte integrado em correção (2026-12-03)
+
+Runtime2ca0704d Core/Native e 3 GPU focais PASS (47148747618), DLL53A51414119FA52401B0E126E09F69A4B698B541D8EF22DE13058927194EED93, artifact15748063565. Partição GPU job144412246956:7307L diretos, merge14300L conservativo, span16.5m, zero bloqueados>=100 no F9. Temporal2s e capacidade35→4049L PASS. Integrado job144416688109 FAIL NO_EFFECTIVE_B_OUTFLOW: B920/2116L sem soleira,34728L móveis,17832L retidos secundários,14581L bloqueados, motion16.0291ms. B height148090,footprint1615,solid/unknown0. Não é aprovação.
+
+Replay32565c5b Action47153367680 preservou fixture e runtime (artifact15749978822): 1902L em x119.6726 bloqueados376ticks; gap central.169779>gate.11, flanco.004815m, normal(.413234,.909707,.04089), avanço +X livre na amostra, queda vertical colide, subdivisões testadas colidem. Evidência SDF de apoio inclinado fora do centro; não prova dependência G20.4. 27be56ba corrige uso de apoio off-centre no certificado do corpo, sem deslocamento inventado ou relaxamento SDF; teste analítico e contador F9. Campanha47154548284 e focal47154548251 em andamento; avaliar/corrigir até gate, sem promoção formal. Todos dados e IDs em [progresso](V3_4_DFL_RPL3_G20_3_PROGRESS.md). Estado IN_PROGRESS / FOCAL_GPU_PASS / INTEGRATION_FAIL / TRANSPORT_FIX_PENDING. G20.4 não iniciada, R14 aberta, human_acceptance=NOT_ISSUED.
+
 ## G20.3 — correção em execução (2026-12-03)
 
 Estado **IN_PROGRESS / CORRECTIVE_CORE_AND_BENCHMARK_PASS / NATIVE_AND_GPU_PENDING**. Branch exclusiva exp/v3-reservoir-parcels; runtime 2ca0704d1d5b95e4eb1db03227b28348e75b482a; HEAD de testes 63d4f92199a5237b518d562e6b7c46feb5c727b7. Quatro commits novos preservam os 13 anteriores, timer2s e pin formal. Sem G20.4 ou aceite R14.
