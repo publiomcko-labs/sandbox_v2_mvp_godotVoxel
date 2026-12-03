@@ -372,7 +372,8 @@ struct G21SurchargeWork {
         }
         if(cert.capacity.size()>=256){state="CAPACITY_KNOT_BUDGET";return false;}
         if(!initialized||revision!=rev||base_top!=cert.top_m||
-           base_capacity!=cert.capacity.back().litres){
+           base_capacity!=cert.capacity.back().litres||
+           (layer.anchor-anchor).norm()>1e-9||layer.spacing!=spacing){
             *this=G21SurchargeWork{};
             initialized=true;revision=rev;base_top=cert.top_m;
             base_capacity=cert.capacity.back().litres;

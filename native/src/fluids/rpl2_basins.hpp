@@ -1517,6 +1517,34 @@ private:
             o.exit={edge[3],proof.flow_y,edge[5]};
             o.outward=normalized_or(o.exit-o.throat);
             o.area_m2=proof.flow_area_m2;o.weir_width_m=proof.flow_width_m;
+            // The floor profile corresponds to the certified path followed
+            // by three exterior witnesses. Preserve the actual crest and
+            // first local drop, independent of high-head birth redirection.
+            const auto& path=basin.geometry.spill_paths[proof.candidate];
+            if(path.size()>=3&&proof.bed_m.size()==path.size()+3){
+                const auto crest=static_cast<std::size_t>(std::max_element(
+                    proof.bed_m.begin(),proof.bed_m.begin()+static_cast<std::ptrdiff_t>(path.size()))-proof.bed_m.begin());
+                if(crest>0&&crest+1<path.size()){
+                    std::vector<Vec3> route;
+                    for(std::size_t i=crest-1;i<path.size();++i){
+                        route.push_back({path[i][0],proof.bed_m[i],path[i][2]});
+                        if(i>crest&&proof.bed_m[i]<proof.sill_m-0.12)break;
+                    }
+                    if(route.back().y>=proof.sill_m-0.12){
+                        const Vec3 end{path.back()[0],0,path.back()[2]};
+                        const auto& prev=path[path.size()-2];
+                        const auto direction=normalized_or(end-Vec3{prev[0],0,prev[2]});
+                        constexpr std::array<double,3> offsets{0.375,0.75,1.5};
+                        for(std::size_t i=0;i<offsets.size();++i){
+                            auto at=end+direction*offsets[i];at.y=proof.bed_m[path.size()+i];
+                            route.push_back(at);
+                            if(at.y<proof.sill_m-0.12)break;
+                        }
+                    }
+                    if(route.back().y<proof.sill_m-0.12&&route.size()<=16)
+                        o.shallow_profile=std::move(route);
+                }
+            }
             o.max_lps=1400*stress_scale_;o.target_parcel_litres=20;
             o.wet_connection_certified=true;
             if(core_.openings().contains(o.id))core_.recertify_opening(o);
