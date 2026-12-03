@@ -97,16 +97,16 @@ func _run()->void:
             entry["max_received"]=maxi(received,int(entry["max_received"]))
             seen[id]=entry
             max_received=maxi(received,max_received)
-            var mesh:Node=runtime.rpl_diagnostic_layer.get_node_or_null(
-                "RPL3Surface_"+id.replace(":","_"))
-            if mesh is MeshInstance3D and mesh.mesh!=null:
+            var mesh:MeshInstance3D=runtime.rpl_diagnostic_layer.get_node_or_null(
+                "RPL3Surface_"+id.replace(":","_")) as MeshInstance3D
+            if mesh!=null and mesh.mesh!=null:
                 surface_seen=true
             if first_snapshot.is_empty():
                 first_snapshot=b.duplicate(true)
         var renderer:Dictionary=runtime.rpl_diagnostic_layer.get_report()
-        var overlay:Node=runtime.rpl_diagnostic_layer.get_node_or_null(
-            "G20CutSearchWindow_NOT_TERRAIN")
-        if bool(renderer.get("g20_cut_overlay",false)) and overlay is MeshInstance3D and overlay.mesh!=null and overlay.visible:
+        var overlay:MeshInstance3D=runtime.rpl_diagnostic_layer.get_node_or_null(
+            "G20CutSearchWindow_NOT_TERRAIN") as MeshInstance3D
+        if bool(renderer.get("g20_cut_overlay",false)) and overlay!=null and overlay.mesh!=null and overlay.visible:
             overlay_seen=true
         for o:Dictionary in s.get("openings",[]):
             var source:String=String(o.get("source",""))
