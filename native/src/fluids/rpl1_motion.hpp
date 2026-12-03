@@ -1229,13 +1229,14 @@ public:
                 return reject("parent_bridge_sdf");
         }
         const Vec3 centroid=combined.position_m;
-        const std::array<double,6> heights={
+        const std::array<double,7> heights={
             base_height,
             std::max(base_height,base_height*1.35),
             std::max(base_height,base_height*1.80),
             std::max(base_height,base_height*2.50),
             std::max(base_height,base_height*3.25),
-            0.65
+            0.65,
+            base_height // final fallback if every physically safe rise fails
         };
         const double volume=static_cast<double>(total)/1000.0;
         const double merged_radius=equivalent_radius(total);
@@ -1253,11 +1254,17 @@ public:
             std::clamp(aspect*2.25,0.4,2.5),
             std::clamp(aspect/1.5,0.4,2.5),
             std::clamp(aspect/2.25,0.4,2.5)};
-        for(const double h0:heights){
+        for(std::size_t height_index=0;height_index<heights.size();++height_index){
             if(geometrically_clear)break;
-            const double height=std::clamp(h0,base_height,0.65);
+            const double height=std::clamp(heights[height_index],base_height,0.65);
             const double horizontal=(3.0*volume)/(4.0*pi*height);
             for(const double trial_aspect:aspects){
+                // Keep the inherited shape if it fits at the original
+                // depth. Otherwise try physically certified headroom
+                // before longitudinal stretching; the old shallow
+                // anisotropic solution remains a fallback, never an
+                // exemption from energy, body or sweep checks.
+                if(height_index==0 && trial_aspect!=aspect)continue;
                 const Vec3 axes={
                     std::sqrt(horizontal*trial_aspect),height,
                     std::sqrt(horizontal/trial_aspect)};

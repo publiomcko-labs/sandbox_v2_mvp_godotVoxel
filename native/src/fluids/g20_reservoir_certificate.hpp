@@ -230,6 +230,7 @@ struct G20RuntimeCertificate {
     G20SpillWork spill;
     Vec3 seed{};
     bool selected=false,minimum_used=false,finite_ceiling=false;
+    bool allow_local_partition=true;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -310,7 +311,7 @@ struct G20RuntimeCertificate {
             bed.known=!bed.downward_open;bed.reason=bed_cursor.reason;
             if(!bed.known)return finish("PENDING_CONNECTED_DESCENT");
             geometry.initialize(bed_cursor.minimum,bed.bottom_m,rev);
-            geometry.allow_local_partition=true;
+            geometry.allow_local_partition=allow_local_partition;
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){

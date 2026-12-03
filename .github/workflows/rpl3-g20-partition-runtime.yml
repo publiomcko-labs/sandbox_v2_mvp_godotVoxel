@@ -1,0 +1,28 @@
+name: G20.3 adjacent valley runtime merge
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['native/src/fluids/g20_*.hpp','native/src/fluids/rpl2_basins.hpp','tests/v3/test_g20_partition_runtime.cpp','.github/workflows/rpl3-g20-partition-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g20_partition_runtime.cpp -o /tmp/g20-partition
+          /tmp/g20-partition
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g20_partition_runtime.cpp /Fe:g20-partition.exe
+          if errorlevel 1 exit /b 1
+          g20-partition.exe

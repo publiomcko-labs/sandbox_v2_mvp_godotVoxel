@@ -1,0 +1,104 @@
+#include "fluids/rpl2_basins.hpp"
+#include <cassert>
+#include <iostream>
+using namespace sandbox::rpl;
+static Opening inlet(const ReservoirSystem& model,Id id,double x){
+    Opening o;o.id=std::move(id);o.source=model.primary_id();o.terrain_revision=7;
+    o.throat={x,0.85,0.1};o.exit=o.throat;o.outward={0,-1,0};
+    o.sill_m=0.25;o.area_m2=0.09;o.max_lps=20;o.target_parcel_litres=3;
+    o.wet_connection_certified=true;return o;
+}
+int main(){
+    sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+    ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+    auto valley=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min(p.y,4.5-std::abs(p.z));
+    };
+    auto a=inlet(model,"valley:a",-4),b=inlet(model,"valley:b",4);
+    model.core().add_opening(a);model.core().add_opening(b);
+    assert(model.step(0.05,7,valley).ledger_exact);
+    model.core().close_opening(a.id);model.core().close_opening(b.id);
+    for(int i=0;i<2200&&model.basins().size()<2;++i)
+        assert(model.step(0.05,7,valley).ledger_exact);
+    if(model.basins().size()!=2){
+        std::cerr<<"G20_PARTITION_FORMATION_DIAG basins="<<model.basins().size()
+            <<" state="<<model.last_survey_reason()<<" cut="<<model.g20_last_cut().state
+            <<" local_cm="<<model.g20_last_cut().local_cm<<" reasons=";
+        for(const auto& [why,n]:model.survey_reasons())std::cerr<<why<<":"<<n<<",";
+        std::cerr<<"\n";
+    }
+    assert(model.basins().size()==2);
+    Id left,right;
+    for(const auto& [id,basin]:model.basins()){
+        assert(basin.geometry.virtual_partition && !basin.geometry.physical_sill);
+        assert(basin.outlets.empty());
+        if(basin.anchor.x<0)left=id;else right=id;
+    }
+    assert(!left.empty()&&!right.empty());
+    assert(!g20_domains_overlap(model.basins().at(left).geometry,0.375,
+                                model.basins().at(right).geometry,0.375));
+    // Controlled, ledger-audited physical RPL births establish unequal
+    // volumes for the topology test. The initial owners above were formed
+    // by normal moving parcels, not manufactured by the fixture.
+    auto fill=[&](Opening o,const Id& id,Litres wanted){
+        o.id+=":fill";o.area_m2=0.4;o.target_parcel_litres=20;
+        o.max_lps=20;model.core().add_opening(o);
+        for(int i=0;i<500 && model.core().reservoir(id).litres<wanted;++i){
+            const auto remaining=wanted-model.core().reservoir(id).litres;
+            o.max_lps=std::min(4000.0,static_cast<double>(remaining)/0.05);
+            model.core().recertify_opening(o);
+            model.core().step(0.05,7,valley);
+            for(std::size_t p=0;p<model.core().parcels().size();){
+                const auto parcel=model.core().parcels()[p];
+                if(parcel.source_opening!=o.id){++p;continue;}
+                assert(model.core().absorb_at(p,id,parcel.litres)==parcel.litres);
+            }
+            assert(model.core().audit("hydro:water").exact());
+        }
+        model.core().close_opening(o.id);
+        assert(model.core().reservoir(id).litres==wanted);
+    };
+    fill(a,left,model.core().reservoir(left).capacity.maximum()*8/10);
+    fill(b,right,model.core().reservoir(right).capacity.maximum()*2/10);
+    const Litres initial=model.core().reservoir(left).litres+model.core().reservoir(right).litres;
+    assert(model.core().reservoir(left).head()>model.core().reservoir(right).head()+0.02);
+    // One normal parcel arrival wakes the otherwise dormant interface.
+    model.core().recertify_opening(a);
+    assert(model.step(0.05,7,valley).ledger_exact);
+    model.core().close_opening(a.id);
+    for(int i=0;i<5000 && model.g20_auto_merges()==0;++i)
+        assert(model.step(0.05,7,valley).ledger_exact);
+    if(model.g20_auto_merges()==0){
+        std::cerr<<"G20_PARTITION_MERGE_DIAG transferred="<<model.g20_direct_litres()
+                 <<" basins="<<model.basins().size()<<" links="<<model.g20_interfaces().size()<<"\n";
+        for(const auto& [key,link]:model.g20_interfaces())
+            std::cerr<<key.first<<" "<<key.second<<" "<<link.state
+                <<" area="<<link.area_m2<<" head="<<link.head_a<<":"<<link.head_b
+                <<" sections="<<link.sections.size()<<"\n";
+    }
+    assert(model.g20_direct_litres()>0);
+    assert(model.g20_auto_merges()==1 && model.basins().size()==1);
+    const auto& merged=model.basins().begin()->second;
+    const auto& owner=model.core().reservoir(merged.id);
+    assert(model.g20_patch_count(merged.id)==2);
+    assert(owner.litres>=initial && owner.litres<=initial+1);
+    assert(merged.outlets.empty() && model.g20_interfaces().empty());
+    bool west=false,east=false;
+    for(const auto& layer:merged.geometry.slices)
+        for(const auto& [x,z]:layer.centers_xz){(void)z;west=west||x<0;east=east||x>0;}
+    assert(west&&east);
+    for(const auto& f:merged.geometry.virtual_faces)
+        assert(!(f.inside[0]<0&&f.outside[0]>0) && !(f.inside[0]>0&&f.outside[0]<0));
+    std::cout<<"G20_3_RUNTIME_VIRTUAL_MERGE_PASS transfer="<<model.g20_direct_litres()
+        <<" litres="<<owner.litres<<" capacity="<<owner.capacity.maximum()
+        <<" patches="<<model.g20_patch_count(merged.id)<<"\n";
+    std::size_t probes=0;
+    auto counted=[&](Vec3 p,std::uint64_t rev){++probes;return valley(p,rev);};
+    for(int i=0;i<100;++i){
+        const auto report=model.step(0.05,7,counted);
+        assert(report.ledger_exact&&report.surveyed==0);
+    }
+    assert(model.core().parcels().empty() && probes==0);
+    std::cout<<"G20_3_MERGED_DORMANCY_PASS probes="<<probes<<"\n";
+}

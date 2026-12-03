@@ -1454,6 +1454,7 @@ private:
             if(main_cert.open_boundary || main_cert.top_m<current_head-0.01)
                 return SplitResult::Pending;
             auto& progress=r14_basin_incremental_[prior.id];
+            progress.allow_local_partition=prior.geometry.virtual_partition;
             auto& cache=r14_basin_caches_[prior.id];
             cache.next_frame(2000);
             progress.begin(simulated_seconds_);
@@ -1559,6 +1560,7 @@ private:
         center.y=std::max(b.anchor.y+0.025,b.geometry.top_m+0.025);
         const double top_absolute=b.geometry.top_m;
         auto& progress=r14_basin_incremental_[id];
+        progress.allow_local_partition=b.geometry.virtual_partition;
         progress.begin(simulated_seconds_);
         r14::SurveyResult survey;
         if(auto ready=g20_remap_ready_.find(id);ready!=g20_remap_ready_.end())
