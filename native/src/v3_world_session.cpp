@@ -520,6 +520,7 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         result["spacing_m"]=b.spacing_m;
         result["g20_adaptive"]=b.g20.initialized;
         result["capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
+        result["surface_generation"]=static_cast<int64_t>(b.surface_generation);
         result["cells"]=coords;
         result["truncated"]=footprint->centers_xz.size()>max_cells;
         return result;
@@ -661,6 +662,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["g20_adaptive"]=b.g20.initialized;
             item["g20_partition_count"]=static_cast<int64_t>(simulation.g20_patch_count(id));
             item["g20_capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
+            item["surface_generation"]=static_cast<int64_t>(b.surface_generation);
+            item["geometry_dirty"]=simulation.basin_dirty(id);
             item["g20_formation_sim_s"]=b.g20_formed_sim_s;
             item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
                 b.g20_formed_sim_s-b.g20.started_sim_s:0.0;

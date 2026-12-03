@@ -25,7 +25,7 @@ struct Basin {
     Id id;
     Vec3 anchor;
     double bottom_m=0,spill_m=0,spacing_m=0.75;
-    std::uint64_t revision=0;
+    std::uint64_t revision=0, surface_generation=0;
     sandbox::fluids::DomainCertificate geometry;
     std::vector<Id> outlets;
     std::set<sandbox::fluids::DomainCell> connected_index;
@@ -71,6 +71,7 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
     return true;
 }
 inline void index_certified_basin(Basin& basin){
+    ++basin.surface_generation;
     basin.connected_index.clear();
     if(!basin.g20.initialized)
         basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
@@ -882,7 +883,10 @@ public:
                 // basin must not stay forever unable to absorb its own
                 // wet arrivals due to probing the solid at its C(0) level.
                 if(basin.g20.initialized){
-                    if(!g20_parcel_contact(basin,parcel,receiver.head(),revision,sample))continue;
+                    if(!g20_parcel_contact(basin,parcel,receiver.head(),revision,sample)){
+                        ++survey_reasons_["g20_intake_contact_rejected"];
+                        continue;
+                    }
                 }else if(!certify_basin_intake(parcel.position_m,
                                          receiver.head(),revision,sample,
                                          basin.r14_status=="PENDING_FINE_RETENTION"?

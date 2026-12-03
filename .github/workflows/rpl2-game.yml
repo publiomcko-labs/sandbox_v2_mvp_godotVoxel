@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/rpl2-game.yml'
       - 'native/src/fluids/rpl*.hpp'
+      - 'native/src/fluids/g20_*.hpp'
+      - 'native/src/fluids/dfl4_domain.hpp'
+      - 'godot/tests/rpl3_g20_partition_gpu.gd'
+      - 'scripts/g20-partition-gpu-windows.ps1'
       - 'native/src/v3_world_session.*'
       - 'tests/v3/test_rpl0_core.cpp'
       - 'tests/v3/test_rpl1_motion.cpp'
@@ -173,6 +177,108 @@ jobs:
             g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/*.json
             g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/*.txt
             !g20-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-gpu/**/worlds/**
+  g20-capacity-regression-gpu:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: g20-cap-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g20-cap-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Prepare exact source and newly built native engine on GPU host
+        shell: pwsh
+        working-directory: g20-cap-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive GPU required' }
+          $source='verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $source)) { throw 'Native DLL artifact missing' }
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item $source $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          $pin=Get-Content -LiteralPath verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:GITHUB_SHA) {
+            throw 'Native artifact compiled from different commit'
+          }
+          $hash=(Get-FileHash $dest -Algorithm SHA256).Hash
+          if ($hash -ne $pin.dll_sha256) { throw 'Native artifact DLL SHA mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Pinned engine bootstrap failed' }
+          $engineHash=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engineHash -ne $pin.godot_sha256) { throw 'Godot engine SHA mismatch' }
+          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$hash godot=$engineHash"
+      - name: G20.2 capacity and overflow regression on current DLL
+        shell: pwsh
+        working-directory: g20-cap-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          ./scripts/g20-capacity-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g20-capacity-current-gpu-evidence
+          retention-days: 14
+          path: |
+            g20-cap-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-capacity-gpu/**/*.json
+            g20-cap-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-capacity-gpu/**/*.txt
+            g20-cap-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-capacity-gpu/**/*.png
+            !g20-cap-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-capacity-gpu/**/worlds/**
+  g20-partition-real-gpu:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: g20-part-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g20-part-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Prepare exact source and newly built native engine on GPU host
+        shell: pwsh
+        working-directory: g20-part-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive GPU required' }
+          $source='verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $source)) { throw 'Native DLL artifact missing' }
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item $source $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          $pin=Get-Content -LiteralPath verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if ($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:GITHUB_SHA) {
+            throw 'Native artifact compiled from different commit'
+          }
+          $hash=(Get-FileHash $dest -Algorithm SHA256).Hash
+          if ($hash -ne $pin.dll_sha256) { throw 'Native artifact DLL SHA mismatch' }
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if (-not $?) { throw 'Pinned engine bootstrap failed' }
+          $engineHash=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if ($engineHash -ne $pin.godot_sha256) { throw 'Godot engine SHA mismatch' }
+          Write-Host "RPL2_GPU_PIN_PASS sha=$env:GITHUB_SHA dll=$hash godot=$engineHash"
+      - name: G20.3 adjacent partition and merged surface on real terrain
+        shell: pwsh
+        working-directory: g20-part-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          ./scripts/g20-partition-gpu-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g20-partition-real-gpu-evidence
+          retention-days: 14
+          path: |
+            g20-part-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-partition-gpu/**/*.json
+            g20-part-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-partition-gpu/**/*.txt
+            g20-part-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-partition-gpu/**/*.png
+            !g20-part-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-g20-partition-gpu/**/worlds/**
   real-gpu:
     needs: [native-windows, g20-temporal-real-gpu]
     runs-on: [self-hosted, Windows, X64, interactive-gpu]

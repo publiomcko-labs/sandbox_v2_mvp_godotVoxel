@@ -13,6 +13,8 @@ var _show_g20_cuts := false
 var _g20_cut_mesh: MeshInstance3D
 var _g20_label: Label3D
 var _g20_cut_signature := ""
+var _g20_interface_mesh: MeshInstance3D
+var _g20_interface_signature := ""
 
 func configure(shared_material: StandardMaterial3D = null) -> void:
     _water=shared_material
@@ -141,7 +143,8 @@ func _build(owner:String,node:MeshInstance3D,session:Object,
     _rebuilds+=1
     _triangles=triangles
     return {"revision":int(g.get("revision",-1)),"head":head,
-        "knots":int(g.get("capacity_knots",0))}
+        "knots":int(g.get("capacity_knots",0)),
+        "generation":int(g.get("surface_generation",0))}
 
 func update_snapshot(data:Dictionary,session:Object=null,
         world:Node=null) -> void:
@@ -167,6 +170,7 @@ func update_snapshot(data:Dictionary,session:Object=null,
         var head:float=float(basin.get("head_m",0.0))
         var revision:int=int(basin.get("revision",-1))
         var knots:int=int(basin.get("g20_capacity_knots",0))
+        var generation:int=int(basin.get("surface_generation",0))
         var threshold:float=0.005 if bool(basin.get("g20_adaptive",false)) else 0.05
         existing[id]=true
         if not _meshes.has(id):
@@ -176,7 +180,12 @@ func update_snapshot(data:Dictionary,session:Object=null,
             _meshes[id]={"node":node,"revision":-1,"head":-1e10}
         var entry:Dictionary=_meshes[id]
         var target:MeshInstance3D=entry["node"]
+        if bool(basin.get("geometry_dirty",false)):
+            target.mesh=null
+            entry["revision"]=-1
+            continue
         if session!=null and world!=null and (
+                int(entry.get("generation",-1))!=generation or
                 int(entry["revision"])!=revision or
                 int(entry.get("knots",0))!=knots or
                 absf(float(entry["head"])-head)>=threshold):
@@ -195,10 +204,14 @@ func update_snapshot(data:Dictionary,session:Object=null,
     _last_basins=basins.size()
     if _show_g20_cuts:
         _update_g20_cut(data.get("g20_last_cut",{}))
+        _update_g20_interfaces(data.get("g20_virtual_interfaces",[]))
 
 func toggle_g20_cuts() -> bool:
     _show_g20_cuts=not _show_g20_cuts
     _g20_cut_signature=""
+    _g20_interface_signature=""
+    if _g20_interface_mesh!=null:
+        _g20_interface_mesh.visible=_show_g20_cuts
     if _g20_cut_mesh!=null:
         _g20_cut_mesh.visible=_show_g20_cuts
     if _g20_label!=null:
@@ -242,6 +255,9 @@ func _update_g20_cut(cut:Dictionary) -> void:
     _append_cut_outline(mesh,anchor,target,radius,Color(1.0,0.8,0.15))
     if int(cut.get("closed_cm",0))>0:
         _append_cut_outline(mesh,anchor,closed,radius,Color(0.2,1.0,0.35))
+    if int(cut.get("local_partition_cm",0))>0:
+        var local_head:float=float(cut.get("floor_m",anchor.y))+0.01*float(cut.get("local_partition_cm",0))
+        _append_cut_outline(mesh,anchor,local_head,radius,Color(0.1,0.8,1.0))
     if has_open:
         _append_cut_outline(mesh,anchor,opened,radius,Color(1.0,0.2,0.2))
     mesh.surface_end()
@@ -254,6 +270,41 @@ func _update_g20_cut(cut:Dictionary) -> void:
         int(cut.get("open_cm",-1)),int(cut.get("capacity_litres",0)),
         int(cut.get("sdf_queries",0)),float(cut.get("work_ms",0.0))]
     _g20_label.visible=true
+
+# Cyan marks a real certified virtual connection, never physical geometry.
+func _update_g20_interfaces(links:Array) -> void:
+    var signature:String=str(links)
+    if signature==_g20_interface_signature:
+        return
+    _g20_interface_signature=signature
+    if _g20_interface_mesh==null:
+        _g20_interface_mesh=MeshInstance3D.new()
+        _g20_interface_mesh.name="G20VirtualSections_NOT_TERRAIN"
+        var material:=StandardMaterial3D.new()
+        material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        material.vertex_color_use_as_albedo=true
+        _g20_interface_mesh.material_override=material
+        add_child(_g20_interface_mesh)
+    var mesh:=ImmediateMesh.new()
+    var started:bool=false
+    for link:Dictionary in links:
+        if int(link.get("section_count",0))<=0 or float(link.get("wet_area_m2",0.0))<=0.0:
+            continue
+        if String(link.get("state","")) in ["PENDING_UNKNOWN","PENDING_EDIT_REMAP"]:
+            continue
+        if not started:
+            mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+            started=true
+        mesh.surface_set_color(Color(0.1,0.8,1.0))
+        mesh.surface_add_vertex(link.get("section_from",Vector3.ZERO))
+        mesh.surface_set_color(Color(0.1,0.8,1.0))
+        mesh.surface_add_vertex(link.get("section_to",Vector3.ZERO))
+    if started:
+        mesh.surface_end()
+        _g20_interface_mesh.mesh=mesh
+        _g20_interface_mesh.visible=true
+    else:
+        _g20_interface_mesh.mesh=null
 
 func _append_cut_outline(mesh:ImmediateMesh,anchor:Vector3,h:float,
         r:float,color:Color) -> void:
