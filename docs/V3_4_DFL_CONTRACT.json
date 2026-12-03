@@ -908,7 +908,7 @@
   ],
   "experimental_rpl3_r14": {
     "branch": "exp/v3-reservoir-parcels",
-    "status": "TECHNICAL_GATES_PASS_HUMAN_PREFLIGHT_PENDING",
+    "status": "HOLD_HUMAN_FLOW_REVIEW",
     "human_acceptance": "NOT_ISSUED",
     "runtime_commit": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
     "native_run": 47194552721,
@@ -924,6 +924,17 @@
       "No geometric short gate waiver; independent geographic short FAIL 1x/10x remains recorded, historical generic short gates PASS",
       "No other branch promotion, no DFL5, no human acceptance"
     ],
-    "canonical_dfl_status_unchanged": true
+    "canonical_dfl_status_unchanged": true,
+    "human_preflight": {
+      "status": "PASS",
+      "run_id": 47212817669,
+      "job_id": 144634402247,
+      "parser_run_id": 47212817713,
+      "parser_job_id": 144634402496,
+      "scales": [
+        1,
+        10
+      ]
+    }
   }
 }
