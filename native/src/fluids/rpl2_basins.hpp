@@ -21,6 +21,13 @@
 #include <vector>
 
 namespace sandbox::rpl {
+enum class G20ContactReason : std::size_t { Height, Footprint, Solid, Unknown, Invalid, Accepted };
+inline constexpr std::array<const char*,6> g20_contact_names={
+    "height","footprint","solid","unknown","invalid","accepted"};
+struct G20ContactEvidence {
+    G20ContactReason reason=G20ContactReason::Invalid;
+    std::uint64_t probes=0;
+};
 struct Basin {
     Id id;
     Vec3 anchor;
@@ -29,6 +36,10 @@ struct Basin {
     sandbox::fluids::DomainCertificate geometry;
     std::vector<Id> outlets;
     std::set<sandbox::fluids::DomainCell> connected_index;
+    std::array<int,4> connected_bounds{}; // min x, max x, min z, max z
+    bool connected_bounds_valid=false;
+    std::array<std::uint64_t,6> g20_intake_attempts{};
+    std::uint64_t g20_intake_queries=0;
     std::string r14_status="R13_LEGACY";
     std::string r14_bed_reason;
     std::size_t r14_rectangle_radius=0,r14_pending_fronts=0;
@@ -73,6 +84,7 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
 inline void index_certified_basin(Basin& basin){
     ++basin.surface_generation;
     basin.connected_index.clear();
+    basin.connected_bounds_valid=false;
     if(!basin.g20.initialized)
         basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
                                      basin.geometry.wet_connected_cells.end());
@@ -90,6 +102,13 @@ inline void index_certified_basin(Basin& basin){
             const auto z=static_cast<int>(std::llround(
                 (wz-basin.anchor.z)/basin.spacing_m));
             basin.connected_index.insert({x,y,z});
+            if(!basin.connected_bounds_valid){
+                basin.connected_bounds={x,x,z,z};basin.connected_bounds_valid=true;
+            }else{
+                auto& b=basin.connected_bounds;
+                b[0]=std::min(b[0],x);b[1]=std::max(b[1],x);
+                b[2]=std::min(b[2],z);b[3]=std::max(b[3],z);
+            }
         }
     }
 }
@@ -98,42 +117,87 @@ inline void index_certified_basin(Basin& basin){
 // absorption from a detached cave, UNKNOWN, or an unsupported higher pool.
 template<class Sampler>
 inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
-        double head,std::uint64_t rev,Sampler&& sdf){
+        double head,std::uint64_t rev,Sampler&& sdf,G20ContactEvidence* evidence=nullptr){
+    G20ContactEvidence result;
+    auto finish=[&](G20ContactReason reason){
+        result.reason=reason;
+        if(evidence)*evidence=result;
+        return reason==G20ContactReason::Accepted;
+    };
     if(!std::isfinite(head)||!parcel.position_m.finite()||
-       !parcel.half_axes_m.finite()||parcel.half_axes_m.y<=0)return false;
-    const double inset=std::min(0.025,parcel.half_axes_m.y*0.2);
-    const Vec3 lower=parcel.position_m-Vec3{0,parcel.half_axes_m.y-inset,0};
-    if(lower.y>head+0.5 || lower.y<basin.bottom_m-0.05)return false;
+       !parcel.half_axes_m.finite()||parcel.half_axes_m.y<=0||
+       parcel.half_axes_m.x<=0||parcel.half_axes_m.z<=0||basin.spacing_m<=0)
+        return finish(G20ContactReason::Invalid);
+    const auto axes=parcel.half_axes_m;
+    const double inset=std::min(0.025,axes.y*0.2);
+    const Vec3 lower=parcel.position_m-Vec3{0,axes.y-inset,0};
+    if(lower.y>head+0.5 || lower.y<basin.bottom_m-0.05)
+        return finish(G20ContactReason::Height);
     const double s=basin.spacing_m;
-    const int cx=static_cast<int>(std::llround((lower.x-basin.anchor.x)/s));
-    const int cz=static_cast<int>(std::llround((lower.z-basin.anchor.z)/s));
     const auto& slices=basin.geometry.slices;
-    const auto first=std::lower_bound(slices.begin(),slices.end(),lower.y-0.5,
-        [](const auto& layer,double y){return layer.head<y;});
+    bool saw_solid=false,saw_unknown=false,saw_target=false;
     auto known_path=[&](Vec3 from,Vec3 to){
         const double distance=(to-from).norm();
-        if(!std::isfinite(distance)||distance>2.0)return false;
+        if(!std::isfinite(distance)||distance>2.0){saw_solid=true;return false;}
         const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
         for(int j=0;j<=n;++j){
+            ++result.probes;
             const auto v=sdf(from+(to-from)*(static_cast<double>(j)/n),rev);
-            if(!v||!std::isfinite(*v)||*v<=r14::g20_cut_margin)return false;
+            if(!v||!std::isfinite(*v)){saw_unknown=true;return false;}
+            if(*v<=r14::g20_cut_margin){saw_solid=true;return false;}
         }
         return true;
     };
-    // Verify the path from the lower occupied water surface into a
-    // certified column, staying within the available hydraulic depth.
-    for(auto it=first;it!=slices.end() && it->head<=lower.y+0.5 &&
-            it->head<=head+0.15;++it){
-        const int y=static_cast<int>(it-slices.begin());
-        for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
-            if(!basin.connected_index.contains({x,y,z}))continue;
-            const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
-                              basin.anchor.z+s*z};
-            if((target-lower).norm()>0.5)continue;
-            if(known_path(lower,target)&&known_path(parcel.position_m,lower))return true;
+    // Keep the original lower-centre witness first. A broad ellipsoid may
+    // physically touch a certified column with its lower flank instead.
+    // These four additional witnesses lie INSIDE the occupied ellipsoid;
+    // neither the 50cm contact reach nor the hydraulic height gate is widened.
+    const double flank_y=parcel.position_m.y-axes.y*std::sqrt(0.75)+inset;
+    const std::array<Vec3,5> witnesses={lower,
+        Vec3{lower.x+axes.x*0.5,flank_y,lower.z},
+        Vec3{lower.x-axes.x*0.5,flank_y,lower.z},
+        Vec3{lower.x,flank_y,lower.z+axes.z*0.5},
+        Vec3{lower.x,flank_y,lower.z-axes.z*0.5}};
+    bool lower_proved=false;
+    for(std::size_t wi=0;wi<witnesses.size();++wi){
+        // An unresolved centre contact must not be bypassed using a flank.
+        // Only a missing nearby certified target permits the flank fallback.
+        if(wi>0 && (saw_solid||saw_unknown))break;
+        const Vec3 at=witnesses[wi];
+        if(at.y>head+0.5||at.y<basin.bottom_m-0.05)continue;
+        const int cx=static_cast<int>(std::llround((at.x-basin.anchor.x)/s));
+        const int cz=static_cast<int>(std::llround((at.z-basin.anchor.z)/s));
+        const auto& bounds=basin.connected_bounds;
+        if(basin.connected_bounds_valid &&
+           (cx+1<bounds[0]||cx-1>bounds[1]||cz+1<bounds[2]||cz-1>bounds[3]))continue;
+        const auto first=std::lower_bound(slices.begin(),slices.end(),at.y-0.5,
+            [](const auto& layer,double y){return layer.head<y;});
+        bool flank_proved=wi==0;
+        for(auto it=first;it!=slices.end() && it->head<=at.y+0.5 &&
+                it->head<=head+0.15;++it){
+            const int y=static_cast<int>(it-slices.begin());
+            for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
+                if(!basin.connected_index.contains({x,y,z}))continue;
+                const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
+                                  basin.anchor.z+s*z};
+                if((target-at).norm()>0.5)continue;
+                saw_target=true;
+                if(!lower_proved){
+                    if(!known_path(parcel.position_m,lower))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    lower_proved=true;
+                }
+                if(!flank_proved){
+                    if(!known_path(lower,at))break;
+                    flank_proved=true;
+                }
+                if(known_path(at,target))return finish(G20ContactReason::Accepted);
+            }
         }
     }
-    return false;
+    if(saw_unknown)return finish(G20ContactReason::Unknown);
+    if(saw_solid||saw_target)return finish(G20ContactReason::Solid);
+    return finish(G20ContactReason::Footprint);
 }
 
 // Two sampled capacity domains may not count the same physical prism.
@@ -141,34 +205,32 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
 // than summing two independently integrated curves over common space.
 inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,double sa,
         const sandbox::fluids::DomainCertificate& b,double sb){
-    double low_a=a.bottom_m;
-    for(const auto& x:a.slices){
-        double low_b=b.bottom_m;
-        for(const auto& z:b.slices){
-            if(low_a<z.head-1e-7 && low_b<x.head-1e-7){
-                // Hash the smaller horizontal lattice into spatial bins;
-                // adjacent touching tiles do not overlap.
-                std::map<std::pair<int,int>,std::vector<std::pair<double,double>>> bins;
-                const double reach=(sa+sb)*0.5;
-                for(const auto& p:z.centers_xz)
-                    bins[{static_cast<int>(std::floor(p.first/reach)),
-                          static_cast<int>(std::floor(p.second/reach))}].push_back(p);
-                for(const auto& p:x.centers_xz){
-                    const int ix=static_cast<int>(std::floor(p.first/reach));
-                    const int iz=static_cast<int>(std::floor(p.second/reach));
-                    for(int i=ix-1;i<=ix+1;++i)for(int j=iz-1;j<=iz+1;++j){
-                        const auto bin=bins.find({i,j});
-                        if(bin==bins.end())continue;
-                        for(const auto& q:bin->second)
-                            if(std::abs(p.first-q.first)<reach-1e-7 &&
-                               std::abs(p.second-q.second)<reach-1e-7)return true;
-                    }
+    double low_a=a.bottom_m,low_b=b.bottom_m;
+    std::size_t ia=0,ib=0;
+    const double reach=(sa+sb)*0.5;
+    while(ia<a.slices.size()&&ib<b.slices.size()){
+        const auto& x=a.slices[ia];const auto& z=b.slices[ib];
+        if(low_a<z.head-1e-7&&low_b<x.head-1e-7){
+            std::map<std::pair<int,int>,std::vector<std::pair<double,double>>> bins;
+            for(const auto& p:z.centers_xz)
+                bins[{static_cast<int>(std::floor(p.first/reach)),
+                      static_cast<int>(std::floor(p.second/reach))}].push_back(p);
+            for(const auto& p:x.centers_xz){
+                const int ix=static_cast<int>(std::floor(p.first/reach));
+                const int iz=static_cast<int>(std::floor(p.second/reach));
+                for(int i=ix-1;i<=ix+1;++i)for(int j=iz-1;j<=iz+1;++j){
+                    const auto bin=bins.find({i,j});
+                    if(bin==bins.end())continue;
+                    for(const auto& q:bin->second)
+                        if(std::abs(p.first-q.first)<reach-1e-7&&
+                           std::abs(p.second-q.second)<reach-1e-7)return true;
                 }
             }
-            low_b=z.head;
-            if(low_b>=x.head-1e-7)break;
         }
-        low_a=x.head;
+        // Advancing only the lower ending band skips exclusively pairs
+        // with zero vertical overlap. Touching prisms own no common volume.
+        if(x.head<=z.head){low_a=x.head;++ia;}
+        if(z.head<=x.head){low_b=z.head;++ib;}
     }
     return false;
 }
@@ -884,7 +946,11 @@ public:
                 // basin must not stay forever unable to absorb its own
                 // wet arrivals due to probing the solid at its C(0) level.
                 if(basin.g20.initialized){
-                    if(!g20_parcel_contact(basin,parcel,receiver.head(),revision,sample)){
+                    G20ContactEvidence evidence;
+                    const bool contact=g20_parcel_contact(basin,parcel,receiver.head(),revision,sample,&evidence);
+                    ++basin.g20_intake_attempts[static_cast<std::size_t>(evidence.reason)];
+                    basin.g20_intake_queries+=evidence.probes;
+                    if(!contact){
                         ++survey_reasons_["g20_intake_contact_rejected"];
                         continue;
                     }
@@ -1153,8 +1219,11 @@ public:
         }
         process_g20_interfaces(dt,revision,sample);
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
+            // A natural merge above can retire a demanded donor this tick.
+            // Check identity before dereferencing the erased Core owner.
+            if(!basins_.contains(it->first)){it=demanded_owners.erase(it);continue;}
             const auto& owner=core_.reservoir(it->first);
-            if(!basins_.contains(it->first)||owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
+            if(owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -2062,8 +2131,10 @@ private:
         auto& a=basins_.at(key.first);auto& b=basins_.at(key.second);
         const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
         if(ra.material!=rb.material||std::abs(ra.head()-rb.head())>0.02||
-           proof.state!=GeometryState::Free||proof.area_m2<=0||proof.wet_sections==0||
-           a.revision!=rev||b.revision!=rev)return false;
+           proof.state!=GeometryState::Free||proof.area_m2<=0||proof.wet_sections==0)return false;
+        // Non-intersecting edits preserve older local certificates by design.
+        // The live wet section above is always reproved at rev; dirty owners
+        // were excluded by the caller. Record both certificate revisions.
         std::vector<Basin> patches;
         for(const auto& id:{key.first,key.second}){
             if(auto it=g20_merged_patches_.find(id);it!=g20_merged_patches_.end())
@@ -2083,7 +2154,8 @@ private:
         const Id survivor=key.first,donor=key.second;
         r14::G20MergeReceipt receipt;
         receipt.owner_a=survivor;receipt.owner_b=donor;receipt.material=ra.material;
-        receipt.revision=rev;receipt.head_a=ra.head();receipt.head_b=rb.head();
+        receipt.revision=rev;receipt.geometry_revision_a=a.revision;receipt.geometry_revision_b=b.revision;
+        receipt.head_a=ra.head();receipt.head_b=rb.head();
         receipt.wet_area_m2=proof.area_m2;receipt.sections=sections;
         receipt.wet_sections=proof.wet_sections;receipt.probes=proof.probes;
         receipt.litres_a=ra.litres;receipt.litres_b=rb.litres;
@@ -2099,6 +2171,8 @@ private:
         }
         core_.merge_finite_owners(survivor,donor,std::move(capacity),rev);
         g20_accumulate_provenance(survivor,donor);
+        for(std::size_t i=0;i<a.g20_intake_attempts.size();++i)a.g20_intake_attempts[i]+=b.g20_intake_attempts[i];
+        a.g20_intake_queries+=b.g20_intake_queries;
         retired_basins_[survivor].push_back(b);
         if(auto it=retired_basins_.find(donor);it!=retired_basins_.end()){
             auto& history=retired_basins_[survivor];

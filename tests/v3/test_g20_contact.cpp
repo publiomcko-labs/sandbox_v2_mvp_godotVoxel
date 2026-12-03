@@ -33,5 +33,22 @@ int main(){
     };
     assert(!g20_parcel_contact(b,p,0.08,7,wall));
     assert(!g20_parcel_contact(b,p,0.08,8,floor));
-    std::cout<<"G20_3_LOWER_SURFACE_INTAKE_PASS\n";
+    // The actual lower flank of a wide ellipsoid can reach the column
+    // even though its lower centre is outside the unchanged 50cm reach.
+    p.position_m={0.8,0.25,0};p.half_axes_m={0.8,0.2,0.15};
+    G20ContactEvidence evidence;
+    assert(g20_parcel_contact(b,p,0.08,7,floor,&evidence));
+    assert(evidence.reason==G20ContactReason::Accepted&&evidence.probes>0);
+    auto flank_wall=[](Vec3 at,std::uint64_t)->std::optional<double>{
+        return at.x>0.2&&at.x<0.3?-1.0:at.y;
+    };
+    assert(!g20_parcel_contact(b,p,0.08,7,flank_wall,&evidence));
+    assert(evidence.reason==G20ContactReason::Solid);
+    p.position_m.x=8;
+    assert(!g20_parcel_contact(b,p,0.08,7,floor,&evidence));
+    assert(evidence.reason==G20ContactReason::Footprint&&evidence.probes==0);
+    p.position_m.y=2;
+    assert(!g20_parcel_contact(b,p,0.08,7,floor,&evidence));
+    assert(evidence.reason==G20ContactReason::Height&&evidence.probes==0);
+    std::cout<<"G20_3_LOWER_SURFACE_INTAKE_PASS\\n";
 }

@@ -668,6 +668,11 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
                 b.g20_formed_sim_s-b.g20.started_sim_s:0.0;
             item["g20_capacity_saturated"]=reservoir.litres>=reservoir.capacity.maximum();
+            Dictionary intake_attempts;
+            for(std::size_t i=0;i<b.g20_intake_attempts.size();++i)
+                intake_attempts[sandbox::rpl::g20_contact_names[i]]=static_cast<int64_t>(b.g20_intake_attempts[i]);
+            item["g20_intake_attempts"]=intake_attempts;
+            item["g20_intake_sdf_queries"]=static_cast<int64_t>(b.g20_intake_queries);
             Array r14_mouths;
             for(const auto& proof:b.r14_outlets){
                 Dictionary detail;
@@ -844,6 +849,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             last_merge["owner_b"]=String::utf8(m->owner_b.c_str());
             last_merge["material"]=String::utf8(m->material.c_str());
             last_merge["revision"]=static_cast<int64_t>(m->revision);
+            last_merge["geometry_revision_a"]=static_cast<int64_t>(m->geometry_revision_a);
+            last_merge["geometry_revision_b"]=static_cast<int64_t>(m->geometry_revision_b);
             last_merge["head_a_m"]=m->head_a;last_merge["head_b_m"]=m->head_b;
             last_merge["wet_area_m2"]=m->wet_area_m2;
             last_merge["section_count"]=static_cast<int64_t>(m->sections);
