@@ -31,8 +31,22 @@ jobs:
         working-directory: g20-saturation-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference='Stop'
-          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl3_g20_target_chain_gpu.gd examples scripts/bootstrap-windows.ps1
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples scripts/bootstrap-windows.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Runtime sources differ' }
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- godot/tests/rpl2_gpu_smoke.gd
+          if ($LASTEXITCODE -ne 0) { throw 'Original fixture differs' }
+          # Diagnostic files were added after the compiled runtime. Pin their
+          # actual reviewed blobs separately; do not demand they existed at build time.
+          $fixturePins=@{
+            'godot/tests/rpl3_g20_target_chain_gpu.gd'='8e6877dd43535a546603ef0625df9c8b3e762e43'
+            'godot/tests/rpl3_g20_saturation_probe_gpu.gd'='5bd91a14218b966758bc7f620d515fa305fab884'
+            'scripts/g20-saturation-probe-gpu.ps1'='24adeb59a096acd89360f2accca2e3edf3024d3a'
+          }
+          foreach ($entry in $fixturePins.GetEnumerator()) {
+            $actual=git hash-object --path=$($entry.Key) $entry.Key
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $entry.Value) { throw "Diagnostic fixture mismatch: $($entry.Key)" }
+          }
+          Write-Host 'G20_DIAGNOSTIC_FIXTURE_PIN_PASS'
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
           if ($pin.source_sha -ne $env:G20_RUNTIME_SHA) { throw 'Source pin mismatch' }
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
