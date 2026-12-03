@@ -14,3 +14,6 @@ Contato inferior Action47130645818 GCC/MSVC PASS; G20.2 normal demand/overflow A
 
 ## Checkpoint 4 — capacidade local e interfaces geométricas
 Split histórico Action47131381196 GCC PASS: 20000L, revision9, dois reservatórios. Implementada janela local canônica 24 células XZ (9m), ativada por continuação larga e aproximadamente nivelada comprovada (não por horizonte sozinho); faces conhecidas explicitamente virtuais, cota local distinta de cota fechada, capacidade amostrada sem emitir; nenhuma largura fictícia. Proteção contra nova capacidade sobreposta e região de scheduling não bloqueia outro componente. Teste novo vale amplo e prefixo local; transferência/merge automático ainda não integrados. Aguardar Actions e corrigir regressões antes de aprovação.
+
+## Correção do gate de formação local
+Checkpoint869432d0: Action47132467792 GCC/MSVC PASS local 11469L,192 faces,30cm; G20.2 Action47132467743 GCC/MSVC PASS. Integrador47132468077 FAIL plano infinito formou owner; topologia47132467881 FAIL merge no prazo após partição prematura em corredor. Critério local agora exige faixa conhecida de 8 cruzamentos adjacentes (3m) e rocha transversal conhecida em ambos lados; não transforma plano ilimitado/canal estreito em retenção. Testes originais mantidos.

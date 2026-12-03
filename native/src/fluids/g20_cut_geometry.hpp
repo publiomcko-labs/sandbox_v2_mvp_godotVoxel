@@ -376,10 +376,21 @@ bool g20_wide_continuation(const G20Flood& f,std::uint64_t rev,
         int count=0,prev=std::numeric_limits<int>::min(),first=0;
         for(int t:positions){
             if(count==0 || t!=prev+1){count=1;first=t;}else ++count;
-            prev=t;if(count<4)continue;
+            prev=t;if(count<8)continue;
             const auto [level,axis,fixed,dir]=key;
+            // A plane with no transverse banks does not become a pond.
+            // Require actual known rock on both transverse sides of the
+            // investigated valley, not a rectangle clipping the flow.
+            const double span=(f.radius+1)*f.spacing;
+            const double y=f.bottom+f.levels[static_cast<std::size_t>(level)]*0.01-g20_cut_margin;
+            const Vec3 center{f.anchor.x,y,f.anchor.z};
+            const Vec3 side=axis==0?Vec3{0,0,span}:Vec3{span,0,0};
+            const auto bank_a=cache.at(center-side,rev,sdf);
+            const auto bank_b=cache.at(center+side,rev,sdf);
+            if(!bank_a||!bank_b)return false;
+            if(*bank_a>0 || *bank_b>0)continue;
             bool known=true;
-            for(int offset:{0,1,3}){
+            for(int offset:{0,3,7}){
                 const int v=first+offset;
                 const DomainCell a=axis==0?DomainCell{fixed,level,v}:DomainCell{v,level,fixed};
                 const Vec3 in=f.world(a);
