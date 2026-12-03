@@ -3,6 +3,9 @@ on:
   push:
     branches: [exp/v3-reservoir-parcels]
     paths:
+      - 'native/src/fluids/rpl3_temporal_retention.hpp'
+      - 'native/src/fluids/rpl1_motion.hpp'
+      - 'native/src/fluids/rpl2_basins.hpp'
       - '.github/workflows/rpl3-cold-focal.yml'
       - 'tests/v3/test_rpl3_cold.cpp'
   workflow_dispatch:
