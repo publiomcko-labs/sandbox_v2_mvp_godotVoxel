@@ -278,6 +278,28 @@ static void recertify_edited_surplus(){
             result=progress.tracked({0,0.45,0},nullptr,rev,sdf,cache,target,owned);
             if(result.certified())break;
         }
+        if(!result.certified()||result.domain.capacity.empty()||
+           result.domain.capacity.back().litres<owned){
+            const auto& w=progress.surcharge;
+            std::cerr<<"G21_REMAP_WITNESS revision="<<rev<<" target="<<target
+                <<" owned="<<owned<<" capacity="<<(result.domain.capacity.empty()?0:result.domain.capacity.back().litres)
+                <<" state="<<result.status<<" work="<<w.state<<" top="<<w.base_top
+                <<" depth="<<w.depth<<" from="<<w.escape_from.x<<","<<w.escape_from.y<<","<<w.escape_from.z
+                <<" to="<<w.escape_to.x<<","<<w.escape_to.y<<","<<w.escape_to.z
+                <<" rock="<<w.rock_edges<<" physical="<<w.physical_edges
+                <<" bank="<<w.lateral_columns<<" paths="<<result.domain.spill_paths.size()<<"\n";
+            for(const auto& path:result.domain.spill_paths){
+                std::cerr<<"G21_REMAP_PATH";
+                for(const auto& p:path)std::cerr<<" ("<<p[0]<<","<<p[1]<<","<<p[2]<<")";
+                std::cerr<<"\n";
+            }
+            if(!result.domain.slices.empty()){
+                std::cerr<<"G21_REMAP_PRIOR";
+                for(const auto& [x,z]:result.domain.slices.back().centers_xz)
+                    std::cerr<<" ("<<x<<","<<z<<")";
+                std::cerr<<"\n";
+            }
+        }
         assert(result.certified()&&result.domain.physical_sill);
         return result.domain;
     };
