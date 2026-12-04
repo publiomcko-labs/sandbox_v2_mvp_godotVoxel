@@ -49,6 +49,12 @@ public:
     const_iterator end()const{return read().end();}
     iterator begin(){return write().begin();}
     iterator end(){return write().end();}
+    void push_back(const Storage::value_type& value){write().push_back(value);}
+    void push_back(Storage::value_type&& value){write().push_back(std::move(value));}
+    void reserve(std::size_t n){write().reserve(n);}
+    void clear(){data_.reset();}
+    const Storage::value_type& front()const{return read().front();}
+    const Storage::value_type& back()const{return read().back();}
     template<class... Args> void emplace_back(Args&&... args){
         write().emplace_back(std::forward<Args>(args)...);
     }
