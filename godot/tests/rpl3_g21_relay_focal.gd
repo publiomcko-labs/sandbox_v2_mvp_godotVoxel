@@ -15,6 +15,8 @@ var _b_history:Dictionary={}
 var _c_arrived:int=0
 var _source_closed:bool=false
 var _surface:bool=false
+var _route_certificates:Dictionary={}
+var _route_first_seen:Dictionary={}
 
 func _source_emission(s:Dictionary)->int:
     var n:int=0
@@ -86,6 +88,13 @@ func _observe(s:Dictionary,phase:String)->Dictionary:
     # geographic selector is empty. Do not change the original gate.
     var owners:Array=[]
     for owner:Dictionary in s.get("basins",[]):
+        var cut:Dictionary=owner.get("g20_cut",{})
+        var proof:Array=owner.get("r14_sill_candidates",[])
+        var receipt_key:String=str(owner.get("id",""),"@",owner.get("revision",0),":",owner.get("surface_generation",0))
+        if bool(cut.get("physical_sill",false)) and not _route_certificates.has(receipt_key):
+            _route_certificates[receipt_key]={"sim_s":s.get("g20_simulated_seconds",0.0),"phase":phase,
+                "id":owner.get("id",""),"center":owner.get("center",Vector3.ZERO),
+                "revision":owner.get("revision",0),"cut":cut,"sill_candidates":proof}
         owners.append({"id":owner.get("id",""),"center":owner.get("center",Vector3.ZERO),
             "litres":owner.get("litres",0),"retention":owner.get("relay_retention_litres",0),
             "capacity":owner.get("capacity_litres",0),"head":owner.get("head_m",0.0),
@@ -93,16 +102,43 @@ func _observe(s:Dictionary,phase:String)->Dictionary:
             "dirty":owner.get("geometry_dirty",true),"state":owner.get("r14_certification_state",""),
             "physical_sill":owner.get("g20_cut",{}).get("physical_sill",false),
             "relay":owner.get("relay_litres",0),"attempts":owner.get("relay_attempts",0),
-            "queries":owner.get("relay_sdf_queries",0)})
+            "queries":owner.get("relay_sdf_queries",0),
+            "radius_cells":cut.get("rectangle_radius_cells",0),
+            "closed_cm":cut.get("closed_cm",0),"open_cm":cut.get("open_cm",-1),
+            "received":owner.get("received_litres",0),
+            "from":owner.get("received_from_outlet_litres",{})})
+    # Observational receipts only; the same native snapshot already used
+    # by the gate. No extra SDF queries, no change to physics or selectors.
+    var mouths:Array=[]
+    for o:Dictionary in s.get("openings",[]):
+        mouths.append({"id":o.get("id",""),"source":o.get("source",""),
+            "revision":o.get("revision",0),"reason":o.get("reason",""),
+            "sill":o.get("sill_m",0.0),"throat":o.get("throat",Vector3.ZERO),
+            "exit":o.get("exit",Vector3.ZERO),"relay":o.get("relay_litres",0),
+            "remap":o.get("topology_remap_litres",0),"emitted":o.get("emitted_litres",0),
+            "internal":o.get("r14_uncrossed_internal_litres",0)})
+    var route_mobile:Dictionary={}
+    for parcel:Dictionary in s.get("parcels",[]):
+        var origin:String=String(parcel.get("source_opening",""))
+        route_mobile[origin]=int(route_mobile.get(origin,0))+int(parcel.get("litres",0))
+        if int(parcel.get("relay_hops",0))>0 and not _route_first_seen.has(origin):
+            # This is the first observed post-relay position, not a
+            # claim to have observed the exact native birth tick.
+            _route_first_seen[origin]={"sim_s":s.get("g20_simulated_seconds",0.0),
+                "phase":phase,"parcel":parcel}
+    report["g21_route_certificates"]=_route_certificates
+    report["g21_route_first_seen"]=_route_first_seen
     var step:Dictionary=runtime.last_rpl2_step
     var entry:Dictionary={"phase":phase,"sim_s":s.get("g20_simulated_seconds",0.0),
-        "b":b,"c":c,"owners":owners,"b_emitted_litres":emitted,"b_relay_litres":outlet_relay,
+        "b":b,"c":c,"owners":owners,"mouths":mouths,"route_mobile_litres":route_mobile,"b_emitted_litres":emitted,"b_relay_litres":outlet_relay,
         "b_internal_return_litres":internal,"b_peak_relay_litres":_peak_relay,
         "b_active_or_pending":active,"c_from_b_litres":_c_arrived,
         "source_emitted":_source_emission(s),"mobile_litres":s.get("parcel_litres",0),
         "mass_balance_litres":baseline-int(s.get("reservoir_litres",0))-int(s.get("parcel_litres",0)),
         "remap_pending":step.get("relay_remap_pending",0),"relay_index_builds":step.get("relay_index_builds",0),
         "relay_litres_tick":step.get("relay_litres",0),"relay_count_tick":step.get("relay_count",0),
+        "topology_remap_litres_tick":step.get("topology_remap_litres",0),
+        "remap_visits":step.get("relay_remap_visits",0),
         "parcels":s.get("parcels",[]).size(),"ledger_exact":s.get("ledger_exact",false),
         "fps":Engine.get_frames_per_second(),"motion_ms":step.get("rpl3_motion_ms",0.0),
         "step_ms":step.get("rpl3_step_ms",0.0),"sdf_queries":step.get("sdf_queries",0),
