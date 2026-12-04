@@ -28,6 +28,10 @@ struct G20ContactEvidence {
     G20ContactReason reason=G20ContactReason::Invalid;
     std::uint64_t probes=0;
 };
+struct G20PublicationBlock {
+    std::uint64_t revision=0,generation=0;
+    std::map<Id,std::pair<std::uint64_t,bool>> blockers;
+};
 struct Basin {
     Id id;
     Vec3 anchor;
@@ -52,6 +56,7 @@ struct Basin {
     std::uint64_t relay_count=0,relay_partial_count=0,relay_attempts=0,relay_sdf_queries=0;
     std::uint64_t relay_occupancy_cache_hits=0;
     std::size_t relay_cursor=0;
+    std::optional<G20PublicationBlock> publication_block;
 };
 // Keep the geometric curve for real remap/discharge. The arrival
 // limit is the lowest physical sill, not the last certified knot.
@@ -214,13 +219,17 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
 // The test deliberately rejects an uncertain overlapping footprint rather
 // than summing two independently integrated curves over common space.
 inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,double sa,
-        const sandbox::fluids::DomainCertificate& b,double sb){
+        const sandbox::fluids::DomainCertificate& b,double sb,
+        double cap_a=std::numeric_limits<double>::infinity(),
+        double cap_b=std::numeric_limits<double>::infinity()){
     double low_a=a.bottom_m,low_b=b.bottom_m;
     std::size_t ia=0,ib=0;
     const double reach=(sa+sb)*0.5;
     while(ia<a.slices.size()&&ib<b.slices.size()){
         const auto& x=a.slices[ia];const auto& z=b.slices[ib];
-        if(low_a<z.head-1e-7&&low_b<x.head-1e-7){
+        const double high_a=std::min(x.head,cap_a),high_b=std::min(z.head,cap_b);
+        if(low_a>=cap_a-1e-7||low_b>=cap_b-1e-7)break;
+        if(low_a<high_b-1e-7&&low_b<high_a-1e-7){
             std::map<std::pair<int,int>,std::vector<std::pair<double,double>>> bins;
             for(const auto& p:z.centers_xz)
                 bins[{static_cast<int>(std::floor(p.first/reach)),
@@ -239,8 +248,8 @@ inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,doub
         }
         // Advancing only the lower ending band skips exclusively pairs
         // with zero vertical overlap. Touching prisms own no common volume.
-        if(x.head<=z.head){low_a=x.head;++ia;}
-        if(z.head<=x.head){low_b=z.head;++ib;}
+        if(high_a<=high_b){low_a=high_a;++ia;}
+        if(high_b<=high_a){low_b=high_b;++ib;}
     }
     return false;
 }
@@ -809,7 +818,22 @@ public:
             if(progress.revision!=revision || !basins_.contains(bid) ||
                dirty_basins_.contains(bid))continue;
             const auto& owner=core_.reservoir(bid);
-            if(basins_.at(bid).geometry.physical_sill)continue;
+            const auto& basin=basins_.at(bid);
+            if(basin.geometry.physical_sill)continue;
+            if(basin.publication_block){
+                const auto& block=*basin.publication_block;
+                bool unchanged=block.revision==revision&&block.generation==basin.surface_generation;
+                for(const auto& [other,stamp]:block.blockers){
+                    const auto found=basins_.find(other);
+                    if(found==basins_.end()){unchanged=false;break;}
+                    const auto& stored=core_.reservoir(other);
+                    const bool above=stored.litres>g21_retention_limit(found->second,stored);
+                    if(found->second.surface_generation!=stamp.first||above!=stamp.second||dirty_basins_.contains(other)){
+                        unchanged=false;break;
+                    }
+                }
+                if(unchanged)continue;
+            }
             if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))
                 demanded_owners.emplace(bid,0);
         }
@@ -1378,8 +1402,7 @@ public:
             r14_shared_cache_.next_frame(1800);
             auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_);
             g20_last_cut_=progress.diagnostic(r14_shared_cache_);
-            basin.g20=g20_last_cut_;
-            basin.r14_status=survey.status;
+            // The latest search receipt is not the installed owner.
             basin.r14_pending_fronts=survey.pending_fronts;
             basin.r14_rectangle_radius=survey.rectangle_radius;
             basin.r14_sdf_queries=survey.queries;
@@ -1398,19 +1421,53 @@ public:
                     if(cert.slices[i].centers_xz!=basin.geometry.slices[i].centers_xz)
                         same_prefix=false;
             }
+            const bool spill_ready=survey.certified()&&cert.physical_sill&&g20_last_cut_.refined&&
+                std::any_of(survey.candidates.begin(),survey.candidates.end(),[&](const r14::SillProof& p){
+                    return p.accepted&&p.flow_area_m2>0&&p.flow_width_m>0&&
+                        p.candidate<cert.spill_edges.size()&&p.candidate<cert.spill_exits.size()&&
+                        p.candidate<cert.spill_paths.size()&&cert.spill_paths[p.candidate].size()>=2&&
+                        std::abs(p.sill_m-cert.spill_head_m)<1e-7;
+                });
+            double retention_top=std::numeric_limits<double>::infinity();
+            if(spill_ready&&cert.certified()&&cert.capacity.size()>=2){
+                std::vector<CapacityPoint> knots;
+                for(const auto& point:cert.capacity)knots.push_back({point.head_m,point.litres});
+                if(receiver.litres<=Capacity(std::move(knots)).volume_at(cert.spill_head_m))
+                    retention_top=cert.spill_head_m;
+            }
             bool overlaps_owner=false;
-            if(strict_extension)for(const auto& [other,owned]:basins_){
-                if(other!=bid && g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m)){
-                    overlaps_owner=true;break;
+            G20PublicationBlock rejected;rejected.revision=revision;rejected.generation=basin.surface_generation;
+            if(strict_extension || (survey.certified()&&same_prefix))for(const auto& [other,owned]:basins_){
+                if(other==bid||!g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m))continue;
+                const auto& stored=core_.reservoir(other);
+                const bool above=stored.litres>g21_retention_limit(owned,stored);
+                // Spill proof includes dry clearance above the operative sill.
+                // Those prisms are not retained water ownership. Keep the full
+                // overlap veto for dirty/overfull owners; otherwise compare
+                // conservative retained ranges. Never shrink either curve.
+                double other_top=std::numeric_limits<double>::infinity();
+                if(std::isfinite(retention_top)&&owned.geometry.physical_sill&&
+                   !dirty_basins_.contains(other)&&!above)other_top=owned.geometry.spill_head_m;
+                if(!dirty_basins_.contains(other)&&!above&&std::isfinite(retention_top)&&
+                   !g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m,
+                                        retention_top,other_top)){
+                    ++survey_reasons_["g21_dry_clearance_overlap_only"];
+                    continue;
                 }
+                overlaps_owner=true;
+                rejected.blockers.emplace(other,std::make_pair(owned.surface_generation,above));
             }
             if(overlaps_owner)++survey_reasons_["g20_capacity_overlap_pending"];
+            const bool compatible=(strict_extension || (survey.certified()&&same_prefix));
             if(!overlaps_owner && (survey.retained_certified()||survey.certified()) && cert.certified() &&
-               (strict_extension || (survey.certified()&&same_prefix)) &&
+               compatible && (!cert.physical_sill||spill_ready) &&
                cert.capacity.back().litres>=receiver.litres){
                 std::vector<CapacityPoint> knots;
                 for(const auto& point:cert.capacity)knots.push_back({point.head_m,point.litres});
                 core_.revise_capacity(bid,Capacity(std::move(knots)),revision);
+                basin.g20=g20_last_cut_;
+                basin.r14_status=survey.status;
+                basin.publication_block.reset();
                 basin.geometry=cert;
                 basin.spill_m=cert.spill_head_m;
                 basin.r14_outlets=survey.candidates;
@@ -1427,8 +1484,25 @@ public:
                         if(it->second==bid)it=r14_pending_owner_.erase(it);else ++it;
                     }
                 }
-            }else if(cert.capacity.size()>basin.geometry.capacity.size()){
-                ++survey_reasons_["r14_retained_prefix_not_compatible"];
+            }else{
+                if(cert.capacity.size()>basin.geometry.capacity.size())
+                    ++survey_reasons_["r14_retained_prefix_not_compatible"];
+                basin.r14_status=survey.status;
+                if(survey.certified()){
+                    basin.r14_status=overlaps_owner?"PENDING_G20_RETAINED_OVERLAP":
+                        !compatible?"PENDING_G20_PREFIX_CONFLICT":
+                        cert.physical_sill&&!spill_ready?"PENDING_G20_MOUTH_INSTALLATION":
+                        "PENDING_G20_PUBLICATION";
+                    // An immutable rejected receipt cannot improve on a timer.
+                    // Revisit on revision or implicated geometry/overfull change.
+                    basin.publication_block=std::move(rejected);
+                }
+                basin.g20=g20_last_cut_;
+                basin.g20.state=basin.r14_status;
+                basin.g20.physical_sill=basin.geometry.physical_sill;
+                basin.g20.physical_sill_m=basin.geometry.physical_sill?basin.geometry.spill_head_m:0;
+                basin.g20.certified_top_m=basin.geometry.top_m;
+                basin.g20.capacity_litres=receiver.capacity.maximum();
             }
             }
         }

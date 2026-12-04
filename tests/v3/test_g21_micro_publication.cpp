@@ -22,7 +22,7 @@ struct G21RuntimeFixture {
         r.capacity=Capacity(std::move(knots));w.core_.add_reservoir(r);
         const Id id=b.id;assert(w.basins_.emplace(id,std::move(b)).second);
     }
-    static bool exercise(bool overlap){
+    static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto b=retained("micro",0,0,.09,4);
@@ -33,13 +33,13 @@ struct G21RuntimeFixture {
         sandbox::fluids::DomainFootprint upper;
         upper.head=.34;upper.connected_volume=101;upper.centers_xz={{0,0}};
         if(overlap){
-            auto neighbor=retained("neighbor",.375,.09,.34,30);
+            auto neighbor=retained("neighbor",.375,dry_only?.10:.09,.34,30);
             assert(!g20_domains_overlap(b.geometry,b.spacing_m,neighbor.geometry,neighbor.spacing_m));
             upper.centers_xz.emplace_back(.375,0);
             candidate.slices.push_back(upper);
             assert(g20_domains_overlap(candidate,b.spacing_m,neighbor.geometry,neighbor.spacing_m));
             insert(w,std::move(neighbor),10);
-        }else{
+        }else if(!missing_mouth){
             // Isolate the other rejection: a newly investigated lower knot
             // is not identical to the committed prefix.
             candidate.capacity[1].litres=5;
@@ -62,6 +62,7 @@ struct G21RuntimeFixture {
         path.proof.sill_m=.10;path.proof.flow_y=.24;path.proof.flow_area_m2=.04;
         path.proof.flow_width_m=.5;path.saddle=candidate.spill_edges[0];
         path.exit=candidate.spill_exits[0];path.path=candidate.spill_paths[0];
+        if(missing_mouth){candidate.slices.push_back(upper);progress.geometry.retained=candidate;path.proof.flow_area_m2=0;path.proof.flow_width_m=0;}
         progress.geometry.certified_mouths.push_back(path);
         auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
             return rev==7?std::optional<double>(100.):std::nullopt;
@@ -69,8 +70,22 @@ struct G21RuntimeFixture {
         for(int i=0;i<8;++i)assert(w.step(.05,7,air).ledger_exact);
         const auto& out=w.basins().at("micro");
         assert(w.core().reservoir("micro").litres==4);
+        if(dry_only){
+            assert(w.core().reservoir("micro").capacity.maximum()==101);
+            assert(out.geometry.physical_sill&&out.outlets.size()==1);
+            assert(out.r14_status=="SPILL_CERTIFIED"&&out.g20.physical_sill);
+            assert(w.core().opening(out.outlets.front()).geometry.wet_connection_certified);
+            assert(w.g20_owner_progress_.count("micro")==0);
+            std::size_t probes=0;
+            auto counted=[&](Vec3 p,std::uint64_t rev){++probes;return air(p,rev);};
+            for(int i=0;i<100;++i)assert(w.step(.05,7,counted).ledger_exact);
+            assert(probes==0);
+            std::cout<<"G21_MICRO_DRY_CLEARANCE_PASS stored=4 capacity=101 outlets=1 idle_queries=0\n";
+            return true;
+        }
         assert(w.core().reservoir("micro").capacity.maximum()==4);
         assert(!out.geometry.physical_sill&&out.outlets.empty());
+        assert(w.survey_reasons().at("r14_retained_owner_resumes")==1);
         const bool coherent=out.r14_status!="SPILL_CERTIFIED"&&!out.g20.physical_sill&&
             out.g20.capacity_litres==4;
         std::cout<<"G21_MICRO_PUBLICATION case="<<(overlap?"overlap":"prefix")
@@ -84,6 +99,8 @@ struct G21RuntimeFixture {
 int main(){
     const bool prefix=G21RuntimeFixture::exercise(false);
     const bool overlap=G21RuntimeFixture::exercise(true);
-    if(!prefix||!overlap){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    const bool dry=G21RuntimeFixture::exercise(true,true);
+    const bool mouth=G21RuntimeFixture::exercise(false,false,true);
+    if(!prefix||!overlap||!dry||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
