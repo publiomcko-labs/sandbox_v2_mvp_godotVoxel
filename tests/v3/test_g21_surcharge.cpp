@@ -66,7 +66,39 @@ static void lateral_escape_and_bank(){
         ready=growth.advance(cert,{0,0,0},g20_horizontal_spacing,8,bank,next);
     }
     assert(ready&&growth.lateral_columns>0&&growth.rock_edges>0);
+    G21SurchargeWork sliced;RevisionCache sliced_cache(8);
+    bool resumed=false,saw_limit=false;
+    for(int i=0;i<100&&!resumed;++i){
+        sliced_cache.next_frame(i==0?1:1800);
+        if(i==1)sliced.layer.max_nodes=1;
+        resumed=sliced.advance(cert,{0,0,0},g20_horizontal_spacing,8,bank,sliced_cache);
+        if(sliced.state=="PENDING_LATERAL_WORK_LIMIT"){
+            saw_limit=true;assert(!sliced.blocked);
+        }
+    }
+    assert(resumed&&saw_limit);
     auto extended=cert;growth.commit(extended);
+    // Curved exterior route: initial straight rays hit rock.
+    G20Flood band;band.anchor={0,0,0};band.bottom=0.30;band.levels={10};
+    band.visited={{0,0,0},{1,0,0}};
+    band.parents.emplace(DomainCell{1,0,0},DomainCell{0,0,0});
+    auto bend=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=9)return std::nullopt;
+        const double a=std::min({p.x+0.25,0.98-p.x,0.23-std::abs(p.z)});
+        const double b=std::min({p.z+0.23,0.98-p.z,0.23-std::abs(p.x-0.75)});
+        const double c=std::min({p.x-0.52,3.0-p.x,0.23-std::abs(p.z-0.75)});
+        const double floor=(p.x>0.18&&p.x<0.57&&std::abs(p.z)<0.24)?0.20:0.0;
+        return std::min(p.y-floor,std::max({a,b,c}));
+    };
+    G21LateralEscapeWork curved;
+    RevisionCache curve_cache(9);bool route=false;
+    for(int i=0;i<160&&!route&&!curved.exhausted;++i){
+        curve_cache.next_frame(1800);
+        route=curved.advance(cert,band,{1,0,0},{2,0,0},9,bend,curve_cache,true);
+    }
+    assert(route&&curved.proved&&curved.extended_turns>0);
+    assert(curved.proved->proof.sill_m>=0.19);
+    std::cout<<"G21_CURVED_LATERAL_ESCAPE_PASS turns="<<curved.extended_turns<<"\\n";
     assert(extended.slices.back().centers_xz.size()>cert.slices.back().centers_xz.size());
     assert(r14_same_retained_prefix(cert,extended));
     std::cout<<"G21_LATERAL_ESCAPE_BANK_PASS columns="<<growth.lateral_columns<<"\\n";

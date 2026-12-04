@@ -437,16 +437,53 @@ struct G21LateralEscapeWork {
     std::size_t attempt=0;
     bool exhausted=false;
     std::optional<G20PhysicalPath> proved;
+    // Continue connected exterior search on demand after local rays.
+    // These nodes are never credited as retained volume.
+    std::vector<DomainCell> search_queue;
+    std::map<DomainCell,DomainCell> search_parents;
+    std::set<DomainCell> search_seen;
+    std::size_t search_cursor=0,search_edge=0,extended_turns=0;
+    bool search_seeded=false;
     template<class Sampler>
     bool advance(const DomainCertificate& cert,const G20Flood& band,
-            DomainCell from,DomainCell to,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+            DomainCell from,DomainCell to,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+            bool extended=false){
         if(proved)return true;
         if(exhausted)return false;
         constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},DomainCell{-1,0,0},
             DomainCell{0,0,1},DomainCell{0,0,-1}};
-        // This local candidate set does not prove the absence of other
-        // routes. Exhaustion leaves the upper band uncertified.
-        while(attempt<16){
+        if(extended&&!search_seeded){
+            search_seeded=true;search_queue.push_back(to);search_seen.insert(to);
+        }
+        std::size_t work=0;
+        while(work<32){
+            if(attempt>=16){
+                if(!extended){exhausted=true;return false;}
+                if(search_cursor>=search_queue.size()){exhausted=true;return false;}
+                ++extended_turns;
+                const auto current=search_queue[search_cursor];
+                for(;search_edge<dirs.size()&&work<32;++search_edge,++work){
+                    const auto dir=dirs[search_edge];
+                    const DomainCell n{current.x+dir.x,0,current.z+dir.z};
+                    if(search_seen.contains(n)||band.visited.contains(n))continue;
+                    const auto p=band.world(current),q=band.world(n);
+                    const int count=std::max(1,static_cast<int>(std::ceil(band.spacing/0.0625)));
+                    bool clear=true;
+                    for(int j=1;j<=count;++j){
+                        const auto v=cache.at(p+(q-p)*(static_cast<double>(j)/count),rev,sdf);
+                        if(!v)return false;
+                        if(*v<=g20_cut_margin){clear=false;break;}
+                    }
+                    if(clear&&search_seen.insert(n).second){
+                        search_parents.emplace(n,current);search_queue.push_back(n);
+                    }
+                }
+                if(search_edge<dirs.size())return false;
+                ++search_cursor;search_edge=0;attempt=0;
+                if(search_cursor>=search_queue.size()){exhausted=true;return false;}
+                continue;
+            }
+            ++work;
             if(paths.empty()){
                 if(exterior.path.empty()){
                     std::vector<Vec3> route{band.world(from)};
@@ -465,10 +502,22 @@ struct G21LateralEscapeWork {
                         route.push_back(band.world(inside));
                     }
                     std::reverse(route.begin(),route.end());
-                    const auto q=band.world(to);
-                    route.push_back(q);
+                    std::vector<DomainCell> tail;
+                    if(extended){
+                        auto at=search_queue[search_cursor];
+                        for(;;){
+                            tail.push_back(at);
+                            if(g20_same_cell(at,to))break;
+                            at=search_parents.at(at);
+                        }
+                        std::reverse(tail.begin(),tail.end());
+                    }else tail.push_back(to);
+                    for(const auto& c:tail)route.push_back(band.world(c));
+                    const auto q=route.back();
                     const auto d=dirs[attempt%4];
-                    if(d.x==from.x-to.x&&d.z==from.z-to.z){++attempt;continue;}
+                    const auto previous=tail.size()>1?tail[tail.size()-2]:from;
+                    const auto endpoint=tail.back();
+                    if(d.x==previous.x-endpoint.x&&d.z==previous.z-endpoint.z){++attempt;continue;}
                     const Vec3 dir{static_cast<double>(d.x),0,static_cast<double>(d.z)};
                     for(double distance:{0.375,0.75,1.5})route.push_back(q+dir*distance);
                     witness.bottom=cert.bottom_m;
@@ -494,7 +543,7 @@ struct G21LateralEscapeWork {
                section.mouth_index<paths.size())return false;
             paths.clear();section=G20SpillWork{};exterior=G20Exterior{};++attempt;
         }
-        exhausted=true;return false;
+        return false;
     }
 };
 struct G21SurchargeWork {
@@ -682,7 +731,7 @@ struct G21SurchargeWork {
             // certificate; neither is inferred from an open air sample.
             escape_from=p;escape_to=q;
             if(!cert.spill_paths.empty()){
-                if(lateral_escape.advance(cert,layer,c,n,rev,sdf,cache)){
+                if(lateral_escape.advance(cert,layer,c,n,rev,sdf,cache,depth<=0.021)){
                     auto mouth=*lateral_escape.proved;
                     const auto same_saddle=[&](const std::array<double,6>& edge){
                         return std::hypot((edge[0]+edge[3]-mouth.saddle[0]-mouth.saddle[3])*0.5,
@@ -705,7 +754,10 @@ struct G21SurchargeWork {
                 }
             }
             if(smaller())return false;
-            state="PENDING_LATERAL_ESCAPE_OR_OWNER";blocked=true;return false;
+            // Finite search without a proved route cannot credit this band.
+            state=cert.spill_paths.empty()?"PENDING_LATERAL_ESCAPE_OR_OWNER":
+                "NO_PROVED_LATERAL_ESCAPE_OR_OWNER";
+            blocked=true;return false;
         }
         if(lateral_cell||!lateral_queue.empty()){state="PENDING_LATERAL_WORK";return false;}
         if(!volume.advance(layer,0,rev,sdf,cache)){
@@ -746,7 +798,7 @@ struct G21SurchargeWork {
             const auto key=std::make_pair(q.x,q.z);
             const auto found=cert.physical_escape_columns.find(key);
             if(found==cert.physical_escape_columns.end()||found->second.revision!=revision||
-               q.y<found->second.cut_m)
+               q.y>found->second.cut_m)
                 cert.physical_escape_columns.insert_or_assign(key,
                     sandbox::fluids::DomainPhysicalEscapeWitness{q.y,revision});
         }
