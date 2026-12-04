@@ -187,6 +187,7 @@ func _run() -> void:
     var common_total:Dictionary={}
     var common_windows:Dictionary={}
     var end_ms:int=_last_edit_ms+261000
+    var diagnostic:bool=OS.get_environment("G21_S0_DIAGNOSTIC")=="1"
     while Time.get_ticks_msec()<end_ms:
         await process_frame
         var step:Dictionary=runtime.last_rpl2_step
@@ -223,6 +224,33 @@ func _run() -> void:
         # Native snapshot is authoritative; avoid a full snapshot every frame.
         if n>0 and (ticks%10<n or common_windows.is_empty()):
             var at:Dictionary=_snap()
+            if diagnostic:
+                for owner:Dictionary in at.get("basins",[]):
+                    if String(owner.get("g21_expansion_state",""))!="NO_PROVED_LATERAL_ESCAPE_OR_OWNER":
+                        continue
+                    var w:Dictionary=owner.get("g21_frontier_witness",{})
+                    if w.is_empty():
+                        continue
+                    var q:Vector3=w.get("to",Vector3.ZERO)
+                    var p:Vector3=w.get("from",Vector3.ZERO)
+                    var local_sdf:Array=[]
+                    # Read-only witness after the terminal event.
+                    for ix in range(-8,9):
+                        for iz in range(-8,9):
+                            for dy:float in [-0.40,-0.20,-0.10,-0.02,0.0,0.02,0.10,0.20,0.40]:
+                                var pos:Vector3=q+Vector3(ix*0.375,dy,iz*0.375)
+                                local_sdf.append({"p":pos,"sample":_probe(pos)})
+                    var edge_sdf:Array=[]
+                    for j in range(7):
+                        var pos:Vector3=p.lerp(q,float(j)/6.0)
+                        edge_sdf.append({"p":pos,"sample":_probe(pos)})
+                    report["s0_first_terminal"]={"owner":owner,"revision":at.get("revision",0),
+                        "simulated_s":at.get("g20_simulated_seconds",0.0),"owners":at.get("basins",[]),
+                        "openings":at.get("openings",[]),"survey_reasons":at.get("survey_reasons",{}),
+                        "edge_sdf":edge_sdf,"local_sdf":local_sdf,"ticks_after_edit":ticks}
+                    print("G21_REV7_OBSERVATION S0 terminal owner=",owner.get("id","")," from=",p," to=",q," reasons=",w.get("rejections",{}))
+                    _finish("G21_S0_TERMINAL_OBSERVED",0)
+                    return
             total_sim=float(at.get("g20_simulated_seconds",0.0))
             for horizon:float in [120.0,180.0,240.0,277.45]:
                 var key:String=str(horizon)
@@ -230,6 +258,9 @@ func _run() -> void:
                     common_windows[key]={"simulated_s":total_sim,"snapshot":at}
             if total_sim>=277.45 and common_total.is_empty():
                 common_total={"simulated_s":total_sim,"snapshot":at}
+    if diagnostic:
+        _finish("G21_S0_TERMINAL_NOT_OBSERVED",33)
+        return
     var final:Dictionary=_snap()
     var blocked:int=0
     for parcel:Dictionary in final.get("parcels",[]):

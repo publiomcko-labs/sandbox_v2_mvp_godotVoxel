@@ -444,6 +444,9 @@ struct G21LateralEscapeWork {
     std::set<DomainCell> search_seen;
     std::size_t search_cursor=0,search_edge=0,extended_turns=0;
     bool search_seeded=false;
+    std::map<std::string,std::uint64_t> rejections;
+    std::map<std::string,G20Exterior> rejection_examples;
+    void note_rejection(const std::string& why){++rejections[why];}
     template<class Sampler>
     bool advance(const DomainCertificate& cert,const G20Flood& band,
             DomainCell from,DomainCell to,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
@@ -497,7 +500,7 @@ struct G21LateralEscapeWork {
                         const auto d=dirs[attempt/4];
                         const DomainCell inside{from.x+d.x,0,from.z+d.z};
                         if(!band.visited.contains(inside)||g20_same_cell(inside,to)){
-                            ++attempt;continue;
+                            note_rejection("NO_INTERIOR_PARENT");++attempt;continue;
                         }
                         route.push_back(band.world(inside));
                     }
@@ -527,11 +530,15 @@ struct G21LateralEscapeWork {
                 auto path=g20_exterior(witness,exterior,rev,sdf,cache);
                 if(!path){
                     if(cache.pending_unknown()||cache.pending_budget())return false;
+                    note_rejection(exterior.last_rejection);
+                    if(!rejection_examples.contains(exterior.last_rejection))
+                        rejection_examples.emplace(exterior.last_rejection,std::move(exterior));
                     exterior=G20Exterior{};++attempt;continue;
                 }
                 // A lower controlling crest would invalidate the old
                 // prefix. Never silently change the nominal sill here.
                 if(path->proof.sill_m<cert.spill_head_m-0.005){
+                    note_rejection("LOWER_CREST_THAN_CERTIFIED_SILL");
                     exterior=G20Exterior{};++attempt;continue;
                 }
                 paths.push_back(std::move(*path));
@@ -541,6 +548,7 @@ struct G21LateralEscapeWork {
             }
             if(cache.pending_unknown()||cache.pending_budget()||
                section.mouth_index<paths.size())return false;
+            note_rejection("NO_HYDRAULIC_PASSAGE");
             paths.clear();section=G20SpillWork{};exterior=G20Exterior{};++attempt;
         }
         return false;
@@ -561,6 +569,8 @@ struct G21SurchargeWork {
     std::vector<G20PhysicalPath> new_mouths;
     std::vector<sandbox::fluids::DomainInterfaceFace> upper_faces;
     std::size_t rock_edges=0,physical_edges=0,lateral_columns=0;
+    std::uint64_t advance_calls=0,queries=0,hits=0;
+    double elapsed_ms=0;
     Vec3 escape_from{},escape_to{};
     std::uint64_t revision=0;
     double base_top=0,depth=0.10;

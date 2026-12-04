@@ -461,6 +461,10 @@ public:
     const MotionCore& motion()const{return motion_;}
     void configure_retention(RetentionConfig config){motion_.configure_retention(config);}
     const std::map<Id,Basin>& basins()const{return basins_;}
+    const r14::G21SurchargeWork* g21_work(const Id& id)const{
+        const auto it=g21_surcharge_.find(id);
+        return it==g21_surcharge_.end()?nullptr:&it->second;
+    }
     const Id& primary_id()const{return primary_id_;}
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
@@ -2292,7 +2296,16 @@ private:
             basin.g21_expansion_state="EXTENDED_PATCH";
             return;
         }
-        if(!work.advance(basin.geometry,basin.anchor,basin.spacing_m,rev,sdf,r14_shared_cache_)){
+        const auto started=std::chrono::steady_clock::now();
+        const auto queries_before=r14_shared_cache_.queries(),hits_before=r14_shared_cache_.cache_hits();
+        const auto proved=work.advance(basin.geometry,basin.anchor,basin.spacing_m,rev,sdf,r14_shared_cache_);
+        ++work.advance_calls;
+        const auto queries_after=r14_shared_cache_.queries(),hits_after=r14_shared_cache_.cache_hits();
+        work.queries+=queries_after>=queries_before?queries_after-queries_before:queries_after;
+        work.hits+=hits_after>=hits_before?hits_after-hits_before:hits_after;
+        work.elapsed_ms+=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-started).count();
+        if(!proved){
             basin.g21_expansion_state=work.state;
             return;
         }

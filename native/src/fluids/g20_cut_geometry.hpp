@@ -209,6 +209,14 @@ struct G20Exterior {
     std::size_t crest_index=0;
     std::vector<double> beds;
     std::vector<Vec3> path;
+    // S0 observational receipt from the last completed rejected route.
+    std::string last_rejection;
+    double last_crest=0,last_drop=0,last_penultimate_drop=0;
+    std::size_t last_crest_index=0,last_exterior_start=0;
+    Vec3 last_rejected_point{};
+    double last_rejected_sdf=0;
+    std::vector<Vec3> last_rejected_route;
+    std::vector<double> last_rejected_beds;
     void reset_candidate(){point=0;crest=-std::numeric_limits<double>::infinity();
         crest_index=0;beds.clear();path.clear();}
 };
@@ -248,12 +256,19 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             for(int j=0;j<=n;++j){
                 const auto v=cache.at(a+(p-a)*(static_cast<double>(j)/n),rev,sdf);
                 if(!v)return std::nullopt;
-                if(*v<=g20_cut_margin){rejected=true;break;}
+                if(*v<=g20_cut_margin){
+                    work.last_rejection="ROUTE_SOLID_OR_NARROW";
+                    work.last_rejected_point=a+(p-a)*(static_cast<double>(j)/n);
+                    work.last_rejected_sdf=*v;
+                    rejected=true;break;
+                }
             }
             if(rejected)break;
             const auto floor=g20_column_floor(p,rev,sdf,cache);
             if(!floor){
                 if(cache.pending_budget()||cache.pending_unknown())return std::nullopt;
+                work.last_rejection="FLOOR_NOT_FOUND";
+                work.last_rejected_point=p;
                 rejected=true;break;
             }
             work.beds.push_back(*floor);
@@ -286,6 +301,19 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             ++work.index;work.reset_candidate();
             return result;
         }
+        work.last_crest=std::isfinite(work.crest)?work.crest:0.0;
+        work.last_crest_index=work.crest_index;
+        work.last_exterior_start=exterior_start;
+        work.last_drop=work.beds.empty()?0.0:work.last_crest-work.beds.back();
+        work.last_penultimate_drop=work.beds.size()<2?0.0:work.last_crest-work.beds[work.beds.size()-2];
+        if(!rejected){
+            if(work.crest_index==0)work.last_rejection="CREST_AT_ROUTE_START";
+            else if(work.crest_index+1>=exterior_start)work.last_rejection="CREST_AT_ROUTE_END";
+            else if(work.crest<=flood.bottom+0.004)work.last_rejection="NO_RISE_ABOVE_BOTTOM";
+            else work.last_rejection="NO_PROVED_EXTERIOR_DROP";
+        }
+        work.last_rejected_route=std::move(work.path);
+        work.last_rejected_beds=std::move(work.beds);
         ++work.index;work.reset_candidate();
     }
     return std::nullopt;

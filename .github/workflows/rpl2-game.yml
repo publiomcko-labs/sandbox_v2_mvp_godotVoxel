@@ -1,24 +1,5 @@
 name: RPL2 focal contracts and Windows native playable build
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/rpl2-game.yml'
-      - 'native/src/fluids/rpl*.hpp'
-      - 'native/src/fluids/g20_*.hpp'
-      - 'native/src/fluids/dfl4_domain.hpp'
-      - 'godot/tests/rpl3_g20_partition_gpu.gd'
-      - 'scripts/g20-partition-gpu-windows.ps1'
-      - 'native/src/v3_world_session.*'
-      - 'tests/v3/test_rpl0_core.cpp'
-      - 'tests/v3/test_rpl1_motion.cpp'
-      - 'tests/v3/test_rpl2_basins.cpp'
-      - 'godot/scripts/rpl2_diagnostic_layer.gd'
-      - 'godot/scripts/v3_runtime.gd'
-      - 'godot/scenes/v3_rpl2_main.tscn'
-      - 'godot/tests/rpl2_gpu_smoke.gd'
-      - 'godot/tests/rpl3_g20_temporal_gpu.gd'
-      - 'scripts/rpl2-gpu-windows.ps1'
   workflow_dispatch:
 permissions:
   contents: read
