@@ -14,6 +14,7 @@ struct G20InterfaceReceipt {
     std::string state="PENDING_SECTION";
     double area_m2=0,head_a=0,head_b=0,residual_litres=0;
     Litres a_to_b=0,b_to_a=0;
+    Litres relay_a_to_b=0,relay_b_to_a=0; // subset of total accepted interface flow
     std::size_t queries=0;
 };
 using G20FaceKey=std::array<std::int64_t,4>;

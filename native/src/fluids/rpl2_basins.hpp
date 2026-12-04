@@ -466,6 +466,7 @@ struct Rpl2Report {
     bool ledger_exact=false;
 };
 class ReservoirSystem {
+    friend struct G21RuntimeFixture; // scheduler tests with synthetic certified inputs
 public:
     ReservoirSystem(sandbox::fluids::StaticRecipe recipe,
                     Material water,Material lava,
@@ -492,6 +493,7 @@ public:
     const Id& primary_id()const{return primary_id_;}
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
+    Litres g21_interface_relay_litres()const{return g21_interface_relay_litres_;}
     std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
     const std::optional<r14::G20MergeReceipt>& g20_last_merge()const{return g20_last_merge_;}
     std::uint64_t g20_virtual_splits()const{return g20_virtual_splits_;}
@@ -893,8 +895,7 @@ public:
                     }
                 if(redundant)continue;
                 Opening o;
-                o.id=bid+":overflow:"+
-                    std::to_string(discovered.outlets.size());
+                o.id=g21_new_mouth_id(bid,discovered.outlets.size());
                 o.source=bid;o.kind=OpeningKind::Overflow;
                 o.terrain_revision=revision;
                 o.throat=throat;o.exit=exit;
@@ -1545,6 +1546,13 @@ private:
         const Vec3 to{other.anchor.x,wet_y,other.anchor.z};
         return certify_line(from,to,rev,sample)==GeometryState::Free;
     }
+    // An outlet ID identifies the actual historical leg, not a reusable
+    // array slot. Retired geometry must stay resolvable by in-flight IDs.
+    Id g21_new_mouth_id(const Id& owner,std::size_t slot){
+        const Id base=owner+":overflow:"+std::to_string(slot);
+        if(!core_.openings().contains(base))return base;
+        return base+":g:"+std::to_string(next_mouth_generation_++);
+    }
     std::size_t install_g20_lips(Basin& basin,std::uint64_t rev){
         if(!basin.geometry.physical_sill || !basin.g20.refined)return 0;
         std::size_t installed=0;
@@ -1554,7 +1562,7 @@ private:
                proof.candidate>=basin.geometry.spill_paths.size())continue;
             const auto& edge=basin.geometry.spill_edges[proof.candidate];
             Opening o;
-            o.id=basin.id+":overflow:"+std::to_string(installed);
+            o.id=g21_new_mouth_id(basin.id,installed);
             o.source=basin.id;o.kind=OpeningKind::Overflow;
             o.terrain_revision=rev;o.sill_m=proof.sill_m;
             o.throat={edge[0],proof.flow_y,edge[2]};
@@ -1563,8 +1571,7 @@ private:
             o.area_m2=proof.flow_area_m2;o.weir_width_m=proof.flow_width_m;
             o.max_lps=1400*stress_scale_;o.target_parcel_litres=20;
             o.wet_connection_certified=true;
-            if(core_.openings().contains(o.id))core_.recertify_opening(o);
-            else core_.add_opening(o);
+            core_.add_opening(o);
             basin.outlets.push_back(o.id);
             spill_outlet_paths_[o.id]=basin.geometry.spill_paths[proof.candidate];
             ++installed;
@@ -1625,7 +1632,7 @@ private:
                 if((prev-exit).norm()<1.25){duplicate=true;break;}
             if(duplicate)continue;
             Opening o;
-            o.id=basin.id+":overflow:"+std::to_string(accepted.size());
+            o.id=g21_new_mouth_id(basin.id,accepted.size());
             o.source=basin.id;o.kind=OpeningKind::Overflow;
             o.terrain_revision=rev;
             o.throat={lip.from.x,lip.y,lip.from.z};
@@ -1635,9 +1642,7 @@ private:
             o.coefficient=0.62;o.max_lps=1400*stress_scale_;
             o.target_parcel_litres=20;
             o.wet_connection_certified=true;
-            if(core_.openings().contains(o.id))
-                core_.recertify_opening(o);
-            else core_.add_opening(o);
+            core_.add_opening(o);
             basin.outlets.push_back(o.id);
             spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
             accepted.push_back(exit);
@@ -2445,21 +2450,28 @@ private:
             amount=std::min(whole,std::max<Litres>(0,from.litres-from.capacity.volume_at(to.head())));
         }else amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
-        Litres moved=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
-        if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit){
-            const auto relayed=g21_static_outflow(receiver,from.id,amount-moved,rev,sdf,report,occupied);
-            moved=add_exact(moved,relayed);
-            if(relayed>0)++survey_reasons_["g21_interface_relay"];
-            else link.state="PENDING_PHYSICAL_RELAY";
+        const Litres retained=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
+        Litres relayed=0;
+        if(retained<amount&&receiver.geometry.physical_sill&&to.litres>=limit){
+            relayed=g21_static_outflow(receiver,from.id,amount-retained,rev,sdf,report,occupied);
+            if(relayed>0){
+                ++survey_reasons_["g21_interface_relay"];
+                g21_interface_relay_litres_=add_exact(g21_interface_relay_litres_,relayed);
+                if(forward)link.relay_a_to_b=add_exact(link.relay_a_to_b,relayed);
+                else link.relay_b_to_a=add_exact(link.relay_b_to_a,relayed);
+            }
         }
+        const Litres moved=add_exact(retained,relayed);
         if(moved>0){
             if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
             else link.b_to_a=add_exact(link.b_to_a,moved);
-            link.state="DIRECT_WET_TRANSFER";
-            g20_direct_litres_=add_exact(g20_direct_litres_,moved);
-            ++survey_reasons_["g20_direct_transfer"];
+            link.state=relayed>0?"WET_TRANSFER_AND_PHYSICAL_RELAY":"DIRECT_WET_TRANSFER";
+            g20_direct_litres_=add_exact(g20_direct_litres_,retained);
+            if(retained>0)++survey_reasons_["g20_direct_transfer"];
             g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
         }
+        if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit)
+            link.state="PENDING_PHYSICAL_RELAY";
     }
     template<class Sampler>
     bool g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
@@ -2708,7 +2720,8 @@ private:
     std::set<G20LinkKey> g20_active_interfaces_;
     std::optional<G20LinkKey> g20_last_interface_;
     std::optional<r14::G20MergeReceipt> g20_last_merge_;
-    Litres g20_direct_litres_=0;
+    Litres g20_direct_litres_=0,g21_interface_relay_litres_=0;
+    std::uint64_t next_mouth_generation_=1;
     std::uint64_t g20_auto_merges_=0,g20_virtual_splits_=0;
     std::map<Id,std::vector<Basin>> g20_merged_patches_;
     std::map<Id,std::map<Id,r14::G20RuntimeCertificate>> g20_merged_progress_;

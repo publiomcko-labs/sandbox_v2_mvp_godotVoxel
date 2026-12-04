@@ -131,8 +131,108 @@ static void scheduling_and_index(){
     assert(cycle.builds()==1&&c.audit("water").exact());
     std::cout<<"G21_FAIR_QUEUE_AND_SHARED_INDEX_PASS\n";
 }
+// Focused scheduler integration with pre-certified synthetic patch
+// geometry. Real SDF certificate formation remains covered by the G20
+// natural fixtures; this fixture isolates interface/merge/relay ordering.
+namespace sandbox::rpl {
+struct G21RuntimeFixture {
+    static Basin patch(const Id& id,double x,double sill,bool internal){
+        Basin b;b.id=id;b.anchor={x,0,0};b.revision=7;
+        b.spacing_m=r14::g20_horizontal_spacing;b.g20.initialized=true;b.g20.refined=true;
+        auto& g=b.geometry;g.state="r14_spill_bounded";g.virtual_partition=true;
+        g.physical_sill=true;g.open_boundary=true;g.spill_head_m=sill;g.top_m=1.5;
+        g.capacity.push_back({0,0});
+        for(double y:{.4,.45,.6,.9,1.5}){
+            const auto litres=static_cast<Litres>(std::llround(y*140));
+            g.capacity.push_back({y,litres});
+            sandbox::fluids::DomainFootprint slice;
+            slice.head=y;slice.connected_volume=litres;slice.centers_xz={{x,0}};
+            g.slices.push_back(slice);
+        }
+        g.virtual_faces.push_back({{x,.1,0},{-x,.1,0},0,1.5});
+        const double throat=internal?x:2.0;
+        const double exit=internal?-x:2.375;
+        const double end=internal?exit:2.75;
+        const double y=internal?.9:.6;
+        g.spill_edges.push_back({throat,y,0,exit,y,0});
+        g.spill_exits.push_back({throat,y,0,end,y,0});
+        g.spill_paths.push_back({{{throat,y,0}},{{exit,y,0}}});
+        if(!internal)g.spill_paths.back().push_back({end,y,0});
+        r14::SillProof proof;proof.accepted=true;proof.candidate=0;
+        proof.sill_m=sill;proof.flow_y=y;proof.flow_area_m2=.3;proof.flow_width_m=.5;
+        b.r14_outlets.push_back(proof);
+        index_certified_basin(b);
+        return b;
+    }
+    static void insert(ReservoirSystem& world,Basin b,Litres volume){
+        Reservoir r;r.id=b.id;r.material="hydro:water";r.terrain_revision=7;r.litres=volume;
+        std::vector<CapacityPoint> knots;
+        for(const auto& p:b.geometry.capacity)knots.push_back({p.head_m,p.litres});
+        r.capacity=Capacity(std::move(knots));
+        world.core_.add_reservoir(r);
+        const auto id=b.id;
+        auto [it,ok]=world.basins_.emplace(id,std::move(b));assert(ok);
+        assert(world.install_g20_lips(it->second,7)==1);
+        world.g20_queue_interfaces(id);
+    }
+    static void integrated(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(world,patch("a",-.1875,.45,true),63);
+        insert(world,patch("b",.1875,.4,false),56);
+        const auto a_mouth=world.basins().at("a").outlets.front();
+        const auto b_mouth=world.basins().at("b").outlets.front();
+        const auto previous_a=world.core().opening(a_mouth).geometry;
+        const auto previous_b=world.core().opening(b_mouth).geometry;
+        auto unknown=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7||p.x>1.5)return std::nullopt;
+            return 100.;
+        };
+        for(int n=0;n<4;++n){
+            const auto q=world.step(.05,7,unknown);
+            assert(q.ledger_exact&&q.relay_index_builds<=1);
+        }
+        assert(world.core().reservoir("a").litres==63&&world.core().reservoir("b").litres==56);
+        assert(world.core().parcels().empty()&&world.g21_interface_relay_litres()==0);
+        assert(world.g20_interfaces().begin()->second.state=="PENDING_PHYSICAL_RELAY");
+        Litres relay=0,remapped=0;bool had_inflight=false,merged=false;
+        for(int n=0;n<100;++n){
+            const auto q=world.step(.05,7,air);
+            assert(q.ledger_exact&&q.relay_index_builds<=1&&q.remap_visits<=1);
+            relay=add_exact(relay,q.relayed_litres);
+            remapped=add_exact(remapped,q.topology_remap_litres);
+            for(const auto& p:world.core().parcels()){
+                if(p.source_opening==b_mouth&&p.relay_origin_owner=="a")had_inflight=true;
+                assert(world.core().openings().contains(p.source_opening));
+            }
+            if(world.basins().size()==1){
+                merged=true;
+                if(world.g21_pending_remaps()==0)break;
+            }
+        }
+        assert(merged&&had_inflight&&relay>0&&world.g21_interface_relay_litres()>0);
+        assert(world.g20_direct_litres()==0); // full receiver did not store extra
+        const auto& merged_basin=world.basins().at("a");
+        assert(merged_basin.geometry.physical_sill&&merged_basin.outlets.size()==1);
+        assert(merged_basin.geometry.spill_head_m==.4);
+        const auto& merged_owner=world.core().reservoir("a");
+        assert(g21_retention_limit(merged_basin,merged_owner)==112);
+        assert(world.g20_last_merge()->merged_litres>=112);
+        assert(world.g20_last_merge()->merged_litres==merged_owner.litres+remapped);
+        assert(merged_owner.litres==112&&world.g21_pending_remaps()==0);
+        assert(world.core().opening(a_mouth).state==OutletState::Sealed);
+        assert(world.core().opening(b_mouth).state==OutletState::Sealed);
+        assert(world.core().opening(a_mouth).geometry.exit.x==previous_a.exit.x);
+        assert(world.core().opening(b_mouth).geometry.exit.x==previous_b.exit.x);
+        assert(merged_basin.outlets.front()!=a_mouth&&merged_basin.outlets.front()!=b_mouth);
+        std::cout<<"G21_RUNTIME_INTERFACE_MERGE_PASS relay="<<relay
+                 <<" remapped="<<remapped<<" retention="<<merged_owner.litres<<"\n";
+    }
+};
+}
 int main(){
     exercise(false);exercise(true);static_relay();scheduling_and_index();
+    G21RuntimeFixture::integrated();
     Basin b;b.geometry.physical_sill=true;b.geometry.spill_head_m=1;
     const auto r=owner("B",1000);
     assert(g21_retention_limit(b,r)==1000 && r.capacity.maximum()==3000);
