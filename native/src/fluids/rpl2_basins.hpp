@@ -929,6 +929,9 @@ public:
         for(std::size_t parcel_index=0;
             parcel_index<core_.parcels().size();){
             const Parcel parcel=core_.parcels()[parcel_index];
+            // A newly partitioned departure is appended during this loop.
+            // Its next physical contact must follow a motion tick.
+            if(motion_.relayed_this_tick(parcel.id)){++parcel_index;continue;}
             bool erased=false;
             // Only a parcel that has physically departed its own connected
             // wet component can later count as a genuine self-return.
@@ -1067,10 +1070,11 @@ public:
                 if(!erased&&basin.geometry.physical_sill&&
                    core_.reservoir(bid).litres>=limit){
                     if(!internal){
-                        if(g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result)){
-                            Parcel receipt=parcel;receipt.litres=parcel.litres-intake;
+                        const Litres relayed=g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result);
+                        if(relayed>0){
+                            Parcel receipt=parcel;receipt.litres=relayed;
                             record_arrival(bid,receipt);
-                            if(intake>0)++basin.relay_partial_count;
+                            if(intake>0||relayed<parcel.litres-intake)++basin.relay_partial_count;
                         }
                     }else if(parcel.relay_hops>0 &&
                             outlet->second.geometry.source==bid &&
@@ -2566,13 +2570,12 @@ private:
             link.state="PENDING_PHYSICAL_RELAY";
     }
     template<class Sampler>
-    bool g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
+    Litres g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
             Sampler&& sample,SpatialIndex& occupied,Rpl2Report& result,
             const Id& static_from={},Litres static_litres=0){
         const auto& receiver=core_.reservoir(basin.id);
         const bool static_input=!static_from.empty();
         const bool remap=static_input&&static_from==basin.id;
-        const Litres litres=static_input?static_litres:core_.parcels()[index].litres;
         const auto size=basin.outlets.size();
         if(!size){++survey_reasons_["g21_relay_no_physical_exit"];return false;}
         for(std::size_t k=0;k<size;++k){
@@ -2595,9 +2598,11 @@ private:
             };
             ++basin.relay_attempts;++result.relay_attempts;
             const auto hits_before=occupied.relay_cache_hits();
-            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,static_from,static_litres);
+            RelayReceipt receipt;
+            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,static_from,static_litres,&receipt);
             basin.relay_occupancy_cache_hits+=occupied.relay_cache_hits()-hits_before;
             if(verdict==RelayState::Accepted){
+                const Litres litres=receipt.litres;
                 basin.relay_cursor=(slot+1)%size;
                 if(remap){
                     result.topology_remap_litres=add_exact(result.topology_remap_litres,litres);
@@ -2607,9 +2612,9 @@ private:
                     ++basin.relay_count;++result.relayed;
                     result.relayed_litres=add_exact(result.relayed_litres,litres);
                 }
-                confirmed_departure_.insert(core_.parcels()[index].id);
+                confirmed_departure_.insert(receipt.departure_id);
                 ++survey_reasons_["g21_relay_accepted"];
-                return true;
+                return litres;
             }
             const char* reason="g21_relay_invalid";
             switch(verdict){

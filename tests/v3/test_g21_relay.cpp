@@ -161,6 +161,51 @@ static void local_exit_placement(){
         occupied,unknown,outside,out)!=RelayState::Accepted);
     std::cout<<"G21_LOCAL_EXIT_OCCUPANCY_AND_SHALLOW_BODY_PASS\n";
 }
+static void narrow_outlet_partition(){
+    Core c(8,1);c.add_material({"water"});
+    c.add_reservoir(owner("A",2500));c.add_reservoir(owner("B",1000));
+    auto feed=mouth("feed","A",{0,.5,0},{1,0,0},.1);
+    feed.area_m2=100;feed.weir_width_m=1000;feed.max_lps=1e6;
+    feed.target_parcel_litres=1800;c.add_opening(feed);
+    assert(c.step(.05,7,air).parcels_spawned==1);c.close_opening("feed");
+    const auto initial=c.parcels().front();assert(initial.litres==1800);
+    auto east=mouth("east","B",{10,1.18,0},{1,0,0},1);
+    east.area_m2=.06;east.weir_width_m=.36;c.add_opening(east);
+    auto narrow=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        if(p.x<8)return 100.;
+        return std::min(p.y-1.0,.25-std::abs(p.z));
+    };
+    auto outside=[](const Parcel& p){return p.position_m.x>10;};
+    auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+    MotionCore motion(c);SpatialIndex occupied;occupied.insert(initial);
+    Parcel full;
+    assert(MotionCore::prepare_relay(initial,east,east.throat,east.exit,1,7,
+        occupied,narrow,outside,full)==RelayState::Solid);
+    RelayReceipt receipt;
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,unknown,
+        outside,{},0,&receipt)==RelayState::Unknown);
+    assert(receipt.litres==0&&c.parcels().size()==1);
+    auto blocker=initial;blocker.id=999;blocker.position_m={11,1.18,0};
+    blocker.half_axes_m={4,2,4};occupied.insert(blocker);
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,air,
+        outside,{},0,&receipt)==RelayState::Occupied);
+    assert(receipt.litres==0&&c.parcels().size()==1);
+    occupied.erase(blocker);
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,narrow,
+        outside,{},0,&receipt)==RelayState::Accepted);
+    assert(receipt.litres>0&&receipt.litres<initial.litres);
+    const auto rest=c.parcels().front(),out=c.parcels().back();
+    assert(c.parcels().size()==2&&rest.id==initial.id&&out.id==receipt.departure_id&&out.id!=rest.id);
+    assert(rest.litres+out.litres==initial.litres&&out.litres==receipt.litres);
+    assert(rest.position_m.x==initial.position_m.x&&rest.source_opening=="feed");
+    assert(out.source_opening=="east"&&out.relay_origin_opening=="feed"&&out.relay_hops==1);
+    assert(motion.relayed_this_tick(rest.id)&&motion.relayed_this_tick(out.id));
+    assert(!occupied.clear_for_ellipsoid(rest)&&!occupied.clear_for_ellipsoid(out));
+    assert(c.reservoir("B").litres==1000&&c.opening("east").relay_litres==receipt.litres);
+    assert(c.audit("water").exact());
+    std::cout<<"G21_GEOMETRY_ONLY_PARTITION_PASS moved="<<receipt.litres<<" remainder="<<rest.litres<<"\\n";
+}
 static void static_relay(){
     Core c(4,4);c.add_material({"water"});
     c.add_reservoir(owner("A",2500));c.add_reservoir(owner("B",1000));
@@ -478,7 +523,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    local_exit_placement();concurrent_local_exit();
+    local_exit_placement();concurrent_local_exit();narrow_outlet_partition();
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();
     G21RuntimeFixture::stale_exterior_remap();

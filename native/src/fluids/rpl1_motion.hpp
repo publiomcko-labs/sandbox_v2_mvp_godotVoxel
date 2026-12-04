@@ -187,6 +187,7 @@ struct MotionReport {
     std::size_t reservoir_ticks=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
+struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;};
 struct TopologyRelease {Id debit;Opening mouth;Parcel parcel;};
 class MotionCore {
 public:
@@ -221,6 +222,10 @@ public:
     MotionCore(const MotionCore&)=delete;
     MotionCore& operator=(const MotionCore&)=delete;
 
+    bool relayed_this_tick(std::uint64_t id)const{
+        const auto it=states_.find(id);
+        return it!=states_.end()&&it->second.last_relay_tick==motion_tick_;
+    }
     const MotionState& state(std::uint64_t id)const{
         return states_.at(id);
     }
@@ -921,7 +926,8 @@ public:
     RelayState relay_at(std::size_t index,const Id& outlet_id,
             Vec3 from,Vec3 to,std::uint64_t revision,SpatialIndex& occupied,
             Sampler&& sdf,Exterior&& exterior,
-            const Id& static_from={},Litres static_litres=0){
+            const Id& static_from={},Litres static_litres=0,RelayReceipt* receipt=nullptr){
+        if(receipt)*receipt={};
         const bool static_input=!static_from.empty();
         if(static_input){
             if(index!=core_.parcels_.size()||index>=core_.max_parcels_||static_litres<=0)
@@ -967,9 +973,48 @@ public:
             prior->second.phase==MotionPhase::TerrainConflict))
             return RelayState::Invalid;
         Parcel candidate;
-        const auto verdict=prepare_relay(original,o,from,to,r.head(),revision,
-                                         occupied,sdf,exterior,candidate);
+        bool solid=false;
+        auto verdict=prepare_relay(original,o,from,to,r.head(),revision,
+                                    occupied,sdf,exterior,candidate,&solid);
+        // Prefer the complete existing owner. Partition only when no
+        // whole-body local pose is geometrically admissible, never merely
+        // because a free physical pose is temporarily occupied.
+        bool partitioned=false;
+        if(verdict!=RelayState::Accepted&&!static_input&&receipt&&
+           original.litres>1&&core_.parcels_.size()<core_.max_parcels_){
+            auto needs_smaller=[&](const Parcel& piece,RelayState state,bool rock){
+                if(state==RelayState::Solid)return true;
+                if(state!=RelayState::Occupied||!rock)return false;
+                SpatialIndex without_occupants;
+                Parcel geometry_only;
+                return prepare_relay(piece,o,from,to,r.head(),revision,
+                    without_occupants,sdf,exterior,geometry_only)==RelayState::Solid;
+            };
+            if(needs_smaller(original,verdict,solid)){
+                for(Litres amount=original.litres/2;amount>0;amount/=2){
+                    Parcel part=original;
+                    part.id=core_.next_parcel_id_;
+                    part.litres=amount;
+                    part.half_axes_m=original.half_axes_m*std::cbrt(
+                        static_cast<double>(amount)/static_cast<double>(original.litres));
+                    solid=false;
+                    verdict=prepare_relay(part,o,from,to,r.head(),revision,
+                        occupied,sdf,exterior,candidate,&solid);
+                    if(verdict==RelayState::Accepted){partitioned=true;break;}
+                    if(!needs_smaller(part,verdict,solid))break;
+                }
+            }
+        }
         if(verdict!=RelayState::Accepted)return verdict;
+        Parcel remainder=original;
+        if(partitioned){
+            remainder.litres-=candidate.litres;
+            remainder.half_axes_m=original.half_axes_m*std::cbrt(
+                static_cast<double>(remainder.litres)/static_cast<double>(original.litres));
+            const auto ref=body_state(remainder,remainder.position_m,revision,sdf,0.003);
+            if(ref!=GeometryState::Free)
+                return ref==GeometryState::Unknown?RelayState::Unknown:RelayState::Solid;
+        }
         const auto total=add_exact(topology_remap?runtime.topology_remap_litres:runtime.relay_litres,candidate.litres);
         if(static_input){
             const Litres owned=add_exact(core_.owned_parcels_.at(candidate.material),candidate.litres);
@@ -983,11 +1028,22 @@ public:
             core_.wake_source(static_from);
         }else{
             occupied.erase(original);
-            core_.parcels_[index]=candidate;
+            if(partitioned){
+                // Same integer mobile total. The unretransmitted owner
+                // retains its ID and pose; only its volume shrinks.
+                core_.parcels_[index]=remainder;
+                core_.parcels_.push_back(candidate);
+                ++core_.next_parcel_id_;
+                occupied.insert(remainder);
+                auto& state=states_[original.id];
+                state.retention.revalidate("relay_geometry_partition");
+                state.last_relay_tick=motion_tick_;
+            }else core_.parcels_[index]=candidate;
         }
         occupied.insert(candidate);
         MotionState reset;reset.last_relay_tick=motion_tick_;
-        states_.insert_or_assign(original.id,std::move(reset));
+        states_.insert_or_assign(candidate.id,std::move(reset));
+        if(receipt)*receipt={candidate.litres,candidate.id};
         if(topology_remap){runtime.topology_remap_litres=total;++runtime.topology_remap_parcels;}
         else{runtime.relay_litres=total;++runtime.relayed_parcels;}
         return RelayState::Accepted;
@@ -998,7 +1054,8 @@ public:
     template<class Sampler,class Exterior>
     static RelayState prepare_relay(const Parcel& original,const Opening& o,
             Vec3 from,Vec3 to,double head,std::uint64_t revision,
-            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed){
+            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed,bool* geometric_obstruction=nullptr){
+        if(geometric_obstruction)*geometric_obstruction=false;
         if(!from.finite()||!to.finite()||(to-from).norm()>5.0||
            !std::isfinite(head)) // caller proves integer C(sill), not rounded floating head
             return RelayState::Invalid;
@@ -1055,6 +1112,7 @@ public:
         auto record=[&](RelayState v){
             any_occupied|=v==RelayState::Occupied;
             any_solid|=v==RelayState::Solid;
+            if(geometric_obstruction)*geometric_obstruction=any_solid;
             any_internal|=v==RelayState::Internal;
             any_unknown|=v==RelayState::Unknown;
             return v==RelayState::Accepted;
@@ -1074,7 +1132,7 @@ public:
             // using the SAME full-body sweep and exterior witness.
             // No increased forward reach, no upward displacement,
             // no artificial pressure or changed global motion.
-            if(any_occupied){
+            if(any_occupied||any_solid){
                 for(double extra:{0.5,1.0,1.5}){
                     for(double lateral:{-0.45,0.45,-0.75,0.75}){
                         if(record(trial(axes,extra,0.0,lateral)))return true;
