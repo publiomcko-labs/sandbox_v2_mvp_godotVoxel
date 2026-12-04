@@ -42,10 +42,10 @@ jobs:
           # Runner-local provisional pin only. Never publish/modify the
           # formal repository pin until all technical gates have passed.
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
-          $p.native_commit='2f0cdf934eba101bf9ae7a0ed8cb45ec1aa4524e'
-          $p.native_run=47242095794
-          $p.native_artifact_id=[long]'15793095960'
-          $p.native_sha256='37B674CF297451D9A46F3B36DE5E9867C5999053D59B85662864C447D52C6188'
+          $p.native_commit='a4bf0ea27b03260100b1487b6b4c86b2228554e3'
+          $p.native_run=47316731123
+          $p.native_artifact_id=[long]'15831986496'
+          $p.native_sha256='BC548C3EC699119CE1C280317C3239B281DF6D4E5F97CF0906519976551FCE0A'
           $p.godot_sha256='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
           $p.status='NATIVE_PASS_GPU_PENDING'
           if($p.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or

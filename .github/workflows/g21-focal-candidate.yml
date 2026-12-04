@@ -19,8 +19,8 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: 2f0cdf934eba101bf9ae7a0ed8cb45ec1aa4524e
-            run: 47242095794
+            sha: a4bf0ea27b03260100b1487b6b4c86b2228554e3
+            run: 47316731123
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +56,7 @@ jobs:
           $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
           if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
           $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '37B674CF297451D9A46F3B36DE5E9867C5999053D59B85662864C447D52C6188' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne 'BC548C3EC699119CE1C280317C3239B281DF6D4E5F97CF0906519976551FCE0A' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
@@ -69,7 +69,7 @@ jobs:
           Copy-Item "$h/scripts/g21-focal.ps1" 'scripts/g21-focal.ps1'
           if((git hash-object --path=godot/tests/rpl3_g21_focal.gd godot/tests/rpl3_g21_focal.gd) -ne 'c95ffea327714bc9193ffa6d66b8eefcf81d8c0d'){throw 'Baseline fixture blob mismatch'}
           if((git hash-object --path=scripts/g21-focal.ps1 scripts/g21-focal.ps1) -ne '6fc85032cd2d7f62798f7e3adde3f9f437a86132'){throw 'Baseline launcher blob mismatch'}
-          Write-Host 'G21_CANDIDATE_NATIVE_ARTIFACT=15793095960'
+          Write-Host 'G21_CANDIDATE_NATIVE_ARTIFACT=15831986496'
           $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_focal.gd' -Algorithm SHA256).Hash
           Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
           ./scripts/g21-focal.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
