@@ -1,0 +1,160 @@
+name: G21.1 S1 bank candidate Native and rev7 differential
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-s1-rev7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-s1-rev7
+  cancel-in-progress: true
+jobs:
+  core-verified:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reuse exact functional candidate Core results, not another matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE_SHA: dee30ea9052ba79909979ff1974c9eb4df2b5fc3
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
+          for id in 47336673141 47336673215 47336673788 47336673167 47336673859 47336673409 47336673264; do
+            for attempt in $(seq 1 40); do
+              read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
+              test "$sha" = "$CORE_SHA"
+              if [ "$status" = completed ]; then
+                test "$conclusion" = success
+                echo "CORE_EXACT_PASS $id $sha"
+                break
+              fi
+              test "$attempt" != 40
+              sleep 10
+            done
+          done
+  native-windows:
+    needs: core-verified
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$env:GITHUB_SHA
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$env:GITHUB_SHA dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl2-windows-native
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt
+
+  s1-rev7:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: g21-s1-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-s1-${{ github.run_id }}/verified-native
+      - name: Verify exact candidate binary and run original full rev7
+        shell: pwsh
+        working-directory: g21-s1-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:GITHUB_SHA){throw 'Native source mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path verified-native $dest) $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
+          $fixture='docs/fixtures/rpl3_human_20261203_rev7_edits.json'
+          if((Get-FileHash $fixture -Algorithm SHA256).Hash -ne 'BE9A2A1ADBC77C2D821824F05B250A5E5A8FC9CF9AF4F835C3150F38B87F45F6'){throw 'Fixture mismatch'}
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          $env:G21_S0_DIAGNOSTIC='0'
+          ./scripts/g21-rev7.ps1 -Mode candidate -Fixture $fixture
+          $path=Get-ChildItem reports/generated/g21-rev7/candidate -Recurse -Filter metadata.json | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+          if(!$path){throw 'S1 metadata absent'}
+          $m=Get-Content $path.FullName -Raw | ConvertFrom-Json
+          $f=$m.final
+          $b=@($f.basins | Where-Object {$_.g21_has_physical_sill -and $_.g21_nominal_sill_litres -ge 60000} | Sort-Object litres -Descending | Select-Object -First 1)
+          $mobile=[long]$f.parcel_litres
+          $stored=if($b.Count -eq 1){[long]$b[0].litres}else{0}
+          $out=[ordered]@{runtime=$env:GITHUB_SHA; ticks=$m.reconstruction_sim_ticks; revision=$f.revision; source_litres=$f.source_litres; ledger_exact=$f.ledger_exact; b=$b; stored_litres=$stored; mobile_litres=$mobile; regression_mobile=24013; reference_mobile=363; reference_b=102883; old_capacity=79468}
+          $out | ConvertTo-Json -Depth 100 | Set-Content (Join-Path $path.DirectoryName 's1-differential.json') -Encoding UTF8
+          Write-Host "S1_REV7_DIFFERENTIAL ticks=$($m.reconstruction_sim_ticks) B=$stored mobile=$mobile"
+          # This gate is necessary, not sufficient. Divergence from the
+          # positive 363L reference requires artifact-level physical review.
+          if($m.reconstruction_sim_ticks -ne 5220 -or $f.revision -ne 7 -or !$f.ledger_exact -or $stored -le 79468 -or $mobile -ge 24013){throw 'S1_REV7_FUNCTIONAL_OR_COMPARABILITY_FAIL'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-s1-rev7-evidence
+          retention-days: 14
+          path: |
+            g21-s1-${{ github.run_id }}/reports/generated/g21-rev7/**/*.json
+            g21-s1-${{ github.run_id }}/reports/generated/g21-rev7/**/*.txt
+            g21-s1-${{ github.run_id }}/reports/generated/g21-rev7/**/*.png
+            !g21-s1-${{ github.run_id }}/reports/generated/g21-rev7/**/worlds/**
