@@ -1,0 +1,126 @@
+name: G21.1-R exact R14 10x performance qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-r14-perf-candidate-matrix
+  cancel-in-progress: false
+jobs:
+  focal-verified:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both prior physical focals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47382833946 --jq .conclusion)" = success
+  r14-real-gpu:
+    needs: focal-verified
+    name: RPL3 R14 GPU ${{ matrix.scale }}x ${{ matrix.scenario }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 17
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [10]
+        scenario: [regression]
+    steps:
+      - name: Read-only disk audit
+        shell: pwsh
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
+          Write-Host "G21_DISK_FREE=$($d.AvailableFreeSpace)"
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify R14 source pin and protect R13 evidence
+        id: identity
+        shell: pwsh
+        working-directory: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          # Runner-local provisional pin only. Never publish/modify the
+          # formal repository pin until all technical gates have passed.
+          $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          $p.native_commit='e0669ab8095903e5e54b354c915448263ec333c5'
+          $p.native_run=47379062997
+          $p.native_artifact_id=[long]'15862913670'
+          $p.native_sha256='5465A13499BDB10E309E0DDEC15C8D4A5C6C1105E38BD658FA6C3D7B630C69AC'
+          $p.godot_sha256='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          $p.status='NATIVE_PASS_GPU_PENDING'
+          if($p.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
+             $p.status -ne 'NATIVE_PASS_GPU_PENDING' -or
+             $p.human_acceptance -ne 'NOT_ISSUED' -or
+             $p.native_commit -notmatch '^[0-9a-f]{40}$' -or
+             [long]$p.native_run -lt 1){
+             throw 'R14 native pin incomplete'
+          }
+          & git diff --quiet $p.native_commit HEAD -- native godot/scripts godot/scenes godot/mods third_party.lock
+          if($LASTEXITCODE -ne 0){throw 'R14 gameplay source changed since binary build'}
+          if($p.r13_control.native_commit -ne 'e2d6738eb4b4c42cc4d5b9428edba4605412d8e3'){
+             throw 'R13 historical control identity drift'
+          }
+          git diff --exit-code $p.native_commit HEAD -- godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl3_gpu_stress.gd godot/tests/rpl3_r14_human_replay.gd docs/fixtures/rpl3_human_20261202_rev36_edits.json scripts/rpl3-r14-gpu-windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Original replay or regression fixture differs'}
+          $p|ConvertTo-Json -Depth 10|Set-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json'
+          "native_run=$($p.native_run)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ steps.identity.outputs.native_run }}
+          repository: publiomcko-labs/sandbox_v2_mvp_godotVoxel
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: rpl2-windows-native
+          path: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify exact DLL and Godot on interactive Windows GPU
+        shell: pwsh
+        working-directory: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
+          $m=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($m.schema -ne 'rpl2_native_artifact_pin_v1' -or $m.source_sha -ne $p.native_commit -or $m.dll_sha256 -ne $p.native_sha256 -or $m.godot_sha256 -ne $p.godot_sha256){
+             throw 'R14 compiled source mismatch'
+          }
+          $p.native_sha256=$m.dll_sha256
+          $p|ConvertTo-Json -Depth 10|Set-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json'
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dll) $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $p.native_sha256){throw 'DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $?){throw 'Godot bootstrap failed'}
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $p.godot_sha256){throw 'Godot hash mismatch'}
+          Write-Host "R14_GPU_PIN_PASS native=$($p.native_commit) scale=${{ matrix.scale }} scenario=${{ matrix.scenario }}"
+      - name: Use existing real residency fault witness for regression only
+        if: matrix.scenario == 'regression'
+        shell: pwsh
+        working-directory: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke_halo_fault.gd godot/tests/rpl2_gpu_smoke_halo_fault.gd) -ne 'f391ef906e919676d47befb71666937294616507'){throw 'Fault-only fixture hash drift'}
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke_halo_fault_relay.gd godot/tests/rpl2_gpu_smoke_halo_fault_relay.gd) -ne '8f53024ae8c85b9bd226e0289c9edfb8695499e4'){throw 'Relay observer fixture hash drift'}
+          Copy-Item godot/tests/rpl2_gpu_smoke_halo_fault_relay.gd godot/tests/rpl2_gpu_smoke.gd -Force
+      - name: Physical normal-edit regression or 36-edit 233-second replay
+        shell: pwsh
+        working-directory: g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $env:G20_HALO_DISABLED='0'
+          ./scripts/rpl3-r14-gpu-windows.ps1 -Scale ${{ matrix.scale }} -Scenario '${{ matrix.scenario }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-r14-perf-${{ matrix.scale }}x-${{ matrix.scenario }}-real-gpu
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.json
+            g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.txt
+            g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/*.png
+            !g21-relay-r14-perf-${{ matrix.scale }}-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl3-r14/**/worlds/**
