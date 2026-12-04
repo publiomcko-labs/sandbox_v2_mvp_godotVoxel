@@ -2267,13 +2267,18 @@ private:
                     basin.g21_expansion_state="PENDING_PATCH_OVERLAP";return;
                 }
             auto prior=lowest->geometry;
+            const auto prior_mouths=lowest->r14_outlets.size();
+            for(const auto& mouth:work.appended_mouths(prior.spill_edges.size()))
+                lowest->r14_outlets.push_back(mouth.proof);
             lowest->geometry=std::move(cert);
             auto joined=g20_join_disjoint_patches(parts);
-            if(!joined){lowest->geometry=std::move(prior);basin.g21_expansion_state="PENDING_JOIN";return;}
+            if(!joined){lowest->geometry=std::move(prior);lowest->r14_outlets.resize(prior_mouths);
+                basin.g21_expansion_state="PENDING_JOIN";return;}
             const auto& current=core_.reservoir(id);
             const Litres old=current.capacity.maximum();
             if(joined->domain.capacity.back().litres<old){
-                lowest->geometry=std::move(prior);basin.g21_expansion_state="PENDING_JOIN_CAPACITY";return;
+                lowest->geometry=std::move(prior);lowest->r14_outlets.resize(prior_mouths);
+                basin.g21_expansion_state="PENDING_JOIN_CAPACITY";return;
             }
             if(joined->domain.capacity.back().litres>old){
                 std::vector<CapacityPoint> points;
@@ -2306,6 +2311,7 @@ private:
                 basin.revision<=rev&&!dirty_basins_.contains(id),"G21 stale prefix");
         // Append only; the proof was made from this exact prefix and
         // cannot replace earlier knots or the physical sill.
+        const auto mouths=work.appended_mouths(basin.geometry.spill_edges.size());
         work.commit(basin.geometry);
         core_.append_certified_capacity(id,{old.head_m,old.litres},
                                           {next.head_m,next.litres},rev);
@@ -2319,6 +2325,11 @@ private:
             ++basin.surface_generation;
             index_one_certified_slice(basin,count);
         }else index_certified_basin(basin);
+        if(!mouths.empty()){
+            for(const auto& mouth:mouths)basin.r14_outlets.push_back(mouth.proof);
+            rebuild_basin_outlets(basin,rev,sdf);
+            survey_reasons_["g21_new_physical_mouths"]+=mouths.size();
+        }
         g20_queue_interfaces(id);
         ++survey_reasons_["g21_surcharge_capacity_extended"];
         work=r14::G21SurchargeWork{};

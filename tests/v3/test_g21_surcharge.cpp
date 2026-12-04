@@ -325,6 +325,9 @@ static void recertify_edited_surplus(){
     // Require real shortage, then a strictly higher certified cut.
     assert(at_old_top.capacity.back().litres<retained);
     assert(repaired.top_m>at_old_top.top_m);
+    // The repaired high bank is actually overtopped: its higher
+    // outlets must be installed from physical crest/drop/section proof.
+    assert(repaired.spill_paths.size()>at_old_top.spill_paths.size());
     // Remove rock through a new SDF revision. Compare C(h) at a common
     // supported head, not at dissimilar tops.
     auto excavated=[](Vec3 p,std::uint64_t rev)->std::optional<double>{

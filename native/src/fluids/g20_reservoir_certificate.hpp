@@ -214,15 +214,11 @@ struct G20SpillWork {
     int layer=0,prefix=0;
     std::string reason="PENDING_G20_SPILL_HEAD";
     template<class Sampler>
-    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-        if(done)return true;
-        if(!g.opening || g.retained.slices.empty())return false;
-        if(!g.collect_open_paths(rev,sdf,cache)){
-            reason="PENDING_G20_RELEVANT_OUTLETS";return false;
-        }
+    bool advance_mouths(std::vector<G20PhysicalPath>& paths,std::uint64_t rev,
+                        Sampler&& sdf,RevisionCache& cache){
         constexpr std::array<double,4> rises={0.14,0.20,0.30,0.40};
-        while(mouth_index<g.open_paths.size()){
-        auto& opening=g.open_paths[mouth_index];
+        while(mouth_index<paths.size()){
+        auto& opening=paths[mouth_index];
         const double crest=opening.proof.sill_m;
         while(!mouth_ready && rise_index<static_cast<int>(rises.size())){
             flow_y=crest+rises[static_cast<std::size_t>(rise_index)];
@@ -289,6 +285,16 @@ struct G20SpillWork {
         path_ready=false;mouth_ready=false;width=0;area=0;
         }
         if(mouths.empty()){reason="PENDING_G20_NO_HYDRAULIC_PASSAGE";return false;}
+        return true;
+    }
+    template<class Sampler>
+    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(done)return true;
+        if(!g.opening || g.retained.slices.empty())return false;
+        if(!g.collect_open_paths(rev,sdf,cache)){
+            reason="PENDING_G20_RELEVANT_OUTLETS";return false;
+        }
+        if(!advance_mouths(g.open_paths,rev,sdf,cache))return false;
         flow_y=highest_flow_y;
         if(!interior_ready){
             interior=g.closed;
@@ -418,6 +424,79 @@ std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
     }
     return false;
 }
+// A new overtopping edge must yield the same SDF crest, exterior-drop
+// and section proof as an original G20 mouth. Reuse the actual connected
+// bank parent chain; only the three downstream witnesses are new probes.
+// Route and mouth cursors survive budget/UNKNOWN. No exterior litres
+// are credited by this work.
+struct G21LateralEscapeWork {
+    G20Exterior exterior;
+    G20Flood witness;
+    G20SpillWork section;
+    std::vector<G20PhysicalPath> paths;
+    std::size_t attempt=0;
+    bool exhausted=false;
+    std::optional<G20PhysicalPath> proved;
+    template<class Sampler>
+    bool advance(const DomainCertificate& cert,const G20Flood& band,
+            DomainCell from,DomainCell to,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(proved)return true;
+        if(exhausted)return false;
+        constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},DomainCell{-1,0,0},
+            DomainCell{0,0,1},DomainCell{0,0,-1}};
+        // This local candidate set does not prove the absence of other
+        // routes. Exhaustion leaves the upper band uncertified.
+        while(attempt<16){
+            if(paths.empty()){
+                if(exterior.path.empty()){
+                    std::vector<Vec3> route{band.world(from)};
+                    auto at=from;
+                    for(;;){
+                        const auto parent=band.parents.find(at);
+                        if(parent==band.parents.end())break;
+                        at=parent->second;route.push_back(band.world(at));
+                    }
+                    if(route.size()==1){
+                        const auto d=dirs[attempt/4];
+                        const DomainCell inside{from.x+d.x,0,from.z+d.z};
+                        if(!band.visited.contains(inside)||g20_same_cell(inside,to)){
+                            ++attempt;continue;
+                        }
+                        route.push_back(band.world(inside));
+                    }
+                    std::reverse(route.begin(),route.end());
+                    const auto q=band.world(to);
+                    route.push_back(q);
+                    const auto d=dirs[attempt%4];
+                    if(d.x==from.x-to.x&&d.z==from.z-to.z){++attempt;continue;}
+                    const Vec3 dir{static_cast<double>(d.x),0,static_cast<double>(d.z)};
+                    for(double distance:{0.375,0.75,1.5})route.push_back(q+dir*distance);
+                    witness.bottom=cert.bottom_m;
+                    witness.frontier={{from,to}};
+                    exterior.path=std::move(route);
+                }
+                auto path=g20_exterior(witness,exterior,rev,sdf,cache);
+                if(!path){
+                    if(cache.pending_unknown()||cache.pending_budget())return false;
+                    exterior=G20Exterior{};++attempt;continue;
+                }
+                // A lower controlling crest would invalidate the old
+                // prefix. Never silently change the nominal sill here.
+                if(path->proof.sill_m<cert.spill_head_m-0.005){
+                    exterior=G20Exterior{};++attempt;continue;
+                }
+                paths.push_back(std::move(*path));
+            }
+            if(section.advance_mouths(paths,rev,sdf,cache)){
+                proved=section.mouths.front();return true;
+            }
+            if(cache.pending_unknown()||cache.pending_budget()||
+               section.mouth_index<paths.size())return false;
+            paths.clear();section=G20SpillWork{};exterior=G20Exterior{};++attempt;
+        }
+        exhausted=true;return false;
+    }
+};
 struct G21SurchargeWork {
     G20Flood layer;
     G20VolumeCursor volume;
@@ -428,6 +507,9 @@ struct G21SurchargeWork {
     std::optional<DomainCell> lateral_cell;
     std::size_t lateral_neighbor=0;
     bool perimeter_started=false;
+    std::set<DomainCell> exterior_columns;
+    G21LateralEscapeWork lateral_escape;
+    std::vector<G20PhysicalPath> new_mouths;
     std::vector<sandbox::fluids::DomainInterfaceFace> upper_faces;
     std::size_t rock_edges=0,physical_edges=0,lateral_columns=0;
     Vec3 escape_from{},escape_to{};
@@ -495,7 +577,8 @@ struct G21SurchargeWork {
             layer.levels={static_cast<int>(std::llround(depth*100.0))};
             layer.visited.clear();volume=G20VolumeCursor{};cursor=0;
             lateral_queue.clear();lateral_cell.reset();lateral_neighbor=0;
-            perimeter_started=false;upper_faces.clear();
+            perimeter_started=false;upper_faces.clear();layer.parents.clear();
+            exterior_columns.clear();lateral_escape=G21LateralEscapeWork{};new_mouths.clear();
             rock_edges=physical_edges=lateral_columns=0;
             state="PENDING_SMALLER_BAND";return true;
         };
@@ -518,6 +601,7 @@ struct G21SurchargeWork {
                 if(*v<=g20_cut_margin){open=false;break;}
             }
             if(!open){++rock_edges;++lateral_neighbor;continue;}
+            if(exterior_columns.contains(n)){++physical_edges;++lateral_neighbor;continue;}
             if(cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(q)){
                 // This is a virtual boundary, not a sill. Flow/merge
                 // remains subject to reciprocal known wet sections.
@@ -529,7 +613,7 @@ struct G21SurchargeWork {
                 cert,p,q,layer,prior_columns,rev,sdf,cache);
             if(!spill_crossing)return pause();
             if(*spill_crossing){
-                ++physical_edges;++lateral_neighbor;continue;
+                exterior_columns.insert(n);++physical_edges;++lateral_neighbor;continue;
             }
             // A new bank cell may be credited only if the lower band
             // contributed no positive certified volume at this position.
@@ -569,6 +653,7 @@ struct G21SurchargeWork {
                     state="PENDING_LATERAL_WORK_LIMIT";return false;
                 }
                 if(layer.visited.insert(n).second){
+                    layer.parents.emplace(n,c);
                     lateral_queue.push_back(n);++lateral_columns;
                 }
                 ++lateral_neighbor;continue;
@@ -578,6 +663,29 @@ struct G21SurchargeWork {
             // It needs a new physical escape or a separate retained
             // certificate; neither is inferred from an open air sample.
             escape_from=p;escape_to=q;
+            if(!cert.spill_paths.empty()){
+                if(lateral_escape.advance(cert,layer,c,n,rev,sdf,cache)){
+                    auto mouth=*lateral_escape.proved;
+                    const auto same_saddle=[&](const std::array<double,6>& edge){
+                        return std::hypot((edge[0]+edge[3]-mouth.saddle[0]-mouth.saddle[3])*0.5,
+                            (edge[2]+edge[5]-mouth.saddle[2]-mouth.saddle[5])*0.5)<1.25 &&
+                            std::abs(edge[1]-mouth.saddle[1])<0.10;
+                    };
+                    // G20's local mouth grouping, after independent
+                    // crest/route proof, not a proximity-only escape.
+                    bool duplicate=false;
+                    for(const auto& edge:cert.spill_edges)if(same_saddle(edge)){duplicate=true;break;}
+                    for(const auto& old:new_mouths)if(same_saddle(old.saddle)){duplicate=true;break;}
+                    if(!duplicate)new_mouths.push_back(std::move(mouth));
+                    exterior_columns.insert(n);lateral_escape=G21LateralEscapeWork{};
+                    ++physical_edges;++lateral_neighbor;continue;
+                }
+                if(!lateral_escape.exhausted){
+                    state=cache.pending_unknown()?"PENDING_UNKNOWN":
+                        cache.pending_budget()?"PENDING_BUDGET":"PENDING_LATERAL_ESCAPE_PROOF";
+                    return false;
+                }
+            }
             if(smaller())return false;
             state="PENDING_LATERAL_ESCAPE_OR_OWNER";blocked=true;return false;
         }
@@ -615,6 +723,16 @@ struct G21SurchargeWork {
         cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
         cert.state=old_state;cert.connected_cells+=old_cells;
         cert.virtual_faces.insert(cert.virtual_faces.end(),upper_faces.begin(),upper_faces.end());
+        for(const auto& mouth:new_mouths){
+            cert.spill_edges.push_back(mouth.saddle);
+            cert.spill_exits.push_back(mouth.exit);
+            cert.spill_paths.push_back(mouth.path);
+        }
+    }
+    std::vector<G20PhysicalPath> appended_mouths(std::size_t first)const{
+        auto result=new_mouths;
+        for(auto& mouth:result)mouth.proof.candidate=first++;
+        return result;
     }
 };
 
@@ -768,7 +886,9 @@ struct G20RuntimeCertificate {
                 if(needs_repair()){
                     if(surcharge.advance(geometry.retained,geometry.closed.anchor,
                             geometry.closed.spacing,rev,sdf,cache)){
+                        auto mouths=surcharge.appended_mouths(geometry.retained.spill_edges.size());
                         surcharge.commit(geometry.retained);
+                        geometry.certified_mouths.insert(geometry.certified_mouths.end(),mouths.begin(),mouths.end());
                         surcharge=G21SurchargeWork{};
                         if(!needs_repair())
                             return finish("SPILL_CERTIFIED");
