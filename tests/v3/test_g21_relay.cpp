@@ -102,7 +102,7 @@ static void scheduling_and_index(){
     assert(queue.next().value()=="a");queue.set("a",false);
     assert(queue.size()==0&&!queue.next());
     queue.set("b",true);assert(queue.next().value()=="b");
-    Core c(4,4);c.add_material({"water"});
+    Core c(4,1);c.add_material({"water"});
     c.add_reservoir(owner("A",2500));c.add_reservoir(owner("B",1000));
     auto feed=mouth("feed","A",{0,.5,0},{1,0,0},.1);feed.max_lps=4000;
     c.add_opening(feed);assert(c.step(.05,7,air).parcels_spawned==1);c.close_opening("feed");
