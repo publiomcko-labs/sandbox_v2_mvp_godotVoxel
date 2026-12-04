@@ -39,7 +39,11 @@ int main(){
             }
             if(!ready){
                 std::cout<<"MICRO_GEOMETRY_STOP band="<<n<<" state="<<work.state
-                    <<" head="<<cert.top_m<<" cap="<<cert.capacity.back().litres<<std::endl;
+                    <<" head="<<cert.top_m<<" cap="<<cert.capacity.back().litres
+                    <<" attempt="<<work.lateral_escape.attempt<<" visited="<<work.lateral_escape.search_seen.size()
+                    <<" cursor="<<work.lateral_escape.search_cursor<<std::endl;
+                for(const auto& [reason,count]:work.lateral_escape.rejections)
+                    std::cout<<"MICRO_REJECTION "<<reason<<" count="<<count<<std::endl;
                 break;
             }
             work.commit(cert);
@@ -62,7 +66,15 @@ int main(){
         assert(result.ledger_exact);
         if(n%200!=0&&n!=3199)continue;
         std::cout<<"MICRO_FLOW tick="<<n<<" source="<<model.core().opening(inlet.id).emitted_litres
-            <<" mobile="<<model.core().audit("hydro:water").parcels<<" basins="<<model.basins().size()<<std::endl;
+            <<" mobile="<<model.core().audit("hydro:water").parcels<<" basins="<<model.basins().size()
+            <<" parcels="<<model.core().parcels().size()<<" source_state="<<static_cast<int>(model.core().opening(inlet.id).state)<<std::endl;
+        std::size_t blocked=0,at_rim=0;
+        for(const auto& p:model.core().parcels()){
+            const auto st=model.motion().states().find(p.id);
+            if(st!=model.motion().states().end()&&st->second.blocked_contact_ticks>=100)++blocked;
+            if(std::hypot(p.position_m.x,p.position_m.z)<0.78)++at_rim;
+        }
+        std::cout<<"MICRO_MOTION blocked100="<<blocked<<" at_rim="<<at_rim<<std::endl;
         for(const auto& [id,b]:model.basins()){
             const auto& owner=model.core().reservoir(id);
             if(!b.geometry.physical_sill)continue;
@@ -70,6 +82,7 @@ int main(){
             for(const auto& oid:b.outlets){
                 const auto& o=model.core().opening(oid);
                 emitted=add_exact(emitted,o.emitted_litres);
+                std::cout<<"MICRO_OUTLET "<<oid<<" state="<<static_cast<int>(o.state)<<" emitted="<<o.emitted_litres<<std::endl;
                 if(o.flow_step==model.core().flow_step()){
                     requested+=o.requested_lps;realizable+=o.realizable_lps;
                     accepted=add_exact(accepted,o.accepted_step_litres);
