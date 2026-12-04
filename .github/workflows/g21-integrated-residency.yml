@@ -1,0 +1,87 @@
+name: G21.1 integrated short gate with real residency fault (exact Native recovery)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-integrated-residency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integrated:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 18
+    env:
+      G20_RUNTIME_SHA: a4bf0ea27b03260100b1487b6b4c86b2228554e3
+      G20_HALO_DISABLED: '0'
+      RPL3_STRESS_SCALE: '1'
+    steps:
+      - name: Read-only disk and maintenance audit
+        shell: pwsh
+        run: |
+          $root=[IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G204_DISK_BEFORE drive=$root free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+          $path='C:\SandboxRunnerMaintenance\sandbox-runner-maintenance.ps1'
+          if(Test-Path -LiteralPath $path){
+            Write-Host "G204_HOOK_SIGNATURE=$((Get-AuthenticodeSignature -LiteralPath $path).Status)"
+            Get-ExecutionPolicy -List | Format-Table -AutoSize
+            $zone=Get-Item -LiteralPath $path -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            Write-Host "G204_HOOK_ZONE_PRESENT=$($null -ne $zone)"
+          }
+          if($d.AvailableFreeSpace -lt 3GB){throw 'G204_INSUFFICIENT_FREE_SPACE_FOR_RUNTIME'}
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: g21-residency-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47316731123
+          github-token: ${{ github.token }}
+          name: rpl2-windows-native
+          path: g21-residency-${{ github.run_id }}-${{ github.run_attempt }}/verified-native
+      - name: Verify exact runtime and unchanged historical fixture
+        shell: pwsh
+        working-directory: g21-residency-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          git diff --exit-code $env:G20_RUNTIME_SHA HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension godot/mods examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl2_gpu_smoke_halo_fault.gd scripts/rpl2-gpu-windows.ps1 scripts/g204-integrated-retest.ps1
+          if($LASTEXITCODE -ne 0){throw 'Runtime or original fixture differs'}
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke.gd godot/tests/rpl2_gpu_smoke.gd) -ne '88e7f08e5d2ee70dcf0f2d28da1ac38342371e21'){throw 'Historical fixture hash drift'}
+          if((git hash-object --path=godot/tests/rpl2_gpu_smoke_halo_fault.gd godot/tests/rpl2_gpu_smoke_halo_fault.gd) -ne 'f391ef906e919676d47befb71666937294616507'){throw 'Fault-only fixture hash drift'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne 'BC548C3EC699119CE1C280317C3239B281DF6D4E5F97CF0906519976551FCE0A' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dll)|Out-Null
+          Copy-Item (Join-Path verified-native $dll) $dll -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL hash mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if(-not $? -or (Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot hash mismatch'}
+          # Only this isolated test checkout receives the alternate fixture.
+          Copy-Item godot/tests/rpl2_gpu_smoke_halo_fault.gd godot/tests/rpl2_gpu_smoke.gd -Force
+          Write-Host "G204_REAL_FAULT_PIN_PASS native=$($pin.source_sha) dll=$($pin.dll_sha256) original=88e7f08e5d2ee70dcf0f2d28da1ac38342371e21 alternate=f391ef906e919676d47befb71666937294616507"
+      - name: Retest original short physical gates with actual SDF outage
+        shell: pwsh
+        working-directory: g21-residency-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./scripts/g204-integrated-retest.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-integrated-real-residency-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            g21-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.json
+            g21-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.txt
+            g21-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/*.png
+            !g21-residency-${{ github.run_id }}-${{ github.run_attempt }}/reports/generated/rpl2-gpu/**/worlds/**
+      - name: Read-only disk after evidence publication
+        if: always()
+        shell: pwsh
+        run: |
+          $root=[IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G204_DISK_AFTER drive=$root free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
