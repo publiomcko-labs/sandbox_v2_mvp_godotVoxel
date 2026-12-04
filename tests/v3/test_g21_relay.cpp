@@ -260,6 +260,40 @@ struct G21RuntimeFixture {
         assert(world.g20_virtual_splits()==1);
         std::cout<<"G21_RUNTIME_SPLIT_REDUCED_CAPACITY_PASS displaced="<<displaced<<"\n";
     }
+    static void merge_with_reduced_geometric_capacity(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto left=patch("a",-.1875,.6,true);
+        left.geometry.capacity.resize(4);left.geometry.slices.resize(3);
+        left.geometry.top_m=.6;left.geometry.virtual_faces.front().high_m=.6;
+        left.geometry.spill_edges[0]={-.1875,.6,0,.1875,.6,0};
+        left.geometry.spill_exits[0]=left.geometry.spill_edges[0];
+        left.geometry.spill_paths[0]={{{-.1875,.6,0}},{{.1875,.6,0}}};
+        left.r14_outlets[0].flow_y=.6;
+        insert(world,std::move(left),84);
+        insert(world,patch("b",.1875,.6,false),86);
+        const auto sections=r14::g20_match_virtual_faces(world.basins().at("a").geometry,
+            world.basins().at("b").geometry,r14::g20_horizontal_spacing);
+        const auto proof=r14::g20_wet_section_area(sections,world.core().reservoir("a").head(),
+            world.core().reservoir("b").head(),7,air);
+        assert(proof.state==GeometryState::Free&&proof.area_m2>0);
+        auto unknown=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7||p.x>1.5)return std::nullopt;
+            return 100.;
+        };
+        Rpl2Report report;G21CycleOccupancy occupied;
+        assert(!world.g20_merge_virtual_pair({"a","b"},7,proof,sections.size(),unknown,report,occupied));
+        assert(world.basins().size()==2&&world.core().reservoir("a").litres==84&&
+            world.core().reservoir("b").litres==86&&world.core().parcels().empty());
+        assert(report.topology_remap_litres==0&&world.core().audit("hydro:water").exact());
+        assert(world.g20_merge_virtual_pair({"a","b"},7,proof,sections.size(),air,report,occupied));
+        assert(world.basins().size()==1&&world.basins().at("a").outlets.size()==1);
+        assert(world.core().reservoir("a").capacity.maximum()==168&&world.core().reservoir("a").litres==168);
+        assert(world.core().parcels().size()==1&&world.core().parcels().front().litres==2);
+        assert(world.g20_last_merge()->displaced_litres==2&&report.topology_remap_litres==2);
+        assert(world.core().audit("hydro:water").exact()&&occupied.builds()==1);
+        std::cout<<"G21_RUNTIME_MERGE_REDUCED_GEOMETRY_PASS displaced=2\\n";
+    }
     static void integrated(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -319,6 +353,7 @@ int main(){
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();
     G21RuntimeFixture::split_with_reduced_capacity();
+    G21RuntimeFixture::merge_with_reduced_geometric_capacity();
     Basin b;b.geometry.physical_sill=true;b.geometry.spill_head_m=1;
     const auto r=owner("B",1000);
     assert(g21_retention_limit(b,r)==1000 && r.capacity.maximum()==3000);
