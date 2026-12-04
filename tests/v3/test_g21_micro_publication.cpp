@@ -41,6 +41,24 @@ struct G21RuntimeFixture {
         neighbor.g20.physical_sill=true;neighbor.spill_m=-.2;
         index_certified_basin(neighbor);insert(w,std::move(neighbor),40);
         assert(w.install_g20_lips(w.basins_.at("neighbor"),7)==1);
+        const auto& installed=w.basins_.at("neighbor");
+        assert(w.g21_formation_retention_top(installed,7)==-.2);
+        assert(std::isinf(w.g21_formation_retention_top(installed,8)));
+        w.dirty_basins_.insert("neighbor");
+        assert(std::isinf(w.g21_formation_retention_top(installed,7)));
+        w.dirty_basins_.erase("neighbor");
+        const auto mouth_id=installed.outlets.front();
+        const auto original_mouth=w.core_.opening(mouth_id).geometry;
+        w.core_.suspend_opening_unknown(mouth_id);
+        assert(std::isinf(w.g21_formation_retention_top(installed,7)));
+        w.core_.close_opening(mouth_id);
+        assert(std::isinf(w.g21_formation_retention_top(installed,7)));
+        w.core_.recertify_opening(original_mouth);
+        w.r14_uncrossed_invalid_.insert(mouth_id);
+        assert(std::isinf(w.g21_formation_retention_top(installed,7)));
+        w.r14_uncrossed_invalid_.erase(mouth_id);
+        assert(w.g21_formation_retention_top(installed,7)==-.2);
+
         auto floor=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
             if(rev!=7)return std::nullopt;
             return std::max(p.y,std::min(p.x-.5,p.y+.6));
@@ -82,6 +100,16 @@ struct G21RuntimeFixture {
                  <<" basins="<<w.basins().size()<<" mobile="<<w.core().audit("hydro:water").parcels
                  <<" already_owned="<<(w.survey_reasons().contains("already_owned")?w.survey_reasons().at("already_owned"):0)
                  <<" ledger=1"<<std::endl;
+        assert(w.survey_reasons().at("g21_formation_dry_clearance_overlap_only")==1);
+        if(formed){
+            assert(w.core().reservoir("neighbor").litres==40);
+            assert(w.g21_formation_conflicts().empty());
+            std::size_t probes=0;
+            auto counted=[&](Vec3 p,std::uint64_t rev){++probes;return floor(p,rev);};
+            for(int i=0;i<100;++i)assert(w.step(.05,7,counted).ledger_exact);
+            assert(probes==0);
+            std::cout<<"G21_FORMATION_COLD_PASS idle_queries=0\n";
+        }
         return formed;
     }
     static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){

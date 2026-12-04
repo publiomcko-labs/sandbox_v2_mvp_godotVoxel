@@ -218,10 +218,24 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
 // Two sampled capacity domains may not count the same physical prism.
 // The test deliberately rejects an uncertain overlapping footprint rather
 // than summing two independently integrated curves over common space.
+struct G20OverlapWitness {
+    Vec3 candidate{},owner{};
+    double low=0,high=0;
+};
+struct G21FormationConflict {
+    Id owner;
+    std::uint64_t parcel=0,revision=0,generation=0;
+    Litres parcel_litres=0,candidate_capacity=0,owner_litres=0;
+    Vec3 floor{},anchor{};
+    double bottom=0,top=0,owner_head=0,owner_sill=0;
+    bool operative_range=false;
+    G20OverlapWitness overlap;
+};
 inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,double sa,
         const sandbox::fluids::DomainCertificate& b,double sb,
         double cap_a=std::numeric_limits<double>::infinity(),
-        double cap_b=std::numeric_limits<double>::infinity()){
+        double cap_b=std::numeric_limits<double>::infinity(),
+        G20OverlapWitness* witness=nullptr){
     double low_a=a.bottom_m,low_b=b.bottom_m;
     std::size_t ia=0,ib=0;
     const double reach=(sa+sb)*0.5;
@@ -242,7 +256,11 @@ inline bool g20_domains_overlap(const sandbox::fluids::DomainCertificate& a,doub
                     if(bin==bins.end())continue;
                     for(const auto& q:bin->second)
                         if(std::abs(p.first-q.first)<reach-1e-7&&
-                           std::abs(p.second-q.second)<reach-1e-7)return true;
+                           std::abs(p.second-q.second)<reach-1e-7){
+                            if(witness)*witness={{p.first,x.head,p.second},{q.first,z.head,q.second},
+                                std::max(low_a,low_b),std::min(high_a,high_b)};
+                            return true;
+                        }
                 }
             }
         }
@@ -524,6 +542,7 @@ public:
     Vec3 last_survey_position()const{return last_survey_position_;}
     std::size_t last_survey_probes()const{return last_survey_probes_;}
     const r14::G20Diagnostic& g20_last_cut()const{return g20_last_cut_;}
+    const auto& g21_formation_conflicts()const{return g21_formation_conflicts_;}
     std::size_t g20_dormant_owners()const{
         std::size_t n=0;
         for(const auto& [id,p]:g20_owner_progress_){
@@ -631,6 +650,7 @@ public:
         last_survey_tick_.clear();
         r14_shared_cache_.reset_if_revision(revision);
         r14_witness_origins_.clear();r14_pending_keys_.clear();
+        g21_formation_conflicts_.clear();
         auto old_owner_regions=std::move(r14_pending_owner_);
         r14_pending_owner_.clear();
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
@@ -1264,13 +1284,35 @@ public:
                 ++survey_reasons_["physical_capacity_too_small"];
                 ++parcel_index;continue;
             }
-            // Avoid two owners for overlapping certified wet components.
+            // Never give the same retained prism to two owners. A G21
+            // spill certificate also contains the dry passage clearance
+            // above C(sill). Only an operative, current, installed exterior
+            // mouth authorizes treating that clearance as non-owned here.
             bool duplicate=false;
             for(const auto& [bid,basin]:basins_){
-                (void)bid;
-                if(g20_domains_overlap(basin.geometry,basin.spacing_m,cert,survey.spacing_m)){
-                    duplicate=true;break;
+                G20OverlapWitness full;
+                if(!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
+                    std::numeric_limits<double>::infinity(),std::numeric_limits<double>::infinity(),&full))continue;
+                const auto& owned=core_.reservoir(bid);
+                const double retained_top=g21_formation_retention_top(basin,revision);
+                G20OverlapWitness conflict=full;
+                const bool operative=std::isfinite(retained_top);
+                if(operative&&!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
+                    std::numeric_limits<double>::infinity(),retained_top,&conflict)){
+                    ++survey_reasons_["g21_formation_dry_clearance_overlap_only"];
+                    continue;
                 }
+                duplicate=true;
+                ++survey_reasons_[operative?"g21_formation_retained_overlap":"g21_formation_full_overlap"];
+                // Bounded observational receipt, not a geometry/flow decision.
+                // Keep one per live spatial survey; no new SDF sampling.
+                if(!g21_formation_conflicts_.contains(key)&&g21_formation_conflicts_.size()>=32)
+                    g21_formation_conflicts_.erase(g21_formation_conflicts_.begin());
+                g21_formation_conflicts_[key]={bid,parcel.id,revision,basin.surface_generation,
+                    parcel.litres,endpoint.litres,owned.litres,state->second.retention.current,
+                    progress.geometry.closed.anchor,cert.bottom_m,cert.top_m,owned.head(),
+                    basin.geometry.spill_head_m,operative,conflict};
+                break;
             }
             if(duplicate){
                 ++survey_reasons_["already_owned"];
@@ -1308,6 +1350,7 @@ public:
                 }
                 ++parcel_index;continue;
             }
+            g21_formation_conflicts_.erase(key);
             const Id bid="rpl:basin:"+std::to_string(next_basin_++);
             std::vector<CapacityPoint> knots;
             knots.reserve(cert.capacity.size());
@@ -1631,6 +1674,27 @@ private:
         const Id base=owner+":overflow:"+std::to_string(slot);
         if(!core_.openings().contains(base))return base;
         return base+":g:"+std::to_string(next_mouth_generation_++);
+    }
+    // A surveyed upper clearance is not retained water only while
+    // the actual lowest physical exit is installed and authoritative.
+    // Unknown/dirty/sealed/overfull owners keep the conservative full veto.
+    double g21_formation_retention_top(const Basin& b,std::uint64_t rev)const{
+        const double full=std::numeric_limits<double>::infinity();
+        const auto& r=core_.reservoir(b.id);
+        if(!b.geometry.physical_sill||!b.g20.refined||b.revision!=rev||
+           dirty_basins_.contains(b.id)||r.litres>g21_retention_limit(b,r))return full;
+        for(const auto& id:b.outlets){
+            if(!core_.openings().contains(id)||r14_uncrossed_invalid_.contains(id))continue;
+            const auto& mouth=core_.opening(id);
+            const auto path=spill_outlet_paths_.find(id);
+            if(mouth.state==OutletState::Unknown||mouth.state==OutletState::Sealed||
+               mouth.geometry.source!=b.id||mouth.geometry.terrain_revision!=rev||
+               !mouth.geometry.wet_connection_certified||
+               std::abs(mouth.geometry.sill_m-b.geometry.spill_head_m)>1e-7||
+               path==spill_outlet_paths_.end()||path->second.size()<2)continue;
+            return b.geometry.spill_head_m;
+        }
+        return full;
     }
     std::size_t install_g20_lips(Basin& basin,std::uint64_t rev){
         if(!basin.geometry.physical_sill || !basin.g20.refined)return 0;
@@ -2950,6 +3014,7 @@ private:
     // search deterministic and reuse work among neighboring water parcels.
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
+    std::map<R14Key,G21FormationConflict> g21_formation_conflicts_;
     std::map<R14Key,Id> r14_pending_owner_;
     std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;

@@ -876,6 +876,28 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         candidate["bed_bottom_m"]=simulation.last_temporal_bed().bottom_m;
         d["g20_last_candidate"]=candidate;
         d["g20_last_cut"]=g20_cut_dictionary(simulation.g20_last_cut());
+        Array conflicts;
+        for(const auto& [key,conflict]:simulation.g21_formation_conflicts()){
+            (void)key;
+            Dictionary item;
+            item["owner"]=String::utf8(conflict.owner.c_str());
+            item["parcel"]=static_cast<int64_t>(conflict.parcel);
+            item["revision"]=static_cast<int64_t>(conflict.revision);
+            item["generation"]=static_cast<int64_t>(conflict.generation);
+            item["parcel_litres"]=static_cast<int64_t>(conflict.parcel_litres);
+            item["candidate_capacity"]=static_cast<int64_t>(conflict.candidate_capacity);
+            item["owner_litres"]=static_cast<int64_t>(conflict.owner_litres);
+            item["floor"]=Vector3(conflict.floor.x,conflict.floor.y,conflict.floor.z);
+            item["anchor"]=Vector3(conflict.anchor.x,conflict.anchor.y,conflict.anchor.z);
+            item["bottom"]=conflict.bottom;item["top"]=conflict.top;
+            item["owner_head"]=conflict.owner_head;item["owner_sill"]=conflict.owner_sill;
+            item["operative_range"]=conflict.operative_range;
+            item["overlap_low"]=conflict.overlap.low;item["overlap_high"]=conflict.overlap.high;
+            item["candidate_cell"]=Vector3(conflict.overlap.candidate.x,conflict.overlap.candidate.y,conflict.overlap.candidate.z);
+            item["owner_cell"]=Vector3(conflict.overlap.owner.x,conflict.overlap.owner.y,conflict.overlap.owner.z);
+            conflicts.push_back(item);
+        }
+        d["g21_formation_conflicts"]=conflicts;
         Array virtual_links;
         for(const auto& [key,link]:simulation.g20_interfaces()){
             Dictionary item;
