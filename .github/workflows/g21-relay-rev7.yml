@@ -1,5 +1,8 @@
 name: G21.1-R exact Core Native and rev7 relay reconstruction
 on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-relay-rev7.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,12 +21,12 @@ jobs:
       - name: Reuse exact functional candidate Core results, not another matrix
         env:
           GH_TOKEN: ${{ github.token }}
-          CORE_SHA: 77eff20407073a3fd1fb80131fa6bcdd706d03df
+          CORE_SHA: e0669ab8095903e5e54b354c915448263ec333c5
         shell: bash
         run: |
           set -euo pipefail
           git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
-          for id in 47368097836 47368097687 47368097655 47368097648 47368097640 47368097661 47368097601 47368097744 47368097596; do
+          for id in 47378722105 47378722332 47378722054 47378722033 47378722059 47378722306 47378722076 47378722098 47378722096 47378722270 47378722130 47378722124; do
             expected="$CORE_SHA"
             for attempt in $(seq 1 40); do
               read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
@@ -44,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 77eff20407073a3fd1fb80131fa6bcdd706d03df
+          ref: e0669ab8095903e5e54b354c915448263ec333c5
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -73,7 +76,7 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $candidate=(git rev-parse HEAD).Trim()
-          if($candidate -ne '77eff20407073a3fd1fb80131fa6bcdd706d03df'){throw 'Candidate source mismatch'}
+          if($candidate -ne 'e0669ab8095903e5e54b354c915448263ec333c5'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
             source_sha=$candidate
@@ -110,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 77eff20407073a3fd1fb80131fa6bcdd706d03df
+          ref: e0669ab8095903e5e54b354c915448263ec333c5
           path: g21-relay-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
@@ -125,7 +128,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '77eff20407073a3fd1fb80131fa6bcdd706d03df'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'e0669ab8095903e5e54b354c915448263ec333c5'){throw 'Native source mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -205,7 +208,9 @@ jobs:
       - name: Reject truncated or inconsistent evidence
         run: |
           python3 scripts/test_g21_rev7_congestion.py
-          python3 scripts/g21_rev7_congestion.py evidence --runtime 77eff20407073a3fd1fb80131fa6bcdd706d03df --out congestion-audit.json
+          test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
+          test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
+          python3 scripts/g21_rev7_congestion.py evidence --runtime e0669ab8095903e5e54b354c915448263ec333c5 --out congestion-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
