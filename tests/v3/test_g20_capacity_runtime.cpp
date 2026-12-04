@@ -67,7 +67,7 @@ int main(){
     Litres previous_capacity=first_capacity;
     std::size_t extensions=0;
     bool spill=false,departed=false;
-    Litres emitted=0;
+    Litres emitted=0,relayed=0;
     for(int n=0;n<3000;++n){
         const auto before=model.core().reservoir(bid).head();
         const auto q=model.step(0.05,7,shallow);
@@ -93,6 +93,7 @@ int main(){
                 assert(before+1e-7>=out.geometry.throat.y);
                 emitted=out.emitted_litres;spill=true;
             }
+            if(out.relay_litres>relayed){relayed=out.relay_litres;spill=true;}
             for(const auto& p:model.core().parcels())
                 if(p.source_opening==id && std::hypot(p.position_m.x,p.position_m.z)>1.8)
                     departed=true;
@@ -102,13 +103,14 @@ int main(){
     std::cout<<"G20_RUNTIME_DIAG capacity0="<<first_capacity
         <<" capacity="<<model.core().reservoir(bid).capacity.maximum()
         <<" extensions="<<extensions<<" received="<<model.received_litres().at(bid)
-        <<" emitted="<<emitted<<" departed="<<departed
+        <<" emitted="<<emitted<<" relayed="<<relayed<<" departed="<<departed
         <<" status="<<model.basins().at(bid).r14_status
         <<" cut="<<model.basins().at(bid).g20.target_cm
         <<" open="<<model.basins().at(bid).g20.open_cm
         <<" closed="<<model.basins().at(bid).g20.closed_cm
         <<" mobile="<<model.core().audit("hydro:water").parcels<<"\n";
-    assert(extensions>=2 && spill && departed);
+    assert(extensions>=2 && spill && departed && relayed>0);
+    assert(model.core().reservoir(bid).litres<=g21_retention_limit(model.basins().at(bid),model.core().reservoir(bid)));
     assert(model.received_litres().at(bid)>first_litres);
     assert(model.core().audit("hydro:water").exact());
     std::cout<<"G20_2_REAL_RUNTIME_DEMAND_OVERFLOW_PASS\n";

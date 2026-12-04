@@ -117,6 +117,8 @@ struct Parcel {
     // Persist the head available at emission; never query the depleted
     // source or its maximum capacity to bound an in-flight parcel.
     double energy_head_m=std::numeric_limits<double>::quiet_NaN();
+    Id relay_origin_opening{}; // first physical source, source_opening is last leg
+    std::uint64_t relay_hops=0;
 };
 struct Ledger {
     Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
@@ -138,6 +140,8 @@ struct OutletRuntime {
     OutletState state=OutletState::Ready;
     Litres emitted_litres=0;  // strictly accepted parcel births, never attempts
     std::uint64_t emitted_parcels=0;
+    Litres relay_litres=0; // displacement, never a static debit or birth
+    std::uint64_t relayed_parcels=0;
 };
 struct StepReport {
     Litres emitted_litres=0,stream_grown_litres=0;
@@ -268,13 +272,15 @@ public:
     // certified a wet, revisioned physical section and hydraulic direction.
     // No new parcel, injection, drainage or ledger entry is created.
     Litres transfer_finite_owners(const Id& from,const Id& to,Litres requested,
-                                  std::uint64_t revision){
+                                  std::uint64_t revision,
+                                  Litres destination_limit=std::numeric_limits<Litres>::max()){
         if(from==to||requested<=0)return 0;
         auto& a=reservoirs_.at(from);auto& b=reservoirs_.at(to);
         if(a.kind!=ReservoirKind::Finite||b.kind!=ReservoirKind::Finite||
            a.material!=b.material||a.terrain_revision>revision||
            b.terrain_revision>revision)return 0;
-        const Litres moved=std::min({requested,a.litres,b.capacity.maximum()-b.litres});
+        const Litres moved=std::min({requested,a.litres,
+            std::max<Litres>(0,std::min(b.capacity.maximum(),destination_limit)-b.litres)});
         if(moved<=0)return 0;
         const auto destination=add_exact(b.litres,moved);
         a.litres-=moved;b.litres=destination;

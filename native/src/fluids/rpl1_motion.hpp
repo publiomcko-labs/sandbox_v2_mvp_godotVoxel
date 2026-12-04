@@ -66,6 +66,18 @@ public:
                     bins_[{x,y,z}].push_back({
                         p.id,p.position_m,radius,p.material,p.half_axes_m});
     }
+    void erase(const Parcel& p){
+        const auto lo=spatial_cell(p.position_m-p.half_axes_m);
+        const auto hi=spatial_cell(p.position_m+p.half_axes_m);
+        for(int x=lo.x;x<=hi.x;++x)for(int y=lo.y;y<=hi.y;++y)for(int z=lo.z;z<=hi.z;++z){
+            const auto it=bins_.find({x,y,z});
+            if(it==bins_.end())continue;
+            auto& entries=it->second;
+            entries.erase(std::remove_if(entries.begin(),entries.end(),
+                [&](const Occupant& other){return other.id==p.id;}),entries.end());
+            if(entries.empty())bins_.erase(it);
+        }
+    }
     bool clear_for(const Parcel& p,const std::set<std::uint64_t>& ignore={})const{
         const auto pos=spatial_cell(p.position_m);
         const auto it=bins_.find(pos);
@@ -137,6 +149,7 @@ struct MotionState {
     Vec3 split_reference_position{};
     Vec3 surface_normal{0,1,0};
     RetentionHistory retention;
+    std::uint64_t last_relay_tick=std::numeric_limits<std::uint64_t>::max();
 };
 struct MotionReport {
     StepReport emission;
@@ -149,6 +162,7 @@ struct MotionReport {
     std::size_t stalled_velocity_reconciled=0;
     std::size_t reservoir_ticks=0;
 };
+enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 class MotionCore {
 public:
     explicit MotionCore(Core& owner):core_(owner){}
@@ -816,6 +830,7 @@ public:
                 const Parcel& old=core_.parcels_[target->second];
                 if(old.id!=occupant.id ||
                    old.source_opening!=proposed.source_opening ||
+                   old.relay_origin_opening!=proposed.relay_origin_opening ||
                    old.material!=proposed.material ||
                    old.terrain_revision!=revision ||
                    (old.velocity_mps-proposed.velocity_mps).norm()>2.0 ||
@@ -871,6 +886,93 @@ public:
         // Reservoir state is event-only; no per-reservoir integration.
         report.reservoir_ticks=0;
         return report;
+    }
+
+    // G21.1-R: move an already owned parcel to a proved exterior crossing.
+    // The caller certifies wet contact, physical sill and the exterior route.
+    // There is no volume debit, Q limit, new ID or stress multiplier.
+    template<class Sampler,class Exterior>
+    RelayState relay_at(std::size_t index,const Id& outlet_id,
+            Vec3 from,Vec3 to,std::uint64_t revision,SpatialIndex& occupied,
+            Sampler&& sdf,Exterior&& exterior){
+        if(index>=core_.parcels_.size())return RelayState::Invalid;
+        auto found=core_.outlets_.find(outlet_id);
+        if(found==core_.outlets_.end())return RelayState::Invalid;
+        auto& runtime=found->second;
+        const auto& o=runtime.geometry;
+        const auto& r=core_.reservoirs_.at(o.source);
+        const Parcel original=core_.parcels_[index];
+        if(runtime.state==OutletState::Unknown||o.terrain_revision!=revision||
+           original.terrain_revision!=revision||r.terrain_revision>revision)
+            return RelayState::Unknown;
+        if(runtime.state==OutletState::Sealed||!o.wet_connection_certified||
+           r.kind!=ReservoirKind::Finite||r.material!=original.material||
+           r.litres<r.capacity.volume_at(o.sill_m)||
+           o.sill_m>r.capacity.head(r.capacity.maximum())||
+           !from.finite()||!to.finite()||(to-from).norm()>5.0)
+            return RelayState::Invalid;
+        const auto prior=states_.find(original.id);
+        if(prior!=states_.end() &&
+           (prior->second.last_relay_tick==motion_tick_||
+            prior->second.phase==MotionPhase::SuspendedUnknown||
+            prior->second.phase==MotionPhase::TerrainConflict))
+            return RelayState::Invalid;
+        Opening crossing=o;
+        crossing.throat=from;crossing.exit=to;
+        crossing.outward=normalized_or(to-from,normalized_or(o.outward));
+        const auto entrance=Core::check_entrance(crossing,revision,sdf);
+        if(entrance==GeometryState::Unknown)return RelayState::Unknown;
+        if(entrance!=GeometryState::Free)return RelayState::Solid;
+        const Vec3 dir=crossing.outward;
+        auto trial=[&](Vec3 axes)->RelayState{
+            Parcel candidate=original;
+            candidate.half_axes_m=axes;
+            candidate.forward=dir;
+            const double extent=std::sqrt(
+                std::pow(dir.x*axes.x,2)+std::pow(dir.y*axes.y,2)+
+                std::pow(dir.z*axes.z,2));
+            candidate.position_m=to+dir*(extent+0.15);
+            if(!exterior(candidate))return RelayState::Internal;
+            const double travel=(candidate.position_m-to).norm();
+            const int intervals=std::max(1,static_cast<int>(std::ceil(travel/0.08)));
+            for(int j=0;j<=intervals;++j){
+                const Vec3 at=to+(candidate.position_m-to)*(static_cast<double>(j)/intervals);
+                const auto state=body_state(candidate,at,revision,sdf,0.003);
+                if(state==GeometryState::Unknown)return RelayState::Unknown;
+                if(state!=GeometryState::Free)return RelayState::Solid;
+            }
+            if(!occupied.clear_for_ellipsoid(candidate,{original.id}))
+                return RelayState::Occupied;
+            const double drop=std::max(0.0,r.head()-candidate.position_m.y);
+            candidate.velocity_mps=dir*(o.coefficient*std::sqrt(2*gravity_mps2*drop));
+            candidate.energy_head_m=std::max(r.head(),candidate.position_m.y);
+            candidate.terrain_revision=revision;
+            if(candidate.relay_origin_opening.empty())
+                candidate.relay_origin_opening=original.source_opening;
+            candidate.source_opening=outlet_id;
+            ++candidate.relay_hops;
+            const auto total=add_exact(runtime.relay_litres,candidate.litres);
+            occupied.erase(original);
+            occupied.insert(candidate);
+            core_.parcels_[index]=std::move(candidate);
+            MotionState reset;reset.last_relay_tick=motion_tick_;
+            states_.insert_or_assign(original.id,std::move(reset));
+            runtime.relay_litres=total;++runtime.relayed_parcels;
+            return RelayState::Accepted;
+        };
+        // Preserve exact dimensions first. Only physical failure permits
+        // a same-volume, section-shaped deformation (no fragmentation).
+        auto result=trial(original.half_axes_m);
+        if(result!=RelayState::Solid)return result;
+        const auto shaped=Core::make_parcel(crossing,r.material,original.litres,
+                                           0.0,r.head(),revision).half_axes_m;
+        Vec3 axes=shaped;
+        if(std::abs(dir.z)>std::abs(dir.x)&&std::abs(dir.z)>=std::abs(dir.y))
+            axes={shaped.y,shaped.z,shaped.x};
+        else if(std::abs(dir.y)>std::abs(dir.x)&&std::abs(dir.y)>std::abs(dir.z))
+            axes={shaped.y,shaped.x,shaped.z};
+        if(std::max({axes.x,axes.y,axes.z})>2.0)return result;
+        return trial(axes);
     }
 
     // Conservative split: two safe non-overlapping children, equal velocity
@@ -1141,6 +1243,7 @@ public:
         if(ia==all.end()||ib==all.end() ||
            ia->material!=ib->material ||
            ia->source_opening!=ib->source_opening ||
+           ia->relay_origin_opening!=ib->relay_origin_opening ||
            ia->terrain_revision!=revision ||
            ib->terrain_revision!=revision ||
            (ia->velocity_mps-ib->velocity_mps).norm()>2.2)

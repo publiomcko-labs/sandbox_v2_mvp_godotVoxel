@@ -48,7 +48,16 @@ struct Basin {
     std::vector<r14::SillProof> r14_outlets;
     r14::G20Diagnostic g20;
     double g20_formed_sim_s=0;
+    Litres relay_litres=0,relay_retained_litres=0;
+    std::uint64_t relay_count=0,relay_partial_count=0,relay_attempts=0,relay_sdf_queries=0;
+    std::size_t relay_cursor=0;
 };
+// Keep the geometric curve for real remap/discharge. The arrival
+// limit is the lowest physical sill, not the last certified knot.
+inline Litres g21_retention_limit(const Basin& basin,const Reservoir& owner){
+    return basin.geometry.physical_sill?
+        owner.capacity.volume_at(basin.geometry.spill_head_m):owner.capacity.maximum();
+}
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
 // index included ONLY wet_connected_cells at the FIRST seed parcel's head;
@@ -406,7 +415,8 @@ inline bool r14_owner_region_turn(std::uint64_t tick,bool full_pending){
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
-    Litres absorbed_litres=0;
+    Litres absorbed_litres=0,relayed_litres=0;
+    std::size_t relayed=0,relay_attempts=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
     double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
@@ -751,6 +761,7 @@ public:
             if(progress.revision!=revision || !basins_.contains(bid) ||
                dirty_basins_.contains(bid))continue;
             const auto& owner=core_.reservoir(bid);
+            if(basins_.at(bid).geometry.physical_sill)continue;
             if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))
                 demanded_owners.emplace(bid,0);
         }
@@ -759,6 +770,7 @@ public:
             if(dirty_basins_.contains(bid)||g20_merged_exhausted_.contains(bid)||
                !g20_merged_progress_.contains(bid)||g20_merged_progress_.at(bid).empty())continue;
             const auto& owner=core_.reservoir(bid);
+            if(basins_.at(bid).geometry.physical_sill)continue;
             if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))demanded_owners.emplace(bid,0);
         }
         const bool pending_capacity_full=!demanded_owners.empty();
@@ -860,6 +872,13 @@ public:
                 ++survey_reasons_["rock_sill_no_waterline_mouth"];
             if(closed)++survey_reasons_["closed_basin_formed"];
         };
+        // Lazy occupancy index, updated on every following intake/relay.
+        std::optional<SpatialIndex> relay_occupied;
+        auto update_relay_index=[&](const Parcel& old,std::size_t index,Litres retained){
+            if(!relay_occupied||retained<=0)return;
+            relay_occupied->erase(old);
+            if(retained<old.litres)relay_occupied->insert(core_.parcels()[index]);
+        };
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
         for(std::size_t parcel_index=0;
@@ -936,7 +955,8 @@ public:
                 const bool internal=(bid==origin_basin && !physical_return);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
-                if(receiver.litres>=receiver.capacity.maximum())continue;
+                const Litres limit=g21_retention_limit(basin,receiver);
+                if(receiver.litres>=limit&&!basin.geometry.physical_sill)continue;
                 if(!basin.g20.initialized &&
                    (parcel.position_m.y>receiver.head()+0.5 ||
                     parcel.position_m.y<basin.bottom_m-0.6 ||
@@ -959,8 +979,9 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07))
                     continue;
-                const Litres intake=core_.absorb_at(
-                    parcel_index,bid,parcel.litres);
+                const Litres intake=core_.absorb_at(parcel_index,bid,
+                    std::max<Litres>(0,limit-receiver.litres));
+                update_relay_index(parcel,parcel_index,intake);
                 if(intake>0){
                     ++result.absorbed;
                     result.absorbed_litres=add_exact(
@@ -982,12 +1003,35 @@ public:
                             core_.close_opening(parcel.source_opening);
                             ++survey_reasons_["r14_internal_mouth_sealed"];
                         }
-                    }else record_arrival(bid,receipt);
+                    }else{
+                        record_arrival(bid,receipt);
+                        basin.relay_retained_litres=add_exact(basin.relay_retained_litres,intake);
+                    }
                     erased=intake==parcel.litres;
                     if(erased)confirmed_departure_.erase(parcel.id);
                     accepted=true;
-                    break;
                 }
+                if(!erased&&basin.geometry.physical_sill&&
+                   core_.reservoir(bid).litres>=limit){
+                    if(!internal){
+                        if(!relay_occupied){
+                            relay_occupied.emplace();
+                            for(const auto& moving:core_.parcels())relay_occupied->insert(moving);
+                        }
+                        if(g21_relay_contact(basin,parcel_index,revision,sample,*relay_occupied,result)){
+                            Parcel receipt=parcel;receipt.litres=parcel.litres-intake;
+                            record_arrival(bid,receipt);
+                            if(intake>0)++basin.relay_partial_count;
+                        }
+                    }else if(parcel.relay_hops>0){
+                        r14_uncrossed_invalid_.insert(parcel.source_opening);
+                        core_.close_opening(parcel.source_opening);
+                        ++survey_reasons_["g21_internal_relay_mouth_sealed"];
+                    }
+                    // A refused relay remains a physical moving owner.
+                    accepted=true;
+                }
+                if(accepted)break;
             }
             if(accepted){
                 if(!erased)++parcel_index;
@@ -1223,8 +1267,10 @@ public:
             core_.add_reservoir(std::move(reservoir));
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
-            const Litres first=core_.absorb_at(
-                parcel_index,bid,parcel.litres);
+            const Litres first=core_.absorb_at(parcel_index,bid,
+                g21_retention_limit(placed->second,core_.reservoir(bid)));
+            update_relay_index(parcel,parcel_index,first);
+            placed->second.relay_retained_litres=first;
             require(first>0,"certified receiver must absorb physical litres");
             Parcel receipt=parcel;
             receipt.litres=first;
@@ -2206,6 +2252,10 @@ private:
         g20_accumulate_provenance(survivor,donor);
         for(std::size_t i=0;i<a.g20_intake_attempts.size();++i)a.g20_intake_attempts[i]+=b.g20_intake_attempts[i];
         a.g20_intake_queries+=b.g20_intake_queries;
+        a.relay_litres=add_exact(a.relay_litres,b.relay_litres);
+        a.relay_retained_litres=add_exact(a.relay_retained_litres,b.relay_retained_litres);
+        a.relay_count+=b.relay_count;a.relay_partial_count+=b.relay_partial_count;
+        a.relay_attempts+=b.relay_attempts;a.relay_sdf_queries+=b.relay_sdf_queries;
         retired_basins_[survivor].push_back(b);
         if(auto it=retired_basins_.find(donor);it!=retired_basins_.end()){
             auto& history=retired_basins_[survivor];
@@ -2312,7 +2362,8 @@ private:
         }
         const Litres amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
-        const auto moved=core_.transfer_finite_owners(from.id,to.id,amount,rev);
+        const auto moved=core_.transfer_finite_owners(from.id,to.id,amount,rev,
+            g21_retention_limit(basins_.at(to.id),core_.reservoir(to.id)));
         if(moved>0){
             if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
             else link.b_to_a=add_exact(link.b_to_a,moved);
@@ -2321,6 +2372,55 @@ private:
             ++survey_reasons_["g20_direct_transfer"];
             g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
         }
+    }
+    template<class Sampler>
+    bool g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
+            Sampler&& sample,SpatialIndex& occupied,Rpl2Report& result){
+        const auto& receiver=core_.reservoir(basin.id);
+        const auto original=core_.parcels()[index];
+        const auto size=basin.outlets.size();
+        if(!size){++survey_reasons_["g21_relay_no_physical_exit"];return false;}
+        for(std::size_t k=0;k<size;++k){
+            const auto slot=(basin.relay_cursor+k)%size;
+            const auto& id=basin.outlets[slot];
+            const auto& mouth=core_.opening(id).geometry;
+            if(r14_uncrossed_invalid_.contains(id)||mouth.source!=basin.id||
+               receiver.litres<receiver.capacity.volume_at(mouth.sill_m))continue;
+            const auto path=spill_outlet_paths_.find(id);
+            if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
+            const auto& chain=path->second;
+            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
+            const Vec3 from{a[0],mouth.exit.y,a[2]},to{z[0],mouth.exit.y,z[2]};
+            auto external=[&](const Parcel& candidate){
+                return crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)&&
+                    !inside_connected(basin,candidate.position_m,0.8);
+            };
+            auto counted=[&](Vec3 p,std::uint64_t revision){
+                ++basin.relay_sdf_queries;return sample(p,revision);
+            };
+            ++basin.relay_attempts;++result.relay_attempts;
+            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external);
+            if(verdict==RelayState::Accepted){
+                basin.relay_cursor=(slot+1)%size;
+                basin.relay_litres=add_exact(basin.relay_litres,original.litres);
+                ++basin.relay_count;++result.relayed;
+                result.relayed_litres=add_exact(result.relayed_litres,original.litres);
+                confirmed_departure_.insert(original.id);
+                ++survey_reasons_["g21_relay_accepted"];
+                return true;
+            }
+            const char* reason="g21_relay_invalid";
+            switch(verdict){
+                case RelayState::Accepted:break;
+                case RelayState::Unknown:reason="g21_relay_unknown";break;
+                case RelayState::Solid:reason="g21_relay_solid";break;
+                case RelayState::Occupied:reason="g21_relay_occupied";break;
+                case RelayState::Internal:reason="g21_relay_internal_position";break;
+                case RelayState::Invalid:break;
+            }
+            ++survey_reasons_[reason];
+        }
+        return false;
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);

@@ -455,6 +455,9 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.emission.emitted_litres);
         d["absorbed_litres"]=static_cast<int64_t>(
             state_->rpl_report.absorbed_litres);
+        d["relay_litres"]=static_cast<int64_t>(state_->rpl_report.relayed_litres);
+        d["relay_count"]=static_cast<int64_t>(state_->rpl_report.relayed);
+        d["relay_attempts"]=static_cast<int64_t>(state_->rpl_report.relay_attempts);
         d["suspended"]=static_cast<int64_t>(
             state_->rpl_report.motion.suspended);
         d["terrain_conflicts"]=static_cast<int64_t>(
@@ -622,6 +625,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["litres"]=static_cast<int64_t>(p.litres);
             item["material"]=String::utf8(p.material.c_str());
             item["source_opening"]=String::utf8(p.source_opening.c_str());
+            item["relay_origin_opening"]=String::utf8(p.relay_origin_opening.c_str());
+            item["relay_hops"]=static_cast<int64_t>(p.relay_hops);
             item["position"]=Vector3(p.position_m.x,p.position_m.y,p.position_m.z);
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
             item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
@@ -704,6 +709,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 intake_attempts[sandbox::rpl::g20_contact_names[i]]=static_cast<int64_t>(b.g20_intake_attempts[i]);
             item["g20_intake_attempts"]=intake_attempts;
             item["g20_intake_sdf_queries"]=static_cast<int64_t>(b.g20_intake_queries);
+            item["relay_retention_litres"]=static_cast<int64_t>(sandbox::rpl::g21_retention_limit(b,reservoir));
+            item["relay_litres"]=static_cast<int64_t>(b.relay_litres);
+            item["relay_retained_litres"]=static_cast<int64_t>(b.relay_retained_litres);
+            item["relay_count"]=static_cast<int64_t>(b.relay_count);
+            item["relay_partial_count"]=static_cast<int64_t>(b.relay_partial_count);
+            item["relay_attempts"]=static_cast<int64_t>(b.relay_attempts);
+            item["relay_sdf_queries"]=static_cast<int64_t>(b.relay_sdf_queries);
             Array r14_mouths;
             for(const auto& proof:b.r14_outlets){
                 Dictionary detail;
@@ -809,6 +821,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["fraction_litres"]=o.fraction_litres;
             entry["emitted_litres"]=static_cast<int64_t>(o.emitted_litres);
             entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
+            entry["relay_litres"]=static_cast<int64_t>(o.relay_litres);
+            entry["relayed_parcels"]=static_cast<int64_t>(o.relayed_parcels);
+            entry["transported_litres"]=static_cast<int64_t>(sandbox::rpl::add_exact(o.emitted_litres,o.relay_litres));
             const auto internal=simulation.r14_internal_mouth_litres().find(oid);
             entry["r14_uncrossed_internal_litres"]=static_cast<int64_t>(
                 internal==simulation.r14_internal_mouth_litres().end()?0:
@@ -972,11 +987,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             simulation.pending_basins());
         d["cold_basin_remaps"]=static_cast<int64_t>(
             simulation.remapped_basins());
-        sandbox::rpl::Litres gross=0,self_return=0,cross_owner=0;
+        sandbox::rpl::Litres gross=0,relay=0,self_return=0,cross_owner=0;
         for(const auto& [oid,out]:core.openings()){
             (void)oid;
-            if(simulation.basins().contains(out.geometry.source))
+            if(simulation.basins().contains(out.geometry.source)){
                 gross=sandbox::rpl::add_exact(gross,out.emitted_litres);
+                relay=sandbox::rpl::add_exact(relay,out.relay_litres);
+            }
         }
         for(const auto& [receiver,from]:simulation.received_from_outlet()){
             for(const auto& [oid,litres]:from){
@@ -990,6 +1007,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             }
         }
         d["secondary_gross_emitted_litres"]=static_cast<int64_t>(gross);
+        d["secondary_relay_litres"]=static_cast<int64_t>(relay);
+        d["secondary_gross_transport_litres"]=static_cast<int64_t>(sandbox::rpl::add_exact(gross,relay));
         sandbox::rpl::Litres internal=0;
         for(const auto& [id,litres]:simulation.r14_internal_mouth_litres()){
             (void)id;
@@ -1000,8 +1019,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["secondary_self_return_litres"]=static_cast<int64_t>(self_return);
         d["secondary_distinct_owner_received_litres"]=
             static_cast<int64_t>(cross_owner);
-        d["secondary_self_return_ratio"]=gross>0?
-            static_cast<double>(self_return)/static_cast<double>(gross):0.0;
+        const auto transported=sandbox::rpl::add_exact(gross,relay);
+        d["secondary_self_return_ratio"]=transported>0?
+            static_cast<double>(self_return)/static_cast<double>(transported):0.0;
     }catch(const std::exception& e){
         d["ledger_exact"]=false;
         d["error"]=String::utf8(e.what());
