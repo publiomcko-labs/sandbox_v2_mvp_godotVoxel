@@ -1,4 +1,4 @@
-name: G21.1-R exact Core Native and rev7 relay reconstruction
+name: G21.1-R residual correction exact Core Native rev7 and physical focals
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -21,12 +21,12 @@ jobs:
       - name: Reuse exact functional candidate Core results, not another matrix
         env:
           GH_TOKEN: ${{ github.token }}
-          CORE_SHA: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
+          CORE_SHA: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
         shell: bash
         run: |
           set -euo pipefail
           git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
-          for id in 47406892479 47406891882 47406891968 47406891878 47406891900 47406891874 47406891970 47406891827 47406892001 47406892070 47406891872 47406891833; do
+          for id in 47423062082 47423061985 47423062228 47423062124 47423062120 47423061989 47423062114 47423062159 47423062255 47423062233 47423062176; do
             expected="$CORE_SHA"
             for attempt in $(seq 1 90); do
               read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
@@ -40,6 +40,18 @@ jobs:
               sleep 10
             done
           done
+          # Only rpl2_basins.hpp changed; the motion-only translation units
+          # do not include it. Reuse the exact previous channel/RPL1 runs.
+          old=ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
+          git diff --exit-code "$old" "$CORE_SHA" -- native ':!native/src/fluids/rpl2_basins.hpp'
+          git diff --exit-code "$old" "$CORE_SHA" -- tests/v3/test_rpl0_core.cpp tests/v3/test_rpl1_motion.cpp tests/v3/test_rpl3_r14_channel_motion.cpp .github/workflows/rpl1-core.yml .github/workflows/rpl3-r14-channel-motion.yml
+          for id in 47406891968 47406892001; do
+            read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,.conclusion] | @tsv')
+            test "$sha" = "$old"
+            test "$status" = completed
+            test "$conclusion" = success
+            echo "CORE_UNCHANGED_PASS $id $sha"
+          done
   native-windows:
     needs: core-verified
     runs-on: windows-2022
@@ -47,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
+          ref: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -76,7 +88,7 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $candidate=(git rev-parse HEAD).Trim()
-          if($candidate -ne 'ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee'){throw 'Candidate source mismatch'}
+          if($candidate -ne '549d99cb6d3dd89a8cbe2681e4bb47efc81ad390'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
             source_sha=$candidate
@@ -113,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
+          ref: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
           path: g21-relay-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
@@ -128,7 +140,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '549d99cb6d3dd89a8cbe2681e4bb47efc81ad390'){throw 'Native source mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -211,7 +223,7 @@ jobs:
           test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
           test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
           if cmp -s "$(find evidence -name rev7-reconstruction.png)" "$(find evidence -name rev7-final-f10.png)"; then echo "F10 image identical to normal capture" >&2; exit 1; fi
-          python3 scripts/g21_rev7_congestion.py evidence --runtime ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee --out congestion-audit.json
+          python3 scripts/g21_rev7_congestion.py evidence --runtime 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390 --out congestion-audit.json
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -229,3 +241,311 @@ jobs:
         with:
           name: g21-relay-rev7-congestion-audit
           path: congestion-audit.json
+
+  compare:
+    needs: congestion-audit
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [1,10]
+        include:
+          - mode: candidate
+            sha: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: g21-relay-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/verified-native
+      - name: Pin identical harness, fixture and exact candidate Native
+        shell: pwsh
+        working-directory: g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $root=[IO.Path]::GetPathRoot((Get-Location).Path)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G21_DISK_BEFORE free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Runner disk below conservative 8GiB safety floor; administrator intervention required'}
+          $path='C:\SandboxRunnerMaintenance\sandbox-runner-maintenance.ps1'
+          if(Test-Path -LiteralPath $path){
+            Write-Host "G21_HOOK_SIGNATURE=$((Get-AuthenticodeSignature -LiteralPath $path).Status)"
+            Get-ExecutionPolicy -List | Format-Table -AutoSize
+            $zone=Get-Item -LiteralPath $path -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            Write-Host "G21_HOOK_ZONE_PRESENT=$($null -ne $zone)"
+          }
+          $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64} -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g21-relay-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g21_relay_focal.gd" 'godot/tests/rpl3_g21_relay_focal.gd'
+          Copy-Item "$h/scripts/g21-relay-focal.ps1" 'scripts/g21-relay-focal.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_focal.gd godot/tests/rpl3_g21_relay_focal.gd) -ne '189f931113c0e29aa7102c01b849674f1a3f885a'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-relay-focal.ps1 scripts/g21-relay-focal.ps1) -ne 'd9f16d8d2b32fcb66d60915ee2500730083becc4'){throw 'Relay focal launcher blob mismatch'}
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=${{ github.run_id }} dll=$($pin.dll_sha256)"
+          $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_focal.gd' -Algorithm SHA256).Hash
+          Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
+          ./scripts/g21-relay-focal.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
+      - name: Read-only disk observation after replay
+        if: always()
+        shell: pwsh
+        working-directory: g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          Write-Host "G21_DISK_AFTER free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-focal-candidate-${{ matrix.scale }}x
+          retention-days: 14
+          path: |
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.json
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.txt
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.png
+            !g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/worlds/**
+  closure:
+    needs: [congestion-audit, compare]
+    if: ${{ always() && needs.congestion-audit.result == 'success' && (needs.compare.result == 'success' || needs.compare.result == 'failure') }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [1,10]
+        include:
+          - mode: candidate
+            sha: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: g21-relay-rev7-closure-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/verified-native
+      - name: Pin identical harness, fixture and exact candidate Native
+        shell: pwsh
+        working-directory: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $root=[IO.Path]::GetPathRoot((Get-Location).Path)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G21_DISK_BEFORE free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Runner disk below conservative 8GiB safety floor; administrator intervention required'}
+          $path='C:\SandboxRunnerMaintenance\sandbox-runner-maintenance.ps1'
+          if(Test-Path -LiteralPath $path){
+            Write-Host "G21_HOOK_SIGNATURE=$((Get-AuthenticodeSignature -LiteralPath $path).Status)"
+            Get-ExecutionPolicy -List | Format-Table -AutoSize
+            $zone=Get-Item -LiteralPath $path -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            Write-Host "G21_HOOK_ZONE_PRESENT=$($null -ne $zone)"
+          }
+          $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '2C073B6894FF6423D58448CD3F8849A16D012E52D579719B9521EB5D47A581F3' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g21-relay-rev7-closure-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g21_relay_rev7_closure.gd" 'godot/tests/rpl3_g21_relay_rev7_closure.gd'
+          Copy-Item "$h/scripts/g21-relay-rev7-closure.ps1" 'scripts/g21-relay-rev7-closure.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_rev7_closure.gd godot/tests/rpl3_g21_relay_rev7_closure.gd) -ne '77eee7348b9d1b01703459252efc65b9663edf69'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-relay-rev7-closure.ps1 scripts/g21-relay-rev7-closure.ps1) -ne '36eefe9a998f3c804b483f4b37211899ce734e01'){throw 'Relay focal launcher blob mismatch'}
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=${{ github.run_id }} dll=$($pin.dll_sha256)"
+          $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_rev7_closure.gd' -Algorithm SHA256).Hash
+          Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
+          ./scripts/g21-relay-rev7-closure.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
+      - name: Read-only disk observation after replay
+        if: always()
+        shell: pwsh
+        working-directory: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          Write-Host "G21_DISK_AFTER free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-closure-candidate-${{ matrix.scale }}x
+          retention-days: 14
+          path: |
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.json
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.txt
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.png
+            !g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/worlds/**
+ -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g21-relay-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g21_relay_focal.gd" 'godot/tests/rpl3_g21_relay_focal.gd'
+          Copy-Item "$h/scripts/g21-relay-focal.ps1" 'scripts/g21-relay-focal.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_focal.gd godot/tests/rpl3_g21_relay_focal.gd) -ne '189f931113c0e29aa7102c01b849674f1a3f885a'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-relay-focal.ps1 scripts/g21-relay-focal.ps1) -ne 'd9f16d8d2b32fcb66d60915ee2500730083becc4'){throw 'Relay focal launcher blob mismatch'}
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=${{ github.run_id }} dll=$($pin.dll_sha256)"
+          $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_focal.gd' -Algorithm SHA256).Hash
+          Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
+          ./scripts/g21-relay-focal.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
+      - name: Read-only disk observation after replay
+        if: always()
+        shell: pwsh
+        working-directory: g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          Write-Host "G21_DISK_AFTER free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-focal-candidate-${{ matrix.scale }}x
+          retention-days: 14
+          path: |
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.json
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.txt
+            g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/*.png
+            !g21-relay-focal-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-focal/**/worlds/**
+  closure:
+    needs: [congestion-audit, compare]
+    if: ${{ always() && needs.congestion-audit.result == 'success' && (needs.compare.result == 'success' || needs.compare.result == 'failure') }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        scale: [1,10]
+        include:
+          - mode: candidate
+            sha: 549d99cb6d3dd89a8cbe2681e4bb47efc81ad390
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: g21-relay-rev7-closure-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/verified-native
+      - name: Pin identical harness, fixture and exact candidate Native
+        shell: pwsh
+        working-directory: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $root=[IO.Path]::GetPathRoot((Get-Location).Path)
+          $d=[IO.DriveInfo]::new($root)
+          Write-Host "G21_DISK_BEFORE free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Runner disk below conservative 8GiB safety floor; administrator intervention required'}
+          $path='C:\SandboxRunnerMaintenance\sandbox-runner-maintenance.ps1'
+          if(Test-Path -LiteralPath $path){
+            Write-Host "G21_HOOK_SIGNATURE=$((Get-AuthenticodeSignature -LiteralPath $path).Status)"
+            Get-ExecutionPolicy -List | Format-Table -AutoSize
+            $zone=Get-Item -LiteralPath $path -Stream Zone.Identifier -ErrorAction SilentlyContinue
+            Write-Host "G21_HOOK_ZONE_PRESENT=$($null -ne $zone)"
+          }
+          $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
+          $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64} -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g21-relay-rev7-closure-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g21_relay_rev7_closure.gd" 'godot/tests/rpl3_g21_relay_rev7_closure.gd'
+          Copy-Item "$h/scripts/g21-relay-rev7-closure.ps1" 'scripts/g21-relay-rev7-closure.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_rev7_closure.gd godot/tests/rpl3_g21_relay_rev7_closure.gd) -ne '77eee7348b9d1b01703459252efc65b9663edf69'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-relay-rev7-closure.ps1 scripts/g21-relay-rev7-closure.ps1) -ne '36eefe9a998f3c804b483f4b37211899ce734e01'){throw 'Relay focal launcher blob mismatch'}
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=${{ github.run_id }} dll=$($pin.dll_sha256)"
+          $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_rev7_closure.gd' -Algorithm SHA256).Hash
+          Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
+          ./scripts/g21-relay-rev7-closure.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
+      - name: Read-only disk observation after replay
+        if: always()
+        shell: pwsh
+        working-directory: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          Write-Host "G21_DISK_AFTER free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-closure-candidate-${{ matrix.scale }}x
+          retention-days: 14
+          path: |
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.json
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.txt
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.png
+            !g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/worlds/**
+ -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Godot mismatch'}
+          $h='../g21-relay-rev7-closure-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
+          Copy-Item "$h/godot/tests/rpl3_g21_relay_rev7_closure.gd" 'godot/tests/rpl3_g21_relay_rev7_closure.gd'
+          Copy-Item "$h/scripts/g21-relay-rev7-closure.ps1" 'scripts/g21-relay-rev7-closure.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_rev7_closure.gd godot/tests/rpl3_g21_relay_rev7_closure.gd) -ne '77eee7348b9d1b01703459252efc65b9663edf69'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-relay-rev7-closure.ps1 scripts/g21-relay-rev7-closure.ps1) -ne '36eefe9a998f3c804b483f4b37211899ce734e01'){throw 'Relay focal launcher blob mismatch'}
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=${{ github.run_id }} dll=$($pin.dll_sha256)"
+          $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_rev7_closure.gd' -Algorithm SHA256).Hash
+          Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
+          ./scripts/g21-relay-rev7-closure.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
+      - name: Read-only disk observation after replay
+        if: always()
+        shell: pwsh
+        working-directory: g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}
+        run: |
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          Write-Host "G21_DISK_AFTER free_bytes=$($d.AvailableFreeSpace) total_bytes=$($d.TotalSize)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-closure-candidate-${{ matrix.scale }}x
+          retention-days: 14
+          path: |
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.json
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.txt
+            g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/*.png
+            !g21-relay-rev7-closure-runtime-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}/reports/generated/g21-relay-rev7-closure/**/worlds/**
