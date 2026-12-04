@@ -194,6 +194,59 @@ static void certified_extension(){
              <<" new="<<capacity<<" old_top="<<top<<" new_top="<<cert.top_m
              <<" mouths="<<survey.candidates.size()<<"\n";
 }
+// An actual revised SDF removes free volume below the old top. The
+// repair must not stop at the previous elevation if owned litres need
+// more connected space. Excavation subsequently restores capacity.
+static void recertify_edited_surplus(){
+    auto survey_at=[](auto&& sdf,std::uint64_t rev,double target,Litres owned){
+        G20RuntimeCertificate progress;progress.allow_local_partition=false;
+        RevisionCache cache(rev);SurveyResult result;
+        for(int n=0;n<6500;++n){
+            cache.next_frame(1800);
+            result=progress.tracked({0,0.45,0},nullptr,rev,sdf,cache,target,owned);
+            if(result.certified())break;
+        }
+        assert(result.certified()&&result.domain.physical_sill);
+        return result.domain;
+    };
+    auto before=survey_at(terrain,7,0.55,0);
+    const auto retained=before.capacity.back().litres;
+    const auto sill=before.spill_head_m;
+    auto raised=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=8)return std::nullopt;
+        const double r=std::hypot(p.x,p.z);
+        const double rim=std::abs(p.z)<0.6?0.065:1.25;
+        const double floor=r<0.9?0.035:r<1.8?rim:-0.35;
+        return p.y-floor;
+    };
+    auto at_old_top=survey_at(raised,8,before.top_m,0);
+    auto repaired=survey_at(raised,8,before.top_m,retained);
+    assert(repaired.capacity.back().litres>=retained);
+    assert(repaired.top_m>=before.top_m-0.005);
+    assert(std::abs(repaired.spill_head_m-sill)<0.02);
+    if(at_old_top.capacity.back().litres<retained)
+        assert(repaired.top_m>at_old_top.top_m);
+    // Remove rock through a new SDF revision. Compare C(h) at a common
+    // supported head, not at dissimilar tops.
+    auto excavated=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=9)return std::nullopt;
+        const double r=std::hypot(p.x,p.z);
+        const double rim=std::abs(p.z)<0.6?0.065:1.25;
+        return p.y-(r<0.9?0.0:r<1.8?rim:-0.35);
+    };
+    auto removed=survey_at(excavated,9,repaired.top_m,retained);
+    auto capacity=[](const auto& cert){
+        std::vector<CapacityPoint> knots;
+        for(const auto& k:cert.capacity)knots.push_back({k.head_m,k.litres});
+        return Capacity(std::move(knots));
+    };
+    const double common=std::min(removed.top_m,repaired.top_m);
+    assert(capacity(removed).volume_at(common)>capacity(repaired).volume_at(common));
+    std::cout<<"G21_EDITED_SURPLUS_RECERTIFICATION_PASS stored="<<retained
+             <<" old_top_cap="<<at_old_top.capacity.back().litres
+             <<" repaired="<<repaired.capacity.back().litres
+             <<" removed="<<removed.capacity.back().litres<<"\n";
+}
 #endif
 
 int main(){
@@ -201,6 +254,7 @@ int main(){
     long_capacity_curve();
     shallow_mouths_and_cold();
     certified_extension();
+    recertify_edited_surplus();
 #endif
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
     ReservoirSystem model(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},512);
