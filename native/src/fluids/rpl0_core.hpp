@@ -383,9 +383,10 @@ public:
     void append_certified_capacity(const Id& owner,CapacityPoint old_top,
                                    CapacityPoint next,std::uint64_t revision){
         auto& r=reservoirs_.at(owner);
-        require(r.kind==ReservoirKind::Finite&&r.terrain_revision==revision,
-                "append requires current finite owner");
+        require(r.kind==ReservoirKind::Finite&&r.terrain_revision<=revision,
+                "append requires finite owner at nonstale revision");
         r.capacity.append_certified(old_top,next);
+        r.terrain_revision=revision;
         wake_source(owner);
     }
     void revise_capacity(const Id& owner,Capacity new_capacity,

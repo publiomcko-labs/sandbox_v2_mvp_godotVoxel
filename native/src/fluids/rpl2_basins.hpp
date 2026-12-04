@@ -2279,12 +2279,13 @@ private:
         const auto next=delta.capacity.back();
         const auto count=basin.geometry.slices.size();
         require(old.litres==core_.reservoir(id).capacity.maximum() &&
-                basin.revision==rev,"G21 stale prefix");
+                basin.revision<=rev&&!dirty_basins_.contains(id),"G21 stale prefix");
         // Append only; the proof was made from this exact prefix and
         // cannot replace earlier knots or the physical sill.
         work.commit(basin.geometry);
         core_.append_certified_capacity(id,{old.head_m,old.litres},
                                           {next.head_m,next.litres},rev);
+        basin.revision=rev;
         basin.g20.certified_top_m=basin.geometry.top_m;
         basin.g20.capacity_litres=basin.geometry.capacity.back().litres;
         basin.g21_previous_capacity=old.litres;++basin.g21_extensions;
