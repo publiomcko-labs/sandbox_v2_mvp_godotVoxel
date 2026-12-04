@@ -89,6 +89,13 @@ struct DomainInterfaceFace {
     std::array<double,3> inside{},outside{};
     double low_m=0,high_m=0;
 };
+// A physical exterior column is not retained volume. Its lower cut
+// was independently connected to a proved crest/drop/section; reuse
+// only with a continuous SDF connection and the same terrain revision.
+struct DomainPhysicalEscapeWitness {
+    double cut_m=0;
+    std::uint64_t revision=0;
+};
 struct DomainCertificate {
     std::string state="not_started";
     std::vector<CapacityPoint> capacity;
@@ -117,6 +124,7 @@ struct DomainCertificate {
     // Geometrically connected SDF-sampled chain from pond to exterior.
     // Must be reproved at the actual flowing water surface before emission.
     std::vector<std::vector<std::array<double,3>>> spill_paths;
+    std::map<std::pair<double,double>,DomainPhysicalEscapeWitness> physical_escape_columns;
     bool certified() const {
         return capacity.size()>=2 && !unknown &&
                (!open_boundary || physical_sill || virtual_partition);

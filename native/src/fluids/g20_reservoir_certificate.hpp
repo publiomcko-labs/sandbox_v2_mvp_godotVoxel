@@ -602,6 +602,24 @@ struct G21SurchargeWork {
             }
             if(!open){++rock_edges;++lateral_neighbor;continue;}
             if(exterior_columns.contains(n)){++physical_edges;++lateral_neighbor;continue;}
+            const auto witness=cert.physical_escape_columns.find({q.x,q.z});
+            if(!prior_columns.contains(n)&&witness!=cert.physical_escape_columns.end()&&
+               witness->second.revision==rev&&witness->second.cut_m<=q.y){
+                // A previous upper band proved this actual exterior
+                // column. Reconnect vertically to that known cut rather
+                // than re-discovering its crest from an already wet bank.
+                const Vec3 lower{q.x,witness->second.cut_m,q.z};
+                const int count=std::max(1,static_cast<int>(std::ceil((q.y-lower.y)/0.025)));
+                bool connected=true;
+                for(int i=0;i<=count;++i){
+                    const auto v=cache.at(lower+(q-lower)*(static_cast<double>(i)/count),rev,sdf);
+                    if(!v)return pause();
+                    if(*v<=g20_cut_margin){connected=false;break;}
+                }
+                if(connected){
+                    exterior_columns.insert(n);++physical_edges;++lateral_neighbor;continue;
+                }
+            }
             if(cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(q)){
                 // This is a virtual boundary, not a sill. Flow/merge
                 // remains subject to reciprocal known wet sections.
@@ -723,6 +741,15 @@ struct G21SurchargeWork {
         cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
         cert.state=old_state;cert.connected_cells+=old_cells;
         cert.virtual_faces.insert(cert.virtual_faces.end(),upper_faces.begin(),upper_faces.end());
+        for(const auto& c:exterior_columns){
+            const auto q=layer.world(c);
+            const auto key=std::make_pair(q.x,q.z);
+            const auto found=cert.physical_escape_columns.find(key);
+            if(found==cert.physical_escape_columns.end()||found->second.revision!=revision||
+               q.y<found->second.cut_m)
+                cert.physical_escape_columns.insert_or_assign(key,
+                    sandbox::fluids::DomainPhysicalEscapeWitness{q.y,revision});
+        }
         for(const auto& mouth:new_mouths){
             cert.spill_edges.push_back(mouth.saddle);
             cert.spill_exits.push_back(mouth.exit);
