@@ -8,6 +8,7 @@ on:
       - 'native/src/fluids/rpl2_basins.hpp'
       - 'tests/v3/test_rpl3_merge_split.cpp'
   workflow_dispatch:
+# Revalidate exact 2f0cdf93 functional tree after documentation-only checkpoint.
 permissions:
   contents: read
 jobs:
