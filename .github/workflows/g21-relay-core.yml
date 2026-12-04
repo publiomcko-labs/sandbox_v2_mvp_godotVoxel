@@ -1,0 +1,38 @@
+name: G21.1-R R0 and relay Core regressions
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-relay-core.yml'
+      - 'native/src/fluids/*.hpp'
+      - 'tests/v3/test_g21_relay.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for t in test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          for %%T in (test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce) do (
+            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if errorlevel 1 exit /b 1
+            %%T.exe
+            if errorlevel 1 exit /b 1
+          )

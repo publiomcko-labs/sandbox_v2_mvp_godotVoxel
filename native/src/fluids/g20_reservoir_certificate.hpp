@@ -214,11 +214,15 @@ struct G20SpillWork {
     int layer=0,prefix=0;
     std::string reason="PENDING_G20_SPILL_HEAD";
     template<class Sampler>
-    bool advance_mouths(std::vector<G20PhysicalPath>& paths,std::uint64_t rev,
-                        Sampler&& sdf,RevisionCache& cache){
+    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        if(done)return true;
+        if(!g.opening || g.retained.slices.empty())return false;
+        if(!g.collect_open_paths(rev,sdf,cache)){
+            reason="PENDING_G20_RELEVANT_OUTLETS";return false;
+        }
         constexpr std::array<double,4> rises={0.14,0.20,0.30,0.40};
-        while(mouth_index<paths.size()){
-        auto& opening=paths[mouth_index];
+        while(mouth_index<g.open_paths.size()){
+        auto& opening=g.open_paths[mouth_index];
         const double crest=opening.proof.sill_m;
         while(!mouth_ready && rise_index<static_cast<int>(rises.size())){
             flow_y=crest+rises[static_cast<std::size_t>(rise_index)];
@@ -285,16 +289,6 @@ struct G20SpillWork {
         path_ready=false;mouth_ready=false;width=0;area=0;
         }
         if(mouths.empty()){reason="PENDING_G20_NO_HYDRAULIC_PASSAGE";return false;}
-        return true;
-    }
-    template<class Sampler>
-    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-        if(done)return true;
-        if(!g.opening || g.retained.slices.empty())return false;
-        if(!g.collect_open_paths(rev,sdf,cache)){
-            reason="PENDING_G20_RELEVANT_OUTLETS";return false;
-        }
-        if(!advance_mouths(g.open_paths,rev,sdf,cache))return false;
         flow_y=highest_flow_y;
         if(!interior_ready){
             interior=g.closed;
@@ -331,6 +325,9 @@ struct G20SpillWork {
         if(layer<static_cast<int>(interior.levels.size()))return false;
         if(!volume.advance(interior,prefix,rev,sdf,cache))return false;
         auto cert=g.retained;
+        if(cert.capacity.size()+interior.levels.size()-static_cast<std::size_t>(prefix)>256){
+            reason="PENDING_G20_CAPACITY_KNOT_LIMIT";return false;
+        }
         volume.commit(interior,cert);
         if(cert.top_m<flow_y+0.05 || cert.capacity.back().litres<=g.retained.capacity.back().litres){
             reason="PENDING_G20_INTERIOR_HEAD";return false;
@@ -348,580 +345,6 @@ struct G20SpillWork {
         cert.state="r14_spill_bounded";
         g.retained=std::move(cert);
         done=true;reason="SPILL_CERTIFIED";return true;
-    }
-};
-
-// G21.1: demand-driven connected upper band, with an explicit perimeter.
-// A free vertical column is necessary but not sufficient for storage.
-// A lateral edge must terminate in terrain, an existing physical exit,
-// a canonical virtual partition, or a newly opened bank column. An
-// unclassified escape is not a wall; the demand stays in mobile owners.
-inline bool g21_same_xz(Vec3 p,const std::array<double,3>& a,double tolerance){
-    return std::hypot(p.x-a[0],p.z-a[2])<=tolerance;
-}
-template<class Sampler>
-std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
-        Vec3 p,Vec3 q,const G20Flood& layer,const std::set<DomainCell>& prior,
-        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-    // G20 groups nearby physical saddles into one hydraulic mouth. Its
-    // representative centreline is not the full wetted section. A
-    // parallel crossing may belong to that same mouth only if its two
-    // sides connect at the new cut and the exterior side has a proved
-    // descending connection to the original cut. Do not widen the mouth's
-    // hydraulic area, or credit the exterior column as storage.
-    const double spacing=layer.spacing;
-    auto cell=[&](Vec3 at){
-        return DomainCell{static_cast<int>(std::llround((at.x-layer.anchor.x)/spacing)),
-            0,static_cast<int>(std::llround((at.z-layer.anchor.z)/spacing))};
-    };
-    auto line=[&](Vec3 from,Vec3 to)->std::optional<bool>{
-        const int count=std::max(1,static_cast<int>(std::ceil((to-from).norm()/0.0625)));
-        for(int j=0;j<=count;++j){
-            const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/count),rev,sdf);
-            if(!v)return std::nullopt;
-            if(*v<=g20_cut_margin)return false;
-        }
-        return true;
-    };
-    for(const auto& path:cert.spill_paths){
-        for(std::size_t i=1;i<path.size();++i){
-            const auto& aa=path[i-1];const auto& bb=path[i];
-            if(g21_same_xz(p,aa,spacing*0.51)&&
-               g21_same_xz(q,bb,spacing*0.51))return true;
-            const Vec3 a{aa[0],p.y,aa[2]},b{bb[0],p.y,bb[2]};
-            // Only an outward crossing of the retained footprint, never
-            // an arbitrary nearby interior segment of the route.
-            if(!prior.contains(cell(a))||prior.contains(cell(b)))continue;
-            const auto direction=b-a;
-            if(std::abs(direction.norm()-spacing)>spacing*0.1)continue;
-            const auto offset=q-b;
-            // Classification belongs to the exterior cell, not to the
-            // direction from which this connected upper band reached it.
-            // Several high-bank edges can drain to the same low section.
-            if(std::abs((offset.x*direction.x+offset.z*direction.z)/spacing)>spacing*0.51||
-               offset.norm()>1.25)continue;
-            const double cut=std::max(aa[1],bb[1]);
-            if(cut>p.y)continue;
-            const Vec3 low_a{a.x,cut,a.z},low_b{b.x,cut,b.z};
-            const Vec3 low_q{q.x,cut,q.z};
-            bool connected=true;
-            // A newly inundated bank was solid at the original sill
-            // elevation. Requiring its upstream side to be open down to
-            // that old cut rejects legitimate high-bank overtopping.
-            // Instead prove the high section and the continuous descending
-            // connection on its OUTSIDE to the existing lower exit.
-            // The new bank remains credited only in this upper band.
-            for(const auto& edge:std::array<std::pair<Vec3,Vec3>,6>{
-                    std::pair{low_b,low_q},std::pair{low_a,low_b},
-                    std::pair{p,q},std::pair{b,q},std::pair{a,b},
-                    std::pair{q,low_q}}){
-                const auto proof=line(edge.first,edge.second);
-                if(!proof)return std::nullopt;
-                if(!*proof){connected=false;break;}
-            }
-            if(connected)return true;
-        }
-    }
-    return false;
-}
-// A new overtopping edge must yield the same SDF crest, exterior-drop
-// and section proof as an original G20 mouth. Reuse the actual connected
-// bank parent chain; only the three downstream witnesses are new probes.
-// Route and mouth cursors survive budget/UNKNOWN. No exterior litres
-// are credited by this work.
-struct G21LateralEscapeWork {
-    G20Exterior exterior;
-    G20Flood witness;
-    G20SpillWork section;
-    std::vector<G20PhysicalPath> paths;
-    std::size_t attempt=0;
-    bool exhausted=false;
-    std::optional<G20PhysicalPath> proved;
-    // Continue connected exterior search on demand after local rays.
-    // These nodes are never credited as retained volume.
-    std::vector<DomainCell> search_queue;
-    std::map<DomainCell,DomainCell> search_parents;
-    std::set<DomainCell> search_seen;
-    std::size_t search_cursor=0,search_edge=0,extended_turns=0;
-    bool search_seeded=false;
-    std::map<std::string,std::uint64_t> rejections;
-    std::map<std::string,G20Exterior> rejection_examples;
-    void note_rejection(const std::string& why){++rejections[why];}
-    template<class Sampler>
-    bool advance(const DomainCertificate& cert,const G20Flood& band,
-            DomainCell from,DomainCell to,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-            bool extended=false){
-        if(proved)return true;
-        if(exhausted)return false;
-        constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},DomainCell{-1,0,0},
-            DomainCell{0,0,1},DomainCell{0,0,-1}};
-        if(extended&&!search_seeded){
-            search_seeded=true;search_queue.push_back(to);search_seen.insert(to);
-        }
-        std::size_t work=0;
-        while(work<32){
-            if(attempt>=16){
-                if(!extended){exhausted=true;return false;}
-                if(search_cursor>=search_queue.size()){exhausted=true;return false;}
-                ++extended_turns;
-                const auto current=search_queue[search_cursor];
-                for(;search_edge<dirs.size()&&work<32;++search_edge,++work){
-                    const auto dir=dirs[search_edge];
-                    const DomainCell n{current.x+dir.x,0,current.z+dir.z};
-                    if(search_seen.contains(n)||band.visited.contains(n))continue;
-                    const auto p=band.world(current),q=band.world(n);
-                    const int count=std::max(1,static_cast<int>(std::ceil(band.spacing/0.0625)));
-                    bool clear=true;
-                    for(int j=1;j<=count;++j){
-                        const auto v=cache.at(p+(q-p)*(static_cast<double>(j)/count),rev,sdf);
-                        if(!v)return false;
-                        if(*v<=g20_cut_margin){clear=false;break;}
-                    }
-                    if(clear&&search_seen.insert(n).second){
-                        search_parents.emplace(n,current);search_queue.push_back(n);
-                    }
-                }
-                if(search_edge<dirs.size())return false;
-                ++search_cursor;search_edge=0;attempt=0;
-                if(search_cursor>=search_queue.size()){exhausted=true;return false;}
-                continue;
-            }
-            ++work;
-            if(paths.empty()){
-                if(exterior.path.empty()){
-                    std::vector<Vec3> route{band.world(from)};
-                    auto at=from;
-                    for(;;){
-                        const auto parent=band.parents.find(at);
-                        if(parent==band.parents.end())break;
-                        at=parent->second;route.push_back(band.world(at));
-                    }
-                    if(route.size()==1){
-                        const auto d=dirs[attempt/4];
-                        const DomainCell inside{from.x+d.x,0,from.z+d.z};
-                        if(!band.visited.contains(inside)||g20_same_cell(inside,to)){
-                            note_rejection("NO_INTERIOR_PARENT");++attempt;continue;
-                        }
-                        route.push_back(band.world(inside));
-                    }
-                    std::reverse(route.begin(),route.end());
-                    std::vector<DomainCell> tail;
-                    if(extended){
-                        auto exterior_cell=search_queue[search_cursor];
-                        for(;;){
-                            tail.push_back(exterior_cell);
-                            if(g20_same_cell(exterior_cell,to))break;
-                            exterior_cell=search_parents.at(exterior_cell);
-                        }
-                        std::reverse(tail.begin(),tail.end());
-                    }else tail.push_back(to);
-                    for(const auto& c:tail)route.push_back(band.world(c));
-                    const auto q=route.back();
-                    const auto d=dirs[attempt%4];
-                    const auto previous=tail.size()>1?tail[tail.size()-2]:from;
-                    const auto endpoint=tail.back();
-                    if(d.x==previous.x-endpoint.x&&d.z==previous.z-endpoint.z){++attempt;continue;}
-                    const Vec3 dir{static_cast<double>(d.x),0,static_cast<double>(d.z)};
-                    // The downhill profile must remain exterior. A ray
-                    // returning through an already retained column cannot
-                    // serve as a new physical overflow.
-                    bool returns=false;
-                    for(int step=1;step<=4;++step){
-                        const DomainCell out{endpoint.x+step*d.x,0,endpoint.z+step*d.z};
-                        if(band.visited.contains(out)){returns=true;break;}
-                    }
-                    if(returns){note_rejection("RETURNS_TO_RETAINED_BAND");++attempt;continue;}
-                    for(double distance:{0.375,0.75,1.5})route.push_back(q+dir*distance);
-                    witness.bottom=cert.bottom_m;
-                    witness.frontier={{from,to}};
-                    exterior.path=std::move(route);
-                }
-                auto path=g20_exterior(witness,exterior,rev,sdf,cache);
-                if(!path){
-                    if(cache.pending_unknown()||cache.pending_budget())return false;
-                    note_rejection(exterior.last_rejection);
-                    if(!rejection_examples.contains(exterior.last_rejection))
-                        rejection_examples.emplace(exterior.last_rejection,std::move(exterior));
-                    exterior=G20Exterior{};++attempt;continue;
-                }
-                // A lower controlling crest would invalidate the old
-                // prefix. Never silently change the nominal sill here.
-                if(path->proof.sill_m<cert.spill_head_m-0.005){
-                    note_rejection("LOWER_CREST_THAN_CERTIFIED_SILL");
-                    exterior=G20Exterior{};++attempt;continue;
-                }
-                paths.push_back(std::move(*path));
-            }
-            if(section.advance_mouths(paths,rev,sdf,cache)){
-                proved=section.mouths.front();return true;
-            }
-            if(cache.pending_unknown()||cache.pending_budget()||
-               section.mouth_index<paths.size())return false;
-            note_rejection("NO_HYDRAULIC_PASSAGE");
-            paths.clear();section=G20SpillWork{};exterior=G20Exterior{};++attempt;
-        }
-        return false;
-    }
-};
-// A gap in an inherited footprint is not necessarily an exterior.
-// Reconnect a bank notch only with a known bed above the nominal spill
-// and a closed perimeter at the current cut. The old band's volume is
-// never backfilled. Returning to retained columns cannot prove a mouth.
-template<class Sampler>
-std::optional<bool> g21_enclosed_bank_notch(const DomainCertificate& cert,
-        const G20Flood& band,DomainCell cell,std::uint64_t rev,Sampler&& sdf,
-        RevisionCache& cache){
-    const Vec3 q=band.world(cell);
-    const auto floor=g20_column_floor(q,rev,sdf,cache);
-    if(!floor){
-        if(cache.pending_unknown()||cache.pending_budget())return std::nullopt;
-        return false;
-    }
-    if(*floor<=cert.spill_head_m+g20_cut_margin)return false;
-    constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},
-        DomainCell{-1,0,0},DomainCell{0,0,1},DomainCell{0,0,-1}};
-    const int steps=std::max(1,static_cast<int>(std::ceil(band.spacing/0.0625)));
-    for(const auto d:dirs){
-        const DomainCell n{cell.x+d.x,0,cell.z+d.z};
-        if(band.visited.contains(n))continue;
-        const Vec3 end=band.world(n);
-        bool open=true;
-        for(int i=1;i<=steps;++i){
-            const auto v=cache.at(q+(end-q)*(static_cast<double>(i)/steps),rev,sdf);
-            if(!v)return std::nullopt;
-            if(*v<=g20_cut_margin){open=false;break;}
-        }
-        if(open)return false;
-    }
-    return true;
-}
-struct G21SurchargeWork {
-    G20Flood layer;
-    G20VolumeCursor volume;
-    std::vector<std::pair<double,double>> columns;
-    std::size_t cursor=0;
-    std::set<DomainCell> prior_columns;
-    std::deque<DomainCell> lateral_queue;
-    std::optional<DomainCell> lateral_cell;
-    std::size_t lateral_neighbor=0;
-    bool perimeter_started=false;
-    std::set<DomainCell> exterior_columns;
-    G21LateralEscapeWork lateral_escape;
-    std::vector<G20PhysicalPath> new_mouths;
-    std::vector<sandbox::fluids::DomainInterfaceFace> upper_faces;
-    std::size_t rock_edges=0,physical_edges=0,lateral_columns=0;
-    std::size_t enclosed_patch_cursor=0;
-    std::uint64_t advance_calls=0,queries=0,hits=0;
-    double elapsed_ms=0;
-    Vec3 escape_from{},escape_to{};
-    std::uint64_t revision=0;
-    double base_top=0,depth=0.10;
-    Litres base_capacity=0;
-    bool initialized=false,blocked=false,ready=false;
-    std::string state="IDLE";
-    template<class Sampler>
-    bool advance(const DomainCertificate& cert,Vec3 anchor,double spacing,
-            std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
-        if(!cert.certified()||cert.slices.empty()||!cert.physical_sill){
-            state="NO_PHYSICAL_SILL";return false;
-        }
-        if(!initialized||revision!=rev||base_top!=cert.top_m||
-           base_capacity!=cert.capacity.back().litres||
-           (layer.anchor-anchor).norm()>1e-9||layer.spacing!=spacing){
-            *this=G21SurchargeWork{};
-            initialized=true;revision=rev;base_top=cert.top_m;
-            base_capacity=cert.capacity.back().litres;
-            columns=cert.slices.back().centers_xz;
-            layer.anchor=anchor;layer.spacing=spacing;layer.bottom=base_top;
-            layer.levels={10};
-            for(const auto& [x,z]:columns)
-                prior_columns.insert({static_cast<int>(std::llround((x-anchor.x)/spacing)),
-                    0,static_cast<int>(std::llround((z-anchor.z)/spacing))});
-        }
-        if(blocked)return false;
-        if(ready)return true;
-        for(std::size_t work=0;cursor<columns.size()&&work<280;++work){
-            const auto [x,z]=columns[cursor];
-            const DomainCell c{static_cast<int>(std::llround((x-anchor.x)/spacing)),
-                0,static_cast<int>(std::llround((z-anchor.z)/spacing))};
-            const Vec3 top=layer.world(c);
-            if(std::abs(top.x-x)>1e-6||std::abs(top.z-z)>1e-6){
-                state="LATTICE_MISMATCH";blocked=true;return false;
-            }
-            bool clear=true;
-            for(int n=0;n<=5;++n){
-                const Vec3 at{x,base_top-g20_cut_margin+depth*static_cast<double>(n)/5.0,z};
-                const auto v=cache.at(at,rev,sdf);
-                if(!v){state=cache.pending_unknown()?"PENDING_UNKNOWN":"PENDING_BUDGET";return false;}
-                if(*v<=g20_cut_margin){clear=false;break;}
-            }
-            if(clear)layer.visited.insert(c);
-            ++cursor;
-        }
-        if(cursor<columns.size()){state="PENDING_COLUMN_WORK";return false;}
-        if(!perimeter_started){
-            for(const auto& c:layer.visited)lateral_queue.push_back(c);
-            perimeter_started=true;
-        }
-        // Process actual perimeter edges, including newly wet bank cells.
-        // Every accepted cell is connected to an old vertically proved
-        // cell, and the new band alone is credited (not its lower void).
-        constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},
-            DomainCell{-1,0,0},DomainCell{0,0,1},DomainCell{0,0,-1}};
-        const auto pause=[&](){
-            state=cache.pending_unknown()?"PENDING_UNKNOWN":"PENDING_BUDGET";
-            return false;
-        };
-        const auto smaller=[&](){
-            if(depth<=0.021)return false;
-            depth=depth>0.051?0.05:0.02;
-            layer.levels={static_cast<int>(std::llround(depth*100.0))};
-            layer.visited.clear();volume=G20VolumeCursor{};cursor=0;
-            lateral_queue.clear();lateral_cell.reset();lateral_neighbor=0;
-            perimeter_started=false;upper_faces.clear();layer.parents.clear();
-            exterior_columns.clear();lateral_escape=G21LateralEscapeWork{};new_mouths.clear();
-            rock_edges=physical_edges=lateral_columns=0;enclosed_patch_cursor=0;
-            state="PENDING_SMALLER_BAND";return true;
-        };
-        for(std::size_t work=0;work<280;++work){
-            if(!lateral_cell){
-                if(lateral_queue.empty())break;
-                lateral_cell=lateral_queue.front();lateral_queue.pop_front();
-                lateral_neighbor=0;
-            }
-            if(lateral_neighbor>=dirs.size()){lateral_cell.reset();continue;}
-            const auto c=*lateral_cell,d=dirs[lateral_neighbor];
-            const DomainCell n{c.x+d.x,0,c.z+d.z};
-            if(layer.visited.contains(n)){++lateral_neighbor;continue;}
-            const Vec3 p=layer.world(c),q=layer.world(n);
-            bool open=true;
-            const int steps=std::max(1,static_cast<int>(std::ceil(spacing/0.0625)));
-            for(int i=1;i<=steps;++i){
-                const auto v=cache.at(p+(q-p)*(static_cast<double>(i)/steps),rev,sdf);
-                if(!v)return pause();
-                if(*v<=g20_cut_margin){open=false;break;}
-            }
-            if(!open){++rock_edges;++lateral_neighbor;continue;}
-            if(exterior_columns.contains(n)){++physical_edges;++lateral_neighbor;continue;}
-            const auto witness=cert.physical_escape_columns.find({q.x,q.z});
-            if(!prior_columns.contains(n)&&witness!=cert.physical_escape_columns.end()&&
-               witness->second.revision==rev&&witness->second.cut_m<=q.y){
-                // A previous upper band proved this actual exterior
-                // column. Reconnect vertically to that known cut rather
-                // than re-discovering its crest from an already wet bank.
-                const Vec3 lower{q.x,witness->second.cut_m,q.z};
-                const int count=std::max(1,static_cast<int>(std::ceil((q.y-lower.y)/0.025)));
-                bool connected=true;
-                for(int i=0;i<=count;++i){
-                    const auto v=cache.at(lower+(q-lower)*(static_cast<double>(i)/count),rev,sdf);
-                    if(!v)return pause();
-                    if(*v<=g20_cut_margin){connected=false;break;}
-                }
-                if(connected){
-                    exterior_columns.insert(n);++physical_edges;++lateral_neighbor;continue;
-                }
-            }
-            if(cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(q)){
-                // This is a virtual boundary, not a sill. Flow/merge
-                // remains subject to reciprocal known wet sections.
-                upper_faces.push_back({{p.x,p.y,p.z},{q.x,q.y,q.z},
-                    base_top,base_top+depth});
-                ++lateral_neighbor;continue;
-            }
-            const auto spill_crossing=g21_existing_spill_crossing(
-                cert,p,q,layer,prior_columns,rev,sdf,cache);
-            if(!spill_crossing)return pause();
-            if(*spill_crossing){
-                exterior_columns.insert(n);++physical_edges;++lateral_neighbor;continue;
-            }
-            // A new bank cell may be credited only if the lower band
-            // contributed no positive certified volume at this position.
-            // Reuse the exact G20 quadrature, not a radial wall or a
-            // fabricated bottom. A previously owned column interrupted
-            // by rock cannot reconnect above the obstruction.
-            bool bank=false;
-            if(!prior_columns.contains(n)){
-                const Vec3 old{q.x,base_top-g20_cut_margin,q.z};
-                const auto v=cache.at(old,rev,sdf);
-                if(!v)return pause();
-                if(*v<=g20_cut_margin)bank=true;
-                else{
-                    double old_volume=0;
-                    const double old_depth=std::max(0.0,old.y-cert.capacity[cert.capacity.size()-2].head_m);
-                    for(double dx:{-0.25,0.25})for(double dz:{-0.25,0.25}){
-                        double clearance=*v;
-                        for(double x:{-0.25,0.0,0.25})for(double z:{-0.25,0.0,0.25}){
-                            const auto value=cache.at(old+Vec3{(dx+x)*spacing,0,(dz+z)*spacing},rev,sdf);
-                            if(!value)return pause();
-                            clearance=std::min(clearance,*value);
-                        }
-                        old_volume+=spacing*spacing*0.25*std::clamp(
-                            clearance-g20_cut_margin,0.0,old_depth)*1000.0;
-                    }
-                    bank=old_volume<=1e-8;
-                }
-            }
-            if(!bank&&!prior_columns.contains(n)){
-                const auto enclosed=g21_enclosed_bank_notch(cert,layer,n,rev,sdf,cache);
-                if(!enclosed)return pause();
-                bank=*enclosed;
-            }
-            if(bank){
-                lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
-                // This is a geometric work limit, NOT a retained wall.
-                // The unresolved band is never committed on exhaustion.
-                if(layer.visited.size()>=layer.max_nodes){
-                    // The watermark is a scheduling batch, not a
-                    // hydraulic wall. Preserve the exact frontier and
-                    // grant another bounded chunk on the next owner turn.
-                    layer.max_nodes+=280;
-                    state="PENDING_LATERAL_WORK_LIMIT";return false;
-                }
-                if(layer.visited.insert(n).second){
-                    layer.parents.emplace(n,c);
-                    lateral_queue.push_back(n);++lateral_columns;
-                }
-                ++lateral_neighbor;continue;
-            }
-            // A known-free lateral crossing into unowned lower space is
-            // evidence against the old vertical-column-only assumption.
-            // It needs a new physical escape or a separate retained
-            // certificate; neither is inferred from an open air sample.
-            escape_from=p;escape_to=q;
-            if(!cert.spill_paths.empty()){
-                if(lateral_escape.advance(cert,layer,c,n,rev,sdf,cache,depth<=0.021)){
-                    auto mouth=*lateral_escape.proved;
-                    const auto same_saddle=[&](const std::array<double,6>& edge){
-                        return std::hypot((edge[0]+edge[3]-mouth.saddle[0]-mouth.saddle[3])*0.5,
-                            (edge[2]+edge[5]-mouth.saddle[2]-mouth.saddle[5])*0.5)<1.25 &&
-                            std::abs(edge[1]-mouth.saddle[1])<0.10;
-                    };
-                    // G20's local mouth grouping, after independent
-                    // crest/route proof, not a proximity-only escape.
-                    bool duplicate=false;
-                    for(const auto& edge:cert.spill_edges)if(same_saddle(edge)){duplicate=true;break;}
-                    for(const auto& old:new_mouths)if(same_saddle(old.saddle)){duplicate=true;break;}
-                    if(!duplicate)new_mouths.push_back(std::move(mouth));
-                    exterior_columns.insert(n);lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
-                    ++physical_edges;++lateral_neighbor;continue;
-                }
-                if(!lateral_escape.exhausted){
-                    state=cache.pending_unknown()?"PENDING_UNKNOWN":
-                        cache.pending_budget()?"PENDING_BUDGET":"PENDING_LATERAL_ESCAPE_PROOF";
-                    return false;
-                }
-            }
-            if(smaller())return false;
-            // The connected exterior search has finished, not merely
-            // run out of ray attempts. Its complement may be a finite
-            // bank patch rather than a downhill route. All cells must
-            // have a real floor above the nominal sill; exclude already
-            // certified escape columns, old interrupted columns, spill
-            // paths and virtual tile crossings. Never backfill old
-            // volume, nor accept a partially checked component.
-            if(lateral_escape.exhausted&&lateral_escape.search_seeded&&
-               !lateral_escape.search_queue.empty()&&
-               lateral_escape.search_cursor==lateral_escape.search_queue.size()){
-                const auto& patch=lateral_escape.search_queue;
-                bool contained=true;
-                for(std::size_t check=0;enclosed_patch_cursor<patch.size()&&check<32;++check){
-                    const auto cell=patch[enclosed_patch_cursor];
-                    const auto at=layer.world(cell);
-                    if(prior_columns.contains(cell)||exterior_columns.contains(cell)||
-                       (cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(at))||
-                       cert.physical_escape_columns.contains({at.x,at.z})){
-                        contained=false;break;
-                    }
-                    for(const auto& path:cert.spill_paths){
-                        for(const auto& point:path)if(g21_same_xz(at,point,spacing*0.51)){
-                            contained=false;break;
-                        }
-                        if(!contained)break;
-                    }
-                    if(!contained)break;
-                    const auto floor=g20_column_floor(at,rev,sdf,cache);
-                    if(!floor){
-                        if(cache.pending_unknown()||cache.pending_budget())return pause();
-                        contained=false;break;
-                    }
-                    if(*floor<=cert.spill_head_m+g20_cut_margin){contained=false;break;}
-                    ++enclosed_patch_cursor;
-                }
-                if(contained){
-                    if(enclosed_patch_cursor<patch.size()){
-                        state="PENDING_ENCLOSED_PATCH_PROOF";return false;
-                    }
-                    if(layer.visited.size()+patch.size()>layer.max_nodes){
-                        layer.max_nodes+=280;
-                        state="PENDING_LATERAL_WORK_LIMIT";return false;
-                    }
-                    for(const auto cell:patch)if(layer.visited.insert(cell).second){
-                        const auto parent=lateral_escape.search_parents.find(cell);
-                        layer.parents.emplace(cell,parent==lateral_escape.search_parents.end()?c:parent->second);
-                        lateral_queue.push_back(cell);++lateral_columns;
-                    }
-                    lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
-                    ++lateral_neighbor;continue;
-                }
-            }
-            // Finite search without a proved route cannot credit this band.
-            state=cert.spill_paths.empty()?"PENDING_LATERAL_ESCAPE_OR_OWNER":
-                "NO_PROVED_LATERAL_ESCAPE_OR_OWNER";
-            blocked=true;return false;
-        }
-        if(lateral_cell||!lateral_queue.empty()){state="PENDING_LATERAL_WORK";return false;}
-        if(!volume.advance(layer,0,rev,sdf,cache)){
-            state=cache.pending_unknown()?"PENDING_UNKNOWN":cache.pending_budget()?"PENDING_BUDGET":"PENDING_VOLUME_WORK";
-            return false;
-        }
-        if(volume.litres.empty()||std::floor(volume.litres.front()+1e-8)<1.0){
-            // Retry a smaller numerical band before declaring no certified
-            // space. The previous prefix is unchanged, not a solid wall.
-            if(smaller())return false;
-            state="NO_POSITIVE_UPPER_BAND";blocked=true;return false;
-        }
-        ready=true;state="EXTENSION_PROVED";
-        return true;
-    }
-    DomainCertificate delta()const{
-        require(ready,"unproved G21 surcharge delta");
-        DomainCertificate band;
-        band.bottom_m=base_top;band.top_m=base_top;
-        band.capacity.push_back({base_top,base_capacity});
-        volume.commit(layer,band);
-        require(band.capacity.size()==2&&band.slices.size()==1,
-                "surcharge must produce exactly one positive band");
-        return band;
-    }
-    void commit(DomainCertificate& cert)const{
-        require(ready&&cert.top_m==base_top&&cert.capacity.back().litres==base_capacity,
-            "stale G21 surcharge proof");
-        const double sill=cert.spill_head_m;
-        const auto old_state=cert.state;
-        const auto old_cells=cert.connected_cells;
-        volume.commit(layer,cert);
-        cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
-        cert.state=old_state;cert.connected_cells+=old_cells;
-        cert.virtual_faces.insert(cert.virtual_faces.end(),upper_faces.begin(),upper_faces.end());
-        for(const auto& c:exterior_columns){
-            const auto q=layer.world(c);
-            const auto key=std::make_pair(q.x,q.z);
-            const auto found=cert.physical_escape_columns.find(key);
-            if(found==cert.physical_escape_columns.end()||found->second.revision!=revision||
-               q.y>found->second.cut_m)
-                cert.physical_escape_columns.insert_or_assign(key,
-                    sandbox::fluids::DomainPhysicalEscapeWitness{q.y,revision});
-        }
-        for(const auto& mouth:new_mouths){
-            cert.spill_edges.push_back(mouth.saddle);
-            cert.spill_exits.push_back(mouth.exit);
-            cert.spill_paths.push_back(mouth.path);
-        }
-    }
-    std::vector<G20PhysicalPath> appended_mouths(std::size_t first)const{
-        auto result=new_mouths;
-        for(auto& mouth:result)mouth.proof.candidate=first++;
-        return result;
     }
 };
 
@@ -944,7 +367,6 @@ struct G20RuntimeCertificate {
     G20BedCursor bed_cursor;
     BedProof bed;
     G20SpillWork spill;
-    G21SurchargeWork surcharge;
     Vec3 seed{};
     bool selected=false,minimum_used=false,finite_ceiling=false;
     bool allow_local_partition=true;
@@ -981,11 +403,10 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult tracked(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN(),
-        Litres recertify_volume=0){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
         const auto start=std::chrono::steady_clock::now();
         const auto q=cache.queries(),h=cache.cache_hits();
-        auto result=advance(witness,history,rev,sdf,cache,recertify_top,recertify_volume);
+        auto result=advance(witness,history,rev,sdf,cache,recertify_top);
         own_queries+=cache.queries()>=q?cache.queries()-q:cache.queries();
         own_hits+=cache.cache_hits()>=h?cache.cache_hits()-h:cache.cache_hits();
         work_ms+=std::chrono::duration<double,std::milli>(
@@ -995,8 +416,7 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult advance(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN(),
-        Litres recertify_volume=0){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
         SurveyResult out;out.revision=rev;out.spacing_m=g20_horizontal_spacing;
         if(selected && revision!=rev)*this=G20RuntimeCertificate{};
         if(!selected){
@@ -1065,29 +485,7 @@ struct G20RuntimeCertificate {
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){
-            if(spill.advance(geometry,rev,sdf,cache)){
-                // Revision repair must also reprove already-owned surcharge,
-                // never truncate its volume to the first certified spill top.
-                const auto needs_repair=[&](){
-                    return (std::isfinite(recertify_top)&&geometry.retained.top_m<recertify_top-0.005)||
-                        geometry.retained.capacity.back().litres<recertify_volume;
-                };
-                if(needs_repair()){
-                    if(surcharge.advance(geometry.retained,geometry.closed.anchor,
-                            geometry.closed.spacing,rev,sdf,cache)){
-                        auto mouths=surcharge.appended_mouths(geometry.retained.spill_edges.size());
-                        surcharge.commit(geometry.retained);
-                        geometry.certified_mouths.insert(geometry.certified_mouths.end(),mouths.begin(),mouths.end());
-                        surcharge=G21SurchargeWork{};
-                        if(!needs_repair())
-                            return finish("SPILL_CERTIFIED");
-                        return finish("PENDING_G21_REMAP_SURCHARGE");
-                    }
-                    if(surcharge.blocked)return finish("SPILL_CERTIFIED");
-                    return finish(surcharge.state);
-                }
-                return finish("SPILL_CERTIFIED");
-            }
+            if(spill.advance(geometry,rev,sdf,cache))return finish("SPILL_CERTIFIED");
             return finish(cache.pending_unknown()?"PENDING_UNKNOWN":
                 cache.pending_budget()?"PENDING_BUDGET":spill.reason);
         }

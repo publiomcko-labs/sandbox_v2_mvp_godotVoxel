@@ -14,8 +14,6 @@
 #include <tuple>
 #include <vector>
 #include <limits>
-#include <memory>
-#include <initializer_list>
 
 namespace sandbox::fluids {
 struct DomainCell {
@@ -24,63 +22,10 @@ struct DomainCell {
         return std::tie(x,y,z)<std::tie(b.x,b.y,b.z);
     }
 };
-// Identical vertical bands retain their exact individual heads and volumes,
-// but share immutable column storage. Copy-on-write protects edit/remap and
-// union construction. This is geometry metadata, never another mass owner.
-class FootprintColumns {
-public:
-    using Storage=std::vector<std::pair<double,double>>;
-    using iterator=Storage::iterator;
-    using const_iterator=Storage::const_iterator;
-    FootprintColumns()=default;
-    FootprintColumns(std::initializer_list<Storage::value_type> init):
-        data_(std::make_shared<Storage>(init)){}
-    explicit FootprintColumns(Storage values):
-        data_(std::make_shared<Storage>(std::move(values))){}
-    const Storage& read()const{
-        static const Storage empty;
-        return data_?*data_:empty;
-    }
-    operator const Storage&()const{return read();}
-    bool empty()const{return read().empty();}
-    std::size_t size()const{return read().size();}
-    const Storage::value_type& operator[](std::size_t i)const{return read()[i];}
-    const_iterator begin()const{return read().begin();}
-    const_iterator end()const{return read().end();}
-    iterator begin(){return write().begin();}
-    iterator end(){return write().end();}
-    void push_back(const Storage::value_type& value){write().push_back(value);}
-    void push_back(Storage::value_type&& value){write().push_back(std::move(value));}
-    void reserve(std::size_t n){write().reserve(n);}
-    void clear(){data_.reset();}
-    const Storage::value_type& front()const{return read().front();}
-    const Storage::value_type& back()const{return read().back();}
-    template<class... Args> void emplace_back(Args&&... args){
-        write().emplace_back(std::forward<Args>(args)...);
-    }
-    template<class It> iterator insert(iterator at,It first,It last){
-        return write().insert(at,first,last);
-    }
-    iterator erase(iterator first,iterator last){return write().erase(first,last);}
-    bool operator==(const FootprintColumns& other)const{
-        return data_==other.data_||read()==other.read();
-    }
-    bool shares_storage(const FootprintColumns& other)const{return data_==other.data_;}
-    void share_if_equal(const FootprintColumns& other){
-        if(*this==other)data_=other.data_;
-    }
-private:
-    Storage& write(){
-        if(!data_)data_=std::make_shared<Storage>();
-        else if(data_.use_count()!=1)data_=std::make_shared<Storage>(*data_);
-        return *data_;
-    }
-    std::shared_ptr<Storage> data_;
-};
 struct DomainFootprint {
     double head=0;
     Litres connected_volume=0;
-    FootprintColumns centers_xz;
+    std::vector<std::pair<double,double>> centers_xz;
 };
 // A known crossing of a local geometric partition; never a wall or a
 // physical sill. Both endpoint samples and the crossing are SDF-known.
@@ -88,13 +33,6 @@ struct DomainFootprint {
 struct DomainInterfaceFace {
     std::array<double,3> inside{},outside{};
     double low_m=0,high_m=0;
-};
-// A physical exterior column is not retained volume. Its lower cut
-// was independently connected to a proved crest/drop/section; reuse
-// only with a continuous SDF connection and the same terrain revision.
-struct DomainPhysicalEscapeWitness {
-    double cut_m=0;
-    std::uint64_t revision=0;
 };
 struct DomainCertificate {
     std::string state="not_started";
@@ -124,7 +62,6 @@ struct DomainCertificate {
     // Geometrically connected SDF-sampled chain from pond to exterior.
     // Must be reproved at the actual flowing water surface before emission.
     std::vector<std::vector<std::array<double,3>>> spill_paths;
-    std::map<std::pair<double,double>,DomainPhysicalEscapeWitness> physical_escape_columns;
     bool certified() const {
         return capacity.size()>=2 && !unknown &&
                (!open_boundary || physical_sill || virtual_partition);

@@ -1,8 +1,5 @@
 name: G21.1 S1 reduced bank regression
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['.github/workflows/g21-s0-bank.yml','tests/v3/test_g21_s0_bank.cpp','native/src/fluids/g20_reservoir_certificate.hpp']
   workflow_dispatch:
 permissions:
   contents: read

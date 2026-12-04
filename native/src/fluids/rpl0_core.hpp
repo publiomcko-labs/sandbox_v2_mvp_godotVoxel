@@ -47,7 +47,7 @@ struct CapacityPoint {double head_m=0;Litres litres=0;};
 class Capacity {
 public:
     explicit Capacity(std::vector<CapacityPoint> knots):points_(std::move(knots)){
-        require(points_.size()>=2&&
+        require(points_.size()>=2&&points_.size()<=256&&
                 points_.front().litres==0,"invalid capacity endpoints");
         for(std::size_t i=0;i<points_.size();++i){
             require(std::isfinite(points_[i].head_m)&&points_[i].litres>=0,
@@ -58,13 +58,6 @@ public:
         }
     }
     Litres maximum()const{return points_.back().litres;}
-    void append_certified(CapacityPoint old_top,CapacityPoint next){
-        require(points_.back().head_m==old_top.head_m &&
-                points_.back().litres==old_top.litres &&
-                std::isfinite(next.head_m)&&next.head_m>old_top.head_m &&
-                next.litres>old_top.litres,"invalid append-only certified capacity");
-        points_.push_back(next);
-    }
     double head(Litres litres)const{
         require(litres>=0&&litres<=maximum(),"volume exceeds capacity");
         const auto it=std::upper_bound(points_.begin(),points_.end(),litres,
@@ -114,9 +107,6 @@ struct Opening {
     Litres target_parcel_litres=20;
     // Must be set by real, revisioned reservoir/geometry aperture certificate.
     bool wet_connection_certified=false;
-    // Optional measured local saddle-to-drop route, not an additional outlet.
-    // G21: shallow flow can cross the crest before a full parcel fits there.
-    std::vector<Vec3> shallow_profile;
 };
 struct Parcel {
     std::uint64_t id=0;
@@ -127,30 +117,7 @@ struct Parcel {
     // Persist the head available at emission; never query the depleted
     // source or its maximum capacity to bound an in-flight parcel.
     double energy_head_m=std::numeric_limits<double>::quiet_NaN();
-    // Independent hydraulic supply ceiling: the actual head at release.
-    // Motion's local pressure/collision model may redistribute mechanical
-    // energy, but it cannot credit a higher static receiving waterline.
-    double hydraulic_supply_head_m=std::numeric_limits<double>::quiet_NaN();
 };
-inline double g21_supply_head(const Parcel& p){
-    if(std::isfinite(p.hydraulic_supply_head_m))return p.hydraulic_supply_head_m;
-    if(std::isfinite(p.energy_head_m))return p.energy_head_m;
-    return p.position_m.y+p.velocity_mps.norm()*p.velocity_mps.norm()/(2.0*gravity_mps2);
-}
-// A passive receiving pool cannot lift its free surface above the head
-// available at the incoming mass's release. This is an upper bound, NOT
-// proof that all launch energy survives motion; contact/geometry still
-// have to pass. No fixed elevation or stress-dependent ceiling.
-inline Litres g21_intake_energy_limit(const Reservoir& receiver,const Parcel& p){
-    const double available=g21_supply_head(p);
-    if(!std::isfinite(available)||receiver.kind!=ReservoirKind::Finite)return 0;
-    if(available<=receiver.head())return 0;
-    auto limit=receiver.capacity.volume_at(available);
-    // volume_at rounds to nearest integer; never round up through the
-    // hydraulic head bound when the capacity is only a few litres.
-    if(limit>0&&receiver.capacity.head(limit)>available)--limit;
-    return std::max<Litres>(0,limit-receiver.litres);
-}
 struct Ledger {
     Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
     bool exact()const{return add_exact(initial,add_exact(injected,-drained))==
@@ -171,12 +138,6 @@ struct OutletRuntime {
     OutletState state=OutletState::Ready;
     Litres emitted_litres=0;  // strictly accepted parcel births, never attempts
     std::uint64_t emitted_parcels=0;
-    // Stamp only serviced mouths; no cold-reservoir scan to clear a rate.
-    std::uint64_t flow_step=0;
-    double requested_lps=0,realizable_lps=0;
-    Litres accepted_step_litres=0;
-    bool shallow_birth=false;
-    double shallow_width_m=0;
 };
 struct StepReport {
     Litres emitted_litres=0,stream_grown_litres=0;
@@ -400,18 +361,6 @@ public:
             wake_source(id);
         }
     }
-    // Only after the caller has proved the new physical band and rejected
-    // intersections. The existing prefix is immutable, so no O(N) rebuild
-    // or revalidation of old knots is necessary on each surcharge turn.
-    void append_certified_capacity(const Id& owner,CapacityPoint old_top,
-                                   CapacityPoint next,std::uint64_t revision){
-        auto& r=reservoirs_.at(owner);
-        require(r.kind==ReservoirKind::Finite&&r.terrain_revision<=revision,
-                "append requires finite owner at nonstale revision");
-        r.capacity.append_certified(old_top,next);
-        r.terrain_revision=revision;
-        wake_source(owner);
-    }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){
         auto& r=reservoirs_.at(owner);
@@ -430,7 +379,6 @@ public:
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
         StepReport out;
-        ++flow_step_;flow_dt_=dt_s;
         if(active_.empty()){
             out.outstanding_parcels=parcels_.size();return out;
         }
@@ -438,8 +386,7 @@ public:
         std::rotate(ids.begin(),ids.begin()+
                     static_cast<std::ptrdiff_t>(tick_%ids.size()),ids.end());
         ++tick_;
-        struct Credit {Id id;Litres remaining=0;double remainder=0;bool viable=false;
-            std::optional<Opening> shallow;double proof_head=0;};
+        struct Credit {Id id;Litres remaining=0;double remainder=0;bool viable=false;};
         std::vector<Credit> credits;
         credits.reserve(ids.size());
         for(const auto& id:ids){
@@ -447,17 +394,17 @@ public:
             auto& runtime=outlets_.at(id);
             const auto& o=runtime.geometry;
             const auto& source=reservoirs_.at(o.source);
-            Credit credit;credit.id=id;
-            runtime.flow_step=flow_step_;
-            runtime.requested_lps=runtime.realizable_lps=0;
-            runtime.accepted_step_litres=0;
-            runtime.shallow_birth=false;runtime.shallow_width_m=0;
+            Credit credit{id};
             if(o.terrain_revision!=terrain_revision||
                source.terrain_revision>terrain_revision){
                 runtime.state=OutletState::Unknown;active_.erase(id);
                 credits.push_back(credit);continue;
             }
             const double head=source.head();
+            if(o.throat.y>head+1e-9){
+                runtime.state=OutletState::NoHead;active_.erase(id);
+                credits.push_back(credit);continue;
+            }
             const double effective_head=std::max(o.sill_m,o.downstream_head_m);
             const double delta=std::max(0.0,head-effective_head);
             if(delta<=1e-9){
@@ -474,42 +421,17 @@ public:
             }
             // Shared with G20 certification: the exact birth/entrance
             // proof must not disagree with the mouth's physical direction.
-            double width=o.weir_width_m;
-            if(o.throat.y>head+1e-9){
-                if(o.kind!=OpeningKind::Overflow||o.shallow_profile.size()<3){
-                    runtime.state=OutletState::NoHead;active_.erase(id);
-                    credits.push_back(credit);continue;
-                }
-                // The wet sheet is proved at the current head, all along
-                // the measured short controlling passage. Birth occurs only
-                // at its known downhill end, where a real parcel fits.
-                const double wet_y=effective_head+delta*0.5;
-                auto shallow_proof=shallow_mouth(o,wet_y,terrain_revision,sample);
-                if(shallow_proof.first!=GeometryState::Free){
-                    runtime.state=shallow_proof.first==GeometryState::Unknown?
-                        OutletState::Unknown:OutletState::NoHead;
-                    active_.erase(id);credits.push_back(credit);continue;
-                }
-                credit.shallow=std::move(shallow_proof.second);
-                credit.proof_head=wet_y;
-                width=credit.shallow->weir_width_m;
-                runtime.shallow_birth=true;runtime.shallow_width_m=width;
-            }else{
-                const auto entrance=check_entrance(o,terrain_revision,sample);
-                if(entrance!=GeometryState::Free){
-                    runtime.state=entrance==GeometryState::Unknown?
-                        OutletState::Unknown:OutletState::Sealed;
-                    active_.erase(id);credits.push_back(credit);continue;
-                }
+            const auto entrance=check_entrance(o,terrain_revision,sample);
+            if(entrance!=GeometryState::Free){
+                runtime.state=entrance==GeometryState::Unknown?
+                    OutletState::Unknown:OutletState::Sealed;
+                active_.erase(id);credits.push_back(credit);continue;
             }
             const double cubic_mps=o.kind==OpeningKind::Orifice?
                 o.coefficient*o.area_m2*std::sqrt(2*gravity_mps2*delta):
-                o.coefficient*1.7*width*std::pow(delta,1.5);
-            runtime.requested_lps=cubic_mps*1000.0;
-            runtime.realizable_lps=std::min(o.max_lps,runtime.requested_lps);
-            if(source.kind==ReservoirKind::Finite)
-                runtime.realizable_lps=std::min(runtime.realizable_lps,static_cast<double>(available)/dt_s);
-            const double amount=std::min(o.max_lps,runtime.requested_lps)*dt_s+runtime.fraction_litres;
+                o.coefficient*1.7*o.weir_width_m*std::pow(delta,1.5);
+            const double amount=std::min(o.max_lps,cubic_mps*1000.0)*dt_s+
+                                runtime.fraction_litres;
             require(std::isfinite(amount)&&amount>=0&&amount<1.0e12,
                     "invalid computed discharge");
             credit.remaining=std::min(available,static_cast<Litres>(std::floor(amount)));
@@ -527,27 +449,20 @@ public:
         std::size_t spawned=0;
         bool progress=true;
         while(progress&&spawned<max_spawn_per_step_&&
-              (parcels_.size()<max_parcels_||stream_grow)){
+              parcels_.size()<max_parcels_){
             progress=false;
             for(auto& credit:credits){
                 if(!credit.viable||credit.remaining==0)continue;
-                if(spawned==max_spawn_per_step_)break;
+                if(spawned==max_spawn_per_step_||parcels_.size()==max_parcels_)
+                    break;
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
-                const bool full=parcels_.size()==max_parcels_;
-                if(full&&(!stream_grow||o.kind!=OpeningKind::Overflow))continue;
                 auto& source=reservoirs_.at(o.source);
                 const double effective_head=std::max(o.sill_m,o.downstream_head_m);
                 const double delta=std::max(0.0,source.head()-effective_head);
                 const Litres available=source.kind==ReservoirKind::FixedHead?
                     credit.remaining:std::max<Litres>(0,source.litres-
                     source.capacity.volume_at(effective_head));
-                const auto& birth=credit.shallow?*credit.shallow:o;
-                // Another mouth may already have lowered the head. Never
-                // spend a credit below the level of its geometric witness.
-                if(source.head()+1e-9<(credit.shallow?credit.proof_head:o.throat.y)){
-                    credit.remaining=0;continue;
-                }
                 const Litres want=std::min({credit.remaining,available,
                                             o.target_parcel_litres});
                 if(want==0){credit.remaining=0;continue;}
@@ -555,9 +470,9 @@ public:
                 std::optional<Parcel> proposed;
                 GeometryState verdict=GeometryState::Solid;
                 while(amount>=1){
-                    auto candidate=make_parcel(birth,source.material,amount,delta,
+                    auto candidate=make_parcel(o,source.material,amount,delta,
                                                source.head(),terrain_revision);
-                    verdict=check_birth(birth,candidate,terrain_revision,sample);
+                    verdict=check_birth(o,candidate,terrain_revision,sample);
                     if(verdict==GeometryState::Free){
                         proposed=std::move(candidate);break;
                     }
@@ -566,7 +481,7 @@ public:
                 }
                 if(!proposed){
                     runtime.state=verdict==GeometryState::Unknown?
-                        OutletState::Unknown:(credit.shallow?OutletState::NoHead:OutletState::Sealed);
+                        OutletState::Unknown:OutletState::Sealed;
                     active_.erase(credit.id);
                     credit.viable=false;
                     continue;
@@ -577,10 +492,7 @@ public:
                 // centroid. This adds the new litres to that EXISTING owner;
                 // no duplicate parcel, hidden debt or fictitious receiver.
                 std::optional<std::pair<std::size_t,Parcel>> grown;
-                // At the entity cap never reserve a phantom new birth.
-                // A real overflow may grow an existing same-mouth stream
-                // even when no new parcel slot is available.
-                if(full || (birth_guard && !birth_guard(*proposed))){
+                if(birth_guard && !birth_guard(*proposed)){
                     if(stream_grow)grown=stream_grow(*proposed);
                     if(!grown){
                         runtime.state=OutletState::Budget;
@@ -627,7 +539,6 @@ public:
                 owned_parcels_.at(source.material)=owned;
                 out.emitted_litres=reported;
                 runtime.emitted_litres=add_exact(runtime.emitted_litres,amount);
-                runtime.accepted_step_litres=add_exact(runtime.accepted_step_litres,amount);
                 progress=true;
                 credit.remaining-=amount;
                 runtime.fraction_litres=credit.remainder;
@@ -644,35 +555,12 @@ public:
                (parcels_.size()==max_parcels_||spawned==max_spawn_per_step_)){
                 auto& runtime=outlets_.at(credit.id);
                 runtime.state=OutletState::Budget;
-                if(parcels_.size()==max_parcels_&&
-                   (!stream_grow||runtime.geometry.kind!=OpeningKind::Overflow))
-                    active_.erase(credit.id);
-            }
-        }
-        // Parallel mouths share the same finite litres. One may drain
-        // the final available litre after another has already been checked.
-        // Retire every serviced mouth that now lacks head/volume, without
-        // a new SDF query or scanning cold reservoirs.
-        for(const auto& id:ids){
-            auto& runtime=outlets_.at(id);
-            if(!active_.contains(id))continue;
-            const auto& o=runtime.geometry;
-            const auto& source=reservoirs_.at(o.source);
-            if(source.kind!=ReservoirKind::Finite)continue;
-            const double threshold=std::max(o.sill_m,o.downstream_head_m);
-            if(source.head()<=threshold+1e-9 ||
-               source.litres<=source.capacity.volume_at(threshold)){
-                runtime.state=source.head()<=threshold+1e-9?
-                    OutletState::NoHead:OutletState::OutOfWater;
-                runtime.fraction_litres=0;
-                active_.erase(id);
+                if(parcels_.size()==max_parcels_)active_.erase(credit.id);
             }
         }
         out.outstanding_parcels=parcels_.size();
         return out;
     }
-    std::uint64_t flow_step()const{return flow_step_;}
-    double flow_dt()const{return flow_dt_;}
     const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
     const std::map<Id,OutletRuntime>& openings()const{return outlets_;}
@@ -703,55 +591,6 @@ public:
                            revision,sample);
     }
 private:
-    // Resolve the same short, measured spill control at shallow head.
-    // No ray or parcel is permitted to skip UNKNOWN, rock, or a remote
-    // receiving basin. The control is a flux boundary, not a mass owner.
-    template<class Sampler>
-    static std::pair<GeometryState,Opening> shallow_mouth(const Opening& o,
-            double wet_y,std::uint64_t rev,Sampler&& sample){
-        const auto& route=o.shallow_profile;
-        if(route.size()<3||route.size()>16)return {GeometryState::Solid,{}};
-        double length=0;
-        for(std::size_t i=1;i<route.size();++i){
-            Vec3 d=route[i]-route[i-1];d.y=0;
-            length+=d.norm();
-        }
-        if(length>2.5||route.back().y>o.sill_m-0.12)
-            return {GeometryState::Solid,{}};
-        // Discharge uses only a cross-section actually open at this wet
-        // elevation; full high-head width is not assumed at a shallow crest.
-        for(double fraction:{1.0,0.5,0.25,0.125}){
-            const double width=o.weir_width_m*fraction;
-            bool clear=true;
-            for(std::size_t i=1;i<route.size()&&clear;++i){
-                Vec3 a=route[i-1],b=route[i];a.y=b.y=wet_y;
-                const Vec3 d=b-a;
-                if(d.norm()<1e-8)continue;
-                const Vec3 side=unit(Vec3{-d.z,0,d.x});
-                const int n=std::max(1,static_cast<int>(std::ceil(d.norm()/0.025)));
-                for(int j=0;j<=n&&clear;++j){
-                    const auto at=a+d*(static_cast<double>(j)/n);
-                    for(double offset:{-0.5,0.0,0.5}){
-                        const auto q=known_clear(at+side*(offset*width),0.0001,rev,sample);
-                        if(q==GeometryState::Unknown)return {q,{}};
-                        if(q!=GeometryState::Free){clear=false;break;}
-                    }
-                }
-            }
-            if(!clear)continue;
-            Opening birth=o;
-            birth.shallow_profile.clear();
-            Vec3 at=route.back();at.y=wet_y;
-            Vec3 direction=route.back()-route[route.size()-2];direction.y=0;
-            if(direction.norm()<1e-8)continue;
-            birth.outward=unit(direction);birth.throat=at;birth.exit=at;
-            birth.weir_width_m=width;
-            const auto proof=minimum_birth_geometry(birth,rev,sample);
-            if(proof==GeometryState::Free)return {proof,std::move(birth)};
-            if(proof==GeometryState::Unknown)return {proof,{}};
-        }
-        return {GeometryState::Solid,{}};
-    }
     template<class Sampler>
     static GeometryState check_entrance(const Opening& o,
             std::uint64_t revision,Sampler&& sample){
@@ -800,7 +639,6 @@ private:
         p.velocity_mps=n*(o.coefficient*
             std::sqrt(2*gravity_mps2*delta));
         p.terrain_revision=revision;
-        p.hydraulic_supply_head_m=source_head;
         p.energy_head_m=std::max(source_head,p.position_m.y+
             p.velocity_mps.norm()*p.velocity_mps.norm()/(2*gravity_mps2));
         return p;
@@ -846,7 +684,6 @@ private:
     std::set<Id> active_; // no periodic reservoir scan
     std::vector<Parcel> parcels_;
     std::size_t max_parcels_,max_spawn_per_step_;
-    std::uint64_t next_parcel_id_=1,tick_=0,flow_step_=0;
-    double flow_dt_=0;
+    std::uint64_t next_parcel_id_=1,tick_=0;
 };
 } // namespace sandbox::rpl

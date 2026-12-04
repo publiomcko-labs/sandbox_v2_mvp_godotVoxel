@@ -622,8 +622,6 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["litres"]=static_cast<int64_t>(p.litres);
             item["material"]=String::utf8(p.material.c_str());
             item["source_opening"]=String::utf8(p.source_opening.c_str());
-            item["g21_supply_head_m"]=sandbox::rpl::g21_supply_head(p);
-            if(std::isfinite(p.energy_head_m))item["mechanical_head_m"]=p.energy_head_m;
             item["position"]=Vector3(p.position_m.x,p.position_m.y,p.position_m.z);
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
             item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
@@ -739,85 +737,6 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["litres_to_spill"]=static_cast<int64_t>(
                 std::max<sandbox::rpl::Litres>(0,
                     reservoir.capacity.volume_at(b.spill_m)-reservoir.litres));
-            item["g21_has_physical_sill"]=b.geometry.physical_sill;
-            if(b.geometry.physical_sill)
-                item["g21_nominal_sill_litres"]=static_cast<int64_t>(
-                    reservoir.capacity.volume_at(b.spill_m));
-            item["g21_certified_capacity_litres"]=static_cast<int64_t>(reservoir.capacity.maximum());
-            item["g21_static_litres"]=static_cast<int64_t>(reservoir.litres);
-            item["g21_dynamic_contact_litres"]=static_cast<int64_t>(b.g21_contact_pending_litres);
-            // Dynamic contact is already counted in the global parcel
-            // ledger; this regional total is not a new global owner.
-            item["g21_total_associated_litres"]=static_cast<int64_t>(
-                sandbox::rpl::add_exact(reservoir.litres,b.g21_contact_pending_litres));
-            item["g21_effective_head_m"]=reservoir.head();
-            item["g21_previous_capacity_litres"]=static_cast<int64_t>(b.g21_previous_capacity);
-            item["g21_extensions"]=static_cast<int64_t>(b.g21_extensions);
-            item["g21_energy_rejected"]=static_cast<int64_t>(b.g21_energy_rejected);
-            if(std::isfinite(b.g21_max_incoming_supply_head_m))
-                item["g21_max_incoming_supply_head_m"]=b.g21_max_incoming_supply_head_m;
-            item["g21_expansion_state"]=String::utf8(b.g21_expansion_state.c_str());
-            if(const auto* work=simulation.g21_work(id)){
-                Dictionary w;
-                w["revision"]=static_cast<int64_t>(work->revision);
-                w["base_top"]=work->base_top;w["depth"]=work->depth;
-                w["state"]=String::utf8(work->state.c_str());
-                w["blocked"]=work->blocked;w["ready"]=work->ready;
-                w["from"]=Vector3(work->escape_from.x,work->escape_from.y,work->escape_from.z);
-                w["to"]=Vector3(work->escape_to.x,work->escape_to.y,work->escape_to.z);
-                w["columns"]=static_cast<int64_t>(work->columns.size());
-                w["cursor"]=static_cast<int64_t>(work->cursor);
-                w["perimeter_queued"]=static_cast<int64_t>(work->lateral_queue.size());
-                w["perimeter_edge"]=static_cast<int64_t>(work->lateral_neighbor);
-                w["visited"]=static_cast<int64_t>(work->layer.visited.size());
-                w["rock_edges"]=static_cast<int64_t>(work->rock_edges);
-                w["physical_edges"]=static_cast<int64_t>(work->physical_edges);
-                w["bank_columns"]=static_cast<int64_t>(work->lateral_columns);
-                w["virtual_faces"]=static_cast<int64_t>(work->upper_faces.size());
-                w["calls"]=static_cast<int64_t>(work->advance_calls);
-                w["queries"]=static_cast<int64_t>(work->queries);
-                w["cache_hits"]=static_cast<int64_t>(work->hits);
-                w["elapsed_ms"]=work->elapsed_ms;
-                const auto& escape=work->lateral_escape;
-                w["search_size"]=static_cast<int64_t>(escape.search_queue.size());
-                w["search_cursor"]=static_cast<int64_t>(escape.search_cursor);
-                w["search_edge"]=static_cast<int64_t>(escape.search_edge);
-                w["attempt"]=static_cast<int64_t>(escape.attempt);
-                w["exhausted"]=escape.exhausted;
-                Dictionary rejects;
-                for(const auto& [why,count]:escape.rejections)
-                    rejects[String::utf8(why.c_str())]=static_cast<int64_t>(count);
-                w["rejections"]=rejects;
-                if(work->blocked){
-                    Array footprint;
-                    for(const auto& [x,z]:work->columns)footprint.push_back(Vector2(x,z));
-                    w["prior_footprint"]=footprint;
-                    Array paths;
-                    for(const auto& path:b.geometry.spill_paths){
-                        Array route;
-                        for(const auto& pt:path)route.push_back(Vector3(pt[0],pt[1],pt[2]));
-                        paths.push_back(route);
-                    }
-                    w["spill_paths"]=paths;
-                    Dictionary examples;
-                    for(const auto& [why,e]:escape.rejection_examples){
-                        Dictionary ex;
-                        ex["crest"]=e.last_crest;ex["drop"]=e.last_drop;
-                        ex["penultimate_drop"]=e.last_penultimate_drop;
-                        ex["crest_index"]=static_cast<int64_t>(e.last_crest_index);
-                        ex["exterior_start"]=static_cast<int64_t>(e.last_exterior_start);
-                        ex["point"]=Vector3(e.last_rejected_point.x,e.last_rejected_point.y,e.last_rejected_point.z);
-                        ex["sdf"]=e.last_rejected_sdf;
-                        Array route,beds;
-                        for(const auto& pt:e.last_rejected_route)route.push_back(Vector3(pt.x,pt.y,pt.z));
-                        for(double bed:e.last_rejected_beds)beds.push_back(bed);
-                        ex["route"]=route;ex["beds"]=beds;
-                        examples[String::utf8(why.c_str())]=ex;
-                    }
-                    w["examples"]=examples;
-                }
-                item["g21_frontier_witness"]=w;
-            }
             item["maximum_head_m"]=reservoir.capacity.head(
                 reservoir.capacity.maximum());
             item["revision"]=static_cast<int64_t>(b.revision);
@@ -879,13 +798,6 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["physical_mouth_y"]=o.geometry.throat.y;
             entry["source_head_m"]=source_head;
             entry["certified_area_m2"]=o.geometry.area_m2;
-            const bool current=o.flow_step==core.flow_step();
-            entry["g21_requested_lps"]=current?o.requested_lps:0.0;
-            entry["g21_realizable_lps"]=current?o.realizable_lps:0.0;
-            entry["g21_accepted_step_litres"]=static_cast<int64_t>(current?o.accepted_step_litres:0);
-            entry["g21_effective_lps"]=current&&core.flow_dt()>0?
-                static_cast<double>(o.accepted_step_litres)/core.flow_dt():0.0;
-            entry["g21_residual_litres"]=o.fraction_litres;
             entry["sill_m"]=o.geometry.sill_m;
             const double necessary=std::max(
                 o.geometry.sill_m,o.geometry.throat.y);
