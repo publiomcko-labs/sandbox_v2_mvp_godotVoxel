@@ -442,13 +442,13 @@ public:
                 // the measured short controlling passage. Birth occurs only
                 // at its known downhill end, where a real parcel fits.
                 const double wet_y=effective_head+delta*0.5;
-                auto shallow=shallow_mouth(o,wet_y,terrain_revision,sample);
-                if(shallow.first!=GeometryState::Free){
-                    runtime.state=shallow.first==GeometryState::Unknown?
+                auto shallow_proof=shallow_mouth(o,wet_y,terrain_revision,sample);
+                if(shallow_proof.first!=GeometryState::Free){
+                    runtime.state=shallow_proof.first==GeometryState::Unknown?
                         OutletState::Unknown:OutletState::NoHead;
                     active_.erase(id);credits.push_back(credit);continue;
                 }
-                credit.shallow=std::move(shallow.second);
+                credit.shallow=std::move(shallow_proof.second);
                 credit.proof_head=wet_y;
                 width=credit.shallow->weir_width_m;
                 runtime.shallow_birth=true;runtime.shallow_width_m=width;
