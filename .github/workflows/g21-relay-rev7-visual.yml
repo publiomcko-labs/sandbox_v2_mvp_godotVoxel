@@ -1,0 +1,159 @@
+name: G21.1-R exact Native reuse and final F10 requalification
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-relay-rev7-visual.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7-visual
+  cancel-in-progress: true
+jobs:
+  core-verified:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: 6ccbb495d717421a968aafa4724ecff777af3180
+      - name: Verify exact Native already qualified and only visualization harness changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE_SHA: 23b8805305175dd7c8d8f428029b22ef63dcac9e
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$CORE_SHA" HEAD -- native godot/scripts godot/scenes godot/mods scripts tests third_party.lock docs/fixtures
+          test "$(git diff --name-only "$CORE_SHA" HEAD -- godot/tests)" = "godot/tests/rpl3_g21_rev7.gd"
+          test "$(git hash-object godot/tests/rpl3_g21_rev7.gd)" = 181dd7856d27e6d3c0cd66a5085e072be4061aed
+          for id in 145274812408 145274812872 145275380490 145280751077; do
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/$id --jq .conclusion)" = success
+          done
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/artifacts/15877946415 --jq .digest)" = sha256:d8a366d9a0ad2d3b552aa98f12e33515d85b7f4c3a2cb25b2fcaf2df8386e57b
+  relay-rev7:
+    needs: core-verified
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ccbb495d717421a968aafa4724ecff777af3180
+          path: g21-relay-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 47399790960
+          github-token: ${{ github.token }}
+          path: g21-relay-${{ github.run_id }}/verified-native
+      - name: Verify exact candidate binary and run original full rev7
+        shell: pwsh
+        working-directory: g21-relay-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '23b8805305175dd7c8d8f428029b22ef63dcac9e' -or $pin.dll_sha256 -ne '2D8CB48B8AD2FC03D511706140AEC8127DB21B90263568A7E981B33230466AD3'){throw 'Native source mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path verified-native $dest) $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
+          $fixture='docs/fixtures/rpl3_human_20261203_rev7_edits.json'
+          if((Get-FileHash $fixture -Algorithm SHA256).Hash -ne 'BE9A2A1ADBC77C2D821824F05B250A5E5A8FC9CF9AF4F835C3150F38B87F45F6'){throw 'Fixture mismatch'}
+          $env:G20_RUNTIME_SHA=$pin.source_sha
+          $env:G21_S0_DIAGNOSTIC='0'
+          ./scripts/g21-rev7.ps1 -Mode candidate -Fixture $fixture
+          $path=Get-ChildItem reports/generated/g21-rev7/candidate -Recurse -Filter metadata.json | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+          if(!$path){throw 'Relay rev7 metadata absent'}
+          $m=Get-Content $path.FullName -Raw | ConvertFrom-Json
+          $f=$m.final
+          $b=@($f.basins | Where-Object {$_.g20_cut.physical_sill -and !$_.geometry_dirty} | Sort-Object relay_retention_litres -Descending | Select-Object -First 1)
+          $samples=@($m.reconstruction_samples)
+          $mobile=[long]$f.parcel_litres
+          $secondary=[long]$f.reservoir_litres-[long]$f.source_litres
+          $sourceEmitted=[long](($f.openings | Where-Object {$_.id -like 'rpl:lake-opening:*'} | Measure-Object emitted_litres -Sum).Sum)
+          $ledgerBalance=$sourceEmitted-$secondary-$mobile
+          $stored=0L; $retention=0L; $relay=0L; $received=0L; $queries=0L; $count=0L
+          $headError=[double]::PositiveInfinity; $downstream=0L; $internal=0L
+          $late=@(); $delta1=0L; $delta2=0L
+          if($b.Count -eq 1){
+            $bid=$b[0].id; $stored=[long]$b[0].litres; $retention=[long]$b[0].relay_retention_litres
+            $relay=[long]$b[0].relay_litres; $received=[long]$b[0].received_litres
+            $queries=[long]$b[0].relay_sdf_queries; $count=[long]$b[0].relay_count
+            $headError=[math]::Abs([double]$b[0].head_m-[double]$b[0].spill_m)
+            $outlets=@($f.openings | Where-Object {$_.source -eq $bid})
+            $ids=@($outlets | ForEach-Object {$_.id})
+            $internal=[long](($outlets | Measure-Object r14_uncrossed_internal_litres -Sum).Sum)
+            foreach($c in @($f.basins | Where-Object {$_.id -ne $bid})){
+              foreach($property in $c.received_from_outlet_litres.PSObject.Properties){
+                if($ids -contains $property.Name){$downstream+=[long]$property.Value}
+              }
+            }
+            foreach($sample in $samples){
+              $owners=@($sample.basins | Where-Object {$_.id -eq $bid})
+              if($owners.Count -eq 1){$late+=@([ordered]@{s=[double]$sample.simulated_after_edit_s;relay=[long]$owners[0].relay_litres;received=[long]$owners[0].received_litres;stored=[long]$owners[0].litres;retention=[long]$owners[0].relay_retention_litres;head=[double]$owners[0].head_m;sill=[double]$owners[0].spill_m;fps=$sample.fps})}
+            }
+            $w1=@($late | Where-Object {$_.s -le 241} | Select-Object -Last 1)
+            $w2=@($late | Where-Object {$_.s -le 251} | Select-Object -Last 1)
+            if($w1.Count -eq 1 -and $w2.Count -eq 1 -and $w2[0].s -gt $w1[0].s){
+              $delta1=$w2[0].relay-$w1[0].relay; $delta2=$relay-$w2[0].relay
+            }
+          }
+          $tail=@($samples | Where-Object {$_.simulated_after_edit_s -ge 241})
+          $fpsTail=if($tail.Count){($tail | Measure-Object fps -Minimum).Minimum}else{0}
+          $out=[ordered]@{runtime=$pin.source_sha; ticks=$m.reconstruction_sim_ticks; revision=$f.revision; source_emitted_litres=$sourceEmitted; source_litres=$f.source_litres; ledger_exact=$f.ledger_exact; balance_litres=$ledgerBalance; b=$b; stored_litres=$stored; retention_litres=$retention; relay_litres=$relay; received_litres=$received; relay_count=$count; relay_sdf_queries=$queries; relay_sdf_queries_per_litre=if($relay -gt 0){$queries/[double]$relay}else{$null}; downstream_litres=$downstream; internal_return_litres=$internal; head_error_m=if([double]::IsInfinity($headError)){$null}else{$headError}; late_relay_deltas=@($delta1,$delta2); mobile_litres=$mobile; blocked100_litres=$m.blocked100_litres; min_tail_fps=$fpsTail; mean_motion_ms=$m.mean_last_tick_motion_ms; native_sdf_queries=$m.native_sdf_queries; common_total_simulated=$m.common_total_simulated; basin_timeline=$late; historical_reference=@{g20_4_mobile=24013;positive_old_mobile=363;s1_partial_mobile=4526}}
+          $out | ConvertTo-Json -Depth 100 | Set-Content (Join-Path $path.DirectoryName 'relay-rev7-differential.json') -Encoding UTF8
+          Write-Host "G21_RELAY_REV7 ticks=$($m.reconstruction_sim_ticks) A=$sourceEmitted B=$stored/$retention relay=$relay downstream=$downstream mobile=$mobile balance=$ledgerBalance tail_fps=$fpsTail"
+          # Necessary functional gate; artifact-level visual and profiling review
+          # remains mandatory. Do not apply the old surcharge storage target.
+          if($m.reconstruction_sim_ticks -ne 5220 -or $m.replayed_edit_count -ne 7 -or $f.revision -ne 7 -or !$f.ledger_exact -or $ledgerBalance -ne 0 -or $sourceEmitted -le 0 -or $b.Count -ne 1 -or $stored -gt $retention -or $headError -gt 0.01 -or $relay -le 0 -or $received -le 0 -or $downstream -le 0 -or $delta1 -le 0 -or $delta2 -le 0 -or $internal -ne 0){throw 'G21_RELAY_REV7_FUNCTIONAL_FAIL'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-evidence
+          retention-days: 14
+          path: |
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.json
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.txt
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.png
+            !g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/worlds/**
+
+  congestion-audit:
+    needs: relay-rev7
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: g21-relay-rev7-evidence
+          path: evidence
+      - name: Reject truncated or inconsistent evidence
+        run: |
+          python3 scripts/test_g21_rev7_congestion.py
+          test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
+          test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
+          if cmp -s "$(find evidence -name rev7-reconstruction.png)" "$(find evidence -name rev7-final-f10.png)"; then echo "F10 image identical to normal capture" >&2; exit 1; fi
+          python3 scripts/g21_rev7_congestion.py evidence --runtime 23b8805305175dd7c8d8f428029b22ef63dcac9e --out congestion-audit.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          values=[json.loads(p.read_text(encoding="utf-8-sig")) for p in Path("evidence").rglob("*.json")]
+          m=next(x for x in values if "reconstruction_samples" in x)
+          f=next(x for x in values if x.get("schema")=="sandbox_rpl2_f9_v1")
+          v=m["final_f10"]
+          b=next(x for x in f["owners"]["basins"] if x["id"]==v["owner"])
+          assert v["revision"]==v["owner_revision"]==b["revision"]==7 and v["ticks"]==5220
+          assert v["mesh_visible"] and v["cut"]==b["g20_cut"] and v["cut"]["physical_sill"] and v["cut"]["initialized"]
+          print("G21_FINAL_F10_CERTIFICATE_MATCH",v["owner"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-congestion-audit
+          path: congestion-audit.json
