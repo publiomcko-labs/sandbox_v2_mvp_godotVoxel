@@ -22,6 +22,68 @@ struct G21RuntimeFixture {
         r.capacity=Capacity(std::move(knots));w.core_.add_reservoir(r);
         const Id id=b.id;assert(w.basins_.emplace(id,std::move(b)).second);
     }
+    static bool formation_clearance(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto neighbor=retained("neighbor",.75,-.6,-.2,40);
+        auto& g=neighbor.geometry;
+        g.state="r14_spill_bounded";g.physical_sill=true;g.open_boundary=true;
+        g.spill_head_m=-.2;g.top_m=.30;g.capacity.push_back({.30,100});
+        sandbox::fluids::DomainFootprint clearance;
+        clearance.head=.30;clearance.connected_volume=100;clearance.centers_xz={{0,0}};
+        g.slices.push_back(clearance);
+        g.spill_edges.push_back({2,.1,0,2.375,.1,0});
+        g.spill_exits.push_back({2,.1,0,2.75,.1,0});
+        g.spill_paths.push_back({{{2,.1,0}},{{2.375,.1,0}},{{2.75,.1,0}}});
+        r14::SillProof proof;proof.accepted=true;proof.candidate=0;proof.sill_m=-.2;
+        proof.flow_y=.1;proof.flow_area_m2=.04;proof.flow_width_m=.5;
+        neighbor.r14_outlets.push_back(proof);neighbor.g20.refined=true;
+        neighbor.g20.physical_sill=true;neighbor.spill_m=-.2;
+        index_certified_basin(neighbor);insert(w,std::move(neighbor),40);
+        assert(w.install_g20_lips(w.basins_.at("neighbor"),7)==1);
+        auto floor=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::max(p.y,std::min(p.x-.5,p.y+.6));
+        };
+        Opening feed;feed.id="formation_feed";feed.source=w.primary_id();
+        feed.terrain_revision=7;feed.throat={0,.85,0};feed.exit=feed.throat;
+        feed.outward={0,-1,0};feed.sill_m=.25;feed.area_m2=.09;
+        feed.max_lps=20;feed.target_parcel_litres=3;feed.wet_connection_certified=true;
+        w.core_.add_opening(feed);
+        assert(w.motion_.step(.05,7,floor).emission.parcels_spawned==1);
+        w.core_.close_opening(feed.id);
+        for(int n=0;n<200&&!w.motion_.retention_candidate(w.core_.parcels().front().id);++n)
+            w.motion_.step(.05,7,floor);
+        assert(w.core_.parcels().size()==1);
+        const auto parcel=w.core_.parcels().front();
+        assert(w.motion_.retention_candidate(parcel.id));
+        const auto at=w.motion_.state(parcel.id).retention.current;
+        auto pocket=retained("candidate",at.x,0,.10,8);
+        pocket.anchor.z=at.z;pocket.geometry.slices[0].centers_xz={{at.x,at.z}};
+        index_certified_basin(pocket);
+        const auto& owned=w.basins_.at("neighbor");
+        assert(g20_domains_overlap(pocket.geometry,pocket.spacing_m,owned.geometry,owned.spacing_m));
+        assert(!g20_domains_overlap(pocket.geometry,pocket.spacing_m,owned.geometry,owned.spacing_m,
+                                    pocket.geometry.top_m,owned.geometry.spill_head_m));
+        assert(!g20_parcel_contact(owned,parcel,w.core().reservoir("neighbor").head(),7,floor));
+        assert(g20_parcel_contact(pocket,parcel,pocket.geometry.top_m,7,floor));
+        const auto key=ReservoirSystem::R14Key{static_cast<std::int32_t>(std::floor(at.x/4.0)),
+            static_cast<std::int32_t>(std::floor(at.y/3.0)),
+            static_cast<std::int32_t>(std::floor(at.z/4.0)),7};
+        auto& progress=w.r14_incremental_[key];progress.selected=true;progress.revision=7;
+        progress.geometry.initialize(pocket.anchor,0,7);
+        progress.geometry.retained=pocket.geometry;progress.geometry.last=r14::CutVerdict::Closed;
+        progress.bed.known=true;progress.bed.bottom_m=0;
+        w.r14_pending_keys_.insert(key);w.tick_=100;
+        const auto report=w.step(.05,7,floor);
+        assert(report.ledger_exact);
+        const bool formed=w.basins().size()==2&&w.core().parcels().empty();
+        std::cout<<"G21_FORMATION_DRY_OVERLAP formed="<<formed
+                 <<" basins="<<w.basins().size()<<" mobile="<<w.core().audit("hydro:water").parcels
+                 <<" already_owned="<<(w.survey_reasons().contains("already_owned")?w.survey_reasons().at("already_owned"):0)
+                 <<" ledger=1"<<std::endl;
+        return formed;
+    }
     static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -138,11 +200,12 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    const bool formation=G21RuntimeFixture::formation_clearance();
     const bool prefix=G21RuntimeFixture::exercise(false);
     const bool overlap=G21RuntimeFixture::exercise(true);
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!formation||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
