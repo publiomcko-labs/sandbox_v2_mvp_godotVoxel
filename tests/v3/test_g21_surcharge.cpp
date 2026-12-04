@@ -74,6 +74,7 @@ static void shallow_mouths_and_cold(){
     b.capacity=Capacity({{0,0},{0.1,10},{0.2,20},{0.4,40}});
     b.litres=19;core.add_reservoir(b);
     Reservoir c=b;c.id="C";c.litres=0;core.add_reservoir(c);
+    Reservoir supply=b;supply.id="supply";supply.litres=40;core.add_reservoir(supply);
     auto mouth=[](Id id,double sign){
         Opening o;o.id=std::move(id);o.source="B";o.terrain_revision=7;
         o.kind=OpeningKind::Overflow;o.sill_m=0.1;
@@ -120,8 +121,17 @@ static void shallow_mouths_and_cold(){
     for(int n=0;n<100;++n)
         assert(core.step(0.05,7,counted).openings_checked==0);
     assert(probes==0);
-    // Restore a physical mass credit, not an invented new pressure.
-    assert(core.transfer_finite_owners("C","B",3)==3);
+    // Core accounting fixture: admit an actual source birth into B to
+    // reawaken its mouths. Receiver geometry/transport is tested separately.
+    Opening feed;feed.id="feed";feed.source="supply";feed.terrain_revision=7;
+    feed.throat={0,0.25,0};feed.exit=feed.throat;feed.outward={1,0,0};
+    feed.sill_m=0.2;feed.area_m2=0.1;feed.max_lps=60;
+    feed.target_parcel_litres=3;feed.wet_connection_certified=true;
+    core.add_opening(feed);
+    assert(core.step(0.05,7,channel).emitted_litres==3);
+    core.close_opening(feed.id);
+    while(!core.parcels().empty())
+        assert(core.absorb(core.parcels().front().id,"B"));
     assert(core.audit("water").exact()&&core.reservoir("B").litres==13);
     const auto old_out=core.opening("east").emitted_litres+core.opening("west").emitted_litres;
     for(int n=0;n<6000 && core.reservoir("B").litres>10;++n){
