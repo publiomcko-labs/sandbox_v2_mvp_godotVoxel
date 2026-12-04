@@ -50,6 +50,7 @@ struct Basin {
     double g20_formed_sim_s=0;
     Litres relay_litres=0,relay_retained_litres=0;
     std::uint64_t relay_count=0,relay_partial_count=0,relay_attempts=0,relay_sdf_queries=0;
+    std::uint64_t relay_occupancy_cache_hits=0;
     std::size_t relay_cursor=0;
 };
 // Keep the geometric curve for real remap/discharge. The arrival
@@ -2419,6 +2420,7 @@ private:
         a.relay_retained_litres=add_exact(a.relay_retained_litres,b.relay_retained_litres);
         a.relay_count+=b.relay_count;a.relay_partial_count+=b.relay_partial_count;
         a.relay_attempts+=b.relay_attempts;a.relay_sdf_queries+=b.relay_sdf_queries;
+        a.relay_occupancy_cache_hits+=b.relay_occupancy_cache_hits;
         retired_basins_[survivor].push_back(b);
         if(auto it=retired_basins_.find(donor);it!=retired_basins_.end()){
             auto& history=retired_basins_[survivor];
@@ -2592,7 +2594,9 @@ private:
                 ++basin.relay_sdf_queries;return sample(p,revision);
             };
             ++basin.relay_attempts;++result.relay_attempts;
+            const auto hits_before=occupied.relay_cache_hits();
             const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,static_from,static_litres);
+            basin.relay_occupancy_cache_hits+=occupied.relay_cache_hits()-hits_before;
             if(verdict==RelayState::Accepted){
                 basin.relay_cursor=(slot+1)%size;
                 if(remap){

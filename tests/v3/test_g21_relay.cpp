@@ -74,6 +74,52 @@ static void exercise(bool partial){
     std::cout<<"G21_RELAY_ID_PASS partial="<<partial<<" litres="<<after.litres
              <<" cap=1 max_lps=.001 static="<<c.reservoir("B").litres<<"\n";
 }
+static void concurrent_local_exit(){
+    auto east=mouth("east","B",{10,.3,0},{1,0,0},.16);
+    Parcel p;p.id=101;p.litres=14;p.material="water";p.source_opening="feed";
+    p.position_m={0,1,0};p.half_axes_m={.15,.15,.15};p.terrain_revision=7;
+    Parcel blocker=p;blocker.id=999;blocker.position_m={11.1,.3,0};
+    blocker.half_axes_m={2.0,.5,.15};
+    SpatialIndex occupied;occupied.insert(blocker);
+    auto outside=[](const Parcel& q){return q.position_m.x>10&&std::abs(q.position_m.z)<=.75+1e-9;};
+    Parcel out;
+    assert(MotionCore::prepare_relay(p,east,east.throat,east.exit,.16,7,
+        occupied,air,outside,out)==RelayState::Accepted);
+    assert(std::abs(out.position_m.z)>=.45-1e-9&&out.id==p.id&&out.litres==p.litres);
+    // Two same-volume incoming parcels use independent proven poses;
+    // the accepted first body is immediately indexed.
+    occupied.insert(out);
+    auto other=p;other.id=102;
+    Parcel next;
+    assert(MotionCore::prepare_relay(other,east,east.throat,east.exit,.16,7,
+        occupied,air,outside,next)==RelayState::Accepted);
+    assert(occupied.clear_for_ellipsoid(next)&&next.id==other.id&&next.litres==other.litres);
+    assert(occupied.relay_cache_hits()>0);
+    // Cache belongs to actual blocker: self exemption, unrelated birth,
+    // then vacancy must all be handled without a cooldown.
+    Parcel probe=p;probe.position_m=blocker.position_m;
+    assert(!occupied.relay_clear_for_ellipsoid(probe));
+    auto hits=occupied.relay_cache_hits();
+    assert(!occupied.relay_clear_for_ellipsoid(probe)&&occupied.relay_cache_hits()==hits+1);
+    auto self=probe;self.id=blocker.id;
+    assert(occupied.relay_clear_for_ellipsoid(self));
+    occupied.erase(blocker);
+    assert(occupied.relay_clear_for_ellipsoid(probe));
+    auto side_rock=[](Vec3 q,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return .25-std::abs(q.z);
+    };
+    occupied.insert(blocker);
+    assert(MotionCore::prepare_relay(p,east,east.throat,east.exit,.16,7,
+        occupied,side_rock,outside,next)!=RelayState::Accepted);
+    auto side_unknown=[](Vec3 q,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7||std::abs(q.z)>.25)return std::nullopt;
+        return 100.;
+    };
+    assert(MotionCore::prepare_relay(p,east,east.throat,east.exit,.16,7,
+        occupied,side_unknown,outside,next)!=RelayState::Accepted);
+    std::cout<<"G21_CONCURRENT_LOCAL_EXIT_AND_VACANCY_PASS\n";
+}
 static void local_exit_placement(){
     auto east=mouth("east","B",{10,.30,0},{1,0,0},.16);
     east.area_m2=.06;east.weir_width_m=.75;
@@ -397,7 +443,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    local_exit_placement();
+    local_exit_placement();concurrent_local_exit();
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();
     G21RuntimeFixture::split_with_reduced_capacity();

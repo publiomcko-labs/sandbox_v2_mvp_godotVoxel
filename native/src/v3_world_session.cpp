@@ -722,6 +722,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["relay_partial_count"]=static_cast<int64_t>(b.relay_partial_count);
             item["relay_attempts"]=static_cast<int64_t>(b.relay_attempts);
             item["relay_sdf_queries"]=static_cast<int64_t>(b.relay_sdf_queries);
+            item["relay_occupancy_cache_hits"]=static_cast<int64_t>(b.relay_occupancy_cache_hits);
             Array r14_mouths;
             for(const auto& proof:b.r14_outlets){
                 Dictionary detail;

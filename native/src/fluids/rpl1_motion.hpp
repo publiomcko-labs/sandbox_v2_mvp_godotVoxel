@@ -67,6 +67,10 @@ public:
                         p.id,p.position_m,radius,p.material,p.half_axes_m});
     }
     void erase(const Parcel& p){
+        // A negative relay pose remains valid only while its actual
+        // blocker is indexed. Unrelated removals/inserts cannot free it.
+        if(!relay_blocked_.empty())
+            std::erase_if(relay_blocked_,[&](const auto& item){return item.second==p.id;});
         const auto lo=spatial_cell(p.position_m-p.half_axes_m);
         const auto hi=spatial_cell(p.position_m+p.half_axes_m);
         for(int x=lo.x;x<=hi.x;++x)for(int y=lo.y;y<=hi.y;++y)for(int z=lo.z;z<=hi.z;++z){
@@ -97,7 +101,8 @@ public:
     // ellipsoid conservatively bounds the Minkowski sum of two aligned
     // ellipsoids; an outside center displacement proves separation.
     bool clear_for_ellipsoid(const Parcel& p,
-                             const std::set<std::uint64_t>& ignore={})const{
+                             const std::set<std::uint64_t>& ignore={},
+                             std::uint64_t* blocker=nullptr)const{
         const Vec3 axes=p.half_axes_m;
         require(axes.finite() && axes.x>0 && axes.y>0 && axes.z>0,
                 "invalid ellipsoid birth axes");
@@ -117,11 +122,28 @@ public:
                         const double q=(delta.x/sum.x)*(delta.x/sum.x)+
                                        (delta.y/sum.y)*(delta.y/sum.y)+
                                        (delta.z/sum.z)*(delta.z/sum.z);
-                        if(q<=1.0)return false;
+                        if(q<=1.0){if(blocker)*blocker=other.id;return false;}
                     }
                 }
         return true;
     }
+    // Only relay trials use this per-index memo. An actual blocker, not
+    // a mouth-wide cooldown, justifies skipping an identical body/pose.
+    // Never skip the parcel itself; when the blocker is erased the
+    // pose is reconsidered immediately, even in the same physics tick.
+    bool relay_clear_for_ellipsoid(const Parcel& p){
+        const std::array<double,6> key={p.position_m.x,p.position_m.y,p.position_m.z,
+                                       p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z};
+        const auto cached=relay_blocked_.find(key);
+        if(cached!=relay_blocked_.end()&&cached->second!=p.id){
+            ++relay_cache_hits_;return false;
+        }
+        std::uint64_t blocker=0;
+        if(clear_for_ellipsoid(p,{p.id},&blocker))return true;
+        relay_blocked_.insert_or_assign(key,blocker);
+        return false;
+    }
+    std::size_t relay_cache_hits()const{return relay_cache_hits_;}
     std::vector<Occupant> occupants_at(Vec3 p)const{
         const auto it=bins_.find(spatial_cell(p));
         return it==bins_.end()?std::vector<Occupant>{}:it->second;
@@ -129,6 +151,8 @@ public:
     std::size_t cells()const{return bins_.size();}
 private:
     std::map<SpatialCell,std::vector<Occupant>> bins_;
+    std::map<std::array<double,6>,std::uint64_t> relay_blocked_;
+    std::size_t relay_cache_hits_=0;
 };
 enum class MotionPhase {Active,SuspendedUnknown,TerrainConflict,SettlingCandidate,WorkDeferred};
 struct MotionState {
@@ -989,17 +1013,18 @@ public:
         // The extension is bounded by the physical exterior profile
         // (1.5m), not by incoming flow or a hydraulic Q limit.
         bool any_occupied=false,any_solid=false,any_internal=false,any_unknown=false;
-        auto trial=[&](Vec3 axes,double extra,double lower)->RelayState{
+        const Vec3 side=normalized_or(Vec3{-dir.z,0,dir.x},Vec3{0,0,1});
+        auto trial=[&](Vec3 axes,double extra,double lower,double lateral=0.0)->RelayState{
             Parcel candidate=original;
             candidate.half_axes_m=axes;
             candidate.forward=dir;
             const double extent=std::sqrt(
                 std::pow(dir.x*axes.x,2)+std::pow(dir.y*axes.y,2)+
                 std::pow(dir.z*axes.z,2));
-            candidate.position_m=to+dir*(extent+0.15+extra);
+            candidate.position_m=to+dir*(extent+0.15+extra)+side*lateral;
             candidate.position_m.y-=lower;
             if(!exterior(candidate))return RelayState::Internal;
-            if(!occupied.clear_for_ellipsoid(candidate,{original.id}))
+            if(!occupied.relay_clear_for_ellipsoid(candidate))
                 return RelayState::Occupied;
             if(!entrance)entrance=Core::check_entrance(crossing,revision,sdf);
             if(*entrance==GeometryState::Unknown)return RelayState::Unknown;
@@ -1043,6 +1068,20 @@ public:
                 if(record(trial(axes,extra,0.0)))return true;
                 if(to.y>head&&record(trial(axes,extra,
                     std::min(0.3,to.y-head+0.05))))return true;
+            }
+            // A congested centerline is not proof that the exterior
+            // receiving section is full. Try its local lateral extent,
+            // using the SAME full-body sweep and exterior witness.
+            // No increased forward reach, no upward displacement,
+            // no artificial pressure or changed global motion.
+            if(any_occupied){
+                for(double extra:{0.5,1.0,1.5}){
+                    for(double lateral:{-0.45,0.45,-0.75,0.75}){
+                        if(record(trial(axes,extra,0.0,lateral)))return true;
+                        if(to.y>head&&record(trial(axes,extra,
+                           std::min(0.3,to.y-head+0.05),lateral)))return true;
+                    }
+                }
             }
             return false;
         };
