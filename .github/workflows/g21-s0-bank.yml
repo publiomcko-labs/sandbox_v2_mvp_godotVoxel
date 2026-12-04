@@ -1,0 +1,26 @@
+name: G21.1 S0 reduced bank witness
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-s0-bank.yml','tests/v3/test_g21_s0_bank.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -DG21_EXPECT_REJECTED -I native/src tests/v3/test_g21_s0_bank.cpp -o /tmp/bank
+          /tmp/bank
+  msvc:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /WX /DG21_EXPECT_REJECTED /I native/src tests/v3/test_g21_s0_bank.cpp /Fe:bank.exe
+          if errorlevel 1 exit /b 1
+          bank.exe
