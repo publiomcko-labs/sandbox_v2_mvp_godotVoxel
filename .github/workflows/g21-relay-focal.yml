@@ -1,8 +1,5 @@
 name: G21.1-R physical relay normal-edit focal 1x/10x
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['.github/workflows/g21-relay-focal.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,10 +13,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          read -r status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47379062997" --jq '[.status,.conclusion] | @tsv')
+          read -r status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47399790960" --jq '[.status,.conclusion] | @tsv')
           test "$status" = completed
           test "$conclusion" = success
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47379062997/jobs" --jq '[.jobs[] | select(.name=="congestion-audit" and .conclusion=="success")] | length' | grep -qx 1
+          # Do not enable this workflow until visual/material inspection of rev7.
+          echo "HOLD: material rev7 inspection not recorded yet" >&2; exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47399790960/jobs" --jq '[.jobs[] | select(.name=="congestion-audit" and .conclusion=="success")] | length' | grep -qx 1
   compare:
     needs: rev7-verified
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
@@ -31,8 +30,8 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: e0669ab8095903e5e54b354c915448263ec333c5
-            run: 47379062997
+            sha: 23b8805305175dd7c8d8f428029b22ef63dcac9e
+            run: 47399790960
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,9 +78,9 @@ jobs:
           $h='../g21-relay-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
           Copy-Item "$h/godot/tests/rpl3_g21_relay_focal.gd" 'godot/tests/rpl3_g21_relay_focal.gd'
           Copy-Item "$h/scripts/g21-relay-focal.ps1" 'scripts/g21-relay-focal.ps1'
-          if((git hash-object --path=godot/tests/rpl3_g21_relay_focal.gd godot/tests/rpl3_g21_relay_focal.gd) -ne 'ab7b62d3fc5b7e9aef3fa4a5bbeaa377683cb896'){throw 'Relay focal fixture blob mismatch'}
+          if((git hash-object --path=godot/tests/rpl3_g21_relay_focal.gd godot/tests/rpl3_g21_relay_focal.gd) -ne 'e9b607cb944a8e77f395569b8b4b2f7a044237cf'){throw 'Relay focal fixture blob mismatch'}
           if((git hash-object --path=scripts/g21-relay-focal.ps1 scripts/g21-relay-focal.ps1) -ne 'd9f16d8d2b32fcb66d60915ee2500730083becc4'){throw 'Relay focal launcher blob mismatch'}
-          Write-Host "G21_CANDIDATE_NATIVE_RUN=47379062997 dll=$($pin.dll_sha256)"
+          Write-Host "G21_CANDIDATE_NATIVE_RUN=47399790960 dll=$($pin.dll_sha256)"
           $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_relay_focal.gd' -Algorithm SHA256).Hash
           Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
           ./scripts/g21-relay-focal.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}
