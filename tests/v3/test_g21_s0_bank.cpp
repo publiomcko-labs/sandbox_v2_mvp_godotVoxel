@@ -51,5 +51,62 @@ int main(){
     assert(extended.spill_paths==cert.spill_paths);
     assert(work.layer.visited.contains({0,0,0}));
     std::cout<<"S1_REDUCED_BANK_PASS\n";
+    // The new classification is not a volume concession for an open
+    // microdepression: retain the same nominal sill and a high notch,
+    // then open the unowned south edge into a real descending channel.
+    G20Flood cut;cut.anchor={0,0,0};cut.bottom=top;cut.spacing=spacing;
+    cut.levels={10};cut.visited={{0,0,-1},{1,0,0}};
+    const auto q=cut.world({0,0,0});
+    auto passage=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        const double channel=std::min({p.x+0.24,0.24-p.x,p.z+0.10,
+            p.y-(0.2736463765-0.8*std::max(0.0,p.z))});
+        return std::max(*terrain(p,rev),channel);
+    };
+    RevisionCache open_cache(7);open_cache.next_frame(1800);
+    const auto open=g21_enclosed_bank_notch(cert,cut,{0,0,0},7,passage,open_cache);
+    assert(open&&!*open);
+    // A low floor in a closed-looking footprint is not a high bank.
+    auto low=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min({p.y+0.10,p.x+0.24,0.24-p.x,0.24-std::abs(p.z)});
+    };
+    RevisionCache low_cache(7);low_cache.next_frame(1800);
+    const auto low_result=g21_enclosed_bank_notch(cert,cut,{0,0,0},7,low,low_cache);
+    assert(low_result&&!*low_result);
+    // UNKNOWN is not rock; retry the actual known geometry, unchanged.
+    auto unknown=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(p.z>q.z+0.02)return std::nullopt;
+        return terrain(p,rev);
+    };
+    RevisionCache unk_cache(7);unk_cache.next_frame(1800);
+    assert(!g21_enclosed_bank_notch(cert,cut,{0,0,0},7,unknown,unk_cache));
+    assert(unk_cache.pending_unknown());
+    unk_cache.next_frame(1800);
+    const auto resumed=g21_enclosed_bank_notch(cert,cut,{0,0,0},7,terrain,unk_cache);
+    assert(resumed&&*resumed);
+    std::cout<<"S1_BANK_PASSAGE_NEGATIVE_UNKNOWN_RESUME_PASS\n";
+    // Two adjoining omitted high-bank cells: the single-cell proof
+    // cannot close either one, so prove the entire finite complement.
+    auto multiple=cert;
+    multiple.slices.back().centers_xz.clear();
+    for(int x=0;x<=4;++x)for(int z=-1;z<=0;++z)
+        if(z||x>=2)multiple.slices.back().centers_xz.emplace_back(x*spacing,z*spacing);
+    auto two_notches=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        const double ridge=0.2736463765-0.60*std::max(0.0,p.x-0.375)
+                                        -0.52*std::max(0.0,-p.z);
+        return std::min(*terrain(p,rev),p.y-ridge);
+    };
+    G21SurchargeWork patch;RevisionCache patch_cache(7);bool patched=false;
+    for(int i=0;i<1200&&!patched&&!patch.blocked;++i){
+        patch_cache.next_frame(1800);
+        patched=patch.advance(multiple,{0,0,0},spacing,7,two_notches,patch_cache);
+    }
+    std::cout<<"S1_MULTICELL state="<<patch.state<<" bank="<<patch.lateral_columns<<std::endl;
+    assert(patched&&patch.layer.visited.contains({0,0,0})&&patch.layer.visited.contains({1,0,0}));
+    auto expanded=multiple;patch.commit(expanded);
+    assert(r14_same_retained_prefix(multiple,expanded)&&expanded.spill_paths==multiple.spill_paths);
+    std::cout<<"S1_ENCLOSED_PATCH_PASS\n";
 #endif
 }

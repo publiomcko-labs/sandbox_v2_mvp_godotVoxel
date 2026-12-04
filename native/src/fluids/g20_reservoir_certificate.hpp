@@ -610,6 +610,7 @@ struct G21SurchargeWork {
     std::vector<G20PhysicalPath> new_mouths;
     std::vector<sandbox::fluids::DomainInterfaceFace> upper_faces;
     std::size_t rock_edges=0,physical_edges=0,lateral_columns=0;
+    std::size_t enclosed_patch_cursor=0;
     std::uint64_t advance_calls=0,queries=0,hits=0;
     double elapsed_ms=0;
     Vec3 escape_from{},escape_to{};
@@ -679,7 +680,7 @@ struct G21SurchargeWork {
             lateral_queue.clear();lateral_cell.reset();lateral_neighbor=0;
             perimeter_started=false;upper_faces.clear();layer.parents.clear();
             exterior_columns.clear();lateral_escape=G21LateralEscapeWork{};new_mouths.clear();
-            rock_edges=physical_edges=lateral_columns=0;
+            rock_edges=physical_edges=lateral_columns=0;enclosed_patch_cursor=0;
             state="PENDING_SMALLER_BAND";return true;
         };
         for(std::size_t work=0;work<280;++work){
@@ -766,7 +767,7 @@ struct G21SurchargeWork {
                 bank=*enclosed;
             }
             if(bank){
-                lateral_escape=G21LateralEscapeWork{};
+                lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
                 // This is a geometric work limit, NOT a retained wall.
                 // The unresolved band is never committed on exhaustion.
                 if(layer.visited.size()>=layer.max_nodes){
@@ -801,7 +802,7 @@ struct G21SurchargeWork {
                     for(const auto& edge:cert.spill_edges)if(same_saddle(edge)){duplicate=true;break;}
                     for(const auto& old:new_mouths)if(same_saddle(old.saddle)){duplicate=true;break;}
                     if(!duplicate)new_mouths.push_back(std::move(mouth));
-                    exterior_columns.insert(n);lateral_escape=G21LateralEscapeWork{};
+                    exterior_columns.insert(n);lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
                     ++physical_edges;++lateral_neighbor;continue;
                 }
                 if(!lateral_escape.exhausted){
@@ -811,6 +812,58 @@ struct G21SurchargeWork {
                 }
             }
             if(smaller())return false;
+            // The connected exterior search has finished, not merely
+            // run out of ray attempts. Its complement may be a finite
+            // bank patch rather than a downhill route. All cells must
+            // have a real floor above the nominal sill; exclude already
+            // certified escape columns, old interrupted columns, spill
+            // paths and virtual tile crossings. Never backfill old
+            // volume, nor accept a partially checked component.
+            if(lateral_escape.exhausted&&lateral_escape.search_seeded&&
+               !lateral_escape.search_queue.empty()&&
+               lateral_escape.search_cursor==lateral_escape.search_queue.size()){
+                const auto& patch=lateral_escape.search_queue;
+                bool contained=true;
+                for(std::size_t check=0;enclosed_patch_cursor<patch.size()&&check<32;++check){
+                    const auto cell=patch[enclosed_patch_cursor];
+                    const auto at=layer.world(cell);
+                    if(prior_columns.contains(cell)||exterior_columns.contains(cell)||
+                       (cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(at))||
+                       cert.physical_escape_columns.contains({at.x,at.z})){
+                        contained=false;break;
+                    }
+                    for(const auto& path:cert.spill_paths){
+                        for(const auto& point:path)if(g21_same_xz(at,point,spacing*0.51)){
+                            contained=false;break;
+                        }
+                        if(!contained)break;
+                    }
+                    if(!contained)break;
+                    const auto floor=g20_column_floor(at,rev,sdf,cache);
+                    if(!floor){
+                        if(cache.pending_unknown()||cache.pending_budget())return pause();
+                        contained=false;break;
+                    }
+                    if(*floor<=cert.spill_head_m+g20_cut_margin){contained=false;break;}
+                    ++enclosed_patch_cursor;
+                }
+                if(contained){
+                    if(enclosed_patch_cursor<patch.size()){
+                        state="PENDING_ENCLOSED_PATCH_PROOF";return false;
+                    }
+                    if(layer.visited.size()+patch.size()>layer.max_nodes){
+                        layer.max_nodes+=280;
+                        state="PENDING_LATERAL_WORK_LIMIT";return false;
+                    }
+                    for(const auto cell:patch)if(layer.visited.insert(cell).second){
+                        const auto parent=lateral_escape.search_parents.find(cell);
+                        layer.parents.emplace(cell,parent==lateral_escape.search_parents.end()?c:parent->second);
+                        lateral_queue.push_back(cell);++lateral_columns;
+                    }
+                    lateral_escape=G21LateralEscapeWork{};enclosed_patch_cursor=0;
+                    ++lateral_neighbor;continue;
+                }
+            }
             // Finite search without a proved route cannot credit this band.
             state=cert.spill_paths.empty()?"PENDING_LATERAL_ESCAPE_OR_OWNER":
                 "NO_PROVED_LATERAL_ESCAPE_OR_OWNER";
