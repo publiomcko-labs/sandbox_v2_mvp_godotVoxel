@@ -351,6 +351,18 @@ static void recertify_edited_surplus(){
     };
     // Re-excavation must recover actual laterally connected columns,
     // not merely move the vertical top or change the capacity knots.
+    if(slice_at(removed,common).centers_xz.size()<=slice_at(repaired,common).centers_xz.size()){
+        const double original=std::min({before.top_m,repaired.top_m,removed.top_m});
+        std::cerr<<"G21_REMAP_REMOVAL_WITNESS before_top="<<before.top_m
+            <<" repaired_top="<<repaired.top_m<<" removed_top="<<removed.top_m
+            <<" repaired_cap="<<repaired.capacity.back().litres<<" removed_cap="<<removed.capacity.back().litres
+            <<" common="<<common<<" common_columns="<<slice_at(repaired,common).centers_xz.size()
+            <<"/"<<slice_at(removed,common).centers_xz.size()
+            <<" original="<<original<<" original_columns="<<slice_at(repaired,original).centers_xz.size()
+            <<"/"<<slice_at(removed,original).centers_xz.size()
+            <<" original_capacity="<<capacity(repaired).volume_at(original)
+            <<"/"<<capacity(removed).volume_at(original)<<"\n";
+    }
     assert(slice_at(removed,common).centers_xz.size()>
            slice_at(repaired,common).centers_xz.size());
     std::cout<<"G21_EDITED_SURPLUS_RECERTIFICATION_PASS stored="<<retained
