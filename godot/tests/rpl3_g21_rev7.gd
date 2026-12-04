@@ -336,14 +336,35 @@ func _run() -> void:
     report["final_capture"]={"revision":runtime.last_revision,"ticks":ticks,
         "mobile_litres":primary_mobile+secondary_mobile,"camera_position":camera.global_position,
         "target":Vector3(99.0,0.0,51.0),"file":"rev7-reconstruction.png"}
-    if runtime.rpl_diagnostic_layer!=null:
-        runtime.rpl_diagnostic_layer.toggle_g20_cuts()
-        runtime.rpl_diagnostic_layer.update_snapshot(frozen,runtime.session,runtime.world)
-        await process_frame
-        await RenderingServer.frame_post_draw
-        var cuts:Image=root.get_texture().get_image()
-        if cuts!=null and not cuts.is_empty():
-            cuts.save_png(folder.path_join("rev7-final-f10.png"))
+    # The last survey may be an unrelated, uninitialized candidate.
+    # Show the actual certified B cut from THIS immutable final snapshot.
+    # Only the diagnostic view is changed; never mutate the hydraulic state.
+    var cut_owner:Dictionary={}
+    for owner:Dictionary in frozen.get("basins",[]):
+        var cut:Dictionary=owner.get("g20_cut",{})
+        if bool(cut.get("initialized",false)) and bool(cut.get("physical_sill",false)) and not bool(owner.get("geometry_dirty",true)):
+            if cut_owner.is_empty() or int(owner.get("relay_retention_litres",0))>int(cut_owner.get("relay_retention_litres",0)):
+                cut_owner=owner
+    if runtime.rpl_diagnostic_layer==null or cut_owner.is_empty():
+        _finish("REV7_FINAL_F10_CERTIFICATE_MISSING",39)
+        return
+    var view:Dictionary=frozen.duplicate(false)
+    view["g20_last_cut"]=cut_owner["g20_cut"]
+    runtime.rpl_diagnostic_layer.toggle_g20_cuts()
+    runtime.rpl_diagnostic_layer.update_snapshot(view,runtime.session,runtime.world)
+    var cut_mesh:MeshInstance3D=runtime.rpl_diagnostic_layer.get_node_or_null("G20CutSearchWindow_NOT_TERRAIN") as MeshInstance3D
+    if cut_mesh==null or cut_mesh.mesh==null or not cut_mesh.visible:
+        _finish("REV7_FINAL_F10_MESH_MISSING",39)
+        return
+    report["final_f10"]={"owner":cut_owner.get("id",""),"owner_revision":cut_owner.get("revision",-1),
+        "revision":runtime.last_revision,"ticks":ticks,"cut":cut_owner["g20_cut"],
+        "mesh_visible":cut_mesh.visible,"file":"rev7-final-f10.png"}
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var cuts:Image=root.get_texture().get_image()
+    if cuts==null or cuts.is_empty() or cuts.save_png(folder.path_join("rev7-final-f10.png"))!=OK:
+        _finish("REV7_FINAL_F10_CAPTURE_FAILED",39)
+        return
     if runtime.last_revision!=7 or not bool(final.get("ledger_exact",false)):
         _finish("REV7_FINAL_REVISION_OR_LEDGER",32)
         return
