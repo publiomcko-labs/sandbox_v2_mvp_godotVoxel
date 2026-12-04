@@ -1656,7 +1656,8 @@ private:
     template<class Sampler>
     SplitResult repartition_retired(Basin& base,
            const sandbox::fluids::DomainCertificate& main_cert,
-           std::uint64_t rev,Sampler&& sample){
+           const r14::SurveyResult& main_survey,const r14::G20RuntimeCertificate& main_progress,
+           std::uint64_t rev,Sampler&& sample,Rpl2Report& report,G21CycleOccupancy& occupied){
         auto history=retired_basins_.find(base.id);
         if(history==retired_basins_.end()||history->second.empty())
             return SplitResult::NotSeparated;
@@ -1674,7 +1675,8 @@ private:
             // must be distinguished from an unresolved work frontier. The
             // second component is recertified with the same G20 geometry
             // rather than the legacy 0.16m clearance/9m full survey.
-            if(main_cert.open_boundary || main_cert.top_m<current_head-0.01)
+            if(!main_cert.physical_sill&&
+               (main_cert.open_boundary || main_cert.top_m<current_head-0.01))
                 return SplitResult::Pending;
             auto& progress=r14_basin_incremental_[prior.id];
             progress.allow_local_partition=prior.geometry.virtual_partition;
@@ -1695,8 +1697,9 @@ private:
                 return SplitResult::Pending;
             }
             const auto& other_cert=survey.domain;
-            if(other_cert.open_boundary || other_cert.capacity.size()<2 ||
-               other_cert.top_m<current_head-0.01){
+            if(other_cert.capacity.size()<2 ||
+               (!other_cert.physical_sill&&(other_cert.open_boundary||
+                    other_cert.top_m<current_head-0.01))){
                 ++survey_reasons_["g20_split_unproved_closed_component"];
                 return SplitResult::Pending;
             }
@@ -1712,27 +1715,34 @@ private:
                 other_points.push_back({p.head_m,p.litres});
             const Capacity other_capacity(std::move(other_points));
             const Litres total=stored.litres;
-            if(add_exact(main_capacity.maximum(),other_capacity.maximum())<total){
-                g20_remap_ready_.erase(prior.id);
-                ++survey_reasons_["g20_split_needs_capacity"];
-                return SplitResult::NeedCapacity;
+            Litres share=0;
+            const bool displaced_geometry=main_cert.physical_sill||other_cert.physical_sill||
+                add_exact(main_capacity.maximum(),other_capacity.maximum())<total;
+            if(displaced_geometry){
+                // Never allocate displaced water across the newly solid
+                // interface to make it fit. Use the pre-edit retired patch
+                // at the old wet head, only where its measured curve covers it.
+                if(prior.geometry.capacity.size()<2||prior.geometry.top_m+1e-8<current_head){
+                    ++survey_reasons_["g21_split_pre_edit_share_unproved"];return SplitResult::Pending;
+                }
+                std::vector<CapacityPoint> old_points;
+                for(const auto& p:prior.geometry.capacity)old_points.push_back({p.head_m,p.litres});
+                share=std::min(total,Capacity(std::move(old_points)).volume_at(current_head));
+            }else{
+                // Historical closed-domain split without displaced mass:
+                // solve the common pre-separation wet level.
+                double lo=std::min(main_cert.bottom_m,other_cert.bottom_m);
+                double hi=std::max(main_cert.top_m,other_cert.top_m);
+                for(int n=0;n<50;++n){
+                    const double mid=(lo+hi)*0.5;
+                    if(add_exact(main_capacity.volume_at(mid),other_capacity.volume_at(mid))<total)
+                        lo=mid;else hi=mid;
+                }
+                share=std::clamp(other_capacity.volume_at(hi),
+                    std::max<Litres>(0,total-main_capacity.maximum()),
+                    std::min(total,other_capacity.maximum()));
             }
-            // Balance the volumes at a common head using both measured
-            // C(h) curves; after separation no water crosses the new wall.
-            double lo=std::min(main_cert.bottom_m,other_cert.bottom_m);
-            double hi=std::max(main_cert.top_m,other_cert.top_m);
-            for(int n=0;n<50;++n){
-                const double mid=(lo+hi)*0.5;
-                if(add_exact(main_capacity.volume_at(mid),other_capacity.volume_at(mid))<total)
-                    lo=mid;else hi=mid;
-            }
-            Litres share=other_capacity.volume_at(hi);
-            share=std::clamp(share,
-                std::max<Litres>(0,total-main_capacity.maximum()),
-                std::min(total,other_capacity.maximum()));
             if(share<=0||share>=total)return SplitResult::NotSeparated;
-            core_.repartition_finite_owners(base.id,prior.id,
-                main_capacity,other_capacity,share,rev);
             Basin resurrected=prior;
             resurrected.geometry=other_cert;
             resurrected.anchor=progress.geometry.closed.anchor;
@@ -1744,6 +1754,24 @@ private:
             resurrected.r14_status=survey.status;
             resurrected.r14_outlets=survey.candidates;
             index_certified_basin(resurrected);
+            const Litres main_share=total-share;
+            const Litres main_excess=std::max<Litres>(0,main_share-main_capacity.maximum());
+            const Litres other_excess=std::max<Litres>(0,share-other_capacity.maximum());
+            if(main_excess>0||other_excess>0){
+                Basin main=base;main.geometry=main_cert;main.r14_outlets=main_survey.candidates;
+                main.anchor=main_progress.geometry.closed.anchor;main.bottom_m=main_cert.bottom_m;
+                main.spacing_m=main_survey.spacing_m;main.revision=rev;
+                index_certified_basin(main);
+                std::vector<TopologyRelease> releases;
+                if(!g21_stage_excess(main,main_capacity,main_share,base.id,main_excess,rev,sample,occupied,releases)||
+                   !g21_stage_excess(resurrected,other_capacity,share,base.id,other_excess,rev,sample,occupied,releases)){
+                    g21_cancel_releases(occupied,releases);
+                    ++survey_reasons_["g21_split_capacity_release_pending"];
+                    return SplitResult::Pending;
+                }
+                g21_commit_releases(releases,report);
+            }
+            core_.repartition_finite_owners(base.id,prior.id,main_capacity,other_capacity,share-other_excess,rev);
             auto [inserted,ok]=basins_.emplace(prior.id,std::move(resurrected));
             require(ok,"retired basin was already active");
             if(survey.retained_certified()){
@@ -1885,7 +1913,12 @@ private:
                     id,excess,rev,sdf,occupied,releases)){
                 g21_cancel_releases(occupied,releases);
                 if(!owners[i].basin.geometry.physical_sill){
-                    for(const auto& patch:owners[i].patches)g20_remap_ready_.erase(patch.id);
+                    bool provisional=false;
+                    for(const auto& patch:owners[i].patches)
+                        if(g20_remap_ready_.at(patch.id).retained_certified()){
+                            provisional=true;g20_remap_ready_.erase(patch.id);
+                        }
+                    if(!provisional)failed_remap_revision_[id]=rev;
                 }
                 ++survey_reasons_["g20_patch_remap_capacity_pending"];
                 unknown_remap_retry_[id]=tick_+5;return;
@@ -1989,11 +2022,15 @@ private:
         const bool valid=cert.certified() &&
             (cert.physical_sill || !cert.open_boundary || cert.virtual_partition) &&
             cert.capacity.size()>=2;
+        bool split_completed=false;
         if(valid && retired_basins_.contains(id)){
-            const auto split=repartition_retired(b,cert,rev,sample);
+            const auto split=repartition_retired(b,cert,survey,progress,rev,sample,report,occupied);
+            report.topology_index_builds=occupied.builds();
+            split_completed=split==SplitResult::Split;
             if(split==SplitResult::Pending){
                 survey.domain=cert;
                 g20_remap_ready_.insert_or_assign(id,std::move(survey));
+                unknown_remap_retry_[id]=tick_+1;
                 return;
             }
             if(split==SplitResult::NeedCapacity){
@@ -2011,15 +2048,38 @@ private:
         std::vector<CapacityPoint> points;
         for(const auto& p:cert.capacity)points.push_back({p.head_m,p.litres});
         const Capacity updated(std::move(points));
-        if(updated.maximum()<stored.litres){
+        // Establish the real joined domain before planning any displacement.
+        // A proven union that cannot yet hold/place its full mass remains
+        // pending; never commit overlapping independent static certificates.
+        std::vector<Id> joined;
+        Litres joint_volume=stored.litres;
+        if(!split_completed)for(const auto& [other_id,other]:basins_){
+            if(other_id==id)continue;
+            const auto& other_owner=core_.reservoir(other_id);
+            if(other_owner.material!=stored.material)continue;
+            const Litres sum=add_exact(joint_volume,other_owner.litres);
+            const double head=updated.head(std::min(sum,updated.maximum()));
+            if(!certified_wet_union(b,other,cert,head,rev,sample))continue;
+            joined.push_back(other_id);joint_volume=sum;
+        }
+        if(joint_volume>updated.maximum()){
             Basin candidate=b;candidate.geometry=cert;
             candidate.anchor=progress.geometry.closed.anchor;
             candidate.bottom_m=cert.bottom_m;candidate.spacing_m=survey.spacing_m;
             candidate.revision=rev;candidate.r14_outlets=survey.candidates;
             candidate.g20=progress.diagnostic(witness);index_certified_basin(candidate);
             std::vector<TopologyRelease> releases;
-            if(!g21_stage_excess(candidate,updated,stored.litres,id,
-                   stored.litres-updated.maximum(),rev,sample,occupied,releases)){
+            Litres excess=joint_volume-updated.maximum();
+            std::vector<Id> debits{id};debits.insert(debits.end(),joined.begin(),joined.end());
+            bool fit=true;
+            for(const auto& debit:debits){
+                const Litres amount=std::min(excess,core_.reservoir(debit).litres);
+                if(!g21_stage_excess(candidate,updated,joint_volume,debit,amount,
+                                     rev,sample,occupied,releases)){fit=false;break;}
+                excess-=amount;
+                if(excess==0)break;
+            }
+            if(!fit||excess!=0){
                 g21_cancel_releases(occupied,releases);
                 report.topology_index_builds=occupied.builds();
                 ++survey_reasons_["basin_remap_deferred"];
@@ -2033,26 +2093,6 @@ private:
             }
             g21_commit_releases(releases,report);
             report.topology_index_builds=occupied.builds();
-        }
-        // Terrain removal may join independent static owners. Compute an
-        // equilibrium at the REAL joined C(h), never merge on proximity or
-        // on a now-dry passage. If the new certificate cannot hold both
-        // volumes, keep separate owners and retry only after a real edit.
-        std::vector<Id> joined;
-        Litres joint_volume=stored.litres;
-        for(const auto& [other_id,other]:basins_){
-            if(other_id==id)continue;
-            const auto& candidate=core_.reservoir(other_id);
-            if(candidate.material!=stored.material)continue;
-            const Litres sum=add_exact(joint_volume,candidate.litres);
-            if(sum>updated.maximum())continue;
-            const double head=updated.head(sum);
-            // Newly communicating pools equalize at the joint C(h).
-            // Prior unequal heads are not grounds to deny a proven bridge.
-            if(!certified_wet_union(b,other,cert,head,rev,sample))
-                continue;
-            joined.push_back(other_id);
-            joint_volume=sum;
         }
         core_.revise_capacity(id,updated,rev);
         for(const auto& donor:joined){
