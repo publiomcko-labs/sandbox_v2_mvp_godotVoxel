@@ -386,9 +386,13 @@ std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
             // Only an outward crossing of the retained footprint, never
             // an arbitrary nearby interior segment of the route.
             if(!prior.contains(cell(a))||prior.contains(cell(b)))continue;
-            if((b-a-(q-p)).norm()>spacing*0.1)continue;
-            const auto offset=p-a;
-            if(std::abs((offset.x*(q.x-p.x)+offset.z*(q.z-p.z))/spacing)>spacing*0.1||
+            const auto direction=b-a;
+            if(std::abs(direction.norm()-spacing)>spacing*0.1)continue;
+            const auto offset=q-b;
+            // Classification belongs to the exterior cell, not to the
+            // direction from which this connected upper band reached it.
+            // Several high-bank edges can drain to the same low section.
+            if(std::abs((offset.x*direction.x+offset.z*direction.z)/spacing)>spacing*0.51||
                offset.norm()>1.25)continue;
             const double cut=std::max(aa[1],bb[1]);
             if(cut>p.y)continue;
@@ -403,7 +407,7 @@ std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
             // The new bank remains credited only in this upper band.
             for(const auto& edge:std::array<std::pair<Vec3,Vec3>,6>{
                     std::pair{low_b,low_q},std::pair{low_a,low_b},
-                    std::pair{a,p},std::pair{b,q},std::pair{a,b},
+                    std::pair{p,q},std::pair{b,q},std::pair{a,b},
                     std::pair{q,low_q}}){
                 const auto proof=line(edge.first,edge.second);
                 if(!proof)return std::nullopt;
@@ -558,7 +562,11 @@ struct G21SurchargeWork {
                 // This is a geometric work limit, NOT a retained wall.
                 // The unresolved band is never committed on exhaustion.
                 if(layer.visited.size()>=layer.max_nodes){
-                    state="PENDING_LATERAL_WORK_LIMIT";blocked=true;return false;
+                    // The watermark is a scheduling batch, not a
+                    // hydraulic wall. Preserve the exact frontier and
+                    // grant another bounded chunk on the next owner turn.
+                    layer.max_nodes+=280;
+                    state="PENDING_LATERAL_WORK_LIMIT";return false;
                 }
                 if(layer.visited.insert(n).second){
                     lateral_queue.push_back(n);++lateral_columns;
