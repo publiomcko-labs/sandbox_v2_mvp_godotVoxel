@@ -229,6 +229,19 @@ static void certified_extension(){
         cache.next_frame(1800);
         ready=work.advance(cert,progress.geometry.closed.anchor,g20_horizontal_spacing,7,terrain,cache);
     }
+    if(!ready){
+        std::cerr<<"G21_EXTENSION_UNRESOLVED state="<<work.state
+            <<" depth="<<work.depth<<" top="<<work.base_top
+            <<" from="<<work.escape_from.x<<","<<work.escape_from.y<<","<<work.escape_from.z
+            <<" to="<<work.escape_to.x<<","<<work.escape_to.y<<","<<work.escape_to.z
+            <<" rock="<<work.rock_edges<<" physical="<<work.physical_edges
+            <<" bank="<<work.lateral_columns<<" paths="<<cert.spill_paths.size()<<"\n";
+        for(const auto& path:cert.spill_paths){
+            std::cerr<<"G21_CERTIFIED_PATH";
+            for(const auto& at:path)std::cerr<<" ("<<at[0]<<","<<at[1]<<","<<at[2]<<")";
+            std::cerr<<"\n";
+        }
+    }
     assert(ready);
     work.commit(cert);
     assert(r14_same_retained_prefix(old,cert)&&cert.physical_sill);

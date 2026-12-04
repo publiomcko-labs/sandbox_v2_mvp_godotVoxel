@@ -353,14 +353,57 @@ struct G20SpillWork {
 inline bool g21_same_xz(Vec3 p,const std::array<double,3>& a,double tolerance){
     return std::hypot(p.x-a[0],p.z-a[2])<=tolerance;
 }
-inline bool g21_existing_spill_crossing(const DomainCertificate& cert,
-        Vec3 p,Vec3 q,double spacing){
-    // Match the actual directed, certified path segment, rather than
-    // allowing arbitrary free space near the seed or the search radius.
+template<class Sampler>
+std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
+        Vec3 p,Vec3 q,const G20Flood& layer,const std::set<DomainCell>& prior,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    // G20 groups nearby physical saddles into one hydraulic mouth. Its
+    // representative centreline is not the full wetted section. A
+    // parallel crossing may belong to that same mouth only if its two
+    // sides are connected to the corresponding sides of a proved exit
+    // at the original cut AND at the new cut. Do not widen the mouth's
+    // hydraulic area, or credit the exterior column as storage.
+    const double spacing=layer.spacing;
+    auto cell=[&](Vec3 at){
+        return DomainCell{static_cast<int>(std::llround((at.x-layer.anchor.x)/spacing)),
+            0,static_cast<int>(std::llround((at.z-layer.anchor.z)/spacing))};
+    };
+    auto line=[&](Vec3 from,Vec3 to)->std::optional<bool>{
+        const int count=std::max(1,static_cast<int>(std::ceil((to-from).norm()/0.0625)));
+        for(int j=0;j<=count;++j){
+            const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/count),rev,sdf);
+            if(!v)return std::nullopt;
+            if(*v<=g20_cut_margin)return false;
+        }
+        return true;
+    };
     for(const auto& path:cert.spill_paths){
         for(std::size_t i=1;i<path.size();++i){
-            if(g21_same_xz(p,path[i-1],spacing*0.51)&&
-               g21_same_xz(q,path[i],spacing*0.51))return true;
+            const auto& aa=path[i-1];const auto& bb=path[i];
+            if(g21_same_xz(p,aa,spacing*0.51)&&
+               g21_same_xz(q,bb,spacing*0.51))return true;
+            const Vec3 a{aa[0],p.y,aa[2]},b{bb[0],p.y,bb[2]};
+            // Only an outward crossing of the retained footprint, never
+            // an arbitrary nearby interior segment of the route.
+            if(!prior.contains(cell(a))||prior.contains(cell(b)))continue;
+            if((b-a-(q-p)).norm()>spacing*0.1)continue;
+            const auto offset=p-a;
+            if(std::abs((offset.x*(q.x-p.x)+offset.z*(q.z-p.z))/spacing)>spacing*0.1||
+               offset.norm()>1.25)continue;
+            const double cut=std::max(aa[1],bb[1]);
+            if(cut>p.y)continue;
+            const Vec3 low_a{a.x,cut,a.z},low_b{b.x,cut,b.z};
+            const Vec3 low_p{p.x,cut,p.z},low_q{q.x,cut,q.z};
+            bool connected=true;
+            for(const auto& edge:std::array<std::pair<Vec3,Vec3>,7>{
+                    std::pair{low_a,low_p},std::pair{low_b,low_q},
+                    std::pair{low_p,low_q},std::pair{low_a,low_b},
+                    std::pair{a,p},std::pair{b,q},std::pair{a,b}}){
+                const auto proof=line(edge.first,edge.second);
+                if(!proof)return std::nullopt;
+                if(!*proof){connected=false;break;}
+            }
+            if(connected)return true;
         }
     }
     return false;
@@ -472,7 +515,10 @@ struct G21SurchargeWork {
                     base_top,base_top+depth});
                 ++lateral_neighbor;continue;
             }
-            if(g21_existing_spill_crossing(cert,p,q,spacing)){
+            const auto spill_crossing=g21_existing_spill_crossing(
+                cert,p,q,layer,prior_columns,rev,sdf,cache);
+            if(!spill_crossing)return pause();
+            if(*spill_crossing){
                 ++physical_edges;++lateral_neighbor;continue;
             }
             // A new bank cell may be credited only if the lower band
