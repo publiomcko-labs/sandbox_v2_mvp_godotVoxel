@@ -1,0 +1,42 @@
+name: G21.1-R offline evidence regression
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-relay-audit.yml','scripts/g21_rev7_congestion.py','scripts/test_g21_rev7_congestion.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-false-pass:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47368561356
+          artifact-ids: 15860175629
+          github-token: ${{ github.token }}
+          path: evidence
+      - name: Prove the complete inventory rejects the historical false PASS
+        run: |
+          set -euo pipefail
+          python3 scripts/test_g21_rev7_congestion.py
+          if python3 scripts/g21_rev7_congestion.py evidence --runtime 77eff20407073a3fd1fb80131fa6bcdd706d03df --legacy --out corrected-historical.json; then
+            echo "Historical false PASS reproduced" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          r=json.load(open("corrected-historical.json"))
+          assert r["status"]=="FAIL_CONGESTION",r
+          assert r["complete_parcel_count"]==77 and r["summary_parcel_count"]==16,r
+          assert r["primary_mobile_litres"]==17400 and r["secondary_mobile_litres"]==1120,r
+          assert r["late_primary_backlog_growth"]==3300 and r["tolerance_litres"]==401,r
+          print("G21_TRUNCATION_FALSE_PASS_REJECTED",r)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corrected-historical-audit
+          path: corrected-historical.json
