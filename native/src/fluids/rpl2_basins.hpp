@@ -415,7 +415,7 @@ inline bool r14_owner_region_turn(std::uint64_t tick,bool full_pending){
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
-    Litres absorbed_litres=0,relayed_litres=0;
+    Litres absorbed_litres=0,relayed_litres=0,topology_remap_litres=0;
     std::size_t relayed=0,relay_attempts=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
@@ -891,9 +891,17 @@ public:
             // showed 83.4% immediate self-cycling after that grace distance).
             Id origin_basin;
             const auto outlet=core_.openings().find(parcel.source_opening);
-            if(outlet!=core_.openings().end() &&
-               basins_.contains(outlet->second.geometry.source))
-                origin_basin=outlet->second.geometry.source;
+            if(outlet!=core_.openings().end()){
+                const auto& source=outlet->second.geometry.source;
+                if(basins_.contains(source))origin_basin=source;
+                else for(const auto& [survivor,history]:retired_basins_){
+                    if(!basins_.contains(survivor))continue;
+                    if(std::any_of(history.begin(),history.end(),
+                        [&](const Basin& prior){return prior.id==source;})){
+                        origin_basin=survivor;break;
+                    }
+                }
+            }
             bool strict_inside_parent=false;
             if(!origin_basin.empty()){
                 const Basin& parent=basins_.at(origin_basin);
@@ -1023,7 +1031,9 @@ public:
                             record_arrival(bid,receipt);
                             if(intake>0)++basin.relay_partial_count;
                         }
-                    }else if(parcel.relay_hops>0){
+                    }else if(parcel.relay_hops>0 &&
+                            outlet->second.geometry.source==bid &&
+                            std::find(basin.outlets.begin(),basin.outlets.end(),parcel.source_opening)!=basin.outlets.end()){
                         r14_uncrossed_invalid_.insert(parcel.source_opening);
                         core_.close_opening(parcel.source_opening);
                         ++survey_reasons_["g21_internal_relay_mouth_sealed"];
@@ -1264,6 +1274,10 @@ public:
                 r14_pending_keys_.insert(key);
                 ++parcel_index;continue;
             }
+            if(g21_retention_limit(basin,reservoir)<=0){
+                ++survey_reasons_["g21_zero_retention_pending"];
+                ++parcel_index;continue;
+            }
             core_.add_reservoir(std::move(reservoir));
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
@@ -1295,7 +1309,8 @@ public:
             g20_queue_interfaces(bid);
             if(!erased)++parcel_index;
         }
-        process_g20_interfaces(dt,revision,sample);
+        process_g20_interfaces(dt,revision,sample,result);
+        g21_remap_excess(revision,sample,result);
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
             // A natural merge above can retire a demanded donor this tick.
             // Check identity before dereferencing the erased Core owner.
@@ -2321,7 +2336,7 @@ private:
         rebuild_basin_outlets(basin,rev,sdf);g20_queue_interfaces(id);
     }
     template<class Sampler>
-    void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf){
+    void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf,Rpl2Report& report){
         // No periodic SDF work for cold reservoirs. One fair active pair
         // per tick; geometry changes or real volume arrivals wake it.
         if(g20_active_interfaces_.empty())return;
@@ -2356,14 +2371,32 @@ private:
         if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf))return;
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
+        auto& receiver=basins_.at(to.id);
+        const Litres limit=g21_retention_limit(receiver,to);
+        const bool full_physical=receiver.geometry.physical_sill&&to.litres>=limit;
         if(std::abs(ra.head()-rb.head())<=0.002 ||
-           r14::g20_equalization_limit(from,to)==0){
+           (!full_physical&&r14::g20_equalization_limit(from,to)==0)){
             sleep("WET_EQUILIBRIUM");return;
         }
-        const Litres amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
+        Litres amount=0;
+        if(full_physical){
+            // The measured wet virtual section still determines its own
+            // inflow; it is NOT an exterior outlet. Once the receiver is
+            // full, do not solve for an artificial rise of its surface.
+            const double demand=0.62*link.area_m2*std::sqrt(2*gravity_mps2*(from.head()-to.head()))*1000.0*dt+link.residual_litres;
+            if(!std::isfinite(demand)||demand<0||demand>1e12)return;
+            const auto whole=static_cast<Litres>(std::floor(demand));
+            link.residual_litres=demand-static_cast<double>(whole);
+            amount=std::min(whole,std::max<Litres>(0,from.litres-from.capacity.volume_at(to.head())));
+        }else amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
-        const auto moved=core_.transfer_finite_owners(from.id,to.id,amount,rev,
-            g21_retention_limit(basins_.at(to.id),core_.reservoir(to.id)));
+        Litres moved=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
+        if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit){
+            const auto relayed=g21_static_outflow(receiver,from.id,amount-moved,rev,sdf,report);
+            moved=add_exact(moved,relayed);
+            if(relayed>0)++survey_reasons_["g21_interface_relay"];
+            else link.state="PENDING_PHYSICAL_RELAY";
+        }
         if(moved>0){
             if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
             else link.b_to_a=add_exact(link.b_to_a,moved);
@@ -2375,9 +2408,12 @@ private:
     }
     template<class Sampler>
     bool g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
-            Sampler&& sample,SpatialIndex& occupied,Rpl2Report& result){
+            Sampler&& sample,SpatialIndex& occupied,Rpl2Report& result,
+            const Id& static_from={},Litres static_litres=0){
         const auto& receiver=core_.reservoir(basin.id);
-        const auto original=core_.parcels()[index];
+        const bool static_input=!static_from.empty();
+        const bool remap=static_input&&static_from==basin.id;
+        const Litres litres=static_input?static_litres:core_.parcels()[index].litres;
         const auto size=basin.outlets.size();
         if(!size){++survey_reasons_["g21_relay_no_physical_exit"];return false;}
         for(std::size_t k=0;k<size;++k){
@@ -2399,13 +2435,18 @@ private:
                 ++basin.relay_sdf_queries;return sample(p,revision);
             };
             ++basin.relay_attempts;++result.relay_attempts;
-            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external);
+            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,static_from,static_litres);
             if(verdict==RelayState::Accepted){
                 basin.relay_cursor=(slot+1)%size;
-                basin.relay_litres=add_exact(basin.relay_litres,original.litres);
-                ++basin.relay_count;++result.relayed;
-                result.relayed_litres=add_exact(result.relayed_litres,original.litres);
-                confirmed_departure_.insert(original.id);
+                if(remap){
+                    result.topology_remap_litres=add_exact(result.topology_remap_litres,litres);
+                    ++survey_reasons_["g21_topology_remap"];
+                }else{
+                    basin.relay_litres=add_exact(basin.relay_litres,litres);
+                    ++basin.relay_count;++result.relayed;
+                    result.relayed_litres=add_exact(result.relayed_litres,litres);
+                }
+                confirmed_departure_.insert(core_.parcels()[index].id);
                 ++survey_reasons_["g21_relay_accepted"];
                 return true;
             }
@@ -2421,6 +2462,38 @@ private:
             ++survey_reasons_[reason];
         }
         return false;
+    }
+    template<class Sampler>
+    Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
+            std::uint64_t rev,Sampler&& sample,Rpl2Report& result){
+        if(wanted<=0||receiver.outlets.empty())return 0;
+        SpatialIndex occupied;
+        for(const auto& p:core_.parcels())occupied.insert(p);
+        // Static input has no parcel identity to reuse. Try a bounded,
+        // volume-conserving body, decreasing only for geometric fit.
+        // Unplaced litres remain in the original finite owner.
+        for(Litres volume=std::min<Litres>(wanted,500);volume>0;volume/=2){
+            if(g21_relay_contact(receiver,core_.parcels().size(),rev,sample,occupied,
+                                 result,source,volume))return volume;
+        }
+        return 0;
+    }
+    template<class Sampler>
+    void g21_remap_excess(std::uint64_t rev,Sampler&& sdf,Rpl2Report& report){
+        // An already retained volume may be above a newly certified sill
+        // after formation, merge or edit. No incoming litre can enlarge it.
+        // Displace that real existing mass through a real exterior mouth,
+        // or leave it accounted for in the old wet owner until proof/space.
+        for(auto& [id,basin]:basins_){
+            if(dirty_basins_.contains(id)||!basin.geometry.physical_sill)continue;
+            const auto& owner=core_.reservoir(id);
+            const Litres excess=owner.litres-g21_retention_limit(basin,owner);
+            if(excess<=0)continue;
+            if(!g21_static_outflow(basin,id,excess,rev,sdf,report))
+                ++survey_reasons_["g21_topology_remap_pending"];
+            else g20_wake_interfaces(id);
+            break; // one real wet-owner correction per tick
+        }
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);

@@ -118,6 +118,7 @@ struct Parcel {
     // source or its maximum capacity to bound an in-flight parcel.
     double energy_head_m=std::numeric_limits<double>::quiet_NaN();
     Id relay_origin_opening{}; // first physical source, source_opening is last leg
+    Id relay_origin_owner{}; // static interface/remap origin, never a virtual outlet
     std::uint64_t relay_hops=0;
 };
 struct Ledger {
@@ -140,8 +141,9 @@ struct OutletRuntime {
     OutletState state=OutletState::Ready;
     Litres emitted_litres=0;  // strictly accepted parcel births, never attempts
     std::uint64_t emitted_parcels=0;
-    Litres relay_litres=0; // displacement, never a static debit or birth
-    std::uint64_t relayed_parcels=0;
+    Litres relay_litres=0; // incoming displacement, not autonomous discharge
+    Litres topology_remap_litres=0; // pre-existing wet ownership displaced by a new sill
+    std::uint64_t relayed_parcels=0,topology_remap_parcels=0;
 };
 struct StepReport {
     Litres emitted_litres=0,stream_grown_litres=0;

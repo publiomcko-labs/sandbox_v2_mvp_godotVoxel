@@ -68,8 +68,31 @@ static void exercise(bool partial){
     std::cout<<"G21_RELAY_ID_PASS partial="<<partial<<" litres="<<after.litres
              <<" cap=1 max_lps=.001 static="<<c.reservoir("B").litres<<"\n";
 }
+static void static_relay(){
+    Core c(4,4);c.add_material({"water"});
+    c.add_reservoir(owner("A",2500));c.add_reservoir(owner("B",1000));
+    auto east=mouth("east","B",{10,1,0},{1,0,0},1);c.add_opening(east);
+    MotionCore motion(c);SpatialIndex occupied;
+    auto outside=[](const Parcel& p){return p.position_m.x>10;};
+    auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,unknown,outside,"A",50)==RelayState::Unknown);
+    assert(c.reservoir("A").litres==2500&&c.parcels().empty()&&c.audit("water").exact());
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,air,outside,"A",50)==RelayState::Accepted);
+    assert(c.reservoir("A").litres==2450&&c.reservoir("B").litres==1000);
+    assert(c.parcels().front().relay_origin_owner=="A"&&c.parcels().front().source_opening=="east");
+    assert(c.opening("east").relay_litres==50&&c.audit("water").exact());
+    // Reclassified mass is NOT a fictitious new arrival.
+    assert(c.transfer_finite_owners("A","B",100,7)==100);
+    auto west=mouth("west","B",{-10,1,0},{-1,0,0},1);c.add_opening(west);
+    auto outside_w=[](const Parcel& p){return p.position_m.x<-10;};
+    assert(motion.relay_at(1,"west",west.throat,west.exit,7,occupied,air,outside_w,"B",101)==RelayState::Invalid);
+    assert(motion.relay_at(1,"west",west.throat,west.exit,7,occupied,air,outside_w,"B",100)==RelayState::Accepted);
+    assert(c.reservoir("B").litres==1000&&c.opening("west").topology_remap_litres==100);
+    assert(c.opening("west").relay_litres==0&&c.parcels().size()==2&&c.audit("water").exact());
+    std::cout<<"G21_STATIC_INTERFACE_AND_REMAP_PASS\n";
+}
 int main(){
-    exercise(false);exercise(true);
+    exercise(false);exercise(true);static_relay();
     Basin b;b.geometry.physical_sill=true;b.geometry.spill_head_m=1;
     const auto r=owner("B",1000);
     assert(g21_retention_limit(b,r)==1000 && r.capacity.maximum()==3000);

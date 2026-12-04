@@ -456,6 +456,7 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["absorbed_litres"]=static_cast<int64_t>(
             state_->rpl_report.absorbed_litres);
         d["relay_litres"]=static_cast<int64_t>(state_->rpl_report.relayed_litres);
+        d["topology_remap_litres"]=static_cast<int64_t>(state_->rpl_report.topology_remap_litres);
         d["relay_count"]=static_cast<int64_t>(state_->rpl_report.relayed);
         d["relay_attempts"]=static_cast<int64_t>(state_->rpl_report.relay_attempts);
         d["suspended"]=static_cast<int64_t>(
@@ -626,6 +627,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["material"]=String::utf8(p.material.c_str());
             item["source_opening"]=String::utf8(p.source_opening.c_str());
             item["relay_origin_opening"]=String::utf8(p.relay_origin_opening.c_str());
+            item["relay_origin_owner"]=String::utf8(p.relay_origin_owner.c_str());
             item["relay_hops"]=static_cast<int64_t>(p.relay_hops);
             item["position"]=Vector3(p.position_m.x,p.position_m.y,p.position_m.z);
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
@@ -823,6 +825,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
             entry["relay_litres"]=static_cast<int64_t>(o.relay_litres);
             entry["relayed_parcels"]=static_cast<int64_t>(o.relayed_parcels);
+            entry["topology_remap_litres"]=static_cast<int64_t>(o.topology_remap_litres);
+            entry["topology_remap_parcels"]=static_cast<int64_t>(o.topology_remap_parcels);
             entry["transported_litres"]=static_cast<int64_t>(sandbox::rpl::add_exact(o.emitted_litres,o.relay_litres));
             const auto internal=simulation.r14_internal_mouth_litres().find(oid);
             entry["r14_uncrossed_internal_litres"]=static_cast<int64_t>(

@@ -831,6 +831,7 @@ public:
                 if(old.id!=occupant.id ||
                    old.source_opening!=proposed.source_opening ||
                    old.relay_origin_opening!=proposed.relay_origin_opening ||
+                   old.relay_origin_owner!=proposed.relay_origin_owner ||
                    old.material!=proposed.material ||
                    old.terrain_revision!=revision ||
                    (old.velocity_mps-proposed.velocity_mps).norm()>2.0 ||
@@ -894,14 +895,37 @@ public:
     template<class Sampler,class Exterior>
     RelayState relay_at(std::size_t index,const Id& outlet_id,
             Vec3 from,Vec3 to,std::uint64_t revision,SpatialIndex& occupied,
-            Sampler&& sdf,Exterior&& exterior){
-        if(index>=core_.parcels_.size())return RelayState::Invalid;
+            Sampler&& sdf,Exterior&& exterior,
+            const Id& static_from={},Litres static_litres=0){
+        const bool static_input=!static_from.empty();
+        if(static_input){
+            if(index!=core_.parcels_.size()||index>=core_.max_parcels_||static_litres<=0)
+                return RelayState::Invalid;
+        }else if(index>=core_.parcels_.size())return RelayState::Invalid;
         auto found=core_.outlets_.find(outlet_id);
         if(found==core_.outlets_.end())return RelayState::Invalid;
         auto& runtime=found->second;
         const auto& o=runtime.geometry;
         const auto& r=core_.reservoirs_.at(o.source);
-        const Parcel original=core_.parcels_[index];
+        Parcel original;
+        Reservoir* debit=nullptr;
+        const bool topology_remap=static_input&&static_from==o.source;
+        if(static_input){
+            auto src=core_.reservoirs_.find(static_from);
+            if(src==core_.reservoirs_.end()||src->second.kind!=ReservoirKind::Finite||
+               src->second.material!=r.material||src->second.terrain_revision>revision||
+               src->second.litres<static_litres)return RelayState::Invalid;
+            if(topology_remap&&src->second.litres-static_litres<r.capacity.volume_at(o.sill_m))
+                return RelayState::Invalid;
+            if(!topology_remap&&src->second.head()<=r.head())return RelayState::Invalid;
+            debit=&src->second;
+            original=Core::make_parcel(o,r.material,static_litres,0.0,r.head(),revision);
+            original.id=core_.next_parcel_id_;
+            original.source_opening.clear();
+            original.relay_origin_owner=static_from;
+            const double radius=std::cbrt(3.0*static_cast<double>(static_litres)/(4000.0*pi));
+            original.half_axes_m={radius,radius,radius};
+        }else original=core_.parcels_[index];
         if(runtime.state==OutletState::Unknown||o.terrain_revision!=revision||
            original.terrain_revision!=revision||r.terrain_revision>revision)
             return RelayState::Unknown;
@@ -951,13 +975,26 @@ public:
                 candidate.relay_origin_opening=original.source_opening;
             candidate.source_opening=outlet_id;
             ++candidate.relay_hops;
-            const auto total=add_exact(runtime.relay_litres,candidate.litres);
-            occupied.erase(original);
+            const auto total=add_exact(topology_remap?runtime.topology_remap_litres:runtime.relay_litres,candidate.litres);
+            if(static_input){
+                const Litres owned=add_exact(core_.owned_parcels_.at(candidate.material),candidate.litres);
+                // No moving input exists for a static interface or topology edit.
+                // Create one owner only after the SAME exterior/body/occupancy proof.
+                // A failed trial never debits a finite owner or consumes an ID.
+                core_.parcels_.push_back(candidate);
+                debit->litres-=candidate.litres;
+                core_.owned_parcels_.at(candidate.material)=owned;
+                ++core_.next_parcel_id_;
+                core_.wake_source(static_from);
+            }else{
+                occupied.erase(original);
+                core_.parcels_[index]=candidate;
+            }
             occupied.insert(candidate);
-            core_.parcels_[index]=std::move(candidate);
             MotionState reset;reset.last_relay_tick=motion_tick_;
             states_.insert_or_assign(original.id,std::move(reset));
-            runtime.relay_litres=total;++runtime.relayed_parcels;
+            if(topology_remap){runtime.topology_remap_litres=total;++runtime.topology_remap_parcels;}
+            else{runtime.relay_litres=total;++runtime.relayed_parcels;}
             return RelayState::Accepted;
         };
         // Preserve exact dimensions first. Only physical failure permits
@@ -1244,6 +1281,7 @@ public:
            ia->material!=ib->material ||
            ia->source_opening!=ib->source_opening ||
            ia->relay_origin_opening!=ib->relay_origin_opening ||
+           ia->relay_origin_owner!=ib->relay_origin_owner ||
            ia->terrain_revision!=revision ||
            ib->terrain_revision!=revision ||
            (ia->velocity_mps-ib->velocity_mps).norm()>2.2)
