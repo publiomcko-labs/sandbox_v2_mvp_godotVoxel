@@ -1,0 +1,17 @@
+name: G21.1 S1 micro passage controlled diagnostic
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-s1-micro-probe.yml','tests/v3/test_g21_micro_passage.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_micro_passage.cpp -o /tmp/micro
+          /tmp/micro
