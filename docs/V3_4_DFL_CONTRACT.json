@@ -935,6 +935,21 @@
         1,
         10
       ]
+    },
+    "g21_1": {
+      "status": "AUTHORIZED_IMPLEMENTATION_PENDING",
+      "model": "VOLUMETRIC_RELAY",
+      "normative_plan": "docs/V3_4_DFL_RPL3_R14_G21_PLAN.md#37-g211-r--retransmissão-volumétrica-de-reservatórios-cheios-normativa-autorizada-em-2026-12-04",
+      "preferred_functional_base": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+      "pre_redesign_checkpoint": "13e1dacc4839dbaaa9b4c0596e51cfbabc117e3b",
+      "replaces": "G21.1 dynamic surcharge model and conflicting requirements of sections 3.1-3.6",
+      "retention": "C_sill at certified physical outlet; geometric adaptation before sill and after real terrain/topology changes",
+      "relay": "accepted excess incoming litres, no hydraulic Q/max_lps cap, reuse parcel identity/shape/material when geometrically admissible, atomic exact ledger",
+      "topology": "preserve G20.3 merge/split and virtual wet interfaces; recertify union/split outlets and retention capacity; conserve displaced volume",
+      "g21_2": "NOT_AUTHORIZED",
+      "acceptance": "NOT_ISSUED",
+      "final_gate": "G21_1_RELAY_PASS / HOLD_ORCHESTRATOR_REVIEW",
+      "historical_pin_unchanged": true
     }
   }
 }
