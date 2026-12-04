@@ -2,7 +2,7 @@ name: G21.1 continuous intake and surcharge differential
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
-    paths: ['tests/v3/test_g21_surcharge.cpp','.github/workflows/g21-surcharge.yml','native/src/fluids/g20_*.hpp','native/src/fluids/rpl*.hpp']
+    paths: ['tests/v3/test_g21_surcharge.cpp','.github/workflows/g21-surcharge.yml','native/src/fluids/dfl4_domain.hpp','native/src/fluids/g20_*.hpp','native/src/fluids/rpl*.hpp']
   workflow_dispatch:
 permissions:
   contents: read

@@ -64,6 +64,76 @@ static void long_capacity_curve(){
     std::cout<<"G21_LONG_CAPACITY_PASS knots="<<cert.capacity.size()
              <<" index="<<basin.connected_index.size()<<" volume="<<curve.maximum()<<"\n";
 }
+// A short crest can be wet before the original full-parcel throat.
+// Prove real shallow section, two independent mouths and downstream head,
+// with an explicit dry receiver used only for Core ledger accounting.
+static void shallow_mouths_and_cold(){
+    Core core(128,64);
+    core.add_material({"water",1000,1});
+    Reservoir b;b.id="B";b.material="water";b.terrain_revision=7;
+    b.capacity=Capacity({{0,0},{0.1,10},{0.2,20},{0.4,40}});
+    b.litres=19;core.add_reservoir(b);
+    Reservoir c=b;c.id="C";c.litres=0;core.add_reservoir(c);
+    auto mouth=[](Id id,double sign){
+        Opening o;o.id=std::move(id);o.source="B";o.terrain_revision=7;
+        o.kind=OpeningKind::Overflow;o.sill_m=0.1;
+        o.throat={sign*0.1,0.25,0};o.exit=o.throat;o.outward={sign,0,0};
+        o.area_m2=0.1;o.weir_width_m=0.5;o.max_lps=100;
+        o.target_parcel_litres=1;o.wet_connection_certified=true;
+        o.shallow_profile={{0,0.1,0},{sign*0.2,-0.4,0},{sign*0.6,-0.4,0}};
+        return o;
+    };
+    auto east=mouth("east",1),west=mouth("west",-1);
+    auto channel=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return p.y-(std::abs(p.x)<0.15?0.1:-0.4);
+    };
+    auto missing=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(p.x>0.02)return std::nullopt;
+        return channel(p,rev);
+    };
+    auto rock=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(p.x>0.02&&p.x<0.18)return -0.1;
+        return channel(p,rev);
+    };
+    east.downstream_head_m=0.1;west.downstream_head_m=0.3;
+    core.add_opening(east);core.add_opening(west);
+    assert(core.step(0.05,7,missing).emitted_litres==0);
+    assert(core.opening("east").state==OutletState::Unknown);
+    assert(core.opening("west").state==OutletState::NoHead);
+    core.recertify_opening(east);
+    assert(core.step(0.05,7,rock).emitted_litres==0);
+    assert(core.reservoir("B").litres==19&&core.parcels().empty());
+    core.recertify_opening(east);
+    west.downstream_head_m=0.1;core.recertify_opening(west);
+    for(int n=0;n<6000 && core.reservoir("B").litres>10;++n){
+        core.step(0.05,7,channel);
+        assert(core.reservoir("B").litres>=10);
+        while(!core.parcels().empty())
+            assert(core.absorb(core.parcels().front().id,"C"));
+        assert(core.audit("water").exact());
+    }
+    assert(core.reservoir("B").litres==10&&core.reservoir("C").litres==9);
+    assert(core.opening("east").emitted_litres>0&&core.opening("west").emitted_litres>0);
+    std::size_t probes=0;
+    auto counted=[&](Vec3 p,std::uint64_t rev){++probes;return channel(p,rev);};
+    for(int n=0;n<100;++n)
+        assert(core.step(0.05,7,counted).openings_checked==0);
+    assert(probes==0);
+    // Restore a physical mass credit, not an invented new pressure.
+    assert(core.transfer_finite_owners("C","B",3)==3);
+    assert(core.audit("water").exact()&&core.reservoir("B").litres==13);
+    const auto old_out=core.opening("east").emitted_litres+core.opening("west").emitted_litres;
+    for(int n=0;n<6000 && core.reservoir("B").litres>10;++n){
+        core.step(0.05,7,channel);
+        while(!core.parcels().empty())
+            assert(core.absorb(core.parcels().front().id,"C"));
+        assert(core.audit("water").exact());
+    }
+    assert(core.reservoir("B").litres==10);
+    assert(core.opening("east").emitted_litres+core.opening("west").emitted_litres==old_out+3);
+    std::cout<<"G21_SHALLOW_UNKNOWN_BLOCK_BACKPRESSURE_DORMANCY_PASS\n";
+}
 static void certified_extension(){
     G20RuntimeCertificate progress;progress.allow_local_partition=false;
     RevisionCache cache(7);SurveyResult survey;
@@ -119,6 +189,7 @@ static void certified_extension(){
 int main(){
 #ifdef G21_CANDIDATE
     long_capacity_curve();
+    shallow_mouths_and_cold();
     certified_extension();
 #endif
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
