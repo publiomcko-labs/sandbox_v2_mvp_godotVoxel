@@ -1,8 +1,5 @@
 name: G21.1-R exact Core Native and rev7 relay reconstruction
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['.github/workflows/g21-relay-rev7.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -177,28 +174,14 @@ jobs:
               $delta1=$w2[0].relay-$w1[0].relay; $delta2=$relay-$w2[0].relay
             }
           }
-          $primaryMouths=@($f.openings | Where-Object {$_.id -like 'rpl:lake-opening:*'} | ForEach-Object {$_.id})
-          $primaryMobile=[long](($f.parcels | Where-Object {$primaryMouths -contains $_.source_opening} | Measure-Object litres -Sum).Sum)
-          $lateStart=@($samples | Where-Object {$_.simulated_after_edit_s -le 241} | Select-Object -Last 1)
-          $primaryBacklogGrowth=$null
-          $lateSourceLps=$null
-          if($lateStart.Count -eq 1 -and $m.reconstruction_sim_ticks/20 -gt $lateStart[0].simulated_after_edit_s){
-            $startMobile=[long]$lateStart[0].parcel_litres-[long]$lateStart[0].secondary_mobile_litres
-            $primaryBacklogGrowth=$primaryMobile-$startMobile
-            $lateSourceLps=([long]$lateStart[0].primary_litres-[long]$f.source_litres)/($m.reconstruction_sim_ticks/20-$lateStart[0].simulated_after_edit_s)
-          }
           $tail=@($samples | Where-Object {$_.simulated_after_edit_s -ge 241})
           $fpsTail=if($tail.Count){($tail | Measure-Object fps -Minimum).Minimum}else{0}
-          $out=[ordered]@{runtime=$pin.source_sha; ticks=$m.reconstruction_sim_ticks; revision=$f.revision; source_emitted_litres=$sourceEmitted; source_litres=$f.source_litres; ledger_exact=$f.ledger_exact; balance_litres=$ledgerBalance; b=$b; stored_litres=$stored; retention_litres=$retention; relay_litres=$relay; received_litres=$received; relay_count=$count; relay_sdf_queries=$queries; relay_sdf_queries_per_litre=if($relay -gt 0){$queries/[double]$relay}else{$null}; downstream_litres=$downstream; internal_return_litres=$internal; head_error_m=if([double]::IsInfinity($headError)){$null}else{$headError}; late_relay_deltas=@($delta1,$delta2); mobile_litres=$mobile; primary_mobile_litres=$primaryMobile; late_primary_backlog_growth=$primaryBacklogGrowth; late_source_lps=$lateSourceLps; blocked100_litres=$m.blocked100_litres; min_tail_fps=$fpsTail; mean_motion_ms=$m.mean_last_tick_motion_ms; native_sdf_queries=$m.native_sdf_queries; common_total_simulated=$m.common_total_simulated; basin_timeline=$late; historical_reference=@{g20_4_mobile=24013;positive_old_mobile=363;s1_partial_mobile=4526}}
+          $out=[ordered]@{runtime=$pin.source_sha; ticks=$m.reconstruction_sim_ticks; revision=$f.revision; source_emitted_litres=$sourceEmitted; source_litres=$f.source_litres; ledger_exact=$f.ledger_exact; balance_litres=$ledgerBalance; b=$b; stored_litres=$stored; retention_litres=$retention; relay_litres=$relay; received_litres=$received; relay_count=$count; relay_sdf_queries=$queries; relay_sdf_queries_per_litre=if($relay -gt 0){$queries/[double]$relay}else{$null}; downstream_litres=$downstream; internal_return_litres=$internal; head_error_m=if([double]::IsInfinity($headError)){$null}else{$headError}; late_relay_deltas=@($delta1,$delta2); mobile_litres=$mobile; blocked100_litres=$m.blocked100_litres; min_tail_fps=$fpsTail; mean_motion_ms=$m.mean_last_tick_motion_ms; native_sdf_queries=$m.native_sdf_queries; common_total_simulated=$m.common_total_simulated; basin_timeline=$late; historical_reference=@{g20_4_mobile=24013;positive_old_mobile=363;s1_partial_mobile=4526}}
           $out | ConvertTo-Json -Depth 100 | Set-Content (Join-Path $path.DirectoryName 'relay-rev7-differential.json') -Encoding UTF8
-          Write-Host "G21_RELAY_REV7 ticks=$($m.reconstruction_sim_ticks) A=$sourceEmitted B=$stored/$retention relay=$relay downstream=$downstream mobile=$mobile primary_mobile=$primaryMobile growth=$primaryBacklogGrowth balance=$ledgerBalance tail_fps=$fpsTail"
+          Write-Host "G21_RELAY_REV7 ticks=$($m.reconstruction_sim_ticks) A=$sourceEmitted B=$stored/$retention relay=$relay downstream=$downstream mobile=$mobile balance=$ledgerBalance tail_fps=$fpsTail"
           # Necessary functional gate; artifact-level visual and profiling review
           # remains mandatory. Do not apply the old surcharge storage target.
           if($m.reconstruction_sim_ticks -ne 5220 -or $m.replayed_edit_count -ne 7 -or $f.revision -ne 7 -or !$f.ledger_exact -or $ledgerBalance -ne 0 -or $sourceEmitted -le 0 -or $b.Count -ne 1 -or $stored -gt $retention -or $headError -gt 0.01 -or $relay -le 0 -or $received -le 0 -or $downstream -le 0 -or $delta1 -le 0 -or $delta2 -le 0 -or $internal -ne 0){throw 'G21_RELAY_REV7_FUNCTIONAL_FAIL'}
-          # A growing primary backlog after the basin has filled is the observed
-          # bottleneck. Allow one second of measured feeder volume for sampling
-          # phase; do not constrain the physical downstream moving inventory.
-          if($null -eq $primaryBacklogGrowth -or $null -eq $lateSourceLps -or $lateSourceLps -le 0 -or $primaryBacklogGrowth -gt [math]::Ceiling($lateSourceLps)){throw 'G21_RELAY_REV7_CONGESTION_FAIL'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -209,3 +192,22 @@ jobs:
             g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.txt
             g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.png
             !g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/worlds/**
+
+  congestion-audit:
+    needs: relay-rev7
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: g21-relay-rev7-evidence
+          path: evidence
+      - name: Reject truncated or inconsistent evidence
+        run: |
+          python3 scripts/test_g21_rev7_congestion.py
+          python3 scripts/g21_rev7_congestion.py evidence --runtime 77eff20407073a3fd1fb80131fa6bcdd706d03df --out congestion-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-congestion-audit
+          path: congestion-audit.json

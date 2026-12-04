@@ -16,6 +16,8 @@ jobs:
           read -r status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47368561356" --jq '[.status,.conclusion] | @tsv')
           test "$status" = completed
           test "$conclusion" = success
+          echo "REVOKED: run 47368561356 had truncated inventory" >&2
+          exit 1 # replace only after corrected rev7 material PASS
   compare:
     needs: rev7-verified
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
