@@ -88,6 +88,35 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
     }
     return true;
 }
+inline void index_one_certified_slice(Basin& basin,std::size_t i){
+    const auto& cert=basin.geometry;
+    const auto& slice=cert.slices[i];
+    const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
+    const int y=basin.g20.initialized?static_cast<int>(i):
+        static_cast<int>(std::llround(sy));
+    if(basin.g20.initialized){
+        if(i>0 && basin.connected_slice_groups.size()==i &&
+           slice.centers_xz==cert.slices[i-1].centers_xz){
+            basin.connected_slice_groups.push_back(basin.connected_slice_groups.back());
+            return;
+        }
+        basin.connected_slice_groups.push_back(y);
+    }
+    for(const auto& [wx,wz]:slice.centers_xz){
+        const auto x=static_cast<int>(std::llround(
+            (wx-basin.anchor.x)/basin.spacing_m));
+        const auto z=static_cast<int>(std::llround(
+            (wz-basin.anchor.z)/basin.spacing_m));
+        basin.connected_index.insert({x,y,z});
+        if(!basin.connected_bounds_valid){
+            basin.connected_bounds={x,x,z,z};basin.connected_bounds_valid=true;
+        }else{
+            auto& b=basin.connected_bounds;
+            b[0]=std::min(b[0],x);b[1]=std::max(b[1],x);
+            b[2]=std::min(b[2],z);b[3]=std::max(b[3],z);
+        }
+    }
+}
 inline void index_certified_basin(Basin& basin){
     ++basin.surface_generation;
     basin.connected_index.clear();
@@ -100,31 +129,7 @@ inline void index_certified_basin(Basin& basin){
     for(std::size_t i=0;i<cert.slices.size();++i){
         if(cert.open_boundary && !cert.virtual_partition && cert.state!="r14_spill_bounded" &&
            i+1==cert.slices.size())break;
-        const auto& slice=cert.slices[i];
-        const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
-        auto y=basin.g20.initialized?static_cast<int>(i):
-            static_cast<int>(std::llround(sy));
-        if(basin.g20.initialized){
-            if(i>0 && slice.centers_xz==cert.slices[i-1].centers_xz){
-                basin.connected_slice_groups.push_back(basin.connected_slice_groups.back());
-                continue;
-            }
-            basin.connected_slice_groups.push_back(y);
-        }
-        for(const auto& [wx,wz]:slice.centers_xz){
-            const auto x=static_cast<int>(std::llround(
-                (wx-basin.anchor.x)/basin.spacing_m));
-            const auto z=static_cast<int>(std::llround(
-                (wz-basin.anchor.z)/basin.spacing_m));
-            basin.connected_index.insert({x,y,z});
-            if(!basin.connected_bounds_valid){
-                basin.connected_bounds={x,x,z,z};basin.connected_bounds_valid=true;
-            }else{
-                auto& b=basin.connected_bounds;
-                b[0]=std::min(b[0],x);b[1]=std::max(b[1],x);
-                b[2]=std::min(b[2],z);b[3]=std::max(b[3],z);
-            }
-        }
+        index_one_certified_slice(basin,i);
     }
 }
 // G20.3 intake uses the actual lower surface, not a deformable parcel's
@@ -2262,25 +2267,34 @@ private:
             basin.g21_expansion_state=work.state;
             return;
         }
-        auto cert=basin.geometry;
-        work.commit(cert);
-        if(!r14_same_retained_prefix(basin.geometry,cert)){
-            basin.g21_expansion_state="PENDING_PREFIX";return;
-        }
+        // The prefix is already owned at this revision. Only the new
+        // band can introduce an intersection. Do not copy/reindex all old
+        // bands on each 10cm work unit.
+        const auto delta=work.delta();
         for(const auto& [other,owned]:basins_)
-            if(other!=id&&g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m)){
+            if(other!=id&&g20_domains_overlap(delta,basin.spacing_m,owned.geometry,owned.spacing_m)){
                 basin.g21_expansion_state="PENDING_OWNER_OVERLAP";return;
             }
-        const Litres old=core_.reservoir(id).capacity.maximum();
-        std::vector<CapacityPoint> points;
-        for(const auto& k:cert.capacity)points.push_back({k.head_m,k.litres});
-        core_.revise_capacity(id,Capacity(std::move(points)),rev);
-        basin.geometry=std::move(cert);basin.revision=rev;
+        const auto old=basin.geometry.capacity.back();
+        const auto next=delta.capacity.back();
+        const auto count=basin.geometry.slices.size();
+        require(old.litres==core_.reservoir(id).capacity.maximum() &&
+                basin.revision==rev,"G21 stale prefix");
+        // Append only; the proof was made from this exact prefix and
+        // cannot replace earlier knots or the physical sill.
+        work.commit(basin.geometry);
+        core_.append_certified_capacity(id,{old.head_m,old.litres},
+                                          {next.head_m,next.litres},rev);
         basin.g20.certified_top_m=basin.geometry.top_m;
         basin.g20.capacity_litres=basin.geometry.capacity.back().litres;
-        basin.g21_previous_capacity=old;++basin.g21_extensions;
+        basin.g21_previous_capacity=old.litres;++basin.g21_extensions;
         basin.g21_expansion_state="EXTENDED";
-        index_certified_basin(basin);g20_queue_interfaces(id);
+        if(basin.g20.initialized&&basin.connected_slice_groups.size()==count&&
+           basin.geometry.slices.size()==count+1){
+            ++basin.surface_generation;
+            index_one_certified_slice(basin,count);
+        }else index_certified_basin(basin);
+        g20_queue_interfaces(id);
         ++survey_reasons_["g21_surcharge_capacity_extended"];
         work=r14::G21SurchargeWork{};
     }

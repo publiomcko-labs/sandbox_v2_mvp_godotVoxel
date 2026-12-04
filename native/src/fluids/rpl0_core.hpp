@@ -58,6 +58,13 @@ public:
         }
     }
     Litres maximum()const{return points_.back().litres;}
+    void append_certified(CapacityPoint old_top,CapacityPoint next){
+        require(points_.back().head_m==old_top.head_m &&
+                points_.back().litres==old_top.litres &&
+                std::isfinite(next.head_m)&&next.head_m>old_top.head_m &&
+                next.litres>old_top.litres,"invalid append-only certified capacity");
+        points_.push_back(next);
+    }
     double head(Litres litres)const{
         require(litres>=0&&litres<=maximum(),"volume exceeds capacity");
         const auto it=std::upper_bound(points_.begin(),points_.end(),litres,
@@ -369,6 +376,17 @@ public:
             target.capacity=capacity;target.litres=volumes[i];target.terrain_revision=revision;
             wake_source(id);
         }
+    }
+    // Only after the caller has proved the new physical band and rejected
+    // intersections. The existing prefix is immutable, so no O(N) rebuild
+    // or revalidation of old knots is necessary on each surcharge turn.
+    void append_certified_capacity(const Id& owner,CapacityPoint old_top,
+                                   CapacityPoint next,std::uint64_t revision){
+        auto& r=reservoirs_.at(owner);
+        require(r.kind==ReservoirKind::Finite&&r.terrain_revision==revision,
+                "append requires current finite owner");
+        r.capacity.append_certified(old_top,next);
+        wake_source(owner);
     }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){

@@ -416,6 +416,16 @@ struct G21SurchargeWork {
         ready=true;state="EXTENSION_PROVED";
         return true;
     }
+    DomainCertificate delta()const{
+        require(ready,"unproved G21 surcharge delta");
+        DomainCertificate band;
+        band.bottom_m=base_top;band.top_m=base_top;
+        band.capacity.push_back({base_top,base_capacity});
+        volume.commit(layer,band);
+        require(band.capacity.size()==2&&band.slices.size()==1,
+                "surcharge must produce exactly one positive band");
+        return band;
+    }
     void commit(DomainCertificate& cert)const{
         require(ready&&cert.top_m==base_top&&cert.capacity.back().litres==base_capacity,
             "stale G21 surcharge proof");
