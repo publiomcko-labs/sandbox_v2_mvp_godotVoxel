@@ -1968,10 +1968,10 @@ private:
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample,Rpl2Report& report){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
         Id id;
-        auto dirty_turn=last_dirty_owner_?dirty_basins_.upper_bound(*last_dirty_owner_):dirty_basins_.begin();
-        for(std::size_t n=0;n<dirty_basins_.size();++n){
-            if(dirty_turn==dirty_basins_.end())dirty_turn=dirty_basins_.begin();
-            const Id candidate=*dirty_turn++;
+        // Keep the established incremental edit survey locality. The
+        // distinct G21 excess queue has fair turns; unknown edit surveys
+        // still yield via their existing revision-specific retry delay.
+        for(const auto& candidate:dirty_basins_){
             if(failed_remap_revision_.contains(candidate) &&
                failed_remap_revision_.at(candidate)==rev)continue;
             if(unknown_remap_retry_.contains(candidate) &&
@@ -1979,7 +1979,6 @@ private:
             id=candidate;break;
         }
         if(id.empty())return;
-        last_dirty_owner_=id;
         // Editing is a pre-motion phase; any newly created parcel must
         // participate in normal motion. Its occupancy snapshot cannot be
         // reused after motion changes every position.
@@ -2894,7 +2893,6 @@ private:
     std::map<Id,Litres> r14_uncrossed_litres_;
     std::set<Id> dirty_basins_;
     G21RemapQueue g21_remap_queue_;
-    std::optional<Id> last_dirty_owner_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;
