@@ -112,6 +112,69 @@ struct G21RuntimeFixture {
         }
         return formed;
     }
+    // Two real SDF air pockets separated by a 3cm rock wall. The old
+    // receiver's XZ sampling lattice is offset from the current parcel.
+    // Both the geometric proof and actual formation run through the real
+    // scheduler; the neighbor's existing retained curve is a fixture.
+    static bool formation_lattice(bool stale){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        const double nx=stale?2.25:.375;
+        auto neighbor=retained("neighbor",nx,0,.10,4);
+        insert(w,std::move(neighbor),4);
+        auto pockets=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::max(std::min({p.y,p.x+.25,.21-p.x,.30-std::abs(p.z)}),
+                            std::min({p.y,p.x-(nx-.135),nx+.275-p.x,.30-std::abs(p.z)}));
+        };
+        Opening feed;feed.id="lattice_feed";feed.source=w.primary_id();
+        feed.terrain_revision=7;feed.throat={.05,.85,0};feed.exit=feed.throat;
+        feed.outward={0,-1,0};feed.sill_m=.25;feed.area_m2=.09;
+        feed.max_lps=20;feed.target_parcel_litres=3;feed.wet_connection_certified=true;
+        w.core_.add_opening(feed);
+        assert(w.motion_.step(.05,7,pockets).emission.parcels_spawned==1);
+        w.core_.close_opening(feed.id);
+        for(int n=0;n<300&&!w.motion_.retention_candidate(w.core_.parcels().front().id);++n)
+            w.motion_.step(.05,7,pockets);
+        const auto parcel=w.core_.parcels().front();
+        assert(w.motion_.retention_candidate(parcel.id));
+        const auto at=w.motion_.state(parcel.id).retention.current;
+        assert(std::abs(at.x-.05)<.02&&std::abs(at.z)<.02);
+        assert(!g20_parcel_contact(w.basins_.at("neighbor"),parcel,.10,7,pockets));
+        // Make the starting failure deterministic in both compilers by
+        // completing the same ordinary retained SDF flood first.
+        const auto key=ReservoirSystem::R14Key{static_cast<std::int32_t>(std::floor(at.x/4.0)),
+            static_cast<std::int32_t>(std::floor(at.y/3.0)),
+            static_cast<std::int32_t>(std::floor(at.z/4.0)),7};
+        const Vec3 original=stale?Vec3{nx,.008,0}:parcel.position_m;
+        auto& progress=w.r14_incremental_[key];
+        r14::RevisionCache cache(7);
+        r14::SurveyResult survey;
+        for(int n=0;n<300&&!survey.retained_certified();++n){
+            cache.next_frame(1800);
+            survey=progress.tracked(original,nullptr,7,pockets,cache);
+        }
+        assert(survey.retained_certified());
+        assert(g20_domains_overlap(survey.domain,survey.spacing_m,
+                                    w.basins_.at("neighbor").geometry,.375));
+        w.r14_witness_origins_[key]=original;w.r14_pending_keys_.insert(key);w.tick_=100;
+        for(int n=0;n<400&&!w.core_.parcels().empty();++n)
+            assert(w.step(.05,7,pockets).ledger_exact);
+        const bool formed=w.basins_.size()==2&&w.core_.parcels().empty();
+        assert(w.core_.reservoir("neighbor").litres==4);
+        std::cout<<"G21_FORMATION_LATTICE stale="<<stale<<" formed="<<formed
+                 <<" mobile="<<w.core_.audit("hydro:water").parcels
+                 <<" already_owned="<<(w.survey_reasons().contains("already_owned")?w.survey_reasons().at("already_owned"):0)
+                 <<" ledger=1"<<std::endl;
+        if(formed){
+            const auto& other=w.basins_.at("neighbor");
+            for(const auto& [id,basin]:w.basins_){
+                if(id==other.id)continue;
+                assert(!g20_domains_overlap(basin.geometry,basin.spacing_m,other.geometry,other.spacing_m));
+            }
+        }
+        return formed;
+    }
     static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -229,11 +292,13 @@ struct G21RuntimeFixture {
 }
 int main(){
     const bool formation=G21RuntimeFixture::formation_clearance();
+    const bool aligned=G21RuntimeFixture::formation_lattice(false);
+    const bool stale=G21RuntimeFixture::formation_lattice(true);
     const bool prefix=G21RuntimeFixture::exercise(false);
     const bool overlap=G21RuntimeFixture::exercise(true);
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!formation||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
