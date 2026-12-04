@@ -1,0 +1,30 @@
+name: G21.1 physical surcharge topology
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-surcharge-topology.yml','tests/v3/test_g21_surcharge_topology.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_surcharge_topology.cpp -o /tmp/g21-topology
+          /tmp/g21-topology
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_surcharge_topology.cpp /Fe:g21-topology.exe
+          if errorlevel 1 exit /b 1
+          g21-topology.exe
