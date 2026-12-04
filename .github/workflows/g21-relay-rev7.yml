@@ -1,0 +1,200 @@
+name: G21.1-R exact Core Native and rev7 relay reconstruction
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-relay-rev7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: true
+jobs:
+  core-verified:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reuse exact functional candidate Core results, not another matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE_SHA: 80f291450594bab1ae295d8df2e27f471a2f435a
+          REGRESSION_SHA: 33c08a91a0a56070ecbce7e36dcfdd2205551a6e
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
+          git diff --exit-code "$REGRESSION_SHA" "$CORE_SHA" -- native godot scripts
+          for id in 47362959887 47362959989 47362960145 47362960017 47362959985 47362960080 47362959821 47362959959 47362959882 47362959883 47363491159; do
+            expected="$REGRESSION_SHA"
+            if [ "$id" = 47363491159 ]; then expected="$CORE_SHA"; fi
+            for attempt in $(seq 1 40); do
+              read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
+              test "$sha" = "$expected"
+              if [ "$status" = completed ]; then
+                test "$conclusion" = success
+                echo "CORE_EXACT_PASS $id $sha"
+                break
+              fi
+              test "$attempt" != 40
+              sleep 10
+            done
+          done
+  native-windows:
+    needs: core-verified
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 80f291450594bab1ae295d8df2e27f471a2f435a
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          $candidate=(git rev-parse HEAD).Trim()
+          if($candidate -ne '80f291450594bab1ae295d8df2e27f471a2f435a'){throw 'Candidate source mismatch'}
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$candidate
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$candidate dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpl2-windows-native
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt
+
+  relay-rev7:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 80f291450594bab1ae295d8df2e27f471a2f435a
+          path: g21-relay-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-relay-${{ github.run_id }}/verified-native
+      - name: Verify exact candidate binary and run original full rev7
+        shell: pwsh
+        working-directory: g21-relay-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '80f291450594bab1ae295d8df2e27f471a2f435a'){throw 'Native source mismatch'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path verified-native $dest) $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
+          $fixture='docs/fixtures/rpl3_human_20261203_rev7_edits.json'
+          if((Get-FileHash $fixture -Algorithm SHA256).Hash -ne 'BE9A2A1ADBC77C2D821824F05B250A5E5A8FC9CF9AF4F835C3150F38B87F45F6'){throw 'Fixture mismatch'}
+          $env:G20_RUNTIME_SHA=$pin.source_sha
+          $env:G21_S0_DIAGNOSTIC='0'
+          ./scripts/g21-rev7.ps1 -Mode candidate -Fixture $fixture
+          $path=Get-ChildItem reports/generated/g21-rev7/candidate -Recurse -Filter metadata.json | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+          if(!$path){throw 'Relay rev7 metadata absent'}
+          $m=Get-Content $path.FullName -Raw | ConvertFrom-Json
+          $f=$m.final
+          $b=@($f.basins | Where-Object {$_.g20_cut.physical_sill -and !$_.geometry_dirty} | Sort-Object relay_retention_litres -Descending | Select-Object -First 1)
+          $samples=@($m.reconstruction_samples)
+          $mobile=[long]$f.parcel_litres
+          $secondary=[long]$f.reservoir_litres-[long]$f.source_litres
+          $sourceEmitted=[long](($f.openings | Where-Object {$_.id -like 'rpl:lake-opening:*'} | Measure-Object emitted_litres -Sum).Sum)
+          $ledgerBalance=$sourceEmitted-$secondary-$mobile
+          $stored=0L; $retention=0L; $relay=0L; $received=0L; $queries=0L; $count=0L
+          $headError=[double]::PositiveInfinity; $downstream=0L; $internal=0L
+          $late=@(); $delta1=0L; $delta2=0L
+          if($b.Count -eq 1){
+            $bid=$b[0].id; $stored=[long]$b[0].litres; $retention=[long]$b[0].relay_retention_litres
+            $relay=[long]$b[0].relay_litres; $received=[long]$b[0].received_litres
+            $queries=[long]$b[0].relay_sdf_queries; $count=[long]$b[0].relay_count
+            $headError=[math]::Abs([double]$b[0].head_m-[double]$b[0].spill_m)
+            $outlets=@($f.openings | Where-Object {$_.source -eq $bid})
+            $ids=@($outlets | ForEach-Object {$_.id})
+            $internal=[long](($outlets | Measure-Object r14_uncrossed_internal_litres -Sum).Sum)
+            foreach($c in @($f.basins | Where-Object {$_.id -ne $bid})){
+              foreach($property in $c.received_from_outlet_litres.PSObject.Properties){
+                if($ids -contains $property.Name){$downstream+=[long]$property.Value}
+              }
+            }
+            foreach($sample in $samples){
+              $owners=@($sample.basins | Where-Object {$_.id -eq $bid})
+              if($owners.Count -eq 1){$late+=@([ordered]@{s=[double]$sample.simulated_after_edit_s;relay=[long]$owners[0].relay_litres;received=[long]$owners[0].received_litres;stored=[long]$owners[0].litres;retention=[long]$owners[0].relay_retention_litres;head=[double]$owners[0].head_m;sill=[double]$owners[0].spill_m;fps=$sample.fps})}
+            }
+            $w1=@($late | Where-Object {$_.s -le 241} | Select-Object -Last 1)
+            $w2=@($late | Where-Object {$_.s -le 251} | Select-Object -Last 1)
+            if($w1.Count -eq 1 -and $w2.Count -eq 1 -and $w2[0].s -gt $w1[0].s){
+              $delta1=$w2[0].relay-$w1[0].relay; $delta2=$relay-$w2[0].relay
+            }
+          }
+          $tail=@($samples | Where-Object {$_.simulated_after_edit_s -ge 241})
+          $fpsTail=if($tail.Count){($tail | Measure-Object fps -Minimum).Minimum}else{0}
+          $out=[ordered]@{runtime=$pin.source_sha; ticks=$m.reconstruction_sim_ticks; revision=$f.revision; source_emitted_litres=$sourceEmitted; source_litres=$f.source_litres; ledger_exact=$f.ledger_exact; balance_litres=$ledgerBalance; b=$b; stored_litres=$stored; retention_litres=$retention; relay_litres=$relay; received_litres=$received; relay_count=$count; relay_sdf_queries=$queries; relay_sdf_queries_per_litre=if($relay -gt 0){$queries/[double]$relay}else{$null}; downstream_litres=$downstream; internal_return_litres=$internal; head_error_m=if([double]::IsInfinity($headError)){$null}else{$headError}; late_relay_deltas=@($delta1,$delta2); mobile_litres=$mobile; blocked100_litres=$m.blocked100_litres; min_tail_fps=$fpsTail; mean_motion_ms=$m.mean_last_tick_motion_ms; native_sdf_queries=$m.native_sdf_queries; common_total_simulated=$m.common_total_simulated; basin_timeline=$late; historical_reference=@{g20_4_mobile=24013;positive_old_mobile=363;s1_partial_mobile=4526}}
+          $out | ConvertTo-Json -Depth 100 | Set-Content (Join-Path $path.DirectoryName 'relay-rev7-differential.json') -Encoding UTF8
+          Write-Host "G21_RELAY_REV7 ticks=$($m.reconstruction_sim_ticks) A=$sourceEmitted B=$stored/$retention relay=$relay downstream=$downstream mobile=$mobile balance=$ledgerBalance tail_fps=$fpsTail"
+          # Necessary functional gate; artifact-level visual and profiling review
+          # remains mandatory. Do not apply the old surcharge storage target.
+          if($m.reconstruction_sim_ticks -ne 5220 -or $m.replayed_edit_count -ne 7 -or $f.revision -ne 7 -or !$f.ledger_exact -or $ledgerBalance -ne 0 -or $sourceEmitted -le 0 -or $b.Count -ne 1 -or $stored -gt $retention -or $headError -gt 0.01 -or $relay -le 0 -or $received -le 0 -or $downstream -le 0 -or $delta1 -le 0 -or $delta2 -le 0 -or $internal -ne 0){throw 'G21_RELAY_REV7_FUNCTIONAL_FAIL'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-relay-rev7-evidence
+          retention-days: 14
+          path: |
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.json
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.txt
+            g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/*.png
+            !g21-relay-${{ github.run_id }}/reports/generated/g21-rev7/**/worlds/**
