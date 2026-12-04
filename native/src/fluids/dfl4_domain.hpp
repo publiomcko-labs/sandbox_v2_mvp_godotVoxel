@@ -66,7 +66,7 @@ public:
 private:
     Storage& write(){
         if(!data_)data_=std::make_shared<Storage>();
-        else if(!data_.unique())data_=std::make_shared<Storage>(*data_);
+        else if(data_.use_count()!=1)data_=std::make_shared<Storage>(*data_);
         return *data_;
     }
     std::shared_ptr<Storage> data_;
