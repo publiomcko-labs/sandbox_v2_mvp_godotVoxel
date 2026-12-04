@@ -177,7 +177,7 @@ struct G21RuntimeFixture {
     }
     static void topology_capacity_release(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
-        ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},32);
+        ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         insert(world,patch("b",.1875,.4,false),168);
         auto smaller=patch("b",.1875,.4,false);
         smaller.geometry.capacity.resize(5);smaller.geometry.slices.resize(4);
