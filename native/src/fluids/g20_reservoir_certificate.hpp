@@ -345,17 +345,39 @@ struct G20SpillWork {
     }
 };
 
-// G21.1: demand-driven extension of the SAME retained wet columns.
-// An open upper surface is not a closed basin or a new outlet. The
-// previous certified spill paths remain authoritative; no exterior
-// column or detached void is credited. The increment is a work unit,
-// not a fixed maximum height. Unknown or unfinished geometry commits
-// nothing. A column blocked by rock cannot reconnect above that rock.
+// G21.1: demand-driven connected upper band, with an explicit perimeter.
+// A free vertical column is necessary but not sufficient for storage.
+// A lateral edge must terminate in terrain, an existing physical exit,
+// a canonical virtual partition, or a newly opened bank column. An
+// unclassified escape is not a wall; the demand stays in mobile owners.
+inline bool g21_same_xz(Vec3 p,const std::array<double,3>& a,double tolerance){
+    return std::hypot(p.x-a[0],p.z-a[2])<=tolerance;
+}
+inline bool g21_existing_spill_crossing(const DomainCertificate& cert,
+        Vec3 p,Vec3 q,double spacing){
+    // Match the actual directed, certified path segment, rather than
+    // allowing arbitrary free space near the seed or the search radius.
+    for(const auto& path:cert.spill_paths){
+        for(std::size_t i=1;i<path.size();++i){
+            if(g21_same_xz(p,path[i-1],spacing*0.51)&&
+               g21_same_xz(q,path[i],spacing*0.51))return true;
+        }
+    }
+    return false;
+}
 struct G21SurchargeWork {
     G20Flood layer;
     G20VolumeCursor volume;
     std::vector<std::pair<double,double>> columns;
     std::size_t cursor=0;
+    std::set<DomainCell> prior_columns;
+    std::deque<DomainCell> lateral_queue;
+    std::optional<DomainCell> lateral_cell;
+    std::size_t lateral_neighbor=0;
+    bool perimeter_started=false;
+    std::vector<sandbox::fluids::DomainInterfaceFace> upper_faces;
+    std::size_t rock_edges=0,physical_edges=0,lateral_columns=0;
+    Vec3 escape_from{},escape_to{};
     std::uint64_t revision=0;
     double base_top=0,depth=0.10;
     Litres base_capacity=0;
@@ -376,6 +398,9 @@ struct G21SurchargeWork {
             columns=cert.slices.back().centers_xz;
             layer.anchor=anchor;layer.spacing=spacing;layer.bottom=base_top;
             layer.levels={10};
+            for(const auto& [x,z]:columns)
+                prior_columns.insert({static_cast<int>(std::llround((x-anchor.x)/spacing)),
+                    0,static_cast<int>(std::llround((z-anchor.z)/spacing))});
         }
         if(blocked)return false;
         if(ready)return true;
@@ -398,6 +423,105 @@ struct G21SurchargeWork {
             ++cursor;
         }
         if(cursor<columns.size()){state="PENDING_COLUMN_WORK";return false;}
+        if(!perimeter_started){
+            for(const auto& c:layer.visited)lateral_queue.push_back(c);
+            perimeter_started=true;
+        }
+        // Process actual perimeter edges, including newly wet bank cells.
+        // Every accepted cell is connected to an old vertically proved
+        // cell, and the new band alone is credited (not its lower void).
+        constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},
+            DomainCell{-1,0,0},DomainCell{0,0,1},DomainCell{0,0,-1}};
+        const auto pause=[&](){
+            state=cache.pending_unknown()?"PENDING_UNKNOWN":"PENDING_BUDGET";
+            return false;
+        };
+        const auto smaller=[&](){
+            if(depth<=0.021)return false;
+            depth=depth>0.051?0.05:0.02;
+            layer.levels={static_cast<int>(std::llround(depth*100.0))};
+            layer.visited.clear();volume=G20VolumeCursor{};cursor=0;
+            lateral_queue.clear();lateral_cell.reset();lateral_neighbor=0;
+            perimeter_started=false;upper_faces.clear();
+            rock_edges=physical_edges=lateral_columns=0;
+            state="PENDING_SMALLER_BAND";return true;
+        };
+        for(std::size_t work=0;work<280;++work){
+            if(!lateral_cell){
+                if(lateral_queue.empty())break;
+                lateral_cell=lateral_queue.front();lateral_queue.pop_front();
+                lateral_neighbor=0;
+            }
+            if(lateral_neighbor>=dirs.size()){lateral_cell.reset();continue;}
+            const auto c=*lateral_cell,d=dirs[lateral_neighbor];
+            const DomainCell n{c.x+d.x,0,c.z+d.z};
+            if(layer.visited.contains(n)){++lateral_neighbor;continue;}
+            const Vec3 p=layer.world(c),q=layer.world(n);
+            bool open=true;
+            const int steps=std::max(1,static_cast<int>(std::ceil(spacing/0.0625)));
+            for(int i=1;i<=steps;++i){
+                const auto v=cache.at(p+(q-p)*(static_cast<double>(i)/steps),rev,sdf);
+                if(!v)return pause();
+                if(*v<=g20_cut_margin){open=false;break;}
+            }
+            if(!open){++rock_edges;++lateral_neighbor;continue;}
+            if(cert.virtual_partition&&g20_tile_of(p)!=g20_tile_of(q)){
+                // This is a virtual boundary, not a sill. Flow/merge
+                // remains subject to reciprocal known wet sections.
+                upper_faces.push_back({{p.x,p.y,p.z},{q.x,q.y,q.z},
+                    base_top,base_top+depth});
+                ++lateral_neighbor;continue;
+            }
+            if(g21_existing_spill_crossing(cert,p,q,spacing)){
+                ++physical_edges;++lateral_neighbor;continue;
+            }
+            // A new bank cell may be credited only if the lower band
+            // contributed no positive certified volume at this position.
+            // Reuse the exact G20 quadrature, not a radial wall or a
+            // fabricated bottom. A previously owned column interrupted
+            // by rock cannot reconnect above the obstruction.
+            bool bank=false;
+            if(!prior_columns.contains(n)){
+                const Vec3 old{q.x,base_top-g20_cut_margin,q.z};
+                const auto v=cache.at(old,rev,sdf);
+                if(!v)return pause();
+                if(*v<=g20_cut_margin)bank=true;
+                else{
+                    double old_volume=0;
+                    const double old_depth=std::max(0.0,old.y-cert.capacity[cert.capacity.size()-2].head_m);
+                    for(double dx:{-0.25,0.25})for(double dz:{-0.25,0.25}){
+                        double clearance=*v;
+                        for(double x:{-0.25,0.0,0.25})for(double z:{-0.25,0.0,0.25}){
+                            const auto value=cache.at(old+Vec3{(dx+x)*spacing,0,(dz+z)*spacing},rev,sdf);
+                            if(!value)return pause();
+                            clearance=std::min(clearance,*value);
+                        }
+                        old_volume+=spacing*spacing*0.25*std::clamp(
+                            clearance-g20_cut_margin,0.0,old_depth)*1000.0;
+                    }
+                    bank=old_volume<=1e-8;
+                }
+            }
+            if(bank){
+                // This is a geometric work limit, NOT a retained wall.
+                // The unresolved band is never committed on exhaustion.
+                if(layer.visited.size()>=layer.max_nodes){
+                    state="PENDING_LATERAL_WORK_LIMIT";blocked=true;return false;
+                }
+                if(layer.visited.insert(n).second){
+                    lateral_queue.push_back(n);++lateral_columns;
+                }
+                ++lateral_neighbor;continue;
+            }
+            // A known-free lateral crossing into unowned lower space is
+            // evidence against the old vertical-column-only assumption.
+            // It needs a new physical escape or a separate retained
+            // certificate; neither is inferred from an open air sample.
+            escape_from=p;escape_to=q;
+            if(smaller())return false;
+            state="PENDING_LATERAL_ESCAPE_OR_OWNER";blocked=true;return false;
+        }
+        if(lateral_cell||!lateral_queue.empty()){state="PENDING_LATERAL_WORK";return false;}
         if(!volume.advance(layer,0,rev,sdf,cache)){
             state=cache.pending_unknown()?"PENDING_UNKNOWN":cache.pending_budget()?"PENDING_BUDGET":"PENDING_VOLUME_WORK";
             return false;
@@ -405,12 +529,7 @@ struct G21SurchargeWork {
         if(volume.litres.empty()||std::floor(volume.litres.front()+1e-8)<1.0){
             // Retry a smaller numerical band before declaring no certified
             // space. The previous prefix is unchanged, not a solid wall.
-            if(depth>0.021){
-                depth=depth>0.051?0.05:0.02;
-                layer.levels={static_cast<int>(std::llround(depth*100.0))};
-                layer.visited.clear();volume=G20VolumeCursor{};cursor=0;
-                state="PENDING_SMALLER_BAND";return false;
-            }
+            if(smaller())return false;
             state="NO_POSITIVE_UPPER_BAND";blocked=true;return false;
         }
         ready=true;state="EXTENSION_PROVED";
@@ -435,6 +554,7 @@ struct G21SurchargeWork {
         volume.commit(layer,cert);
         cert.spill_head_m=sill;cert.physical_sill=true;cert.open_boundary=true;
         cert.state=old_state;cert.connected_cells+=old_cells;
+        cert.virtual_faces.insert(cert.virtual_faces.end(),upper_faces.begin(),upper_faces.end());
     }
 };
 

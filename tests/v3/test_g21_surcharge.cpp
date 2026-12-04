@@ -35,6 +35,42 @@ static void supply_head_intake(){
     assert(g21_intake_energy_limit(receiver,p)==1200);
     std::cout<<"G21_SUPPLY_HEAD_INTAKE_PASS\\n";
 }
+static void lateral_escape_and_bank(){
+    using sandbox::fluids::DomainCertificate;
+    DomainCertificate cert;cert.state="r14_spill_bounded";
+    cert.physical_sill=true;cert.open_boundary=true;
+    cert.bottom_m=0;cert.top_m=0.2;cert.spill_head_m=0.1;
+    cert.capacity={{0,0},{0.2,10}};
+    cert.slices.push_back({0.2,10,{{0.0,0.0}}});
+    auto open=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return p.y+0.10*p.x;
+    };
+    RevisionCache cache(7);G21SurchargeWork escape;
+    for(int i=0;i<100&&!escape.blocked;++i){
+        cache.next_frame(1800);
+        assert(!escape.advance(cert,{0,0,0},g20_horizontal_spacing,7,open,cache));
+    }
+    assert(escape.blocked&&escape.state=="PENDING_LATERAL_ESCAPE_OR_OWNER");
+    assert(cert.capacity.back().litres==10);
+    // A real bank rises from the old basin, exposing a new connected
+    // column only above the old cut; high surrounding rock contains it.
+    auto bank=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=8)return std::nullopt;
+        const double floor=p.x>0.18?0.21:0;
+        return std::min({p.y-floor,p.x+0.25,0.65-p.x,0.24-std::abs(p.z)});
+    };
+    RevisionCache next(8);G21SurchargeWork growth;bool ready=false;
+    for(int i=0;i<100&&!ready;++i){
+        next.next_frame(1800);
+        ready=growth.advance(cert,{0,0,0},g20_horizontal_spacing,8,bank,next);
+    }
+    assert(ready&&growth.lateral_columns>0&&growth.rock_edges>0);
+    auto extended=cert;growth.commit(extended);
+    assert(extended.slices.back().centers_xz.size()>cert.slices.back().centers_xz.size());
+    assert(r14_same_retained_prefix(cert,extended));
+    std::cout<<"G21_LATERAL_ESCAPE_BANK_PASS columns="<<growth.lateral_columns<<"\\n";
+}
 static void long_capacity_curve(){
     sandbox::fluids::DomainCertificate cert;
     cert.state="r14_spill_bounded";cert.physical_sill=true;cert.open_boundary=true;
@@ -43,9 +79,14 @@ static void long_capacity_curve(){
     cert.slices.push_back({0.1,14,{{0.0,0.0}}});
     const auto seed=cert;
     RevisionCache cache(7);
+    // The old all-air fixture falsely exercised an unsupported tower.
+    // A deep, physically walled shaft with a low rock-roofed side passage
+    // tests >256 bands without requiring an uncontained column to pass.
     const auto clear=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
         if(rev!=7)return std::nullopt;
-        return p.y+1.0;
+        const double shaft=std::min({p.y+1.0,0.24-std::abs(p.x),0.24-std::abs(p.z)});
+        const double low_passage=std::min({p.x,p.y+0.15,0.085-p.y,0.10-std::abs(p.z)});
+        return std::max(shaft,low_passage);
     };
     for(int i=0;i<320;++i){
         G21SurchargeWork work;
@@ -284,6 +325,7 @@ static void recertify_edited_surplus(){
 int main(){
 #ifdef G21_CANDIDATE
     supply_head_intake();
+    lateral_escape_and_bank();
     long_capacity_curve();
     shallow_mouths_and_cold();
     certified_extension();
