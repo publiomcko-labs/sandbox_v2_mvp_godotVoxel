@@ -9,40 +9,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native-ready:
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    outputs:
-      artifact_id: ${{ steps.ready.outputs.artifact_id }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Require the exact successful Native build, without rebuilding
-        id: ready
-        shell: bash
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions/runs/47225332338"
-          test "$(gh api "$api" --jq .head_sha)" = "d4df8fd3e09cc9a85f8262bff661a02fa266e0eb"
-          for n in $(seq 1 300); do
-            state="$(gh api "$api/jobs?per_page=100" --jq '.jobs[] | select(.name=="native-windows") | .status + ":" + (.conclusion // "")')"
-            if [[ "$state" == "completed:success" ]]; then
-              artifact="$(gh api "$api/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="rpl2-windows-native" and .expired==false) | .id')"
-              if [[ -n "$artifact" ]]; then
-                echo "G21_NATIVE_ARTIFACT_READY=$artifact"
-                echo "artifact_id=$artifact" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            elif [[ "$state" == completed:* ]]; then
-              echo "Pinned Native failed: $state"
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "Pinned Native artifact not available"
-          exit 1
   compare:
-    needs: native-ready
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 20
     strategy:
@@ -51,8 +18,8 @@ jobs:
       matrix:
         include:
           - mode: candidate
-            sha: d4df8fd3e09cc9a85f8262bff661a02fa266e0eb
-            run: 47225332338
+            sha: 2f0cdf934eba101bf9ae7a0ed8cb45ec1aa4524e
+            run: 47242095794
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,8 +53,9 @@ jobs:
             Write-Host "G21_HOOK_ZONE_PRESENT=$($null -ne $zone)"
           }
           $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
           $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '37B674CF297451D9A46F3B36DE5E9867C5999053D59B85662864C447D52C6188' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dest) $dest -Force

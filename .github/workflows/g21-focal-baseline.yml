@@ -67,7 +67,7 @@ jobs:
           $h='../g21-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
           Copy-Item "$h/godot/tests/rpl3_g21_focal.gd" 'godot/tests/rpl3_g21_focal.gd'
           Copy-Item "$h/scripts/g21-focal.ps1" 'scripts/g21-focal.ps1'
-          if((git hash-object --path=godot/tests/rpl3_g21_focal.gd godot/tests/rpl3_g21_focal.gd) -ne '8856c9cf83a76b10dd7a2b91e433ba45d1c34c4a'){throw 'Baseline fixture blob mismatch'}
+          if((git hash-object --path=godot/tests/rpl3_g21_focal.gd godot/tests/rpl3_g21_focal.gd) -ne 'c95ffea327714bc9193ffa6d66b8eefcf81d8c0d'){throw 'Baseline fixture blob mismatch'}
           if((git hash-object --path=scripts/g21-focal.ps1 scripts/g21-focal.ps1) -ne '6fc85032cd2d7f62798f7e3adde3f9f437a86132'){throw 'Baseline launcher blob mismatch'}
           Write-Host 'G21_HISTORICAL_NATIVE_ARTIFACT=15769877482'
           $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_focal.gd' -Algorithm SHA256).Hash

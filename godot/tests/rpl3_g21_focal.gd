@@ -215,21 +215,41 @@ func _run()->void:
     event.pressed=true
     runtime.call("_input",event)
     await _shot("g21-saturated-F10")
-    # Close the *actual* physical primary mouths with ordinary rock brush
-    # additions. No solver gate or injected source is used.
+    # Seal the already certified feeder line upstream of the occupied
+    # parcel emitter. The historical wet-edit guard must remain intact.
+    # The fixed X=96 plane is outside the primary lake and upstream of
+    # both physical outlets near X=99.4. Derive the crossing of each
+    # actual certified line and prove open->solid with ordinary brushes.
     var before_close:Dictionary=_snap()
     var mouths:Array[Vector3]=[]
     for o:Dictionary in before_close.get("openings",[]):
-        if String(o.get("source",""))==String(before_close.get("primary_owner","")) and int(o.get("emitted_litres",0))>0:
-            mouths.append(o.get("throat",Vector3.ZERO))
-            mouths.append(o.get("exit",Vector3.ZERO))
+        if String(o.get("source",""))!=String(before_close.get("primary_owner","")) or int(o.get("emitted_litres",0))<=0:
+            continue
+        var throat:Vector3=o.get("throat",Vector3.ZERO)
+        var exit:Vector3=o.get("exit",Vector3.ZERO)
+        var direction:Vector3=(exit-throat).normalized()
+        if direction.x<0.5 or throat.x<97.5:
+            _finish("G21_CLOSURE_FEEDER_GEOMETRY",42)
+            return
+        var at:Vector3=throat+direction*((96.0-throat.x)/direction.x)
+        mouths.append(at)
     report["g21_closure_positions"]=mouths
-    if mouths.is_empty():
+    if mouths.size()<2:
         _finish("G21_NO_SOURCE_MOUTH",42)
         return
+    report["g21_closure_sdf"]=[]
     for at:Vector3 in mouths:
+        var prior:Dictionary=_probe(at)
+        if prior.is_empty() or float(prior.get("sdf",-1.0))<=0.0:
+            _finish("G21_CLOSURE_FEEDER_NOT_OPEN",43)
+            return
         if not await _seal(at):
             _finish("G21_SOURCE_SEAL_EDIT",43)
+            return
+        var after:Dictionary=_probe(at)
+        report["g21_closure_sdf"].append({"at":at,"before":prior,"after":after})
+        if after.is_empty() or float(after.get("sdf",1.0))>=0.0:
+            _finish("G21_CLOSURE_FEEDER_NOT_SOLID",43)
             return
     await _move(Vector3(107,18,35),60)
     var closed:Dictionary=_snap()
