@@ -46,7 +46,7 @@ struct G20MergeReceipt {
     Id owner_a,owner_b,material;
     std::uint64_t revision=0,geometry_revision_a=0,geometry_revision_b=0;
     double head_a=0,head_b=0,wet_area_m2=0,merged_head=0;
-    Litres litres_a=0,litres_b=0,merged_litres=0,merged_capacity=0,direct_before=0;
+    Litres litres_a=0,litres_b=0,merged_litres=0,merged_capacity=0,direct_before=0,displaced_litres=0;
     std::size_t sections=0,wet_sections=0,probes=0,owners_before=0,owners_after=0;
 };
 struct G20AreaProof {

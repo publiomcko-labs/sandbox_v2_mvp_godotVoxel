@@ -163,6 +163,7 @@ struct MotionReport {
     std::size_t reservoir_ticks=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
+struct TopologyRelease {Id debit;Opening mouth;Parcel parcel;};
 class MotionCore {
 public:
     explicit MotionCore(Core& owner):core_(owner){}
@@ -941,6 +942,42 @@ public:
             prior->second.phase==MotionPhase::SuspendedUnknown||
             prior->second.phase==MotionPhase::TerrainConflict))
             return RelayState::Invalid;
+        Parcel candidate;
+        const auto verdict=prepare_relay(original,o,from,to,r.head(),revision,
+                                         occupied,sdf,exterior,candidate);
+        if(verdict!=RelayState::Accepted)return verdict;
+        const auto total=add_exact(topology_remap?runtime.topology_remap_litres:runtime.relay_litres,candidate.litres);
+        if(static_input){
+            const Litres owned=add_exact(core_.owned_parcels_.at(candidate.material),candidate.litres);
+            // No moving input exists for a static interface or topology edit.
+            // Create one owner only after the SAME exterior/body/occupancy proof.
+            // A failed trial never debits a finite owner or consumes an ID.
+            core_.parcels_.push_back(candidate);
+            debit->litres-=candidate.litres;
+            core_.owned_parcels_.at(candidate.material)=owned;
+            ++core_.next_parcel_id_;
+            core_.wake_source(static_from);
+        }else{
+            occupied.erase(original);
+            core_.parcels_[index]=candidate;
+        }
+        occupied.insert(candidate);
+        MotionState reset;reset.last_relay_tick=motion_tick_;
+        states_.insert_or_assign(original.id,std::move(reset));
+        if(topology_remap){runtime.topology_remap_litres=total;++runtime.topology_remap_parcels;}
+        else{runtime.relay_litres=total;++runtime.relayed_parcels;}
+        return RelayState::Accepted;
+    }
+
+    // Shared geometry-only relay proof. Staging an actual topology change
+    // can use the new certificate without mutating the old owners.
+    template<class Sampler,class Exterior>
+    static RelayState prepare_relay(const Parcel& original,const Opening& o,
+            Vec3 from,Vec3 to,double head,std::uint64_t revision,
+            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed){
+        if(!from.finite()||!to.finite()||(to-from).norm()>5.0||
+           !std::isfinite(head)||head+1e-8<o.sill_m)
+            return RelayState::Invalid;
         Opening crossing=o;
         crossing.throat=from;crossing.exit=to;
         crossing.outward=normalized_or(to-from,normalized_or(o.outward));
@@ -967,42 +1004,23 @@ public:
             }
             if(!occupied.clear_for_ellipsoid(candidate,{original.id}))
                 return RelayState::Occupied;
-            const double drop=std::max(0.0,r.head()-candidate.position_m.y);
+            const double drop=std::max(0.0,head-candidate.position_m.y);
             candidate.velocity_mps=dir*(o.coefficient*std::sqrt(2*gravity_mps2*drop));
-            candidate.energy_head_m=std::max(r.head(),candidate.position_m.y);
+            candidate.energy_head_m=std::max(head,candidate.position_m.y);
             candidate.terrain_revision=revision;
             if(candidate.relay_origin_opening.empty())
                 candidate.relay_origin_opening=original.source_opening;
-            candidate.source_opening=outlet_id;
+            candidate.source_opening=o.id;
             ++candidate.relay_hops;
-            const auto total=add_exact(topology_remap?runtime.topology_remap_litres:runtime.relay_litres,candidate.litres);
-            if(static_input){
-                const Litres owned=add_exact(core_.owned_parcels_.at(candidate.material),candidate.litres);
-                // No moving input exists for a static interface or topology edit.
-                // Create one owner only after the SAME exterior/body/occupancy proof.
-                // A failed trial never debits a finite owner or consumes an ID.
-                core_.parcels_.push_back(candidate);
-                debit->litres-=candidate.litres;
-                core_.owned_parcels_.at(candidate.material)=owned;
-                ++core_.next_parcel_id_;
-                core_.wake_source(static_from);
-            }else{
-                occupied.erase(original);
-                core_.parcels_[index]=candidate;
-            }
-            occupied.insert(candidate);
-            MotionState reset;reset.last_relay_tick=motion_tick_;
-            states_.insert_or_assign(original.id,std::move(reset));
-            if(topology_remap){runtime.topology_remap_litres=total;++runtime.topology_remap_parcels;}
-            else{runtime.relay_litres=total;++runtime.relayed_parcels;}
+            placed=std::move(candidate);
             return RelayState::Accepted;
         };
         // Preserve exact dimensions first. Only physical failure permits
         // a same-volume, section-shaped deformation (no fragmentation).
         auto result=trial(original.half_axes_m);
         if(result!=RelayState::Solid)return result;
-        const auto shaped=Core::make_parcel(crossing,r.material,original.litres,
-                                           0.0,r.head(),revision).half_axes_m;
+        const auto shaped=Core::make_parcel(crossing,original.material,original.litres,
+                                           0.0,head,revision).half_axes_m;
         Vec3 axes=shaped;
         if(std::abs(dir.z)>std::abs(dir.x)&&std::abs(dir.z)>=std::abs(dir.y))
             axes={shaped.y,shaped.z,shaped.x};
@@ -1010,6 +1028,80 @@ public:
             axes={shaped.y,shaped.x,shaped.z};
         if(std::max({axes.x,axes.y,axes.z})>2.0)return result;
         return trial(axes);
+    }
+
+
+    template<class Sampler,class Exterior>
+    RelayState stage_topology_release(const Id& debit,Opening mouth,
+            Vec3 from,Vec3 to,double head,Litres litres,std::uint64_t rev,
+            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,
+            std::vector<TopologyRelease>& plan){
+        if(litres<=0||plan.size()>=core_.max_parcels_-core_.parcels_.size()||
+           !mouth.wet_connection_certified||mouth.terrain_revision!=rev)
+            return RelayState::Invalid;
+        const auto donor=core_.reservoirs_.find(debit);
+        const auto receiver=core_.reservoirs_.find(mouth.source);
+        if(donor==core_.reservoirs_.end()||receiver==core_.reservoirs_.end()||
+           donor->second.kind!=ReservoirKind::Finite||
+           receiver->second.kind!=ReservoirKind::Finite||
+           donor->second.material!=receiver->second.material||
+           donor->second.terrain_revision>rev)return RelayState::Invalid;
+        Litres already=0;
+        for(const auto& p:plan)if(p.debit==debit)already=add_exact(already,p.parcel.litres);
+        if(litres>donor->second.litres-already)return RelayState::Invalid;
+        const double radius=equivalent_radius(litres);
+        if(radius>2.0)return RelayState::Solid;
+        Parcel original=Core::make_parcel(mouth,donor->second.material,litres,0,head,rev);
+        original.id=core_.next_parcel_id_+plan.size();
+        mouth.id=mouth.source+":remap:"+std::to_string(original.id);
+        original.source_opening.clear();original.relay_origin_owner=debit;
+        original.half_axes_m={radius,radius,radius};
+        Parcel placed;
+        const auto verdict=prepare_relay(original,mouth,from,to,head,rev,occupied,sdf,exterior,placed);
+        if(verdict!=RelayState::Accepted)return verdict;
+        occupied.insert(placed);
+        plan.push_back({debit,std::move(mouth),std::move(placed)});
+        return RelayState::Accepted;
+    }
+    // The caller must have proved ALL excess placements for the new
+    // component shares. No capacity or ledger mutation precedes that proof.
+    void commit_topology_releases(const std::vector<TopologyRelease>& plan){
+        require(plan.size()<=core_.max_parcels_-core_.parcels_.size(),"topology release slots");
+        std::map<Id,Litres> debit;
+        for(std::size_t i=0;i<plan.size();++i){
+            const auto& p=plan[i];
+            require(p.parcel.id==core_.next_parcel_id_+i&&
+                p.parcel.source_opening==p.mouth.id&&
+                !core_.outlets_.contains(p.mouth.id)&&
+                core_.reservoirs_.contains(p.mouth.source)&&
+                p.parcel.litres>0,"stale topology release");
+            core_.validate_opening(p.mouth);
+            const auto& donor=core_.reservoirs_.at(p.debit);
+            require(donor.kind==ReservoirKind::Finite&&donor.material==p.parcel.material,
+                "invalid topology release debit");
+            debit[p.debit]=add_exact(debit[p.debit],p.parcel.litres);
+        }
+        for(const auto& [id,volume]:debit)
+            require(core_.reservoirs_.at(id).litres>=volume,"topology release mass");
+        for(const auto& p:plan){
+            core_.add_opening(p.mouth);
+            // Historical physical leg: active outlets are installed from
+            // the new component certificate by the topology transaction.
+            core_.close_opening(p.mouth.id);
+            auto& runtime=core_.outlets_.at(p.mouth.id);
+            runtime.topology_remap_litres=p.parcel.litres;
+            runtime.topology_remap_parcels=1;
+            core_.parcels_.push_back(p.parcel);
+            core_.owned_parcels_.at(p.parcel.material)=add_exact(
+                core_.owned_parcels_.at(p.parcel.material),p.parcel.litres);
+            MotionState state;state.last_relay_tick=motion_tick_;
+            states_.insert_or_assign(p.parcel.id,std::move(state));
+            ++core_.next_parcel_id_;
+        }
+        for(const auto& [id,volume]:debit){
+            core_.reservoirs_.at(id).litres-=volume;
+            core_.wake_source(id);
+        }
     }
 
     // Conservative split: two safe non-overlapping children, equal velocity

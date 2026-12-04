@@ -335,7 +335,7 @@ inline std::optional<G20JoinedGeometry> g20_join_disjoint_patches(
         // exterior is not now part of another merged patch.
         for(auto proof:p.r14_outlets){
             const auto k=proof.candidate;
-            if(!proof.accepted||proof.flow_area_m2<=0||
+            if(!proof.accepted||proof.flow_area_m2<=0||proof.sill_m>cert.top_m+1e-8||
                k>=p.geometry.spill_edges.size()||k>=p.geometry.spill_exits.size()||
                k>=p.geometry.spill_paths.size())continue;
             const auto& e=p.geometry.spill_exits[k];
@@ -459,7 +459,7 @@ struct Rpl2Report {
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
     Litres absorbed_litres=0,relayed_litres=0,topology_remap_litres=0;
     std::size_t relayed=0,relay_attempts=0;
-    std::size_t relay_index_builds=0,remap_visits=0,remap_pending=0;
+    std::size_t relay_index_builds=0,topology_index_builds=0,remap_visits=0,remap_pending=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
     double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
@@ -749,7 +749,7 @@ public:
         revision_=revision;
         Rpl2Report result;
         refresh_openings(revision,sample);
-        remap_one_dirty_basin(revision,sample);
+        remap_one_dirty_basin(revision,sample,result);
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
         // Select ONE geometrically eligible component, not the first
@@ -1764,7 +1764,8 @@ private:
         return SplitResult::NotSeparated;
     }
     template<class Sampler>
-    void g20_remap_joined(const Id& id,std::uint64_t rev,Sampler&& sdf){
+    void g20_remap_joined(const Id& id,std::uint64_t rev,Sampler&& sdf,
+                          Rpl2Report& report,G21CycleOccupancy& occupied){
         // The old merged certificate remains frozen (and all mouths
         // closed) until each original tile has a new revisioned proof.
         const auto old_parts=g20_merged_patches_.at(id);
@@ -1876,14 +1877,22 @@ private:
             volumes.push_back(share);assigned=add_exact(assigned,share);
         }
         volumes[source_index]=add_exact(volumes[source_index],old_owner.litres-assigned);
+        std::vector<TopologyRelease> releases;
         for(std::size_t i=0;i<owners.size();++i){
-            if(volumes[i]>capacities[i].second.maximum()){
-                // No teleportation across a newly closed wall. Keep the
-                // old litres pending until this component proves more room.
-                for(const auto& patch:owners[i].patches)g20_remap_ready_.erase(patch.id);
-                ++survey_reasons_["g20_patch_remap_capacity_pending"];return;
+            const auto excess=volumes[i]-capacities[i].second.maximum();
+            if(excess<=0)continue;
+            if(!g21_stage_excess(owners[i].basin,capacities[i].second,volumes[i],
+                    id,excess,rev,sdf,occupied,releases)){
+                g21_cancel_releases(occupied,releases);
+                if(!owners[i].basin.geometry.physical_sill){
+                    for(const auto& patch:owners[i].patches)g20_remap_ready_.erase(patch.id);
+                }
+                ++survey_reasons_["g20_patch_remap_capacity_pending"];
+                unknown_remap_retry_[id]=tick_+5;return;
             }
+            volumes[i]-=excess;
         }
+        g21_commit_releases(releases,report);
         core_.repartition_finite_components(id,capacities,volumes,rev);
         g20_remove_interfaces(id);
         for(const auto& outlet:basins_.at(id).outlets){core_.close_opening(outlet);spill_outlet_paths_.erase(outlet);}
@@ -1923,10 +1932,13 @@ private:
         }else ++survey_reasons_["g20_virtual_partition_recertified"];
     }
     template<class Sampler>
-    void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample){
+    void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample,Rpl2Report& report){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
         Id id;
-        for(const auto& candidate:dirty_basins_){
+        auto it=last_dirty_owner_?dirty_basins_.upper_bound(*last_dirty_owner_):dirty_basins_.begin();
+        for(std::size_t n=0;n<dirty_basins_.size();++n){
+            if(it==dirty_basins_.end())it=dirty_basins_.begin();
+            const Id candidate=*it++;
             if(failed_remap_revision_.contains(candidate) &&
                failed_remap_revision_.at(candidate)==rev)continue;
             if(unknown_remap_retry_.contains(candidate) &&
@@ -1934,8 +1946,14 @@ private:
             id=candidate;break;
         }
         if(id.empty())return;
+        last_dirty_owner_=id;
+        // Editing is a pre-motion phase; any newly created parcel must
+        // participate in normal motion. Its occupancy snapshot cannot be
+        // reused after motion changes every position.
+        G21CycleOccupancy occupied;
         if(g20_merged_patches_.contains(id)){
-            g20_remap_joined(id,rev,sample);return;
+            g20_remap_joined(id,rev,sample,report,occupied);
+            report.topology_index_builds=occupied.builds();return;
         }
         auto& b=basins_.at(id);
         auto& stored=core_.reservoir(id);
@@ -1983,20 +2001,39 @@ private:
                 return;
             }
         }
-        if(!valid || cert.capacity.back().litres<stored.litres){
-            // No silent mass deletion and no invented outlet. Retry only on
-            // another edit, not 20 ticks of unchanged known terrain.
+        if(!valid){
             ++survey_reasons_["basin_remap_deferred"];
             if(retained_remap){
-                g20_remap_ready_.erase(id);
-                unknown_remap_retry_[id]=tick_+1;
+                g20_remap_ready_.erase(id);unknown_remap_retry_[id]=tick_+1;
             }else failed_remap_revision_[id]=rev;
             return;
         }
         std::vector<CapacityPoint> points;
-        for(const auto& p:cert.capacity)
-            points.push_back({p.head_m,p.litres});
+        for(const auto& p:cert.capacity)points.push_back({p.head_m,p.litres});
         const Capacity updated(std::move(points));
+        if(updated.maximum()<stored.litres){
+            Basin candidate=b;candidate.geometry=cert;
+            candidate.anchor=progress.geometry.closed.anchor;
+            candidate.bottom_m=cert.bottom_m;candidate.spacing_m=survey.spacing_m;
+            candidate.revision=rev;candidate.r14_outlets=survey.candidates;
+            candidate.g20=progress.diagnostic(witness);index_certified_basin(candidate);
+            std::vector<TopologyRelease> releases;
+            if(!g21_stage_excess(candidate,updated,stored.litres,id,
+                   stored.litres-updated.maximum(),rev,sample,occupied,releases)){
+                g21_cancel_releases(occupied,releases);
+                report.topology_index_builds=occupied.builds();
+                ++survey_reasons_["basin_remap_deferred"];
+                if(cert.physical_sill){
+                    survey.domain=cert;g20_remap_ready_.insert_or_assign(id,std::move(survey));
+                    unknown_remap_retry_[id]=tick_+5;
+                }else if(retained_remap){
+                    g20_remap_ready_.erase(id);unknown_remap_retry_[id]=tick_+1;
+                }else failed_remap_revision_[id]=rev;
+                return;
+            }
+            g21_commit_releases(releases,report);
+            report.topology_index_builds=occupied.builds();
+        }
         // Terrain removal may join independent static owners. Compute an
         // equilibrium at the REAL joined C(h), never merge on proximity or
         // on a now-dry passage. If the new certificate cannot hold both
@@ -2277,7 +2314,8 @@ private:
     }
     template<class Sampler>
     bool g20_merge_virtual_pair(const G20LinkKey& key,std::uint64_t rev,
-            const r14::G20AreaProof& proof,std::size_t sections,Sampler&& sdf){
+            const r14::G20AreaProof& proof,std::size_t sections,Sampler&& sdf,
+            Rpl2Report& report,G21CycleOccupancy& occupied){
         // Caller already proved the mutually submerged section at both
         // current heads. Merge is an atomic topology event, not flow.
         auto& a=basins_.at(key.first);auto& b=basins_.at(key.second);
@@ -2299,8 +2337,7 @@ private:
         for(const auto& k:joined->domain.capacity)points.push_back({k.head_m,k.litres});
         Capacity capacity(std::move(points));
         const Litres total=add_exact(ra.litres,rb.litres);
-        if(total>capacity.maximum()){++survey_reasons_["g20_merge_capacity_pending"];return false;}
-        if(capacity.head(total)+0.002<std::min(ra.head(),rb.head())){
+        if(total<=capacity.maximum()&&capacity.head(total)+0.002<std::min(ra.head(),rb.head())){
             ++survey_reasons_["g20_merge_head_incompatible"];return false;
         }
         const Id survivor=key.first,donor=key.second;
@@ -2313,6 +2350,19 @@ private:
         receipt.litres_a=ra.litres;receipt.litres_b=rb.litres;
         receipt.direct_before=g20_direct_litres_;
         receipt.owners_before=basins_.size();
+        std::vector<TopologyRelease> releases;
+        if(total>capacity.maximum()){
+            Basin candidate=a;g20_apply_joined(candidate,*joined,rev);
+            const Litres excess=total-capacity.maximum();
+            const Litres debit_a=std::min(excess,ra.litres);
+            if(!g21_stage_excess(candidate,capacity,total,survivor,debit_a,rev,sdf,occupied,releases)||
+               !g21_stage_excess(candidate,capacity,total,donor,excess-debit_a,rev,sdf,occupied,releases)){
+                g21_cancel_releases(occupied,releases);
+                ++survey_reasons_["g20_merge_capacity_pending"];return false;
+            }
+            g21_commit_releases(releases,report);
+            receipt.displaced_litres=excess;
+        }
         std::map<Id,r14::G20RuntimeCertificate> pending;
         for(const auto& id:{survivor,donor}){
             if(auto it=g20_merged_progress_.find(id);it!=g20_merged_progress_.end()){
@@ -2354,7 +2404,8 @@ private:
         receipt.merged_capacity=merged.capacity.maximum();
         receipt.owners_after=basins_.size();
         require(receipt.owners_before==receipt.owners_after+1,"virtual merge must retire one owner");
-        require(receipt.merged_litres==total,"virtual merge must conserve litres");
+        require(add_exact(receipt.merged_litres,receipt.displaced_litres)==total,
+                "virtual merge must conserve litres");
         g20_last_merge_=std::move(receipt);
         ++g20_auto_merges_;++survey_reasons_["g20_automatic_virtual_merge"];
         return true;
@@ -2428,7 +2479,7 @@ private:
             link.state="PENDING_UNKNOWN";return;
         }
         if(proof.state!=GeometryState::Free){sleep("DRY_OR_BLOCKED_SECTION");return;}
-        if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf))return;
+        if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf,report,occupied))return;
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         auto& receiver=basins_.at(to.id);
@@ -2529,6 +2580,77 @@ private:
             ++survey_reasons_[reason];
         }
         return false;
+    }
+    // A topology transaction may need to fit into a genuinely smaller
+    // geometric curve, before installing it in Core. Stage the necessary
+    // exclusive moving owners at proved physical mouths. On failure all
+    // staged occupancy is rolled back; the original finite mass is intact.
+    template<class Sampler>
+    bool g21_stage_excess(const Basin& candidate,const Capacity& curve,Litres share,
+            const Id& debit,Litres wanted,std::uint64_t rev,Sampler&& sdf,
+            G21CycleOccupancy& cycle,std::vector<TopologyRelease>& plan){
+        if(wanted<=0)return true;
+        const auto& cert=candidate.geometry;
+        if(!cert.certified()||!cert.physical_sill)return false;
+        const double head=curve.head(std::min(share,curve.maximum()));
+        for(const auto& proof:candidate.r14_outlets){
+            if(wanted<=0)break;
+            const auto i=proof.candidate;
+            if(!proof.accepted||proof.flow_area_m2<=0||proof.flow_width_m<=0||
+               proof.sill_m>head+1e-8||i>=cert.spill_edges.size()||
+               i>=cert.spill_paths.size())continue;
+            const auto& chain=cert.spill_paths[i];
+            if(chain.size()<2||chain.size()>8192)continue;
+            // Revalidate the actual path once for this exceptional topology
+            // transaction, using the original G20 sampled clearance policy.
+            bool known=true;
+            for(std::size_t k=1;k<chain.size()&&known;++k){
+                const Vec3 a{chain[k-1][0],proof.flow_y,chain[k-1][2]};
+                const Vec3 z{chain[k][0],proof.flow_y,chain[k][2]};
+                const double length=(z-a).norm();
+                if(!std::isfinite(length)||length>5.0){known=false;break;}
+                const int count=std::max(1,static_cast<int>(std::ceil(length/.0625)));
+                for(int j=0;j<=count;++j)
+                    if(known_clear(a+(z-a)*(static_cast<double>(j)/count),.09,rev,sdf)!=GeometryState::Free){
+                        known=false;break;
+                    }
+            }
+            if(!known)continue;
+            Opening o;o.id=candidate.id+":remap:staged";o.source=candidate.id;
+            o.kind=OpeningKind::Overflow;o.terrain_revision=rev;o.sill_m=proof.sill_m;
+            const auto& e=cert.spill_edges[i];
+            o.throat={e[0],proof.flow_y,e[2]};o.exit={e[3],proof.flow_y,e[5]};
+            o.outward=normalized_or(o.exit-o.throat);o.area_m2=proof.flow_area_m2;
+            o.weir_width_m=proof.flow_width_m;o.wet_connection_certified=true;
+            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
+            const Vec3 from{a[0],proof.flow_y,a[2]},to{z[0],proof.flow_y,z[2]};
+            auto exterior=[&](const Parcel& p){
+                return crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
+                    !inside_connected(candidate,p.position_m,.8);
+            };
+            // Bound by representation geometry, not hydraulic Q. One
+            // proven placement per mouth in this atomic topology event.
+            for(Litres volume=std::min<Litres>(wanted,33510);volume>0;volume/=2){
+                const auto verdict=motion_.stage_topology_release(debit,o,from,to,head,volume,
+                    rev,cycle.get(core_),sdf,exterior,plan);
+                if(verdict==RelayState::Accepted){wanted-=volume;break;}
+                if(verdict!=RelayState::Solid&&verdict!=RelayState::Occupied)break;
+            }
+        }
+        return wanted==0;
+    }
+    void g21_cancel_releases(G21CycleOccupancy& cycle,std::vector<TopologyRelease>& plan){
+        for(const auto& release:plan)cycle.get(core_).erase(release.parcel);
+        plan.clear();
+    }
+    void g21_commit_releases(const std::vector<TopologyRelease>& plan,Rpl2Report& report){
+        if(plan.empty())return;
+        motion_.commit_topology_releases(plan);
+        for(const auto& release:plan){
+            report.topology_remap_litres=add_exact(report.topology_remap_litres,release.parcel.litres);
+            confirmed_departure_.insert(release.parcel.id);
+            ++survey_reasons_["g21_topology_capacity_release"];
+        }
     }
     template<class Sampler>
     Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
@@ -2732,6 +2854,7 @@ private:
     std::map<Id,Litres> r14_uncrossed_litres_;
     std::set<Id> dirty_basins_;
     G21RemapQueue g21_remap_queue_;
+    std::optional<Id> last_dirty_owner_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;

@@ -460,6 +460,7 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["relay_count"]=static_cast<int64_t>(state_->rpl_report.relayed);
         d["relay_attempts"]=static_cast<int64_t>(state_->rpl_report.relay_attempts);
         d["relay_index_builds"]=static_cast<int64_t>(state_->rpl_report.relay_index_builds);
+        d["topology_index_builds"]=static_cast<int64_t>(state_->rpl_report.topology_index_builds);
         d["relay_remap_visits"]=static_cast<int64_t>(state_->rpl_report.remap_visits);
         d["relay_remap_pending"]=static_cast<int64_t>(state_->rpl_report.remap_pending);
         d["suspended"]=static_cast<int64_t>(
@@ -917,6 +918,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             last_merge["litres_a"]=static_cast<int64_t>(m->litres_a);
             last_merge["litres_b"]=static_cast<int64_t>(m->litres_b);
             last_merge["merged_litres"]=static_cast<int64_t>(m->merged_litres);
+            last_merge["displaced_litres"]=static_cast<int64_t>(m->displaced_litres);
             last_merge["merged_capacity"]=static_cast<int64_t>(m->merged_capacity);
             last_merge["merged_head_m"]=m->merged_head;
             last_merge["direct_before_litres"]=static_cast<int64_t>(m->direct_before);
