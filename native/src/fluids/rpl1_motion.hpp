@@ -981,29 +981,41 @@ public:
         Opening crossing=o;
         crossing.throat=from;crossing.exit=to;
         crossing.outward=normalized_or(to-from,normalized_or(o.outward));
-        const auto entrance=Core::check_entrance(crossing,revision,sdf);
-        if(entrance==GeometryState::Unknown)return RelayState::Unknown;
-        if(entrance!=GeometryState::Free)return RelayState::Solid;
         const Vec3 dir=crossing.outward;
-        auto trial=[&](Vec3 axes)->RelayState{
+        std::optional<GeometryState> entrance;
+        // The same certified exterior section has more than one legal
+        // local receiving pose. Never repeat expensive SDF sweeps for
+        // an occupied destination; occupancy changes after each relay.
+        // The extension is bounded by the physical exterior profile
+        // (1.5m), not by incoming flow or a hydraulic Q limit.
+        bool any_occupied=false,any_solid=false,any_internal=false,any_unknown=false;
+        auto trial=[&](Vec3 axes,double extra,double lower)->RelayState{
             Parcel candidate=original;
             candidate.half_axes_m=axes;
             candidate.forward=dir;
             const double extent=std::sqrt(
                 std::pow(dir.x*axes.x,2)+std::pow(dir.y*axes.y,2)+
                 std::pow(dir.z*axes.z,2));
-            candidate.position_m=to+dir*(extent+0.15);
+            candidate.position_m=to+dir*(extent+0.15+extra);
+            candidate.position_m.y-=lower;
             if(!exterior(candidate))return RelayState::Internal;
+            if(!occupied.clear_for_ellipsoid(candidate,{original.id}))
+                return RelayState::Occupied;
+            if(!entrance)entrance=Core::check_entrance(crossing,revision,sdf);
+            if(*entrance==GeometryState::Unknown)return RelayState::Unknown;
+            if(*entrance!=GeometryState::Free)return RelayState::Solid;
+            // Reject a physically impossible endpoint before sweeping.
+            auto state=body_state(candidate,candidate.position_m,revision,sdf,0.003);
+            if(state==GeometryState::Unknown)return RelayState::Unknown;
+            if(state!=GeometryState::Free)return RelayState::Solid;
             const double travel=(candidate.position_m-to).norm();
             const int intervals=std::max(1,static_cast<int>(std::ceil(travel/0.08)));
-            for(int j=0;j<=intervals;++j){
+            for(int j=0;j<intervals;++j){
                 const Vec3 at=to+(candidate.position_m-to)*(static_cast<double>(j)/intervals);
-                const auto state=body_state(candidate,at,revision,sdf,0.003);
+                state=body_state(candidate,at,revision,sdf,0.003);
                 if(state==GeometryState::Unknown)return RelayState::Unknown;
                 if(state!=GeometryState::Free)return RelayState::Solid;
             }
-            if(!occupied.clear_for_ellipsoid(candidate,{original.id}))
-                return RelayState::Occupied;
             const double drop=std::max(0.0,head-candidate.position_m.y);
             candidate.velocity_mps=dir*(o.coefficient*std::sqrt(2*gravity_mps2*drop));
             candidate.energy_head_m=std::max(head,candidate.position_m.y);
@@ -1015,19 +1027,58 @@ public:
             placed=std::move(candidate);
             return RelayState::Accepted;
         };
-        // Preserve exact dimensions first. Only physical failure permits
-        // a same-volume, section-shaped deformation (no fragmentation).
-        auto result=trial(original.half_axes_m);
-        if(result!=RelayState::Solid)return result;
-        const auto shaped=Core::make_parcel(crossing,original.material,original.litres,
-                                           0.0,head,revision).half_axes_m;
-        Vec3 axes=shaped;
-        if(std::abs(dir.z)>std::abs(dir.x)&&std::abs(dir.z)>=std::abs(dir.y))
-            axes={shaped.y,shaped.z,shaped.x};
-        else if(std::abs(dir.y)>std::abs(dir.x)&&std::abs(dir.y)>std::abs(dir.z))
-            axes={shaped.y,shaped.x,shaped.z};
-        if(std::max({axes.x,axes.y,axes.z})>2.0)return result;
-        return trial(axes);
+        auto record=[&](RelayState v){
+            any_occupied|=v==RelayState::Occupied;
+            any_solid|=v==RelayState::Solid;
+            any_internal|=v==RelayState::Internal;
+            any_unknown|=v==RelayState::Unknown;
+            return v==RelayState::Accepted;
+        };
+        auto positions=[&](Vec3 axes){
+            if(record(trial(axes,0.0,0.0)))return true;
+            // Extend only on a known, SDF-proved local outlet trajectory.
+            // A lower pose can use real drop, never an invented pressure.
+            if(entrance&&*entrance!=GeometryState::Free)return false;
+            for(double extra:{0.5,1.0,1.5}){
+                if(record(trial(axes,extra,0.0)))return true;
+                if(to.y>head&&record(trial(axes,extra,
+                    std::min(0.3,to.y-head+0.05))))return true;
+            }
+            return false;
+        };
+        // Keep the original body first. Deform only after at least one
+        // real geometric failure, never to escape an occupancy refusal.
+        if(positions(original.half_axes_m))return RelayState::Accepted;
+        if(entrance&&*entrance==GeometryState::Unknown)return RelayState::Unknown;
+        if(entrance&&*entrance==GeometryState::Solid)return RelayState::Solid;
+        if(any_solid){
+            // Large parcels coalesced by ordinary motion need not fit a
+            // narrow circular target birth. A same-volume shallow sheet
+            // is legal if its complete body and local sweep are certified.
+            // Preserve the horizontal aspect ratio; no fragmentation.
+            for(double height:{0.32,0.24,0.16}){
+                if(height>=original.half_axes_m.y)continue;
+                const double scale=std::sqrt(original.half_axes_m.y/height);
+                const Vec3 axes{original.half_axes_m.x*scale,height,
+                                original.half_axes_m.z*scale};
+                if(std::max({axes.x,axes.y,axes.z})<=2.0&&positions(axes))
+                    return RelayState::Accepted;
+            }
+            const auto shaped=Core::make_parcel(crossing,original.material,original.litres,
+                                               0.0,head,revision).half_axes_m;
+            Vec3 axes=shaped;
+            if(std::abs(dir.z)>std::abs(dir.x)&&std::abs(dir.z)>=std::abs(dir.y))
+                axes={shaped.y,shaped.z,shaped.x};
+            else if(std::abs(dir.y)>std::abs(dir.x)&&std::abs(dir.y)>std::abs(dir.z))
+                axes={shaped.y,shaped.x,shaped.z};
+            if(std::max({axes.x,axes.y,axes.z})<=2.0&&positions(axes))
+                return RelayState::Accepted;
+        }
+        if(any_unknown)return RelayState::Unknown;
+        if(any_occupied)return RelayState::Occupied;
+        if(any_solid)return RelayState::Solid;
+        if(any_internal)return RelayState::Internal;
+        return RelayState::Invalid;
     }
 
 

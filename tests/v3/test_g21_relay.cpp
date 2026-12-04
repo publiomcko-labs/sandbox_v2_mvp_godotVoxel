@@ -51,8 +51,14 @@ static void exercise(bool partial){
     assert(c.parcels().front().id==before.id && c.parcels().front().position_m.x==before.position_m.x);
     assert(c.parcels().front().litres==before.litres && c.opening("east").relay_litres==0);
     auto blocker=before;blocker.id=999;blocker.position_m={10+before.half_axes_m.x+.15,1,0};
+    // Block every local outlet pose, not merely the first one.
+    blocker.position_m={11.0,1,0};
+    blocker.half_axes_m={3.0,1.0,1.0};
     occupied.insert(blocker);
-    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,air,outside)==RelayState::Occupied);
+    std::size_t queries=0;
+    auto counted=[&](Vec3 p,std::uint64_t revision){++queries;return air(p,revision);};
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,occupied,counted,outside)==RelayState::Occupied);
+    assert(queries==0); // occupancy refusal never repeats a terrain sweep
     occupied.erase(blocker);
     assert(motion.relay_at(0,"west",west.throat,west.exit,7,occupied,air,outside)==RelayState::Accepted);
     const auto after=c.parcels().front();
@@ -67,6 +73,47 @@ static void exercise(bool partial){
     assert(c.step(.05,7,air).emitted_litres==0);
     std::cout<<"G21_RELAY_ID_PASS partial="<<partial<<" litres="<<after.litres
              <<" cap=1 max_lps=.001 static="<<c.reservoir("B").litres<<"\n";
+}
+static void local_exit_placement(){
+    auto east=mouth("east","B",{10,.30,0},{1,0,0},.16);
+    east.area_m2=.06;east.weir_width_m=.75;
+    Parcel input;input.id=123;input.material="water";input.litres=80;
+    input.source_opening="feed";input.position_m={0,1,0};
+    input.half_axes_m={.40,.12,.40};input.terrain_revision=7;
+    auto outside=[](const Parcel& p){return p.position_m.x>10;};
+    SpatialIndex occupied;Parcel blocker=input;blocker.id=999;
+    blocker.position_m={10.55,.30,0};occupied.insert(blocker);
+    Parcel out;
+    assert(MotionCore::prepare_relay(input,east,east.throat,east.exit,.16,7,
+        occupied,air,outside,out)==RelayState::Accepted);
+    assert(out.id==input.id&&out.litres==80&&out.half_axes_m.x==input.half_axes_m.x);
+    assert(out.position_m.x>10.55&&out.position_m.x<=12.05);
+    occupied.erase(blocker);
+    // A coalesced body in the shallow physical outlet: exact mass and ID,
+    // only deformation, no volume target or forced pressure.
+    input.litres=2180;input.half_axes_m={.895,.65,.895};
+    auto floor=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return p.y-.05;
+    };
+    assert(MotionCore::prepare_relay(input,east,east.throat,east.exit,.16,7,
+        occupied,floor,outside,out)==RelayState::Accepted);
+    assert(out.id==input.id&&out.litres==input.litres&&out.half_axes_m.y<input.half_axes_m.y);
+    assert(std::abs(out.half_axes_m.x*out.half_axes_m.y*out.half_axes_m.z-
+        input.half_axes_m.x*input.half_axes_m.y*input.half_axes_m.z)<1e-10);
+    auto barrier=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min(p.y-.05,10.15-p.x);
+    };
+    assert(MotionCore::prepare_relay(input,east,east.throat,east.exit,.16,7,
+        occupied,barrier,outside,out)!=RelayState::Accepted);
+    auto unknown=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7||p.x>10.15)return std::nullopt;
+        return p.y-.05;
+    };
+    assert(MotionCore::prepare_relay(input,east,east.throat,east.exit,.16,7,
+        occupied,unknown,outside,out)!=RelayState::Accepted);
+    std::cout<<"G21_LOCAL_EXIT_OCCUPANCY_AND_SHALLOW_BODY_PASS\n";
 }
 static void static_relay(){
     Core c(4,4);c.add_material({"water"});
@@ -350,6 +397,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    local_exit_placement();
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();
     G21RuntimeFixture::split_with_reduced_capacity();
