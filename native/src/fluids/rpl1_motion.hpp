@@ -829,6 +829,8 @@ public:
                                        static_cast<double>(total);
                 const double new_share=1.0-old_share;
                 Parcel merged=old;
+                merged.hydraulic_supply_head_m=g21_supply_head(old)*old_share+
+                                                g21_supply_head(proposed)*new_share;
                 merged.litres=total;
                 merged.position_m=old.position_m*old_share+
                                   proposed.position_m*new_share;
@@ -1084,6 +1086,7 @@ public:
         const double a=static_cast<double>(ia->litres)/static_cast<double>(total);
         const double b=1.0-a;
         Parcel merged=*ia;
+        merged.hydraulic_supply_head_m=g21_supply_head(*ia)*a+g21_supply_head(*ib)*b;
         merged.litres=total;
         merged.position_m=ia->position_m*a+ib->position_m*b;
         merged.velocity_mps=ia->velocity_mps*a+ib->velocity_mps*b;
@@ -1176,6 +1179,7 @@ public:
         const double w=static_cast<double>(ia->litres)/total;
         const double v=1.0-w;
         Parcel combined=*ia;
+        combined.hydraulic_supply_head_m=g21_supply_head(*ia)*w+g21_supply_head(*ib)*v;
         combined.litres=total;
         combined.position_m=ia->position_m*w+ib->position_m*v;
         combined.velocity_mps=ia->velocity_mps*w+ib->velocity_mps*v;

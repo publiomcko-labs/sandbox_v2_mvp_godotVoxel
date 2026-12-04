@@ -127,7 +127,30 @@ struct Parcel {
     // Persist the head available at emission; never query the depleted
     // source or its maximum capacity to bound an in-flight parcel.
     double energy_head_m=std::numeric_limits<double>::quiet_NaN();
+    // Independent hydraulic supply ceiling: the actual head at release.
+    // Motion's local pressure/collision model may redistribute mechanical
+    // energy, but it cannot credit a higher static receiving waterline.
+    double hydraulic_supply_head_m=std::numeric_limits<double>::quiet_NaN();
 };
+inline double g21_supply_head(const Parcel& p){
+    if(std::isfinite(p.hydraulic_supply_head_m))return p.hydraulic_supply_head_m;
+    if(std::isfinite(p.energy_head_m))return p.energy_head_m;
+    return p.position_m.y+p.velocity_mps.norm()*p.velocity_mps.norm()/(2.0*gravity_mps2);
+}
+// A passive receiving pool cannot lift its free surface above the head
+// available at the incoming mass's release. This is an upper bound, NOT
+// proof that all launch energy survives motion; contact/geometry still
+// have to pass. No fixed elevation or stress-dependent ceiling.
+inline Litres g21_intake_energy_limit(const Reservoir& receiver,const Parcel& p){
+    const double available=g21_supply_head(p);
+    if(!std::isfinite(available)||receiver.kind!=ReservoirKind::Finite)return 0;
+    if(available<=receiver.head())return 0;
+    auto limit=receiver.capacity.volume_at(available);
+    // volume_at rounds to nearest integer; never round up through the
+    // hydraulic head bound when the capacity is only a few litres.
+    if(limit>0&&receiver.capacity.head(limit)>available)--limit;
+    return std::max<Litres>(0,limit-receiver.litres);
+}
 struct Ledger {
     Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
     bool exact()const{return add_exact(initial,add_exact(injected,-drained))==
@@ -777,6 +800,7 @@ private:
         p.velocity_mps=n*(o.coefficient*
             std::sqrt(2*gravity_mps2*delta));
         p.terrain_revision=revision;
+        p.hydraulic_supply_head_m=source_head;
         p.energy_head_m=std::max(source_head,p.position_m.y+
             p.velocity_mps.norm()*p.velocity_mps.norm()/(2*gravity_mps2));
         return p;

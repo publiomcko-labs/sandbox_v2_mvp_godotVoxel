@@ -54,6 +54,8 @@ struct Basin {
     Litres g21_contact_pending_litres=0;
     Litres g21_previous_capacity=0;
     std::uint64_t g21_extensions=0;
+    std::uint64_t g21_energy_rejected=0;
+    double g21_max_incoming_supply_head_m=-std::numeric_limits<double>::infinity();
     std::string g21_expansion_state="IDLE";
 };
 // One-time geometry index built from the actual SDF-certified connected
@@ -997,6 +999,19 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07))
                     continue;
+                // The static surcharge is hydraulic water, not an air
+                // column. Keep an under-head arrival as a real parcel;
+                // it cannot pump the receiver higher just by being near it.
+                const double supply_head=g21_supply_head(parcel);
+                const Litres energy_limit=surcharge&&!full?
+                    g21_intake_energy_limit(receiver,parcel):parcel.litres;
+                if(surcharge&&(supply_head<=receiver.head()||energy_limit<=0)){
+                    ++basin.g21_energy_rejected;
+                    ++survey_reasons_["g21_intake_insufficient_supply_head"];
+                    continue;
+                }
+                if(surcharge)basin.g21_max_incoming_supply_head_m=
+                    std::max(basin.g21_max_incoming_supply_head_m,supply_head);
                 if(full){
                     // Do not swallow into an unproved volume. The same
                     // visible parcel ID/litres remain mobile until C(h)
@@ -1013,7 +1028,7 @@ public:
                     continue;
                 }
                 const Litres intake=core_.absorb_at(
-                    parcel_index,bid,parcel.litres);
+                    parcel_index,bid,std::min(parcel.litres,energy_limit));
                 if(intake>0){
                     ++result.absorbed;
                     result.absorbed_litres=add_exact(
@@ -1037,7 +1052,9 @@ public:
                         }
                     }else record_arrival(bid,receipt);
                     erased=intake==parcel.litres;
-                    if(!erased&&surcharge&&!internal){
+                    if(!erased&&surcharge&&!internal&&
+                       receiver.litres>=receiver.capacity.maximum()&&
+                       supply_head>receiver.head()){
                         basin.g21_contact_pending_litres=add_exact(
                             basin.g21_contact_pending_litres,parcel.litres-intake);
                         g21_demands_.insert(bid);
@@ -1278,11 +1295,18 @@ public:
                 r14_pending_keys_.insert(key);
                 ++parcel_index;continue;
             }
+            const Litres initial_intake=cert.physical_sill?
+                std::min(parcel.litres,g21_intake_energy_limit(reservoir,parcel)):parcel.litres;
+            if(initial_intake<=0){
+                ++survey_reasons_["g21_formation_insufficient_supply_head"];
+                ++parcel_index;continue;
+            }
+            if(cert.physical_sill)basin.g21_max_incoming_supply_head_m=g21_supply_head(parcel);
             core_.add_reservoir(std::move(reservoir));
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(
-                parcel_index,bid,parcel.litres);
+                parcel_index,bid,initial_intake);
             require(first>0,"certified receiver must absorb physical litres");
             Parcel receipt=parcel;
             receipt.litres=first;

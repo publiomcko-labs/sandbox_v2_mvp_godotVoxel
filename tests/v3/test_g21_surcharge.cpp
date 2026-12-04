@@ -17,6 +17,24 @@ static auto terrain=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
 // >256 actual SDF-certified bands, not a larger fixed maximum.
 // Constant geometry shares columns/index entries while preserving exact
 // heads, all per-band litres, and the original spill capacity.
+static void supply_head_intake(){
+    Reservoir receiver;receiver.id="micro";receiver.material="water";
+    receiver.capacity=Capacity({{0,0},{1,3},{5,1600},{10,3600}});
+    receiver.litres=1000;
+    Parcel p;p.litres=3000;p.position_m={0,2,0};p.energy_head_m=10;
+    p.hydraulic_supply_head_m=5;
+    const auto allowed=g21_intake_energy_limit(receiver,p);
+    assert(allowed==600&&receiver.capacity.head(receiver.litres+allowed)==5);
+    receiver.litres+=allowed;
+    assert(g21_intake_energy_limit(receiver,p)==0);
+    // A second source with a genuinely higher head is admissible, not
+    // an arbitrary global ceiling. One-litre rounding cannot lift head.
+    p.hydraulic_supply_head_m=5.001;
+    assert(g21_intake_energy_limit(receiver,p)==0);
+    p.hydraulic_supply_head_m=8;
+    assert(g21_intake_energy_limit(receiver,p)==1200);
+    std::cout<<"G21_SUPPLY_HEAD_INTAKE_PASS\\n";
+}
 static void long_capacity_curve(){
     sandbox::fluids::DomainCertificate cert;
     cert.state="r14_spill_bounded";cert.physical_sill=true;cert.open_boundary=true;
@@ -265,6 +283,7 @@ static void recertify_edited_surplus(){
 
 int main(){
 #ifdef G21_CANDIDATE
+    supply_head_intake();
     long_capacity_curve();
     shallow_mouths_and_cold();
     certified_extension();

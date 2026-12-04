@@ -622,6 +622,8 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["litres"]=static_cast<int64_t>(p.litres);
             item["material"]=String::utf8(p.material.c_str());
             item["source_opening"]=String::utf8(p.source_opening.c_str());
+            item["g21_supply_head_m"]=sandbox::rpl::g21_supply_head(p);
+            if(std::isfinite(p.energy_head_m))item["mechanical_head_m"]=p.energy_head_m;
             item["position"]=Vector3(p.position_m.x,p.position_m.y,p.position_m.z);
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
             item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
@@ -751,6 +753,9 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["g21_effective_head_m"]=reservoir.head();
             item["g21_previous_capacity_litres"]=static_cast<int64_t>(b.g21_previous_capacity);
             item["g21_extensions"]=static_cast<int64_t>(b.g21_extensions);
+            item["g21_energy_rejected"]=static_cast<int64_t>(b.g21_energy_rejected);
+            if(std::isfinite(b.g21_max_incoming_supply_head_m))
+                item["g21_max_incoming_supply_head_m"]=b.g21_max_incoming_supply_head_m;
             item["g21_expansion_state"]=String::utf8(b.g21_expansion_state.c_str());
             item["maximum_head_m"]=reservoir.capacity.head(
                 reservoir.capacity.maximum());
