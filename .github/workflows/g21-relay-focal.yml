@@ -67,7 +67,7 @@ jobs:
           $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
           if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Candidate checkout mismatch'}
           $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '2D8CB48B8AD2FC03D511706140AEC8127DB21B90263568A7E981B33230466AD3' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Candidate Native mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dest) $dest -Force

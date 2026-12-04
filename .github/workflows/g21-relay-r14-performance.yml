@@ -16,7 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47382833946 --jq .conclusion)" = success
+          echo "HOLD: current focal campaign not yet materially qualified" >&2; exit 1
   r14-real-gpu:
     needs: focal-verified
     name: RPL3 R14 GPU ${{ matrix.scale }}x ${{ matrix.scenario }}
@@ -48,10 +48,10 @@ jobs:
           # Runner-local provisional pin only. Never publish/modify the
           # formal repository pin until all technical gates have passed.
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
-          $p.native_commit='e0669ab8095903e5e54b354c915448263ec333c5'
-          $p.native_run=47379062997
-          $p.native_artifact_id=[long]'15862913670'
-          $p.native_sha256='5465A13499BDB10E309E0DDEC15C8D4A5C6C1105E38BD658FA6C3D7B630C69AC'
+          $p.native_commit='23b8805305175dd7c8d8f428029b22ef63dcac9e'
+          $p.native_run=47399790960
+          $p.native_artifact_id=[long]'15877946415'
+          $p.native_sha256='2D8CB48B8AD2FC03D511706140AEC8127DB21B90263568A7E981B33230466AD3'
           $p.godot_sha256='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
           $p.status='NATIVE_PASS_GPU_PENDING'
           if($p.schema -ne 'sandbox_rpl3_r14_adaptive_pin_v1' -or
