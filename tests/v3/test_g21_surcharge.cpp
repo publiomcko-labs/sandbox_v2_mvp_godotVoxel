@@ -351,20 +351,23 @@ static void recertify_edited_surplus(){
     };
     // Re-excavation must recover actual laterally connected columns,
     // not merely move the vertical top or change the capacity knots.
-    if(slice_at(removed,common).centers_xz.size()<=slice_at(repaired,common).centers_xz.size()){
-        const double original=std::min({before.top_m,repaired.top_m,removed.top_m});
-        std::cerr<<"G21_REMAP_REMOVAL_WITNESS before_top="<<before.top_m
-            <<" repaired_top="<<repaired.top_m<<" removed_top="<<removed.top_m
-            <<" repaired_cap="<<repaired.capacity.back().litres<<" removed_cap="<<removed.capacity.back().litres
-            <<" common="<<common<<" common_columns="<<slice_at(repaired,common).centers_xz.size()
-            <<"/"<<slice_at(removed,common).centers_xz.size()
-            <<" original="<<original<<" original_columns="<<slice_at(repaired,original).centers_xz.size()
-            <<"/"<<slice_at(removed,original).centers_xz.size()
-            <<" original_capacity="<<capacity(repaired).volume_at(original)
-            <<"/"<<capacity(removed).volume_at(original)<<"\n";
-    }
-    assert(slice_at(removed,common).centers_xz.size()>
+    // Above the former 1.25m bank both physical footprints can be
+    // identical after genuine overtopping; strict lateral recovery must
+    // be measured at the SAME pre-edit certified head below that bank.
+    // Preserve the original common-top volume comparison above and
+    // require no loss of connected footprint at that common upper cut.
+    const double original=std::min({before.top_m,repaired.top_m,removed.top_m});
+    assert(original<1.25);
+    assert(slice_at(removed,common).centers_xz.size()>=
            slice_at(repaired,common).centers_xz.size());
+    assert(slice_at(removed,original).centers_xz.size()>
+           slice_at(repaired,original).centers_xz.size());
+    assert(capacity(removed).volume_at(original)>capacity(repaired).volume_at(original));
+    std::cout<<"G21_EDITED_LATERAL_RECOVERY_PASS common_head="<<original
+        <<" columns="<<slice_at(repaired,original).centers_xz.size()
+        <<"->"<<slice_at(removed,original).centers_xz.size()
+        <<" upper_columns="<<slice_at(repaired,common).centers_xz.size()
+        <<"->"<<slice_at(removed,common).centers_xz.size()<<"\n";
     std::cout<<"G21_EDITED_SURPLUS_RECERTIFICATION_PASS stored="<<retained
              <<" old_top_cap="<<at_old_top.capacity.back().litres
              <<" repaired="<<repaired.capacity.back().litres
