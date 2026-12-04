@@ -494,10 +494,11 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult tracked(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN(),
+        Litres recertify_volume=0){
         const auto start=std::chrono::steady_clock::now();
         const auto q=cache.queries(),h=cache.cache_hits();
-        auto result=advance(witness,history,rev,sdf,cache,recertify_top);
+        auto result=advance(witness,history,rev,sdf,cache,recertify_top,recertify_volume);
         own_queries+=cache.queries()>=q?cache.queries()-q:cache.queries();
         own_hits+=cache.cache_hits()>=h?cache.cache_hits()-h:cache.cache_hits();
         work_ms+=std::chrono::duration<double,std::milli>(
@@ -507,7 +508,8 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult advance(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN(),
+        Litres recertify_volume=0){
         SurveyResult out;out.revision=rev;out.spacing_m=g20_horizontal_spacing;
         if(selected && revision!=rev)*this=G20RuntimeCertificate{};
         if(!selected){
@@ -579,12 +581,16 @@ struct G20RuntimeCertificate {
             if(spill.advance(geometry,rev,sdf,cache)){
                 // Revision repair must also reprove already-owned surcharge,
                 // never truncate its volume to the first certified spill top.
-                if(std::isfinite(recertify_top)&&geometry.retained.top_m<recertify_top-0.005){
+                const auto needs_repair=[&](){
+                    return (std::isfinite(recertify_top)&&geometry.retained.top_m<recertify_top-0.005)||
+                        geometry.retained.capacity.back().litres<recertify_volume;
+                };
+                if(needs_repair()){
                     if(surcharge.advance(geometry.retained,geometry.closed.anchor,
                             geometry.closed.spacing,rev,sdf,cache)){
                         surcharge.commit(geometry.retained);
                         surcharge=G21SurchargeWork{};
-                        if(geometry.retained.top_m>=recertify_top-0.005)
+                        if(!needs_repair())
                             return finish("SPILL_CERTIFIED");
                         return finish("PENDING_G21_REMAP_SURCHARGE");
                     }

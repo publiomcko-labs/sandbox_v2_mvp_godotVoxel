@@ -1949,7 +1949,7 @@ private:
         r14::SurveyResult survey;
         if(auto ready=g20_remap_ready_.find(id);ready!=g20_remap_ready_.end())
             survey=ready->second;
-        else survey=progress.tracked(center,nullptr,rev,sample,witness,top_absolute);
+        else survey=progress.tracked(center,nullptr,rev,sample,witness,top_absolute,stored.litres);
         g20_last_cut_=progress.diagnostic(witness);
         ++survey_reasons_["basin_revisions_probed"];
         const bool remap_ready=survey.certified() ||
