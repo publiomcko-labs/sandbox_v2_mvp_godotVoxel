@@ -412,11 +412,54 @@ inline bool r14_parcel_region_turn(std::uint64_t tick,bool full_pending){
 inline bool r14_owner_region_turn(std::uint64_t tick,bool full_pending){
     return full_pending || tick%4==0;
 }
+// Per-cycle index: the authoritative moving set is sampled once, lazily,
+// AFTER MotionCore has finished motion/birth/split. Intake and relay update
+// it in place; it is discarded before the next consolidation/motion phase.
+class G21CycleOccupancy {
+public:
+    SpatialIndex& get(const Core& core){
+        if(!index_){
+            index_.emplace();
+            for(const auto& parcel:core.parcels())index_->insert(parcel);
+            ++builds_;
+        }
+        return *index_;
+    }
+    void intake(const Core& core,const Parcel& old,std::size_t index,Litres retained){
+        if(!index_||retained<=0)return;
+        index_->erase(old);
+        if(retained<old.litres)index_->insert(core.parcels()[index]);
+    }
+    std::size_t builds()const{return builds_;}
+private:
+    std::optional<SpatialIndex> index_;
+    std::size_t builds_=0;
+};
+// Only owners with actual unresolved displaced mass are scheduled.
+// Round robin by identity survives removal, reinsertions and failed trials.
+class G21RemapQueue {
+public:
+    void set(const Id& id,bool pending){
+        if(pending)pending_.insert(id);else pending_.erase(id);
+    }
+    std::optional<Id> next(){
+        if(pending_.empty())return std::nullopt;
+        auto it=last_?pending_.upper_bound(*last_):pending_.begin();
+        if(it==pending_.end())it=pending_.begin();
+        last_=*it;
+        return last_;
+    }
+    std::size_t size()const{return pending_.size();}
+private:
+    std::set<Id> pending_;
+    std::optional<Id> last_;
+};
 struct Rpl2Report {
     MotionReport motion;
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
     Litres absorbed_litres=0,relayed_litres=0,topology_remap_litres=0;
     std::size_t relayed=0,relay_attempts=0;
+    std::size_t relay_index_builds=0,remap_visits=0,remap_pending=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
     double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
@@ -462,6 +505,7 @@ public:
     const r14::BedProof& last_temporal_bed()const{return last_temporal_bed_;}
     bool basin_dirty(const Id& owner)const{return dirty_basins_.contains(owner);}
     std::size_t pending_basins()const{return dirty_basins_.size();}
+    std::size_t g21_pending_remaps()const{return g21_remap_queue_.size();}
     std::uint64_t remapped_basins()const{return remapped_basins_;}
     const std::map<std::string,std::uint64_t>& survey_reasons()const{return survey_reasons_;}
     const std::string& last_survey_reason()const{return last_survey_reason_;}
@@ -602,6 +646,7 @@ public:
                     if(std::hypot(center.x-patch.anchor.x,center.z-patch.anchor.z)<=18.0+radius)affected=true;
             if(affected){
                 dirty_basins_.insert(id);
+                g21_remap_queue_.set(id,false); // recertification wakes it
                 g20_owner_progress_.erase(id);
                 g20_merged_progress_.erase(id);
                 failed_remap_revision_.erase(id);
@@ -873,11 +918,9 @@ public:
             if(closed)++survey_reasons_["closed_basin_formed"];
         };
         // Lazy occupancy index, updated on every following intake/relay.
-        std::optional<SpatialIndex> relay_occupied;
+        G21CycleOccupancy relay_occupied;
         auto update_relay_index=[&](const Parcel& old,std::size_t index,Litres retained){
-            if(!relay_occupied||retained<=0)return;
-            relay_occupied->erase(old);
-            if(retained<old.litres)relay_occupied->insert(core_.parcels()[index]);
+            relay_occupied.intake(core_,old,index,retained);
         };
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
@@ -1022,11 +1065,7 @@ public:
                 if(!erased&&basin.geometry.physical_sill&&
                    core_.reservoir(bid).litres>=limit){
                     if(!internal){
-                        if(!relay_occupied){
-                            relay_occupied.emplace();
-                            for(const auto& moving:core_.parcels())relay_occupied->insert(moving);
-                        }
-                        if(g21_relay_contact(basin,parcel_index,revision,sample,*relay_occupied,result)){
+                        if(g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result)){
                             Parcel receipt=parcel;receipt.litres=parcel.litres-intake;
                             record_arrival(bid,receipt);
                             if(intake>0)++basin.relay_partial_count;
@@ -1309,8 +1348,7 @@ public:
             g20_queue_interfaces(bid);
             if(!erased)++parcel_index;
         }
-        process_g20_interfaces(dt,revision,sample,result);
-        g21_remap_excess(revision,sample,result);
+        process_g20_interfaces(dt,revision,sample,result,relay_occupied);
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
             // A natural merge above can retire a demanded donor this tick.
             // Check identity before dereferencing the erased Core owner.
@@ -1388,6 +1426,11 @@ public:
             }
             }
         }
+        g21_remap_excess(revision,sample,result,relay_occupied);
+        result.relay_index_builds=relay_occupied.builds();
+        result.remap_pending=g21_remap_queue_.size();
+        // No reader uses the cycle index after this boundary. Consolidation
+        // and the next MotionCore step may change the moving set freely.
         // Clean topology-only history for owners that were wholly absorbed
         // or coalesced. No lifetime accumulation with total emissions.
         if(confirmed_departure_.size()>core_.parcels().size()+32){
@@ -2165,13 +2208,23 @@ private:
         return GeometryState::Free;
     }
     using G20LinkKey=std::pair<Id,Id>;
+    void g21_schedule_remap(const Id& owner){
+        const auto it=basins_.find(owner);
+        if(it==basins_.end()||dirty_basins_.contains(owner)||!it->second.geometry.physical_sill){
+            g21_remap_queue_.set(owner,false);return;
+        }
+        const auto& stored=core_.reservoir(owner);
+        g21_remap_queue_.set(owner,stored.litres>g21_retention_limit(it->second,stored));
+    }
     void g20_wake_interfaces(const Id& owner){
+        g21_schedule_remap(owner);
         for(const auto& [key,link]:g20_interfaces_){
             (void)link;
             if(key.first==owner||key.second==owner)g20_active_interfaces_.insert(key);
         }
     }
     void g20_remove_interfaces(const Id& owner){
+        g21_remap_queue_.set(owner,false);
         for(auto it=g20_interfaces_.begin();it!=g20_interfaces_.end();){
             if(it->first.first==owner||it->first.second==owner){
                 g20_active_interfaces_.erase(it->first);it=g20_interfaces_.erase(it);
@@ -2179,6 +2232,7 @@ private:
         }
     }
     void g20_queue_interfaces(const Id& owner){
+        g21_schedule_remap(owner);
         if(!basins_.contains(owner)||!basins_.at(owner).geometry.virtual_partition)return;
         const auto& a=basins_.at(owner);
         for(const auto& [other,b]:basins_){
@@ -2336,7 +2390,8 @@ private:
         rebuild_basin_outlets(basin,rev,sdf);g20_queue_interfaces(id);
     }
     template<class Sampler>
-    void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf,Rpl2Report& report){
+    void process_g20_interfaces(double dt,std::uint64_t rev,Sampler&& sdf,Rpl2Report& report,
+                                G21CycleOccupancy& occupied){
         // No periodic SDF work for cold reservoirs. One fair active pair
         // per tick; geometry changes or real volume arrivals wake it.
         if(g20_active_interfaces_.empty())return;
@@ -2392,7 +2447,7 @@ private:
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
         Litres moved=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
         if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit){
-            const auto relayed=g21_static_outflow(receiver,from.id,amount-moved,rev,sdf,report);
+            const auto relayed=g21_static_outflow(receiver,from.id,amount-moved,rev,sdf,report,occupied);
             moved=add_exact(moved,relayed);
             if(relayed>0)++survey_reasons_["g21_interface_relay"];
             else link.state="PENDING_PHYSICAL_RELAY";
@@ -2465,10 +2520,9 @@ private:
     }
     template<class Sampler>
     Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
-            std::uint64_t rev,Sampler&& sample,Rpl2Report& result){
+            std::uint64_t rev,Sampler&& sample,Rpl2Report& result,G21CycleOccupancy& cycle){
         if(wanted<=0||receiver.outlets.empty())return 0;
-        SpatialIndex occupied;
-        for(const auto& p:core_.parcels())occupied.insert(p);
+        auto& occupied=cycle.get(core_);
         // Static input has no parcel identity to reuse. Try a bounded,
         // volume-conserving body, decreasing only for geometric fit.
         // Unplaced litres remain in the original finite owner.
@@ -2479,21 +2533,27 @@ private:
         return 0;
     }
     template<class Sampler>
-    void g21_remap_excess(std::uint64_t rev,Sampler&& sdf,Rpl2Report& report){
-        // An already retained volume may be above a newly certified sill
-        // after formation, merge or edit. No incoming litre can enlarge it.
-        // Displace that real existing mass through a real exterior mouth,
-        // or leave it accounted for in the old wet owner until proof/space.
-        for(auto& [id,basin]:basins_){
-            if(dirty_basins_.contains(id)||!basin.geometry.physical_sill)continue;
-            const auto& owner=core_.reservoir(id);
-            const Litres excess=owner.litres-g21_retention_limit(basin,owner);
-            if(excess<=0)continue;
-            if(!g21_static_outflow(basin,id,excess,rev,sdf,report))
+    void g21_remap_excess(std::uint64_t rev,Sampler&& sdf,Rpl2Report& report,
+                          G21CycleOccupancy& occupied){
+        const auto turn=g21_remap_queue_.next();
+        if(!turn)return; // no owner visits, index builds or SDF when cold
+        ++report.remap_visits;
+        const auto& id=*turn;
+        const auto found=basins_.find(id);
+        if(found==basins_.end()||dirty_basins_.contains(id)||!found->second.geometry.physical_sill){
+            g21_remap_queue_.set(id,false);return;
+        }
+        auto& basin=found->second;
+        const auto& owner=core_.reservoir(id);
+        const Litres excess=owner.litres-g21_retention_limit(basin,owner);
+        if(excess>0){
+            if(!g21_static_outflow(basin,id,excess,rev,sdf,report,occupied))
                 ++survey_reasons_["g21_topology_remap_pending"];
             else g20_wake_interfaces(id);
-            break; // one real wet-owner correction per tick
         }
+        // Retain a failed or partial job for a later fair turn; remove a
+        // completed job immediately. No unrelated owners are inspected.
+        g21_schedule_remap(id);
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);
@@ -2658,6 +2718,7 @@ private:
     std::set<Id> r14_uncrossed_invalid_;
     std::map<Id,Litres> r14_uncrossed_litres_;
     std::set<Id> dirty_basins_;
+    G21RemapQueue g21_remap_queue_;
     std::map<Id,std::uint64_t> failed_remap_revision_,unknown_remap_retry_;
     std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;

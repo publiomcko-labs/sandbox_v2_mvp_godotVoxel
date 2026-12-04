@@ -459,6 +459,9 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["topology_remap_litres"]=static_cast<int64_t>(state_->rpl_report.topology_remap_litres);
         d["relay_count"]=static_cast<int64_t>(state_->rpl_report.relayed);
         d["relay_attempts"]=static_cast<int64_t>(state_->rpl_report.relay_attempts);
+        d["relay_index_builds"]=static_cast<int64_t>(state_->rpl_report.relay_index_builds);
+        d["relay_remap_visits"]=static_cast<int64_t>(state_->rpl_report.remap_visits);
+        d["relay_remap_pending"]=static_cast<int64_t>(state_->rpl_report.remap_pending);
         d["suspended"]=static_cast<int64_t>(
             state_->rpl_report.motion.suspended);
         d["terrain_conflicts"]=static_cast<int64_t>(

@@ -58,6 +58,7 @@ int main(){
     for(int i=0;i<100;++i){
         const auto q=model.step(0.05,7,counted);
         assert(q.ledger_exact && q.surveyed==0 && q.motion.reservoir_ticks==0);
+        assert(q.remap_visits==0&&q.remap_pending==0&&q.relay_index_builds==0);
         assert(model.core().reservoir(bid).head()==first_head);
         assert(model.core().reservoir(bid).capacity.maximum()==first_capacity);
     }
@@ -72,6 +73,7 @@ int main(){
         const auto before=model.core().reservoir(bid).head();
         const auto q=model.step(0.05,7,shallow);
         assert(q.ledger_exact && model.basins().contains(bid));
+        assert(q.relay_index_builds<=1&&q.remap_visits<=1);
         const auto& owner=model.core().reservoir(bid);
         const auto& basin=model.basins().at(bid);
         assert(owner.litres<=owner.capacity.maximum());

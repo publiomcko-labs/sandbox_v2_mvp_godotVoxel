@@ -1,3 +1,7 @@
+## G21.1-R — R2a fila por evento e índice por ciclo (2026-12-04)
+
+R2 anterior 1417f5bf: 14 Actions concluídos SUCCESS, incluindo 47348358959 GCC/MSVC. Base documental ce999be7. Substituição da varredura g21_remap_excess por conjunto de pendências e cursor justo; alterações de geometria/topologia e volume acordam apenas owner excedente, dirty remove até recertificação, remoção topológica elimina pendência, tentativas falhas continuam elegíveis sem bloquear outros. Índice G21CycleOccupancy construído lazy uma vez após motion, compartilhado por intake/relay móvel/interface/remap, atualizado no débito e nascimento, sem leitores após início da consolidação. Métricas de builds, visitas, pendências no relatório. Novos focais de rodízio, consistência e dormência em fixture existente; validação pendente. Ainda falta integração topológica extrema e GPU. Sem G21.2/DFL5/pin/aceite.
+
 ## G21.1-R — checkpoint executor R2 (2026-12-04)
 
 Runtime candidato `1417f5bf1a80fb8c76aa1bcf487c3394ddfa498e` (parent R1 e0ddb04e1e67a445238551b9e37397ffd8c48bc8). R0 restauração seletiva 72e28b539186b8e27a8b8c24259e920a83d464cc; todos 16 Actions PASS, Core 47345565996 GCC/MSVC. R1 Core 47347213109: GCC145089931696 e MSVC145089932045 SUCCESS, logs G21_RELAY_ID_PASS 20 L integral/13 L restante após absorção 7 L, max_lps .001, 1 entidade; G20_RUNTIME_DIAG 58 L relayed, 0 L emitted, departed=1, 2 extensões geométricas antes da soleira. Regressões de merge/split, movimento, dormência e halo Core passaram no R1; isso não certifica R2.

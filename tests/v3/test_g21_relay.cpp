@@ -91,8 +91,48 @@ static void static_relay(){
     assert(c.opening("west").relay_litres==0&&c.parcels().size()==2&&c.audit("water").exact());
     std::cout<<"G21_STATIC_INTERFACE_AND_REMAP_PASS\n";
 }
+static void scheduling_and_index(){
+    G21RemapQueue queue;
+    assert(!queue.next());
+    queue.set("a",true);queue.set("a",true);queue.set("b",true);queue.set("c",true);
+    assert(queue.size()==3&&queue.next().value()=="a");
+    // a stays pending (blocked), yet the other owners make progress.
+    assert(queue.next().value()=="b");queue.set("b",false);
+    assert(queue.next().value()=="c");queue.set("c",false);
+    assert(queue.next().value()=="a");queue.set("a",false);
+    assert(queue.size()==0&&!queue.next());
+    queue.set("b",true);assert(queue.next().value()=="b");
+    Core c(4,4);c.add_material({"water"});
+    c.add_reservoir(owner("A",2500));c.add_reservoir(owner("B",1000));
+    auto feed=mouth("feed","A",{0,.5,0},{1,0,0},.1);feed.max_lps=4000;
+    c.add_opening(feed);assert(c.step(.05,7,air).parcels_spawned==1);c.close_opening("feed");
+    G21CycleOccupancy cycle;
+    assert(cycle.builds()==0);
+    const auto before=c.parcels().front();
+    auto& idx=cycle.get(c);
+    assert(!idx.clear_for_ellipsoid(before)&&cycle.builds()==1);
+    const auto retained=c.absorb_at(0,"B",7);
+    assert(retained==7);
+    cycle.intake(c,before,0,retained);
+    const auto remaining=c.parcels().front();
+    assert(!idx.clear_for_ellipsoid(remaining));
+    assert(&cycle.get(c)==&idx&&cycle.builds()==1);
+    auto east=mouth("east","B",{10,1,0},{1,0,0},1);c.add_opening(east);
+    MotionCore motion(c);auto outside=[](const Parcel& p){return p.position_m.x>10;};
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,idx,air,outside)==RelayState::Accepted);
+    assert(idx.clear_for_ellipsoid(before));
+    assert(!idx.clear_for_ellipsoid(c.parcels().front()));
+    const auto moved=c.parcels().front();
+    assert(c.absorb_at(0,"B",moved.litres)==moved.litres);
+    cycle.intake(c,moved,0,moved.litres);
+    assert(idx.clear_for_ellipsoid(moved));
+    assert(motion.relay_at(0,"east",east.throat,east.exit,7,cycle.get(c),air,outside,"A",50)==RelayState::Accepted);
+    assert(!idx.clear_for_ellipsoid(c.parcels().front()));
+    assert(cycle.builds()==1&&c.audit("water").exact());
+    std::cout<<"G21_FAIR_QUEUE_AND_SHARED_INDEX_PASS\n";
+}
 int main(){
-    exercise(false);exercise(true);static_relay();
+    exercise(false);exercise(true);static_relay();scheduling_and_index();
     Basin b;b.geometry.physical_sill=true;b.geometry.spill_head_m=1;
     const auto r=owner("B",1000);
     assert(g21_retention_limit(b,r)==1000 && r.capacity.maximum()==3000);
