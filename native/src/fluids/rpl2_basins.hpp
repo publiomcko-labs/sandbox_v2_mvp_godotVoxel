@@ -1935,10 +1935,10 @@ private:
     void remap_one_dirty_basin(std::uint64_t rev,Sampler&& sample,Rpl2Report& report){
         if(dirty_basins_.empty() || tick_-last_edit_tick_<20)return;
         Id id;
-        auto it=last_dirty_owner_?dirty_basins_.upper_bound(*last_dirty_owner_):dirty_basins_.begin();
+        auto dirty_turn=last_dirty_owner_?dirty_basins_.upper_bound(*last_dirty_owner_):dirty_basins_.begin();
         for(std::size_t n=0;n<dirty_basins_.size();++n){
-            if(it==dirty_basins_.end())it=dirty_basins_.begin();
-            const Id candidate=*it++;
+            if(dirty_turn==dirty_basins_.end())dirty_turn=dirty_basins_.begin();
+            const Id candidate=*dirty_turn++;
             if(failed_remap_revision_.contains(candidate) &&
                failed_remap_revision_.at(candidate)==rev)continue;
             if(unknown_remap_retry_.contains(candidate) &&

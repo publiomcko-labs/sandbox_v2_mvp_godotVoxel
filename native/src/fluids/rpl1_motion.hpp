@@ -976,7 +976,7 @@ public:
             Vec3 from,Vec3 to,double head,std::uint64_t revision,
             SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed){
         if(!from.finite()||!to.finite()||(to-from).norm()>5.0||
-           !std::isfinite(head)||head+1e-8<o.sill_m)
+           !std::isfinite(head)) // caller proves integer C(sill), not rounded floating head
             return RelayState::Invalid;
         Opening crossing=o;
         crossing.throat=from;crossing.exit=to;

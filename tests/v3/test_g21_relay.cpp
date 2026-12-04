@@ -178,29 +178,30 @@ struct G21RuntimeFixture {
     static void topology_capacity_release(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},32);
-        insert(world,patch("b",.1875,.4,false),126);
+        insert(world,patch("b",.1875,.4,false),168);
         auto smaller=patch("b",.1875,.4,false);
-        smaller.geometry.capacity.resize(3);smaller.geometry.slices.resize(2);
-        smaller.geometry.top_m=.45;index_certified_basin(smaller);
-        const Capacity reduced({{0,0},{.4,56},{.45,63}});
+        smaller.geometry.capacity.resize(5);smaller.geometry.slices.resize(4);
+        smaller.geometry.top_m=.9;index_certified_basin(smaller);
+        const Capacity reduced({{0,0},{.4,56},{.45,63},{.6,84},{.9,126}});
         G21CycleOccupancy occupied;std::vector<TopologyRelease> plan;
         auto missing=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
-            if(rev!=7||p.x>1.5)return std::nullopt;return 100.;
+            if(rev!=7||p.x>1.5)return std::nullopt;
+            return 100.;
         };
-        assert(!world.g21_stage_excess(smaller,reduced,126,"b",63,7,missing,occupied,plan));
+        assert(!world.g21_stage_excess(smaller,reduced,168,"b",42,7,missing,occupied,plan));
         world.g21_cancel_releases(occupied,plan);
-        assert(world.core().reservoir("b").litres==126&&world.core().parcels().empty());
+        assert(world.core().reservoir("b").litres==168&&world.core().parcels().empty());
         assert(world.core().audit("hydro:water").exact());
-        assert(world.g21_stage_excess(smaller,reduced,126,"b",63,7,air,occupied,plan));
-        assert(plan.size()==1&&world.core().reservoir("b").litres==126&&world.core().parcels().empty());
+        assert(world.g21_stage_excess(smaller,reduced,168,"b",42,7,air,occupied,plan));
+        assert(plan.size()==1&&world.core().reservoir("b").litres==168&&world.core().parcels().empty());
         Rpl2Report report;world.g21_commit_releases(plan,report);
         world.core_.revise_capacity("b",reduced,7);
         world.basins_.at("b").geometry=smaller.geometry;
-        assert(world.core().reservoir("b").litres==63&&report.topology_remap_litres==63);
-        assert(world.core().parcels().size()==1&&world.core().parcels().front().litres==63);
+        assert(world.core().reservoir("b").litres==126&&report.topology_remap_litres==42);
+        assert(world.core().parcels().size()==1&&world.core().parcels().front().litres==42);
         assert(world.core().parcels().front().relay_origin_owner=="b"&&world.core().audit("hydro:water").exact());
         assert(occupied.builds()==1);
-        std::cout<<"G21_TOPOLOGY_CAPACITY_RELEASE_PASS litres=63\n";
+        std::cout<<"G21_TOPOLOGY_CAPACITY_RELEASE_PASS litres=42\n";
     }
     static void integrated(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
