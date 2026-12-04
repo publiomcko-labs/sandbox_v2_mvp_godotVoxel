@@ -22,7 +22,7 @@ struct G21RuntimeFixture {
         r.capacity=Capacity(std::move(knots));w.core_.add_reservoir(r);
         const Id id=b.id;assert(w.basins_.emplace(id,std::move(b)).second);
     }
-    static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false){
+    static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto b=retained("micro",0,0,.09,4);
@@ -81,6 +81,32 @@ struct G21RuntimeFixture {
             for(int i=0;i<100;++i)assert(w.step(.05,7,counted).ledger_exact);
             assert(probes==0);
             std::cout<<"G21_MICRO_DRY_CLEARANCE_PASS stored=4 capacity=101 outlets=1 idle_queries=0\n";
+            // Actual integer debit and relay on this installed receipt.
+            // The SDF is synthetic known air; no assertion about real terrain.
+            const double rad=std::cbrt(3.0*static_cast<double>(incoming)/(4000.0*pi));
+            Opening feed;feed.id="micro_feed";feed.source=w.primary_id();
+            feed.terrain_revision=7;feed.throat={-rad-.04,rad+.04,0};
+            feed.exit=feed.throat;feed.outward={1,0,0};feed.sill_m=.01;
+            feed.area_m2=2.;feed.max_lps=(static_cast<double>(incoming)+.1)/.05;
+            feed.target_parcel_litres=incoming;feed.wet_connection_certified=true;
+            w.core_.add_opening(feed);
+            assert(w.core_.step(.05,7,air).parcels_spawned==1);
+            w.core_.close_opening(feed.id);
+            const auto before=w.core_.parcels().front();
+            assert(before.litres==incoming&&g20_parcel_contact(out,before,w.core().reservoir("micro").head(),7,air));
+            const Litres cap=g21_retention_limit(out,w.core().reservoir("micro"));
+            const Litres taken=w.core_.absorb_at(0,"micro",cap-4);
+            assert(taken==cap-4&&taken<incoming);
+            SpatialIndex occupied;occupied.insert(w.core_.parcels().front());
+            Rpl2Report report;
+            const Litres relay=w.g21_relay_contact(w.basins_.at("micro"),0,7,air,occupied,report);
+            assert(relay==incoming-taken);
+            assert(w.core().reservoir("micro").litres==cap);
+            assert(w.core().parcels().size()==1&&w.core().parcels().front().id==before.id);
+            assert(w.core().parcels().front().litres==relay&&w.core().parcels().front().relay_origin_opening==feed.id);
+            assert(w.core().audit("hydro:water").exact());
+            std::cout<<"G21_MICRO_RESIDUAL_RELAY_PASS input="<<incoming<<" retained="<<taken
+                <<" relayed="<<relay<<" cap="<<cap<<" ledger=1\n";
             return true;
         }
         assert(w.core().reservoir("micro").capacity.maximum()==4);
@@ -92,6 +118,21 @@ struct G21RuntimeFixture {
                  <<" status="<<out.r14_status<<" diagnostic_sill="<<out.g20.physical_sill
                  <<" diagnostic_cap="<<out.g20.capacity_litres<<" operative_cap=4 outlets=0"
                  <<" coherent="<<coherent<<" ledger=1"<<std::endl;
+        if(overlap&&!dry_only){
+            // Emulate a new accepted geometry receipt for the implicated
+            // neighbor; same mass and capacity, different certified prism.
+            auto& neighbor=w.basins_.at("neighbor");
+            neighbor.anchor.x=.75;
+            for(auto& layer:neighbor.geometry.slices)layer.centers_xz={{.75,0}};
+            index_certified_basin(neighbor);
+            for(int i=0;i<8;++i)assert(w.step(.05,7,air).ledger_exact);
+            assert(w.survey_reasons().at("r14_retained_owner_resumes")==2);
+            assert(w.basins().at("micro").geometry.physical_sill);
+            assert(w.basins().at("micro").outlets.size()==1);
+            assert(w.core().reservoir("neighbor").litres==10);
+            assert(w.core().reservoir("micro").litres==4);
+            std::cout<<"G21_MICRO_BLOCKER_GENERATION_RESUME_PASS ledger=1\n";
+        }
         return coherent;
     }
 };
@@ -99,8 +140,9 @@ struct G21RuntimeFixture {
 int main(){
     const bool prefix=G21RuntimeFixture::exercise(false);
     const bool overlap=G21RuntimeFixture::exercise(true);
-    const bool dry=G21RuntimeFixture::exercise(true,true);
+    const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
+    const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!prefix||!overlap||!dry||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
