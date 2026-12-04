@@ -504,11 +504,11 @@ struct G21LateralEscapeWork {
                     std::reverse(route.begin(),route.end());
                     std::vector<DomainCell> tail;
                     if(extended){
-                        auto at=search_queue[search_cursor];
+                        auto exterior_cell=search_queue[search_cursor];
                         for(;;){
-                            tail.push_back(at);
-                            if(g20_same_cell(at,to))break;
-                            at=search_parents.at(at);
+                            tail.push_back(exterior_cell);
+                            if(g20_same_cell(exterior_cell,to))break;
+                            exterior_cell=search_parents.at(exterior_cell);
                         }
                         std::reverse(tail.begin(),tail.end());
                     }else tail.push_back(to);
