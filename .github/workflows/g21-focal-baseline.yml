@@ -9,40 +9,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native-ready:
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    outputs:
-      artifact_id: ${{ steps.ready.outputs.artifact_id }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Require the exact successful Native build, without rebuilding
-        id: ready
-        shell: bash
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions/runs/47194552721"
-          test "$(gh api "$api" --jq .head_sha)" = "c28c09baa153b2aeaa795a2d9e93e7b9a389f497"
-          for n in $(seq 1 300); do
-            state="$(gh api "$api/jobs?per_page=100" --jq '.jobs[] | select(.name=="native-windows") | .status + ":" + (.conclusion // "")')"
-            if [[ "$state" == "completed:success" ]]; then
-              artifact="$(gh api "$api/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="rpl2-windows-native" and .expired==false) | .id')"
-              if [[ -n "$artifact" ]]; then
-                echo "G21_NATIVE_ARTIFACT_READY=$artifact"
-                echo "artifact_id=$artifact" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            elif [[ "$state" == completed:* ]]; then
-              echo "Pinned Native failed: $state"
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "Pinned Native artifact not available"
-          exit 1
   compare:
-    needs: native-ready
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 20
     strategy:
@@ -87,8 +54,9 @@ jobs:
             Write-Host "G21_HOOK_ZONE_PRESENT=$($null -ne $zone)"
           }
           $env:G20_RUNTIME_SHA='${{ matrix.sha }}'
+          if((git rev-parse HEAD) -ne $env:G20_RUNTIME_SHA){throw 'Historical checkout mismatch'}
           $pin=Get-Content 'verified-native/native-build-manifest.json' -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G20_RUNTIME_SHA -or $pin.dll_sha256 -ne '8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Historical Native mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path 'verified-native' $dest) $dest -Force
@@ -99,6 +67,9 @@ jobs:
           $h='../g21-focal-harness-${{ matrix.mode }}-${{ matrix.scale }}-${{ github.run_id }}'
           Copy-Item "$h/godot/tests/rpl3_g21_focal.gd" 'godot/tests/rpl3_g21_focal.gd'
           Copy-Item "$h/scripts/g21-focal.ps1" 'scripts/g21-focal.ps1'
+          if((git hash-object --path=godot/tests/rpl3_g21_focal.gd godot/tests/rpl3_g21_focal.gd) -ne '8856c9cf83a76b10dd7a2b91e433ba45d1c34c4a'){throw 'Baseline fixture blob mismatch'}
+          if((git hash-object --path=scripts/g21-focal.ps1 scripts/g21-focal.ps1) -ne '6fc85032cd2d7f62798f7e3adde3f9f437a86132'){throw 'Baseline launcher blob mismatch'}
+          Write-Host 'G21_HISTORICAL_NATIVE_ARTIFACT=15769877482'
           $fixtureHash=(Get-FileHash 'godot/tests/rpl3_g21_focal.gd' -Algorithm SHA256).Hash
           Write-Host "G21_FOCAL_PIN mode=${{ matrix.mode }} scale=${{ matrix.scale }} native=$env:G20_RUNTIME_SHA fixture=$fixtureHash"
           ./scripts/g21-focal.ps1 -Mode '${{ matrix.mode }}' -Scale ${{ matrix.scale }}

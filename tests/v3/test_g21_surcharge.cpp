@@ -216,7 +216,10 @@ static void recertify_edited_surplus(){
         if(rev!=8)return std::nullopt;
         const double r=std::hypot(p.x,p.z);
         const double rim=std::abs(p.z)<0.6?0.065:1.25;
-        const double floor=r<0.9?0.035:r<1.8?rim:-0.35;
+        // Add banks inside the old retained lateral footprint. Leave
+        // both actual low saddles along the X axis and the bed seed.
+        const double floor=r<0.9?(std::abs(p.z)>0.32?1.25:0.035):
+            r<1.8?rim:-0.35;
         return p.y-floor;
     };
     auto at_old_top=survey_at(raised,8,before.top_m,0);
@@ -224,8 +227,10 @@ static void recertify_edited_surplus(){
     assert(repaired.capacity.back().litres>=retained);
     assert(repaired.top_m>=before.top_m-0.005);
     assert(std::abs(repaired.spill_head_m-sill)<0.02);
-    if(at_old_top.capacity.back().litres<retained)
-        assert(repaired.top_m>at_old_top.top_m);
+    // The previous weak fixture had enough capacity even before repair.
+    // Require real shortage, then a strictly higher certified cut.
+    assert(at_old_top.capacity.back().litres<retained);
+    assert(repaired.top_m>at_old_top.top_m);
     // Remove rock through a new SDF revision. Compare C(h) at a common
     // supported head, not at dissimilar tops.
     auto excavated=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
@@ -242,6 +247,15 @@ static void recertify_edited_surplus(){
     };
     const double common=std::min(removed.top_m,repaired.top_m);
     assert(capacity(removed).volume_at(common)>capacity(repaired).volume_at(common));
+    auto slice_at=[](const auto& cert,double h)->const sandbox::fluids::DomainFootprint&{
+        const auto it=std::lower_bound(cert.slices.begin(),cert.slices.end(),h,
+            [](const auto& slice,double y){return slice.head<y;});
+        assert(it!=cert.slices.end());return *it;
+    };
+    // Re-excavation must recover actual laterally connected columns,
+    // not merely move the vertical top or change the capacity knots.
+    assert(slice_at(removed,common).centers_xz.size()>
+           slice_at(repaired,common).centers_xz.size());
     std::cout<<"G21_EDITED_SURPLUS_RECERTIFICATION_PASS stored="<<retained
              <<" old_top_cap="<<at_old_top.capacity.back().litres
              <<" repaired="<<repaired.capacity.back().litres
