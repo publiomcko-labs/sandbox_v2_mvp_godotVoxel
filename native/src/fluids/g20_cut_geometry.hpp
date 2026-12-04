@@ -348,6 +348,10 @@ struct G20VolumeCursor {
             const auto sum=sandbox::fluids::checked_sum(cert.capacity.back().litres,increment);
             auto footprint=footprints[i];
             footprint.head=head;footprint.connected_volume=sum;
+            // Preserve every exact knot and geometric band; intern only
+            // equal footprints (no approximation of C(h) or sill volume).
+            if(!cert.slices.empty())
+                footprint.centers_xz.share_if_equal(cert.slices.back().centers_xz);
             cert.capacity.push_back({head,sum});
             cert.slices.push_back(std::move(footprint));
         }
@@ -554,8 +558,6 @@ struct G20Geometry {
             // distinct from an exterior sill, and UNKNOWN still suspends.
         }
         if(!flooded)return pause(g20_debt(cache));
-        if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256)
-            return pause(CutVerdict::CpuDebt);
         if(!volume.advance(trial,static_cast<int>(closed.levels.size()),rev,sdf,cache))
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;

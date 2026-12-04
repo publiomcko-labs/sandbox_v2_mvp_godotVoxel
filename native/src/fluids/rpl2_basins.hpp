@@ -36,6 +36,7 @@ struct Basin {
     sandbox::fluids::DomainCertificate geometry;
     std::vector<Id> outlets;
     std::set<sandbox::fluids::DomainCell> connected_index;
+    std::vector<int> connected_slice_groups; // exact consecutive footprint interning
     std::array<int,4> connected_bounds{}; // min x, max x, min z, max z
     bool connected_bounds_valid=false;
     std::array<std::uint64_t,6> g20_intake_attempts{};
@@ -90,6 +91,7 @@ inline bool certify_basin_intake(Vec3 parcel,double head_m,
 inline void index_certified_basin(Basin& basin){
     ++basin.surface_generation;
     basin.connected_index.clear();
+    basin.connected_slice_groups.clear();
     basin.connected_bounds_valid=false;
     if(!basin.g20.initialized)
         basin.connected_index.insert(basin.geometry.wet_connected_cells.begin(),
@@ -100,8 +102,15 @@ inline void index_certified_basin(Basin& basin){
            i+1==cert.slices.size())break;
         const auto& slice=cert.slices[i];
         const double sy=(slice.head-basin.bottom_m)/basin.spacing_m-1.0;
-        const auto y=basin.g20.initialized?static_cast<int>(i):
+        auto y=basin.g20.initialized?static_cast<int>(i):
             static_cast<int>(std::llround(sy));
+        if(basin.g20.initialized){
+            if(i>0 && slice.centers_xz==cert.slices[i-1].centers_xz){
+                basin.connected_slice_groups.push_back(basin.connected_slice_groups.back());
+                continue;
+            }
+            basin.connected_slice_groups.push_back(y);
+        }
         for(const auto& [wx,wz]:slice.centers_xz){
             const auto x=static_cast<int>(std::llround(
                 (wx-basin.anchor.x)/basin.spacing_m));
@@ -181,7 +190,9 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
         bool flank_proved=wi==0;
         for(auto it=first;it!=slices.end() && it->head<=at.y+0.5 &&
                 it->head<=head+0.15;++it){
-            const int y=static_cast<int>(it-slices.begin());
+            const auto band=static_cast<std::size_t>(it-slices.begin());
+            const int y=band<basin.connected_slice_groups.size()?
+                basin.connected_slice_groups[band]:static_cast<int>(band);
             for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
                 if(!basin.connected_index.contains({x,y,z}))continue;
                 const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
@@ -281,7 +292,6 @@ inline std::optional<G20JoinedGeometry> g20_join_disjoint_patches(
         Litres litres=0;
         for(const auto& curve:curves)litres=add_exact(litres,curve.volume_at(h));
         if(litres<=cert.capacity.back().litres)continue;
-        if(cert.capacity.size()>=256)return std::nullopt;
         sandbox::fluids::DomainFootprint slice;slice.head=h;slice.connected_volume=litres;
         for(const auto& p:patches){
             if(h<=p.geometry.bottom_m||h>p.geometry.top_m+1e-9)continue;
@@ -292,6 +302,8 @@ inline std::optional<G20JoinedGeometry> g20_join_disjoint_patches(
         }
         std::sort(slice.centers_xz.begin(),slice.centers_xz.end());
         slice.centers_xz.erase(std::unique(slice.centers_xz.begin(),slice.centers_xz.end()),slice.centers_xz.end());
+        if(!cert.slices.empty())
+            slice.centers_xz.share_if_equal(cert.slices.back().centers_xz);
         cert.capacity.push_back({h,litres});cert.slices.push_back(std::move(slice));
     }
     if(cert.capacity.size()<2)return std::nullopt;
@@ -2595,7 +2607,9 @@ private:
             auto first=std::lower_bound(slices.begin(),slices.end(),position.y-reach,
                 [](const auto& layer,double y){return layer.head<y;});
             for(auto it=first;it!=slices.end() && it->head<=position.y+reach;++it){
-                const int y=static_cast<int>(it-slices.begin());
+                const auto band=static_cast<std::size_t>(it-slices.begin());
+            const int y=band<basin.connected_slice_groups.size()?
+                basin.connected_slice_groups[band]:static_cast<int>(band);
                 for(int x=cx-2;x<=cx+2;++x)for(int z=cz-2;z<=cz+2;++z){
                     if(!basin.connected_index.contains({x,y,z}))continue;
                     const Vec3 at{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,basin.anchor.z+s*z};

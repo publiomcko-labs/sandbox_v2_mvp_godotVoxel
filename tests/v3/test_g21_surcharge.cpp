@@ -14,6 +14,56 @@ static auto terrain=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
     return p.y-floor;
 };
 #ifdef G21_CANDIDATE
+// >256 actual SDF-certified bands, not a larger fixed maximum.
+// Constant geometry shares columns/index entries while preserving exact
+// heads, all per-band litres, and the original spill capacity.
+static void long_capacity_curve(){
+    sandbox::fluids::DomainCertificate cert;
+    cert.state="r14_spill_bounded";cert.physical_sill=true;cert.open_boundary=true;
+    cert.bottom_m=0;cert.top_m=0.1;cert.spill_head_m=0.1;
+    cert.capacity={{0,0},{0.1,14}};
+    cert.slices.push_back({0.1,14,{{0.0,0.0}}});
+    const auto seed=cert;
+    RevisionCache cache(7);
+    const auto clear=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return p.y+1.0;
+    };
+    for(int i=0;i<320;++i){
+        G21SurchargeWork work;
+        bool ready=false;
+        for(int j=0;j<30&&!ready;++j){
+            cache.next_frame(1800);
+            ready=work.advance(cert,{0,0,0},g20_horizontal_spacing,7,clear,cache);
+        }
+        assert(ready);work.commit(cert);
+    }
+    assert(cert.capacity.size()==322&&cert.slices.size()==321);
+    assert(r14_same_retained_prefix(seed,cert));
+    assert(cert.spill_head_m==0.1);
+    std::vector<CapacityPoint> points;
+    for(const auto& k:cert.capacity)points.push_back({k.head_m,k.litres});
+    Capacity curve(points);
+    for(const auto& k:cert.capacity){
+        assert(curve.volume_at(k.head_m)==k.litres);
+        assert(curve.head(k.litres)==k.head_m);
+    }
+    Basin basin;basin.geometry=cert;basin.anchor={0,0,0};
+    basin.bottom_m=0;basin.spacing_m=g20_horizontal_spacing;
+    basin.g20.initialized=true;index_certified_basin(basin);
+    assert(basin.connected_index.size()==1);
+    assert(basin.connected_slice_groups.size()==cert.slices.size());
+    for(const auto& band:cert.slices)
+        assert(band.centers_xz.shares_storage(cert.slices.front().centers_xz));
+    // Copy-on-write cannot mutate an already certified older band.
+    auto copy=cert.slices.back();
+    copy.centers_xz.emplace_back(1.0,1.0);
+    assert(cert.slices.back().centers_xz.size()==1&&copy.centers_xz.size()==2);
+    Parcel parcel;parcel.position_m={0,15.18,0};parcel.half_axes_m={.08,.08,.08};
+    assert(g20_parcel_contact(basin,parcel,15.2,7,clear));
+    std::cout<<"G21_LONG_CAPACITY_PASS knots="<<cert.capacity.size()
+             <<" index="<<basin.connected_index.size()<<" volume="<<curve.maximum()<<"\n";
+}
 static void certified_extension(){
     G20RuntimeCertificate progress;progress.allow_local_partition=false;
     RevisionCache cache(7);SurveyResult survey;
@@ -68,6 +118,7 @@ static void certified_extension(){
 
 int main(){
 #ifdef G21_CANDIDATE
+    long_capacity_curve();
     certified_extension();
 #endif
     sandbox::fluids::StaticRecipe recipe;recipe.seed=12;

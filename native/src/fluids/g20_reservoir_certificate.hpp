@@ -325,9 +325,6 @@ struct G20SpillWork {
         if(layer<static_cast<int>(interior.levels.size()))return false;
         if(!volume.advance(interior,prefix,rev,sdf,cache))return false;
         auto cert=g.retained;
-        if(cert.capacity.size()+interior.levels.size()-static_cast<std::size_t>(prefix)>256){
-            reason="PENDING_G20_CAPACITY_KNOT_LIMIT";return false;
-        }
         volume.commit(interior,cert);
         if(cert.top_m<flow_y+0.05 || cert.capacity.back().litres<=g.retained.capacity.back().litres){
             reason="PENDING_G20_INTERIOR_HEAD";return false;
@@ -370,7 +367,6 @@ struct G21SurchargeWork {
         if(!cert.certified()||cert.slices.empty()||!cert.physical_sill){
             state="NO_PHYSICAL_SILL";return false;
         }
-        if(cert.capacity.size()>=256){state="CAPACITY_KNOT_BUDGET";return false;}
         if(!initialized||revision!=rev||base_top!=cert.top_m||
            base_capacity!=cert.capacity.back().litres||
            (layer.anchor-anchor).norm()>1e-9||layer.spacing!=spacing){

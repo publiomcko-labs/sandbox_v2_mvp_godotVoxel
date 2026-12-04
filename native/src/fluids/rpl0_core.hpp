@@ -47,7 +47,7 @@ struct CapacityPoint {double head_m=0;Litres litres=0;};
 class Capacity {
 public:
     explicit Capacity(std::vector<CapacityPoint> knots):points_(std::move(knots)){
-        require(points_.size()>=2&&points_.size()<=256&&
+        require(points_.size()>=2&&
                 points_.front().litres==0,"invalid capacity endpoints");
         for(std::size_t i=0;i<points_.size();++i){
             require(std::isfinite(points_[i].head_m)&&points_[i].litres>=0,
