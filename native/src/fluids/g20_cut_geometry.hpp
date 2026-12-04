@@ -463,6 +463,7 @@ struct G20Geometry {
     std::uint64_t revision=0;
     int active_cm=0;
     std::size_t expansions=0,trial_starts=0,frontier_expansions=0;
+    std::size_t exterior_radius_rechecks=0;
     bool initialized=false,allow_local_partition=false;
     CutVerdict last=CutVerdict::CpuDebt;
     void initialize(Vec3 anchor,double floor,std::uint64_t rev,double spacing=g20_horizontal_spacing){
@@ -470,6 +471,24 @@ struct G20Geometry {
         closed.anchor=anchor;closed.bottom=floor;closed.spacing=spacing;
         retained.bottom_m=floor;retained.top_m=floor;retained.spill_head_m=floor;
         retained.capacity.push_back({floor,0});
+    }
+    void discard_open_proof(){
+        opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};
+        open_paths.clear();certified_mouths.clear();open_paths_complete=false;
+    }
+    // A lower closed cut may expand past a previously witnessed outer
+    // crossing. The old frontier is then INSIDE the investigated domain,
+    // not a physical exterior of the newly retained component. Preserve
+    // the closed prefix but re-test the previous upper cut in the new
+    // rectangle. Never install a stale exterior or invent a replacement.
+    void recheck_open_after_closed_growth(){
+        if(!search.bracketed()||closed.tiled||open_trial.tiled||
+           closed.radius<=open_trial.radius)return;
+        const int upper=search.open_cm;
+        discard_open_proof();
+        search.open_cm=-1;
+        search.target_cm=upper;
+        ++exterior_radius_rechecks;
     }
     // The first path establishes an upper bracket, not a complete
     // minimum/outlet set. Resume the FINAL open trial and examine every
@@ -525,7 +544,7 @@ struct G20Geometry {
                     retained=DomainCertificate{};retained.bottom_m=closed.bottom;
                     retained.top_m=closed.bottom;retained.spill_head_m=closed.bottom;
                     retained.capacity.push_back({closed.bottom,0});
-                    search=VerticalSearch{};active_cm=0;
+                    search=VerticalSearch{};active_cm=0;discard_open_proof();
                     exterior=G20Exterior{};volume=G20VolumeCursor{};
                     return pause(CutVerdict::Frontier);
                 }
@@ -565,6 +584,7 @@ struct G20Geometry {
         closed=std::move(trial);
         last=closed.tiled&&!retained.virtual_faces.empty()?CutVerdict::LocalPartition:CutVerdict::Closed;
         search.observe(last);active_cm=0;
+        recheck_open_after_closed_growth();
         return last;
     }
 };

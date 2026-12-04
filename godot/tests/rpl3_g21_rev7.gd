@@ -338,6 +338,7 @@ func _run() -> void:
         "target":Vector3(99.0,0.0,51.0),"file":"rev7-reconstruction.png"}
     if runtime.rpl_diagnostic_layer!=null:
         runtime.rpl_diagnostic_layer.toggle_g20_cuts()
+        runtime.rpl_diagnostic_layer.update_snapshot(frozen,runtime.session,runtime.world)
         await process_frame
         await RenderingServer.frame_post_draw
         var cuts:Image=root.get_texture().get_image()

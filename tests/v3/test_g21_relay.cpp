@@ -268,6 +268,41 @@ struct G21RuntimeFixture {
         assert(world.install_g20_lips(it->second,7)==1);
         world.g20_queue_interfaces(id);
     }
+    static void stale_exterior_remap(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto b=patch("b",.1875,.4,false);
+        b.geometry.virtual_partition=false;b.geometry.virtual_faces.clear();
+        // A previously certified local frontier is covered by the larger
+        // connected domain. The internal veto must stay intact.
+        for(auto& slice:b.geometry.slices)
+            for(int x=1;x<=13;++x)slice.centers_xz.emplace_back(.1875+x*.375,0.);
+        index_certified_basin(b);
+        insert(world,std::move(b),168);
+        Rpl2Report refused;G21CycleOccupancy occupied;
+        world.g21_remap_excess(7,air,refused,occupied);
+        assert(refused.topology_remap_litres==0&&world.core().parcels().empty());
+        assert(world.core().reservoir("b").litres==168&&world.g21_pending_remaps()==1);
+        assert(world.core().audit("hydro:water").exact());
+        // Replace the stale geometry with an exterior receipt of the
+        // enlarged domain, then retry the same original static mass.
+        auto& owner=world.basins_.at("b");
+        owner.geometry.spill_edges[0]={5.4375,.6,0,5.8125,.6,0};
+        owner.geometry.spill_exits[0]={5.8125,.6,0,6.1875,.6,0};
+        owner.geometry.spill_paths[0]={{{5.4375,.6,0}},{{5.8125,.6,0}},{{6.1875,.6,0}}};
+        world.rebuild_basin_outlets(owner,7,air);
+        world.g20_queue_interfaces("b");
+        Rpl2Report released;G21CycleOccupancy next;
+        world.g21_remap_excess(7,air,released,next);
+        assert(released.topology_remap_litres==112&&released.relayed_litres==0);
+        assert(world.core().reservoir("b").litres==56&&world.g21_pending_remaps()==0);
+        assert(world.core().parcels().size()==1&&world.core().parcels().front().litres==112);
+        assert(world.core().audit("hydro:water").exact());
+        Rpl2Report cold;G21CycleOccupancy unused;
+        world.g21_remap_excess(7,air,cold,unused);
+        assert(cold.remap_visits==0&&unused.builds()==0);
+        std::cout<<"G21_STALE_EXTERIOR_REMAP_AND_DORMANCY_PASS litres=112\n";
+    }
     static void topology_capacity_release(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem world(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -446,6 +481,7 @@ int main(){
     local_exit_placement();concurrent_local_exit();
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();
+    G21RuntimeFixture::stale_exterior_remap();
     G21RuntimeFixture::split_with_reduced_capacity();
     G21RuntimeFixture::merge_with_reduced_geometric_capacity();
     Basin b;b.geometry.physical_sill=true;b.geometry.spill_head_m=1;

@@ -82,9 +82,21 @@ func _observe(s:Dictionary,phase:String)->Dictionary:
         var mesh:MeshInstance3D=runtime.rpl_diagnostic_layer.get_node_or_null("RPL3Surface_"+_selected.replace(":","_")) as MeshInstance3D
         if bool(footprint.get("known",false)) and not bool(footprint.get("truncated",false)) and mesh!=null and mesh.mesh!=null:
             _surface=true
+    # Keep complete per-owner scalar timeline even when the expected
+    # geographic selector is empty. Do not change the original gate.
+    var owners:Array=[]
+    for owner:Dictionary in s.get("basins",[]):
+        owners.append({"id":owner.get("id",""),"center":owner.get("center",Vector3.ZERO),
+            "litres":owner.get("litres",0),"retention":owner.get("relay_retention_litres",0),
+            "capacity":owner.get("capacity_litres",0),"head":owner.get("head_m",0.0),
+            "sill":owner.get("spill_m",0.0),"revision":owner.get("revision",0),
+            "dirty":owner.get("geometry_dirty",true),"state":owner.get("r14_certification_state",""),
+            "physical_sill":owner.get("g20_cut",{}).get("physical_sill",false),
+            "relay":owner.get("relay_litres",0),"attempts":owner.get("relay_attempts",0),
+            "queries":owner.get("relay_sdf_queries",0)})
     var step:Dictionary=runtime.last_rpl2_step
     var entry:Dictionary={"phase":phase,"sim_s":s.get("g20_simulated_seconds",0.0),
-        "b":b,"c":c,"b_emitted_litres":emitted,"b_relay_litres":outlet_relay,
+        "b":b,"c":c,"owners":owners,"b_emitted_litres":emitted,"b_relay_litres":outlet_relay,
         "b_internal_return_litres":internal,"b_peak_relay_litres":_peak_relay,
         "b_active_or_pending":active,"c_from_b_litres":_c_arrived,
         "source_emitted":_source_emission(s),"mobile_litres":s.get("parcel_litres",0),

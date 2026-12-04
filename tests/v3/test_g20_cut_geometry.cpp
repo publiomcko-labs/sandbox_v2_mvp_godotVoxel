@@ -23,7 +23,35 @@ static CutVerdict completed(G20Geometry& g,S sdf,RevisionCache& cache){
         <<" radius="<<g.trial.radius<<" queries="<<cache.queries()<<"\n";
     assert(false);return CutVerdict::CpuDebt;
 }
+static void stale_frontier_after_closed_growth(){
+    G20Geometry g;RevisionCache cache(7);g.initialize({0,0,0},0,7);
+    // Reduced replay of the inconsistent bracket: an earlier 11cm
+    // trial had a proof at radius12, while the 10cm cut must survey
+    // a larger rectangle. No invented new outlet or retained mass.
+    g.search.open_cm=11;g.search.target_cm=10;
+    g.open_trial=g.closed;
+    G20PhysicalPath old;
+    old.proof.accepted=true;old.proof.sill_m=.095;
+    old.path={{{0.,.11,0.}},{{4.5,.11,0.}},{{4.875,.11,0.}}};
+    g.opening=old;g.open_paths.push_back(old);
+    auto wider=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        return std::min(p.y,5.25-std::max(std::abs(p.x),std::abs(p.z)));
+    };
+    assert(completed(g,wider,cache)==CutVerdict::Closed);
+    assert(g.closed.radius>12&&g.search.closed_cm==10);
+    assert(!g.search.bracketed()&&!g.search.refined()&&g.search.target_cm==11);
+    assert(!g.opening&&g.open_paths.empty()&&g.exterior_radius_rechecks==1);
+    const auto saved=g.retained.capacity;
+    assert(completed(g,wider,cache)==CutVerdict::Closed);
+    assert(g.search.closed_cm==11&&!g.search.bracketed());
+    assert(g.retained.capacity.size()>=saved.size());
+    for(std::size_t i=0;i<saved.size();++i)
+        assert(g.retained.capacity[i].litres==saved[i].litres);
+    std::cout<<"G21_STALE_FRONTIER_RECHECK_PASS radius="<<g.closed.radius<<"\n";
+}
 int main(){
+    stale_frontier_after_closed_growth();
     G20Geometry shallow;RevisionCache cache(7);
     shallow.initialize({0,0,0},0,7);
     auto sdf=bowl(0.065);
