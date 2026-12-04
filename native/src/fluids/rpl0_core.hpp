@@ -626,6 +626,25 @@ public:
                     active_.erase(credit.id);
             }
         }
+        // Parallel mouths share the same finite litres. One may drain
+        // the final available litre after another has already been checked.
+        // Retire every serviced mouth that now lacks head/volume, without
+        // a new SDF query or scanning cold reservoirs.
+        for(const auto& id:ids){
+            auto& runtime=outlets_.at(id);
+            if(!active_.contains(id))continue;
+            const auto& o=runtime.geometry;
+            const auto& source=reservoirs_.at(o.source);
+            if(source.kind!=ReservoirKind::Finite)continue;
+            const double threshold=std::max(o.sill_m,o.downstream_head_m);
+            if(source.head()<=threshold+1e-9 ||
+               source.litres<=source.capacity.volume_at(threshold)){
+                runtime.state=source.head()<=threshold+1e-9?
+                    OutletState::NoHead:OutletState::OutOfWater;
+                runtime.fraction_litres=0;
+                active_.erase(id);
+            }
+        }
         out.outstanding_parcels=parcels_.size();
         return out;
     }
