@@ -1,3 +1,29 @@
+
+## Retomada G21.1 — correções em validação (2026-12-03)
+
+Estado **G21_1_IN_PROGRESS**. Não promover pin, não iniciar G21.2. Runtime de entrada d4df8fd3 (Native 47225332338 / 15784074724); matriz R14 47225601450 integralmente aprovada e preservada. Novos resultados exigem identidade do novo runtime.
+
+- 4fa6d17d: renomeia variável local shallow, sem mudar fluxo. G21 diferencial 47237908032 GCC/MSVC PASS; RPL0 47237907717, RPL1 47237907791, seção virtual 47237907782 e canal estreito 47237907744 PASS. Native 47237907740 cancelado por atualização posterior.
+- cc1036e1: retira teto fixo de 256 na capacidade RPL e certificados G20/G21; preserva nós e bandas exatos, compartilha footprints iguais consecutivos com copy-on-write, agrupa índices espaciais idênticos. Teste 322 nós/321 bandas e um índice, sem elevar teto fixo. Metadados de nós e geometria irredutível ainda crescem com a complexidade física; não se afirma memória constante universal. d96b5e4c: append de banda SDF nova, teste de sobreposição apenas da banda nova, índice incremental. de767269: revisão não obsoleta e owner não dirty. eff1d61b: corrige shared_ptr::unique removido em C++20 com use_count. As falhas MSVC nos runs cc1036e1/d96b5e4c/de767269 (ex. 47239430888) são anteriores a essa correção; não são PASS. Preservado /W4 /WX.
+- 32c61a1d / ee86897e: teste Core descarga rasa, UNKNOWN, obstrução, duas bocas, contrapressão, dormência e reativação por nascimento de parcela contabilizado; resultados pendentes. 94c60333: fixture GPU normal-edit 93 escavações A/B/C, 240 s simulados de alimentação, fechamento por adição real de terreno nas bocas, 240 s de drenagem, comparação baseline/candidato 1x/10x, F9/F10, proveniência e caverna seca. Baseline workflow g21-focal-baseline.yml; candidato deve fixar novo Native após validação Core. 1c3c4fda: remap de owner isolado continua recertificação de excedente até capacidade suficiente para litros já possuídos, além da cota anterior. Sem fabricação de espaço.
+
+### Rev7 — análise dos artefatos 15781858343 e 15783954574
+
+Ambos ZIP/F9 inspecionados: baseline c28c09ba DLL 8A28E3A62ADEFF9689F7656885B343180805773712807B17B091146097DC4DBE; candidato d4df8fd3 DLL 58CF98A80F1193DF487CA2E9D19F3F4EE9195C5E81229D0D0CE274F1A18D5017; engine 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Fixture BE9A2A1ADBC77C2D821824F05B250A5E5A8FC9CF9AF4F835C3150F38B87F45F6. Câmera reconstruída fixa (90,15,68), não replay humano exato; 5220 ticks após edição, total 270,25 s simulados, não 277,45 do F9 humano. Primeira bacia 8,6 s após última edição nos dois.
+
+| t sim total | B armazenado baseline/candidato | B capacidade | móvel |
+|---|---:|---:|---:|
+|120,05|44220/44220|50835/50835|240/240|
+|180,25|68300/68300|79468/79468|240/240|
+|240,25|79468/91443|79468/93838|12452/390|
+|270,25|79468/102883|79468/108129|24013/363|
+
+B id51: sill .159635 m, nominal 61896 L; head .403760/.730255890; top .403760/.803760; entrada 80675/104360, saída 1207/1477; 4 extensões candidato. C id52 1059/1294 L recebidos de B overflow0; capacidade 1740, head -3.466987/-3.443697. A emitiu 104540 L nos dois, final 26278806. B+C 80527/104177, diferença 23650 L exatamente igual à redução móvel; A móvel 23865/180, B móvel 148/183. Bloqueado>=100 ticks final zero ambos; baseline fonte em backpressure, candidato ready. Ledger exato. Nenhuma demanda halo nesses snapshots.
+
+Médias amostrais motion 12.195343/9.1414455 ms, step 12.748052/9.63039295 ms, aquisição SDF 8.072058/6.51468965 ms; consultas acumuladas 61121736/45104915; FPS médio 51.855/57.489, final 24/55, parcelas finais 158/95. Não generalizar a toda cena. Core diferencial anterior 49.6M/96.6M consultas, mas emissão 6054/57795 L (9,55x), cerca de 8197/1672 consultas por litro; normalização indica aumento de trabalho útil, não prova ausência de ineficiência. Append incremental remove reconstrução evitável de prefixo. Necessário medir novo candidato.
+
+Pendências: confirmar workflows atuais, remap/merge/split com excedente e lateral, GPU focal 1x/10x e comparação, Native identidade, regressões afetadas e halo causal. Não há bloqueio humano comprovado. Não declarar encerramento. 
+
 ## Parecer independente G21.1 — avanço central comprovado, gates restantes (2026-12-03)
 
 HEAD avaliado 3a0addb58242ded6c142595c5710fcc581fc29b8, sete commits após a5ea29fb. Runtime d4df8fd3e09cc9a85f8262bff661a02fa266e0eb, Native47225332338 job144679060809 artifact15784074724, DLL58CF98A80F1193DF487CA2E9D19F3F4EE9195C5E81229D0D0CE274F1A18D5017, Godot4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Native run integral PASS incluindo Core GCC/MSVC, G20 temporal/capacidade/partição e integrado144691300686 artifact15785022417. Matriz47225601450 integral PASS: regressão1x144685372120 artifact15785872759,10x144685371729 artifact15786745844, human36 1x144685372074 artifact15785232920,10x144685371685 artifact15786408153. Logs de todos confirmam mesma DLL. Rev7 baseline47223164128 artifact15781858343 conforme relatório executor, 24013L móveis,0 bloqueados100, B saturado79468L,5220ticks pós edição. Candidato47225601323 job144685342003 artifact15783954574 confirma mesma fixture SHA256 BE9A2A1ADBC77C2D821824F05B250A5E5A8FC9CF9AF4F835C3150F38B87F45F6, 2 owners,363L móveis,0 bloqueados100,5220ticks; redução98.49% no volume móvel, sem afirmar que aumento de volume estático, Qout ou estabilidade visual foi diretamente comprovado pelo log. Obter F9 e série temporal dos dois artefatos, comparar head, C_cert, Q efetivo, saldo, origem/destino, desempenho em horizonte comum. Câmera reconstruída, não replay humano exato. Executor relatou baseline F9/ZIP aberto; avaliador verificou código/diff, logs, documentação, não abriu ZIP/PNG nem executou jogo.
