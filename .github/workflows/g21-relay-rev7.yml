@@ -13,7 +13,7 @@ concurrency:
 jobs:
   core-verified:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,14 +21,14 @@ jobs:
       - name: Reuse exact functional candidate Core results, not another matrix
         env:
           GH_TOKEN: ${{ github.token }}
-          CORE_SHA: 23b8805305175dd7c8d8f428029b22ef63dcac9e
+          CORE_SHA: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
         shell: bash
         run: |
           set -euo pipefail
           git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
-          for id in 47394863349 47394863510 47394863370 47394863399 47394863681 47394863378; do
+          for id in 47406892479 47406891882 47406891968 47406891878 47406891900 47406891874 47406891970 47406891827 47406892001 47406892070 47406891872 47406891833; do
             expected="$CORE_SHA"
-            for attempt in $(seq 1 40); do
+            for attempt in $(seq 1 90); do
               read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
               test "$sha" = "$expected"
               if [ "$status" = completed ]; then
@@ -36,33 +36,18 @@ jobs:
                 echo "CORE_EXACT_PASS $id $sha"
                 break
               fi
-              test "$attempt" != 40
+              test "$attempt" != 90
               sleep 10
             done
           done
-  additional-affected-core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 23b8805305175dd7c8d8f428029b22ef63dcac9e
-      - name: Recheck edit and cold owners using changed geometry header
-        shell: bash
-        run: |
-          set -euo pipefail
-          for t in test_rpl3_edit test_rpl3_cold; do
-            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
-            "/tmp/$t"
-          done
   native-windows:
-    needs: [core-verified, additional-affected-core]
+    needs: core-verified
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 23b8805305175dd7c8d8f428029b22ef63dcac9e
+          ref: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -91,7 +76,7 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $candidate=(git rev-parse HEAD).Trim()
-          if($candidate -ne '23b8805305175dd7c8d8f428029b22ef63dcac9e'){throw 'Candidate source mismatch'}
+          if($candidate -ne 'ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
             source_sha=$candidate
@@ -128,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 23b8805305175dd7c8d8f428029b22ef63dcac9e
+          ref: ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
           path: g21-relay-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
@@ -143,7 +128,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '23b8805305175dd7c8d8f428029b22ef63dcac9e'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee'){throw 'Native source mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -226,7 +211,19 @@ jobs:
           test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
           test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
           if cmp -s "$(find evidence -name rev7-reconstruction.png)" "$(find evidence -name rev7-final-f10.png)"; then echo "F10 image identical to normal capture" >&2; exit 1; fi
-          python3 scripts/g21_rev7_congestion.py evidence --runtime 23b8805305175dd7c8d8f428029b22ef63dcac9e --out congestion-audit.json
+          python3 scripts/g21_rev7_congestion.py evidence --runtime ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee --out congestion-audit.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          values=[json.loads(p.read_text(encoding="utf-8-sig")) for p in Path("evidence").rglob("*.json")]
+          m=next(x for x in values if "reconstruction_samples" in x)
+          f=next(x for x in values if x.get("schema")=="sandbox_rpl2_f9_v1")
+          v=m["final_f10"]
+          b=next(x for x in f["owners"]["basins"] if x["id"]==v["owner"])
+          assert v["revision"]==v["owner_revision"]==b["revision"]==7 and v["ticks"]==5220
+          assert v["mesh_visible"] and v["cut"]==b["g20_cut"] and v["cut"]["physical_sill"] and v["cut"]["initialized"]
+          print("G21_FINAL_F10_CERTIFICATE_MATCH",v["owner"])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
