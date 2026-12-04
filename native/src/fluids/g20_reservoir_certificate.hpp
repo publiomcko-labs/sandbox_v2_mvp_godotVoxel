@@ -360,8 +360,8 @@ std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
     // G20 groups nearby physical saddles into one hydraulic mouth. Its
     // representative centreline is not the full wetted section. A
     // parallel crossing may belong to that same mouth only if its two
-    // sides are connected to the corresponding sides of a proved exit
-    // at the original cut AND at the new cut. Do not widen the mouth's
+    // sides connect at the new cut and the exterior side has a proved
+    // descending connection to the original cut. Do not widen the mouth's
     // hydraulic area, or credit the exterior column as storage.
     const double spacing=layer.spacing;
     auto cell=[&](Vec3 at){
@@ -393,12 +393,18 @@ std::optional<bool> g21_existing_spill_crossing(const DomainCertificate& cert,
             const double cut=std::max(aa[1],bb[1]);
             if(cut>p.y)continue;
             const Vec3 low_a{a.x,cut,a.z},low_b{b.x,cut,b.z};
-            const Vec3 low_p{p.x,cut,p.z},low_q{q.x,cut,q.z};
+            const Vec3 low_q{q.x,cut,q.z};
             bool connected=true;
-            for(const auto& edge:std::array<std::pair<Vec3,Vec3>,7>{
-                    std::pair{low_a,low_p},std::pair{low_b,low_q},
-                    std::pair{low_p,low_q},std::pair{low_a,low_b},
-                    std::pair{a,p},std::pair{b,q},std::pair{a,b}}){
+            // A newly inundated bank was solid at the original sill
+            // elevation. Requiring its upstream side to be open down to
+            // that old cut rejects legitimate high-bank overtopping.
+            // Instead prove the high section and the continuous descending
+            // connection on its OUTSIDE to the existing lower exit.
+            // The new bank remains credited only in this upper band.
+            for(const auto& edge:std::array<std::pair<Vec3,Vec3>,6>{
+                    std::pair{low_b,low_q},std::pair{low_a,low_b},
+                    std::pair{a,p},std::pair{b,q},std::pair{a,b},
+                    std::pair{q,low_q}}){
                 const auto proof=line(edge.first,edge.second);
                 if(!proof)return std::nullopt;
                 if(!*proof){connected=false;break;}
