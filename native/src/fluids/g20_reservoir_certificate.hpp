@@ -522,6 +522,15 @@ struct G21LateralEscapeWork {
                     const auto endpoint=tail.back();
                     if(d.x==previous.x-endpoint.x&&d.z==previous.z-endpoint.z){++attempt;continue;}
                     const Vec3 dir{static_cast<double>(d.x),0,static_cast<double>(d.z)};
+                    // The downhill profile must remain exterior. A ray
+                    // returning through an already retained column cannot
+                    // serve as a new physical overflow.
+                    bool returns=false;
+                    for(int step=1;step<=4;++step){
+                        const DomainCell out{endpoint.x+step*d.x,0,endpoint.z+step*d.z};
+                        if(band.visited.contains(out)){returns=true;break;}
+                    }
+                    if(returns){note_rejection("RETURNS_TO_RETAINED_BAND");++attempt;continue;}
                     for(double distance:{0.375,0.75,1.5})route.push_back(q+dir*distance);
                     witness.bottom=cert.bottom_m;
                     witness.frontier={{from,to}};
@@ -554,6 +563,38 @@ struct G21LateralEscapeWork {
         return false;
     }
 };
+// A gap in an inherited footprint is not necessarily an exterior.
+// Reconnect a bank notch only with a known bed above the nominal spill
+// and a closed perimeter at the current cut. The old band's volume is
+// never backfilled. Returning to retained columns cannot prove a mouth.
+template<class Sampler>
+std::optional<bool> g21_enclosed_bank_notch(const DomainCertificate& cert,
+        const G20Flood& band,DomainCell cell,std::uint64_t rev,Sampler&& sdf,
+        RevisionCache& cache){
+    const Vec3 q=band.world(cell);
+    const auto floor=g20_column_floor(q,rev,sdf,cache);
+    if(!floor){
+        if(cache.pending_unknown()||cache.pending_budget())return std::nullopt;
+        return false;
+    }
+    if(*floor<=cert.spill_head_m+g20_cut_margin)return false;
+    constexpr std::array<DomainCell,4> dirs={DomainCell{1,0,0},
+        DomainCell{-1,0,0},DomainCell{0,0,1},DomainCell{0,0,-1}};
+    const int steps=std::max(1,static_cast<int>(std::ceil(band.spacing/0.0625)));
+    for(const auto d:dirs){
+        const DomainCell n{cell.x+d.x,0,cell.z+d.z};
+        if(band.visited.contains(n))continue;
+        const Vec3 end=band.world(n);
+        bool open=true;
+        for(int i=1;i<=steps;++i){
+            const auto v=cache.at(q+(end-q)*(static_cast<double>(i)/steps),rev,sdf);
+            if(!v)return std::nullopt;
+            if(*v<=g20_cut_margin){open=false;break;}
+        }
+        if(open)return false;
+    }
+    return true;
+}
 struct G21SurchargeWork {
     G20Flood layer;
     G20VolumeCursor volume;
@@ -719,7 +760,13 @@ struct G21SurchargeWork {
                     bank=old_volume<=1e-8;
                 }
             }
+            if(!bank&&!prior_columns.contains(n)){
+                const auto enclosed=g21_enclosed_bank_notch(cert,layer,n,rev,sdf,cache);
+                if(!enclosed)return pause();
+                bank=*enclosed;
+            }
             if(bank){
+                lateral_escape=G21LateralEscapeWork{};
                 // This is a geometric work limit, NOT a retained wall.
                 // The unresolved band is never committed on exhaustion.
                 if(layer.visited.size()>=layer.max_nodes){
