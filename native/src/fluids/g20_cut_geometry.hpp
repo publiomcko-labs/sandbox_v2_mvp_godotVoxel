@@ -8,6 +8,7 @@
 #include <deque>
 #include <set>
 #include <map>
+#include <memory>
 
 namespace sandbox::rpl::r14 {
 using sandbox::fluids::DomainCell;
@@ -130,6 +131,16 @@ std::optional<bool> g20_owner_segment(Vec3 a,Vec3 b,std::uint64_t rev,
 // hydraulic walls. The complete connected receipt is assembled only once
 // every page has finished. Migration preserves every node, parent and edge
 // cursor and consumes the same per-call work budget as ordinary flood work.
+// Certified input geometry, not water ownership. A joint survey projects
+// both domains onto one lattice and proves every newly imported connector.
+struct G21JointBand {
+    double low=0,high=0,sample_y=0;
+    std::vector<std::pair<double,double>> centers;
+};
+struct G21JointSeeds {
+    std::vector<Vec3> beds;
+    std::vector<G21JointBand> bands;
+};
 struct G20Flood {
     Vec3 anchor{};
     double bottom=0,spacing=g20_horizontal_spacing;
@@ -154,6 +165,80 @@ struct G20Flood {
     std::vector<G20OwnerEdge> owner_frontier;
     std::size_t owner_lookups=0;
     bool seed_done=false,done=false;
+    std::shared_ptr<const G21JointSeeds> joint_seeds;
+    std::size_t joint_bed=0,joint_level=0,joint_band=0,joint_cell=0;
+    std::size_t joint_imported=0,joint_reused=0,joint_rejected=0;
+    bool joint_import_done=false;
+    template<class Sampler>
+    std::optional<bool> joint_seed_at(Vec3 source,DomainCell cell,std::uint64_t rev,
+            Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners){
+        if(contains_cell(cell)){++joint_reused;return true;}
+        if(outside(cell)){++joint_rejected;return false;}
+        const auto p=world(cell);
+        const auto connected=g20_owner_segment(source,p,rev,sdf,cache);
+        if(!connected)return std::nullopt;
+        if(!*connected){++joint_rejected;return false;}
+        if(owners){
+            const auto i=static_cast<std::size_t>(cell.y);
+            const double low=bottom+(i?levels[i-1]:0)*.01,high=bottom+levels[i]*.01;
+            ++owner_lookups;
+            for(const auto& hit:(*owners)(p,low,high,spacing)){
+                const auto link=g20_owner_segment(p,hit.target,rev,sdf,cache);
+                if(!link)return std::nullopt;
+                if(!*link&&!hit.prism_overlap)continue;
+                owner_frontier.push_back({{cell,cell},hit,*link});
+                ++joint_rejected;return false;
+            }
+        }
+        if(insert_cell(cell)){enqueue(cell);++joint_imported;}
+        return true;
+    }
+    template<class Sampler>
+    bool joint_seed_beds(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners){
+        if(!joint_seeds)return true;
+        while(joint_bed<joint_seeds->beds.size()){
+            const auto& bed=joint_seeds->beds[joint_bed];
+            const auto level=std::find_if(levels.begin(),levels.end(),[&](int cm){
+                return bottom+cm*.01-g20_cut_margin>bed.y+.004;
+            });
+            if(level==levels.end())return true;
+            const DomainCell cell{static_cast<int>(std::llround((bed.x-anchor.x)/spacing)),
+                static_cast<int>(level-levels.begin()),
+                static_cast<int>(std::llround((bed.z-anchor.z)/spacing))};
+            const Vec3 source{bed.x,world(cell).y,bed.z};
+            const auto ok=joint_seed_at(source,cell,rev,sdf,cache,owners);
+            if(!ok)return false;
+            ++joint_bed;
+        }
+        return true;
+    }
+    template<class Sampler>
+    bool joint_import(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+            const G20OwnerQuery* owners,std::size_t work){
+        if(!joint_seeds||joint_import_done)return true;
+        std::size_t performed=0;
+        while(joint_level<levels.size()&&performed<work){
+            const double y=bottom+levels[joint_level]*.01-g20_cut_margin;
+            if(joint_band>=joint_seeds->bands.size()){
+                ++joint_level;joint_band=0;joint_cell=0;continue;
+            }
+            const auto& band=joint_seeds->bands[joint_band];
+            if(y<=band.low||y>band.high||joint_cell>=band.centers.size()){
+                ++joint_band;joint_cell=0;continue;
+            }
+            const auto& [x,z]=band.centers[joint_cell];
+            const DomainCell cell{static_cast<int>(std::llround((x-anchor.x)/spacing)),
+                static_cast<int>(joint_level),static_cast<int>(std::llround((z-anchor.z)/spacing))};
+            const auto ok=joint_seed_at({x,band.sample_y,z},cell,rev,sdf,cache,owners);
+            if(!ok)return false;
+            ++joint_cell;++performed;
+            // Ordinary flood establishes parents before adding another
+            // root. Already reached cells do not need reprojection.
+            if(queued_count()>0)return false;
+        }
+        joint_import_done=joint_level==levels.size();
+        return joint_import_done;
+    }
     using PageKey=std::tuple<int,int,int>;
     static constexpr int page_layers=16;
     static constexpr std::size_t page_capacity=g20_tile_cells*g20_tile_cells*page_layers;
@@ -276,6 +361,10 @@ struct G20Flood {
         if(paged){for(const auto& c:all_cells())if(c.y==previous_count-1)enqueue(c);}
         else for(const auto& c:visited)if(c.y==previous_count-1)enqueue(c);
         cursor.reset();neighbor=0;edge_probe=0;done=false;
+        if(joint_seeds){
+            if(joint_import_done)joint_level=static_cast<std::size_t>(previous_count);
+            joint_import_done=false;joint_band=0;joint_cell=0;
+        }
         if(!tiled)frontier.clear();
         owner_frontier.clear();
     }
@@ -315,6 +404,7 @@ struct G20Flood {
             }
             insert_cell(seed);enqueue(seed);seed_done=true;
         }
+        if(!joint_seed_beds(rev,sdf,cache,owners))return false;
         constexpr std::array<DomainCell,6> directions={
             DomainCell{1,0,0},DomainCell{-1,0,0},DomainCell{0,0,1},
             DomainCell{0,0,-1},DomainCell{0,1,0},DomainCell{0,-1,0}};
@@ -322,7 +412,11 @@ struct G20Flood {
         while(performed<work){
             if(!cursor){
                 cursor=pop();
-                if(!cursor){done=true;return true;}
+                if(!cursor){
+                    if(!joint_import(rev,sdf,cache,owners,work-performed))return false;
+                    if(queued_count()>0)return false;
+                    done=true;return true;
+                }
                 neighbor=0;edge_probe=0;
             }
             if(!paged&&visited.size()>max_nodes){
@@ -867,7 +961,7 @@ struct G20Geometry {
             trial=closed;active_cm=search.target_cm;trial.extend(active_cm);
             // Once a closed prefix exists, transition its investigation
             // into bounded G20 work pages instead of restarting ownership.
-            trial.allow_partition_work=retained.capacity.size()>1;
+            trial.allow_partition_work=retained.capacity.size()>1||static_cast<bool>(trial.joint_seeds);
             exterior=G20Exterior{};owner_exterior=G20Exterior{};volume=G20VolumeCursor{};++trial_starts;
         }
         const auto pause=[&](CutVerdict v){
@@ -875,6 +969,8 @@ struct G20Geometry {
         };
         const bool flooded=trial.advance(rev,sdf,cache,280,owners);
         if(trial.migrating||trial.structural_limit)return pause(CutVerdict::CpuDebt);
+        // No early exterior verdict from only one participant's component.
+        if(trial.joint_seeds&&!flooded)return pause(g20_debt(cache));
         if(!trial.owner_frontier.empty()){
             if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache)){
                 opening=std::move(proved);
@@ -961,7 +1057,22 @@ struct G20Geometry {
         if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256){
             trial.structural_limit=true;return pause(CutVerdict::CpuDebt);
         }
-        if(!volume.advance(trial,static_cast<int>(closed.levels.size()),rev,sdf,cache))
+        int prefix=static_cast<int>(closed.levels.size());
+        if(trial.joint_seeds){
+            if(volume.prepared)prefix=volume.old_levels;
+            else{
+                // Additional seeds may discover lower cells. Reintegrate
+                // affected bands without double counting their old prefix.
+                for(const auto& cell:trial.all_cells())
+                    if(cell.y<prefix&&!closed.contains_cell(cell))prefix=cell.y;
+                if(prefix<static_cast<int>(closed.levels.size())){
+                    const double top=closed.bottom+(prefix?closed.levels[static_cast<std::size_t>(prefix-1)]*.01:0);
+                    while(retained.capacity.size()>1&&retained.capacity.back().head_m>top+1e-7)retained.capacity.pop_back();
+                    while(!retained.slices.empty()&&retained.slices.back().head>top+1e-7)retained.slices.pop_back();
+                }
+            }
+        }
+        if(!volume.advance(trial,prefix,rev,sdf,cache))
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;
         volume.commit(trial,retained);

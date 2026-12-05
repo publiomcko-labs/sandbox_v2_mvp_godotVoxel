@@ -543,6 +543,40 @@ struct G21RuntimeFixture {
         std::cout<<"G21_WET_THIN_BAND_PASS y="<<p->y<<std::endl;
         return true;
     }
+    static bool joint_multiseed_geometry(){
+        auto a=retained("large",0,0,.20,4);
+        auto b=retained("deep",1.5,0,.20,4);
+        a.geometry.bottom_m=0;a.bottom_m=0;
+        b.geometry.bottom_m=-.20;b.bottom_m=-.20;b.anchor.y=-.20;
+        b.geometry.capacity.front().head_m=-.20;
+        a.geometry.slices[0].centers_xz={{0,0},{.375,0},{.75,0}};
+        b.geometry.slices[0].centers_xz={{1.5,0}};
+        r14::G20RuntimeCertificate progress;
+        assert(g21_prepare_joint_geometry(progress,a,b,.195,7));
+        assert(progress.geometry.closed.joint_seeds&&progress.geometry.closed.joint_seeds->beds.size()==2);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double left=std::min({p.y,p.x+.25,1.0-p.x,.24-std::abs(p.z),.40-p.y});
+            const double right=std::min({p.y+.20,p.x-1.25,1.75-p.x,.24-std::abs(p.z),.40-p.y});
+            const double bridge=std::min({p.y-.16,p.x-.65,1.6-p.x,.12-std::abs(p.z),.40-p.y});
+            return std::max({left,right,bridge});
+        };
+        auto& f=progress.geometry.closed;
+        f.extend(39);
+        r14::RevisionCache cache(7);
+        bool done=false;
+        for(int n=0;n<2000&&!done;++n){cache.next_frame(1800);done=f.advance(7,sdf,cache,32);}
+        assert(done&&f.joint_import_done);
+        bool left=false,right=false;
+        for(const auto& cell:f.all_cells()){
+            const auto p=f.world(cell);
+            if(p.x<1&&p.y<.15)left=true;
+            if(p.x>1.25&&p.y<0)right=true;
+        }
+        assert(left&&right&&f.joint_imported>0);
+        std::cout<<"G21_JOINT_MULTISEED_DOMAINS_PASS nodes="<<f.node_count()<<" imported="<<f.joint_imported<<std::endl;
+        return true;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -717,6 +751,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    if(!G21RuntimeFixture::joint_multiseed_geometry())return 1;
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);

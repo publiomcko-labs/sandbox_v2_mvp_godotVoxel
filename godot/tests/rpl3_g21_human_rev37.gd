@@ -182,6 +182,15 @@ func _human_add_interface_focus(foci:Array[Vector3],p:Vector3,head:float)->void:
             return
     foci.append(p)
 
+func _human_contact(cut:Dictionary)->Dictionary:
+    var boundary:Dictionary=cut.get("owner_boundary",{})
+    if not boundary.is_empty():
+        return boundary
+    for wet:Dictionary in cut.get("local_wet_receipts",[]):
+        if not String(wet.get("owner","")).is_empty():
+            return {"owner":wet["owner"],"target":wet.get("active_focus",wet.get("focus",Vector3.ZERO))}
+    return {}
+
 func _human_interface_witness()->void:
     var s:Dictionary=runtime.session.rpl2_snapshot()
     var rev:int=int(s.get("revision",-1))
@@ -192,7 +201,7 @@ func _human_interface_witness()->void:
         if Vector2(at.x-human_origin.x,at.z-human_origin.z).length()>6.548:
             continue
         var cut:Dictionary=owner.get("g20_cut",{})
-        var boundary:Dictionary=cut.get("owner_boundary",{})
+        var boundary:Dictionary=_human_contact(cut)
         if boundary.is_empty():
             continue
         if source.is_empty() or int(owner.get("received_litres",0))>int(source.get("received_litres",0)):
@@ -200,7 +209,7 @@ func _human_interface_witness()->void:
     if source.is_empty():
         report["human_interface_witness"]={"written":false,"reason":"NO_OWNER_CONTACT"}
         return
-    var boundary:Dictionary=source.get("g20_cut",{}).get("owner_boundary",{})
+    var boundary:Dictionary=_human_contact(source.get("g20_cut",{}))
     var other_id:String=String(boundary.get("owner",""))
     for owner:Dictionary in s.get("basins",[]):
         if String(owner.get("id",""))==other_id:

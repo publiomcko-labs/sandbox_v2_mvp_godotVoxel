@@ -457,6 +457,59 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
     return result==State::Frontier?next_focus():result;
 }
 
+// Joint work remains private until the existing coverage and mass guards
+// authorize a replacement. Reuse matching closed graph/pages; otherwise
+// preserve the certified source bands and remeasure their common lattice.
+inline bool g21_prepare_joint_geometry(r14::G20RuntimeCertificate& progress,
+        const Basin& self,const Basin& other,double common,std::uint64_t rev){
+    if(self.revision!=rev||other.revision!=rev||!self.geometry.certified()||
+       !other.geometry.certified()||self.geometry.virtual_partition||other.geometry.virtual_partition||
+       std::abs(self.spacing_m-r14::g20_horizontal_spacing)>1e-8||
+       std::abs(other.spacing_m-self.spacing_m)>1e-8)return false;
+    const auto& deep=other.bottom_m<self.bottom_m?other:self;
+    auto sources=std::make_shared<r14::G21JointSeeds>();
+    int radius=12;
+    for(const auto* p:{&self,&other}){
+        sources->beds.push_back({p->anchor.x,p->bottom_m,p->anchor.z});
+        const double top=std::min(p->geometry.top_m,p->geometry.physical_sill?p->geometry.spill_head_m:p->geometry.top_m);
+        double low=p->geometry.bottom_m;
+        for(const auto& slice:p->geometry.slices){
+            if(low>=top)break;
+            const double high=std::min(top,slice.head);
+            if(high>low){
+                sources->bands.push_back({low,high,slice.head-r14::g20_cut_margin,slice.centers_xz});
+                for(const auto& [x,z]:slice.centers_xz)
+                    radius=std::max(radius,2+static_cast<int>(std::ceil(std::max(
+                        std::abs(x-deep.anchor.x),std::abs(z-deep.anchor.z))/self.spacing_m)));
+            }
+            low=slice.head;
+        }
+    }
+    if(radius>64||sources->bands.empty())return false;
+    std::sort(sources->beds.begin(),sources->beds.end(),[](Vec3 a,Vec3 z){return a.y<z.y;});
+    auto& geom=progress.geometry;
+    const bool reuse=geom.initialized&&geom.revision==rev&&!geom.closed.tiled&&
+        std::abs(geom.closed.bottom-deep.bottom_m)<1e-8&&
+        std::hypot(geom.closed.anchor.x-deep.anchor.x,geom.closed.anchor.z-deep.anchor.z)<1e-8&&
+        geom.retained.top_m<=common&&geom.closed.node_count()>0;
+    if(reuse)geom.discard_owner_bracket();
+    else geom.initialize(deep.anchor,deep.bottom_m,rev,self.spacing_m);
+    geom.allow_local_partition=false;
+    geom.closed.joint_seeds=std::move(sources);
+    geom.closed.joint_import_done=false;geom.closed.joint_level=0;
+    geom.closed.joint_band=0;geom.closed.joint_cell=0;geom.closed.joint_bed=0;
+    geom.closed.radius=std::max(radius,geom.closed.radius);
+    geom.closed.fine_horizontal_edges=true;geom.closed.allow_partition_work=true;
+    const int target=static_cast<int>(std::floor((common-deep.bottom_m)*100.0));
+    geom.search.target_cm=std::max(geom.search.retained_cm()+1,target);
+    progress.selected=true;progress.revision=rev;progress.finite_ceiling=false;
+    progress.spill=r14::G20SpillWork{};
+    progress.seed=deep.anchor;progress.seed_reason="joint_certified_domains";
+    progress.bed.bottom_m=deep.bottom_m;progress.bed.known=true;
+    progress.bed.reason="joint_certified_beds";
+    return true;
+}
+
 template<class Sampler>
 bool g21_wet_domain_covered(const Basin& old,double old_head,
         const sandbox::fluids::DomainCertificate& cert,Vec3 anchor,double spacing,
@@ -1811,9 +1864,16 @@ public:
                         wet_work_pending=state==r14::G21WetState::Pending||state==r14::G21WetState::Unknown;
                         ++survey_reasons_[std::string("g21_local_wet_")+r14::g21_wet_state_name(state)];
                     }
-                    if(!wet_work_pending&&(!progress.owner_recovery||wet)&&
+                    if(wet&&!wet_work_pending&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                        if(g21_prepare_joint_geometry(progress,basin,other,common,revision)){
+                            progress.owner_recovery=true;progress.owner_union_target=face.receipt;
+                            basin.publication_block.reset();
+                            ++survey_reasons_["g21_owner_partial_union_started"];
+                            ++survey_reasons_["g21_joint_multiseed_started"];
+                        }else ++survey_reasons_["g21_joint_seed_domain_rejected"];
+                    }else if(!wet_work_pending&&!progress.owner_recovery&&
                        !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
-                        const auto& bed=(wet&&other.bottom_m<basin.bottom_m)?other:basin;
+                        const auto& bed=basin;
                         const auto found_floor=r14::g20_column_floor(bed.anchor+Vec3{0,.025,0},
                             revision,sample,r14_shared_cache_);
                         if(found_floor&&std::abs(*found_floor-bed.bottom_m)<=.05){
@@ -1830,9 +1890,8 @@ public:
                                 progress=r14::G20RuntimeCertificate{};
                                 progress.wet_routes=std::move(wet_routes);
                                 progress.forced_formation_seed=*seed;progress.owner_recovery=true;
-                                if(wet)progress.owner_union_target=face.receipt;
                                 basin.publication_block.reset();
-                                ++survey_reasons_[wet?"g21_owner_partial_union_started":"g21_owner_partial_lattice_started"];
+                                ++survey_reasons_["g21_owner_partial_lattice_started"];
                             }
                         }
                     }

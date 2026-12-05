@@ -488,6 +488,8 @@ struct G20RuntimeCertificate {
         }else if(geometry.unresolved_owner){
             d.owner_boundary=geometry.unresolved_owner->receipt;
             d.owner_contact_known=geometry.unresolved_owner->known_connection;
+        }else if(owner_union_target){
+            d.owner_boundary=owner_union_target;
         }else if(!flood.owner_frontier.empty()){
             d.owner_boundary=flood.owner_frontier.front().receipt;
             d.owner_contact_known=flood.owner_frontier.front().known_connection;
