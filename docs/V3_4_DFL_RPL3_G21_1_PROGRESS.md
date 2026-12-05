@@ -1,4 +1,9 @@
 
+### Atualização causal — ad681cf (2026-12-05 22:02 UTC)
+
+Action 47574153201: causal-msvc 145843551252 e causal-gcc 145843551495 SUCCESS. Ambos imprimiram G21_OFFSET_LOCAL_PROOF offset=0 delta=0.001085 probes=44 endpoint=0 fallback=0; offset=0.224 delta=0.004955 probes=590 endpoint=29 fallback=0; G21_NEAR_MOUTH_RELAY_PASS distance=0.318389 tail_distance=2.625 ledger=1; G21_LOCAL_PRIORITY_PASS. Testes de offsets sintéticos, não replay espectador real. Core integral ainda pendente (gcc, msvc, capacity-differential, previous-support, integrated-differential). Action 47574273085 core-verified em execução, Native/GPU condicionado ao sucesso integral. Estado LOCAL_PRIORITY_CAUSAL_PASS / CONSOLIDATED_CORE_PENDING / HUMAN37_UNQUALIFIED.
+
+
 ## G21.1-R — prioridade local / nascimento na boca — checkpoint de execução (2026-12-05)
 
 - Branch exclusiva exp/v3-reservoir-parcels. Runtime candidato ad681cf455bc0fe7d0e5deba135c1255c8f7f662; último commit de código nativo 09f9f4bfb4f946d60624ff81523c63539da407a7 (ad681cf altera somente tests/v3/test_g21_local_priority.cpp para emitir exatamente uma parcela de 20 L, preservando as asserções de nascimento local e ledger).
