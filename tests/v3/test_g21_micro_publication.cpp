@@ -205,6 +205,82 @@ struct G21RuntimeFixture {
         }
         return formed;
     }
+    // A real closed SDF cut, published at saturation; only the structural
+    // trigger is reduced to make this deterministic and cheap. Same flood,
+    // same SDF, scheduler and transaction as the human basin103.
+    static bool existing_owner_node_limit(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,3.9-std::abs(p.x),3.9-std::abs(p.z),1.0-p.y});
+        };
+        r14::G20RuntimeCertificate progress;
+        r14::RevisionCache cache(7);r14::SurveyResult survey;
+        for(int n=0;n<300&&!survey.retained_certified();++n){
+            cache.next_frame(1800);
+            survey=progress.tracked({0,.008,0},nullptr,7,sdf,cache);
+        }
+        assert(survey.retained_certified()&&survey.domain.capacity.size()>=2);
+        const auto old=survey.domain;
+        const auto initial=old.capacity.back().litres;
+        Basin owner=retained("large",0,old.bottom_m,old.top_m,initial);
+        owner.geometry=old;owner.anchor=progress.geometry.closed.anchor;
+        owner.g20=progress.diagnostic(cache);index_certified_basin(owner);
+        insert(w,std::move(owner),initial);
+        const auto cap=progress.geometry.closed.visited.size()+32;
+        progress.geometry.closed.max_nodes=cap;
+        w.g20_owner_progress_.emplace("large",std::move(progress));
+        for(int n=0;n<600&&w.core_.reservoir("large").capacity.maximum()==initial;++n)
+            assert(w.step(.05,7,sdf).ledger_exact);
+        const auto& actual=w.core_.reservoir("large");
+        const auto& installed=w.basins_.at("large");
+        const bool advanced=actual.capacity.maximum()>initial;
+        assert(actual.litres==initial&&w.basins_.size()==1);
+        assert(!installed.geometry.physical_sill&&installed.outlets.empty());
+        std::cout<<"G21_EXISTING_NODE_LIMIT initial="<<initial<<" final="<<actual.capacity.maximum()
+                 <<" threshold="<<cap<<" visited="<<w.g20_last_cut_.nodes
+                 <<" state="<<installed.r14_status<<" advanced="<<advanced<<" ledger=1"<<std::endl;
+        return advanced;
+    }
+    // Independent prior receipts in a genuinely connected, known-air
+    // closed pocket. The replacement receipt is produced by the real G20
+    // survey, not an injected outlet or a fabricated larger curve.
+    static bool existing_owner_union(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,p.x+.25,.625-p.x,.24-std::abs(p.z),.30-p.y});
+        };
+        r14::G20RuntimeCertificate progress;
+        r14::RevisionCache cache(7);r14::SurveyResult survey;
+        for(int n=0;n<500&&!survey.certified();++n){
+            cache.next_frame(1800);
+            survey=progress.tracked({0,.008,0},nullptr,7,sdf,cache);
+        }
+        assert(survey.certified()&&!survey.domain.physical_sill);
+        const double floor=survey.domain.bottom_m;
+        const double x=progress.geometry.closed.anchor.x;
+        auto a=retained("micro",x,floor,floor+.10,4);
+        auto b=retained("neighbor",x+.375,floor,floor+.10,4);
+        assert(!g20_domains_overlap(a.geometry,a.spacing_m,b.geometry,b.spacing_m));
+        assert(g20_domains_overlap(survey.domain,.375,b.geometry,.375));
+        assert(survey.domain.capacity.back().litres>=8);
+        insert(w,std::move(a),4);insert(w,std::move(b),4);
+        w.g20_owner_progress_.emplace("micro",std::move(progress));
+        for(int n=0;n<100&&w.basins_.size()==2;++n)
+            assert(w.step(.05,7,sdf).ledger_exact);
+        const bool joined=w.basins_.size()==1;
+        assert(w.core_.audit("hydro:water").exact());
+        if(joined){
+            assert(w.core_.reservoir("micro").litres==8);
+            assert(w.core_.reservoir("neighbor").litres==0);
+            assert(w.basins_.at("micro").outlets.empty());
+        }else assert(w.core_.reservoir("micro").litres==4&&w.core_.reservoir("neighbor").litres==4);
+        std::cout<<"G21_EXISTING_OWNER_UNION joined="<<joined<<" ledger=1 owners="<<w.basins_.size()<<std::endl;
+        return joined;
+    }
     static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -321,6 +397,8 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();
+    const bool union_ok=G21RuntimeFixture::existing_owner_union();
     const bool formation=G21RuntimeFixture::formation_clearance();
     const bool aligned=G21RuntimeFixture::formation_lattice(false);
     const bool stale=G21RuntimeFixture::formation_lattice(true);
@@ -329,6 +407,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
