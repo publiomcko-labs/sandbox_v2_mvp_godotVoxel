@@ -2083,7 +2083,12 @@ public:
                     // the replacement grid only touches its old boundary.
                     rejected.blockers.emplace(other,std::make_pair(old.surface_generation,
                         mass.litres>g21_retention_limit(old,mass)));
-                    if(survey.certified()&&real_receipt&&(!cert.physical_sill||spill_ready)){
+                    // A fully covered, closed lower prefix can safely unite two
+                    // provisional owners; continue its existing flood afterwards.
+                    // Any previously operative sill requires terminal classification.
+                    const bool provisional=survey.retained_certified()&&
+                        !basin.geometry.physical_sill&&!old.geometry.physical_sill;
+                    if((survey.certified()||provisional)&&real_receipt&&(!cert.physical_sill||spill_ready)){
                         std::vector<CapacityPoint> points;
                         for(const auto& point:cert.capacity)points.push_back({point.head_m,point.litres});
                         const Capacity measured(std::move(points));
@@ -2310,6 +2315,11 @@ public:
                     basin.outlets.clear();
                     g21_joined_internal_mouths_.insert(progress.joint_internal_mouths.begin(),progress.joint_internal_mouths.end());
                     progress.joint.state="COMMITTED";progress.joint_diagnostic(g20_last_cut_);
+                    progress.joint=*g20_last_cut_.joint;
+                    // All original wet domains are now covered by the installed
+                    // prefix. Continue that graph without importing retired seeds.
+                    progress.geometry.closed.joint_seeds.reset();
+                    progress.joint_coverage.clear();
                 }
                 core_.revise_capacity(bid,capacity,revision);
                 for(const auto& donor:joined){
@@ -2361,6 +2371,7 @@ public:
                         for(const auto& [id,o]:core_.openings()){
                             (void)id;
                             if(o.geometry.downstream_owner==donor&&o.geometry.source!=bid&&
+                               !dirty_basins_.contains(o.geometry.source)&&
                                o.state!=OutletState::Sealed&&o.state!=OutletState::Unknown&&
                                o.geometry.terrain_revision==revision)incoming.push_back(o.geometry);
                         }
@@ -2399,7 +2410,15 @@ public:
                         "PENDING_G20_PUBLICATION";
                     // An immutable rejected receipt cannot improve on a timer.
                     // Revisit on revision or implicated geometry/overfull change.
-                    if(!proof_pending)basin.publication_block=std::move(rejected);
+                    if(!proof_pending){
+                        if(joint){
+                            rejected.local_wet_contact=true;
+                            for(const auto& [id,stamp]:rejected.blockers){
+                                (void)stamp;rejected.blocker_heads[id]=core_.reservoir(id).head();
+                            }
+                        }
+                        basin.publication_block=std::move(rejected);
+                    }
                 }else if(survey.status=="PENDING_G20_STRUCTURAL_LIMIT"){
                     basin.publication_block=std::move(rejected);
                 }else if((owner_contact_ready||progress.owner_recovery)&&

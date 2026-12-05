@@ -469,7 +469,10 @@ struct G20RuntimeCertificate {
     G21JointDiagnostic joint;
     std::set<Id> joint_internal_mouths;
     void joint_diagnostic(G20Diagnostic& d)const{
-        if(!owner_union_target&&!geometry.closed.joint_seeds)return;
+        if(!owner_union_target&&!geometry.closed.joint_seeds){
+            if(joint.state=="COMMITTED")d.joint=joint;
+            return;
+        }
         auto receipt=joint;
         if(owner_union_target)receipt.target=owner_union_target->owner;
         const auto& f=geometry.active_cm?geometry.trial:geometry.closed;
