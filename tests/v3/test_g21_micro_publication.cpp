@@ -279,6 +279,7 @@ struct G21RuntimeFixture {
             owner.bottom_m=survey.domain.bottom_m;owner.spill_m=survey.domain.top_m;
             owner.g20=progress.diagnostic(cache);index_certified_basin(owner);
             insert(w,std::move(owner),cap);
+            w.g21_update_owner_index(id);
             return progress;
         };
         auto lower=initial("lower",{1.5,-.192,0},.09);

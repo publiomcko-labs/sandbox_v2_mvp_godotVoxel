@@ -261,10 +261,10 @@ struct G20SpillWork {
     int layer=0,prefix=0;
     std::string reason="PENDING_G20_SPILL_HEAD";
     template<class Sampler>
-    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners=nullptr){
         if(done)return true;
         if(!g.opening || g.retained.slices.empty())return false;
-        if(!g.collect_open_paths(rev,sdf,cache)){
+        if(!g.collect_open_paths(rev,sdf,cache,owners)){
             reason="PENDING_G20_RELEVANT_OUTLETS";return false;
         }
         constexpr std::array<double,4> rises={0.14,0.20,0.30,0.40};
@@ -407,6 +407,11 @@ struct G20Diagnostic {
     double investigated_top_m=0;
     std::size_t work_pages=0,work_page_migrations=0;
     bool partition_migrating=false,structural_limit=false,owner_recovery=false;
+    int owner_upper_cm=-1;
+    std::size_t owner_lookups=0,owner_contact_cuts=0;
+    std::optional<G20OwnerBoundary> owner_boundary;
+    double owner_passage_m=0;
+    bool owner_path_proved=false;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -445,6 +450,13 @@ struct G20RuntimeCertificate {
         d.virtual_faces=geometry.retained.virtual_faces.size();
         d.radius=geometry.active_cm?geometry.trial.radius:geometry.closed.radius;
         const auto& flood=geometry.active_cm?geometry.trial:geometry.closed;
+        d.owner_upper_cm=geometry.search.owner_cm;d.owner_contact_cuts=geometry.owner_contact_cuts;
+        d.owner_lookups=flood.owner_lookups;
+        if(geometry.opening&&geometry.opening->receiving_owner){
+            d.owner_boundary=geometry.opening->receiving_owner;d.owner_path_proved=true;
+            d.owner_passage_m=geometry.opening->proof.sill_m;
+        }else if(geometry.unresolved_owner)d.owner_boundary=geometry.unresolved_owner->receipt;
+        else if(!flood.owner_frontier.empty())d.owner_boundary=flood.owner_frontier.front().receipt;
         d.nodes=flood.node_count();d.queue=geometry.trial.queued_count();d.steps=flood.steps;
         d.work_pages=flood.pages.size();d.work_page_migrations=flood.migrations;
         d.partition_migrating=flood.migrating;d.structural_limit=flood.structural_limit;d.owner_recovery=owner_recovery;
@@ -462,10 +474,10 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult tracked(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN(),const G20OwnerQuery* owners=nullptr){
         const auto start=std::chrono::steady_clock::now();
         const auto q=cache.queries(),h=cache.cache_hits();
-        auto result=advance(witness,history,rev,sdf,cache,recertify_top);
+        auto result=advance(witness,history,rev,sdf,cache,recertify_top,owners);
         own_queries+=cache.queries()>=q?cache.queries()-q:cache.queries();
         own_hits+=cache.cache_hits()>=h?cache.cache_hits()-h:cache.cache_hits();
         work_ms+=std::chrono::duration<double,std::milli>(
@@ -475,7 +487,7 @@ struct G20RuntimeCertificate {
     template<class Sampler>
     SurveyResult advance(Vec3 witness,const RetentionHistory* history,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-        double recertify_top=std::numeric_limits<double>::quiet_NaN()){
+        double recertify_top=std::numeric_limits<double>::quiet_NaN(),const G20OwnerQuery* owners=nullptr){
         SurveyResult out;out.revision=rev;out.spacing_m=g20_horizontal_spacing;
         if(selected && revision!=rev)*this=G20RuntimeCertificate{};
         if(!selected){
@@ -548,7 +560,7 @@ struct G20RuntimeCertificate {
         }
         if(finite_ceiling)return finish("CLOSED");
         if(geometry.search.refined()){
-            if(spill.advance(geometry,rev,sdf,cache))return finish("SPILL_CERTIFIED");
+            if(spill.advance(geometry,rev,sdf,cache,owners))return finish("SPILL_CERTIFIED");
             return finish(cache.pending_unknown()?"PENDING_UNKNOWN":
                 cache.pending_budget()?"PENDING_BUDGET":spill.reason);
         }
@@ -561,7 +573,7 @@ struct G20RuntimeCertificate {
                 geometry.search.target_cm=needed;
         }
         const auto old_levels=geometry.closed.levels.size();
-        const auto verdict=geometry.advance(rev,sdf,cache);
+        const auto verdict=geometry.advance(rev,sdf,cache,owners);
         if(verdict==CutVerdict::Closed || verdict==CutVerdict::LocalPartition){
             bool new_nodes=false;
             for(const auto& c:geometry.closed.all_cells())
@@ -573,6 +585,7 @@ struct G20RuntimeCertificate {
             return finish("PENDING_G20_DEMAND");
         }
         if(verdict==CutVerdict::PhysicalOpen)return finish("PENDING_G20_BRACKET");
+        if(verdict==CutVerdict::OwnerContact)return finish("PENDING_G21_OWNER_CONTACT");
         if(geometry.trial.structural_limit)return finish("PENDING_G20_STRUCTURAL_LIMIT");
         if(geometry.trial.migrating)return finish("PENDING_G20_PARTITION_MIGRATION");
         if(cache.pending_budget())return finish("PENDING_BUDGET");

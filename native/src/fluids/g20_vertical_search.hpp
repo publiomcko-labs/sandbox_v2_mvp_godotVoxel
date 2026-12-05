@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace sandbox::rpl::r14 {
-enum class CutVerdict {Closed, PhysicalOpen, Frontier, Unknown, CpuDebt, LocalPartition};
+enum class CutVerdict {Closed, PhysicalOpen, Frontier, Unknown, CpuDebt, LocalPartition, OwnerContact};
 struct CutReceipt {
     int cm=0, increment_cm=0, closed_cm=0, open_cm=-1;
     CutVerdict verdict=CutVerdict::CpuDebt;
@@ -15,13 +15,15 @@ struct CutReceipt {
 };
 struct VerticalSearch {
     int closed_cm=0, open_cm=-1, target_cm=10, increment_cm=10;
-    int local_cm=0;
+    int local_cm=0,owner_cm=-1;
     int retained_cm()const{return std::max(closed_cm,local_cm);}
     std::uint64_t attempts=0, closed_count=0, open_count=0;
     std::vector<CutReceipt> cuts;
     bool bracketed() const {return open_cm>=0;}
-    bool refined() const {return bracketed() && open_cm-retained_cm()<=1;}
-    bool needs_cut() const {return !refined();}
+    int upper_cm()const{return owner_cm<0?open_cm:open_cm<0?owner_cm:std::min(owner_cm,open_cm);}
+    bool owner_refined()const{return owner_cm>=0&&(open_cm<0||owner_cm<open_cm)&&owner_cm-retained_cm()<=1;}
+    bool refined() const {return bracketed() && (owner_cm<0||open_cm<=owner_cm) && open_cm-retained_cm()<=1;}
+    bool needs_cut() const {return !refined()&&!owner_refined();}
     void observe(CutVerdict verdict) {
         if(refined())throw std::logic_error("completed vertical bracket");
         ++attempts;
@@ -31,14 +33,17 @@ struct VerticalSearch {
             local_cm=target_cm; // local proof, never a global closed cut
         }else if(verdict==CutVerdict::PhysicalOpen){
             open_cm=target_cm;++open_count;
+            if(owner_cm>=open_cm)owner_cm=-1;
+        }else if(verdict==CutVerdict::OwnerContact){
+            owner_cm=target_cm;
         }
         // Bounded history; total counters are never truncated.
         if(cuts.size()>=128)cuts.erase(cuts.begin());
         cuts.push_back({target_cm,increment_cm,closed_cm,open_cm,verdict,local_cm});
-        if(verdict!=CutVerdict::Closed && verdict!=CutVerdict::PhysicalOpen && verdict!=CutVerdict::LocalPartition)
+        if(verdict!=CutVerdict::Closed && verdict!=CutVerdict::PhysicalOpen && verdict!=CutVerdict::LocalPartition && verdict!=CutVerdict::OwnerContact)
             return;
-        if(bracketed()){
-            if(!refined())target_cm=retained_cm()+(open_cm-retained_cm())/2;
+        if(upper_cm()>=0){
+            if(needs_cut())target_cm=retained_cm()+(upper_cm()-retained_cm())/2;
         }else{
             increment_cm=std::min(100,increment_cm*2);
             target_cm=retained_cm()+increment_cm;

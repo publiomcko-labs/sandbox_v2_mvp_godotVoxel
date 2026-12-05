@@ -90,6 +90,40 @@ inline int g20_tile_index(int cell){
     return static_cast<int>(std::floor(static_cast<double>(cell)/g20_tile_cells));
 }
 
+// A local broad-phase hit is not a hydraulic opening. Store the precise
+// owner receipt, stop only this edge, and distinguish a physical path
+// from unresolved overlap. No water or owner is created by a flood.
+struct G20OwnerBoundary {
+    Id owner;
+    std::uint64_t revision=0,generation=0;
+    Vec3 target{};
+    double low=0,high=0,head=0,bottom=0,retained_top=0;
+    bool prism_overlap=false,usable=false;
+};
+using G20OwnerQuery=std::function<std::vector<G20OwnerBoundary>(Vec3,double,double,double)>;
+struct G20OwnerEdge {
+    std::pair<DomainCell,DomainCell> edge;
+    G20OwnerBoundary receipt;
+    bool known_connection=false;
+};
+template<class Sampler>
+std::optional<bool> g20_owner_segment(Vec3 a,Vec3 b,std::uint64_t rev,
+        Sampler&& sdf,RevisionCache& cache){
+    const double length=(b-a).norm();
+    if(!std::isfinite(length)||length>4.5)return false;
+    // Adaptive positive-clearance steps, no skipping thin solid separator.
+    double travelled=0;
+    for(int n=0;n<2048;++n){
+        const Vec3 p=length>1e-12?a+(b-a)*(travelled/length):a;
+        const auto d=cache.at(p,rev,sdf);
+        if(!d)return std::nullopt;
+        if(!std::isfinite(*d)||*d<=g20_cut_margin)return false;
+        if(travelled>=length-1e-9)return true;
+        travelled=std::min(length,travelled+std::min(.025,(*d-g20_cut_margin)*.8));
+    }
+    return false;
+}
+
 // Geometric work partitions use the existing G20 horizontal tile lattice
 // and bounded vertical pages. They are NOT independent water owners or
 // hydraulic walls. The complete connected receipt is assembled only once
@@ -116,6 +150,8 @@ struct G20Flood {
     std::optional<DomainCell> cursor;
     int neighbor=0,edge_probe=0;
     std::vector<std::pair<DomainCell,DomainCell>> frontier;
+    std::vector<G20OwnerEdge> owner_frontier;
+    std::size_t owner_lookups=0;
     bool seed_done=false,done=false;
     using PageKey=std::tuple<int,int,int>;
     static constexpr int page_layers=16;
@@ -240,6 +276,7 @@ struct G20Flood {
         else for(const auto& c:visited)if(c.y==previous_count-1)enqueue(c);
         cursor.reset();neighbor=0;edge_probe=0;done=false;
         if(!tiled)frontier.clear();
+        owner_frontier.clear();
     }
     void expand(int next_radius){
         radius=next_radius;
@@ -249,7 +286,7 @@ struct G20Flood {
     }
     template<class Sampler>
     bool advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-                 std::size_t work=280){
+                 std::size_t work=280,const G20OwnerQuery* owners=nullptr){
         if(done)return true;
         // The existing capacity-knot guard remains; distinguish permanent
         // structural debt from a renewable frame budget.
@@ -293,6 +330,28 @@ struct G20Flood {
                 if(!v){edge_probe=i;return false;}
                 if(*v<=g20_cut_margin){blocked=true;break;}
             }
+            if(!blocked&&owners){
+                const auto level=static_cast<std::size_t>(n.y);
+                const double low=bottom+(level?levels[level-1]:0)*.01;
+                const double high=bottom+levels[level]*.01;
+                ++owner_lookups;
+                for(const auto& hit:(*owners)(q,low,high,spacing)){
+                    // For a projected hit above another pool, the vertical
+                    // connection must be known air. A solid-separated cave
+                    // is not an interface. True disputed prisms remain
+                    // unresolved even if their sample centres are separated.
+                    const auto air=g20_owner_segment(q,hit.target,rev,sdf,cache);
+                    if(!air)return false;
+                    if(!*air&&!hit.prism_overlap)continue;
+                    const auto found=std::find_if(owner_frontier.begin(),owner_frontier.end(),
+                        [&](const G20OwnerEdge& e){
+                            return e.receipt.owner==hit.owner&&g20_same_cell(e.edge.first,c)&&
+                                g20_same_cell(e.edge.second,n);
+                        });
+                    if(found==owner_frontier.end())owner_frontier.push_back({{c,n},hit,*air});
+                    blocked=true;
+                }
+            }
             if(!blocked){
                 if(outside(n)){
                     if(std::none_of(frontier.begin(),frontier.end(),[&](const auto& e){
@@ -326,6 +385,7 @@ struct G20PhysicalPath {
     SillProof proof;
     std::vector<std::array<double,3>> path;
     std::array<double,6> saddle{},exit{};
+    std::optional<G20OwnerBoundary> receiving_owner;
 };
 
 struct G20Exterior {
@@ -410,6 +470,89 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             }
             ++work.index;work.reset_candidate();
             return result;
+        }
+        ++work.index;work.reset_candidate();
+    }
+    return std::nullopt;
+}
+
+// Find an actual crest on the connected path into a lower certified pool.
+// Use the same revision cache and physical-path representation as the
+// existing exterior witness. Neither neighbour head nor a tile face is
+// a crest. Recheck the entire raised path, and independently measure
+// the rock profile at <= 2.5cm along it; no synthetic downstream drop.
+template<class Sampler>
+std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& work,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    const auto end=std::min(flood.owner_frontier.size(),work.index+2);
+    while(work.index<end){
+        const auto& face=flood.owner_frontier[work.index];
+        const auto& hit=face.receipt;
+        if(!face.known_connection||!hit.usable||hit.revision!=rev){
+            ++work.index;work.reset_candidate();continue;
+        }
+        if(work.path.empty()){
+            auto route=flood.path(face.edge);
+            if(route.size()<2){++work.index;continue;}
+            double y=hit.target.y;
+            for(const auto& p:route)y=std::max(y,p.y);
+            route.push_back(hit.target);
+            // Drop repeated vertical vertices, but preserve all horizontal
+            // turns. Densification is local proof, not another flood.
+            for(auto p:route){
+                p.y=y;
+                if(work.path.empty()){work.path.push_back(p);continue;}
+                const Vec3 a=work.path.back();
+                const double len=(p-a).norm();
+                if(len<1e-6)continue;
+                const int n=std::max(1,static_cast<int>(std::ceil(len/.025)));
+                for(int j=1;j<=n;++j)work.path.push_back(a+(p-a)*(double(j)/n));
+            }
+            if(work.path.size()<3){++work.index;work.reset_candidate();continue;}
+        }
+        bool rejected=false;
+        for(;work.point<work.path.size();++work.point){
+            const Vec3 p=work.path[work.point];
+            const auto d=cache.at(p,rev,sdf);
+            if(!d)return std::nullopt;
+            if(*d<=g20_cut_margin){rejected=true;break;}
+            const auto floor=g20_column_floor(p,rev,sdf,cache);
+            if(!floor){
+                if(cache.pending_budget()||cache.pending_unknown())return std::nullopt;
+                rejected=true;break;
+            }
+            work.beds.push_back(*floor);
+            if(*floor>work.crest){work.crest=*floor;work.crest_index=work.point;}
+        }
+        if(!rejected&&work.point==work.path.size()&&work.crest_index>0&&
+           work.crest_index+1<work.path.size()&&work.crest>flood.bottom+.004&&
+           work.crest-hit.head>=.01&&work.crest-work.beds.back()>=.05){
+            const auto k=work.crest_index;
+            // A section needs a nonzero horizontal approach and a genuine
+            // downhill continuation. Do not use a vertical graph edge as a lip.
+            std::size_t before=k,after=k;
+            while(before>0&&(work.path[k]-work.path[before]).norm()<.10)--before;
+            while(after+1<work.path.size()&&(work.path[after]-work.path[k]).norm()<.10)++after;
+            if((work.path[k]-work.path[before]).norm()>.04&&
+               (work.path[after]-work.path[k]).norm()>.04){
+                G20PhysicalPath result;
+                result.receiving_owner=hit;
+                auto& proof=result.proof;
+                proof.accepted=true;proof.reason="G21_SDF_OWNER_DIRECTIONAL_DROP";
+                proof.sill_m=work.crest;proof.drop_m=work.crest-work.beds.back();
+                proof.bed_m=work.beds;proof.profile_length_m=0;
+                const auto a=work.path[before],b=work.path[k],e=work.path[after];
+                result.saddle={a.x,a.y,a.z,b.x,b.y,b.z};
+                result.exit={b.x,b.y,b.z,e.x,e.y,e.z};
+                proof.departure_x=a.x;proof.departure_z=a.z;
+                proof.exit_x=e.x;proof.exit_z=e.z;
+                for(std::size_t i=0;i<work.path.size();++i){
+                    const auto p=work.path[i];result.path.push_back({p.x,p.y,p.z});
+                    proof.clearance_m.push_back(p.y-work.beds[i]);
+                    if(i)proof.profile_length_m+=(p-work.path[i-1]).norm();
+                }
+                ++work.index;work.reset_candidate();return result;
+            }
         }
         ++work.index;work.reset_candidate();
     }
@@ -574,12 +717,14 @@ inline void g20_save_virtual_faces(const G20Flood& f,DomainCertificate& cert){
 struct G20Geometry {
     VerticalSearch search;
     G20Flood closed,trial;
-    G20Exterior exterior;
+    G20Exterior exterior,owner_exterior;
     G20VolumeCursor volume;
     DomainCertificate retained;
     std::optional<G20PhysicalPath> opening;
     G20Flood open_trial;
-    G20Exterior open_exterior;
+    G20Exterior open_exterior,open_owner_exterior;
+    std::optional<G20OwnerEdge> unresolved_owner;
+    std::size_t owner_contact_cuts=0;
     std::vector<G20PhysicalPath> open_paths,certified_mouths;
     bool open_paths_complete=false;
     std::uint64_t revision=0;
@@ -595,7 +740,7 @@ struct G20Geometry {
         retained.capacity.push_back({floor,0});
     }
     void discard_open_proof(){
-        opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};
+        opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};open_owner_exterior=G20Exterior{};
         open_paths.clear();certified_mouths.clear();open_paths_complete=false;
     }
     // A lower closed cut may expand past a previously witnessed outer
@@ -616,11 +761,13 @@ struct G20Geometry {
     // minimum/outlet set. Resume the FINAL open trial and examine every
     // relevant known frontier before installing any hydraulic mouth.
     template<class Sampler>
-    bool collect_open_paths(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    bool collect_open_paths(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners=nullptr){
         if(open_paths_complete)return true;
         if(!search.refined()||!opening)return false;
-        const bool flooded=open_trial.advance(rev,sdf,cache);
-        if(auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache)){
+        const bool flooded=open_trial.advance(rev,sdf,cache,280,owners);
+        auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache);
+        if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache);
+        if(path){
             const auto& e=path->saddle;
             bool duplicate=false;
             for(auto& prior:open_paths){
@@ -638,7 +785,7 @@ struct G20Geometry {
             }
         }
         if(!flooded||cache.pending_unknown()||cache.pending_budget()||
-           open_exterior.index<open_trial.frontier.size())return false;
+           open_exterior.index<open_trial.frontier.size()||open_owner_exterior.index<open_trial.owner_frontier.size())return false;
         std::sort(open_paths.begin(),open_paths.end(),[](const G20PhysicalPath& a,const G20PhysicalPath& b){
             return a.proof.sill_m<b.proof.sill_m;
         });
@@ -648,21 +795,32 @@ struct G20Geometry {
     // Exactly one completed cut per call. A caller with a cold owner must
     // not invoke this routine again unless capacity is demanded.
     template<class Sampler>
-    CutVerdict advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+    CutVerdict advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners=nullptr){
         if(!initialized || revision!=rev || search.refined())
             throw std::logic_error("invalid G20 survey lifecycle");
+        if(search.owner_refined())return CutVerdict::OwnerContact;
         if(active_cm!=search.target_cm){
             trial=closed;active_cm=search.target_cm;trial.extend(active_cm);
             // Once a closed prefix exists, transition its investigation
             // into bounded G20 work pages instead of restarting ownership.
             trial.allow_partition_work=retained.capacity.size()>1;
-            exterior=G20Exterior{};volume=G20VolumeCursor{};++trial_starts;
+            exterior=G20Exterior{};owner_exterior=G20Exterior{};volume=G20VolumeCursor{};++trial_starts;
         }
         const auto pause=[&](CutVerdict v){
             last=v;search.observe(v);return v;
         };
-        const bool flooded=trial.advance(rev,sdf,cache);
+        const bool flooded=trial.advance(rev,sdf,cache,280,owners);
         if(trial.migrating||trial.structural_limit)return pause(CutVerdict::CpuDebt);
+        if(!trial.owner_frontier.empty()){
+            if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache)){
+                opening=std::move(proved);
+                open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
+                open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
+                last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
+                return last;
+            }
+            if(cache.pending_unknown()||cache.pending_budget())return pause(g20_debt(cache));
+        }
         if(!trial.frontier.empty()){
             if(allow_local_partition && !trial.tiled && retained.capacity.size()==1){
                 if(auto tile=g20_canonical_partition(trial,rev,sdf,cache)){
@@ -679,7 +837,7 @@ struct G20Geometry {
             if(proved){
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
-                open_trial=std::move(trial);open_exterior=std::move(exterior);
+                open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
@@ -699,6 +857,14 @@ struct G20Geometry {
             // distinct from an exterior sill, and UNKNOWN still suspends.
         }
         if(!flooded)return pause(g20_debt(cache));
+        if(!trial.owner_frontier.empty()){
+            if(owner_exterior.index<trial.owner_frontier.size())return pause(g20_debt(cache));
+            // Every other front was investigated. The disputed edge is
+            // neither a rock wall nor a physical open cut. Find the last
+            // disjoint lower prefix without authorizing a fictitious sill.
+            unresolved_owner=trial.owner_frontier.front();++owner_contact_cuts;
+            last=CutVerdict::OwnerContact;search.observe(last);active_cm=0;return last;
+        }
         if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256){
             trial.structural_limit=true;return pause(CutVerdict::CpuDebt);
         }

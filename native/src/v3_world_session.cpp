@@ -603,6 +603,22 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["work_page_migrations"]=static_cast<int64_t>(cut.work_page_migrations);
     d["partition_migrating"]=cut.partition_migrating;
     d["owner_recovery"]=cut.owner_recovery;
+    d["owner_upper_cm"]=cut.owner_upper_cm;
+    d["owner_contact_cuts"]=static_cast<int64_t>(cut.owner_contact_cuts);
+    d["owner_lookups"]=static_cast<int64_t>(cut.owner_lookups);
+    d["owner_path_proved"]=cut.owner_path_proved;
+    d["owner_passage_m"]=cut.owner_passage_m;
+    if(cut.owner_boundary){
+        const auto& face=*cut.owner_boundary;
+        Dictionary hit;hit["owner"]=String::utf8(face.owner.c_str());
+        hit["revision"]=static_cast<int64_t>(face.revision);
+        hit["generation"]=static_cast<int64_t>(face.generation);
+        hit["target"]=Vector3(face.target.x,face.target.y,face.target.z);
+        hit["low_m"]=face.low;hit["high_m"]=face.high;hit["head_m"]=face.head;
+        hit["bottom_m"]=face.bottom;hit["retained_top_m"]=face.retained_top;
+        hit["prism_overlap"]=face.prism_overlap;hit["usable"]=face.usable;
+        d["owner_boundary"]=hit;
+    }
     d["structural_limit"]=cut.structural_limit;
     d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
     d["investigated_top_m"]=cut.investigated_top_m;

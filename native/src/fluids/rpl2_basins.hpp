@@ -1570,7 +1570,11 @@ public:
             auto& basin=basins_.at(bid);
             const auto& receiver=core_.reservoir(bid);
             r14_shared_cache_.next_frame(1800);
-            auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_);
+            const r14::G20OwnerQuery owners=[&](Vec3 at,double low,double high,double spacing){
+                return g21_owner_hits(bid,at,low,high,spacing,revision);
+            };
+            auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_,
+                std::numeric_limits<double>::quiet_NaN(),&owners);
             g20_last_cut_=progress.diagnostic(r14_shared_cache_);
             // The latest search receipt is not the installed owner.
             basin.r14_pending_fronts=survey.pending_fronts;
@@ -2712,7 +2716,90 @@ private:
             if(key.first==owner||key.second==owner)g20_active_interfaces_.insert(key);
         }
     }
+    using G21OwnerTile=std::pair<int,int>;
+    static int g21_owner_tile(double x){return static_cast<int>(std::floor(x/4.0));}
+    void g21_remove_owner_index(const Id& owner){
+        auto found=g21_owner_index_keys_.find(owner);
+        if(found==g21_owner_index_keys_.end())return;
+        for(const auto& key:found->second){
+            auto it=g21_owner_index_.find(key);
+            if(it==g21_owner_index_.end())continue;
+            it->second.erase(owner);if(it->second.empty())g21_owner_index_.erase(it);
+        }
+        g21_owner_index_keys_.erase(found);
+    }
+    void g21_update_owner_index(const Id& id){
+        g21_remove_owner_index(id);
+        const auto it=basins_.find(id);
+        if(it==basins_.end()||!it->second.connected_bounds_valid)return;
+        const auto& b=it->second;
+        const auto& box=b.connected_bounds;const double step=b.spacing_m;
+        const int x0=g21_owner_tile(b.anchor.x+(box[0]-.5)*step);
+        const int x1=g21_owner_tile(b.anchor.x+(box[1]+.5)*step);
+        const int z0=g21_owner_tile(b.anchor.z+(box[2]-.5)*step);
+        const int z1=g21_owner_tile(b.anchor.z+(box[3]+.5)*step);
+        for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z){
+            const G21OwnerTile key{x,z};g21_owner_index_[key].insert(id);
+            g21_owner_index_keys_[id].push_back(key);
+        }
+    }
+    std::vector<r14::G20OwnerBoundary> g21_owner_hits(const Id& self,Vec3 p,
+            double low,double high,double spacing,std::uint64_t rev)const{
+        std::vector<r14::G20OwnerBoundary> hits;
+        std::set<Id> local;
+        for(int x=g21_owner_tile(p.x-spacing*.5);x<=g21_owner_tile(p.x+spacing*.5);++x)
+            for(int z=g21_owner_tile(p.z-spacing*.5);z<=g21_owner_tile(p.z+spacing*.5);++z){
+                const auto it=g21_owner_index_.find({x,z});
+                if(it!=g21_owner_index_.end())local.insert(it->second.begin(),it->second.end());
+            }
+        for(const auto& id:local){
+            if(id==self)continue;
+            const auto& b=basins_.at(id);const auto& owner=core_.reservoir(id);
+            const auto& slices=b.geometry.slices;
+            if(!b.g20.initialized||slices.empty()||!b.geometry.certified())continue;
+            const double top=std::min(b.geometry.top_m,g21_formation_retention_top(b,rev));
+            if(high<=b.bottom_m+1e-7||p.y>top+4.0)continue;
+            const double step=b.spacing_m,reach=(step+spacing)*.5;
+            const int cx=static_cast<int>(std::llround((p.x-b.anchor.x)/step));
+            const int cz=static_cast<int>(std::llround((p.z-b.anchor.z)/step));
+            const int cells=static_cast<int>(std::ceil(reach/step));
+            // Start at the uppermost retained slice intersecting the
+            // candidate band, or below it for a projected contact.
+            auto stop=std::lower_bound(slices.begin(),slices.end(),std::min(high,top),
+                [](const auto& slice,double h){return slice.head<h;});
+            if(stop==slices.end())--stop;
+            std::optional<r14::G20OwnerBoundary> best;
+            double best_distance=std::numeric_limits<double>::infinity();
+            for(auto layer=stop;;--layer){
+                const auto i=static_cast<int>(layer-slices.begin());
+                const double bottom=i?slices[static_cast<std::size_t>(i-1)].head:b.bottom_m;
+                const double upper=std::min(layer->head,top);
+                if(upper>bottom+1e-7&&p.y-upper<=4.0&&bottom<high-1e-7){
+                    const bool overlap=std::min(high,upper)>std::max(low,bottom)+1e-7;
+                    for(int x=cx-cells;x<=cx+cells;++x)for(int z=cz-cells;z<=cz+cells;++z){
+                        if(!b.connected_index.contains({x,i,z}))continue;
+                        const Vec3 target{b.anchor.x+x*step,std::min(p.y,upper-r14::g20_cut_margin),b.anchor.z+z*step};
+                        if(target.y<=bottom||std::abs(target.x-p.x)>=reach-1e-7||std::abs(target.z-p.z)>=reach-1e-7)continue;
+                        const double dist=(target-p).norm();
+                        if(best&&(!overlap&&best->prism_overlap))continue;
+                        if(!best||(overlap&&!best->prism_overlap)||dist<best_distance){
+                            best=r14::G20OwnerBoundary{id,b.revision,b.surface_generation,target,
+                                bottom,upper,owner.head(),b.bottom_m,top,overlap,
+                                b.revision==rev&&!dirty_basins_.contains(id)&&
+                                owner.material==core_.reservoir(self).material&&!b.geometry.virtual_partition};
+                            best_distance=dist;
+                        }
+                    }
+                }
+                if(best&&best->prism_overlap)break;
+                if(layer==slices.begin()||p.y-upper>4.0)break;
+            }
+            if(best)hits.push_back(std::move(*best));
+        }
+        return hits;
+    }
     void g20_remove_interfaces(const Id& owner){
+        g21_remove_owner_index(owner);
         g21_remap_queue_.set(owner,false);
         for(auto it=g20_interfaces_.begin();it!=g20_interfaces_.end();){
             if(it->first.first==owner||it->first.second==owner){
@@ -2721,6 +2808,7 @@ private:
         }
     }
     void g20_queue_interfaces(const Id& owner){
+        g21_update_owner_index(owner);
         g21_schedule_remap(owner);
         if(!basins_.contains(owner)||!basins_.at(owner).geometry.virtual_partition)return;
         const auto& a=basins_.at(owner);
@@ -3272,6 +3360,8 @@ private:
     int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    std::map<G21OwnerTile,std::set<Id>> g21_owner_index_;
+    std::map<Id,std::vector<G21OwnerTile>> g21_owner_index_keys_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,
                             std::uint64_t>;
     // Revision-shared SDF samples are immutable until the next accepted
