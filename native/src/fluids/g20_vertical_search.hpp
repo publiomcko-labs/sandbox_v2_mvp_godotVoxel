@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace sandbox::rpl::r14 {
-enum class CutVerdict {Closed, PhysicalOpen, Frontier, Unknown, CpuDebt, LocalPartition, OwnerContact};
+enum class CutVerdict {Closed, PhysicalOpen, Frontier, Unknown, CpuDebt, LocalPartition, OwnerContact, FrontierExhausted, FrontierPaging};
 struct CutReceipt {
     int cm=0, increment_cm=0, closed_cm=0, open_cm=-1;
     CutVerdict verdict=CutVerdict::CpuDebt;
@@ -16,6 +16,15 @@ struct CutReceipt {
 struct VerticalSearch {
     int closed_cm=0, open_cm=-1, target_cm=10, increment_cm=10;
     int local_cm=0,owner_cm=-1;
+    int frontier_hint_cm=-1; // scheduling hint ONLY, never a physical upper bound
+    std::size_t directed_frontier_cuts=0;
+    bool direct_frontier(const std::vector<int>& references){
+        if(frontier_hint_cm>=0||target_cm-retained_cm()<=1)return false;
+        frontier_hint_cm=target_cm;
+        int next=retained_cm()+(target_cm-retained_cm())/2;
+        for(int cm:references)if(cm>retained_cm()&&cm<next)next=cm;
+        target_cm=next;++directed_frontier_cuts;return true;
+    }
     int retained_cm()const{return std::max(closed_cm,local_cm);}
     std::uint64_t attempts=0, closed_count=0, open_count=0;
     std::vector<CutReceipt> cuts;
@@ -42,8 +51,11 @@ struct VerticalSearch {
         cuts.push_back({target_cm,increment_cm,closed_cm,open_cm,verdict,local_cm});
         if(verdict!=CutVerdict::Closed && verdict!=CutVerdict::PhysicalOpen && verdict!=CutVerdict::LocalPartition && verdict!=CutVerdict::OwnerContact)
             return;
+        if(verdict==CutVerdict::PhysicalOpen||retained_cm()>=frontier_hint_cm)frontier_hint_cm=-1;
         if(upper_cm()>=0){
             if(needs_cut())target_cm=retained_cm()+(upper_cm()-retained_cm())/2;
+        }else if(frontier_hint_cm>retained_cm()){
+            target_cm=retained_cm()+std::max(1,(frontier_hint_cm-retained_cm())/2);
         }else{
             increment_cm=std::min(100,increment_cm*2);
             target_cm=retained_cm()+increment_cm;

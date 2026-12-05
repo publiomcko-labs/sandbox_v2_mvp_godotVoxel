@@ -471,6 +471,10 @@ inline bool g21_prepare_joint_geometry(r14::G20RuntimeCertificate& progress,
     int radius=12;
     for(const auto* p:{&self,&other}){
         sources->beds.push_back({p->anchor.x,p->bottom_m,p->anchor.z});
+        if(p->geometry.physical_sill&&std::isfinite(p->geometry.spill_head_m)){
+            const int cm=static_cast<int>(std::ceil((p->geometry.spill_head_m-deep.bottom_m)*100.0));
+            if(cm>0)sources->sill_reference_cm.push_back(cm);
+        }
         const double top=std::min(p->geometry.top_m,p->geometry.physical_sill?p->geometry.spill_head_m:p->geometry.top_m);
         double low=p->geometry.bottom_m;
         for(const auto& slice:p->geometry.slices){

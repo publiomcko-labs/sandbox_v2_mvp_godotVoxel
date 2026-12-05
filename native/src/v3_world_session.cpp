@@ -641,7 +641,12 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         q["imported_cells"]=static_cast<int64_t>(j.imported);q["reused_cells"]=static_cast<int64_t>(j.reused);
         q["rejected_cells"]=static_cast<int64_t>(j.rejected);q["coverage_self"]=static_cast<int64_t>(j.coverage_self);
         q["coverage_other"]=static_cast<int64_t>(j.coverage_other);q["internal_mouths"]=static_cast<int64_t>(j.internal_mouths);
-        q["common_head_m"]=j.common_head;d["joint_reconstruction"]=q;
+        q["common_head_m"]=j.common_head;
+        q["reject_outside"]=static_cast<int64_t>(j.reject_outside);
+        q["reject_connector"]=static_cast<int64_t>(j.reject_connector);
+        q["reject_owner"]=static_cast<int64_t>(j.reject_owner);
+        q["import_bent"]=static_cast<int64_t>(j.import_bent);
+        d["joint_reconstruction"]=q;
     }
     if(cut.owner_boundary){
         const auto& face=*cut.owner_boundary;
@@ -654,6 +659,24 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         hit["prism_overlap"]=face.prism_overlap;hit["usable"]=face.usable;
         d["owner_boundary"]=hit;
     }
+    Dictionary frontier;
+    frontier["pages"]=static_cast<int64_t>(cut.horizontal_pages);
+    frontier["edges_admitted"]=static_cast<int64_t>(cut.horizontal_edges);
+    frontier["waves"]=static_cast<int64_t>(cut.horizontal_waves);
+    frontier["remaining"]=static_cast<int64_t>(cut.frontier_remaining);
+    frontier["examined"]=static_cast<int64_t>(cut.frontier_examined);
+    frontier["exhaustions"]=static_cast<int64_t>(cut.frontier_exhaustions);
+    frontier["directed_cuts"]=static_cast<int64_t>(cut.directed_frontier_cuts);
+    frontier["hint_cm"]=cut.frontier_hint_cm;
+    frontier["resumes"]=static_cast<int64_t>(cut.frontier_resumes);
+    frontier["rebases"]=static_cast<int64_t>(cut.frontier_rebases);
+    frontier["reject_short"]=static_cast<int64_t>(cut.exterior_short);
+    frontier["reject_solid"]=static_cast<int64_t>(cut.exterior_solid);
+    frontier["reject_floor"]=static_cast<int64_t>(cut.exterior_floor);
+    frontier["reject_crest"]=static_cast<int64_t>(cut.exterior_crest);
+    frontier["reject_drop"]=static_cast<int64_t>(cut.exterior_drop);
+    frontier["accepted"]=static_cast<int64_t>(cut.exterior_accepted);
+    d["horizontal_frontier"]=frontier;
     d["structural_limit"]=cut.structural_limit;
     d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
     d["investigated_top_m"]=cut.investigated_top_m;

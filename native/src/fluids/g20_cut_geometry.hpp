@@ -140,6 +140,7 @@ struct G21JointBand {
 struct G21JointSeeds {
     std::vector<Vec3> beds;
     std::vector<G21JointBand> bands;
+    std::vector<int> sill_reference_cm; // measured historical heights, not verdicts
 };
 struct G20Flood {
     Vec3 anchor{};
@@ -150,9 +151,19 @@ struct G20Flood {
     // Grid centers, C(h) integration, budgets and ownership are unchanged.
     bool fine_horizontal_edges=false;
     int min_x=0,max_x=0,min_z=0,max_z=0;
+    // Page admission changes only the computational horizon. A page is
+    // reached exclusively through an already SDF-verified frontier edge.
+    std::set<std::pair<int,int>> horizontal_pages;
+    std::size_t frontier_resume=0,horizontal_edges=0,horizontal_waves=0;
+    bool horizontal_admitting=false;
+    std::pair<int,int> horizontal_page(DomainCell c)const{
+        const int ax=static_cast<int>(std::floor(anchor.x/spacing));
+        const int az=static_cast<int>(std::floor(anchor.z/spacing));
+        return {g20_tile_index(ax+c.x),g20_tile_index(az+c.z)};
+    }
     bool outside(DomainCell c)const{
         return tiled?(c.x<min_x||c.x>max_x||c.z<min_z||c.z>max_z):
-            (std::abs(c.x)>radius||std::abs(c.z)>radius);
+            ((std::abs(c.x)>radius||std::abs(c.z)>radius)&&!horizontal_pages.contains(horizontal_page(c)));
     }
     std::size_t max_nodes=32768,steps=0;
     std::vector<int> levels; // top of each vertical integration band in cm
@@ -168,16 +179,29 @@ struct G20Flood {
     std::shared_ptr<const G21JointSeeds> joint_seeds;
     std::size_t joint_bed=0,joint_level=0,joint_band=0,joint_cell=0;
     std::size_t joint_imported=0,joint_reused=0,joint_rejected=0;
+    std::size_t joint_reject_outside=0,joint_reject_connector=0,joint_reject_owner=0,joint_import_bent=0;
     bool joint_import_done=false;
     template<class Sampler>
     std::optional<bool> joint_seed_at(Vec3 source,DomainCell cell,std::uint64_t rev,
             Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners){
         if(contains_cell(cell)){++joint_reused;return true;}
-        if(outside(cell)){++joint_rejected;return false;}
+        if(outside(cell)){++joint_rejected;++joint_reject_outside;return false;}
         const auto p=world(cell);
-        const auto connected=g20_owner_segment(source,p,rev,sdf,cache);
+        auto connected=g20_owner_segment(source,p,rev,sdf,cache);
         if(!connected)return std::nullopt;
-        if(!*connected){++joint_rejected;return false;}
+        if(!*connected){
+            // A diagonal between different vertical band samples can cross
+            // rock although descent then lateral projection is clear.
+            const Vec3 corner{source.x,p.y,source.z};
+            const auto vertical=g20_owner_segment(source,corner,rev,sdf,cache);
+            if(!vertical)return std::nullopt;
+            if(*vertical){
+                connected=g20_owner_segment(corner,p,rev,sdf,cache);
+                if(!connected)return std::nullopt;
+                if(*connected)++joint_import_bent;
+            }
+        }
+        if(!*connected){++joint_rejected;++joint_reject_connector;return false;}
         if(owners){
             const auto i=static_cast<std::size_t>(cell.y);
             const double low=bottom+(i?levels[i-1]:0)*.01,high=bottom+levels[i]*.01;
@@ -187,7 +211,7 @@ struct G20Flood {
                 if(!link)return std::nullopt;
                 if(!*link&&!hit.prism_overlap)continue;
                 owner_frontier.push_back({{cell,cell},hit,*link});
-                ++joint_rejected;return false;
+                ++joint_rejected;++joint_reject_owner;return false;
             }
         }
         if(insert_cell(cell)){enqueue(cell);++joint_imported;}
@@ -374,6 +398,22 @@ struct G20Flood {
             if(insert_cell(to)){set_parent(to,from);enqueue(to);}
         frontier.clear();done=false;
     }
+    // Bounded admission cursor. Old edges were checked in advance()
+    // against SDF and third-party owners; no fictitious wall or outlet.
+    bool continue_horizontal(std::size_t work=280){
+        if(tiled||frontier.empty())return false;
+        if(!horizontal_admitting){horizontal_admitting=true;frontier_resume=0;++horizontal_waves;}
+        if(!paged){paged=true;migrating=true;allow_partition_work=true;}
+        if(migrating){migrate(work);return false;}
+        for(std::size_t n=0;frontier_resume<frontier.size()&&n<work;++n,++frontier_resume){
+            const auto& [from,to]=frontier[frontier_resume];
+            horizontal_pages.insert(horizontal_page(to));
+            if(insert_cell(to)){set_parent(to,from);enqueue(to);++horizontal_edges;}
+        }
+        if(frontier_resume<frontier.size())return false;
+        frontier.clear();frontier_resume=0;horizontal_admitting=false;done=false;
+        return true;
+    }
     template<class Sampler>
     bool advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
                  std::size_t work=280,const G20OwnerQuery* owners=nullptr){
@@ -502,6 +542,7 @@ struct G20PhysicalPath {
 
 struct G20Exterior {
     std::size_t index=0,point=0;
+    std::size_t reject_short=0,reject_solid=0,reject_floor=0,reject_crest=0,reject_drop=0,accepted=0;
     double crest=-std::numeric_limits<double>::infinity();
     std::size_t crest_index=0;
     std::vector<double> beds;
@@ -524,14 +565,14 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
     while(work.index<candidate_end){
         if(work.path.empty()){
             auto route=flood.path(flood.frontier[work.index]);
-            if(route.size()<2){++work.index;continue;}
+            if(route.size()<2){++work.index;++work.reject_short;continue;}
             const double y=route.back().y;
             for(auto p:route){
                 p.y=y;
                 if(work.path.empty()||(p-work.path.back()).norm()>0.0001)
                     work.path.push_back(p);
             }
-            if(work.path.size()<2){++work.index;work.reset_candidate();continue;}
+            if(work.path.size()<2){++work.index;++work.reject_short;work.reset_candidate();continue;}
             const Vec3 dir=unit(work.path.back()-work.path[work.path.size()-2]);
             const Vec3 end=work.path.back();
             for(double d:{0.375,0.75,1.5})work.path.push_back(end+dir*d);
@@ -545,13 +586,13 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             for(int j=0;j<=n;++j){
                 const auto v=cache.at(a+(p-a)*(static_cast<double>(j)/n),rev,sdf);
                 if(!v)return std::nullopt;
-                if(*v<=g20_cut_margin){rejected=true;break;}
+                if(*v<=g20_cut_margin){rejected=true;++work.reject_solid;break;}
             }
             if(rejected)break;
             const auto floor=g20_column_floor(p,rev,sdf,cache);
             if(!floor){
                 if(cache.pending_budget()||cache.pending_unknown())return std::nullopt;
-                rejected=true;break;
+                rejected=true;++work.reject_floor;break;
             }
             work.beds.push_back(*floor);
             if(work.point<exterior_start && *floor>work.crest){
@@ -580,8 +621,12 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
                 const auto at=work.path[i];result.path.push_back({at.x,at.y,at.z});
                 p.clearance_m.push_back(at.y-work.beds[i]);
             }
-            ++work.index;work.reset_candidate();
+            ++work.index;++work.accepted;work.reset_candidate();
             return result;
+        }
+        if(!rejected){
+            if(work.crest_index==0||work.crest_index+1>=exterior_start||work.crest<=flood.bottom+.004)++work.reject_crest;
+            else ++work.reject_drop;
         }
         ++work.index;work.reset_candidate();
     }
@@ -847,6 +892,25 @@ struct G20Geometry {
     VerticalSearch search;
     G20Flood closed,trial;
     G20Exterior exterior,owner_exterior;
+    // At most one parked upper trial. Restore only when the lower graph
+    // is an exact subset with identical vertical bands and lattice.
+    std::optional<G20Flood> parked_frontier;
+    G20Exterior parked_exterior,parked_owner_exterior;
+    int parked_cm=0;
+    std::size_t frontier_exhaustions=0,frontier_resumes=0,frontier_rebases=0;
+    std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
+    void account_exterior(const G20Exterior& e){
+        exterior_short+=e.reject_short;exterior_solid+=e.reject_solid;
+        exterior_floor+=e.reject_floor;exterior_crest+=e.reject_crest;
+        exterior_drop+=e.reject_drop;exterior_accepted+=e.accepted;
+    }
+    bool can_resume_parked()const{
+        if(!parked_frontier||parked_cm!=search.target_cm)return false;
+        const auto& p=*parked_frontier;
+        if(p.levels.size()<closed.levels.size()||!std::equal(closed.levels.begin(),closed.levels.end(),p.levels.begin()))return false;
+        for(const auto& cell:closed.all_cells())if(!p.contains_cell(cell))return false;
+        return true;
+    }
     G20VolumeCursor volume;
     DomainCertificate retained;
     std::optional<G20PhysicalPath> opening;
@@ -886,6 +950,7 @@ struct G20Geometry {
             retained.state="r14_retained_pending";
         }
         active_cm=0;trial=G20Flood{};search.open_cm=-1;search.owner_cm=-1;
+        parked_frontier.reset();parked_cm=0;search.frontier_hint_cm=-1;
         search.target_cm=search.retained_cm()+std::max(1,search.increment_cm);
         unresolved_owner.reset();unresolved_witnesses.clear();discard_open_proof();
     }
@@ -900,7 +965,9 @@ struct G20Geometry {
     // rectangle. Never install a stale exterior or invent a replacement.
     void recheck_open_after_closed_growth(){
         if(!search.bracketed()||closed.tiled||open_trial.tiled||
-           closed.radius<=open_trial.radius)return;
+           (closed.radius<=open_trial.radius&&
+            std::includes(open_trial.horizontal_pages.begin(),open_trial.horizontal_pages.end(),
+                          closed.horizontal_pages.begin(),closed.horizontal_pages.end())))return;
         const int upper=search.open_cm;
         discard_open_proof();
         search.open_cm=-1;search.owner_cm=-1;unresolved_owner.reset();unresolved_witnesses.clear();
@@ -958,15 +1025,31 @@ struct G20Geometry {
             throw std::logic_error("invalid G20 survey lifecycle");
         if(search.owner_refined())return CutVerdict::OwnerContact;
         if(active_cm!=search.target_cm){
-            trial=closed;active_cm=search.target_cm;trial.extend(active_cm);
-            // Once a closed prefix exists, transition its investigation
-            // into bounded G20 work pages instead of restarting ownership.
-            trial.allow_partition_work=retained.capacity.size()>1||static_cast<bool>(trial.joint_seeds);
-            exterior=G20Exterior{};owner_exterior=G20Exterior{};volume=G20VolumeCursor{};++trial_starts;
+            active_cm=search.target_cm;volume=G20VolumeCursor{};++trial_starts;
+            if(can_resume_parked()){
+                trial=std::move(*parked_frontier);exterior=std::move(parked_exterior);
+                owner_exterior=std::move(parked_owner_exterior);parked_frontier.reset();parked_cm=0;
+                ++frontier_resumes;
+            }else{
+                if(parked_frontier&&parked_cm==active_cm){
+                    // Changed vertical discretization or new lower cells:
+                    // cannot reuse invalid node indices. Keep the proved
+                    // lower prefix and revision cache, not the stale graph.
+                    account_exterior(parked_exterior);
+                    parked_frontier.reset();parked_cm=0;++frontier_rebases;
+                }
+                trial=closed;trial.extend(active_cm);
+                trial.allow_partition_work=retained.capacity.size()>1||static_cast<bool>(trial.joint_seeds);
+                exterior=G20Exterior{};owner_exterior=G20Exterior{};
+            }
         }
         const auto pause=[&](CutVerdict v){
             last=v;search.observe(v);return v;
         };
+        if(trial.horizontal_admitting){
+            if(trial.continue_horizontal()) {account_exterior(exterior);exterior=G20Exterior{};}
+            return pause(CutVerdict::FrontierPaging);
+        }
         const bool flooded=trial.advance(rev,sdf,cache,280,owners);
         if(trial.migrating||trial.structural_limit)return pause(CutVerdict::CpuDebt);
         // No early exterior verdict from only one participant's component.
@@ -976,6 +1059,7 @@ struct G20Geometry {
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
+                if(parked_frontier){account_exterior(parked_exterior);parked_frontier.reset();parked_cm=0;}
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
@@ -998,6 +1082,7 @@ struct G20Geometry {
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
+                if(parked_frontier){account_exterior(parked_exterior);parked_frontier.reset();parked_cm=0;}
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
@@ -1008,7 +1093,22 @@ struct G20Geometry {
                 if(trial.radius<64){
                     const int next=trial.radius<18?18:trial.radius<24?24:
                         trial.radius<32?32:trial.radius<48?48:64;
-                    trial.expand(next);exterior=G20Exterior{};++frontier_expansions;
+                    trial.expand(next);account_exterior(exterior);exterior=G20Exterior{};++frontier_expansions;
+                    return pause(CutVerdict::Frontier);
+                }
+                if(trial.joint_seeds){
+                    ++frontier_exhaustions;
+                    // Record the inconclusive cut BEFORE scheduling a
+                    // different height. No open/closed bound is changed.
+                    last=CutVerdict::FrontierExhausted;search.observe(last);
+                    const int previous=active_cm;
+                    if(search.direct_frontier(trial.joint_seeds->sill_reference_cm)){
+                        parked_frontier=std::move(trial);parked_cm=previous;
+                        parked_exterior=std::move(exterior);parked_owner_exterior=std::move(owner_exterior);
+                        active_cm=0;return last;
+                    }
+                    if(trial.continue_horizontal()){account_exterior(exterior);exterior=G20Exterior{};}
+                    return last;
                 }
                 return pause(CutVerdict::Frontier);
             }
@@ -1078,6 +1178,7 @@ struct G20Geometry {
         volume.commit(trial,retained);
         g20_save_virtual_faces(trial,retained);
         if(before>0 && retained.capacity.back().litres>before)++expansions;
+        account_exterior(exterior);exterior=G20Exterior{};
         closed=std::move(trial);
         last=closed.tiled&&!retained.virtual_faces.empty()?CutVerdict::LocalPartition:CutVerdict::Closed;
         search.observe(last);active_cm=0;

@@ -543,6 +543,40 @@ struct G21RuntimeFixture {
         std::cout<<"G21_WET_THIN_BAND_PASS y="<<p->y<<std::endl;
         return true;
     }
+    static bool joint_horizontal_frontier(){
+        // A long narrow connected reservoir reaches the original 24m
+        // horizon before the real crest. Two certified beds are upstream.
+        // No drop at that horizon, so an exhausted profile is NOT open.
+        r14::G20Geometry geom;geom.initialize({0,0,0},0,7);
+        auto seeds=std::make_shared<r14::G21JointSeeds>();
+        seeds->beds={{0,0,0},{3,0,0}};
+        seeds->bands.push_back({0,.15,.149,{{0,0},{3,0}}});
+        seeds->sill_reference_cm={15,34};
+        geom.closed.joint_seeds=seeds;geom.closed.radius=64;
+        geom.closed.fine_horizontal_edges=true;geom.search.target_cm=40;
+        bool unknown=true,saw_unknown=false,saw_direct=false,saw_paging=false;
+        auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7||(unknown&&p.x>24.5))return std::nullopt;
+            const double bed=std::max(p.x<26?0.:-.2,.35-std::abs(p.x-26)*.45);
+            return std::min({p.y-bed,p.x+.75,.55-std::abs(p.z),2.-p.y});
+        };
+        r14::RevisionCache cache(7);
+        for(int n=0;n<16000&&!geom.search.refined();++n){
+            cache.next_frame(1800);
+            const auto verdict=geom.advance(7,sdf,cache);
+            if(verdict==r14::CutVerdict::Unknown){
+                saw_unknown=true;assert(!geom.search.bracketed());unknown=false;
+            }
+            if(geom.search.directed_frontier_cuts)saw_direct=true;
+            if(geom.closed.horizontal_edges||geom.trial.horizontal_edges||geom.open_trial.horizontal_edges)saw_paging=true;
+        }
+        const bool proved=geom.search.refined()&&geom.opening&&std::abs(geom.opening->proof.sill_m-.35)<.06;
+        std::cout<<"G21_JOINT_HORIZONTAL_FRONTIER proved="<<proved<<" directed="<<saw_direct
+            <<" paging="<<saw_paging<<" unknown="<<saw_unknown<<" closed="<<geom.search.closed_cm
+            <<" open="<<geom.search.open_cm<<" crest="<<(geom.opening?geom.opening->proof.sill_m:0)
+            <<" queries="<<cache.queries()<<std::endl;
+        return proved&&saw_direct&&saw_paging&&saw_unknown&&geom.closed.radius==64&&geom.retained.capacity.back().litres>0;
+    }
     static bool joint_multiseed_geometry(){
         auto a=retained("large",0,0,.20,4);
         auto b=retained("deep",1.5,0,.20,4);
@@ -900,7 +934,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    if(!G21RuntimeFixture::joint_multiseed_geometry()||!G21RuntimeFixture::joint_transaction(false)||!G21RuntimeFixture::joint_transaction(true)||!G21RuntimeFixture::joint_lower_sill_remap())return 1;
+    if(!G21RuntimeFixture::joint_horizontal_frontier()||!G21RuntimeFixture::joint_multiseed_geometry()||!G21RuntimeFixture::joint_transaction(false)||!G21RuntimeFixture::joint_transaction(true)||!G21RuntimeFixture::joint_lower_sill_remap())return 1;
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);

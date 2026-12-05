@@ -12,6 +12,8 @@ inline const char* g20_verdict_name(CutVerdict v){
         case CutVerdict::Closed:return "CLOSED_CUT";
         case CutVerdict::PhysicalOpen:return "PHYSICAL_OPEN_CUT";
         case CutVerdict::Frontier:return "PENDING_OPEN_FRONTIER";
+        case CutVerdict::FrontierExhausted:return "PENDING_G21_FRONTIER_EXHAUSTED";
+        case CutVerdict::FrontierPaging:return "PENDING_G21_FRONTIER_PAGING";
         case CutVerdict::Unknown:return "PENDING_UNKNOWN";
         case CutVerdict::CpuDebt:return "PENDING_CPU_BUDGET";
         case CutVerdict::LocalPartition:return "LOCAL_PARTITION_CUT";
@@ -423,6 +425,7 @@ struct G21JointDiagnostic {
     Litres mass=0,capacity=0,retention=0,displaced=0;
     std::size_t imported=0,reused=0,rejected=0,coverage_self=0,coverage_other=0,internal_mouths=0;
     double common_head=0;
+    std::size_t reject_outside=0,reject_connector=0,reject_owner=0,import_bent=0;
 };
 struct G20Diagnostic {
     Vec3 anchor{};
@@ -439,6 +442,10 @@ struct G20Diagnostic {
     bool partition_migrating=false,structural_limit=false,owner_recovery=false;
     int owner_upper_cm=-1;
     std::size_t owner_lookups=0,owner_contact_cuts=0;
+    std::size_t horizontal_pages=0,horizontal_edges=0,horizontal_waves=0,frontier_remaining=0,frontier_examined=0;
+    std::size_t frontier_exhaustions=0,directed_frontier_cuts=0,frontier_resumes=0,frontier_rebases=0;
+    std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
+    int frontier_hint_cm=-1;
     std::optional<G20OwnerBoundary> owner_boundary;
     double owner_passage_m=0;
     bool owner_path_proved=false,owner_contact_known=false;
@@ -477,6 +484,8 @@ struct G20RuntimeCertificate {
         if(owner_union_target)receipt.target=owner_union_target->owner;
         const auto& f=geometry.active_cm?geometry.trial:geometry.closed;
         receipt.imported=f.joint_imported;receipt.reused=f.joint_reused;receipt.rejected=f.joint_rejected;
+        receipt.reject_outside=f.joint_reject_outside;receipt.reject_connector=f.joint_reject_connector;
+        receipt.reject_owner=f.joint_reject_owner;receipt.import_bent=f.joint_import_bent;
         d.joint=std::move(receipt);
     }
     std::size_t wet_contact_cut=0,wet_contact_cursor=0;
@@ -512,6 +521,20 @@ struct G20RuntimeCertificate {
         d.radius=geometry.active_cm?geometry.trial.radius:geometry.closed.radius;
         const auto& flood=geometry.active_cm?geometry.trial:geometry.closed;
         d.owner_upper_cm=geometry.search.owner_cm;d.owner_contact_cuts=geometry.owner_contact_cuts;
+        const auto& work=geometry.search.refined()?geometry.open_exterior:geometry.exterior;
+        const auto& front=geometry.search.refined()?geometry.open_trial:flood;
+        d.horizontal_pages=front.horizontal_pages.size();d.horizontal_edges=front.horizontal_edges;d.horizontal_waves=front.horizontal_waves;
+        d.frontier_remaining=front.frontier.size()-std::min(work.index,front.frontier.size());
+        d.frontier_examined=work.index;d.frontier_exhaustions=geometry.frontier_exhaustions;
+        d.directed_frontier_cuts=geometry.search.directed_frontier_cuts;
+        d.frontier_hint_cm=geometry.search.frontier_hint_cm;
+        d.frontier_resumes=geometry.frontier_resumes;d.frontier_rebases=geometry.frontier_rebases;
+        d.exterior_short=geometry.exterior_short+work.reject_short;
+        d.exterior_solid=geometry.exterior_solid+work.reject_solid;
+        d.exterior_floor=geometry.exterior_floor+work.reject_floor;
+        d.exterior_crest=geometry.exterior_crest+work.reject_crest;
+        d.exterior_drop=geometry.exterior_drop+work.reject_drop;
+        d.exterior_accepted=geometry.exterior_accepted+work.accepted;
         d.owner_lookups=flood.owner_lookups;
         if(geometry.opening&&geometry.opening->receiving_owner){
             d.owner_boundary=geometry.opening->receiving_owner;d.owner_path_proved=true;
