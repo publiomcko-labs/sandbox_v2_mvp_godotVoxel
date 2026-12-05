@@ -193,8 +193,11 @@ struct G21OwnerWetWork {
     G21WetRoute route;
     std::uint64_t self_generation=0,other_generation=0,revision=0;
     double ceiling=0;
-    Vec3 focus{};
-    bool endpoints_selected=false;
+    Vec3 focus{},active_focus{};
+    bool endpoints_selected=false,focus_initialized=false;
+    std::vector<Vec3> foci;
+    std::size_t focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0,prior_route_probes=0;
+    std::optional<Vec3> self_point,other_point;
 };
 
 inline const char* g21_wet_state_name(G21WetState s){

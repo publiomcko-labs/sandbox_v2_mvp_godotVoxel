@@ -405,6 +405,8 @@ struct G21WetDiagnostic {
     std::size_t probes=0;
     bool endpoints_selected=false;
     std::vector<Vec3> path;
+    Vec3 active_focus{};
+    std::size_t focus_count=0,focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0;
 };
 struct G20Diagnostic {
     Vec3 anchor{};
@@ -454,7 +456,8 @@ struct G20RuntimeCertificate {
         for(const auto& [id,w]:wet_routes){
             d.local_wet.push_back({id,g21_wet_state_name(w.route.state),w.focus,w.route.from,w.route.to,
                 w.ceiling,w.route.passage_upper,w.route.section_radius,w.revision,w.self_generation,
-                w.other_generation,w.route.probes,w.endpoints_selected,w.route.witness});
+                w.other_generation,w.route.probes+w.prior_route_probes,w.endpoints_selected,w.route.witness,
+                w.active_focus,w.foci.size(),w.focus_cursor,w.endpoint_probes,w.missing_self,w.missing_other});
         }
     }
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";

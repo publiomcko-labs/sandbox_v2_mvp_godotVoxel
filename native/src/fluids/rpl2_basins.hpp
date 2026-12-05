@@ -305,7 +305,7 @@ bool g21_known_wet_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sdf,r14::Revis
 // interface. No projected/dry clearance layer qualifies as an endpoint.
 template<class Sampler>
 std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling,
-        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache){
+        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,std::size_t* probes=nullptr){
     if(b.revision!=rev||!b.geometry.certified()||!b.g20.initialized||
        !std::isfinite(ceiling)||!focus.finite()||b.spacing_m<=0)return std::nullopt;
     const double top=std::min({ceiling,b.geometry.top_m,
@@ -318,13 +318,23 @@ std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling
     double low=b.geometry.bottom_m;
     for(std::size_t i=0;i<b.geometry.slices.size();++i){
         const double high=std::min(top,b.geometry.slices[i].head);
-        if(high>low+.004&&high>=top-.375){
-            const double y=high-std::min(.025,(high-low)*.5);
+        // A retained slice certifies positive volume somewhere in its
+        // band, not necessarily 25mm below the clipped live waterline.
+        // Try several strictly submerged heights in the same owned column.
+        // The focus may itself be on a lower parent-chain segment.
+        if(high>low+2*r14::g20_cut_margin&&high>=std::min(top,focus.y)-.75){
+            const double upper=high-std::max(1.1*r14::g20_cut_margin,
+                std::min(.002,(high-low)*.25));
+            const std::array<double,3> heights={upper,(high+low)*.5,
+                low+(high-low)*.25};
             for(int x=cx-2;x<=cx+2;++x)for(int z=cz-2;z<=cz+2;++z){
                 if(!b.connected_index.contains({x,static_cast<int>(i),z}))continue;
-                const Vec3 p{b.anchor.x+x*spacing,y,b.anchor.z+z*spacing};
-                if(std::hypot(p.x-focus.x,p.z-focus.z)>.8)continue;
-                points.emplace_back((p-focus).norm(),p);
+                for(double y:heights){
+                    if(y>=ceiling-r14::g20_cut_margin||y<=low)continue;
+                    const Vec3 p{b.anchor.x+x*spacing,y,b.anchor.z+z*spacing};
+                    if(std::hypot(p.x-focus.x,p.z-focus.z)>.8)continue;
+                    points.emplace_back((p-focus).norm(),p);
+                }
             }
         }
         low=b.geometry.slices[i].head;
@@ -333,11 +343,48 @@ std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling
     std::stable_sort(points.begin(),points.end(),[](const Candidate& a,const Candidate& z){return a.first<z.first;});
     for(const auto& [distance,p]:points){
         (void)distance;
+        if(probes)++*probes;
         const auto v=cache.at(p,rev,sdf);
         if(!v)return std::nullopt;
         if(*v>r14::g20_cut_margin)return p;
     }
     return std::nullopt;
+}
+
+// Contact faces and previously measured physical mouths are search seeds,
+// never wet receipts. A route through a known dry mouth is still rejected
+// by the actual common waterline and by every adaptive SDF edge.
+inline void g21_add_wet_focus(std::vector<Vec3>& foci,Vec3 p,double ceiling){
+    if(!p.finite()||foci.size()>=48)return;
+    p.y=std::min(p.y,ceiling);
+    for(const auto& q:foci)if((p-q).norm()<.18)return;
+    foci.push_back(p);
+}
+inline void g21_add_mouth_foci(const Basin& b,Vec3 origin,double ceiling,
+        std::vector<Vec3>& foci){
+    if(!b.geometry.physical_sill||!b.g20.refined)return;
+    // Use only the local mouth crest/exit and their measured near-mouth
+    // path. Do not sweep a remote owner or use a whole basin's anchor.
+    for(const auto& proof:b.r14_outlets){
+        const auto k=proof.candidate;
+        if(!proof.accepted||proof.flow_area_m2<=0||proof.flow_width_m<=0||
+           k>=b.geometry.spill_edges.size()||k>=b.geometry.spill_exits.size()||
+           k>=b.geometry.spill_paths.size())continue;
+        const auto& edge=b.geometry.spill_edges[k];
+        const auto& exit=b.geometry.spill_exits[k];
+        const Vec3 crest{edge[0],edge[1],edge[2]},out{exit[3],exit[4],exit[5]};
+        // A mouth of either implicated owner is an existing geometric
+        // witness; this is not a larger blind search radius.
+        for(const auto& p:{crest,Vec3{edge[3],edge[4],edge[5]},out})
+            g21_add_wet_focus(foci,p,ceiling);
+        for(const auto& p:b.geometry.spill_paths[k]){
+            const Vec3 q{p[0],p[1],p[2]};
+            if(std::hypot(q.x-crest.x,q.z-crest.z)<=1.125||
+               std::hypot(q.x-out.x,q.z-out.z)<=1.125)
+                g21_add_wet_focus(foci,q,ceiling);
+        }
+    }
+    (void)origin;
 }
 
 template<class Sampler>
@@ -351,40 +398,63 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         w.other_generation!=other.surface_generation||ceiling<w.ceiling-1e-9||
         (focus-w.focus).norm()>.05||
         (w.route.state==State::Frontier&&ceiling>w.ceiling+1e-6);
-    if(changed||!w.route.initialized){
+    std::vector<Vec3> transient_path;
+    if(!saved_path&&flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
+        transient_path=flood->path(face->edge);saved_path=&transient_path;
+    }
+    if(changed||!w.focus_initialized){
         w=r14::G21OwnerWetWork{};
         w.revision=rev;w.self_generation=self.surface_generation;w.other_generation=other.surface_generation;
-        w.ceiling=ceiling;w.focus=focus;
-        const auto a=g21_owner_wet_point(self,focus,ceiling,rev,sdf,cache);
-        if(cache.pending_unknown())return w.route.state=State::Unknown;
-        if(cache.pending_budget())return w.route.state=State::Pending;
-        const auto b=g21_owner_wet_point(other,focus,ceiling,rev,sdf,cache);
-        if(cache.pending_unknown())return w.route.state=State::Unknown;
-        if(cache.pending_budget())return w.route.state=State::Pending;
-        if(!a||!b){
-            w.route.initialized=true;w.route.revision=rev;
+        w.ceiling=ceiling;w.focus=focus;w.focus_initialized=true;
+        g21_add_wet_focus(w.foci,focus,ceiling);
+        if(saved_path)for(auto it=saved_path->rbegin();it!=saved_path->rend();++it)
+            if(((*it)-focus).norm()<=1.5)g21_add_wet_focus(w.foci,*it,ceiling);
+        g21_add_mouth_foci(other,focus,ceiling,w.foci);
+        g21_add_mouth_foci(self,focus,ceiling,w.foci);
+        // The final result belongs to the first actual wet route, not
+        // whichever geometric envelope happened to hit the flood first.
+    }
+    if(w.route.state==State::Connected)return State::Connected;
+    auto next_focus=[&](){
+        if(w.focus_cursor+1>=w.foci.size()){
             w.route.state=State::Frontier;return State::Frontier;
         }
+        ++w.focus_cursor;w.prior_route_probes+=w.route.probes;
+        w.route=r14::G21WetRoute{};w.self_point.reset();w.other_point.reset();
+        w.endpoints_selected=false;return State::Pending;
+    };
+    if(w.foci.empty()||w.focus_cursor>=w.foci.size())return w.route.state=State::Frontier;
+    w.active_focus=w.foci[w.focus_cursor];
+    if(w.route.state==State::Frontier)return State::Frontier;
+    if(!w.route.initialized){
+        if(!w.self_point){
+            w.self_point=g21_owner_wet_point(self,w.active_focus,ceiling,rev,sdf,cache,&w.endpoint_probes);
+            if(cache.pending_unknown())return w.route.state=State::Unknown;
+            if(cache.pending_budget())return w.route.state=State::Pending;
+        }
+        if(!w.other_point){
+            w.other_point=g21_owner_wet_point(other,w.active_focus,ceiling,rev,sdf,cache,&w.endpoint_probes);
+            if(cache.pending_unknown())return w.route.state=State::Unknown;
+            if(cache.pending_budget())return w.route.state=State::Pending;
+        }
+        if(!w.self_point||!w.other_point){
+            if(!w.self_point)++w.missing_self;
+            if(!w.other_point)++w.missing_other;
+            return next_focus();
+        }
         std::vector<Vec3> preferred;
-        // Reuse the local portion of the owner-aware parent chain. The
-        // whole route, including connectors to both actual wet samples,
-        // is reproved by the same adaptive SDF cursor below the wet cap.
-        std::vector<Vec3> transient_path;
-        if(!saved_path&&flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
-            transient_path=flood->path(face->edge);saved_path=&transient_path;
+        if(saved_path)for(const auto& p:*saved_path){
+            if((p-w.active_focus).norm()<=1.0&&p.y<ceiling-r14::g20_cut_margin){
+                preferred.push_back(p);
+                if(preferred.size()>64)preferred.erase(preferred.begin());
+            }else if(preferred.size()<2)preferred.clear();
+            else break;
         }
-        if(saved_path){
-            for(const auto& p:*saved_path){
-                if((p-focus).norm()<=1.0&&p.y<ceiling-r14::g20_cut_margin){
-                    preferred.push_back(p);
-                    if(preferred.size()>64)preferred.erase(preferred.begin());
-                }else if(preferred.size()<2)preferred.clear();
-                else break;
-            }
-        }
-        w.route.start(*a,*b,ceiling,rev,std::move(preferred));w.endpoints_selected=true;
+        w.route.start(*w.self_point,*w.other_point,ceiling,rev,std::move(preferred));
+        w.endpoints_selected=true;
     }
-    return w.route.advance(rev,sdf,cache,280);
+    const auto result=w.route.advance(rev,sdf,cache,280);
+    return result==State::Frontier?next_focus():result;
 }
 
 template<class Sampler>
@@ -1898,7 +1968,7 @@ public:
                             {old.anchor.x,y,old.anchor.z},revision,sample,r14_shared_cache_);
                         if(!eligible&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
                             auto& work=progress.wet_routes[other];
-                            const auto focus=work.route.initialized?work.focus:overlap_witnesses.at(other).owner;
+                            const auto focus=work.focus_initialized?work.focus:overlap_witnesses.at(other).owner;
                             const auto state=g21_local_owner_wet(basin,old,focus,head,revision,sample,
                                 r14_shared_cache_,work);
                             eligible=state==r14::G21WetState::Connected;

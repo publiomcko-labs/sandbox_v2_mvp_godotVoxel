@@ -490,6 +490,59 @@ struct G21RuntimeFixture {
             <<" next="<<next<<" ledger=1"<<std::endl;
         return started&&next;
     }
+    static bool wet_mouth_focus(bool dry){
+        // The first overlapping prism is at the far end of right, more
+        // than .8m from any installed left cell. Its physically measured
+        // mouth is near the actual interface. The mouth is only a seed.
+        auto a=retained("left",0,0,.10,70);
+        auto b=retained("right",3.,0,.10887,56);
+        a.geometry.slices[0].centers_xz={{0,0},{.375,0},{.75,0},{1.125,0},{1.5,0}};
+        b.geometry.slices[0].centers_xz={{1.875,0},{2.25,0},{2.625,0},{3.,0}};
+        b.geometry.physical_sill=true;b.geometry.spill_head_m=.10887;b.g20.refined=true;
+        b.geometry.spill_edges.push_back({1.875,.10887,0,1.5,.10887,0});
+        b.geometry.spill_exits.push_back({1.875,.10887,0,1.5,.10887,0});
+        b.geometry.spill_paths.push_back({{{1.875,.10887,0}},{{1.5,.10887,0}}});
+        r14::SillProof proof;proof.accepted=true;proof.candidate=0;
+        proof.sill_m=.10887;proof.flow_area_m2=.04;proof.flow_width_m=.5;
+        b.r14_outlets.push_back(proof);
+        index_certified_basin(a);index_certified_basin(b);
+        auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            double d=std::min({p.y,p.x+.25,3.25-p.x,.24-std::abs(p.z),.30-p.y});
+            if(dry)d=std::min(d,std::max(std::abs(p.x-1.6875)-.02,p.y-.10887));
+            return d;
+        };
+        r14::RevisionCache cache(7);cache.next_frame(1800);
+        assert(!g21_owner_wet_point(a,{3.,.101,0},.10,7,sdf,cache));
+        r14::G21OwnerWetWork work;
+        auto state=r14::G21WetState::Pending;
+        for(int n=0;n<20000&&state==r14::G21WetState::Pending;++n){
+            cache.next_frame(1800);
+            state=g21_local_owner_wet(a,b,{3.,.101,0},.10,7,sdf,cache,work);
+        }
+        assert(work.foci.size()>1&&work.missing_self>0&&work.focus_cursor>0);
+        assert(work.endpoint_probes>0);
+        if(dry)assert(state==r14::G21WetState::Frontier&&work.route.witness.empty());
+        else assert(state==r14::G21WetState::Connected&&work.route.passage_upper<.10&&work.route.section_radius>0);
+        std::cout<<"G21_MOUTH_FOCUS_DISCRIMINANT dry="<<dry<<" state="
+            <<r14::g21_wet_state_name(state)<<" endpoint_probes="<<work.endpoint_probes<<std::endl;
+        return true;
+    }
+    static bool wet_thin_band(){
+        auto b=retained("thin",0,0,.10,4);
+        // A clipped surface intersects a thin free band just beneath
+        // the actual head; the old single midpoint was inside rock.
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y-.09,.20-p.y,.20-std::abs(p.x),.20-std::abs(p.z)});
+        };
+        r14::RevisionCache cache(7);cache.next_frame(1800);
+        assert(!g21_known_wet_line({0,.075,0},{0,.075,0},7,sdf,cache));
+        auto p=g21_owner_wet_point(b,{0,.10,0},.10,7,sdf,cache);
+        assert(p&&p->y>.09&&p->y<.099);
+        std::cout<<"G21_WET_THIN_BAND_PASS y="<<p->y<<std::endl;
+        return true;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -669,7 +722,8 @@ int main(){
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
-    const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true);
+    const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true)&&
+        G21RuntimeFixture::wet_mouth_focus(false)&&G21RuntimeFixture::wet_mouth_focus(true)&&G21RuntimeFixture::wet_thin_band();
     const bool separated=G21RuntimeFixture::existing_owner_separated_lattice();
     const bool unknown=G21RuntimeFixture::owner_unknown_resume();
     const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();

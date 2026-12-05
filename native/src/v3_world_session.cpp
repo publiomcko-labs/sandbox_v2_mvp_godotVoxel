@@ -623,6 +623,12 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         e["self_generation"]=static_cast<int64_t>(w.self_generation);
         e["other_generation"]=static_cast<int64_t>(w.other_generation);
         e["probes"]=static_cast<int64_t>(w.probes);
+        e["active_focus"]=Vector3(w.active_focus.x,w.active_focus.y,w.active_focus.z);
+        e["focus_count"]=static_cast<int64_t>(w.focus_count);
+        e["focus_cursor"]=static_cast<int64_t>(w.focus_cursor);
+        e["endpoint_probes"]=static_cast<int64_t>(w.endpoint_probes);
+        e["missing_self"]=static_cast<int64_t>(w.missing_self);
+        e["missing_other"]=static_cast<int64_t>(w.missing_other);
         Array path;for(const auto& p:w.path)path.push_back(Vector3(p.x,p.y,p.z));
         e["path"]=path;wet_receipts.push_back(e);
     }
