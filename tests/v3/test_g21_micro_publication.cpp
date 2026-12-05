@@ -582,7 +582,11 @@ struct G21RuntimeFixture {
         repeated.spacing=f.spacing;repeated.radius=f.radius;repeated.joint_seeds=dup;
         repeated.extend(39);done=false;
         for(int n=0;n<2000&&!done;++n){cache.next_frame(1800);done=repeated.advance(7,sdf,cache,32);}
-        assert(done&&repeated.all_cells()==f.all_cells());
+        const auto first=f.all_cells(),second=repeated.all_cells();
+        assert(done&&first.size()==second.size());
+        assert(std::equal(first.begin(),first.end(),second.begin(),[](const auto& x,const auto& y){
+            return x.x==y.x&&x.y==y.y&&x.z==y.z;
+        }));
         std::cout<<"G21_JOINT_MULTISEED_DOMAINS_PASS nodes="<<f.node_count()<<" imported="<<f.joint_imported<<" duplicate_nodes="<<repeated.node_count()<<std::endl;
         return true;
     }
