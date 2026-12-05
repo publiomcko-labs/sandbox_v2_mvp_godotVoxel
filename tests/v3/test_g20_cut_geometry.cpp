@@ -19,7 +19,7 @@ static CutVerdict completed(G20Geometry& g,S sdf,RevisionCache& cache){
         if(v==CutVerdict::Closed||v==CutVerdict::PhysicalOpen)return v;
     }
     std::cerr<<"G20 pending cut="<<g.search.target_cm
-        <<" nodes="<<g.trial.visited.size()<<" frontier="<<g.trial.frontier.size()
+        <<" nodes="<<g.trial.node_count()<<" frontier="<<g.trial.frontier.size()
         <<" radius="<<g.trial.radius<<" queries="<<cache.queries()<<"\n";
     assert(false);return CutVerdict::CpuDebt;
 }
@@ -106,7 +106,7 @@ int main(){
     };
     assert(completed(cave,cave_sdf,fourth)==CutVerdict::Closed);
     assert(cave.retained.capacity.back().litres>0);
-    for(const auto& c:cave.closed.visited)assert(cave.closed.world(c).y>0);
+    for(const auto& c:cave.closed.all_cells())assert(cave.closed.world(c).y>0);
     std::cout<<"G20_2_UNKNOWN_CAVE_PASS\n";
     // A 45cm off-centre channel is real free space. It cannot become a
     // reservoir simply because the local flood reaches a work horizon.

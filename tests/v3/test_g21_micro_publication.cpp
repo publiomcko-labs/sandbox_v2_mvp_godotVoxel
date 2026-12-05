@@ -228,7 +228,7 @@ struct G21RuntimeFixture {
         owner.geometry=old;owner.anchor=progress.geometry.closed.anchor;
         owner.g20=progress.diagnostic(cache);index_certified_basin(owner);
         insert(w,std::move(owner),initial);
-        const auto cap=progress.geometry.closed.visited.size()+32;
+        const auto cap=progress.geometry.closed.node_count()+32;
         progress.geometry.closed.max_nodes=cap;
         w.g20_owner_progress_.emplace("large",std::move(progress));
         for(int n=0;n<600&&w.core_.reservoir("large").capacity.maximum()==initial;++n)

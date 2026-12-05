@@ -343,8 +343,7 @@ struct G20SpillWork {
             const int top=std::max(g.search.retained_cm()+1,static_cast<int>(
                 std::ceil((flow_y+0.10-interior.bottom)*100.0)));
             interior.extend(top);
-            interior.visited.clear();interior.queue.clear();interior.parents.clear();
-            interior.cursor.reset();interior.frontier.clear();
+            interior.clear_graph();interior.frontier.clear();
             for(const auto& [x,z]:g.retained.slices.back().centers_xz)
                 columns.push_back({static_cast<int>(std::llround((x-interior.anchor.x)/interior.spacing)),
                     prefix-1,static_cast<int>(std::llround((z-interior.anchor.z)/interior.spacing))});
@@ -366,7 +365,7 @@ struct G20SpillWork {
                 if(!v)return false;
                 if(*v<=g20_cut_margin){clear=false;break;}
             }
-            if(clear){interior.visited.insert(n);next_columns.push_back(n);}
+            if(clear){interior.insert_cell(n);next_columns.push_back(n);}
             ++column;++work;
         }
         if(layer<static_cast<int>(interior.levels.size()))return false;
@@ -404,7 +403,10 @@ struct G20Diagnostic {
     std::size_t queries=0,cache_hits=0,nodes=0,queue=0,steps=0,expansions=0,starts=0,frontier_expansions=0;
     std::uint64_t attempts=0;
     double work_ms=0,started_sim_s=-1;
-    Litres capacity_litres=0;
+    Litres capacity_litres=0,investigated_capacity_litres=0;
+    double investigated_top_m=0;
+    std::size_t work_pages=0,work_page_migrations=0;
+    bool partition_migrating=false,structural_limit=false;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -422,6 +424,7 @@ struct G20RuntimeCertificate {
     // Formation-only retry on a freshly witnessed physical floor. Unlike
     // forced_tile_anchor this does not impose a virtual tile boundary.
     std::optional<Vec3> forced_formation_seed;
+    bool owner_recovery=false;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -441,8 +444,12 @@ struct G20RuntimeCertificate {
         d.virtual_partition=geometry.retained.virtual_partition;
         d.virtual_faces=geometry.retained.virtual_faces.size();
         d.radius=geometry.active_cm?geometry.trial.radius:geometry.closed.radius;
-        d.nodes=geometry.active_cm?geometry.trial.visited.size():geometry.closed.visited.size();
-        d.queue=geometry.trial.queue.size();d.steps=geometry.active_cm?geometry.trial.steps:geometry.closed.steps;
+        const auto& flood=geometry.active_cm?geometry.trial:geometry.closed;
+        d.nodes=flood.node_count();d.queue=geometry.trial.queued_count();d.steps=flood.steps;
+        d.work_pages=flood.pages.size();d.work_page_migrations=flood.migrations;
+        d.partition_migrating=flood.migrating;d.structural_limit=flood.structural_limit;
+        d.investigated_capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
+        d.investigated_top_m=geometry.retained.top_m;
         d.expansions=geometry.expansions;d.starts=geometry.trial_starts;
         d.frontier_expansions=geometry.frontier_expansions;d.attempts=geometry.search.attempts;
         (void)cache;
@@ -557,7 +564,7 @@ struct G20RuntimeCertificate {
         const auto verdict=geometry.advance(rev,sdf,cache);
         if(verdict==CutVerdict::Closed || verdict==CutVerdict::LocalPartition){
             bool new_nodes=false;
-            for(const auto& c:geometry.closed.visited)
+            for(const auto& c:geometry.closed.all_cells())
                 if(static_cast<std::size_t>(c.y)>=old_levels){new_nodes=true;break;}
             if(!new_nodes && old_levels>0 && geometry.retained.capacity.size()>=2){
                 finite_ceiling=true;geometry.retained.state="domain_bounded_closed";
@@ -566,6 +573,8 @@ struct G20RuntimeCertificate {
             return finish("PENDING_G20_DEMAND");
         }
         if(verdict==CutVerdict::PhysicalOpen)return finish("PENDING_G20_BRACKET");
+        if(geometry.trial.structural_limit)return finish("PENDING_G20_STRUCTURAL_LIMIT");
+        if(geometry.trial.migrating)return finish("PENDING_G20_PARTITION_MIGRATION");
         if(cache.pending_budget())return finish("PENDING_BUDGET");
         return finish(g20_verdict_name(verdict));
     }

@@ -85,6 +85,16 @@ std::optional<double> g20_column_floor(Vec3 high,std::uint64_t rev,
     return std::nullopt;
 }
 
+inline constexpr int g20_tile_cells=24;
+inline int g20_tile_index(int cell){
+    return static_cast<int>(std::floor(static_cast<double>(cell)/g20_tile_cells));
+}
+
+// Geometric work partitions use the existing G20 horizontal tile lattice
+// and bounded vertical pages. They are NOT independent water owners or
+// hydraulic walls. The complete connected receipt is assembled only once
+// every page has finished. Migration preserves every node, parent and edge
+// cursor and consumes the same per-call work budget as ordinary flood work.
 struct G20Flood {
     Vec3 anchor{};
     double bottom=0,spacing=g20_horizontal_spacing;
@@ -107,6 +117,110 @@ struct G20Flood {
     int neighbor=0,edge_probe=0;
     std::vector<std::pair<DomainCell,DomainCell>> frontier;
     bool seed_done=false,done=false;
+    using PageKey=std::tuple<int,int,int>;
+    static constexpr int page_layers=16;
+    static constexpr std::size_t page_capacity=g20_tile_cells*g20_tile_cells*page_layers;
+    struct Page {
+        std::set<DomainCell> cells;
+        std::map<DomainCell,DomainCell> parents;
+        std::deque<DomainCell> pending;
+    };
+    bool allow_partition_work=false,paged=false,migrating=false,structural_limit=false;
+    std::map<PageKey,Page> pages;
+    std::set<PageKey> active_pages;
+    std::optional<PageKey> last_page;
+    std::size_t paged_nodes=0,paged_pending=0,migrations=0;
+    PageKey page_key(DomainCell c)const{
+        const int ax=static_cast<int>(std::floor(anchor.x/spacing));
+        const int az=static_cast<int>(std::floor(anchor.z/spacing));
+        return {g20_tile_index(ax+c.x),g20_tile_index(az+c.z),c.y/page_layers};
+    }
+    std::size_t node_count()const{return visited.size()+paged_nodes;}
+    std::size_t queued_count()const{return queue.size()+paged_pending;}
+    std::vector<DomainCell> all_cells()const{
+        std::vector<DomainCell> out;
+        out.reserve(node_count());
+        out.insert(out.end(),visited.begin(),visited.end());
+        for(const auto& [key,page]:pages){
+            (void)key;out.insert(out.end(),page.cells.begin(),page.cells.end());
+        }
+        if(!pages.empty())std::sort(out.begin(),out.end());
+        return out;
+    }
+    bool contains_cell(DomainCell c)const{
+        if(!paged||migrating)if(visited.contains(c))return true;
+        if(!paged)return false;
+        const auto it=pages.find(page_key(c));
+        return it!=pages.end()&&it->second.cells.contains(c);
+    }
+    bool insert_cell(DomainCell c){
+        if(!paged)return visited.insert(c).second;
+        auto& page=pages[page_key(c)];
+        if(!page.cells.insert(c).second)return false;
+        if(page.cells.size()>page_capacity)throw std::logic_error("G20 page bound");
+        ++paged_nodes;return true;
+    }
+    void set_parent(DomainCell child,DomainCell parent){
+        if(paged)pages.at(page_key(child)).parents.emplace(child,parent);
+        else parents.emplace(child,parent);
+    }
+    std::optional<DomainCell> parent_of(DomainCell child)const{
+        if(paged){
+            const auto page=pages.find(page_key(child));
+            if(page!=pages.end()){
+                const auto it=page->second.parents.find(child);
+                if(it!=page->second.parents.end())return it->second;
+            }
+        }
+        const auto it=parents.find(child);
+        if(it!=parents.end())return it->second;
+        return std::nullopt;
+    }
+    void enqueue(DomainCell c){
+        if(!paged){queue.push_back(c);return;}
+        const auto key=page_key(c);
+        pages.at(key).pending.push_back(c);active_pages.insert(key);++paged_pending;
+    }
+    std::optional<DomainCell> pop(){
+        if(!paged){
+            if(queue.empty())return std::nullopt;
+            const auto c=queue.front();queue.pop_front();return c;
+        }
+        if(active_pages.empty())return std::nullopt;
+        auto it=last_page?active_pages.upper_bound(*last_page):active_pages.begin();
+        if(it==active_pages.end())it=active_pages.begin();
+        const auto key=*it;last_page=key;
+        auto& pending=pages.at(key).pending;
+        const auto c=pending.front();pending.pop_front();--paged_pending;
+        if(pending.empty())active_pages.erase(it);
+        return c;
+    }
+    void clear_graph(){
+        visited.clear();parents.clear();queue.clear();pages.clear();
+        active_pages.clear();last_page.reset();paged_nodes=0;paged_pending=0;
+        cursor.reset();migrating=false;
+    }
+    void migrate(std::size_t work){
+        // No SDF query, no fresh cut, no change to physical connectivity.
+        std::size_t count=0;
+        while(count<work&&!visited.empty()){
+            const auto cell=*visited.begin();
+            auto& page=pages[page_key(cell)];
+            page.cells.insert(visited.extract(visited.begin()));
+            if(page.cells.size()>page_capacity)throw std::logic_error("G20 migration page bound");
+            ++paged_nodes;
+            if(auto it=parents.find(cell);it!=parents.end())
+                page.parents.insert(parents.extract(it));
+            ++count;
+        }
+        while(count<work&&visited.empty()&&!queue.empty()){
+            const auto cell=queue.front();queue.pop_front();enqueue(cell);++count;
+        }
+        if(visited.empty()&&queue.empty()){
+            if(!parents.empty())throw std::logic_error("G20 migration lost parent");
+            migrating=false;++migrations;
+        }
+    }
     Vec3 world(DomainCell c) const{
         return {anchor.x+c.x*spacing,
             bottom+static_cast<double>(levels.at(static_cast<std::size_t>(c.y)))*0.01-g20_cut_margin,
@@ -122,26 +236,30 @@ struct G20Flood {
         }
         // Preserve the complete previous flood. Only its former top layer
         // needs new vertical edges; new nodes may then reach lower cavities.
-        for(const auto& c:visited)
-            if(c.y==previous_count-1)queue.push_back(c);
+        if(paged){for(const auto& c:all_cells())if(c.y==previous_count-1)enqueue(c);}
+        else for(const auto& c:visited)if(c.y==previous_count-1)enqueue(c);
         cursor.reset();neighbor=0;edge_probe=0;done=false;
         if(!tiled)frontier.clear();
     }
     void expand(int next_radius){
         radius=next_radius;
         for(const auto& [from,to]:frontier)
-            if(visited.insert(to).second){parents.emplace(to,from);queue.push_back(to);}
+            if(insert_cell(to)){set_parent(to,from);enqueue(to);}
         frontier.clear();done=false;
     }
     template<class Sampler>
     bool advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
                  std::size_t work=280){
         if(done)return true;
+        // The existing capacity-knot guard remains; distinguish permanent
+        // structural debt from a renewable frame budget.
+        if(levels.size()>256){structural_limit=true;return false;}
+        if(migrating){migrate(work);return false;}
         if(!seed_done){
             const DomainCell seed{0,0,0};
             const auto s=cache.at(world(seed),rev,sdf);
             if(!s || *s<=g20_cut_margin)return false;
-            visited.insert(seed);queue.push_back(seed);seed_done=true;
+            insert_cell(seed);enqueue(seed);seed_done=true;
         }
         constexpr std::array<DomainCell,6> directions={
             DomainCell{1,0,0},DomainCell{-1,0,0},DomainCell{0,0,1},
@@ -149,14 +267,18 @@ struct G20Flood {
         std::size_t performed=0;
         while(performed<work){
             if(!cursor){
-                if(queue.empty()){done=true;return true;}
-                cursor=queue.front();queue.pop_front();neighbor=0;edge_probe=0;
+                cursor=pop();
+                if(!cursor){done=true;return true;}
+                neighbor=0;edge_probe=0;
             }
-            if(visited.size()>max_nodes)return false;
+            if(!paged&&visited.size()>max_nodes){
+                if(!allow_partition_work){structural_limit=true;return false;}
+                paged=true;migrating=true;migrate(work-performed);return false;
+            }
             if(neighbor>=6){cursor.reset();++steps;++performed;continue;}
             const auto c=*cursor,d=directions[static_cast<std::size_t>(neighbor)];
             const DomainCell n{c.x+d.x,c.y+d.y,c.z+d.z};
-            if(n.y<0 || n.y>=static_cast<int>(levels.size()) || visited.contains(n)){
+            if(n.y<0 || n.y>=static_cast<int>(levels.size()) || contains_cell(n)){
                 ++neighbor;edge_probe=0;continue;
             }
             const auto p=world(c),q=world(n);
@@ -177,8 +299,8 @@ struct G20Flood {
                         return g20_same_cell(e.first,c)&&g20_same_cell(e.second,n);
                     }))frontier.emplace_back(c,n);
                 }
-                else if(visited.insert(n).second){
-                    parents.emplace(n,c);queue.push_back(n);
+                else if(insert_cell(n)){
+                    set_parent(n,c);enqueue(n);
                 }
             }
             ++neighbor;edge_probe=0;
@@ -190,10 +312,10 @@ struct G20Flood {
         DomainCell at=edge.first;
         while(true){
             result.push_back(world(at));
-            const auto prev=parents.find(at);
-            if(prev==parents.end())break;
-            at=prev->second;
-            if(result.size()>max_nodes)return {};
+            const auto prev=parent_of(at);
+            if(!prev)break;
+            at=*prev;
+            if(result.size()>node_count()+1)return {};
         }
         std::reverse(result.begin(),result.end());
         return result;
@@ -311,7 +433,7 @@ struct G20VolumeCursor {
                  Sampler&& sdf,RevisionCache& cache,std::size_t budget=280){
         if(!prepared){
             old_levels=prefix;prepared=true;
-            for(const auto& c:flood.visited)
+            for(const auto& c:flood.all_cells())
                 if(c.y>=prefix)cells.push_back(c);
             litres.resize(flood.levels.size(),0.0);
             footprints.resize(flood.levels.size());
@@ -354,7 +476,7 @@ struct G20VolumeCursor {
             cert.capacity.push_back({head,sum});
             cert.slices.push_back(std::move(footprint));
         }
-        cert.connected_cells=flood.visited.size();
+        cert.connected_cells=flood.node_count();
         cert.top_m=cert.capacity.back().head_m;cert.spill_head_m=cert.top_m;
         cert.state="r14_retained_pending";
         cert.open_boundary=false;cert.physical_sill=false;
@@ -364,10 +486,6 @@ struct G20VolumeCursor {
 // A local partition is allowed only for a broad, known, approximately
 // level continuation, not for a single open horizon edge or narrow drain.
 // The canonical XZ grid makes adjacent tiles exactly disjoint in volume.
-inline constexpr int g20_tile_cells=24;
-inline int g20_tile_index(int cell){
-    return static_cast<int>(std::floor(static_cast<double>(cell)/g20_tile_cells));
-}
 template<class Sampler>
 bool g20_wide_continuation(const G20Flood& f,std::uint64_t rev,
                            Sampler&& sdf,RevisionCache& cache){
@@ -535,12 +653,16 @@ struct G20Geometry {
             throw std::logic_error("invalid G20 survey lifecycle");
         if(active_cm!=search.target_cm){
             trial=closed;active_cm=search.target_cm;trial.extend(active_cm);
+            // Once a closed prefix exists, transition its investigation
+            // into bounded G20 work pages instead of restarting ownership.
+            trial.allow_partition_work=retained.capacity.size()>1;
             exterior=G20Exterior{};volume=G20VolumeCursor{};++trial_starts;
         }
         const auto pause=[&](CutVerdict v){
             last=v;search.observe(v);return v;
         };
         const bool flooded=trial.advance(rev,sdf,cache);
+        if(trial.migrating||trial.structural_limit)return pause(CutVerdict::CpuDebt);
         if(!trial.frontier.empty()){
             if(allow_local_partition && !trial.tiled && retained.capacity.size()==1){
                 if(auto tile=g20_canonical_partition(trial,rev,sdf,cache)){
@@ -577,8 +699,9 @@ struct G20Geometry {
             // distinct from an exterior sill, and UNKNOWN still suspends.
         }
         if(!flooded)return pause(g20_debt(cache));
-        if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256)
-            return pause(CutVerdict::CpuDebt);
+        if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256){
+            trial.structural_limit=true;return pause(CutVerdict::CpuDebt);
+        }
         if(!volume.advance(trial,static_cast<int>(closed.levels.size()),rev,sdf,cache))
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;

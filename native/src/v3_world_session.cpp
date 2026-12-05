@@ -599,6 +599,12 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["trial_starts"]=static_cast<int64_t>(cut.starts);
     d["attempts"]=static_cast<int64_t>(cut.attempts);
     d["visited_nodes"]=static_cast<int64_t>(cut.nodes);
+    d["work_pages"]=static_cast<int64_t>(cut.work_pages);
+    d["work_page_migrations"]=static_cast<int64_t>(cut.work_page_migrations);
+    d["partition_migrating"]=cut.partition_migrating;
+    d["structural_limit"]=cut.structural_limit;
+    d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
+    d["investigated_top_m"]=cut.investigated_top_m;
     d["queued_nodes"]=static_cast<int64_t>(cut.queue);
     d["geometric_steps"]=static_cast<int64_t>(cut.steps);
     d["sdf_queries"]=static_cast<int64_t>(cut.queries);

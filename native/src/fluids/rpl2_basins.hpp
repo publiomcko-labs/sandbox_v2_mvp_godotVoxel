@@ -564,20 +564,20 @@ public:
     std::size_t r14_pending_queue_cells()const{
         std::size_t n=0;
         for(const auto& [key,p]:r14_incremental_){
-            (void)key;n+=(p.geometry.trial.queue.size());
+            (void)key;n+=(p.geometry.trial.queued_count());
         }
         for(const auto& [id,p]:g20_owner_progress_){
-            (void)id;n+=(p.geometry.trial.queue.size());
+            (void)id;n+=(p.geometry.trial.queued_count());
         }
         return n;
     }
     std::size_t r14_visited_cells()const{
         std::size_t n=0;
         for(const auto& [key,p]:r14_incremental_){
-            (void)key;n+=(p.geometry.closed.visited.size()+p.geometry.trial.visited.size());
+            (void)key;n+=(p.geometry.closed.node_count()+p.geometry.trial.node_count());
         }
         for(const auto& [id,p]:g20_owner_progress_){
-            (void)id;n+=(p.geometry.closed.visited.size()+p.geometry.trial.visited.size());
+            (void)id;n+=(p.geometry.closed.node_count()+p.geometry.trial.node_count());
         }
         return n;
     }
