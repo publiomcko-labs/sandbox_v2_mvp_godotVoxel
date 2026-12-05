@@ -38,7 +38,7 @@ public:
     // Experimental RPL2 (isolated from ED-DFL transport).
     bool enable_rpl2(WorldBootstrap *world);
     Dictionary rpl2_step(WorldBootstrap *world,int64_t elapsed_ns);
-    Dictionary rpl2_snapshot() const;
+    Dictionary rpl2_snapshot(bool detailed=false) const;
     Dictionary rpl3_surface_cells(const String &owner) const;
     PackedFloat32Array rpl3_batch_probe(
         WorldBootstrap *world,const PackedVector3Array &points) const;

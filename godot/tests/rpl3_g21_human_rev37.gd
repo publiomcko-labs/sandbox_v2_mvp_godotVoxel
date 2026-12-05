@@ -237,6 +237,19 @@ func _human_interface_witness()->void:
         grids.append(_human_interface_grid(at-Vector3(1,.377,1),Vector3i(33,13,33),.0625,rev))
     grids.append(_human_interface_grid(Vector3(contact.x,common,contact.z)-Vector3(.5,.252,.5),
         Vector3i(41,21,41),.025,rev))
+    # Diagnostic only: probe around measured no-floor sites. A known
+    # deep void or low roof is not a certified external hydraulic mouth.
+    var cave_sites:Array=[]
+    var notes:Array=source.get("g20_cut",{}).get("horizontal_frontier",{}).get("rejection_sites",[])
+    for note:Dictionary in notes:
+        if cave_sites.size()>=2:
+            break
+        if String(note.get("reason",""))!="FLOOR_NOT_FOUND_WITHIN_4M":
+            continue
+        var at:Vector3=note.get("at",Vector3.ZERO)
+        var field:Dictionary=_human_interface_grid(at-Vector3(.25,5.,.25),
+            Vector3i(9,81,9),.0625,rev)
+        cave_sites.append({"note":note,"grid":field,"classification":"DIAGNOSTIC_NOT_OUTLET"})
     var footprints:Array=[]
     for owner:Dictionary in [source,neighbor]:
         footprints.append(runtime.session.rpl3_surface_cells(String(owner["id"])))
@@ -246,7 +259,8 @@ func _human_interface_witness()->void:
         "revision":rev,"sim_s":s.get("g20_simulated_seconds",0),"same_snapshot":same,
         "runtime":OS.get_environment("RPL2_RUNTIME_SHA"),"native":OS.get_environment("RPL2_NATIVE_SHA256"),
         "engine":OS.get_environment("RPL2_GODOT_SHA256"),"common_head_m":common,
-        "owners":[source,neighbor],"footprints":footprints,"grids":grids}
+        "owners":[source,neighbor],"footprints":footprints,"grids":grids,
+        "cave_descent_sites":cave_sites}
     print("G21_HUMAN_INTERFACE_WITNESS revision=",rev," grids=",grids.size()," unchanged=",same)
 
 func _human_shot(name:String)->void:

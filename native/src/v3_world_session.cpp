@@ -247,7 +247,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_fluid_json"), &V3WorldSession::get_fluid_json);
     ClassDB::bind_method(D_METHOD("enable_rpl2","world"), &V3WorldSession::enable_rpl2);
     ClassDB::bind_method(D_METHOD("rpl2_step","world","elapsed_ns"), &V3WorldSession::rpl2_step);
-    ClassDB::bind_method(D_METHOD("rpl2_snapshot"), &V3WorldSession::rpl2_snapshot);
+    ClassDB::bind_method(D_METHOD("rpl2_snapshot","detailed"), &V3WorldSession::rpl2_snapshot,DEFVAL(false));
     ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
@@ -681,6 +681,13 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     frontier["reject_crest"]=static_cast<int64_t>(cut.exterior_crest);
     frontier["reject_drop"]=static_cast<int64_t>(cut.exterior_drop);
     frontier["accepted"]=static_cast<int64_t>(cut.exterior_accepted);
+    Array reject_notes;
+    for(const auto& note:cut.exterior_rejections){
+        Dictionary entry;entry["at"]=Vector3(note.at.x,note.at.y,note.at.z);
+        entry["reason"]=note.no_floor?"FLOOR_NOT_FOUND_WITHIN_4M":"BLOCKED_PROJECTED_ROUTE";
+        entry["measured_crest_m"]=note.measured_crest;reject_notes.push_back(entry);
+    }
+    frontier["rejection_sites"]=reject_notes;
     d["horizontal_frontier"]=frontier;
     d["structural_limit"]=cut.structural_limit;
     d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
@@ -702,7 +709,7 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["cuts"]=history;
     return d;
 }
-Dictionary V3WorldSession::rpl2_snapshot() const {
+Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
     Dictionary d;
     if(!rpl2_enabled())return d;
     try {
@@ -840,6 +847,15 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 detail["minimum_birth_certified"]=proof.minimum_birth_certified;
                 detail["birth_redirected"]=proof.birth_redirected;
                 detail["external_profile_length_m"]=proof.profile_length_m;
+                if(detailed&&proof.candidate<b.geometry.spill_paths.size()){
+                    const auto& path=b.geometry.spill_paths[proof.candidate];
+                    const auto count=std::min(path.size(),proof.bed_m.size());
+                    if(count){
+                        const auto k=static_cast<std::size_t>(std::max_element(proof.bed_m.begin(),
+                            proof.bed_m.begin()+static_cast<std::ptrdiff_t>(count))-proof.bed_m.begin());
+                        detail["crest_position"]=Vector3(path[k][0],proof.sill_m,path[k][2]);
+                    }
+                }
                 detail["exit"]=Vector3(proof.exit_x,proof.sill_m,
                                         proof.exit_z);
                 Array bed,clearance;
@@ -917,7 +933,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["throat"]=Vector3(
                 o.geometry.throat.x,o.geometry.throat.y,o.geometry.throat.z);
             entry["physical_mouth_y"]=o.geometry.throat.y;
-            if(const auto path=simulation.spill_paths().find(oid);path!=simulation.spill_paths().end()){
+            if(detailed)if(const auto path=simulation.spill_paths().find(oid);path!=simulation.spill_paths().end()){
                 Array route;for(const auto& p:path->second)route.push_back(Vector3(p[0],p[1],p[2]));
                 entry["certified_path"]=route;
             }
@@ -953,6 +969,7 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["parcels"]=parcels;
         d["basins"]=basins;
         d["openings"]=openings;
+        if(detailed){
         Array births;
         for(const auto& b:simulation.relay_births()){
             Dictionary q;auto vec=[](sandbox::rpl::Vec3 p){return Vector3(p.x,p.y,p.z);};
@@ -963,9 +980,13 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             q["velocity"]=vec(b.velocity);q["exterior_witness"]=vec(b.exterior);
             q["longitudinal_m"]=b.longitudinal;q["lateral_m"]=b.lateral;
             q["vertical_m"]=b.birth.y-b.exit.y;q["birth_distance_m"]=(b.birth-b.exit).norm();
+            const double extent=std::sqrt(std::pow(b.axes.x,2)+std::pow(b.axes.z,2));
+            q["placement_reason"]=b.lateral>.01?"LOCAL_LATERAL":b.birth.y<b.exit.y-.01?"LOCAL_LOWER":
+                b.longitudinal>extent+.16?"LOCAL_FORWARD_OFFSET":"NEAR_MOUTH";
             q["exterior_departure_confirmed"]=b.departed;births.push_back(q);
         }
         d["relay_births"]=births;
+        }
         d["primary_owner"]=String::utf8(simulation.primary_id().c_str());
         d["primary_head"]=core.reservoir(simulation.primary_id()).head();
         d["primary_litres"]=static_cast<int64_t>(

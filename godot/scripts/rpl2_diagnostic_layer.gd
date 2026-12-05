@@ -15,6 +15,11 @@ var _g20_label: Label3D
 var _g20_cut_signature := ""
 var _g20_interface_mesh: MeshInstance3D
 var _g20_interface_signature := ""
+var _g21_mouth_mesh: MeshInstance3D
+var _g21_mouth_signature := ""
+
+func g20_cuts_enabled() -> bool:
+    return _show_g20_cuts
 
 func configure(shared_material: StandardMaterial3D = null) -> void:
     _water=shared_material
@@ -205,11 +210,15 @@ func update_snapshot(data:Dictionary,session:Object=null,
     if _show_g20_cuts:
         _update_g20_cut(data.get("g20_last_cut",{}))
         _update_g20_interfaces(data.get("g20_virtual_interfaces",[]))
+        _update_g21_mouths(data)
 
 func toggle_g20_cuts() -> bool:
     _show_g20_cuts=not _show_g20_cuts
     _g20_cut_signature=""
     _g20_interface_signature=""
+    _g21_mouth_signature=""
+    if _g21_mouth_mesh!=null:
+        _g21_mouth_mesh.visible=_show_g20_cuts
     if _g20_interface_mesh!=null:
         _g20_interface_mesh.visible=_show_g20_cuts
     if _g20_cut_mesh!=null:
@@ -305,6 +314,65 @@ func _update_g20_interfaces(links:Array) -> void:
         _g20_interface_mesh.visible=true
     else:
         _g20_interface_mesh.mesh=null
+
+# Orange: certified external path; green: operational throat/exit;
+# magenta: measured hydraulic crest; white: actual sampled relay birth.
+# Draw only when F10 is enabled. No terrain probes or physics changes.
+func _g21_line(mesh:ImmediateMesh,a:Vector3,b:Vector3,color:Color)->void:
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(a)
+    mesh.surface_set_color(color)
+    mesh.surface_add_vertex(b)
+
+func _update_g21_mouths(data:Dictionary)->void:
+    var paths:Array=[]
+    var crests:Array[Vector3]=[]
+    var births:Array=data.get("relay_births",[])
+    var revision:int=int(data.get("revision",-1))
+    for opening:Dictionary in data.get("openings",[]):
+        if int(opening.get("revision",-2))!=revision:
+            continue
+        var path:Array=opening.get("certified_path",[])
+        if path.size()>1:
+            paths.append([opening.get("throat",Vector3.ZERO),opening.get("exit",Vector3.ZERO),path])
+    for basin:Dictionary in data.get("basins",[]):
+        for proof:Dictionary in basin.get("r14_sill_candidates",[]):
+            if proof.has("crest_position"):
+                crests.append(proof["crest_position"])
+    var signature:String=str(paths,crests,births)
+    if signature==_g21_mouth_signature:
+        return
+    _g21_mouth_signature=signature
+    if _g21_mouth_mesh==null:
+        _g21_mouth_mesh=MeshInstance3D.new()
+        _g21_mouth_mesh.name="G21PhysicalMouthAndBirthWitnesses"
+        var mat:=StandardMaterial3D.new()
+        mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.vertex_color_use_as_albedo=true
+        _g21_mouth_mesh.material_override=mat
+        add_child(_g21_mouth_mesh)
+    if paths.is_empty() and crests.is_empty() and births.is_empty():
+        _g21_mouth_mesh.mesh=null
+        return
+    var mesh:=ImmediateMesh.new()
+    mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+    for entry:Array in paths:
+        var path:Array=entry[2]
+        for i in range(1,path.size()):
+            _g21_line(mesh,path[i-1],path[i],Color(1,.6,.1))
+        _g21_line(mesh,entry[0],entry[1],Color(.1,1,.25))
+    for at:Vector3 in crests:
+        _g21_line(mesh,at-Vector3(.15,0,0),at+Vector3(.15,0,0),Color(1,.1,1))
+        _g21_line(mesh,at-Vector3(0,0,.15),at+Vector3(0,0,.15),Color(1,.1,1))
+    for receipt:Dictionary in births:
+        if int(receipt.get("revision",-2))!=revision:
+            continue
+        var at:Vector3=receipt.get("birth",Vector3.ZERO)
+        _g21_line(mesh,receipt.get("exit",at),at,Color.WHITE)
+        _g21_line(mesh,at-Vector3(0,.1,0),at+Vector3(0,.1,0),Color.WHITE)
+    mesh.surface_end()
+    _g21_mouth_mesh.mesh=mesh
+    _g21_mouth_mesh.visible=true
 
 func _append_cut_outline(mesh:ImmediateMesh,anchor:Vector3,h:float,
         r:float,color:Color) -> void:

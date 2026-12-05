@@ -221,7 +221,7 @@ func _process(_delta: float) -> void:
         # dictionaries, MultiMesh transforms or cold-reservoir meshes.
         if int(last_rpl2_step.get("ticks",0))>0:
             g20_halo.update_demands(last_rpl2_step)
-            var hydraulic:Dictionary=session.rpl2_snapshot()
+            var hydraulic:Dictionary=session.rpl2_snapshot(rpl_diagnostic_layer.g20_cuts_enabled())
             if not bool(hydraulic.get("ledger_exact",false)):
                 _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
                 return
@@ -434,7 +434,7 @@ func export_rpl2_diagnostics() -> String:
         "revision":last_revision,
         "last_step":last_rpl2_step,
         "g20_halo":g20_halo.get_report() if g20_halo!=null else {},
-        "owners":session.rpl2_snapshot(),
+        "owners":session.rpl2_snapshot(true),
         "renderer":rpl_diagnostic_layer.get_report()
             if rpl_diagnostic_layer!=null else {},
         "edits":_dfl4_edits,
@@ -477,7 +477,7 @@ func _input(event: InputEvent) -> void:
             var enabled:bool=rpl_diagnostic_layer.toggle_g20_cuts()
             if g20_halo!=null:
                 g20_halo.toggle_overlay()
-            _set_status("G20 F10: search cut + halo requests " + ("ON" if enabled else "OFF"))
+            _set_status("G20 F10: cut + mouth paths + birth poses + halo " + ("ON" if enabled else "OFF"))
         get_viewport().set_input_as_handled()
     elif dfl_flow_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
         export_dfl4_diagnostics()

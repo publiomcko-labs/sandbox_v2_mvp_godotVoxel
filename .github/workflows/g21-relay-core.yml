@@ -27,6 +27,8 @@ jobs:
           /tmp/g21-wet-route
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_horizontal_frontier.cpp -o /tmp/g21-horizontal
           /tmp/g21-horizontal
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
+          /tmp/g21-local
   causal-msvc:
     runs-on: windows-2022
     timeout-minutes: 10
@@ -35,17 +37,21 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - shell: cmd
         run: |
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_micro_publication.cpp /Fe:g21-micro.exe
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_micro_publication.cpp /Fe:g21-micro.exe
           if errorlevel 1 exit /b 1
           g21-micro.exe
           if not "%errorlevel%"=="0" exit /b 1
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_wet_route.cpp /Fe:g21-wet-route.exe
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_wet_route.cpp /Fe:g21-wet-route.exe
           if not "%errorlevel%"=="0" exit /b 1
           g21-wet-route.exe
           if not "%errorlevel%"=="0" exit /b 1
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_horizontal_frontier.cpp /Fe:g21-horizontal.exe
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_horizontal_frontier.cpp /Fe:g21-horizontal.exe
           if not "%errorlevel%"=="0" exit /b 1
           g21-horizontal.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_local_priority.cpp /Fe:g21-local.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          g21-local.exe
 
   gcc:
     needs: [causal-gcc, causal-msvc]
@@ -71,7 +77,7 @@ jobs:
         run: |
           setlocal EnableDelayedExpansion
           for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14) do (
-            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
             if not "!errorlevel!"=="0" exit /b 1
             %%T.exe
             if not "!errorlevel!"=="0" exit /b 1

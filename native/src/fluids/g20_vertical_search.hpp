@@ -55,7 +55,10 @@ struct VerticalSearch {
         if(upper_cm()>=0){
             if(needs_cut())target_cm=retained_cm()+(upper_cm()-retained_cm())/2;
         }else if(frontier_hint_cm>retained_cm()){
-            target_cm=retained_cm()+std::max(1,(frontier_hint_cm-retained_cm())/2);
+            // The intermediate cut has now been physically classified.
+            // Retry the parked upper graph, not a sequence of tiny
+            // closed cuts converging on a NON-physical horizon.
+            target_cm=frontier_hint_cm;
         }else{
             increment_cm=std::min(100,increment_cm*2);
             target_cm=retained_cm()+increment_cm;

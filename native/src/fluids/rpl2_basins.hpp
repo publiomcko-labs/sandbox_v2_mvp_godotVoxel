@@ -403,6 +403,56 @@ inline void g21_add_mouth_foci(const Basin& b,Vec3 origin,double ceiling,
     (void)origin;
 }
 
+// Choose a short pair on overlapping certified vertical bands, using
+// only the local owner index. The pair is a candidate, not a wet receipt.
+// SDF is checked over the entire segment by G21WetRoute.
+inline std::optional<std::pair<Vec3,Vec3>> g21_adjacent_wet_pair(
+        const Basin& a,const Basin& b,Vec3 focus,double ceiling,bool deep){
+    if(!a.geometry.certified()||!b.geometry.certified()||!a.g20.initialized||!b.g20.initialized||
+       a.spacing_m<=0||b.spacing_m<=0)return std::nullopt;
+    const double top=std::min({ceiling,a.geometry.top_m,b.geometry.top_m,
+        a.geometry.physical_sill?a.geometry.spill_head_m:a.geometry.top_m,
+        b.geometry.physical_sill?b.geometry.spill_head_m:b.geometry.top_m});
+    std::size_t i=0,j=0;
+    double lo_a=a.geometry.bottom_m,lo_b=b.geometry.bottom_m;
+    std::optional<std::pair<Vec3,Vec3>> best;
+    double best_score=std::numeric_limits<double>::infinity();
+    auto local=[&](const Basin& basin,std::size_t band,double y){
+        std::vector<Vec3> out;
+        const auto s=basin.spacing_m;
+        const int x=static_cast<int>(std::llround((focus.x-basin.anchor.x)/s));
+        const int z=static_cast<int>(std::llround((focus.z-basin.anchor.z)/s));
+        for(int dx=-2;dx<=2;++dx)for(int dz=-2;dz<=2;++dz){
+            if(!basin.connected_index.contains({x+dx,static_cast<int>(band),z+dz}))continue;
+            const Vec3 p{basin.anchor.x+(x+dx)*s,y,basin.anchor.z+(z+dz)*s};
+            if(std::hypot(p.x-focus.x,p.z-focus.z)<=.8)out.push_back(p);
+        }
+        return out;
+    };
+    while(i<a.geometry.slices.size()&&j<b.geometry.slices.size()){
+        const double ha=a.geometry.slices[i].head,hb=b.geometry.slices[j].head;
+        const double low=std::max(lo_a,lo_b),high=std::min({ha,hb,top});
+        if(low>=top)break;
+        if(high>low+2*r14::g20_cut_margin&&high>=std::min(top,focus.y)-.75){
+            const double y=deep?(low+high)*.5:
+                high-std::max(1.1*r14::g20_cut_margin,std::min(.002,(high-low)*.25));
+            if(y<ceiling-r14::g20_cut_margin){
+                const auto left=local(a,i,y),right=local(b,j,y);
+                for(const auto& p:left)for(const auto& q:right){
+                    const double length=(p-q).norm();
+                    if(length>1.125)continue;
+                    const double score=length+.35*((p-focus).norm()+(q-focus).norm())+
+                        (deep?3.0*std::max(0.0,.06-(ceiling-y)):0.0);
+                    if(score<best_score){best_score=score;best=std::make_pair(p,q);}
+                }
+            }
+        }
+        if(ha<=hb){lo_a=ha;++i;}
+        if(hb<=ha){lo_b=hb;++j;}
+    }
+    return best;
+}
+
 template<class Sampler>
 r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 focus,
         double ceiling,std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,
@@ -430,6 +480,9 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         if(saved_path)for(auto it=saved_path->rbegin();it!=saved_path->rend();++it)
             if(((*it)-focus).norm()<=1.5)g21_add_wet_focus(w.foci,*it,ceiling);
         for(std::size_t i=0;i<w.foci.size();++i){
+            r14::G21WetAlternative short_pair;short_pair.focus=i;short_pair.adjacent=true;
+            w.alternatives.push_back(short_pair);
+            short_pair.deep=true;w.alternatives.push_back(std::move(short_pair));
             r14::G21WetAlternative a;a.focus=i;a.deep=true;w.alternatives.push_back(std::move(a));
             r14::G21WetAlternative z;z.focus=i;w.alternatives.push_back(std::move(z));
         }
@@ -447,7 +500,7 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
     for(std::size_t k=0;k<n;++k){
         const auto i=(w.alternative_cursor+k)%n;const auto& a=w.alternatives[i];
         if(a.done||(first_pass&&a.attempted))continue;
-        if(!first_pass&&a.route.simple_done&&a.route.parents.empty()&&grids>=4)continue;
+        if(!first_pass&&!a.adjacent&&a.route.simple_done&&a.route.parents.empty()&&grids>=4)continue;
         chosen=i;break;
     }
     if(!chosen){
@@ -467,6 +520,11 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         return state;
     };
     if(!a.route.initialized){
+        if(a.adjacent&&!a.self){
+            const auto pair=g21_adjacent_wet_pair(self,other,w.active_focus,wet_ceiling,a.deep);
+            if(!pair){a.done=true;return snapshot(State::Pending);}
+            a.self=pair->first;a.other=pair->second;
+        }
         if(!a.self){
             a.self=g21_owner_wet_point(self,w.active_focus,wet_ceiling,rev,sdf,cache,&w.endpoint_probes,a.deep);
             if(cache.pending_unknown()||cache.pending_budget())return snapshot(cache.pending_unknown()?State::Unknown:State::Pending);
@@ -481,14 +539,14 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
             a.done=true;return snapshot(State::Pending);
         }
         std::vector<Vec3> preferred;
-        if(saved_path)for(const auto& p:*saved_path){
+        if(!a.adjacent&&saved_path)for(const auto& p:*saved_path){
             if((p-w.active_focus).norm()<=1.0&&p.y<wet_ceiling-r14::g20_cut_margin){
                 preferred.push_back(p);
                 if(preferred.size()>32)preferred.erase(preferred.begin());
             }else if(preferred.size()<2)preferred.clear();
             else break;
         }
-        if(preferred.size()<2&&a.deep){
+        if(!a.adjacent&&preferred.size()<2&&a.deep){
             // Descend in the owned column, cross at the deeper height,
             // then rise in the other column. Every edge is SDF-proved.
             const double y=std::min(a.self->y,a.other->y);
@@ -500,7 +558,7 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
     // including partially progressed direct/parent segments.
     const bool simple_left=std::any_of(w.alternatives.begin(),w.alternatives.end(),
         [](const auto& x){return !x.done&&!x.route.simple_done;});
-    const bool fallback=!first_pass&&a.route.simple_done&&(!simple_left||w.fast_turns>=2*n);
+    const bool fallback=!a.adjacent&&!first_pass&&a.route.simple_done&&(!simple_left||w.fast_turns>=2*n);
     // At most four grids retain working memory. A pending UNKNOWN on
     // one alternative does not prevent another from receiving a turn.
     const auto before=a.route.probes;
@@ -514,7 +572,9 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         w.route=std::move(a.route);w.endpoints_selected=true;
         w.alternatives.clear();return State::Connected;
     }
-    if(state==State::Frontier){a.done=true;a.route.parents.clear();a.route.radii.clear();a.route.queue.clear();}
+    if(state==State::Frontier||(a.adjacent&&a.route.simple_done)){
+        a.done=true;a.route.parents.clear();a.route.radii.clear();a.route.queue.clear();
+    }
     return snapshot(state==State::Unknown?State::Unknown:State::Pending);
 }
 
@@ -3807,9 +3867,18 @@ private:
                 // An operational lip is not necessarily the terminal
                 // exterior witness. Require oriented local crossing and
                 // non-overlap with the installed source geometry.
-                return dot(delta,outward)>0.12&&
-                    !inside_connected(basin,candidate.position_m,0.8)&&
-                    candidate.position_m.y-candidate.half_axes_m.y<=receiver.head()+.002;
+                if(dot(delta,outward)<=0.12||inside_connected(basin,candidate.position_m,0.8)||
+                   candidate.position_m.y-candidate.half_axes_m.y>receiver.head()+.002)return false;
+                // A flank may contact the source even when its centre
+                // lies outside the sampled footprint. Never seed a
+                // retransmission into the source's own wet component.
+                if(basin.g20.initialized){
+                    G20ContactEvidence contact;
+                    auto probe=[&](Vec3 p,std::uint64_t rr){++basin.relay_sdf_queries;return sample(p,rr);};
+                    if(g20_parcel_contact(basin,candidate,receiver.head(),rev,probe,&contact)||
+                       contact.reason==G20ContactReason::Unknown)return false;
+                }
+                return true;
             };
             auto counted=[&](Vec3 p,std::uint64_t revision){
                 ++basin.relay_sdf_queries;return sample(p,revision);

@@ -25,6 +25,13 @@ int main(){
     route.start({0,.1,0},{.5,.1,0},.2,7);
     assert(run(route,cache,air)==G21WetState::Connected);
     assert(route.section_radius>0&&route.passage_upper<.2);
+    // A shallow horizontal segment is wholly below the ceiling; depth
+    // still bounds section, but cannot force millimetre terrain steps.
+    cache=RevisionCache(7);
+    route.start({0,.198,0},{.5,.198,0},.2,7);
+    assert(run(route,cache,air)==G21WetState::Connected);
+    assert(route.probes<=22&&route.section_radius>0&&route.section_radius<=.0002+1e-10);
+    std::cout<<"G21_WET_SHALLOW_LINEAR_PASS probes="<<route.probes<<" section="<<route.section_radius<<"\n";
     // A vertical obstacle blocks the direct line; there is a submerged
     // route beneath it. A real 3D path must not require equal Y or XZ.
     auto under=[](Vec3 p,std::uint64_t)->std::optional<double>{

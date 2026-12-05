@@ -449,6 +449,7 @@ struct G20Diagnostic {
     std::size_t frontier_exhaustions=0,directed_frontier_cuts=0,frontier_resumes=0,frontier_rebases=0;
     std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
     int frontier_hint_cm=-1;
+    std::vector<G20ExteriorNote> exterior_rejections;
     std::optional<G20OwnerBoundary> owner_boundary;
     double owner_passage_m=0;
     bool owner_path_proved=false,owner_contact_known=false;
@@ -541,6 +542,11 @@ struct G20RuntimeCertificate {
         d.exterior_crest=geometry.exterior_crest+work.reject_crest;
         d.exterior_drop=geometry.exterior_drop+work.reject_drop;
         d.exterior_accepted=geometry.exterior_accepted+work.accepted;
+        d.exterior_rejections=geometry.exterior_rejections;
+        for(const auto& note:work.rejection_notes){
+            if(d.exterior_rejections.size()>=8)d.exterior_rejections.erase(d.exterior_rejections.begin());
+            d.exterior_rejections.push_back(note);
+        }
         d.owner_lookups=flood.owner_lookups;
         if(geometry.opening&&geometry.opening->receiving_owner){
             d.owner_boundary=geometry.opening->receiving_owner;d.owner_path_proved=true;

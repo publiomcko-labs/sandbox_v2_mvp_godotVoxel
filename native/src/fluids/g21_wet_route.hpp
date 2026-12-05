@@ -36,7 +36,11 @@ struct G21WetSegment {
             if(safe<=1e-9)return G21WetEdgeState::Blocked;
             clearance=std::min(clearance,safe*.2);
             if(travelled>=length-1e-9)return G21WetEdgeState::Free;
-            travelled=std::min(length,travelled+std::min(.025,safe*.8));
+            // The entire linear segment is below the plane because
+            // both endpoints are. Water depth limits the section radius,
+            // not the terrain tracing step. The SDF clearance alone
+            // bounds the step, retaining the same 20% rock margin.
+            travelled=std::min(length,travelled+std::min(.025,(*d-g20_cut_margin)*.8));
         }
         return G21WetEdgeState::Pending;
     }
@@ -193,7 +197,7 @@ struct G21WetRoute {
 // original wet ceiling (or a higher actual ceiling).
 struct G21WetAlternative {
     std::size_t focus=0;
-    bool deep=false,done=false,attempted=false;
+    bool deep=false,adjacent=false,done=false,attempted=false;
     std::optional<Vec3> self,other;
     G21WetRoute route;
 };

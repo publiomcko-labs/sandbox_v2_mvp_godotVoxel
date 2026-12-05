@@ -552,7 +552,18 @@ struct G20PhysicalPath {
     double owner_route_clearance=0;
 };
 
+struct G20ExteriorNote {
+    Vec3 at{};
+    bool no_floor=false;
+    double measured_crest=0;
+};
 struct G20Exterior {
+    std::vector<G20ExteriorNote> rejection_notes;
+    void note(Vec3 at,bool floor){
+        for(const auto& n:rejection_notes)if(n.no_floor==floor&&(at-n.at).norm()<.25)return;
+        if(rejection_notes.size()>=8)rejection_notes.erase(rejection_notes.begin());
+        rejection_notes.push_back({at,floor,std::isfinite(crest)?crest:0});
+    }
     std::size_t index=0,point=0;
     std::size_t reject_short=0,reject_solid=0,reject_floor=0,reject_crest=0,reject_drop=0,accepted=0;
     double crest=-std::numeric_limits<double>::infinity();
@@ -606,13 +617,19 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             for(int j=0;j<=n;++j){
                 const auto v=cache.at(a+(p-a)*(static_cast<double>(j)/n),rev,sdf);
                 if(!v)return std::nullopt;
-                if(*v<=g20_cut_margin){rejected=true;++work.reject_solid;break;}
+                if(*v<=g20_cut_margin){
+                    rejected=true;++work.reject_solid;
+                    if(flood.joint_horizon())work.note(a+(p-a)*(static_cast<double>(j)/n),false);
+                    break;
+                }
             }
             if(rejected)break;
             const auto floor=g20_column_floor(p,rev,sdf,cache);
             if(!floor){
                 if(cache.pending_budget()||cache.pending_unknown())return std::nullopt;
-                rejected=true;++work.reject_floor;break;
+                rejected=true;++work.reject_floor;
+                if(flood.joint_horizon())work.note(p,true);
+                break;
             }
             work.beds.push_back(*floor);
             if(work.point<exterior_start && *floor>work.crest){
@@ -926,7 +943,12 @@ struct G20Geometry {
     int parked_cm=0;
     std::size_t frontier_exhaustions=0,frontier_resumes=0,frontier_rebases=0;
     std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
+    std::vector<G20ExteriorNote> exterior_rejections;
     void account_exterior(const G20Exterior& e){
+        for(const auto& note:e.rejection_notes){
+            if(exterior_rejections.size()>=8)exterior_rejections.erase(exterior_rejections.begin());
+            exterior_rejections.push_back(note);
+        }
         exterior_short+=e.reject_short;exterior_solid+=e.reject_solid;
         exterior_floor+=e.reject_floor;exterior_crest+=e.reject_crest;
         exterior_drop+=e.reject_drop;exterior_accepted+=e.accepted;
