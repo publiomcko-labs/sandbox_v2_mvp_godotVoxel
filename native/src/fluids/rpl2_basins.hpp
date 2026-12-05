@@ -2069,6 +2069,7 @@ private:
             o.id=g21_new_mouth_id(basin.id,installed);
             o.source=basin.id;o.kind=OpeningKind::Overflow;
             o.terrain_revision=rev;o.sill_m=proof.sill_m;
+            o.downstream_owner=proof.receiving_owner;
             o.throat={edge[0],proof.flow_y,edge[2]};
             o.exit={edge[3],proof.flow_y,edge[5]};
             o.outward=normalized_or(o.exit-o.throat);
@@ -3254,6 +3255,7 @@ private:
             if(!known)continue;
             Opening o;o.id=candidate.id+":remap:staged";o.source=candidate.id;
             o.kind=OpeningKind::Overflow;o.terrain_revision=rev;o.sill_m=proof.sill_m;
+            o.downstream_owner=proof.receiving_owner;
             const auto& e=cert.spill_edges[i];
             o.throat={e[0],proof.flow_y,e[2]};o.exit={e[3],proof.flow_y,e[5]};
             o.outward=normalized_or(o.exit-o.throat);o.area_m2=proof.flow_area_m2;

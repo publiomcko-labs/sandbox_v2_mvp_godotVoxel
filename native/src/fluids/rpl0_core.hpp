@@ -107,6 +107,8 @@ struct Opening {
     Litres target_parcel_litres=20;
     // Must be set by real, revisioned reservoir/geometry aperture certificate.
     bool wet_connection_certified=false;
+    // Optional physical receiving owner, never a synthetic head boundary.
+    Id downstream_owner;
 };
 struct Parcel {
     std::uint64_t id=0;
@@ -190,6 +192,8 @@ public:
         const Id id=o.id;
         require(outlets_.emplace(id,OutletRuntime{std::move(o)}).second,
                 "duplicate opening");
+        const auto& installed=outlets_.at(id).geometry;
+        if(!installed.downstream_owner.empty())downstream_outlets_[installed.downstream_owner].insert(id);
         active_.emplace(id);
     }
     void recertify_opening(Opening o){
@@ -198,6 +202,14 @@ public:
         require(state.geometry.source==o.source,"cannot reparent opening");
         if(state.geometry.terrain_revision!=o.terrain_revision)
             state.fraction_litres=0;
+        if(state.geometry.downstream_owner!=o.downstream_owner){
+            if(!state.geometry.downstream_owner.empty()){
+                auto& links=downstream_outlets_.at(state.geometry.downstream_owner);
+                links.erase(o.id);
+                if(links.empty())downstream_outlets_.erase(state.geometry.downstream_owner);
+            }
+            if(!o.downstream_owner.empty())downstream_outlets_[o.downstream_owner].insert(o.id);
+        }
         state.geometry=std::move(o);
         state.state=OutletState::Ready;
         active_.emplace(state.geometry.id);
@@ -217,6 +229,19 @@ public:
         for(auto& [oid,out]:outlets_)
             if(out.geometry.source==id&&out.state!=OutletState::Sealed&&
                out.state!=OutletState::Unknown)active_.emplace(oid);
+        wake_downstream(id);
+    }
+    // A receiving pool can rise after a directional mouth was certified.
+    // Consult its live head; a retired/invalid receiver is not empty space.
+    double live_downstream_head(const Opening& o)const{
+        if(o.downstream_owner.empty())return o.downstream_head_m;
+        const auto it=reservoirs_.find(o.downstream_owner);
+        if(it==reservoirs_.end()||retired_receivers_.contains(o.downstream_owner)||
+           o.source==o.downstream_owner||
+           it->second.material!=reservoirs_.at(o.source).material||
+           it->second.terrain_revision>o.terrain_revision)
+            return std::numeric_limits<double>::max();
+        return std::max(o.downstream_head_m,it->second.head());
     }
     // Atomic partial or complete intake. The returned amount is the sole
     // accepted debit; any remainder remains an independently moving owner.
@@ -310,6 +335,8 @@ public:
         a.terrain_revision=revision;
         b.litres=0;
         b.terrain_revision=revision;
+        retired_receivers_.insert(donor);
+        wake_downstream(donor);
         for(auto& [outlet_id,outlet]:outlets_){
             if(outlet.geometry.source!=donor)continue;
             outlet.state=OutletState::Sealed;
@@ -343,7 +370,8 @@ public:
         a.litres=remaining;a.terrain_revision=revision;
         b.capacity=std::move(recipient_capacity);
         b.litres=recipient_litres;b.terrain_revision=revision;
-        wake_source(source);
+        retired_receivers_.erase(recipient);
+        wake_source(source);wake_downstream(recipient);
         // Recipient outlets remain sealed until SDF re-certification.
     }
     // Atomic N-component repartition after a geometric edit. Each
@@ -366,6 +394,7 @@ public:
         for(std::size_t i=0;i<capacities.size();++i){
             const auto& [id,capacity]=capacities[i];auto& target=reservoirs_.at(id);
             target.capacity=capacity;target.litres=volumes[i];target.terrain_revision=revision;
+            retired_receivers_.erase(id);
             wake_source(id);
         }
     }
@@ -413,7 +442,7 @@ public:
                 runtime.state=OutletState::NoHead;active_.erase(id);
                 credits.push_back(credit);continue;
             }
-            const double effective_head=std::max(o.sill_m,o.downstream_head_m);
+            const double effective_head=std::max(o.sill_m,live_downstream_head(o));
             const double delta=std::max(0.0,head-effective_head);
             if(delta<=1e-9){
                 runtime.state=OutletState::NoHead;active_.erase(id);
@@ -466,7 +495,7 @@ public:
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
                 auto& source=reservoirs_.at(o.source);
-                const double effective_head=std::max(o.sill_m,o.downstream_head_m);
+                const double effective_head=std::max(o.sill_m,live_downstream_head(o));
                 const double delta=std::max(0.0,source.head()-effective_head);
                 const Litres available=source.kind==ReservoirKind::FixedHead?
                     credit.remaining:std::max<Litres>(0,source.litres-
@@ -542,7 +571,10 @@ public:
                     ++out.parcels_spawned;
                     ++spawned;
                 }
-                if(source.kind==ReservoirKind::Finite)source.litres-=amount;
+                if(source.kind==ReservoirKind::Finite){
+                    source.litres-=amount;
+                    wake_downstream(source.id);
+                }
                 else ledger_.at(source.material).injected=injection;
                 owned_parcels_.at(source.material)=owned;
                 out.emitted_litres=reported;
@@ -599,6 +631,13 @@ public:
                            revision,sample);
     }
 private:
+    void wake_downstream(const Id& receiver){
+        if(const auto links=downstream_outlets_.find(receiver);links!=downstream_outlets_.end())
+            for(const auto& id:links->second){
+                const auto state=outlets_.at(id).state;
+                if(state!=OutletState::Sealed&&state!=OutletState::Unknown)active_.insert(id);
+            }
+    }
     template<class Sampler>
     static GeometryState check_entrance(const Opening& o,
             std::uint64_t revision,Sampler&& sample){
@@ -689,6 +728,8 @@ private:
     std::map<Id,OutletRuntime> outlets_;
     std::map<Id,Ledger> ledger_;
     std::map<Id,Litres> owned_parcels_;
+    std::map<Id,std::set<Id>> downstream_outlets_;
+    std::set<Id> retired_receivers_;
     std::set<Id> active_; // no periodic reservoir scan
     std::vector<Parcel> parcels_;
     std::size_t max_parcels_,max_spawn_per_step_;

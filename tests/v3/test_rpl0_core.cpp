@@ -82,6 +82,30 @@ int main(){
         assert(c.parcels().front().velocity_mps.z>0);
         conserved(c);
     }
+    // A physically identified receiving owner can rise after installation.
+    // The same directional mouth must stop, remain cold, and resume on a
+    // real head-change event without a periodic scan or reverse emission.
+    {
+        Core c;
+        c.add_material({"hydro:water"});
+        c.add_reservoir(reservoir("upper",1800));
+        c.add_reservoir(reservoir("lower",2200));
+        c.add_reservoir(reservoir("sink",0));
+        auto o=opening("directional","upper",{1,0,0},OpeningKind::Overflow);
+        o.sill_m=1.0;o.downstream_owner="lower";
+        c.add_opening(o);
+        assert(c.step(.05,7,air).emitted_litres==0);
+        assert(c.step(.05,7,air).openings_checked==0);
+        assert(c.transfer_finite_owners("lower","sink",1500,7)==1500);
+        assert(c.step(.05,7,air).emitted_litres>0);
+        assert(c.transfer_finite_owners("sink","lower",1500,7)==1500);
+        assert(c.step(.05,7,air).emitted_litres==0);
+        conserved(c);
+        c.merge_finite_owners("sink","lower",curve(),7);
+        assert(c.step(.05,7,air).emitted_litres==0);
+        conserved(c);
+        std::cout<<"G21_OWNER_LIVE_HEAD PASS"<<std::endl;
+    }
     // Independent outlets share scarce finite supply and never double-own.
     {
         Core c(200,200);

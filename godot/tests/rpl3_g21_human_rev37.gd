@@ -137,7 +137,7 @@ func _human_progress(original:Dictionary)->Dictionary:
                 arrived+=int(dest.get("from",{}).get(mouth_id,0))
         var relay_delta1:int=int(previous15.get("relay",0))-int(previous30.get("relay",0))
         var relay_delta2:int=int(owner.get("relay",0))-int(previous15.get("relay",0))
-        var physical:bool=bool(cut.get("physical_sill",false)) and bool(cut.get("refined",false)) and not bool(owner.get("dirty",true)) and int(owner.get("revision",-1))==37 and int(owner.get("litres",0))<=int(owner.get("retention",0)) and absf(float(owner.get("head",0))-sill)<=0.01 and not proof_ids.is_empty() and not previous15.is_empty() and not previous30.is_empty() and relay_delta1>0 and relay_delta2>0 and arrived>0
+        var physical:bool=bool(cut.get("physical_sill",false)) and bool(cut.get("bracket_refined",false)) and not bool(owner.get("dirty",true)) and int(owner.get("revision",-1))==37 and int(owner.get("litres",0))<=int(owner.get("retention",0)) and absf(float(owner.get("head",0))-sill)<=0.01 and not proof_ids.is_empty() and not previous15.is_empty() and not previous30.is_empty() and relay_delta1>0 and relay_delta2>0 and arrived>0
         # A dirty receipt or a still-disputed retained prefix is not progress.
         var clean:bool=not bool(owner.get("dirty",true)) and owner.get("blockers",[]).is_empty() and not bool(cut.get("structural_limit",false))
         var passes:bool=exact_load and clean and (growth or physical)

@@ -960,6 +960,10 @@ public:
         if(runtime.state==OutletState::Unknown||o.terrain_revision!=revision||
            original.terrain_revision!=revision||r.terrain_revision>revision)
             return RelayState::Unknown;
+        // Volumetric relay at a physical sill cannot manufacture a
+        // pressure gradient into a receiving pool above that sill.
+        if(!o.downstream_owner.empty()&&core_.live_downstream_head(o)>=o.sill_m-1e-9)
+            return RelayState::Invalid;
         if(runtime.state==OutletState::Sealed||!o.wet_connection_certified||
            r.kind!=ReservoirKind::Finite||r.material!=original.material||
            r.litres<r.capacity.volume_at(o.sill_m)||
@@ -1194,6 +1198,8 @@ public:
            receiver->second.kind!=ReservoirKind::Finite||
            donor->second.material!=receiver->second.material||
            donor->second.terrain_revision>rev)return RelayState::Invalid;
+        if(!mouth.downstream_owner.empty()&&core_.live_downstream_head(mouth)>=mouth.sill_m-1e-9)
+            return RelayState::Invalid;
         Litres already=0;
         for(const auto& p:plan)if(p.debit==debit)already=add_exact(already,p.parcel.litres);
         if(litres>donor->second.litres-already)return RelayState::Invalid;
