@@ -582,11 +582,35 @@ struct G21RuntimeFixture {
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
             if(rev!=7)return std::nullopt;
-            return std::min({p.y+.20,p.x+.25,1.375-p.x,.24-std::abs(p.z),.40-p.y});
+            const double left=std::min({p.y,p.x+.25,.94-p.x,.24-std::abs(p.z),.40-p.y});
+            const double right=std::min({p.y+.20,p.x-.94,1.375-p.x,.24-std::abs(p.z),.40-p.y});
+            const double bridge=std::min({p.y-.10,p.x-.70,1.20-p.x,.20-std::abs(p.z),.40-p.y});
+            return std::max({left,right,bridge});
         };
-        auto a=retained("left",0,0,.20,18);
-        a.geometry.slices[0].centers_xz={{0,0},{.375,0},{.75,0}};
-        auto b=retained("right",1.125,-.20,.202,8);
+        auto a=retained("left",0,0,.20,1);
+        auto b=retained("right",1.125,-.20,.21,1);
+        auto measure=[&](Basin& owner,int cm,int columns){
+            r14::G20Flood f;f.anchor=owner.anchor;f.bottom=owner.bottom_m;f.extend(cm);
+            for(std::size_t j=0;j<f.levels.size();++j)for(int x=0;x<columns;++x){
+                const sandbox::fluids::DomainCell cell{x,static_cast<int>(j),0};
+                const auto d=sdf(f.world(cell),7);
+                if(d&&*d>r14::g20_cut_margin)f.insert_cell(cell);
+            }
+            r14::G20VolumeCursor volume;r14::RevisionCache cache(7);bool done=false;
+            for(int n=0;n<1000&&!done;++n){
+                cache.next_frame(1800);done=volume.advance(f,0,7,sdf,cache);
+            }
+            assert(done);
+            sandbox::fluids::DomainCertificate cert;cert.bottom_m=f.bottom;
+            cert.capacity.push_back({f.bottom,0});volume.commit(f,cert);
+            owner.geometry=std::move(cert);owner.spill_m=owner.geometry.top_m;
+        };
+        measure(a,20,3);measure(b,41,1);
+        const Litres left_mass=a.geometry.capacity.back().litres;
+        std::vector<CapacityPoint> knots;
+        for(const auto& k:b.geometry.capacity)knots.push_back({k.head_m,k.litres});
+        const Litres right_mass=Capacity(std::move(knots)).volume_at(.202);
+        assert(left_mass>right_mass&&right_mass>0);
         b.geometry.physical_sill=true;b.geometry.spill_head_m=.202;b.g20.refined=true;
         const double end=external?1.80:.375;
         b.geometry.spill_edges.push_back({1.125,.30,0,.75,.30,0});
@@ -596,7 +620,7 @@ struct G21RuntimeFixture {
         proof.flow_y=.30;proof.flow_width_m=.5;proof.flow_area_m2=.04;
         b.r14_outlets.push_back(proof);
         index_certified_basin(a);index_certified_basin(b);
-        insert(w,std::move(a),18);insert(w,std::move(b),8);
+        insert(w,std::move(a),left_mass);insert(w,std::move(b),right_mass);
         auto& left=w.basins_.at("left");auto& right=w.basins_.at("right");
         assert(w.install_g20_lips(right,7)==1);
         w.g21_update_owner_index("left");w.g21_update_owner_index("right");
@@ -615,8 +639,8 @@ struct G21RuntimeFixture {
         std::cout<<"G21_JOINT_TRANSACTION external="<<external<<" merged="<<merged
             <<" state="<<(result.g20.joint?result.g20.joint->state:"none")
             <<" mass="<<w.core_.reservoir("left").litres<<" cap="<<w.core_.reservoir("left").capacity.maximum()<<std::endl;
-        if(external)return !merged&&w.core_.reservoir("left").litres==18&&w.core_.reservoir("right").litres==8;
-        return merged&&w.core_.reservoir("left").litres==26&&w.core_.reservoir("right").litres==0&&
+        if(external)return !merged&&w.core_.reservoir("left").litres==left_mass&&w.core_.reservoir("right").litres==right_mass;
+        return merged&&w.core_.reservoir("left").litres==add_exact(left_mass,right_mass)&&w.core_.reservoir("right").litres==0&&
             result.outlets.empty()&&result.g20.joint&&result.g20.joint->internal_mouths==1;
     }
     static bool existing_owner_partial_union(){

@@ -2104,7 +2104,7 @@ public:
                             veto("PARTICIPANT_OR_THIRD_OWNER");
                         if(receipt.mass>limit&&!real_lower)veto("INSUFFICIENT_MEASURED_CAPACITY");
                         const auto anchor=progress.geometry.closed.anchor;
-                        for(const auto* p:{&basin,&old}){
+                        for(const auto* p:std::array<const Basin*,2>{&basin,&old}){
                             if(!eligible)break;
                             const auto& r=core_.reservoir(p->id);
                             const double covered_head=real_lower?std::min(r.head(),cert.top_m):r.head();
@@ -2154,7 +2154,7 @@ public:
                             // positive proof that its real outlet now ends
                             // inside the merged wet footprint.
                             const double next_sill=cert.physical_sill?cert.spill_head_m:std::numeric_limits<double>::infinity();
-                            for(const auto* p:{&basin,&old}){
+                            for(const auto* p:std::array<const Basin*,2>{&basin,&old}){
                                 if(!eligible||!p->geometry.physical_sill)continue;
                                 if(!std::isfinite(g21_formation_retention_top(*p,revision))){
                                     veto("OLD_MOUTH_NOT_AUTHORITATIVE");break;
