@@ -574,6 +574,7 @@ template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
     const std::size_t candidate_end=std::min(flood.frontier.size(),work.index+4);
+    std::size_t profile_steps=0;
     while(work.index<candidate_end){
         if(work.path.empty()){
             auto route=flood.path(flood.frontier[work.index]);
@@ -598,6 +599,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         bool rejected=false;
         const std::size_t exterior_start=work.path.size()-3;
         for(;work.point<work.path.size();++work.point){
+            if(flood.joint_horizon()&&profile_steps++>=280)return std::nullopt;
             const Vec3 p=work.path[work.point];
             const Vec3 a=work.point?work.path[work.point-1]:p;
             const int n=std::max(1,static_cast<int>(std::ceil((p-a).norm()/0.0625)));
@@ -665,6 +667,7 @@ template<class Sampler>
 std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
     const auto end=std::min(flood.owner_frontier.size(),work.index+2);
+    std::size_t profile_steps=0;
     while(work.index<end){
         const auto& face=flood.owner_frontier[work.index];
         const auto& hit=face.receipt;
@@ -692,6 +695,7 @@ std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& w
         }
         bool rejected=false;
         for(;work.point<work.path.size();++work.point){
+            if(flood.joint_horizon()&&profile_steps++>=280)return std::nullopt;
             const Vec3 p=work.path[work.point];
             const auto d=cache.at(p,rev,sdf);
             if(!d)return std::nullopt;
