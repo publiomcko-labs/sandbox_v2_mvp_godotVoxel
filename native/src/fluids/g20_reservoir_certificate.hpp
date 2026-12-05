@@ -49,6 +49,51 @@ std::optional<Vec3> g20_adjacent_tile_seed(const RetentionHistory& h,
     return Vec3{to.x,*floor+0.045,to.z};
 }
 
+// Retry a non-canonical survey on the blocking owner's actual XZ lattice.
+// This is a seed proof ONLY. The complete unmodified flood, retained
+// prism overlap and intake must still succeed; never subtract a cell or
+// force a new hydraulic boundary. Unknown and solid are not interchangeable.
+template<class Sampler>
+std::optional<Vec3> g20_formation_seed(const RetentionHistory& h,
+        const std::optional<Vec3>& lattice,std::uint64_t rev,
+        Sampler&& sdf,RevisionCache& cache,double tolerance){
+    if(!h.valid||!h.current_known||!h.current_floor||h.revision!=rev||
+       !h.current.finite())return std::nullopt;
+    const Vec3 at=h.current;
+    const auto low=cache.at(at-Vec3{0,.006,0},rev,sdf);
+    const auto high=cache.at(at+Vec3{0,.008,0},rev,sdf);
+    if(!low||!high||*low>0||*high<=g20_cut_margin)return std::nullopt;
+    if(!lattice)return at+Vec3{0,.008,0};
+    const double s=g20_horizontal_spacing;
+    const Vec3 center{lattice->x+std::round((at.x-lattice->x)/s)*s,
+                      at.y,
+                      lattice->z+std::round((at.z-lattice->z)/s)*s};
+    if(std::hypot(center.x-at.x,center.z-at.z)<1e-6)
+        return std::nullopt;
+    for(double rise:{.025,.075}){
+        const Vec3 from=at+Vec3{0,rise,0},to=center+Vec3{0,rise,0};
+        const int n=std::max(1,static_cast<int>(std::ceil((to-from).norm()/.025)));
+        bool clear=true;
+        for(int i=0;i<=n;++i){
+            const auto v=cache.at(from+(to-from)*(static_cast<double>(i)/n),rev,sdf);
+            if(!v)return std::nullopt;
+            if(*v<=g20_cut_margin){clear=false;break;}
+        }
+        if(!clear)continue;
+        const auto floor=g20_column_floor(to,rev,sdf,cache);
+        if(!floor){
+            if(cache.pending_budget()||cache.pending_unknown())return std::nullopt;
+            continue;
+        }
+        if(std::abs(*floor-at.y)>tolerance)continue;
+        const Vec3 seed{to.x,*floor+.008,to.z};
+        const auto v=cache.at(seed,rev,sdf);
+        if(!v)return std::nullopt;
+        if(*v>g20_cut_margin)return seed;
+    }
+    return std::nullopt;
+}
+
 struct G20BedCursor {
     Vec3 seed{},minimum{};
     std::vector<Vec3> queue;
@@ -371,6 +416,9 @@ struct G20RuntimeCertificate {
     bool selected=false,minimum_used=false,finite_ceiling=false;
     bool allow_local_partition=true;
     std::optional<Vec3> forced_tile_anchor;
+    // Formation-only retry on a freshly witnessed physical floor. Unlike
+    // forced_tile_anchor this does not impose a virtual tile boundary.
+    std::optional<Vec3> forced_formation_seed;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -424,7 +472,9 @@ struct G20RuntimeCertificate {
             seed_reason="current_witness";
             // An explicitly reanchored tile uses the proved current seed.
             // Historical minima cannot pull it back across the tile face.
-            if(history && !forced_tile_anchor){
+            if(forced_formation_seed){
+                seed=*forced_formation_seed;seed_reason="current_formation_sdf";
+            }else if(history && !forced_tile_anchor){
                 auto minimum=g20_connected_minimum(*history,rev,sdf,cache);
                 if(minimum){seed=*minimum+Vec3{0,0.008,0};minimum_used=true;seed_reason="historical_minimum_sdf_connected";}
                 else if(history->current_known && history->current_floor){

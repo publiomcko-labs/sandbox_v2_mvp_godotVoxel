@@ -157,6 +157,18 @@ struct G21RuntimeFixture {
         assert(survey.retained_certified());
         assert(g20_domains_overlap(survey.domain,survey.spacing_m,
                                     w.basins_.at("neighbor").geometry,.375));
+        // No seed may cross a solid wall or use UNKNOWN. Test the actual
+        // helper with a nearby but separated target as well as missing SDF.
+        const auto& history=w.motion_.state(parcel.id).retention;
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+        r14::RevisionCache missing(7);missing.next_frame();
+        assert(!r14::g20_formation_seed(history,std::nullopt,7,unknown,missing,.05));
+        r14::RevisionCache blocked(7);blocked.next_frame();
+        auto wall=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(p.x<.01&&p.x>-.01)return -1.;
+            return pockets(p,rev);
+        };
+        assert(!r14::g20_formation_seed(history,std::optional<Vec3>(Vec3{-.05,0,0}),7,wall,blocked,.05));
         w.r14_witness_origins_[key]=original;w.r14_pending_keys_.insert(key);w.tick_=100;
         for(int n=0;n<400&&!w.core_.parcels().empty();++n)
             assert(w.step(.05,7,pockets).ledger_exact);
@@ -167,6 +179,7 @@ struct G21RuntimeFixture {
                  <<" already_owned="<<(w.survey_reasons().contains("already_owned")?w.survey_reasons().at("already_owned"):0)
                  <<" ledger=1"<<std::endl;
         if(formed){
+            assert(w.survey_reasons().at(stale?"g21_formation_current_reanchor":"g21_formation_lattice_reanchor")==1);
             const auto& other=w.basins_.at("neighbor");
             for(const auto& [id,basin]:w.basins_){
                 if(id==other.id)continue;

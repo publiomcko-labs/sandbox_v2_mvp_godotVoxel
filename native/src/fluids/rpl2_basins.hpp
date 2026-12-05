@@ -222,6 +222,12 @@ struct G20OverlapWitness {
     Vec3 candidate{},owner{};
     double low=0,high=0;
 };
+struct G21FormationRetry {
+    Vec3 floor{};
+    Id blocker;
+    std::uint64_t generation=0;
+    bool current_attempted=false,aligned_attempted=false;
+};
 struct G21FormationConflict {
     Id owner;
     std::uint64_t parcel=0,revision=0,generation=0;
@@ -651,6 +657,7 @@ public:
         r14_shared_cache_.reset_if_revision(revision);
         r14_witness_origins_.clear();r14_pending_keys_.clear();
         g21_formation_conflicts_.clear();
+        g21_formation_retries_.clear();
         auto old_owner_regions=std::move(r14_pending_owner_);
         r14_pending_owner_.clear();
         r14_incremental_.clear();r14_incremental_last_tick_.clear();
@@ -1209,6 +1216,7 @@ public:
                     });
                 if(oldest!=r14_incremental_last_tick_.end() &&
                    !r14_pending_owner_.contains(oldest->first)){
+                    g21_formation_retries_.erase(oldest->first);
                     r14_incremental_.erase(oldest->first);
                     r14_witness_origins_.erase(oldest->first);
                     r14_pending_keys_.erase(oldest->first);
@@ -1321,6 +1329,58 @@ public:
                 // has moved across its virtual face. Repeating the same
                 // retained C(h) cannot form the intervening component.
                 const auto& history=state->second.retention;
+                // A 4m scheduling key is not a connected hydraulic body.
+                // A completed receipt can belong to a different parcel
+                // several metres away, or its shifted 0.375m prism can
+                // intersect a neighbor despite separate air components.
+                // Permit at most one fresh floor retry and one lattice
+                // alignment per stable floor/blocker generation. The old
+                // receipt is never republished with translated coordinates.
+                if(!cert.virtual_partition && history.current_known &&
+                   history.current_floor && history.revision==revision){
+                    const auto& conflict=g21_formation_conflicts_.at(key);
+                    const auto& blocking=basins_.at(conflict.owner);
+                    auto [retry_it,fresh]=g21_formation_retries_.try_emplace(key);
+                    auto& retry=retry_it->second;
+                    const auto prev=basins_.find(retry.blocker);
+                    if(fresh||std::hypot(retry.floor.x-history.current.x,
+                        retry.floor.z-history.current.z)>.5||
+                       std::abs(retry.floor.y-history.current.y)>.05||
+                       prev==basins_.end()||
+                       prev->second.surface_generation!=retry.generation){
+                        retry={history.current,conflict.owner,blocking.surface_generation,false,false};
+                    }
+                    const bool stale=std::hypot(fixed_witness.x-history.current.x,
+                                      fixed_witness.z-history.current.z)>.75;
+                    const bool same_lattice=std::abs(blocking.spacing_m-r14::g20_horizontal_spacing)<1e-8;
+                    const bool clean=blocking.revision==revision&&!dirty_basins_.contains(blocking.id)&&
+                        core_.reservoir(blocking.id).material==parcel.material;
+                    const double spacing=r14::g20_horizontal_spacing;
+                    const Vec3 lattice=conflict.overlap.owner;
+                    const auto aligned=[&](double d){return std::abs(d/std::max(spacing,1e-9)-std::round(d/spacing))<1e-6;};
+                    const auto& anchor=progress.geometry.closed.anchor;
+                    const bool need_align=!aligned(anchor.x-lattice.x)||!aligned(anchor.z-lattice.z);
+                    const bool current=stale&&!retry.current_attempted;
+                    const bool align=!current&&clean&&same_lattice&&need_align&&!retry.aligned_attempted;
+                    if(current||align){
+                        const auto seed=r14::g20_formation_seed(history,
+                            align?std::optional<Vec3>(lattice):std::nullopt,
+                            revision,sample,witness,motion_.retention_config().tolerance_m);
+                        if(seed||(!witness.pending_budget()&&!witness.pending_unknown())){
+                            if(current)retry.current_attempted=true;
+                            else retry.aligned_attempted=true;
+                        }
+                        if(seed){
+                            progress=r14::G20RuntimeCertificate{};
+                            progress.forced_formation_seed=*seed;
+                            r14_witness_origins_[key]=*seed;
+                            r14_pending_keys_.insert(key);
+                            ++survey_reasons_[current?"g21_formation_current_reanchor":"g21_formation_lattice_reanchor"];
+                            ++parcel_index;continue;
+                        }
+                        ++survey_reasons_["g21_formation_reanchor_unproved"];
+                    }
+                }
                 const auto target=r14::g20_tile_of(history.current);
                 if(cert.virtual_partition && !progress.forced_tile_anchor &&
                    history.current_known && history.current_floor &&
@@ -1351,6 +1411,7 @@ public:
                 ++parcel_index;continue;
             }
             g21_formation_conflicts_.erase(key);
+            g21_formation_retries_.erase(key);
             const Id bid="rpl:basin:"+std::to_string(next_basin_++);
             std::vector<CapacityPoint> knots;
             knots.reserve(cert.capacity.size());
@@ -3015,6 +3076,7 @@ private:
     r14::RevisionCache r14_shared_cache_;
     std::map<R14Key,Vec3> r14_witness_origins_;
     std::map<R14Key,G21FormationConflict> g21_formation_conflicts_;
+    std::map<R14Key,G21FormationRetry> g21_formation_retries_;
     std::map<R14Key,Id> r14_pending_owner_;
     std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
