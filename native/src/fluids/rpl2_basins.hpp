@@ -500,6 +500,7 @@ inline bool g21_prepare_joint_geometry(r14::G20RuntimeCertificate& progress,
     else geom.initialize(deep.anchor,deep.bottom_m,rev,self.spacing_m);
     geom.allow_local_partition=false;
     geom.closed.joint_seeds=std::move(sources);
+    geom.closed.joint_horizontal_work=true;
     geom.closed.joint_import_done=false;geom.closed.joint_level=0;
     geom.closed.joint_band=0;geom.closed.joint_cell=0;geom.closed.joint_bed=0;
     geom.closed.radius=std::max(radius,geom.closed.radius);
@@ -1033,12 +1034,22 @@ public:
             // outward profile, not just the historical 18m anchor ball.
             double reach=18.0;
             if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
-                reach=std::max(reach,static_cast<double>(std::max(
-                    p->second.geometry.closed.radius,p->second.geometry.trial.radius))*
-                    basin.spacing_m*1.42+3.0);
+                const auto& geom=p->second.geometry;
+                auto include=[&](const r14::G20Flood& f){
+                    if(f.levels.empty()&&!f.joint_horizon())return;
+                    reach=std::max(reach,std::hypot(f.anchor.x-basin.anchor.x,f.anchor.z-basin.anchor.z)+f.horizontal_reach_m());
+                };
+                include(geom.closed);include(geom.trial);include(geom.open_trial);
+                if(geom.parked_frontier)include(*geom.parked_frontier);
             }
             reach=std::max(reach,static_cast<double>(basin.r14_rectangle_radius)*
                 basin.spacing_m*1.42+3.0);
+            if(basin.connected_bounds_valid){
+                const auto& bounds=basin.connected_bounds;
+                reach=std::max(reach,std::hypot(
+                    std::max(std::abs(bounds[0]),std::abs(bounds[1]))*basin.spacing_m,
+                    std::max(std::abs(bounds[2]),std::abs(bounds[3]))*basin.spacing_m)+3.0);
+            }
             bool affected=std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius;
             if(auto parts=g20_merged_patches_.find(id);parts!=g20_merged_patches_.end())
                 for(const auto& patch:parts->second)
@@ -1886,10 +1897,13 @@ public:
             auto& geom=progress.geometry;
             bool stale=false;
             if(geom.unresolved_owner&&!stamped(geom.unresolved_owner->receipt))stale=true;
-            for(const auto* flood:{&geom.trial,&geom.open_trial})
-                for(const auto& face:flood->owner_frontier)
+            const auto check_front=[&](const r14::G20Flood& flood){
+                for(const auto& face:flood.owner_frontier)
                     if(face.receipt.usable&&!current(face.receipt,
                         std::numeric_limits<double>::infinity())){stale=true;break;}
+            };
+            check_front(geom.trial);check_front(geom.open_trial);
+            if(geom.parked_frontier)check_front(*geom.parked_frontier);
             for(const auto& path:geom.open_paths)
                 if(path.receiving_owner&&!current(*path.receiving_owner,path.proof.sill_m))stale=true;
             if(stale){

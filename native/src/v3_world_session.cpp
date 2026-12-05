@@ -665,6 +665,8 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     frontier["waves"]=static_cast<int64_t>(cut.horizontal_waves);
     frontier["remaining"]=static_cast<int64_t>(cut.frontier_remaining);
     frontier["examined"]=static_cast<int64_t>(cut.frontier_examined);
+    frontier["admission_remaining"]=static_cast<int64_t>(cut.frontier_admission_remaining);
+    frontier["parked_nodes"]=static_cast<int64_t>(cut.parked_nodes);
     frontier["exhaustions"]=static_cast<int64_t>(cut.frontier_exhaustions);
     frontier["directed_cuts"]=static_cast<int64_t>(cut.directed_frontier_cuts);
     frontier["hint_cm"]=cut.frontier_hint_cm;

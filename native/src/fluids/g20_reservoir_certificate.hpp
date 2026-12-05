@@ -443,6 +443,7 @@ struct G20Diagnostic {
     int owner_upper_cm=-1;
     std::size_t owner_lookups=0,owner_contact_cuts=0;
     std::size_t horizontal_pages=0,horizontal_edges=0,horizontal_waves=0,frontier_remaining=0,frontier_examined=0;
+    std::size_t frontier_admission_remaining=0,parked_nodes=0;
     std::size_t frontier_exhaustions=0,directed_frontier_cuts=0,frontier_resumes=0,frontier_rebases=0;
     std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
     int frontier_hint_cm=-1;
@@ -526,6 +527,8 @@ struct G20RuntimeCertificate {
         d.horizontal_pages=front.horizontal_pages.size();d.horizontal_edges=front.horizontal_edges;d.horizontal_waves=front.horizontal_waves;
         d.frontier_remaining=front.frontier.size()-std::min(work.index,front.frontier.size());
         d.frontier_examined=work.index;d.frontier_exhaustions=geometry.frontier_exhaustions;
+        d.frontier_admission_remaining=front.horizontal_admitting?front.frontier.size()-std::min(front.frontier_resume,front.frontier.size()):0;
+        d.parked_nodes=geometry.parked_frontier?geometry.parked_frontier->node_count():0;
         d.directed_frontier_cuts=geometry.search.directed_frontier_cuts;
         d.frontier_hint_cm=geometry.search.frontier_hint_cm;
         d.frontier_resumes=geometry.frontier_resumes;d.frontier_rebases=geometry.frontier_rebases;

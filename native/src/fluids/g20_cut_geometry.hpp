@@ -155,7 +155,19 @@ struct G20Flood {
     // reached exclusively through an already SDF-verified frontier edge.
     std::set<std::pair<int,int>> horizontal_pages;
     std::size_t frontier_resume=0,horizontal_edges=0,horizontal_waves=0;
-    bool horizontal_admitting=false;
+    bool horizontal_admitting=false,joint_horizontal_work=false;
+    bool joint_horizon()const{return joint_horizontal_work||static_cast<bool>(joint_seeds);}
+    double horizontal_reach_m()const{
+        const int ax=static_cast<int>(std::floor(anchor.x/spacing));
+        const int az=static_cast<int>(std::floor(anchor.z/spacing));
+        double reach=static_cast<double>(radius)*spacing*1.42;
+        for(const auto& [x,z]:horizontal_pages){
+            const double dx=std::max(std::abs(x*g20_tile_cells-ax),std::abs((x+1)*g20_tile_cells-ax))*spacing;
+            const double dz=std::max(std::abs(z*g20_tile_cells-az),std::abs((z+1)*g20_tile_cells-az))*spacing;
+            reach=std::max(reach,std::hypot(dx,dz));
+        }
+        return reach+3.0;
+    }
     std::pair<int,int> horizontal_page(DomainCell c)const{
         const int ax=static_cast<int>(std::floor(anchor.x/spacing));
         const int az=static_cast<int>(std::floor(anchor.z/spacing));
@@ -560,7 +572,7 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 // the bracket. All route points are at or below this trial cut.
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
-        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
     const std::size_t candidate_end=std::min(flood.frontier.size(),work.index+4);
     while(work.index<candidate_end){
         if(work.path.empty()){
@@ -569,8 +581,14 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             const double y=route.back().y;
             for(auto p:route){
                 p.y=y;
-                if(work.path.empty()||(p-work.path.back()).norm()>0.0001)
-                    work.path.push_back(p);
+                if(work.path.empty()){work.path.push_back(p);continue;}
+                const auto a=work.path.back();const double len=(p-a).norm();
+                if(len<=.0001)continue;
+                // The grid is for capacity, not precision of the crest.
+                // Joint paths need the same fine horizontal rock profile
+                // as owner-facing paths: a ridge may lie between centres.
+                const int n=flood.joint_horizon()?std::max(1,static_cast<int>(std::ceil(len/.025))):1;
+                for(int j=1;j<=n;++j)work.path.push_back(a+(p-a)*(static_cast<double>(j)/n));
             }
             if(work.path.size()<2){++work.index;++work.reject_short;work.reset_candidate();continue;}
             const Vec3 dir=unit(work.path.back()-work.path[work.path.size()-2]);
@@ -601,7 +619,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         }
         if(!rejected && work.point==work.path.size() &&
            work.crest_index>0 && work.crest_index+1<exterior_start &&
-           work.crest>flood.bottom+0.004 &&
+           work.crest>flood.bottom+0.004 && work.crest>=min_sill &&
            work.crest-work.beds[work.beds.size()-1]>=0.05 &&
            work.crest-work.beds[work.beds.size()-2]>=0.05){
             G20PhysicalPath result;
@@ -609,9 +627,14 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             p.accepted=true;p.reason="G20_SDF_CONNECTED_EXTERNAL_DROP";
             p.sill_m=work.crest;p.drop_m=work.crest-work.beds.back();
             p.bed_m=work.beds;p.profile_length_m=1.5;
-            const auto from=work.path[work.crest_index-1];
+            std::size_t before=work.crest_index-1,exit_before=exterior_start-2;
+            if(flood.joint_horizon()){
+                while(before>0&&(work.path[work.crest_index]-work.path[before]).norm()<.10)--before;
+                while(exit_before>0&&(work.path[exterior_start-1]-work.path[exit_before]).norm()<.10)--exit_before;
+            }
+            const auto from=work.path[before];
             const auto to=work.path[work.crest_index];
-            const auto last_in=work.path[exterior_start-2];
+            const auto last_in=work.path[exit_before];
             const auto last_out=work.path[exterior_start-1];
             result.saddle={from.x,from.y,from.z,to.x,to.y,to.z};
             result.exit={last_in.x,last_in.y,last_in.z,last_out.x,last_out.y,last_out.z};
@@ -625,7 +648,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             return result;
         }
         if(!rejected){
-            if(work.crest_index==0||work.crest_index+1>=exterior_start||work.crest<=flood.bottom+.004)++work.reject_crest;
+            if(work.crest_index==0||work.crest_index+1>=exterior_start||work.crest<=flood.bottom+.004||work.crest<min_sill)++work.reject_crest;
             else ++work.reject_drop;
         }
         ++work.index;work.reset_candidate();
@@ -640,7 +663,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
 // the rock profile at <= 2.5cm along it; no synthetic downstream drop.
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& work,
-        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache){
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
     const auto end=std::min(flood.owner_frontier.size(),work.index+2);
     while(work.index<end){
         const auto& face=flood.owner_frontier[work.index];
@@ -682,7 +705,7 @@ std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& w
             if(*floor>work.crest){work.crest=*floor;work.crest_index=work.point;}
         }
         if(!rejected&&work.point==work.path.size()&&work.crest_index>0&&
-           work.crest_index+1<work.path.size()&&work.crest>flood.bottom+.004&&
+           work.crest_index+1<work.path.size()&&work.crest>flood.bottom+.004&&work.crest>=min_sill&&
            work.crest-hit.head>=.01&&work.crest-work.beds.back()>=.05){
             const auto k=work.crest_index;
             // A section needs a nonzero horizontal approach and a genuine
@@ -907,7 +930,9 @@ struct G20Geometry {
     bool can_resume_parked()const{
         if(!parked_frontier||parked_cm!=search.target_cm)return false;
         const auto& p=*parked_frontier;
-        if(p.levels.size()<closed.levels.size()||!std::equal(closed.levels.begin(),closed.levels.end(),p.levels.begin()))return false;
+        if(p.levels.size()<closed.levels.size()||!std::equal(closed.levels.begin(),closed.levels.end(),p.levels.begin())||
+           p.radius<closed.radius||!std::includes(p.horizontal_pages.begin(),p.horizontal_pages.end(),
+                closed.horizontal_pages.begin(),closed.horizontal_pages.end()))return false;
         for(const auto& cell:closed.all_cells())if(!p.contains_cell(cell))return false;
         return true;
     }
@@ -974,6 +999,12 @@ struct G20Geometry {
         search.target_cm=upper;
         ++exterior_radius_rechecks;
     }
+    double joint_min_sill(const G20Flood& f)const{
+        // A significantly lower measured crest contradicts the retained
+        // closed cut; do not publish a lower sill on a coarse graph.
+        return f.joint_horizon()?closed.bottom+search.retained_cm()*.01-.005:
+            -std::numeric_limits<double>::infinity();
+    }
     // The first path establishes an upper bracket, not a complete
     // minimum/outlet set. Resume the FINAL open trial and examine every
     // relevant known frontier before installing any hydraulic mouth.
@@ -982,8 +1013,8 @@ struct G20Geometry {
         if(open_paths_complete)return true;
         if(!search.refined()||!opening)return false;
         const bool flooded=open_trial.advance(rev,sdf,cache,280,owners);
-        auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache);
-        if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache);
+        auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache,joint_min_sill(open_trial));
+        if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache,joint_min_sill(open_trial));
         if(path){
             const auto& e=path->saddle;
             bool duplicate=false;
@@ -1039,7 +1070,7 @@ struct G20Geometry {
                     parked_frontier.reset();parked_cm=0;++frontier_rebases;
                 }
                 trial=closed;trial.extend(active_cm);
-                trial.allow_partition_work=retained.capacity.size()>1||static_cast<bool>(trial.joint_seeds);
+                trial.allow_partition_work=retained.capacity.size()>1||trial.joint_horizon();
                 exterior=G20Exterior{};owner_exterior=G20Exterior{};
             }
         }
@@ -1053,9 +1084,9 @@ struct G20Geometry {
         const bool flooded=trial.advance(rev,sdf,cache,280,owners);
         if(trial.migrating||trial.structural_limit)return pause(CutVerdict::CpuDebt);
         // No early exterior verdict from only one participant's component.
-        if(trial.joint_seeds&&!flooded)return pause(g20_debt(cache));
+        if(trial.joint_horizon()&&!flooded)return pause(g20_debt(cache));
         if(!trial.owner_frontier.empty()){
-            if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache)){
+            if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache,joint_min_sill(trial))){
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
@@ -1077,7 +1108,7 @@ struct G20Geometry {
                     return pause(CutVerdict::Frontier);
                 }
             }
-            auto proved=g20_exterior(trial,exterior,rev,sdf,cache);
+            auto proved=g20_exterior(trial,exterior,rev,sdf,cache,joint_min_sill(trial));
             if(proved){
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
@@ -1096,13 +1127,14 @@ struct G20Geometry {
                     trial.expand(next);account_exterior(exterior);exterior=G20Exterior{};++frontier_expansions;
                     return pause(CutVerdict::Frontier);
                 }
-                if(trial.joint_seeds){
+                if(trial.joint_horizon()){
                     ++frontier_exhaustions;
                     // Record the inconclusive cut BEFORE scheduling a
                     // different height. No open/closed bound is changed.
                     last=CutVerdict::FrontierExhausted;search.observe(last);
                     const int previous=active_cm;
-                    if(search.direct_frontier(trial.joint_seeds->sill_reference_cm)){
+                    const std::vector<int> no_references;
+                    if(search.direct_frontier(trial.joint_seeds?trial.joint_seeds->sill_reference_cm:no_references)){
                         parked_frontier=std::move(trial);parked_cm=previous;
                         parked_exterior=std::move(exterior);parked_owner_exterior=std::move(owner_exterior);
                         active_cm=0;return last;
@@ -1158,7 +1190,7 @@ struct G20Geometry {
             trial.structural_limit=true;return pause(CutVerdict::CpuDebt);
         }
         int prefix=static_cast<int>(closed.levels.size());
-        if(trial.joint_seeds){
+        if(trial.joint_horizon()){
             if(volume.prepared)prefix=volume.old_levels;
             else{
                 // Additional seeds may discover lower cells. Reintegrate
