@@ -21,12 +21,12 @@ jobs:
       - name: Reuse exact functional candidate Core results, not another matrix
         env:
           GH_TOKEN: ${{ github.token }}
-          CORE_SHA: 024454a41de5930bbb2a1b59374ea4d75a928443
+          CORE_SHA: 39691c556f2da1c14e015a0f4a85eb6c12e850e9
         shell: bash
         run: |
           set -euo pipefail
           git diff --exit-code "$CORE_SHA" HEAD -- native godot scripts tests
-          for id in 47436106407 47436106596 47436106699 47436106756 47436106856 47436106374 47436106410 47436106387 47436106495 47436106492 47436106704; do
+          for id in 47452231783 47452231777 47452231724 47452231879 47452231740 47452231732 47452231720 47452231701 47452231821 47452231773 47452231858 47452231780; do
             expected="$CORE_SHA"
             for attempt in $(seq 1 90); do
               read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
@@ -40,10 +40,20 @@ jobs:
               sleep 10
             done
           done
-          # Only basin logic and the Godot snapshot adapter changed.
-          # The motion-only translation units include neither; reuse exact runs.
+          # The standalone cut-geometry test includes g20_cut_geometry.hpp,
+          # not the runtime certificate, basin scheduler or Godot adapter.
+          # Its exact previous geometry implementation and fixture survive.
+          cut=652725d540799fb1f219a8788a383a3b93726fce
+          git diff --exit-code "$cut" "$CORE_SHA" -- native ':!native/src/fluids/g20_reservoir_certificate.hpp' ':!native/src/fluids/rpl2_basins.hpp' ':!native/src/v3_world_session.cpp' tests/v3/test_g20_cut_geometry.cpp .github/workflows/rpl3-g20-cut-geometry.yml
+          read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47451837130" --jq '[.head_sha,.status,.conclusion] | @tsv')
+          test "$sha" = "$cut"
+          test "$status" = completed
+          test "$conclusion" = success
+          echo "CORE_UNCHANGED_CUT_PASS 47451837130 $sha"
+          # RPL0/RPL1/channel translation units include neither G20
+          # geometry/certificate, RPL2 basin scheduler nor Godot adapter.
           old=ffef1d244eea58c9ed8511e92a2ad03ddd7a41ee
-          git diff --exit-code "$old" "$CORE_SHA" -- native ':!native/src/fluids/rpl2_basins.hpp' ':!native/src/v3_world_session.cpp'
+          git diff --exit-code "$old" "$CORE_SHA" -- native ':!native/src/fluids/rpl2_basins.hpp' ':!native/src/v3_world_session.cpp' ':!native/src/fluids/g20_cut_geometry.hpp' ':!native/src/fluids/g20_reservoir_certificate.hpp'
           git diff --exit-code "$old" "$CORE_SHA" -- tests/v3/test_rpl0_core.cpp tests/v3/test_rpl1_motion.cpp tests/v3/test_rpl3_r14_channel_motion.cpp .github/workflows/rpl1-core.yml .github/workflows/rpl3-r14-channel-motion.yml
           for id in 47406891968 47406892001; do
             read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,.conclusion] | @tsv')
@@ -59,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 024454a41de5930bbb2a1b59374ea4d75a928443
+          ref: 39691c556f2da1c14e015a0f4a85eb6c12e850e9
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -88,7 +98,7 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $candidate=(git rev-parse HEAD).Trim()
-          if($candidate -ne '024454a41de5930bbb2a1b59374ea4d75a928443'){throw 'Candidate source mismatch'}
+          if($candidate -ne '39691c556f2da1c14e015a0f4a85eb6c12e850e9'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
             source_sha=$candidate
@@ -125,7 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 024454a41de5930bbb2a1b59374ea4d75a928443
+          ref: 39691c556f2da1c14e015a0f4a85eb6c12e850e9
           path: g21-relay-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
@@ -140,7 +150,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '024454a41de5930bbb2a1b59374ea4d75a928443'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '39691c556f2da1c14e015a0f4a85eb6c12e850e9'){throw 'Native source mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -223,7 +233,7 @@ jobs:
           test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
           test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
           if cmp -s "$(find evidence -name rev7-reconstruction.png)" "$(find evidence -name rev7-final-f10.png)"; then echo "F10 image identical to normal capture" >&2; exit 1; fi
-          python3 scripts/g21_rev7_congestion.py evidence --runtime 024454a41de5930bbb2a1b59374ea4d75a928443 --out congestion-audit.json
+          python3 scripts/g21_rev7_congestion.py evidence --runtime 39691c556f2da1c14e015a0f4a85eb6c12e850e9 --out congestion-audit.json
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -253,7 +263,7 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: 024454a41de5930bbb2a1b59374ea4d75a928443
+            sha: 39691c556f2da1c14e015a0f4a85eb6c12e850e9
     steps:
       - uses: actions/checkout@v4
         with:
@@ -333,7 +343,7 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: 024454a41de5930bbb2a1b59374ea4d75a928443
+            sha: 39691c556f2da1c14e015a0f4a85eb6c12e850e9
     steps:
       - uses: actions/checkout@v4
         with:
