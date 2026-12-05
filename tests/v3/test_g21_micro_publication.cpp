@@ -238,6 +238,11 @@ struct G21RuntimeFixture {
         const bool advanced=actual.capacity.maximum()>initial;
         assert(actual.litres==initial&&w.basins_.size()==1);
         assert(!installed.geometry.physical_sill&&installed.outlets.empty());
+        if(advanced){
+            assert(installed.g20.work_pages>0&&installed.g20.work_page_migrations>0);
+            assert(installed.g20.nodes>cap);
+            assert(r14_same_retained_prefix(old,installed.geometry));
+        }
         std::cout<<"G21_EXISTING_NODE_LIMIT initial="<<initial<<" final="<<actual.capacity.maximum()
                  <<" threshold="<<cap<<" visited="<<w.g20_last_cut_.nodes
                  <<" state="<<installed.r14_status<<" advanced="<<advanced<<" ledger=1"<<std::endl;

@@ -602,6 +602,7 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["work_pages"]=static_cast<int64_t>(cut.work_pages);
     d["work_page_migrations"]=static_cast<int64_t>(cut.work_page_migrations);
     d["partition_migrating"]=cut.partition_migrating;
+    d["owner_recovery"]=cut.owner_recovery;
     d["structural_limit"]=cut.structural_limit;
     d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
     d["investigated_top_m"]=cut.investigated_top_m;
@@ -708,6 +709,15 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             item["r14_cache_hits"]=static_cast<int64_t>(
                 b.r14_cache_hits);
             item["g20_cut"]=g20_cut_dictionary(b.g20);
+            if(b.publication_block){
+                Array blockers;
+                for(const auto& [owner,stamp]:b.publication_block->blockers){
+                    Dictionary block;block["owner"]=String::utf8(owner.c_str());
+                    block["generation"]=static_cast<int64_t>(stamp.first);block["above_retention"]=stamp.second;
+                    blockers.push_back(block);
+                }
+                item["g20_publication_blockers"]=blockers;
+            }
             item["g20_adaptive"]=b.g20.initialized;
             item["g20_partition_count"]=static_cast<int64_t>(simulation.g20_patch_count(id));
             item["g20_capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());

@@ -406,7 +406,7 @@ struct G20Diagnostic {
     Litres capacity_litres=0,investigated_capacity_litres=0;
     double investigated_top_m=0;
     std::size_t work_pages=0,work_page_migrations=0;
-    bool partition_migrating=false,structural_limit=false;
+    bool partition_migrating=false,structural_limit=false,owner_recovery=false;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -447,7 +447,7 @@ struct G20RuntimeCertificate {
         const auto& flood=geometry.active_cm?geometry.trial:geometry.closed;
         d.nodes=flood.node_count();d.queue=geometry.trial.queued_count();d.steps=flood.steps;
         d.work_pages=flood.pages.size();d.work_page_migrations=flood.migrations;
-        d.partition_migrating=flood.migrating;d.structural_limit=flood.structural_limit;
+        d.partition_migrating=flood.migrating;d.structural_limit=flood.structural_limit;d.owner_recovery=owner_recovery;
         d.investigated_capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
         d.investigated_top_m=geometry.retained.top_m;
         d.expansions=geometry.expansions;d.starts=geometry.trial_starts;
