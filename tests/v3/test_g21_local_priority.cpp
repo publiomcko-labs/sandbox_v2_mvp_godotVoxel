@@ -67,10 +67,12 @@ struct G21RuntimeFixture {
         assert(w.install_g20_lips(w.basins_.at("B"),7)==1);
         auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{return rev==7?std::optional<double>(100.):std::nullopt;};
         Opening feed;feed.id="feed";feed.source=w.primary_id();feed.terrain_revision=7;
-        feed.throat={-1.,.50,0};feed.exit=feed.throat;feed.outward={1,0,0};
-        feed.sill_m=.01;feed.area_m2=2;feed.max_lps=4000;feed.target_parcel_litres=20;feed.wet_connection_certified=true;
+        const double rad=equivalent_radius(20);
+        feed.throat={-rad-.04,rad+.04,0};feed.exit=feed.throat;feed.outward={1,0,0};
+        feed.sill_m=.01;feed.area_m2=2;feed.max_lps=(20.+.1)/.05;feed.target_parcel_litres=20;feed.wet_connection_certified=true;
         w.core_.add_opening(feed);assert(w.core_.step(.05,7,air).parcels_spawned==1);w.core_.close_opening(feed.id);
         const auto original=w.core_.parcels().front();
+        assert(original.litres==20);
         SpatialIndex occupied;occupied.insert(original);Rpl2Report report;
         const auto relayed=w.g21_relay_contact(w.basins_.at("B"),0,7,air,occupied,report);
         assert(relayed==original.litres&&w.core_.audit("hydro:water").exact());
