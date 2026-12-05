@@ -32,6 +32,7 @@ struct G20PublicationBlock {
     std::uint64_t revision=0,generation=0;
     std::map<Id,std::pair<std::uint64_t,bool>> blockers;
     std::map<Id,double> blocker_heads;
+    bool local_wet_contact=false;
 };
 struct Basin {
     Id id;
@@ -343,23 +344,23 @@ template<class Sampler>
 r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 focus,
         double ceiling,std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,
         r14::G21OwnerWetWork& w,const r14::G20Flood* flood=nullptr,
-        const r14::G20OwnerEdge* face=nullptr){
+        const r14::G20OwnerEdge* face=nullptr,const std::vector<Vec3>* saved_path=nullptr){
     using State=r14::G21WetState;
     if(self.revision!=rev||other.revision!=rev)return State::Stale;
     const bool changed=w.revision!=rev||w.self_generation!=self.surface_generation||
         w.other_generation!=other.surface_generation||ceiling<w.ceiling-1e-9||
         (focus-w.focus).norm()>.05||
-        (w.route.state==State::Frontier&&ceiling>w.ceiling+.01);
+        (w.route.state==State::Frontier&&ceiling>w.ceiling+1e-6);
     if(changed||!w.route.initialized){
         w=r14::G21OwnerWetWork{};
         w.revision=rev;w.self_generation=self.surface_generation;w.other_generation=other.surface_generation;
         w.ceiling=ceiling;w.focus=focus;
         const auto a=g21_owner_wet_point(self,focus,ceiling,rev,sdf,cache);
-        if(cache.pending_unknown())return State::Unknown;
-        if(cache.pending_budget())return State::Pending;
+        if(cache.pending_unknown())return w.route.state=State::Unknown;
+        if(cache.pending_budget())return w.route.state=State::Pending;
         const auto b=g21_owner_wet_point(other,focus,ceiling,rev,sdf,cache);
-        if(cache.pending_unknown())return State::Unknown;
-        if(cache.pending_budget())return State::Pending;
+        if(cache.pending_unknown())return w.route.state=State::Unknown;
+        if(cache.pending_budget())return w.route.state=State::Pending;
         if(!a||!b){
             w.route.initialized=true;w.route.revision=rev;
             w.route.state=State::Frontier;return State::Frontier;
@@ -368,9 +369,12 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         // Reuse the local portion of the owner-aware parent chain. The
         // whole route, including connectors to both actual wet samples,
         // is reproved by the same adaptive SDF cursor below the wet cap.
-        if(flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
-            const auto path=flood->path(face->edge);
-            for(const auto& p:path){
+        std::vector<Vec3> transient_path;
+        if(!saved_path&&flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
+            transient_path=flood->path(face->edge);saved_path=&transient_path;
+        }
+        if(saved_path){
+            for(const auto& p:*saved_path){
                 if((p-focus).norm()<=1.0&&p.y<ceiling-r14::g20_cut_margin){
                     preferred.push_back(p);
                     if(preferred.size()>64)preferred.erase(preferred.begin());
@@ -378,7 +382,7 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
                 else break;
             }
         }
-        w.route.start(*a,*b,ceiling,rev,std::move(preferred));
+        w.route.start(*a,*b,ceiling,rev,std::move(preferred));w.endpoints_selected=true;
     }
     return w.route.advance(rev,sdf,cache,280);
 }
@@ -1007,7 +1011,7 @@ public:
                     const auto& stored=core_.reservoir(other);
                     const bool above=stored.litres>g21_retention_limit(found->second,stored);
                     if(found->second.surface_generation!=stamp.first||above!=stamp.second||dirty_basins_.contains(other)||
-                       (block.blocker_heads.contains(other)&&std::abs(stored.head()-block.blocker_heads.at(other))>.01)){
+                       (block.blocker_heads.contains(other)&&std::abs(stored.head()-block.blocker_heads.at(other))>(block.local_wet_contact?1e-6:.01))){
                         unchanged=false;break;
                     }
                 }
@@ -1679,7 +1683,7 @@ public:
                 if(path.receiving_owner&&!current(*path.receiving_owner,path.proof.sill_m))stale=true;
             if(stale){
                 geom.discard_owner_bracket();
-                progress.wet_routes.clear();
+                progress.wet_routes.clear();progress.wet_contact_cursor=0;
                 progress.spill=r14::G20SpillWork{};
                 basin.publication_block.reset();
                 ++survey_reasons_["g21_owner_front_revision_resume"];
@@ -1698,7 +1702,20 @@ public:
             const bool owner_contact_ready=geom.search.owner_refined();
             bool wet_work_pending=false;
             if(owner_contact_ready&&geom.unresolved_owner&&(!progress.owner_recovery||!progress.owner_union_target)){
-                const auto face=*geom.unresolved_owner;
+                if(progress.wet_contact_cut!=geom.owner_contact_cuts){
+                    progress.wet_contact_cut=geom.owner_contact_cuts;progress.wet_contact_cursor=0;
+                }
+                if(basin.publication_block&&basin.publication_block->local_wet_contact){
+                    // The demand filter admitted this owner only after a
+                    // changed revision, owner generation or actual head.
+                    progress.wet_contact_cursor=0;progress.wet_routes.clear();
+                    basin.publication_block.reset();
+                }
+                const auto* witness=progress.wet_contact_cursor<geom.unresolved_witnesses.size()?
+                    &geom.unresolved_witnesses[progress.wet_contact_cursor]:nullptr;
+                const auto face=witness?witness->face:*geom.unresolved_owner;
+                const bool recovered=progress.owner_recovery;
+                bool wet=false;
                 const auto it=basins_.find(face.receipt.owner);
                 if(it!=basins_.end()&&current(face.receipt,std::numeric_limits<double>::infinity())&&
                    face.receipt.usable&&!basin.geometry.virtual_partition&&
@@ -1707,7 +1724,6 @@ public:
                     const auto& target=core_.reservoir(other.id);
                     const double common=std::min(receiver.head(),target.head());
                     const double floor=std::max(basin.bottom_m,other.bottom_m);
-                    bool wet=false;
                     if(face.known_connection&&common>floor+.004){
                         const double y=common-std::min(.01,(common-floor)*.5);
                         wet=g21_known_wet_line({basin.anchor.x,y,basin.anchor.z},
@@ -1715,11 +1731,12 @@ public:
                     }
                     // Near heads are eligible for local wet investigation;
                     // they do not raise the SDF ceiling or force a merge.
-                    if(!wet&&r14::g21_near_equal_heads(receiver.head(),target.head())&&
+                    if(!wet&&common>floor+.004&&
+                       (r14::g21_near_equal_heads(receiver.head(),target.head())||recovered||face.known_connection)&&
                        !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
                         auto& work=progress.wet_routes[other.id];
                         const auto state=g21_local_owner_wet(basin,other,face.receipt.target,common,
-                            revision,sample,r14_shared_cache_,work,&geom.trial,&face);
+                            revision,sample,r14_shared_cache_,work,&geom.trial,&face,witness?&witness->local_path:nullptr);
                         wet=state==r14::G21WetState::Connected;
                         wet_work_pending=state==r14::G21WetState::Pending||state==r14::G21WetState::Unknown;
                         ++survey_reasons_[std::string("g21_local_wet_")+r14::g21_wet_state_name(state)];
@@ -1749,6 +1766,14 @@ public:
                             }
                         }
                     }
+                }
+                // An exhausted local search is not a solid barrier. Give
+                // other distinct faces a turn before suspending this receipt.
+                if(recovered&&!wet&&!wet_work_pending&&!r14_shared_cache_.pending_budget()&&
+                   !r14_shared_cache_.pending_unknown()&&
+                   progress.wet_contact_cursor+1<geom.unresolved_witnesses.size()){
+                    ++progress.wet_contact_cursor;wet_work_pending=true;
+                    ++survey_reasons_["g21_local_wet_next_face"];
                 }
             }
             const r14::G20OwnerQuery owners=[&](Vec3 at,double low,double high,double spacing){
@@ -1923,6 +1948,7 @@ public:
                     proof_pending=r14_shared_cache_.pending_budget()||r14_shared_cache_.pending_unknown();
                 }
             }
+            progress.wet_diagnostic(g20_last_cut_);
             if(restarted){
                 basin.r14_status="PENDING_G20_OWNER_RECERTIFICATION";
                 basin.g20.state=basin.r14_status;
@@ -2004,14 +2030,19 @@ public:
                          !proof_pending&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
                     // A newly refined contact must receive one resolution
                     // turn before its immutable refusal can be suspended.
-                    const auto& hit=progress.geometry.unresolved_owner->receipt;
-                    if(auto blocker=basins_.find(hit.owner);blocker!=basins_.end()){
-                        const auto& stored=core_.reservoir(hit.owner);
-                        rejected.blockers[hit.owner]={blocker->second.surface_generation,
-                            stored.litres>g21_retention_limit(blocker->second,stored)};
-                        rejected.blocker_heads[hit.owner]=stored.head();
-                        basin.publication_block=std::move(rejected);
-                    }
+                    auto remember_blocker=[&](const r14::G20OwnerBoundary& hit){
+                        if(auto blocker=basins_.find(hit.owner);blocker!=basins_.end()){
+                            const auto& stored=core_.reservoir(hit.owner);
+                            rejected.blockers[hit.owner]={blocker->second.surface_generation,
+                                stored.litres>g21_retention_limit(blocker->second,stored)};
+                            rejected.blocker_heads[hit.owner]=stored.head();
+                        }
+                    };
+                    remember_blocker(progress.geometry.unresolved_owner->receipt);
+                    for(const auto& witness:progress.geometry.unresolved_witnesses)
+                        remember_blocker(witness.face.receipt);
+                    rejected.local_wet_contact=true;
+                    if(!rejected.blockers.empty())basin.publication_block=std::move(rejected);
                 }
                 if(wet_work_pending)basin.r14_status="PENDING_G21_LOCAL_WET_WORK";
                 else if(progress.geometry.search.owner_refined()&&!progress.wet_routes.empty()&&

@@ -106,6 +106,7 @@ struct G20OwnerEdge {
     G20OwnerBoundary receipt;
     bool known_connection=false;
 };
+struct G20OwnerWitness { G20OwnerEdge face; std::vector<Vec3> local_path; };
 template<class Sampler>
 std::optional<bool> g20_owner_segment(Vec3 a,Vec3 b,std::uint64_t rev,
         Sampler&& sdf,RevisionCache& cache){
@@ -758,6 +759,7 @@ struct G20Geometry {
     G20Flood open_trial;
     G20Exterior open_exterior,open_owner_exterior;
     std::optional<G20OwnerEdge> unresolved_owner;
+    std::vector<G20OwnerWitness> unresolved_witnesses;
     std::size_t owner_contact_cuts=0;
     std::vector<G20PhysicalPath> open_paths,certified_mouths;
     bool open_paths_complete=false;
@@ -791,7 +793,7 @@ struct G20Geometry {
         }
         active_cm=0;trial=G20Flood{};search.open_cm=-1;search.owner_cm=-1;
         search.target_cm=search.retained_cm()+std::max(1,search.increment_cm);
-        unresolved_owner.reset();discard_open_proof();
+        unresolved_owner.reset();unresolved_witnesses.clear();discard_open_proof();
     }
     void discard_open_proof(){
         opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};open_owner_exterior=G20Exterior{};
@@ -807,7 +809,7 @@ struct G20Geometry {
            closed.radius<=open_trial.radius)return;
         const int upper=search.open_cm;
         discard_open_proof();
-        search.open_cm=-1;search.owner_cm=-1;unresolved_owner.reset();
+        search.open_cm=-1;search.owner_cm=-1;unresolved_owner.reset();unresolved_witnesses.clear();
         search.target_cm=upper;
         ++exterior_radius_rechecks;
     }
@@ -927,6 +929,32 @@ struct G20Geometry {
             const auto preferred=std::find_if(trial.owner_frontier.begin(),trial.owner_frontier.end(),
                 [](const G20OwnerEdge& face){return face.receipt.prism_overlap&&face.known_connection;});
             unresolved_owner=preferred==trial.owner_frontier.end()?trial.owner_frontier.front():*preferred;
+            // Keep distinct contact faces, including a bounded suffix of
+            // their actual flood parents, before the trial lattice moves.
+            unresolved_witnesses.clear();
+            std::set<std::tuple<Id,long long,long long,long long>> seen;
+            auto remember=[&](const G20OwnerEdge& face){
+                const auto p=face.receipt.target;
+                if(!seen.emplace(face.receipt.owner,std::llround(p.x*1000),
+                    std::llround(p.y*1000),std::llround(p.z*1000)).second)return;
+                G20OwnerWitness witness;witness.face=face;
+                witness.local_path.push_back(trial.world(face.edge.second));
+                auto at=face.edge.first;
+                for(int i=0;i<16;++i){
+                    const auto q=trial.world(at);
+                    if((q-p).norm()>1.25)break;
+                    witness.local_path.push_back(q);
+                    const auto parent=trial.parent_of(at);
+                    if(!parent)break;
+                    at=*parent;
+                }
+                std::reverse(witness.local_path.begin(),witness.local_path.end());
+                unresolved_witnesses.push_back(std::move(witness));
+            };
+            remember(*unresolved_owner);
+            for(const auto& face:trial.owner_frontier)remember(face);
+            std::stable_sort(unresolved_witnesses.begin()+1,unresolved_witnesses.end(),
+                [](const auto& a,const auto& b){return a.face.receipt.target.y<b.face.receipt.target.y;});
             ++owner_contact_cuts;
             last=CutVerdict::OwnerContact;search.observe(last);active_cm=0;return last;
         }

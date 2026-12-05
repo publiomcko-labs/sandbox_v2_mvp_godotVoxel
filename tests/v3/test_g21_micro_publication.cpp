@@ -436,7 +436,7 @@ struct G21RuntimeFixture {
             <<" state="<<left.r14_status<<" ledger=1"<<std::endl;
         return separated;
     }
-    static bool existing_owner_far_wet_route(){
+    static bool existing_owner_far_wet_route(bool alternate=false){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
@@ -473,13 +473,22 @@ struct G21RuntimeFixture {
         progress.geometry.search.target_cm=11;
         r14::G20OwnerBoundary receipt{"right",7,right.surface_generation,
             {1.875,.101,0},0,.10887,.10887,0,.10887,true,true};
-        progress.geometry.unresolved_owner=r14::G20OwnerEdge{{{0,0,0},{0,0,0}},receipt,false};
+        const r14::G20OwnerEdge actual{{{0,0,0},{0,0,0}},receipt,false};
+        progress.geometry.unresolved_owner=actual;
+        if(alternate){
+            auto first=actual;first.receipt.target={3.,.101,0};
+            progress.geometry.unresolved_owner=first;
+            progress.geometry.unresolved_witnesses.push_back({first,{}});
+            progress.geometry.unresolved_witnesses.push_back({actual,{}});
+        }
         w.g20_owner_progress_.emplace("left",std::move(progress));
         for(int n=0;n<100&&!w.survey_reasons().contains("g21_owner_partial_union_started");++n)
             assert(w.step(.05,7,sdf).ledger_exact);
         const bool started=w.survey_reasons().contains("g21_owner_partial_union_started");
-        std::cout<<"G21_FAR_OWNER_LOCAL_WET started="<<started<<" ledger=1"<<std::endl;
-        return started;
+        const bool next=!alternate||w.survey_reasons().contains("g21_local_wet_next_face");
+        std::cout<<"G21_FAR_OWNER_LOCAL_WET started="<<started<<" alternate="<<alternate
+            <<" next="<<next<<" ledger=1"<<std::endl;
+        return started&&next;
     }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
@@ -660,7 +669,7 @@ int main(){
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
-    const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route();
+    const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true);
     const bool separated=G21RuntimeFixture::existing_owner_separated_lattice();
     const bool unknown=G21RuntimeFixture::owner_unknown_resume();
     const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();

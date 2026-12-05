@@ -396,6 +396,16 @@ struct G20SpillWork {
     }
 };
 
+struct G21WetDiagnostic {
+    Id owner;
+    std::string state;
+    Vec3 focus{},from{},to{};
+    double ceiling=0,passage_upper=0,section_radius=0;
+    std::uint64_t revision=0,self_generation=0,other_generation=0;
+    std::size_t probes=0;
+    bool endpoints_selected=false;
+    std::vector<Vec3> path;
+};
 struct G20Diagnostic {
     Vec3 anchor{};
     double floor_m=0,certified_top_m=0,physical_sill_m=0;
@@ -414,6 +424,8 @@ struct G20Diagnostic {
     std::optional<G20OwnerBoundary> owner_boundary;
     double owner_passage_m=0;
     bool owner_path_proved=false,owner_contact_known=false;
+    std::size_t owner_witness_count=0,owner_witness_cursor=0;
+    std::vector<G21WetDiagnostic> local_wet;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -434,6 +446,17 @@ struct G20RuntimeCertificate {
     bool owner_recovery=false;
     std::optional<G20OwnerBoundary> owner_union_target;
     std::map<Id,G21OwnerWetWork> wet_routes;
+    std::size_t wet_contact_cut=0,wet_contact_cursor=0;
+    void wet_diagnostic(G20Diagnostic& d)const{
+        d.owner_witness_count=geometry.unresolved_witnesses.size();
+        d.owner_witness_cursor=wet_contact_cursor;
+        d.local_wet.clear();
+        for(const auto& [id,w]:wet_routes){
+            d.local_wet.push_back({id,g21_wet_state_name(w.route.state),w.focus,w.route.from,w.route.to,
+                w.ceiling,w.route.passage_upper,w.route.section_radius,w.revision,w.self_generation,
+                w.other_generation,w.route.probes,w.endpoints_selected,w.route.witness});
+        }
+    }
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -477,7 +500,7 @@ struct G20RuntimeCertificate {
         d.queries=own_queries;d.cache_hits=own_hits;
         d.work_ms=work_ms;d.started_sim_s=started_sim_s;
         d.capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
-        d.cuts=geometry.search.cuts;return d;
+        d.cuts=geometry.search.cuts;wet_diagnostic(d);return d;
     }
     void rebind_revision(std::uint64_t rev){revision=rev;geometry.revision=rev;query_base=0;hit_base=0;}
     template<class Sampler>

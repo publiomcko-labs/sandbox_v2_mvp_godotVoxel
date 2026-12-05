@@ -609,6 +609,24 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["owner_path_proved"]=cut.owner_path_proved;
     d["owner_contact_known"]=cut.owner_contact_known;
     d["owner_passage_m"]=cut.owner_passage_m;
+    d["owner_witness_count"]=static_cast<int64_t>(cut.owner_witness_count);
+    d["owner_witness_cursor"]=static_cast<int64_t>(cut.owner_witness_cursor);
+    Array wet_receipts;
+    for(const auto& w:cut.local_wet){
+        Dictionary e;
+        e["owner"]=String::utf8(w.owner.c_str());e["state"]=String::utf8(w.state.c_str());
+        e["focus"]=Vector3(w.focus.x,w.focus.y,w.focus.z);
+        e["from"]=Vector3(w.from.x,w.from.y,w.from.z);e["to"]=Vector3(w.to.x,w.to.y,w.to.z);
+        e["ceiling_m"]=w.ceiling;e["passage_upper_m"]=w.passage_upper;
+        e["section_radius_lower_m"]=w.section_radius;e["endpoints_selected"]=w.endpoints_selected;
+        e["revision"]=static_cast<int64_t>(w.revision);
+        e["self_generation"]=static_cast<int64_t>(w.self_generation);
+        e["other_generation"]=static_cast<int64_t>(w.other_generation);
+        e["probes"]=static_cast<int64_t>(w.probes);
+        Array path;for(const auto& p:w.path)path.push_back(Vector3(p.x,p.y,p.z));
+        e["path"]=path;wet_receipts.push_back(e);
+    }
+    d["local_wet_receipts"]=wet_receipts;
     if(cut.owner_boundary){
         const auto& face=*cut.owner_boundary;
         Dictionary hit;hit["owner"]=String::utf8(face.owner.c_str());

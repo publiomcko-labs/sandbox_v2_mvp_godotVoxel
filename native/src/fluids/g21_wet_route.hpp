@@ -194,6 +194,7 @@ struct G21OwnerWetWork {
     std::uint64_t self_generation=0,other_generation=0,revision=0;
     double ceiling=0;
     Vec3 focus{};
+    bool endpoints_selected=false;
 };
 
 inline const char* g21_wet_state_name(G21WetState s){
