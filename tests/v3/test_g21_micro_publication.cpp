@@ -310,6 +310,22 @@ struct G21RuntimeFixture {
             <<" lower="<<initial_lower<<" investigated="<<w.g20_last_cut_.investigated_capacity_litres
             <<" state="<<source.r14_status<<" sill="<<source.geometry.spill_head_m
             <<" mouths="<<source.outlets.size()<<" directional="<<directional<<" ledger=1"<<std::endl;
+        if(!directional&&w.g20_owner_progress_.contains("upper")){
+            const auto& p=w.g20_owner_progress_.at("upper");
+            std::cout<<"G21_OWNER_PATH_DIAG anchor="<<p.geometry.closed.anchor.x<<","<<p.geometry.closed.anchor.z
+                <<" paths="<<p.geometry.open_paths.size()<<" contacts="<<p.geometry.open_trial.owner_frontier.size()
+                <<" refined="<<p.geometry.search.refined()<<" bracket="<<p.geometry.search.closed_cm<<":"<<p.geometry.search.open_cm
+                <<" checked="<<p.geometry.open_owner_exterior.index<<" spill_mouths="<<p.spill.mouths.size()<<std::endl;
+            for(const auto& path:p.geometry.open_paths){
+                double clearance=1000;
+                for(const auto& at:path.path)clearance=std::min(clearance,*sdf({at[0],path.proof.sill_m+.14,at[2]},7));
+                std::cout<<"G21_OWNER_ROUTE_DIAG crest="<<path.proof.sill_m<<" drop="<<path.proof.drop_m
+                    <<" path="<<path.path.size()<<" first="<<path.path.front()[0]<<","<<path.path.front()[2]
+                    <<" last="<<path.path.back()[0]<<","<<path.path.back()[2]
+                    <<" saddle="<<path.saddle[0]<<","<<path.saddle[2]<<" -> "<<path.saddle[3]<<","<<path.saddle[5]
+                    <<" minclear="<<clearance<<std::endl;
+            }
+        }
         return directional;
     }
     static bool existing_owner_union(){
