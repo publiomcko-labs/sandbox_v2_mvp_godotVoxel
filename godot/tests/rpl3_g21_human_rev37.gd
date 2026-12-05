@@ -1,0 +1,274 @@
+extends "res://tests/rpl3_g21_relay_rev7_closure.gd"
+# Original human replay: 37 accepted ordinary excavations from F9.
+# Clock is monotonic wall time; exact per-edit simulation ticks/camera
+# were not recorded. Preserve positions, radius, order and original
+# elapsed schedule, record actual timing, and separate all added edits.
+var human_rows:Array=[]
+var human_peak_capacity:int=0
+var human_peak_received:int=0
+var human_peak_nodes:int=0
+var human_peak_pages:int=0
+var human_peak_sill:bool=false
+var human_peak_relay:int=0
+var human_origin:=Vector3(114.0861,-3.695401,50.65274)
+
+func _human_sample(s:Dictionary,phase:String)->Dictionary:
+    var step:Dictionary=runtime.last_rpl2_step
+    var owners:Array=[]
+    var nearby:int=0
+    var mobile:int=0
+    var internal:int=0
+    var relay:int=0
+    var false_sill:int=0
+    var work_signature:Dictionary={}
+    var routes:Dictionary={}
+    var structural:Array=[]
+    for p:Dictionary in s.get("parcels",[]):
+        var n:int=int(p.get("litres",0))
+        mobile+=n
+        var at:Vector3=p.get("position",Vector3.ZERO)
+        if Vector2(at.x-human_origin.x,at.z-human_origin.z).length()<=6.548:
+            nearby+=n
+        var src:String=String(p.get("source_opening",""))
+        routes[src]=int(routes.get(src,0))+n
+    for o:Dictionary in s.get("openings",[]):
+        internal+=int(o.get("r14_uncrossed_internal_litres",0))
+        relay+=int(o.get("relay_litres",0))
+    for owner:Dictionary in s.get("basins",[]):
+        var cut:Dictionary=owner.get("g20_cut",{})
+        var at:Vector3=owner.get("center",Vector3.ZERO)
+        var id:String=String(owner.get("id",""))
+        var physical:bool=bool(cut.get("physical_sill",false))
+        var mouths:int=0
+        for opening:Dictionary in s.get("openings",[]):
+            if String(opening.get("source",""))==id:
+                mouths+=1
+        if physical and mouths==0:
+            false_sill+=1
+        if bool(cut.get("structural_limit",false)):
+            structural.append(id)
+        if phase=="original" and Vector2(at.x-human_origin.x,at.z-human_origin.z).length()<=6.548:
+            human_peak_capacity=maxi(human_peak_capacity,int(owner.get("capacity_litres",0)))
+            human_peak_received=maxi(human_peak_received,int(owner.get("received_litres",0)))
+            human_peak_nodes=maxi(human_peak_nodes,int(cut.get("visited_nodes",0)))
+            human_peak_pages=maxi(human_peak_pages,int(cut.get("work_pages",0)))
+            human_peak_sill=human_peak_sill or physical
+            human_peak_relay=maxi(human_peak_relay,int(owner.get("relay_litres",0)))
+        owners.append({"id":id,"center":at,"litres":owner.get("litres",0),
+            "capacity":owner.get("capacity_litres",0),"received":owner.get("received_litres",0),
+            "from":owner.get("received_from_outlet_litres",{}),"relay":owner.get("relay_litres",0),
+            "retention":owner.get("relay_retention_litres",0),"head":owner.get("head_m",0),
+            "sill":owner.get("spill_m",0),"cut":cut,"dirty":owner.get("geometry_dirty",true),
+            "blockers":owner.get("g20_publication_blockers",[]),
+            "partition_count":owner.get("g20_partition_count",0)})
+        work_signature[id]=[owner.get("litres",0),owner.get("received_litres",0),
+            owner.get("relay_attempts",0),owner.get("relay_sdf_queries",0),
+            owner.get("g20_intake_sdf_queries",0),cut.get("sdf_queries",0),
+            cut.get("attempts",0),owner.get("surface_generation",0)]
+    var row:Dictionary={"phase":phase,"sim_s":s.get("g20_simulated_seconds",0),
+        "revision":runtime.last_revision,"fps":Engine.get_frames_per_second(),
+        "owners":owners,"source_emitted":_source_emission(s),"mobile_litres":mobile,
+        "nearby_mobile_litres":nearby,"route_mobile_litres":routes,
+        "relay":relay,"internal_return":internal,"false_sill":false_sill,
+        "structural_limit_owners":structural,"work_signature":work_signature,
+        "mass_balance_litres":baseline-int(s.get("reservoir_litres",0))-mobile,
+        "ledger_exact":s.get("ledger_exact",false),"sdf_queries":step.get("sdf_queries",0),
+        "motion_ms":step.get("rpl3_motion_ms",0),"step_ms":step.get("rpl3_step_ms",0),
+        "remap_pending":step.get("relay_remap_pending",0),
+        "relay_count_tick":step.get("relay_count",0)}
+    human_rows.append(row)
+    report["human_samples"]=human_rows
+    return row
+
+func _human_shot(name:String)->void:
+    var camera:Camera3D=player.get_node("Camera3D")
+    camera.look_at(human_origin,Vector3.UP)
+    await RenderingServer.frame_post_draw
+    var image:Image=root.get_texture().get_image()
+    var folder:String=OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
+    if image!=null and not image.is_empty() and not folder.is_empty():
+        report[name]=image.save_png(folder.path_join(name+".png"))==OK
+
+func _run()->void:
+    if DisplayServer.get_name()=="headless":
+        _finish("GPU_DESKTOP_REQUIRED",2)
+        return
+    DisplayServer.window_set_size(Vector2i(1280,720))
+    root.size=Vector2i(1280,720)
+    var fixture_path:String=OS.get_environment("G21_HUMAN_FIXTURE")
+    if fixture_path.is_empty() or not FileAccess.file_exists(fixture_path):
+        _finish("G21_HUMAN_FIXTURE_MISSING",3)
+        return
+    var fixture=JSON.parse_string(FileAccess.get_file_as_string(fixture_path))
+    if not fixture is Dictionary or int(fixture.get("seed",0))!=20261119 or fixture.get("source_f9_sha256","")!="00fb06989689af8cbedc08cfbcfc38cf41658c2d293c246526b8dfd8a6aafaba":
+        _finish("G21_HUMAN_FIXTURE_INVALID",3)
+        return
+    var edits:Array=fixture.get("edits",[])
+    if edits.size()!=37 or absf(float(fixture.get("horizon_sim_s",0))-282.75)>0.001:
+        _finish("G21_HUMAN_FIXTURE_CONTRACT",3)
+        return
+    var scene:PackedScene=load("res://scenes/v3_rpl2_main.tscn")
+    if scene==null:
+        _finish("G21_HUMAN_SCENE",4)
+        return
+    var start:int=Time.get_ticks_usec()
+    runtime=scene.instantiate()
+    root.add_child(runtime)
+    if not runtime.running or not runtime.session.rpl2_enabled():
+        _finish("G21_HUMAN_RUNTIME",4)
+        return
+    player=runtime.world.get_node("Player")
+    controller=runtime.world.get_node("EditController")
+    player.set_process(false)
+    player.set_physics_process(false)
+    player.set_process_input(false)
+    player.set_process_unhandled_input(false)
+    controller.set_process(false)
+    controller.set_process_unhandled_input(false)
+    baseline=int(_snap().get("primary_litres",0))
+    report["human_fixture"]=fixture
+    report["human_timing"]=[]
+    report["human_timing_limitation"]="Original monotonic edit schedule, deterministic camera; per-edit simulated times and camera not recorded."
+    for i in range(edits.size()):
+        var edit:Dictionary=edits[i]
+        var point:Array=edit.get("center",[])
+        if point.size()!=3 or int(edit.get("revision",0))!=i+1 or bool(edit.get("add",true)) or absf(float(edit.get("radius_m",0))-1.5)>0.0001:
+            _finish("G21_HUMAN_INVALID_BRUSH",5)
+            return
+        var scheduled:int=int(edit.get("event_monotonic_usec",0))
+        var where:=Vector3(float(point[0]),float(point[1]),float(point[2]))
+        player.global_position=where+Vector3(0,11,7)
+        while Time.get_ticks_usec()-start<scheduled:
+            await process_frame
+        var until:int=Time.get_ticks_msec()+20000
+        var accepted:bool=false
+        while Time.get_ticks_msec()<until:
+            if runtime.world.can_edit_sphere(where,1.5):
+                controller.call("_do_edit",where,false)
+                var result:String=String(controller.get("last_edit_result"))
+                if result=="accepted" and runtime.last_revision==i+1:
+                    accepted=true
+                    break
+                if result!="deferred":
+                    break
+            await process_frame
+        if not accepted:
+            _finish("G21_HUMAN_EDIT_"+str(i+1),6)
+            return
+        var s:Dictionary=_snap()
+        report["edits"].append({"p":where,"revision":runtime.last_revision,"radius_m":1.5,"add":false})
+        report["human_timing"].append({"revision":i+1,"scheduled_usec":scheduled,
+            "actual_usec":Time.get_ticks_usec()-start,"sim_s":s.get("g20_simulated_seconds",0)})
+        _human_sample(s,"original")
+        if not bool(s.get("ledger_exact",false)):
+            _finish("G21_HUMAN_LEDGER",7)
+            return
+    await _move(human_origin+Vector3(2,13,8),12)
+    var next_sample:float=0.0
+    var deadline:int=Time.get_ticks_msec()+480000
+    var original:Dictionary={}
+    while Time.get_ticks_msec()<deadline:
+        var s:Dictionary=_snap()
+        var sim:float=float(s.get("g20_simulated_seconds",0))
+        if not bool(s.get("ledger_exact",false)):
+            _finish("G21_HUMAN_LEDGER",7)
+            return
+        if sim>=next_sample or sim>=282.75-0.0001:
+            original=_human_sample(s,"original")
+            next_sample=sim+1.0
+        if sim>=282.75-0.0001:
+            break
+        await process_frame
+    if float(original.get("sim_s",0))<282.75-0.0001 or runtime.last_revision!=37:
+        _finish("G21_HUMAN_HORIZON",8)
+        return
+    report["human_original_final"]=original
+    report["human_original_f9"]=runtime.export_rpl2_diagnostics()
+    report["human_peak"]={"capacity":human_peak_capacity,"received":human_peak_received,
+        "nodes":human_peak_nodes,"pages":human_peak_pages,"sill":human_peak_sill,"relay":human_peak_relay}
+    # Require demonstrated advancement under actual burden, not merely a
+    # different replay that never reached the failed capacity.
+    var progressed:bool=human_peak_capacity>83590 and human_peak_received>83590 and human_peak_nodes>32768 and human_peak_pages>0
+    report["human_causal_progress"]=progressed
+    await _human_shot("human-original-surface")
+    var event:=InputEventKey.new()
+    event.keycode=KEY_F10
+    event.pressed=true
+    runtime.call("_input",event)
+    await _human_shot("human-original-F10")
+    if not progressed or not original.get("structural_limit_owners",[]).is_empty() or int(original.get("internal_return",1))!=0 or int(original.get("false_sill",1))!=0:
+        _finish("G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN",9)
+        return
+    # Added phase only: ordinary solid brushes on each actual primary
+    # feeder line, identical upstream-offset policy to the complementary
+    # closure. No direct fluid mutation or disabling source emission.
+    var before_close:Dictionary=_snap()
+    var mouths:Array[Vector3]=[]
+    for o:Dictionary in before_close.get("openings",[]):
+        if String(o.get("source",""))!=String(before_close.get("primary_owner","")) or int(o.get("emitted_litres",0))<=0:
+            continue
+        var throat:Vector3=o.get("throat",Vector3.ZERO)
+        var exit:Vector3=o.get("exit",Vector3.ZERO)
+        var direction:Vector3=(exit-throat).normalized()
+        if direction.length()<0.99:
+            _finish("G21_HUMAN_FEEDER_GEOMETRY",10)
+            return
+        mouths.append(throat-direction*3.0)
+    report["human_extension_closure_positions"]=mouths
+    if mouths.size()!=2:
+        _finish("G21_HUMAN_FEEDER_COUNT",10)
+        return
+    report["human_extension_closure_sdf"]=[]
+    for at:Vector3 in mouths:
+        await _move(at+Vector3(0,11,7),12)
+        var prior:Dictionary=_probe(at)
+        if prior.is_empty() or float(prior.get("sdf",-1))<=0 or not await _seal(at):
+            _finish("G21_HUMAN_SEAL_REJECTED",11)
+            return
+        var after:Dictionary=_probe(at)
+        report["human_extension_closure_sdf"].append({"at":at,"before":prior,"after":after})
+        if after.is_empty() or float(after.get("sdf",1))>=0:
+            _finish("G21_HUMAN_SEAL_NOT_SOLID",11)
+            return
+    await _move(human_origin+Vector3(2,13,8),12)
+    var closed:Dictionary=_snap()
+    var close_sim:float=float(closed.get("g20_simulated_seconds",0))
+    var close_emitted:int=_source_emission(closed)
+    var close_primary:int=int(closed.get("primary_litres",0))
+    report["human_extension_start"]=_human_sample(closed,"closure")
+    deadline=Time.get_ticks_msec()+480000
+    next_sample=close_sim
+    var last:Dictionary={}
+    var stable:int=0
+    var prev:Dictionary={}
+    while Time.get_ticks_msec()<deadline:
+        var s:Dictionary=_snap()
+        if not bool(s.get("ledger_exact",false)) or _source_emission(s)!=close_emitted or int(s.get("primary_litres",0))!=close_primary:
+            _finish("G21_HUMAN_EXTENSION_LEDGER_OR_SOURCE",12)
+            return
+        var sim:float=float(s.get("g20_simulated_seconds",0))
+        if sim>=next_sample or sim-close_sim>=240.0-0.0001:
+            last=_human_sample(s,"extension")
+            var signature:Dictionary=last.get("work_signature",{})
+            if signature==prev and int(last.get("mobile_litres",-1))==0 and int(last.get("sdf_queries",-1))==0 and int(last.get("remap_pending",-1))==0:
+                stable+=1
+            else:
+                stable=0
+            prev=signature
+            next_sample=sim+1.0
+        if sim-close_sim>=240.0-0.0001:
+            break
+        await process_frame
+    report["human_extension_final"]=last
+    report["human_extension_sim_s"]=float(last.get("sim_s",0))-close_sim
+    report["human_dormant_samples"]=stable
+    await _human_shot("human-drained-surface")
+    if float(report["human_extension_sim_s"])<240.0-0.0001 or stable<10 or int(last.get("internal_return",1))!=0 or int(last.get("false_sill",1))!=0 or not last.get("structural_limit_owners",[]).is_empty():
+        _finish("G21_HUMAN_DORMANCY_NOT_PROVEN",13)
+        return
+    for row:Dictionary in human_rows:
+        if not bool(row.get("ledger_exact",false)) or int(row.get("mass_balance_litres",1))!=0:
+            _finish("G21_HUMAN_BALANCE",14)
+            return
+    print("G21_HUMAN_REPLAY_PASS cap=",human_peak_capacity," received=",human_peak_received," nodes=",human_peak_nodes," pages=",human_peak_pages," idle_samples=",stable)
+    _finish("G21_HUMAN_REPLAY_PASS",0)
