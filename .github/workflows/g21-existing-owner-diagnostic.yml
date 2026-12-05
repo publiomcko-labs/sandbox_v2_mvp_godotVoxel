@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/g21-existing-owner-diagnostic.yml'
       - 'tests/diagnostics/test_g21_existing_owner_progress.cpp'
+      - 'native/src/fluids/g20_cut_geometry.hpp'
+      - 'native/src/fluids/g20_reservoir_certificate.hpp'
+      - 'native/src/fluids/rpl2_basins.hpp'
+      - 'native/src/fluids/rpl0_core.hpp'
+      - 'native/src/fluids/rpl1_motion.hpp'
   workflow_dispatch:
 permissions:
   contents: read
