@@ -406,6 +406,7 @@ struct G20Diagnostic {
     double work_ms=0,started_sim_s=-1;
     Litres capacity_litres=0;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
+    bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
     std::vector<CutReceipt> cuts;
 };
@@ -429,6 +430,7 @@ struct G20RuntimeCertificate {
     G20Diagnostic diagnostic(const RevisionCache& cache) const {
         G20Diagnostic d;
         d.initialized=geometry.initialized;d.minimum_used=minimum_used;d.seed_reason=seed_reason;
+        d.fine_horizontal_edges=bed_cursor.fine_horizontal_edges;
         d.state=state;d.anchor=geometry.initialized?geometry.closed.anchor:seed;
         d.floor_m=geometry.initialized?geometry.closed.bottom:bed.bottom_m;
         d.certified_top_m=geometry.retained.top_m;d.physical_sill_m=geometry.retained.physical_sill?geometry.retained.spill_head_m:0;

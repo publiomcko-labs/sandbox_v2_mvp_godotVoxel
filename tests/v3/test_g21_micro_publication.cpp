@@ -199,6 +199,7 @@ struct G21RuntimeFixture {
             const auto& other=w.basins_.at("neighbor");
             for(const auto& [id,basin]:w.basins_){
                 if(id==other.id)continue;
+                assert(basin.g20.fine_horizontal_edges);
                 assert(!g20_domains_overlap(basin.geometry,basin.spacing_m,other.geometry,other.spacing_m));
             }
         }

@@ -1357,7 +1357,7 @@ public:
                         core_.reservoir(blocking.id).material==parcel.material;
                     const double spacing=r14::g20_horizontal_spacing;
                     const Vec3 lattice=conflict.overlap.owner;
-                    const auto aligned=[&](double d){return std::abs(d/std::max(spacing,1e-9)-std::round(d/spacing))<1e-6;};
+                    const auto aligned=[&](double d){return std::abs(d/spacing-std::round(d/spacing))<1e-6;};
                     const auto& anchor=progress.geometry.closed.anchor;
                     const bool need_align=!aligned(anchor.x-lattice.x)||!aligned(anchor.z-lattice.z);
                     const bool current=stale&&!retry.current_attempted;
@@ -1884,6 +1884,7 @@ private:
                 return SplitResult::Pending;
             auto& progress=r14_basin_incremental_[prior.id];
             progress.allow_local_partition=prior.geometry.virtual_partition;
+            progress.bed_cursor.fine_horizontal_edges=prior.g20.fine_horizontal_edges;
             auto& cache=r14_basin_caches_[prior.id];
             cache.next_frame(2000);
             progress.begin(simulated_seconds_);
@@ -2010,6 +2011,7 @@ private:
             auto& progress=r14_basin_incremental_[old.id];
             auto& cache=r14_basin_caches_[old.id];
             progress.allow_local_partition=true;progress.forced_tile_anchor=old.anchor;
+            progress.bed_cursor.fine_horizontal_edges=old.g20.fine_horizontal_edges;
             progress.begin(simulated_seconds_);
             auto ready=g20_remap_ready_.find(old.id);
             if(ready==g20_remap_ready_.end()){
@@ -2200,6 +2202,9 @@ private:
         const double top_absolute=b.geometry.top_m;
         auto& progress=r14_basin_incremental_[id];
         progress.allow_local_partition=b.geometry.virtual_partition;
+        // A terrain edit may replace a certificate, not silently lower
+        // the sampling resolution that was needed to distinguish its bed.
+        progress.bed_cursor.fine_horizontal_edges=b.g20.fine_horizontal_edges;
         if(b.geometry.virtual_partition){
             progress.forced_tile_anchor=b.anchor;center=b.anchor+Vec3{0,0.025,0};
         }

@@ -588,6 +588,7 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["physical_sill"]=cut.physical_sill;
     if(cut.physical_sill)d["physical_sill_m"]=cut.physical_sill_m;
     d["horizontal_spacing_m"]=sandbox::rpl::r14::g20_horizontal_spacing;
+    d["horizontal_edge_step_m"]=cut.fine_horizontal_edges?0.025:0.0625;
     d["vertical_band_max_m"]=0.10;
     d["numeric_bracket_cm"]=1;
     d["physical_precision_cm_proven"]=false;
