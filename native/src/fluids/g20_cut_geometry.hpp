@@ -298,12 +298,14 @@ struct G20Flood {
             if(!s || *s<=g20_cut_margin)return false;
             if(owners){
                 ++owner_lookups;
+                std::vector<G20OwnerEdge> seed_faces;
                 for(const auto& hit:(*owners)(world(seed),bottom,bottom+levels.front()*.01,spacing)){
                     const auto connection=g20_owner_segment(world(seed),hit.target,rev,sdf,cache);
                     if(!connection)return false;
                     if(!*connection&&!hit.prism_overlap)continue;
-                    owner_frontier.push_back({{seed,seed},hit,*connection});
+                    seed_faces.push_back({{seed,seed},hit,*connection});
                 }
+                owner_frontier=std::move(seed_faces);
                 if(!owner_frontier.empty()){
                     // The connected-bed seed itself is in a disputed owner
                     // prism. No capacity is inferred from an empty flood.

@@ -1654,7 +1654,7 @@ public:
                 return g21_owner_hits(bid,at,low,high,spacing,revision,
                     progress.owner_union_target?progress.owner_union_target->owner:Id{});
             };
-            auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_,
+            auto survey=progress.tracked(basin.anchor+Vec3{0,.008,0},nullptr,revision,sample,r14_shared_cache_,
                 std::numeric_limits<double>::quiet_NaN(),&owners);
             g20_last_cut_=progress.diagnostic(r14_shared_cache_);
             // The latest search receipt is not the installed owner.
