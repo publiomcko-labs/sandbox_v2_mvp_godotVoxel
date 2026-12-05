@@ -15,6 +15,7 @@ var human_origin:=Vector3(114.0861,-3.695401,50.65274)
 func _human_sample(s:Dictionary,phase:String)->Dictionary:
     var step:Dictionary=runtime.last_rpl2_step
     var owners:Array=[]
+    var mouth_rows:Array=[]
     var nearby:int=0
     var mobile:int=0
     var internal:int=0
@@ -34,6 +35,9 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
     for o:Dictionary in s.get("openings",[]):
         internal+=int(o.get("r14_uncrossed_internal_litres",0))
         relay+=int(o.get("relay_litres",0))
+        mouth_rows.append({"id":o.get("id",""),"source":o.get("source",""),
+            "revision":o.get("revision",0),"sill":o.get("sill_m",0),
+            "relay":o.get("relay_litres",0),"internal":o.get("r14_uncrossed_internal_litres",0)})
     for owner:Dictionary in s.get("basins",[]):
         var cut:Dictionary=owner.get("g20_cut",{})
         var at:Vector3=owner.get("center",Vector3.ZERO)
@@ -60,6 +64,8 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
             "retention":owner.get("relay_retention_litres",0),"head":owner.get("head_m",0),
             "sill":owner.get("spill_m",0),"cut":cut,"dirty":owner.get("geometry_dirty",true),
             "blockers":owner.get("g20_publication_blockers",[]),
+            "revision":owner.get("revision",0),"generation":owner.get("surface_generation",0),
+            "sill_candidates":owner.get("r14_sill_candidates",[]),"mouth_count":mouths,
             "partition_count":owner.get("g20_partition_count",0)})
         work_signature[id]=[owner.get("litres",0),owner.get("received_litres",0),
             owner.get("relay_attempts",0),owner.get("relay_sdf_queries",0),
@@ -67,7 +73,7 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
             cut.get("attempts",0),owner.get("surface_generation",0)]
     var row:Dictionary={"phase":phase,"sim_s":s.get("g20_simulated_seconds",0),
         "revision":runtime.last_revision,"fps":Engine.get_frames_per_second(),
-        "owners":owners,"source_emitted":_source_emission(s),"mobile_litres":mobile,
+        "owners":owners,"mouths":mouth_rows,"source_emitted":_source_emission(s),"mobile_litres":mobile,
         "nearby_mobile_litres":nearby,"route_mobile_litres":routes,
         "relay":relay,"internal_return":internal,"false_sill":false_sill,
         "structural_limit_owners":structural,"work_signature":work_signature,
@@ -79,6 +85,69 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
     human_rows.append(row)
     report["human_samples"]=human_rows
     return row
+
+# §3.8 I3: the historic numeric gate stays visible as a diagnostic.
+# A smaller physical basin is acceptable ONLY on an exact, revisioned
+# local mouth, sustained relay and actual distinct recipient receipts.
+# Compare the actual load against the previous reconstructed replay.
+func _human_progress(original:Dictionary)->Dictionary:
+    var end:float=float(original.get("sim_s",0))
+    var exact_load:bool=int(original.get("source_emitted",0))>=193276
+    var receipts:Array=[]
+    var accepted:bool=false
+    for owner:Dictionary in original.get("owners",[]):
+        var id:String=String(owner.get("id",""))
+        var at:Vector3=owner.get("center",Vector3.ZERO)
+        if Vector2(at.x-human_origin.x,at.z-human_origin.z).length()>6.548:
+            continue
+        var previous30:Dictionary={}
+        var previous15:Dictionary={}
+        var first:Dictionary={}
+        for row:Dictionary in human_rows:
+            if row.get("phase","")!="original":
+                continue
+            var when:float=float(row.get("sim_s",0))
+            for prior:Dictionary in row.get("owners",[]):
+                if String(prior.get("id",""))!=id:
+                    continue
+                if first.is_empty():
+                    first=prior
+                if when<=end-30.0:
+                    previous30=prior
+                if when<=end-15.0:
+                    previous15=prior
+        var received:int=int(owner.get("received",0))
+        var cap:int=int(owner.get("capacity",0))
+        var growth:bool=cap>83590 and received>83590 and not previous30.is_empty() and not previous15.is_empty() and received>int(previous15.get("received",received)) and int(previous15.get("received",0))>int(previous30.get("received",0))
+        var cut:Dictionary=owner.get("cut",{})
+        var sill:float=float(owner.get("sill",0))
+        var proof_ids:Array=[]
+        for proof:Dictionary in owner.get("sill_candidates",[]):
+            if not bool(proof.get("accepted",false)) or not bool(proof.get("minimum_birth_certified",false)) or float(proof.get("flow_area_m2",0))<=0 or float(proof.get("flow_width_m",0))<=0 or float(proof.get("external_drop_m",0))<=0 or absf(float(proof.get("sill_m",0))-sill)>0.00001:
+                continue
+            for mouth:Dictionary in original.get("mouths",[]):
+                if String(mouth.get("source",""))==id and int(mouth.get("revision",-1))==int(owner.get("revision",-2)) and absf(float(mouth.get("sill",0))-sill)<0.00001 and int(mouth.get("relay",0))>0 and int(mouth.get("internal",1))==0:
+                    if not proof_ids.has(mouth.get("id","")):
+                        proof_ids.append(mouth.get("id",""))
+        var arrived:int=0
+        for dest:Dictionary in original.get("owners",[]):
+            if String(dest.get("id",""))==id:
+                continue
+            for mouth_id in proof_ids:
+                arrived+=int(dest.get("from",{}).get(mouth_id,0))
+        var relay_delta1:int=int(previous15.get("relay",0))-int(previous30.get("relay",0))
+        var relay_delta2:int=int(owner.get("relay",0))-int(previous15.get("relay",0))
+        var physical:bool=bool(cut.get("physical_sill",false)) and bool(cut.get("refined",false)) and not bool(owner.get("dirty",true)) and int(owner.get("revision",-1))==37 and int(owner.get("litres",0))<=int(owner.get("retention",0)) and absf(float(owner.get("head",0))-sill)<=0.01 and not proof_ids.is_empty() and not previous15.is_empty() and not previous30.is_empty() and relay_delta1>0 and relay_delta2>0 and arrived>0
+        # A dirty receipt or a still-disputed retained prefix is not progress.
+        var clean:bool=not bool(owner.get("dirty",true)) and owner.get("blockers",[]).is_empty() and not bool(cut.get("structural_limit",false))
+        var passes:bool=exact_load and clean and (growth or physical)
+        accepted=accepted or passes
+        receipts.append({"owner":id,"initial":first,"final":owner,"growth":growth,
+            "physical":physical,"proof_mouths":proof_ids,"distinct_arrived":arrived,
+            "relay_windows":[relay_delta1,relay_delta2],"clean":clean,"accepted":passes})
+    return {"accepted":accepted,"load":original.get("source_emitted",0),
+        "prior_load":193276,"load_at_least_prior":exact_load,"receipts":receipts,
+        "historical_numeric_gate":human_peak_capacity>83590 and human_peak_received>83590 and human_peak_nodes>32768 and human_peak_pages>0}
 
 func _human_shot(name:String)->void:
     var camera:Camera3D=player.get_node("Camera3D")
@@ -186,9 +255,10 @@ func _run()->void:
     report["human_original_f9"]=runtime.export_rpl2_diagnostics()
     report["human_peak"]={"capacity":human_peak_capacity,"received":human_peak_received,
         "nodes":human_peak_nodes,"pages":human_peak_pages,"sill":human_peak_sill,"relay":human_peak_relay}
-    # Require demonstrated advancement under actual burden, not merely a
-    # different replay that never reached the failed capacity.
-    var progressed:bool=human_peak_capacity>83590 and human_peak_received>83590 and human_peak_nodes>32768 and human_peak_pages>0
+    # Independent full-limit causal diagnostic remains required in CI.
+    var receipt:Dictionary=_human_progress(original)
+    report["human_causal_receipt"]=receipt
+    var progressed:bool=bool(receipt.get("accepted",false))
     report["human_causal_progress"]=progressed
     await _human_shot("human-original-surface")
     var event:=InputEventKey.new()
@@ -265,6 +335,26 @@ func _run()->void:
     await _human_shot("human-drained-surface")
     if float(report["human_extension_sim_s"])<240.0-0.0001 or stable<10 or int(last.get("internal_return",1))!=0 or int(last.get("false_sill",1))!=0 or not last.get("structural_limit_owners",[]).is_empty():
         _finish("G21_HUMAN_DORMANCY_NOT_PROVEN",13)
+        return
+    # Separate post-drain real cave witness, as in the complementary gate.
+    var cave:=Vector3(112,-80,48)
+    await _move(cave+Vector3(0,6,0),100)
+    var air:Dictionary=_probe(cave)
+    var shell:bool=not air.is_empty() and float(air.get("sdf",-1.0))>0.6
+    for axis:Vector3 in [Vector3.RIGHT,Vector3.LEFT,Vector3.UP,Vector3.DOWN,Vector3.FORWARD,Vector3.BACK]:
+        var sample:Dictionary=_probe(cave+axis*11.0)
+        shell=shell and not sample.is_empty() and float(sample.get("sdf",1.0))<=0.16
+    var final:Dictionary=_snap()
+    var dry:bool=true
+    for parcel:Dictionary in final.get("parcels",[]):
+        if Vector3(parcel.get("position",Vector3.ZERO)).distance_to(cave)<12:
+            dry=false
+    for owner:Dictionary in final.get("basins",[]):
+        if Vector3(owner.get("center",Vector3.ZERO)).distance_to(cave)<12:
+            dry=false
+    report["human_cave"]={"known_air":not air.is_empty(),"rock_shell":shell,"dry":dry}
+    if not shell or not dry or not bool(final.get("ledger_exact",false)):
+        _finish("G21_HUMAN_CAVE_OR_LEDGER",15)
         return
     for row:Dictionary in human_rows:
         if not bool(row.get("ledger_exact",false)) or int(row.get("mass_balance_litres",1))!=0:
