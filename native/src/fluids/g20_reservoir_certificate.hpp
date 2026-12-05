@@ -14,6 +14,7 @@ inline const char* g20_verdict_name(CutVerdict v){
         case CutVerdict::Unknown:return "PENDING_UNKNOWN";
         case CutVerdict::CpuDebt:return "PENDING_CPU_BUDGET";
         case CutVerdict::LocalPartition:return "LOCAL_PARTITION_CUT";
+        case CutVerdict::OwnerContact:return "PENDING_G21_OWNER_CONTACT";
     }
     return "PENDING";
 }
