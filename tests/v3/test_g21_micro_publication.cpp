@@ -328,6 +328,31 @@ struct G21RuntimeFixture {
         }
         return directional;
     }
+    // Prior small, disjoint receipts on a common bed, with the real
+    // connected SDF available during owner demand. The new transaction
+    // must happen while the joint survey is still a retained prefix.
+    static bool existing_owner_partial_union(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,p.x+.25,.625-p.x,.24-std::abs(p.z),.30-p.y});
+        };
+        insert(w,retained("left",0,0,.10,4),4);
+        insert(w,retained("right",.375,0,.10,4),4);
+        w.g21_update_owner_index("left");w.g21_update_owner_index("right");
+        w.g20_owner_progress_.emplace("left",r14::G20RuntimeCertificate{});
+        for(int n=0;n<1000&&w.basins_.size()==2;++n)
+            assert(w.step(.05,7,sdf).ledger_exact);
+        const bool joined=w.basins_.size()==1;
+        const auto& owner=w.basins_.at("left");
+        const bool partial=joined&&w.g20_owner_progress_.contains("left")&&
+            w.core_.reservoir("left").litres==8&&owner.r14_status=="PENDING_G20_DEMAND";
+        assert(w.core_.audit("hydro:water").exact());
+        std::cout<<"G21_OWNER_PARTIAL_UNION joined="<<joined<<" partial="<<partial
+            <<" state="<<owner.r14_status<<" cap="<<w.core_.reservoir("left").capacity.maximum()<<std::endl;
+        return partial;
+    }
     static bool existing_owner_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -480,6 +505,7 @@ struct G21RuntimeFixture {
 }
 int main(){
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
+    const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
     const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();
     const bool union_ok=G21RuntimeFixture::existing_owner_union();
     const bool formation=G21RuntimeFixture::formation_clearance();
@@ -490,6 +516,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!partial_union||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

@@ -766,6 +766,12 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
                 detail["pending"]=proof.pending;
                 detail["sill_m"]=proof.sill_m;
                 detail["external_drop_m"]=proof.drop_m;
+                if(!proof.receiving_owner.empty()){
+                    detail["receiving_owner"]=String::utf8(proof.receiving_owner.c_str());
+                    detail["receiving_generation"]=static_cast<int64_t>(proof.receiving_generation);
+                    detail["receiving_revision"]=static_cast<int64_t>(proof.receiving_revision);
+                    detail["receiving_head_m"]=proof.receiving_head_m;
+                }
                 detail["flow_y_m"]=proof.flow_y;
                 detail["flow_width_m"]=proof.flow_width_m;
                 detail["flow_area_m2"]=proof.flow_area_m2;

@@ -1593,10 +1593,7 @@ public:
             for(const auto& path:geom.open_paths)
                 if(path.receiving_owner&&!current(*path.receiving_owner,path.proof.sill_m))stale=true;
             if(stale){
-                geom.active_cm=0;geom.trial=r14::G20Flood{};
-                geom.search.open_cm=-1;geom.search.owner_cm=-1;
-                geom.search.target_cm=geom.search.retained_cm()+std::max(1,geom.search.increment_cm);
-                geom.unresolved_owner.reset();geom.discard_open_proof();
+                geom.discard_owner_bracket();
                 progress.spill=r14::G20SpillWork{};
                 basin.publication_block.reset();
                 ++survey_reasons_["g21_owner_front_revision_resume"];

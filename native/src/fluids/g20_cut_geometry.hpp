@@ -296,6 +296,20 @@ struct G20Flood {
             const DomainCell seed{0,0,0};
             const auto s=cache.at(world(seed),rev,sdf);
             if(!s || *s<=g20_cut_margin)return false;
+            if(owners){
+                ++owner_lookups;
+                for(const auto& hit:(*owners)(world(seed),bottom,bottom+levels.front()*.01,spacing)){
+                    const auto connection=g20_owner_segment(world(seed),hit.target,rev,sdf,cache);
+                    if(!connection)return false;
+                    if(!*connection&&!hit.prism_overlap)continue;
+                    owner_frontier.push_back({{seed,seed},hit,*connection});
+                }
+                if(!owner_frontier.empty()){
+                    // The connected-bed seed itself is in a disputed owner
+                    // prism. No capacity is inferred from an empty flood.
+                    seed_done=true;done=true;return true;
+                }
+            }
             insert_cell(seed);enqueue(seed);seed_done=true;
         }
         constexpr std::array<DomainCell,6> directions={
@@ -743,7 +757,6 @@ struct G20Geometry {
     G20Exterior open_exterior,open_owner_exterior;
     std::optional<G20OwnerEdge> unresolved_owner;
     std::size_t owner_contact_cuts=0;
-    bool owner_recheck_pending=false;
     std::vector<G20PhysicalPath> open_paths,certified_mouths;
     bool open_paths_complete=false;
     std::uint64_t revision=0;
@@ -757,6 +770,26 @@ struct G20Geometry {
         closed.anchor=anchor;closed.bottom=floor;closed.spacing=spacing;
         retained.bottom_m=floor;retained.top_m=floor;retained.spill_head_m=floor;
         retained.capacity.push_back({floor,0});
+    }
+    // Geometry ownership changes do not imply a terrain edit. Restore the
+    // actual lower connected cut before discarding any uncommitted mouth
+    // clearance, then repeat the affected bracket rather than the bed.
+    void discard_owner_bracket(){
+        if(retained.physical_sill){
+            const double top=closed.bottom+(closed.levels.empty()?0:closed.levels.back())*.01;
+            while(retained.capacity.size()>1&&retained.capacity.back().head_m>top+1e-7)
+                retained.capacity.pop_back();
+            while(!retained.slices.empty()&&retained.slices.back().head>top+1e-7)
+                retained.slices.pop_back();
+            retained.top_m=retained.capacity.back().head_m;
+            retained.spill_head_m=retained.top_m;retained.physical_sill=false;
+            retained.open_boundary=retained.virtual_partition&&!retained.virtual_faces.empty();
+            retained.spill_edges.clear();retained.spill_exits.clear();retained.spill_paths.clear();
+            retained.state="r14_retained_pending";
+        }
+        active_cm=0;trial=G20Flood{};search.open_cm=-1;search.owner_cm=-1;
+        search.target_cm=search.retained_cm()+std::max(1,search.increment_cm);
+        unresolved_owner.reset();discard_open_proof();
     }
     void discard_open_proof(){
         opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};open_owner_exterior=G20Exterior{};
