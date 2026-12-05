@@ -149,6 +149,97 @@ func _human_progress(original:Dictionary)->Dictionary:
         "prior_load":193276,"load_at_least_prior":exact_load,"receipts":receipts,
         "historical_numeric_gate":human_peak_capacity>83590 and human_peak_received>83590 and human_peak_nodes>32768 and human_peak_pages>0}
 
+# Read-only evidence on original-phase FAIL. No simulation frame,
+# terrain mutation, source mutation, gate change or forced residency.
+# Samples describe the field, not a certificate of a separating wall.
+func _human_interface_grid(origin:Vector3,dims:Vector3i,spacing:float,rev:int)->Dictionary:
+    var values:Array=[]
+    var unknown:int=0
+    var wrong_revision:int=0
+    for iy in range(dims.y):
+        for iz in range(dims.z):
+            for ix in range(dims.x):
+                var p:Vector3=origin+Vector3(ix,iy,iz)*spacing
+                var v:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,p)
+                var correct:bool=int(v.get("revision",-1))==rev
+                if not correct:
+                    wrong_revision+=1
+                if not correct or not bool(v.get("known",false)):
+                    values.append(null)
+                    unknown+=1
+                else:
+                    values.append(float(v["sdf"]))
+    return {"origin":[origin.x,origin.y,origin.z],"dimensions":[dims.x,dims.y,dims.z],
+        "spacing_m":spacing,"order":"y,z,x","values":values,
+        "unknown":unknown,"wrong_revision":wrong_revision}
+
+func _human_add_interface_focus(foci:Array[Vector3],p:Vector3,head:float)->void:
+    if foci.size()>=4:
+        return
+    p.y=head
+    for prior:Vector3 in foci:
+        if prior.distance_to(p)<.5:
+            return
+    foci.append(p)
+
+func _human_interface_witness()->void:
+    var s:Dictionary=runtime.session.rpl2_snapshot()
+    var rev:int=int(s.get("revision",-1))
+    var source:Dictionary={}
+    var neighbor:Dictionary={}
+    for owner:Dictionary in s.get("basins",[]):
+        var at:Vector3=owner.get("center",Vector3.ZERO)
+        if Vector2(at.x-human_origin.x,at.z-human_origin.z).length()>6.548:
+            continue
+        var cut:Dictionary=owner.get("g20_cut",{})
+        var boundary:Dictionary=cut.get("owner_boundary",{})
+        if boundary.is_empty():
+            continue
+        if source.is_empty() or int(owner.get("received_litres",0))>int(source.get("received_litres",0)):
+            source=owner
+    if source.is_empty():
+        report["human_interface_witness"]={"written":false,"reason":"NO_OWNER_CONTACT"}
+        return
+    var boundary:Dictionary=source.get("g20_cut",{}).get("owner_boundary",{})
+    var other_id:String=String(boundary.get("owner",""))
+    for owner:Dictionary in s.get("basins",[]):
+        if String(owner.get("id",""))==other_id:
+            neighbor=owner
+            break
+    if neighbor.is_empty():
+        report["human_interface_witness"]={"written":false,"reason":"OWNER_NOT_FOUND","owner":other_id}
+        return
+    var common:float=minf(float(source.get("head_m",0)),float(neighbor.get("head_m",0)))
+    var foci:Array[Vector3]=[]
+    var contact:Vector3=boundary.get("target",Vector3.ZERO)
+    _human_add_interface_focus(foci,contact,common)
+    for opening:Dictionary in s.get("openings",[]):
+        var owner_id:String=String(opening.get("source",""))
+        if owner_id!=String(source["id"]) and owner_id!=other_id:
+            continue
+        _human_add_interface_focus(foci,opening.get("throat",Vector3.ZERO),common)
+        _human_add_interface_focus(foci,opening.get("exit",Vector3.ZERO),common)
+    for wet:Dictionary in source.get("g20_cut",{}).get("local_wet_receipts",[]):
+        _human_add_interface_focus(foci,wet.get("active_focus",wet.get("focus",contact)),common)
+    var grids:Array=[]
+    for at:Vector3 in foci:
+        # One grid layer at common head -2mm. Coarse field extends below
+        # and above it; the fine contact grid resolves smaller features.
+        grids.append(_human_interface_grid(at-Vector3(1,.377,1),Vector3i(33,13,33),.0625,rev))
+    grids.append(_human_interface_grid(Vector3(contact.x,common,contact.z)-Vector3(.5,.252,.5),
+        Vector3i(41,21,41),.025,rev))
+    var footprints:Array=[]
+    for owner:Dictionary in [source,neighbor]:
+        footprints.append(runtime.session.rpl3_surface_cells(String(owner["id"])))
+    var after:Dictionary=runtime.session.rpl2_snapshot()
+    var same:bool=int(after.get("revision",-2))==rev and int(after.get("parcel_litres",-1))==int(s.get("parcel_litres",-2)) and int(after.get("reservoir_litres",-1))==int(s.get("reservoir_litres",-2)) and float(after.get("g20_simulated_seconds",-1))==float(s.get("g20_simulated_seconds",-2)) and bool(after.get("ledger_exact",false))
+    report["human_interface_witness"]={"schema":"g21_human_interface_sdf_v1","written":true,
+        "revision":rev,"sim_s":s.get("g20_simulated_seconds",0),"same_snapshot":same,
+        "runtime":OS.get_environment("RPL2_RUNTIME_SHA"),"native":OS.get_environment("RPL2_NATIVE_SHA256"),
+        "engine":OS.get_environment("RPL2_GODOT_SHA256"),"common_head_m":common,
+        "owners":[source,neighbor],"footprints":footprints,"grids":grids}
+    print("G21_HUMAN_INTERFACE_WITNESS revision=",rev," grids=",grids.size()," unchanged=",same)
+
 func _human_shot(name:String)->void:
     var camera:Camera3D=player.get_node("Camera3D")
     camera.look_at(human_origin,Vector3.UP)
@@ -267,6 +358,7 @@ func _run()->void:
     runtime.call("_input",event)
     await _human_shot("human-original-F10")
     if not progressed or not original.get("structural_limit_owners",[]).is_empty() or int(original.get("internal_return",1))!=0 or int(original.get("false_sill",1))!=0:
+        _human_interface_witness()
         _finish("G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN",9)
         return
     # Added phase only: ordinary solid brushes on each actual primary
