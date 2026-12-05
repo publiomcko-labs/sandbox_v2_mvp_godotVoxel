@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
 jobs:
+  # test_g21_micro_passage.cpp is a superseded surcharge diagnostic (G21SurchargeWork), not a relay regression.
+  # Preserve its source/history; test_g21_relay and test_g21_micro_publication cover current contracts.
   causal-gcc:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -42,7 +44,7 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_g21_micro_passage test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14; do
+          for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14; do
             g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
             "/tmp/$t"
           done
@@ -56,7 +58,7 @@ jobs:
       - shell: cmd
         run: |
           setlocal EnableDelayedExpansion
-          for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_g21_micro_passage test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14) do (
+          for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14) do (
             cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
             if not "!errorlevel!"=="0" exit /b 1
             %%T.exe
