@@ -282,6 +282,7 @@ struct G21RuntimeFixture {
             return progress;
         };
         auto lower=initial("lower",{1.5,-.192,0},.09);
+        (void)lower;
         auto upper=initial("upper",{-1.5,.008,0},.09);
         const auto initial_cap=w.core_.reservoir("upper").capacity.maximum();
         const auto initial_lower=w.core_.reservoir("lower").litres;
@@ -289,8 +290,17 @@ struct G21RuntimeFixture {
         // Freeze the lower certificate for this controlled witness; the
         // only active geometry demand is the saturated upper reservoir.
         w.g20_owner_progress_.emplace("upper",std::move(upper));
-        for(int n=0;n<2200&&!w.basins_.at("upper").geometry.physical_sill;++n)
+        // Deterministic demand driver: transfer only the newly certified
+        // room from a finite test supply, using the actual integer ledger.
+        // No geometric or hydraulic certificate is injected by this driver.
+        Reservoir supply;supply.id="test_supply";supply.material="hydro:water";
+        supply.terrain_revision=7;supply.litres=100000;
+        supply.capacity=Capacity({{0,0},{2,100000}});w.core_.add_reservoir(supply);
+        for(int n=0;n<2200&&!w.basins_.at("upper").geometry.physical_sill;++n){
+            const auto& owner=w.core_.reservoir("upper");
+            w.core_.transfer_finite_owners("test_supply","upper",owner.capacity.maximum()-owner.litres,7);
             assert(w.step(.05,7,sdf).ledger_exact);
+        }
         const auto& source=w.basins_.at("upper");
         const bool directional=source.geometry.physical_sill&&!source.outlets.empty()&&
             std::abs(source.geometry.spill_head_m-.46)<.07&&w.basins_.size()==2;
