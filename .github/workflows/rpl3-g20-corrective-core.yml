@@ -1,12 +1,7 @@
 name: G20 corrective complete Core and off-centre differential
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/rpl3-g20-corrective-core.yml'
-      - 'native/src/fluids/rpl1_motion.hpp'
-      - 'native/src/fluids/rpl2_basins.hpp'
-      - 'tests/v3/test_rpl3_merge_split.cpp'
+  # G21.1-R: exact equivalent checks run in consolidated g21-relay-core.yml.
+  # Restore the historical push trigger after final qualification.
   workflow_dispatch:
 # Revalidate exact 2f0cdf93 functional tree after documentation-only checkpoint.
 permissions:

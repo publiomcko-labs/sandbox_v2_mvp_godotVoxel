@@ -1,8 +1,7 @@
 name: G20.3 controlled integrated and motion differential
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['native/src/fluids/rpl1_motion.hpp','native/src/fluids/rpl2_basins.hpp','native/src/fluids/g20_*.hpp','tests/v3/benchmark_g20_integrated.cpp','.github/workflows/rpl3-g20-integrated-benchmark.yml']
+  # G21.1-R: exact equivalent checks run in consolidated g21-relay-core.yml.
+  # Restore the historical push trigger after final qualification.
   workflow_dispatch:
 permissions:
   contents: read

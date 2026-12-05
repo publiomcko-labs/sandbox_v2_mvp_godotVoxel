@@ -1,8 +1,7 @@
 name: G20.3 adjacent valley runtime merge
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['native/src/fluids/g20_*.hpp','native/src/fluids/rpl2_basins.hpp','tests/v3/test_g20_partition_runtime.cpp','.github/workflows/rpl3-g20-partition-runtime.yml']
+  # G21.1-R: exact equivalent checks run in consolidated g21-relay-core.yml.
+  # Restore the historical push trigger after final qualification.
   workflow_dispatch:
 permissions:
   contents: read

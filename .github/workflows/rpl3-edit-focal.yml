@@ -1,13 +1,7 @@
 name: RPL3 cold basin SDF expansion and solid addition
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - 'native/src/fluids/rpl3_temporal_retention.hpp'
-      - 'native/src/fluids/rpl1_motion.hpp'
-      - 'native/src/fluids/rpl2_basins.hpp'
-      - '.github/workflows/rpl3-edit-focal.yml'
-      - 'tests/v3/test_rpl3_edit.cpp'
+  # G21.1-R: exact equivalent checks run in consolidated g21-relay-core.yml.
+  # Restore the historical push trigger after final qualification.
   workflow_dispatch:
 permissions:
   contents: read

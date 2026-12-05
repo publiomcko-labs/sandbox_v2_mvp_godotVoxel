@@ -1,39 +1,144 @@
-name: G21.1-R R0 and relay Core regressions
+name: G21.1-R consolidated geometry and relay Core qualification
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
     paths:
       - '.github/workflows/g21-relay-core.yml'
       - 'native/src/fluids/*.hpp'
-      - 'tests/v3/test_g21_relay.cpp'
+      - 'tests/v3/**'
+      - 'native/src/v3_world_session.cpp'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  gcc:
+  causal-gcc:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - shell: bash
         run: |
           set -euo pipefail
-          for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce; do
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_micro_publication.cpp -o /tmp/g21-micro
+          /tmp/g21-micro
+  causal-msvc:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_micro_publication.cpp /Fe:g21-micro.exe
+          if errorlevel 1 exit /b 1
+          g21-micro.exe
+
+  gcc:
+    needs: [causal-gcc, causal-msvc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_g21_micro_passage test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14; do
             g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
             "/tmp/$t"
           done
   msvc:
+    needs: [causal-gcc, causal-msvc]
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
       - shell: cmd
         run: |
           setlocal EnableDelayedExpansion
-          for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce) do (
+          for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_g21_micro_passage test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14) do (
             cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
             if not "!errorlevel!"=="0" exit /b 1
             %%T.exe
             if not "!errorlevel!"=="0" exit /b 1
           )
+
+  capacity-differential:
+    needs: [causal-gcc, causal-msvc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6
+          path: g19-baseline
+      - name: Compare identical SDF, inlet schedule and 640 ticks on one host
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g19-baseline/native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g19-compare
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g20-compare
+          echo G19_BASELINE_6e313ecf
+          /tmp/g19-compare
+          echo G20_CANDIDATE
+          /tmp/g20-compare
+
+  integrated-differential:
+    needs: [causal-gcc, causal-msvc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 79f260bef39a2930ed168a50355e685c2cca0e37
+          path: g20-2-baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: b1a0b084806698b2322b35457fac900c8e97c922
+          path: g20-3-baseline
+      - name: Same host compiler and fixture, three paired rounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-2-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-2
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-3-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-3
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/candidate
+          for round in 1 2 3; do
+            for name in g20-2 g20-3 candidate; do
+              echo "ROUND=$round VERSION=$name"
+              "/tmp/$name" 2
+              "/tmp/$name" 2 motion
+            done
+            echo "ROUND=$round VERSION=g20-2-default"
+            /tmp/g20-2 5
+          done
+
+  previous-support:
+    needs: [causal-gcc, causal-msvc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the same off-centre test fails specifically on prior motion
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/previous 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I /tmp/previous/native/src tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
+          set +e
+          /tmp/previous-motion >/tmp/previous.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/previous.log
+          test "$status" -ne 0
+          grep 'G20_OFFCENTRE_SUPPORT_DIAG' /tmp/previous.log
+          grep 'Assertion.*after.position_m.x' /tmp/previous.log
+          if grep -q 'G20_OFFCENTRE_SUPPORT_PASS' /tmp/previous.log; then exit 1; fi
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl1_motion.cpp -o /tmp/current-motion
+          /tmp/current-motion | tee /tmp/current.log
+          grep G20_OFFCENTRE_SUPPORT_PASS /tmp/current.log
+          echo G20_OFFCENTRE_DIFFERENTIAL_PASS

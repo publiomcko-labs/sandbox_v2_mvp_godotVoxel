@@ -1,8 +1,7 @@
 name: G21.1-R residual microbasin publication witness
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['.github/workflows/g21-micro-publication.yml', 'tests/v3/test_g21_micro_publication.cpp', 'native/src/fluids/rpl2_basins.hpp']
+  # G21.1-R: exact equivalent checks run in consolidated g21-relay-core.yml.
+  # Restore the historical push trigger after final qualification.
   workflow_dispatch:
 permissions:
   contents: read
