@@ -256,7 +256,7 @@ struct G21RuntimeFixture {
     // retained prefix. The left pool has a real raised passage to it.
     // At the crossing the old flood investigates the right-hand prism,
     // then rejects publication of the enlarged cut as a whole.
-    static bool existing_owner_directional_contact(){
+    static bool existing_owner_directional_contact(bool invalidate=false){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
@@ -297,19 +297,27 @@ struct G21RuntimeFixture {
         Reservoir supply;supply.id="test_supply";supply.material="hydro:water";
         supply.terrain_revision=7;supply.litres=100000;
         supply.capacity=Capacity({{0,0},{2,100000}});w.core_.add_reservoir(supply);
+        bool invalidated=false;
         for(int n=0;n<2200&&!w.basins_.at("upper").geometry.physical_sill;++n){
             const auto& owner=w.core_.reservoir("upper");
             w.core_.transfer_finite_owners("test_supply","upper",owner.capacity.maximum()-owner.litres,7);
             assert(w.step(.05,7,sdf).ledger_exact);
+            if(invalidate&&!invalidated&&w.g20_owner_progress_.contains("upper")&&
+               w.g20_owner_progress_.at("upper").geometry.opening){
+                index_certified_basin(w.basins_.at("lower"));
+                w.g21_update_owner_index("lower");invalidated=true;
+            }
         }
         const auto& source=w.basins_.at("upper");
         const bool directional=source.geometry.physical_sill&&!source.outlets.empty()&&
-            std::abs(source.geometry.spill_head_m-.46)<.07&&w.basins_.size()==2;
+            std::abs(source.geometry.spill_head_m-.46)<.02&&w.basins_.size()==2&&
+            std::any_of(source.r14_outlets.begin(),source.r14_outlets.end(),[](const auto& p){return p.receiving_owner=="lower"&&p.flow_area_m2>0;})&&
+            (!invalidate||(invalidated&&w.survey_reasons().contains("g21_owner_front_revision_resume")));
         std::cout<<"G21_OWNER_DIRECTIONAL_CONTACT initial="<<initial_cap
             <<" operative="<<w.core_.reservoir("upper").capacity.maximum()
             <<" lower="<<initial_lower<<" investigated="<<w.g20_last_cut_.investigated_capacity_litres
             <<" state="<<source.r14_status<<" sill="<<source.geometry.spill_head_m
-            <<" mouths="<<source.outlets.size()<<" directional="<<directional<<" ledger=1"<<std::endl;
+            <<" mouths="<<source.outlets.size()<<" directional="<<directional<<" invalidated="<<invalidated<<" ledger=1"<<std::endl;
         if(!directional&&w.g20_owner_progress_.contains("upper")){
             const auto& p=w.g20_owner_progress_.at("upper");
             std::cout<<"G21_OWNER_PATH_DIAG anchor="<<p.geometry.closed.anchor.x<<","<<p.geometry.closed.anchor.z
@@ -331,6 +339,41 @@ struct G21RuntimeFixture {
     // Prior small, disjoint receipts on a common bed, with the real
     // connected SDF available during owner demand. The new transaction
     // must happen while the joint survey is still a retained prefix.
+    static bool independent_lower_outlet(bool high_first){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double bed=std::max({p.x>0?.20:p.x<-3?-.30:0.0,
+                .46-std::abs(p.x)*.85,.24-std::abs(p.x+3)*.80});
+            return std::min({p.y-bed,2.2-p.x,.60-std::abs(p.z),1.2-p.y});
+        };
+        insert(w,retained("low",-1.5,0,.10,4),4);
+        insert(w,retained("high",.75,.20,.55,40),40);
+        w.g21_update_owner_index("high");
+        r14::G20Geometry geom;geom.initialize({-1.5,.0003,0},.0003,7);
+        r14::RevisionCache cache(7);
+        const r14::G20OwnerQuery owners=[&](Vec3 p,double lo,double hi,double spacing){
+            return w.g21_owner_hits("low",p,lo,hi,spacing,7);
+        };
+        bool first_closed=false;
+        for(int n=0;n<4000&&!geom.search.refined()&&!geom.search.owner_refined();++n){
+            cache.next_frame(1800);
+            const auto verdict=geom.advance(7,sdf,cache,&owners);
+            if(!first_closed&&verdict==r14::CutVerdict::Closed){
+                first_closed=true;
+                if(high_first)geom.search.target_cm=70;
+            }
+        }
+        const bool lower=geom.search.refined()&&geom.opening&&
+            !geom.opening->receiving_owner&&std::abs(geom.opening->proof.sill_m-.24)<.03;
+        assert(w.core_.audit("hydro:water").exact());
+        std::cout<<"G21_OWNER_LOWER_INDEPENDENT high_first="<<high_first
+            <<" proved="<<lower<<" bracket="<<geom.search.closed_cm<<":"<<geom.search.open_cm
+            <<" owner_bound="<<geom.search.owner_cm
+            <<" crest="<<(geom.opening?geom.opening->proof.sill_m:0)<<std::endl;
+        return lower;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -341,7 +384,8 @@ struct G21RuntimeFixture {
         insert(w,retained("left",0,0,.10,4),4);
         insert(w,retained("right",.375,0,.10,4),4);
         w.g21_update_owner_index("left");w.g21_update_owner_index("right");
-        w.g20_owner_progress_.emplace("left",r14::G20RuntimeCertificate{});
+        r14::G20RuntimeCertificate progress;progress.revision=7;
+        w.g20_owner_progress_.emplace("left",std::move(progress));
         for(int n=0;n<1000&&w.basins_.size()==2;++n)
             assert(w.step(.05,7,sdf).ledger_exact);
         const bool joined=w.basins_.size()==1;
@@ -505,6 +549,9 @@ struct G21RuntimeFixture {
 }
 int main(){
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
+    const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
+    const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
+    const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
     const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();
     const bool union_ok=G21RuntimeFixture::existing_owner_union();
@@ -516,6 +563,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!partial_union||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!partial_union||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

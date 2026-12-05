@@ -1575,17 +1575,18 @@ public:
             // Owner certificates may change independently of the SDF.
             // A stored neighbour witness is invalid when its generation
             // changes or its waterline crosses the controlling passage.
-            auto current=[&](const r14::G20OwnerBoundary& hit,double sill){
+            auto stamped=[&](const r14::G20OwnerBoundary& hit){
                 const auto found=basins_.find(hit.owner);
                 return found!=basins_.end()&&found->second.revision==revision&&
-                    hit.revision==revision&&found->second.surface_generation==hit.generation&&
-                    !dirty_basins_.contains(hit.owner)&&
+                    hit.revision==revision&&found->second.surface_generation==hit.generation;
+            };
+            auto current=[&](const r14::G20OwnerBoundary& hit,double sill){
+                return stamped(hit)&&!dirty_basins_.contains(hit.owner)&&
                     (!std::isfinite(sill)||core_.reservoir(hit.owner).head()<=sill-.01);
             };
             auto& geom=progress.geometry;
             bool stale=false;
-            if(geom.unresolved_owner&&!current(geom.unresolved_owner->receipt,
-                std::numeric_limits<double>::infinity()))stale=true;
+            if(geom.unresolved_owner&&!stamped(geom.unresolved_owner->receipt))stale=true;
             for(const auto* flood:{&geom.trial,&geom.open_trial})
                 for(const auto& face:flood->owner_frontier)
                     if(face.receipt.usable&&!current(face.receipt,
@@ -1800,7 +1801,7 @@ public:
                         if(!seed&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown())
                             seed=r14::g20_formation_seed(history,std::nullopt,revision,sample,r14_shared_cache_,.05);
                         if(seed){
-                            progress=r14::G20RuntimeCertificate{};
+                            progress=r14::G20RuntimeCertificate{};progress.revision=revision;
                             progress.forced_formation_seed=*seed;progress.owner_recovery=true;
                             basin.publication_block.reset();restarted=true;
                             ++survey_reasons_["g21_owner_lattice_recertification_started"];
