@@ -629,6 +629,9 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         e["endpoint_probes"]=static_cast<int64_t>(w.endpoint_probes);
         e["missing_self"]=static_cast<int64_t>(w.missing_self);
         e["missing_other"]=static_cast<int64_t>(w.missing_other);
+        e["fast_turns"]=static_cast<int64_t>(w.fast_turns);e["fallback_turns"]=static_cast<int64_t>(w.fallback_turns);
+        e["fast_probes"]=static_cast<int64_t>(w.fast_probes);e["fallback_probes"]=static_cast<int64_t>(w.fallback_probes);
+        e["proof_kind"]=String::utf8(w.proof_kind.c_str());
         Array path;for(const auto& p:w.path)path.push_back(Vector3(p.x,p.y,p.z));
         e["path"]=path;wet_receipts.push_back(e);
     }
@@ -914,6 +917,10 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
             entry["throat"]=Vector3(
                 o.geometry.throat.x,o.geometry.throat.y,o.geometry.throat.z);
             entry["physical_mouth_y"]=o.geometry.throat.y;
+            if(const auto path=simulation.spill_paths().find(oid);path!=simulation.spill_paths().end()){
+                Array route;for(const auto& p:path->second)route.push_back(Vector3(p[0],p[1],p[2]));
+                entry["certified_path"]=route;
+            }
             entry["source_head_m"]=source_head;
             entry["certified_area_m2"]=o.geometry.area_m2;
             entry["sill_m"]=o.geometry.sill_m;
@@ -946,6 +953,19 @@ Dictionary V3WorldSession::rpl2_snapshot() const {
         d["parcels"]=parcels;
         d["basins"]=basins;
         d["openings"]=openings;
+        Array births;
+        for(const auto& b:simulation.relay_births()){
+            Dictionary q;auto vec=[](sandbox::rpl::Vec3 p){return Vector3(p.x,p.y,p.z);};
+            q["owner"]=String::utf8(b.owner.c_str());q["mouth"]=String::utf8(b.mouth.c_str());
+            q["revision"]=static_cast<int64_t>(b.revision);q["parcel"]=static_cast<int64_t>(b.parcel);
+            q["litres"]=static_cast<int64_t>(b.litres);q["sill_m"]=b.sill;q["head_m"]=b.head;
+            q["throat"]=vec(b.throat);q["exit"]=vec(b.exit);q["birth"]=vec(b.birth);q["axes"]=vec(b.axes);
+            q["velocity"]=vec(b.velocity);q["exterior_witness"]=vec(b.exterior);
+            q["longitudinal_m"]=b.longitudinal;q["lateral_m"]=b.lateral;
+            q["vertical_m"]=b.birth.y-b.exit.y;q["birth_distance_m"]=(b.birth-b.exit).norm();
+            q["exterior_departure_confirmed"]=b.departed;births.push_back(q);
+        }
+        d["relay_births"]=births;
         d["primary_owner"]=String::utf8(simulation.primary_id().c_str());
         d["primary_head"]=core.reservoir(simulation.primary_id()).head();
         d["primary_litres"]=static_cast<int64_t>(

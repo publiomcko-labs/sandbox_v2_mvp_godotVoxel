@@ -409,6 +409,8 @@ struct G21WetDiagnostic {
     std::vector<Vec3> path;
     Vec3 active_focus{};
     std::size_t focus_count=0,focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0;
+    std::size_t fast_turns=0,fallback_turns=0,fast_probes=0,fallback_probes=0;
+    std::string proof_kind;
 };
 struct G21JointCoverageCursor {
     using Key=std::pair<int,int>;
@@ -498,7 +500,8 @@ struct G20RuntimeCertificate {
             d.local_wet.push_back({id,g21_wet_state_name(w.route.state),w.focus,w.route.from,w.route.to,
                 w.ceiling,w.route.passage_upper,w.route.section_radius,w.revision,w.self_generation,
                 w.other_generation,w.route.probes+w.prior_route_probes,w.endpoints_selected,w.route.witness,
-                w.active_focus,w.foci.size(),w.focus_cursor,w.endpoint_probes,w.missing_self,w.missing_other});
+                w.active_focus,w.foci.size(),w.focus_cursor,w.endpoint_probes,w.missing_self,w.missing_other,
+                w.fast_turns,w.fallback_turns,w.fast_probes,w.fallback_probes,w.proof_kind});
         }
     }
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";

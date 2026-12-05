@@ -34,6 +34,12 @@ struct G20PublicationBlock {
     std::map<Id,double> blocker_heads;
     bool local_wet_contact=false;
 };
+struct G21RelayBirth {
+    Id owner,mouth;std::uint64_t revision=0,parcel=0;Litres litres=0;
+    Vec3 throat{},exit{},birth{},axes{},velocity{},exterior{};
+    double sill=0,head=0,longitudinal=0,lateral=0;
+    bool departed=false;
+};
 struct Basin {
     Id id;
     Vec3 anchor;
@@ -305,7 +311,8 @@ bool g21_known_wet_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sdf,r14::Revis
 // interface. No projected/dry clearance layer qualifies as an endpoint.
 template<class Sampler>
 std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling,
-        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,std::size_t* probes=nullptr){
+        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,std::size_t* probes=nullptr,
+        bool prefer_deep=false){
     if(b.revision!=rev||!b.geometry.certified()||!b.g20.initialized||
        !std::isfinite(ceiling)||!focus.finite()||b.spacing_m<=0)return std::nullopt;
     const double top=std::min({ceiling,b.geometry.top_m,
@@ -333,7 +340,8 @@ std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling
                     if(y>=ceiling-r14::g20_cut_margin||y<=low)continue;
                     const Vec3 p{b.anchor.x+x*spacing,y,b.anchor.z+z*spacing};
                     if(std::hypot(p.x-focus.x,p.z-focus.z)>.8)continue;
-                    points.emplace_back((p-focus).norm(),p);
+                    const double penalty=prefer_deep?3.0*std::max(0.0,.06-(ceiling-y)):0.0;
+                    points.emplace_back((p-focus).norm()+penalty,p);
                 }
             }
         }
@@ -341,14 +349,22 @@ std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling
         if(low>=top)break;
     }
     std::stable_sort(points.begin(),points.end(),[](const Candidate& a,const Candidate& z){return a.first<z.first;});
+    std::optional<Vec3> best;
+    double quality=-std::numeric_limits<double>::infinity();
+    std::size_t examined=0;
     for(const auto& [distance,p]:points){
-        (void)distance;
         if(probes)++*probes;
         const auto v=cache.at(p,rev,sdf);
-        if(!v)return std::nullopt;
-        if(*v>r14::g20_cut_margin)return p;
+        if(!v)return best; // caller retains UNKNOWN/budget, never treats it as solid
+        if(*v>r14::g20_cut_margin){
+            if(!prefer_deep)return p;
+            const double clearance=std::min(*v-r14::g20_cut_margin,ceiling-p.y-r14::g20_cut_margin);
+            const double score=std::min(.10,clearance)*4.0-distance;
+            if(score>quality){quality=score;best=p;}
+        }
+        if(++examined>=12&&best)break;
     }
-    return std::nullopt;
+    return best;
 }
 
 // Contact faces and previously measured physical mouths are search seeds,
@@ -406,55 +422,100 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
         w=r14::G21OwnerWetWork{};
         w.revision=rev;w.self_generation=self.surface_generation;w.other_generation=other.surface_generation;
         w.ceiling=ceiling;w.focus=focus;w.focus_initialized=true;
+        // First examine existing physical mouths, then the actual
+        // contact and adjacent owner-lattice columns. A focus is not a proof.
+        g21_add_mouth_foci(other,focus,ceiling,w.foci);
+        g21_add_mouth_foci(self,focus,ceiling,w.foci);
         g21_add_wet_focus(w.foci,focus,ceiling);
         if(saved_path)for(auto it=saved_path->rbegin();it!=saved_path->rend();++it)
             if(((*it)-focus).norm()<=1.5)g21_add_wet_focus(w.foci,*it,ceiling);
-        g21_add_mouth_foci(other,focus,ceiling,w.foci);
-        g21_add_mouth_foci(self,focus,ceiling,w.foci);
-        // The final result belongs to the first actual wet route, not
-        // whichever geometric envelope happened to hit the flood first.
+        for(std::size_t i=0;i<w.foci.size();++i){
+            r14::G21WetAlternative a;a.focus=i;a.deep=true;w.alternatives.push_back(std::move(a));
+            r14::G21WetAlternative z;z.focus=i;w.alternatives.push_back(std::move(z));
+        }
     }
-    if(w.route.state==State::Connected)return State::Connected;
-    auto next_focus=[&](){
-        if(w.focus_cursor+1>=w.foci.size()){
-            w.route.state=State::Frontier;return State::Frontier;
-        }
-        ++w.focus_cursor;w.prior_route_probes+=w.route.probes;
-        w.route=r14::G21WetRoute{};w.self_point.reset();w.other_point.reset();
-        w.endpoints_selected=false;return State::Pending;
+    if(w.route.state==State::Connected||w.route.state==State::Frontier)return w.route.state;
+    if(w.alternatives.empty())return w.route.state=State::Frontier;
+    // Every focus gets a short direct/parent-chain turn before any
+    // grid search. Round-robin persists every segment and grid cursor.
+    const auto n=w.alternatives.size();
+    const bool first_pass=std::any_of(w.alternatives.begin(),w.alternatives.end(),
+        [](const auto& a){return !a.attempted&&!a.done;});
+    std::size_t grids=0;
+    for(const auto& a:w.alternatives)if(!a.done&&!a.route.parents.empty())++grids;
+    std::optional<std::size_t> chosen;
+    for(std::size_t k=0;k<n;++k){
+        const auto i=(w.alternative_cursor+k)%n;const auto& a=w.alternatives[i];
+        if(a.done||(first_pass&&a.attempted))continue;
+        if(!first_pass&&a.route.simple_done&&a.route.parents.empty()&&grids>=4)continue;
+        chosen=i;break;
+    }
+    if(!chosen){
+        if(std::all_of(w.alternatives.begin(),w.alternatives.end(),[](const auto& a){return a.done;}))
+            return w.route.state=State::Frontier;
+        return w.route.state=State::Pending;
+    }
+    auto& a=w.alternatives[*chosen];
+    w.alternative_cursor=(*chosen+1)%n;a.attempted=true;
+    w.focus_cursor=a.focus;w.active_focus=w.foci[a.focus];
+    const double wet_ceiling=w.ceiling; // immutable lower ceiling for this receipt
+    auto snapshot=[&](State state){
+        w.route.state=state;w.route.from=a.route.from;w.route.to=a.route.to;
+        w.route.probes=a.route.probes;w.route.ceiling=wet_ceiling;
+        w.endpoints_selected=a.route.initialized;
+        w.prior_route_probes=w.fast_probes+w.fallback_probes-a.route.probes;
+        return state;
     };
-    if(w.foci.empty()||w.focus_cursor>=w.foci.size())return w.route.state=State::Frontier;
-    w.active_focus=w.foci[w.focus_cursor];
-    if(w.route.state==State::Frontier)return State::Frontier;
-    if(!w.route.initialized){
-        if(!w.self_point){
-            w.self_point=g21_owner_wet_point(self,w.active_focus,ceiling,rev,sdf,cache,&w.endpoint_probes);
-            if(cache.pending_unknown())return w.route.state=State::Unknown;
-            if(cache.pending_budget())return w.route.state=State::Pending;
+    if(!a.route.initialized){
+        if(!a.self){
+            a.self=g21_owner_wet_point(self,w.active_focus,wet_ceiling,rev,sdf,cache,&w.endpoint_probes,a.deep);
+            if(cache.pending_unknown()||cache.pending_budget())return snapshot(cache.pending_unknown()?State::Unknown:State::Pending);
         }
-        if(!w.other_point){
-            w.other_point=g21_owner_wet_point(other,w.active_focus,ceiling,rev,sdf,cache,&w.endpoint_probes);
-            if(cache.pending_unknown())return w.route.state=State::Unknown;
-            if(cache.pending_budget())return w.route.state=State::Pending;
+        if(!a.other){
+            a.other=g21_owner_wet_point(other,w.active_focus,wet_ceiling,rev,sdf,cache,&w.endpoint_probes,a.deep);
+            if(cache.pending_unknown()||cache.pending_budget())return snapshot(cache.pending_unknown()?State::Unknown:State::Pending);
         }
-        if(!w.self_point||!w.other_point){
-            if(!w.self_point)++w.missing_self;
-            if(!w.other_point)++w.missing_other;
-            return next_focus();
+        if(!a.self||!a.other){
+            if(!a.self)++w.missing_self;
+            if(!a.other)++w.missing_other;
+            a.done=true;return snapshot(State::Pending);
         }
         std::vector<Vec3> preferred;
         if(saved_path)for(const auto& p:*saved_path){
-            if((p-w.active_focus).norm()<=1.0&&p.y<ceiling-r14::g20_cut_margin){
+            if((p-w.active_focus).norm()<=1.0&&p.y<wet_ceiling-r14::g20_cut_margin){
                 preferred.push_back(p);
-                if(preferred.size()>64)preferred.erase(preferred.begin());
+                if(preferred.size()>32)preferred.erase(preferred.begin());
             }else if(preferred.size()<2)preferred.clear();
             else break;
         }
-        w.route.start(*w.self_point,*w.other_point,ceiling,rev,std::move(preferred));
-        w.endpoints_selected=true;
+        if(preferred.size()<2&&a.deep){
+            // Descend in the owned column, cross at the deeper height,
+            // then rise in the other column. Every edge is SDF-proved.
+            const double y=std::min(a.self->y,a.other->y);
+            preferred={{a.self->x,y,a.self->z},{a.other->x,y,a.other->z}};
+        }
+        a.route.start(*a.self,*a.other,wet_ceiling,rev,std::move(preferred));
     }
-    const auto result=w.route.advance(rev,sdf,cache,280);
-    return result==State::Frontier?next_focus():result;
+    // Complete all simple alternatives before opening a 3D grid,
+    // including partially progressed direct/parent segments.
+    const bool simple_left=std::any_of(w.alternatives.begin(),w.alternatives.end(),
+        [](const auto& x){return !x.done&&!x.route.simple_done;});
+    const bool fallback=!first_pass&&a.route.simple_done&&(!simple_left||w.fast_turns>=2*n);
+    // At most four grids retain working memory. A pending UNKNOWN on
+    // one alternative does not prevent another from receiving a turn.
+    const auto before=a.route.probes;
+    const auto state=a.route.advance(rev,sdf,cache,fallback?280:96,fallback);
+    const auto delta=a.route.probes-before;
+    if(fallback){++w.fallback_turns;w.fallback_probes+=delta;}
+    else{++w.fast_turns;w.fast_probes+=delta;}
+    if(state==State::Connected){
+        w.proof_kind=fallback?"LOCAL_GRID":"LOCAL_SEGMENT";
+        w.prior_route_probes=w.fast_probes+w.fallback_probes-a.route.probes;
+        w.route=std::move(a.route);w.endpoints_selected=true;
+        w.alternatives.clear();return State::Connected;
+    }
+    if(state==State::Frontier){a.done=true;a.route.parents.clear();a.route.radii.clear();a.route.queue.clear();}
+    return snapshot(state==State::Unknown?State::Unknown:State::Pending);
 }
 
 // Joint work remains private until the existing coverage and mass guards
@@ -885,6 +946,8 @@ public:
     const MotionCore& motion()const{return motion_;}
     void configure_retention(RetentionConfig config){motion_.configure_retention(config);}
     const std::map<Id,Basin>& basins()const{return basins_;}
+    const std::deque<G21RelayBirth>& relay_births()const{return relay_births_;}
+    const std::map<Id,std::vector<std::array<double,3>>>& spill_paths()const{return spill_outlet_paths_;}
     const Id& primary_id()const{return primary_id_;}
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
@@ -3737,11 +3800,16 @@ private:
             const auto path=spill_outlet_paths_.find(id);
             if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
             const auto& chain=path->second;
-            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
-            const Vec3 from{a[0],mouth.exit.y,a[2]},to{z[0],mouth.exit.y,z[2]};
+            const Vec3 from=mouth.throat,to=mouth.exit;
+            const Vec3 outward=normalized_or(to-from,normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
-                return crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)&&
-                    !inside_connected(basin,candidate.position_m,0.8);
+                const auto delta=candidate.position_m-to;
+                // An operational lip is not necessarily the terminal
+                // exterior witness. Require oriented local crossing and
+                // non-overlap with the installed source geometry.
+                return dot(delta,outward)>0.12&&
+                    !inside_connected(basin,candidate.position_m,0.8)&&
+                    candidate.position_m.y-candidate.half_axes_m.y<=receiver.head()+.002;
             };
             auto counted=[&](Vec3 p,std::uint64_t revision){
                 ++basin.relay_sdf_queries;return sample(p,revision);
@@ -3762,7 +3830,24 @@ private:
                     ++basin.relay_count;++result.relayed;
                     result.relayed_litres=add_exact(result.relayed_litres,litres);
                 }
-                confirmed_departure_.insert(receipt.departure_id);
+                // Actual departure still requires the older, independent
+                // exterior witness. Local birth is not itself that proof.
+                const bool departed=crossed_exterior_witness(chain,receipt.birth,receipt.axes);
+                if(departed)confirmed_departure_.insert(receipt.departure_id);
+                else confirmed_departure_.erase(receipt.departure_id);
+                G21RelayBirth sample_birth;
+                sample_birth.owner=basin.id;sample_birth.mouth=id;sample_birth.revision=rev;
+                sample_birth.parcel=receipt.departure_id;sample_birth.litres=litres;
+                sample_birth.sill=mouth.sill_m;sample_birth.throat=from;sample_birth.exit=to;
+                sample_birth.birth=receipt.birth;sample_birth.axes=receipt.axes;sample_birth.velocity=receipt.velocity;
+                sample_birth.head=receiver.head();sample_birth.departed=departed;
+                sample_birth.longitudinal=dot(receipt.birth-to,outward);
+                sample_birth.lateral=std::hypot(receipt.birth.x-to.x-outward.x*sample_birth.longitudinal,
+                    receipt.birth.z-to.z-outward.z*sample_birth.longitudinal);
+                sample_birth.exterior={chain.back()[0],chain.back()[1],chain.back()[2]};
+                if(relay_births_.size()>=32)relay_births_.pop_front();
+                relay_births_.push_back(std::move(sample_birth));
+                ++survey_reasons_["g21_relay_local_birth"];
                 ++survey_reasons_["g21_relay_accepted"];
                 return litres;
             }
@@ -3821,11 +3906,12 @@ private:
             o.throat={e[0],proof.flow_y,e[2]};o.exit={e[3],proof.flow_y,e[5]};
             o.outward=normalized_or(o.exit-o.throat);o.area_m2=proof.flow_area_m2;
             o.weir_width_m=proof.flow_width_m;o.wet_connection_certified=true;
-            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
-            const Vec3 from{a[0],proof.flow_y,a[2]},to{z[0],proof.flow_y,z[2]};
+            const Vec3 from=o.throat,to=o.exit;
             auto exterior=[&](const Parcel& p){
-                return crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
-                    !inside_connected(candidate,p.position_m,.8);
+                return dot(p.position_m-to,o.outward)>0.12&&
+                    crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
+                    !inside_connected(candidate,p.position_m,.8)&&
+                    p.position_m.y-p.half_axes_m.y<=head+.002;
             };
             // Bound by representation geometry, not hydraulic Q. One
             // proven placement per mouth in this atomic topology event.
@@ -4062,6 +4148,7 @@ private:
     std::uint64_t remapped_basins_=0;
     std::set<Id> known_outlets_;
     std::map<Id,std::vector<std::array<double,3>>> spill_outlet_paths_;
+    std::deque<G21RelayBirth> relay_births_;
     std::map<std::tuple<std::int32_t,std::int32_t,std::int32_t,
                         std::uint64_t>,std::uint64_t>
         last_survey_tick_;

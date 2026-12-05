@@ -187,7 +187,7 @@ struct MotionReport {
     std::size_t reservoir_ticks=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
-struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;};
+struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
 struct TopologyRelease {Id debit;Opening mouth;Parcel parcel;};
 class MotionCore {
 public:
@@ -1047,7 +1047,7 @@ public:
         occupied.insert(candidate);
         MotionState reset;reset.last_relay_tick=motion_tick_;
         states_.insert_or_assign(candidate.id,std::move(reset));
-        if(receipt)*receipt={candidate.litres,candidate.id};
+        if(receipt)*receipt={candidate.litres,candidate.id,candidate.position_m,candidate.half_axes_m,candidate.velocity_mps};
         if(topology_remap){runtime.topology_remap_litres=total;++runtime.topology_remap_parcels;}
         else{runtime.relay_litres=total;++runtime.relayed_parcels;}
         return RelayState::Accepted;
@@ -1123,6 +1123,8 @@ public:
         };
         auto positions=[&](Vec3 axes){
             if(record(trial(axes,0.0,0.0)))return true;
+            if(to.y-axes.y>head+.002&&record(trial(axes,0.0,
+                std::min(.3,to.y-axes.y-head))))return true;
             // Extend only on a known, SDF-proved local outlet trajectory.
             // A lower pose can use real drop, never an invented pressure.
             if(entrance&&*entrance!=GeometryState::Free)return false;

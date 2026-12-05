@@ -56,7 +56,7 @@ struct G21WetRoute {
     static constexpr std::array<double,3> spacings={.125,.0625,.03125};
     static constexpr std::size_t max_nodes=8192;
     int refinement=0;
-    bool initialized=false,direct=true;
+    bool initialized=false,direct=true,simple_done=false;
     std::size_t preferred_edge=0;
     double preferred_clearance=std::numeric_limits<double>::infinity();
     G21WetSegment segment;
@@ -105,7 +105,7 @@ struct G21WetRoute {
     }
     template<class Sampler>
     G21WetState advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
-                        std::size_t work=280){
+                        std::size_t work=280,bool allow_grid=true){
         if(!initialized||rev!=revision)return state=G21WetState::Stale;
         if(state==G21WetState::Connected||state==G21WetState::Frontier||state==G21WetState::Stale)
             return state;
@@ -139,6 +139,8 @@ struct G21WetRoute {
             }else return pause(result);
         }
         if(!preferred.empty())return finish(G21WetState::Pending);
+        simple_done=true;
+        if(!allow_grid)return finish(G21WetState::Pending);
         if(parents.empty())begin_grid();
         constexpr std::array<Key,6> dirs={Key{1,0,0},Key{-1,0,0},Key{0,1,0},
             Key{0,-1,0},Key{0,0,1},Key{0,0,-1}};
@@ -189,6 +191,12 @@ struct G21WetRoute {
 // Identity and geometry stamps belong to the owner-resolution work, not
 // to the terrain cache. A connected route is reusable only under its
 // original wet ceiling (or a higher actual ceiling).
+struct G21WetAlternative {
+    std::size_t focus=0;
+    bool deep=false,done=false,attempted=false;
+    std::optional<Vec3> self,other;
+    G21WetRoute route;
+};
 struct G21OwnerWetWork {
     G21WetRoute route;
     std::uint64_t self_generation=0,other_generation=0,revision=0;
@@ -198,6 +206,9 @@ struct G21OwnerWetWork {
     std::vector<Vec3> foci;
     std::size_t focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0,prior_route_probes=0;
     std::optional<Vec3> self_point,other_point;
+    std::vector<G21WetAlternative> alternatives;
+    std::size_t alternative_cursor=0,fast_turns=0,fallback_turns=0,fast_probes=0,fallback_probes=0;
+    std::string proof_kind="PENDING";
 };
 
 inline const char* g21_wet_state_name(G21WetState s){

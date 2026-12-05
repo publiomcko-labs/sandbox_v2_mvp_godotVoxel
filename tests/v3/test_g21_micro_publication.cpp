@@ -520,7 +520,9 @@ struct G21RuntimeFixture {
             cache.next_frame(1800);
             state=g21_local_owner_wet(a,b,{3.,.101,0},.10,7,sdf,cache,work);
         }
-        assert(work.foci.size()>1&&work.missing_self>0&&work.focus_cursor>0);
+        assert(work.foci.size()>1);
+        assert(std::hypot(work.foci.front().x-1.875,work.foci.front().z)<.2);
+        if(!dry)assert(work.proof_kind=="LOCAL_SEGMENT"&&work.fallback_probes==0);
         assert(work.endpoint_probes>0);
         if(dry)assert(state==r14::G21WetState::Frontier&&work.route.witness.empty());
         else assert(state==r14::G21WetState::Connected&&work.route.passage_upper<.10&&work.route.section_radius>0);
