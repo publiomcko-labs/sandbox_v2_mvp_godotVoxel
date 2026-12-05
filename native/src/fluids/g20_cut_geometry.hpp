@@ -386,6 +386,7 @@ struct G20PhysicalPath {
     std::vector<std::array<double,3>> path;
     std::array<double,6> saddle{},exit{};
     std::optional<G20OwnerBoundary> receiving_owner;
+    double owner_route_clearance=0;
 };
 
 struct G20Exterior {
@@ -535,8 +536,23 @@ std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& w
             while(after+1<work.path.size()&&(work.path[after]-work.path[k]).norm()<.10)++after;
             if((work.path[k]-work.path[before]).norm()>.04&&
                (work.path[after]-work.path[k]).norm()>.04){
+                // Rank alternate witnesses on the SAME crest by their
+                // known raised-route clearance. This selects a usable
+                // centreline, not a higher hydraulic threshold.
+                double quality=0;
+                for(double rise:{.14,.20,.30,.40}){
+                    double clearance=std::numeric_limits<double>::infinity();
+                    for(auto at:work.path){
+                        at.y=work.crest+rise;
+                        const auto d=cache.at(at,rev,sdf);
+                        if(!d)return std::nullopt;
+                        clearance=std::min(clearance,*d);
+                        if(clearance<=g20_cut_margin)break;
+                    }
+                    quality=std::max(quality,clearance);
+                }
                 G20PhysicalPath result;
-                result.receiving_owner=hit;
+                result.receiving_owner=hit;result.owner_route_clearance=quality;
                 auto& proof=result.proof;
                 proof.accepted=true;proof.reason="G21_SDF_OWNER_DIRECTIONAL_DROP";
                 proof.sill_m=work.crest;proof.drop_m=work.crest-work.beds.back();
@@ -775,7 +791,15 @@ struct G20Geometry {
                 const double dx=(e[0]+e[3]-p[0]-p[3])*0.5;
                 const double dz=(e[2]+e[5]-p[2]-p[5])*0.5;
                 if(std::hypot(dx,dz)<1.25){
-                    if(path->proof.sill_m<prior.proof.sill_m)prior=*path;
+                    // Preserve the lower independent physical crest.
+                    // For matching owner-facing crests, prefer a wider
+                    // measured centreline over a near-bank BFS artefact.
+                    const double delta=path->proof.sill_m-prior.proof.sill_m;
+                    const bool same_owner=path->receiving_owner&&prior.receiving_owner&&
+                        path->receiving_owner->owner==prior.receiving_owner->owner;
+                    if(delta<-.001||(same_owner&&std::abs(delta)<=.001&&
+                        path->owner_route_clearance>prior.owner_route_clearance+1e-7)||
+                        (!same_owner&&delta<0))prior=*path;
                     duplicate=true;break;
                 }
             }
