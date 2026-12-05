@@ -299,6 +299,90 @@ bool g21_known_wet_line(Vec3 a,Vec3 b,std::uint64_t rev,Sampler&& sdf,r14::Revis
     }
     return false;
 }
+// Select a real wet sample from the installed owner lattice near the
+// disputed face. The anchor can be many metres away and is not the
+// interface. No projected/dry clearance layer qualifies as an endpoint.
+template<class Sampler>
+std::optional<Vec3> g21_owner_wet_point(const Basin& b,Vec3 focus,double ceiling,
+        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache){
+    if(b.revision!=rev||!b.geometry.certified()||!b.g20.initialized||
+       !std::isfinite(ceiling)||!focus.finite()||b.spacing_m<=0)return std::nullopt;
+    const double top=std::min({ceiling,b.geometry.top_m,
+        b.geometry.physical_sill?b.geometry.spill_head_m:b.geometry.top_m});
+    const double spacing=b.spacing_m;
+    const int cx=static_cast<int>(std::llround((focus.x-b.anchor.x)/spacing));
+    const int cz=static_cast<int>(std::llround((focus.z-b.anchor.z)/spacing));
+    using Candidate=std::pair<double,Vec3>;
+    std::vector<Candidate> points;
+    double low=b.geometry.bottom_m;
+    for(std::size_t i=0;i<b.geometry.slices.size();++i){
+        const double high=std::min(top,b.geometry.slices[i].head);
+        if(high>low+.004&&high>=top-.375){
+            const double y=high-std::min(.025,(high-low)*.5);
+            for(int x=cx-2;x<=cx+2;++x)for(int z=cz-2;z<=cz+2;++z){
+                if(!b.connected_index.contains({x,static_cast<int>(i),z}))continue;
+                const Vec3 p{b.anchor.x+x*spacing,y,b.anchor.z+z*spacing};
+                if(std::hypot(p.x-focus.x,p.z-focus.z)>.8)continue;
+                points.emplace_back((p-focus).norm(),p);
+            }
+        }
+        low=b.geometry.slices[i].head;
+        if(low>=top)break;
+    }
+    std::stable_sort(points.begin(),points.end(),[](const Candidate& a,const Candidate& z){return a.first<z.first;});
+    for(const auto& [distance,p]:points){
+        (void)distance;
+        const auto v=cache.at(p,rev,sdf);
+        if(!v)return std::nullopt;
+        if(*v>r14::g20_cut_margin)return p;
+    }
+    return std::nullopt;
+}
+
+template<class Sampler>
+r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 focus,
+        double ceiling,std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,
+        r14::G21OwnerWetWork& w,const r14::G20Flood* flood=nullptr,
+        const r14::G20OwnerEdge* face=nullptr){
+    using State=r14::G21WetState;
+    if(self.revision!=rev||other.revision!=rev)return State::Stale;
+    const bool changed=w.revision!=rev||w.self_generation!=self.surface_generation||
+        w.other_generation!=other.surface_generation||ceiling<w.ceiling-1e-9||
+        (focus-w.focus).norm()>.05||
+        (w.route.state==State::Frontier&&ceiling>w.ceiling+.01);
+    if(changed||!w.route.initialized){
+        w=r14::G21OwnerWetWork{};
+        w.revision=rev;w.self_generation=self.surface_generation;w.other_generation=other.surface_generation;
+        w.ceiling=ceiling;w.focus=focus;
+        const auto a=g21_owner_wet_point(self,focus,ceiling,rev,sdf,cache);
+        if(cache.pending_unknown())return State::Unknown;
+        if(cache.pending_budget())return State::Pending;
+        const auto b=g21_owner_wet_point(other,focus,ceiling,rev,sdf,cache);
+        if(cache.pending_unknown())return State::Unknown;
+        if(cache.pending_budget())return State::Pending;
+        if(!a||!b){
+            w.route.initialized=true;w.route.revision=rev;
+            w.route.state=State::Frontier;return State::Frontier;
+        }
+        std::vector<Vec3> preferred;
+        // Reuse the local portion of the owner-aware parent chain. The
+        // whole route, including connectors to both actual wet samples,
+        // is reproved by the same adaptive SDF cursor below the wet cap.
+        if(flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
+            const auto path=flood->path(face->edge);
+            for(const auto& p:path){
+                if((p-focus).norm()<=1.0&&p.y<ceiling-r14::g20_cut_margin){
+                    preferred.push_back(p);
+                    if(preferred.size()>64)preferred.erase(preferred.begin());
+                }else if(preferred.size()<2)preferred.clear();
+                else break;
+            }
+        }
+        w.route.start(*a,*b,ceiling,rev,std::move(preferred));
+    }
+    return w.route.advance(rev,sdf,cache,280);
+}
+
 template<class Sampler>
 bool g21_wet_domain_covered(const Basin& old,double old_head,
         const sandbox::fluids::DomainCertificate& cert,Vec3 anchor,double spacing,
@@ -1595,6 +1679,7 @@ public:
                 if(path.receiving_owner&&!current(*path.receiving_owner,path.proof.sill_m))stale=true;
             if(stale){
                 geom.discard_owner_bracket();
+                progress.wet_routes.clear();
                 progress.spill=r14::G20SpillWork{};
                 basin.publication_block.reset();
                 ++survey_reasons_["g21_owner_front_revision_resume"];
@@ -1611,7 +1696,8 @@ public:
             // discrepant lattice with the finer edge proof. The installed
             // curves remain authoritative until the transaction below.
             const bool owner_contact_ready=geom.search.owner_refined();
-            if(owner_contact_ready&&geom.unresolved_owner&&!progress.owner_recovery){
+            bool wet_work_pending=false;
+            if(owner_contact_ready&&geom.unresolved_owner&&(!progress.owner_recovery||!progress.owner_union_target)){
                 const auto face=*geom.unresolved_owner;
                 const auto it=basins_.find(face.receipt.owner);
                 if(it!=basins_.end()&&current(face.receipt,std::numeric_limits<double>::infinity())&&
@@ -1627,7 +1713,19 @@ public:
                         wet=g21_known_wet_line({basin.anchor.x,y,basin.anchor.z},
                             {other.anchor.x,y,other.anchor.z},revision,sample,r14_shared_cache_);
                     }
-                    if(!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                    // Near heads are eligible for local wet investigation;
+                    // they do not raise the SDF ceiling or force a merge.
+                    if(!wet&&r14::g21_near_equal_heads(receiver.head(),target.head())&&
+                       !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                        auto& work=progress.wet_routes[other.id];
+                        const auto state=g21_local_owner_wet(basin,other,face.receipt.target,common,
+                            revision,sample,r14_shared_cache_,work,&geom.trial,&face);
+                        wet=state==r14::G21WetState::Connected;
+                        wet_work_pending=state==r14::G21WetState::Pending||state==r14::G21WetState::Unknown;
+                        ++survey_reasons_[std::string("g21_local_wet_")+r14::g21_wet_state_name(state)];
+                    }
+                    if(!wet_work_pending&&(!progress.owner_recovery||wet)&&
+                       !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
                         const auto& bed=(wet&&other.bottom_m<basin.bottom_m)?other:basin;
                         const auto found_floor=r14::g20_column_floor(bed.anchor+Vec3{0,.025,0},
                             revision,sample,r14_shared_cache_);
@@ -1641,7 +1739,9 @@ public:
                             if(!seed&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown())
                                 seed=r14::g20_formation_seed(history,std::nullopt,revision,sample,r14_shared_cache_,.05);
                             if(seed){
+                                auto wet_routes=std::move(progress.wet_routes);
                                 progress=r14::G20RuntimeCertificate{};
+                                progress.wet_routes=std::move(wet_routes);
                                 progress.forced_formation_seed=*seed;progress.owner_recovery=true;
                                 if(wet)progress.owner_union_target=face.receipt;
                                 basin.publication_block.reset();
@@ -1696,6 +1796,7 @@ public:
             const bool real_receipt=(survey.certified()||(progress.owner_recovery&&survey.retained_certified()))&&cert.certified()&&
                 progress.geometry.closed.node_count()>0&&!cert.virtual_partition;
             std::optional<G20OverlapWitness> overlap_witness;
+            std::map<Id,G20OverlapWitness> overlap_witnesses;
             if(strict_extension || (survey.certified()&&same_prefix)||real_receipt)for(const auto& [other,owned]:basins_){
                 G20OverlapWitness overlap;
                 if(other==bid||!g20_domains_overlap(cert,survey.spacing_m,owned.geometry,owned.spacing_m,
@@ -1717,6 +1818,7 @@ public:
                 }
                 overlaps_owner=true;
                 if(!overlap_witness)overlap_witness=overlap;
+                overlap_witnesses.emplace(other,overlap);
                 rejected.blockers.emplace(other,std::make_pair(owned.surface_generation,above));
             }
             if(overlaps_owner)++survey_reasons_["g20_capacity_overlap_pending"];
@@ -1726,7 +1828,7 @@ public:
             // submerged connection, and sufficient capacity for both masses.
             // Retain the lower proven exterior sill, never sum old curves.
             std::vector<Id> joined;
-            bool replacement=false,proof_pending=false;
+            bool replacement=false,proof_pending=wet_work_pending;
             if(real_receipt&&(overlaps_owner||progress.owner_recovery)&&
                (!cert.physical_sill||spill_ready)&&!basin.geometry.virtual_partition&&
                !g20_merged_patches_.contains(bid)&&basin.revision==revision){
@@ -1765,9 +1867,19 @@ public:
                         if(head<=floor+.004){eligible=false;break;}
                         const double y=head-std::min(.01,(head-floor)*.5);
                         eligible=g21_wet_domain_covered(old,mass.head(),cert,anchor,survey.spacing_m,
-                            revision,sample,r14_shared_cache_)&&
-                            g21_known_wet_line({basin.anchor.x,y,basin.anchor.z},
-                                {old.anchor.x,y,old.anchor.z},revision,sample,r14_shared_cache_);
+                            revision,sample,r14_shared_cache_);
+                        if(!eligible)break;
+                        eligible=g21_known_wet_line({basin.anchor.x,y,basin.anchor.z},
+                            {old.anchor.x,y,old.anchor.z},revision,sample,r14_shared_cache_);
+                        if(!eligible&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                            auto& work=progress.wet_routes[other];
+                            const auto focus=work.route.initialized?work.focus:overlap_witnesses.at(other).owner;
+                            const auto state=g21_local_owner_wet(basin,old,focus,head,revision,sample,
+                                r14_shared_cache_,work);
+                            eligible=state==r14::G21WetState::Connected;
+                            proof_pending=proof_pending||state==r14::G21WetState::Pending||state==r14::G21WetState::Unknown;
+                            ++survey_reasons_[std::string("g21_final_wet_")+r14::g21_wet_state_name(state)];
+                        }
                     }
                     if(eligible){
                         overlaps_owner=false;compatible=true;replacement=true;
@@ -1776,7 +1888,7 @@ public:
                 }else eligible=false;
                 if(!eligible){
                     joined.clear();
-                    proof_pending=r14_shared_cache_.pending_budget()||r14_shared_cache_.pending_unknown();
+                    proof_pending=proof_pending||r14_shared_cache_.pending_budget()||r14_shared_cache_.pending_unknown();
                 }
             }
             // An immutable terminal overlap may be a shifted-lattice false
@@ -1889,7 +2001,7 @@ public:
                     basin.publication_block=std::move(rejected);
                 }else if((owner_contact_ready||progress.owner_recovery)&&
                          progress.geometry.search.owner_refined()&&progress.geometry.unresolved_owner&&
-                         !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                         !proof_pending&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
                     // A newly refined contact must receive one resolution
                     // turn before its immutable refusal can be suspended.
                     const auto& hit=progress.geometry.unresolved_owner->receipt;
@@ -1901,6 +2013,10 @@ public:
                         basin.publication_block=std::move(rejected);
                     }
                 }
+                if(wet_work_pending)basin.r14_status="PENDING_G21_LOCAL_WET_WORK";
+                else if(progress.geometry.search.owner_refined()&&!progress.wet_routes.empty()&&
+                    progress.wet_routes.begin()->second.route.state==r14::G21WetState::Frontier)
+                    basin.r14_status="PENDING_G21_LOCAL_WET_FRONTIER";
                 basin.g20=g20_last_cut_;
                 basin.g20.state=basin.r14_status;
                 basin.g20.physical_sill=basin.geometry.physical_sill;

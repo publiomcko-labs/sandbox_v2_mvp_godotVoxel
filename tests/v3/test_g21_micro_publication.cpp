@@ -436,6 +436,51 @@ struct G21RuntimeFixture {
             <<" state="<<left.r14_status<<" ledger=1"<<std::endl;
         return separated;
     }
+    static bool existing_owner_far_wet_route(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,p.x+.25,3.25-p.x,.24-std::abs(p.z),.30-p.y});
+        };
+        auto a=retained("left",0,0,.10,70);
+        auto b=retained("right",3.,0,.10887,56);
+        a.geometry.slices[0].centers_xz={{0,0},{.375,0},{.75,0},{1.125,0},{1.5,0}};
+        b.geometry.slices[0].centers_xz={{1.875,0},{2.25,0},{2.625,0},{3.,0}};
+        index_certified_basin(a);index_certified_basin(b);
+        insert(w,std::move(a),70);insert(w,std::move(b),56);
+        w.g21_update_owner_index("left");w.g21_update_owner_index("right");
+        const auto& left=w.basins_.at("left");
+        const auto& right=w.basins_.at("right");
+        r14::RevisionCache cache(7);cache.next_frame(1800);
+        assert(!g21_known_wet_line({0,.08,0},{3.,.08,0},7,sdf,cache));
+        r14::G21OwnerWetWork work;
+        auto state=r14::G21WetState::Pending;
+        for(int n=0;n<100&&state==r14::G21WetState::Pending;++n){
+            cache.next_frame(1800);
+            state=g21_local_owner_wet(left,right,{1.875,.101,0},.10,7,sdf,cache,work);
+        }
+        assert(state==r14::G21WetState::Connected);
+        assert(work.route.from.x>=1.125&&work.route.to.x<=2.625);
+        assert(work.route.passage_upper<.10&&work.route.section_radius>0);
+        assert(w.core_.audit("hydro:water").exact());
+        // Inject a refined contact after the old one-shot lattice retry.
+        // The actual owner-demand scheduler must be allowed a resolution
+        // turn despite owner_recovery already being true.
+        r14::G20RuntimeCertificate progress;progress.revision=7;progress.selected=true;
+        progress.owner_recovery=true;progress.geometry.initialize(left.anchor,0,7);
+        progress.geometry.search.closed_cm=10;progress.geometry.search.owner_cm=11;
+        progress.geometry.search.target_cm=11;
+        r14::G20OwnerBoundary receipt{"right",7,right.surface_generation,
+            {1.875,.101,0},0,.10887,.10887,0,.10887,true,true};
+        progress.geometry.unresolved_owner=r14::G20OwnerEdge{{{0,0,0},{0,0,0}},receipt,false};
+        w.g20_owner_progress_.emplace("left",std::move(progress));
+        for(int n=0;n<100&&!w.survey_reasons().contains("g21_owner_partial_union_started");++n)
+            assert(w.step(.05,7,sdf).ledger_exact);
+        const bool started=w.survey_reasons().contains("g21_owner_partial_union_started");
+        std::cout<<"G21_FAR_OWNER_LOCAL_WET started="<<started<<" ledger=1"<<std::endl;
+        return started;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -615,6 +660,7 @@ int main(){
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
+    const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route();
     const bool separated=G21RuntimeFixture::existing_owner_separated_lattice();
     const bool unknown=G21RuntimeFixture::owner_unknown_resume();
     const bool node_limit=G21RuntimeFixture::existing_owner_node_limit();
@@ -627,6 +673,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!partial_union||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

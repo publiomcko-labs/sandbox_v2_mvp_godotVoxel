@@ -34,7 +34,7 @@ struct G21WetSegment {
             // tolerance of head equalization never changes this ceiling.
             const double safe=std::min(*d-g20_cut_margin,ceiling-p.y-g20_cut_margin);
             if(safe<=1e-9)return G21WetEdgeState::Blocked;
-            clearance=std::min(clearance,safe);
+            clearance=std::min(clearance,safe*.2);
             if(travelled>=length-1e-9)return G21WetEdgeState::Free;
             travelled=std::min(length,travelled+std::min(.025,safe*.8));
         }
@@ -185,5 +185,26 @@ struct G21WetRoute {
         return finish(G21WetState::Pending);
     }
 };
+
+// Identity and geometry stamps belong to the owner-resolution work, not
+// to the terrain cache. A connected route is reusable only under its
+// original wet ceiling (or a higher actual ceiling).
+struct G21OwnerWetWork {
+    G21WetRoute route;
+    std::uint64_t self_generation=0,other_generation=0,revision=0;
+    double ceiling=0;
+    Vec3 focus{};
+};
+
+inline const char* g21_wet_state_name(G21WetState s){
+    switch(s){
+        case G21WetState::Pending:return "PENDING_BUDGET";
+        case G21WetState::Unknown:return "UNKNOWN";
+        case G21WetState::Stale:return "STALE";
+        case G21WetState::Frontier:return "PENDING_FRONTIER";
+        case G21WetState::Connected:return "WET_CONNECTED";
+    }
+    return "UNKNOWN";
+}
 
 } // namespace sandbox::rpl::r14

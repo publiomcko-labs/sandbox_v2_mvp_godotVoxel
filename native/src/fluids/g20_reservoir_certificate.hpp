@@ -2,6 +2,7 @@
 // G20.2 bridge from revisioned SDF geometry to reservoir certificates.
 // No owner, volume debit, terrain edit or hydraulic transfer occurs here.
 #include "g20_cut_geometry.hpp"
+#include "g21_wet_route.hpp"
 #include <chrono>
 
 namespace sandbox::rpl::r14 {
@@ -432,6 +433,7 @@ struct G20RuntimeCertificate {
     std::optional<Vec3> forced_formation_seed;
     bool owner_recovery=false;
     std::optional<G20OwnerBoundary> owner_union_target;
+    std::map<Id,G21OwnerWetWork> wet_routes;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
