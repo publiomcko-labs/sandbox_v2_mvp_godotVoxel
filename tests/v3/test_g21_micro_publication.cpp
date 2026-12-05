@@ -178,6 +178,17 @@ struct G21RuntimeFixture {
                  <<" mobile="<<w.core_.audit("hydro:water").parcels
                  <<" already_owned="<<(w.survey_reasons().contains("already_owned")?w.survey_reasons().at("already_owned"):0)
                  <<" ledger=1"<<std::endl;
+        if(!formed){
+            const auto& cut=w.g20_last_cut();
+            std::cout<<"G21_FORMATION_LATTICE_DIAG anchor="<<cut.anchor.x<<","<<cut.anchor.y<<","<<cut.anchor.z
+                     <<" cap="<<cut.capacity_litres<<" state="<<cut.state<<" seed="<<cut.seed_reason<<std::endl;
+            for(const auto& [reason,count]:w.survey_reasons())std::cout<<reason<<"="<<count<<" ";
+            std::cout<<std::endl;
+            for(const auto& [key,conflict]:w.g21_formation_conflicts()){
+                (void)key;std::cout<<"G21_LATTICE_CONFLICT "<<conflict.overlap.candidate.x<<","<<conflict.overlap.candidate.z
+                    <<" vs "<<conflict.overlap.owner.x<<","<<conflict.overlap.owner.z<<std::endl;
+            }
+        }
         if(formed){
             assert(w.survey_reasons().at(stale?"g21_formation_current_reanchor":"g21_formation_lattice_reanchor")==1);
             const auto& other=w.basins_.at("neighbor");
