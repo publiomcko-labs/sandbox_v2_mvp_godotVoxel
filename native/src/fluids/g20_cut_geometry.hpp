@@ -340,15 +340,15 @@ struct G20Flood {
                     // connection must be known air. A solid-separated cave
                     // is not an interface. True disputed prisms remain
                     // unresolved even if their sample centres are separated.
-                    const auto air=g20_owner_segment(q,hit.target,rev,sdf,cache);
-                    if(!air)return false;
-                    if(!*air&&!hit.prism_overlap)continue;
+                    const auto connection=g20_owner_segment(q,hit.target,rev,sdf,cache);
+                    if(!connection)return false;
+                    if(!*connection&&!hit.prism_overlap)continue;
                     const auto found=std::find_if(owner_frontier.begin(),owner_frontier.end(),
                         [&](const G20OwnerEdge& e){
                             return e.receipt.owner==hit.owner&&g20_same_cell(e.edge.first,c)&&
                                 g20_same_cell(e.edge.second,n);
                         });
-                    if(found==owner_frontier.end())owner_frontier.push_back({{c,n},hit,*air});
+                    if(found==owner_frontier.end())owner_frontier.push_back({{c,n},hit,*connection});
                     blocked=true;
                 }
             }
@@ -555,6 +555,8 @@ std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& w
                 result.receiving_owner=hit;result.owner_route_clearance=quality;
                 auto& proof=result.proof;
                 proof.accepted=true;proof.reason="G21_SDF_OWNER_DIRECTIONAL_DROP";
+                proof.receiving_owner=hit.owner;proof.receiving_generation=hit.generation;
+                proof.receiving_revision=hit.revision;proof.receiving_head_m=hit.head;
                 proof.sill_m=work.crest;proof.drop_m=work.crest-work.beds.back();
                 proof.bed_m=work.beds;proof.profile_length_m=0;
                 const auto a=work.path[before],b=work.path[k],e=work.path[after];
@@ -741,6 +743,7 @@ struct G20Geometry {
     G20Exterior open_exterior,open_owner_exterior;
     std::optional<G20OwnerEdge> unresolved_owner;
     std::size_t owner_contact_cuts=0;
+    bool owner_recheck_pending=false;
     std::vector<G20PhysicalPath> open_paths,certified_mouths;
     bool open_paths_complete=false;
     std::uint64_t revision=0;
@@ -769,7 +772,7 @@ struct G20Geometry {
            closed.radius<=open_trial.radius)return;
         const int upper=search.open_cm;
         discard_open_proof();
-        search.open_cm=-1;
+        search.open_cm=-1;search.owner_cm=-1;unresolved_owner.reset();
         search.target_cm=upper;
         ++exterior_radius_rechecks;
     }
@@ -886,7 +889,10 @@ struct G20Geometry {
             // Every other front was investigated. The disputed edge is
             // neither a rock wall nor a physical open cut. Find the last
             // disjoint lower prefix without authorizing a fictitious sill.
-            unresolved_owner=trial.owner_frontier.front();++owner_contact_cuts;
+            const auto preferred=std::find_if(trial.owner_frontier.begin(),trial.owner_frontier.end(),
+                [](const G20OwnerEdge& face){return face.receipt.prism_overlap&&face.known_connection;});
+            unresolved_owner=preferred==trial.owner_frontier.end()?trial.owner_frontier.front():*preferred;
+            ++owner_contact_cuts;
             last=CutVerdict::OwnerContact;search.observe(last);active_cm=0;return last;
         }
         if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256){

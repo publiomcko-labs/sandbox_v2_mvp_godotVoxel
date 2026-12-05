@@ -607,6 +607,7 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["owner_contact_cuts"]=static_cast<int64_t>(cut.owner_contact_cuts);
     d["owner_lookups"]=static_cast<int64_t>(cut.owner_lookups);
     d["owner_path_proved"]=cut.owner_path_proved;
+    d["owner_contact_known"]=cut.owner_contact_known;
     d["owner_passage_m"]=cut.owner_passage_m;
     if(cut.owner_boundary){
         const auto& face=*cut.owner_boundary;

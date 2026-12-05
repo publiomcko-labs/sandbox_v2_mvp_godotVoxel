@@ -31,6 +31,7 @@ struct G20ContactEvidence {
 struct G20PublicationBlock {
     std::uint64_t revision=0,generation=0;
     std::map<Id,std::pair<std::uint64_t,bool>> blockers;
+    std::map<Id,double> blocker_heads;
 };
 struct Basin {
     Id id;
@@ -921,7 +922,8 @@ public:
                     if(found==basins_.end()){unchanged=false;break;}
                     const auto& stored=core_.reservoir(other);
                     const bool above=stored.litres>g21_retention_limit(found->second,stored);
-                    if(found->second.surface_generation!=stamp.first||above!=stamp.second||dirty_basins_.contains(other)){
+                    if(found->second.surface_generation!=stamp.first||above!=stamp.second||dirty_basins_.contains(other)||
+                       (block.blocker_heads.contains(other)&&std::abs(stored.head()-block.blocker_heads.at(other))>.01)){
                         unchanged=false;break;
                     }
                 }
@@ -1570,8 +1572,89 @@ public:
             auto& basin=basins_.at(bid);
             const auto& receiver=core_.reservoir(bid);
             r14_shared_cache_.next_frame(1800);
+            // Owner certificates may change independently of the SDF.
+            // A stored neighbour witness is invalid when its generation
+            // changes or its waterline crosses the controlling passage.
+            auto current=[&](const r14::G20OwnerBoundary& hit,double sill){
+                const auto found=basins_.find(hit.owner);
+                return found!=basins_.end()&&found->second.revision==revision&&
+                    hit.revision==revision&&found->second.surface_generation==hit.generation&&
+                    !dirty_basins_.contains(hit.owner)&&
+                    (!std::isfinite(sill)||core_.reservoir(hit.owner).head()<=sill-.01);
+            };
+            auto& geom=progress.geometry;
+            bool stale=false;
+            if(geom.unresolved_owner&&!current(geom.unresolved_owner->receipt,
+                std::numeric_limits<double>::infinity()))stale=true;
+            for(const auto* flood:{&geom.trial,&geom.open_trial})
+                for(const auto& face:flood->owner_frontier)
+                    if(face.receipt.usable&&!current(face.receipt,
+                        std::numeric_limits<double>::infinity())){stale=true;break;}
+            for(const auto& path:geom.open_paths)
+                if(path.receiving_owner&&!current(*path.receiving_owner,path.proof.sill_m))stale=true;
+            if(stale){
+                geom.active_cm=0;geom.trial=r14::G20Flood{};
+                geom.search.open_cm=-1;geom.search.owner_cm=-1;
+                geom.search.target_cm=geom.search.retained_cm()+std::max(1,geom.search.increment_cm);
+                geom.unresolved_owner.reset();geom.discard_open_proof();
+                progress.spill=r14::G20SpillWork{};
+                basin.publication_block.reset();
+                ++survey_reasons_["g21_owner_front_revision_resume"];
+            }
+            if(progress.owner_union_target&&!current(*progress.owner_union_target,
+                    std::numeric_limits<double>::infinity())){
+                progress=r14::G20RuntimeCertificate{};
+                progress.forced_formation_seed=basin.anchor+Vec3{0,.008,0};
+                progress.owner_recovery=true;
+                ++survey_reasons_["g21_owner_union_revision_resume"];
+            }
+            // At a 1cm unresolved bracket, a known mutually wet connection
+            // can request a LOCAL joint remeasurement. Otherwise retry the
+            // discrepant lattice with the finer edge proof. The installed
+            // curves remain authoritative until the transaction below.
+            if(geom.search.owner_refined()&&geom.unresolved_owner&&!progress.owner_recovery){
+                const auto face=*geom.unresolved_owner;
+                const auto it=basins_.find(face.receipt.owner);
+                if(it!=basins_.end()&&current(face.receipt,std::numeric_limits<double>::infinity())&&
+                   face.receipt.usable&&!basin.geometry.virtual_partition&&
+                   !g20_merged_patches_.contains(bid)&&!g20_merged_patches_.contains(it->first)){
+                    const auto& other=it->second;
+                    const auto& target=core_.reservoir(other.id);
+                    const double common=std::min(receiver.head(),target.head());
+                    const double floor=std::max(basin.bottom_m,other.bottom_m);
+                    bool wet=false;
+                    if(face.known_connection&&common>floor+.004){
+                        const double y=common-std::min(.01,(common-floor)*.5);
+                        wet=g21_known_wet_line({basin.anchor.x,y,basin.anchor.z},
+                            {other.anchor.x,y,other.anchor.z},revision,sample,r14_shared_cache_);
+                    }
+                    if(!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                        const auto& bed=(wet&&other.bottom_m<basin.bottom_m)?other:basin;
+                        const auto found_floor=r14::g20_column_floor(bed.anchor+Vec3{0,.025,0},
+                            revision,sample,r14_shared_cache_);
+                        if(found_floor&&std::abs(*found_floor-bed.bottom_m)<=.05){
+                            RetentionHistory history;history.valid=true;history.current_known=true;
+                            history.current_floor=true;history.revision=revision;
+                            history.current={bed.anchor.x,*found_floor,bed.anchor.z};
+                            auto seed=r14::g20_formation_seed(history,
+                                wet?std::nullopt:std::optional<Vec3>(face.receipt.target),
+                                revision,sample,r14_shared_cache_,.05);
+                            if(!seed&&!r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown())
+                                seed=r14::g20_formation_seed(history,std::nullopt,revision,sample,r14_shared_cache_,.05);
+                            if(seed){
+                                progress=r14::G20RuntimeCertificate{};
+                                progress.forced_formation_seed=*seed;progress.owner_recovery=true;
+                                if(wet)progress.owner_union_target=face.receipt;
+                                basin.publication_block.reset();
+                                ++survey_reasons_[wet?"g21_owner_partial_union_started":"g21_owner_partial_lattice_started"];
+                            }
+                        }
+                    }
+                }
+            }
             const r14::G20OwnerQuery owners=[&](Vec3 at,double low,double high,double spacing){
-                return g21_owner_hits(bid,at,low,high,spacing,revision);
+                return g21_owner_hits(bid,at,low,high,spacing,revision,
+                    progress.owner_union_target?progress.owner_union_target->owner:Id{});
             };
             auto survey=progress.tracked(basin.anchor,nullptr,revision,sample,r14_shared_cache_,
                 std::numeric_limits<double>::quiet_NaN(),&owners);
@@ -1611,7 +1694,7 @@ public:
             }
             bool overlaps_owner=false;
             G20PublicationBlock rejected;rejected.revision=revision;rejected.generation=basin.surface_generation;
-            const bool real_receipt=survey.certified()&&cert.certified()&&
+            const bool real_receipt=(survey.certified()||(progress.owner_recovery&&survey.retained_certified()))&&cert.certified()&&
                 progress.geometry.closed.node_count()>0&&!cert.virtual_partition;
             std::optional<G20OverlapWitness> overlap_witness;
             if(strict_extension || (survey.certified()&&same_prefix)||real_receipt)for(const auto& [other,owned]:basins_){
@@ -1625,9 +1708,9 @@ public:
                 // overlap veto for dirty/overfull owners; otherwise compare
                 // conservative retained ranges. Never shrink either curve.
                 double other_top=std::numeric_limits<double>::infinity();
-                if(std::isfinite(retention_top)&&owned.geometry.physical_sill&&
+                if(owned.geometry.physical_sill&&
                    !dirty_basins_.contains(other)&&!above)other_top=g21_formation_retention_top(owned,revision);
-                if(!dirty_basins_.contains(other)&&!above&&std::isfinite(retention_top)&&
+                if(!dirty_basins_.contains(other)&&!above&&(std::isfinite(retention_top)||std::isfinite(other_top))&&
                    !g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m,
                                         retention_top,other_top)){
                     ++survey_reasons_["g21_dry_clearance_overlap_only"];
@@ -1669,6 +1752,7 @@ public:
                     joined.push_back(other);
                 }
                 const Vec3 anchor=progress.geometry.closed.anchor;
+                if(progress.owner_union_target&&std::find(joined.begin(),joined.end(),progress.owner_union_target->owner)==joined.end())eligible=false;
                 if(eligible&&total<=limit){
                     eligible=g21_wet_domain_covered(basin,receiver.head(),cert,anchor,survey.spacing_m,
                         revision,sample,r14_shared_cache_);
@@ -1766,6 +1850,7 @@ public:
                     ++survey_reasons_["g21_owner_wet_union_committed"];
                 }
                 if(replacement){
+                    progress.owner_recovery=false;progress.owner_union_target.reset();
                     basin.anchor=progress.geometry.closed.anchor;
                     basin.bottom_m=cert.bottom_m;basin.spacing_m=survey.spacing_m;
                     basin.r14_bed_m=survey.bed.bottom_m;basin.r14_bed_reason=survey.bed.reason;
@@ -1803,6 +1888,16 @@ public:
                     if(!proof_pending)basin.publication_block=std::move(rejected);
                 }else if(survey.status=="PENDING_G20_STRUCTURAL_LIMIT"){
                     basin.publication_block=std::move(rejected);
+                }else if(progress.geometry.search.owner_refined()&&progress.geometry.unresolved_owner&&
+                         !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                    const auto& hit=progress.geometry.unresolved_owner->receipt;
+                    if(auto blocker=basins_.find(hit.owner);blocker!=basins_.end()){
+                        const auto& stored=core_.reservoir(hit.owner);
+                        rejected.blockers[hit.owner]={blocker->second.surface_generation,
+                            stored.litres>g21_retention_limit(blocker->second,stored)};
+                        rejected.blocker_heads[hit.owner]=stored.head();
+                        basin.publication_block=std::move(rejected);
+                    }
                 }
                 basin.g20=g20_last_cut_;
                 basin.g20.state=basin.r14_status;
@@ -2744,7 +2839,7 @@ private:
         }
     }
     std::vector<r14::G20OwnerBoundary> g21_owner_hits(const Id& self,Vec3 p,
-            double low,double high,double spacing,std::uint64_t rev)const{
+            double low,double high,double spacing,std::uint64_t rev,const Id& jointly_remeasured={})const{
         std::vector<r14::G20OwnerBoundary> hits;
         std::set<Id> local;
         for(int x=g21_owner_tile(p.x-spacing*.5);x<=g21_owner_tile(p.x+spacing*.5);++x)
@@ -2753,7 +2848,7 @@ private:
                 if(it!=g21_owner_index_.end())local.insert(it->second.begin(),it->second.end());
             }
         for(const auto& id:local){
-            if(id==self)continue;
+            if(id==self||id==jointly_remeasured)continue;
             const auto& b=basins_.at(id);const auto& owner=core_.reservoir(id);
             const auto& slices=b.geometry.slices;
             if(!b.g20.initialized||slices.empty()||!b.geometry.certified())continue;
@@ -2791,7 +2886,7 @@ private:
                         }
                     }
                 }
-                if(best&&best->prism_overlap)break;
+                if(best)break;
                 if(layer==slices.begin()||p.y-upper>4.0)break;
             }
             if(best)hits.push_back(std::move(*best));

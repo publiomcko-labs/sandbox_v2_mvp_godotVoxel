@@ -35,6 +35,11 @@ struct SillProof {
     // G20.2 independently sampled hydraulic mouth; zero for legacy proof.
     double flow_y=0, flow_width_m=0, flow_area_m2=0;
     bool minimum_birth_certified=false,birth_redirected=false;
+    // Optional revisioned destination of a physical owner-facing mouth.
+    // This is not the soleira and does not authorize reverse flow.
+    Id receiving_owner;
+    std::uint64_t receiving_generation=0,receiving_revision=0;
+    double receiving_head_m=0;
     double departure_x=0,departure_z=0,exit_x=0,exit_z=0;
     std::vector<double> bed_m;
     std::vector<double> clearance_m;

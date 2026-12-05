@@ -412,7 +412,7 @@ struct G20Diagnostic {
     std::size_t owner_lookups=0,owner_contact_cuts=0;
     std::optional<G20OwnerBoundary> owner_boundary;
     double owner_passage_m=0;
-    bool owner_path_proved=false;
+    bool owner_path_proved=false,owner_contact_known=false;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -431,6 +431,7 @@ struct G20RuntimeCertificate {
     // forced_tile_anchor this does not impose a virtual tile boundary.
     std::optional<Vec3> forced_formation_seed;
     bool owner_recovery=false;
+    std::optional<G20OwnerBoundary> owner_union_target;
     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
     std::uint64_t revision=0;
     std::size_t query_base=0,hit_base=0,own_queries=0,own_hits=0;
@@ -456,8 +457,13 @@ struct G20RuntimeCertificate {
         if(geometry.opening&&geometry.opening->receiving_owner){
             d.owner_boundary=geometry.opening->receiving_owner;d.owner_path_proved=true;
             d.owner_passage_m=geometry.opening->proof.sill_m;
-        }else if(geometry.unresolved_owner)d.owner_boundary=geometry.unresolved_owner->receipt;
-        else if(!flood.owner_frontier.empty())d.owner_boundary=flood.owner_frontier.front().receipt;
+        }else if(geometry.unresolved_owner){
+            d.owner_boundary=geometry.unresolved_owner->receipt;
+            d.owner_contact_known=geometry.unresolved_owner->known_connection;
+        }else if(!flood.owner_frontier.empty()){
+            d.owner_boundary=flood.owner_frontier.front().receipt;
+            d.owner_contact_known=flood.owner_frontier.front().known_connection;
+        }
         d.nodes=flood.node_count();d.queue=geometry.trial.queued_count();d.steps=flood.steps;
         d.work_pages=flood.pages.size();d.work_page_migrations=flood.migrations;
         d.partition_migrating=flood.migrating;d.structural_limit=flood.structural_limit;d.owner_recovery=owner_recovery;
