@@ -101,6 +101,7 @@ struct G20BedCursor {
     std::size_t next=0;
     int direction=0;
     bool seeded=false,done=false,downward_open=false;
+    bool fine_horizontal_edges=false;
     std::optional<std::pair<int,int>> fixed_tile;
     std::string reason="PENDING_CONNECTED_BED";
     template<class Sampler>
@@ -134,8 +135,9 @@ struct G20BedCursor {
                 const Vec3 from=base+Vec3{0,0.018,0};
                 const Vec3 to=q+Vec3{0,0.018,0};
                 bool open=true;
-                for(int j=1;j<=6;++j){
-                    const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/6),rev,sdf);
+                const int count=fine_horizontal_edges?15:6;
+                for(int j=1;j<=count;++j){
+                    const auto v=cache.at(from+(to-from)*(static_cast<double>(j)/count),rev,sdf);
                     if(!v){reason=cache.pending_budget()?"PENDING_BUDGET":"PENDING_UNKNOWN";return false;}
                     if(*v<=g20_cut_margin){open=false;break;}
                 }
@@ -474,6 +476,7 @@ struct G20RuntimeCertificate {
             // Historical minima cannot pull it back across the tile face.
             if(forced_formation_seed){
                 seed=*forced_formation_seed;seed_reason="current_formation_sdf";
+                bed_cursor.fine_horizontal_edges=true;
             }else if(history && !forced_tile_anchor){
                 auto minimum=g20_connected_minimum(*history,rev,sdf,cache);
                 if(minimum){seed=*minimum+Vec3{0,0.008,0};minimum_used=true;seed_reason="historical_minimum_sdf_connected";}
@@ -513,6 +516,7 @@ struct G20RuntimeCertificate {
             if(!bed.known)return finish("PENDING_CONNECTED_DESCENT");
             geometry.initialize(bed_cursor.minimum,bed.bottom_m,rev);
             geometry.allow_local_partition=allow_local_partition;
+            geometry.closed.fine_horizontal_edges=bed_cursor.fine_horizontal_edges;
             if(forced_tile_anchor){
                 auto& tile=geometry.closed;
                 const double s=tile.spacing;

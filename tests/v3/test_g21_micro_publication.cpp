@@ -184,13 +184,18 @@ struct G21RuntimeFixture {
                      <<" cap="<<cut.capacity_litres<<" state="<<cut.state<<" seed="<<cut.seed_reason<<std::endl;
             for(const auto& [reason,count]:w.survey_reasons())std::cout<<reason<<"="<<count<<" ";
             std::cout<<std::endl;
-            for(const auto& [key,conflict]:w.g21_formation_conflicts()){
-                (void)key;std::cout<<"G21_LATTICE_CONFLICT "<<conflict.overlap.candidate.x<<","<<conflict.overlap.candidate.z
+            for(const auto& [patch,conflict]:w.g21_formation_conflicts()){
+                (void)patch;std::cout<<"G21_LATTICE_CONFLICT "<<conflict.overlap.candidate.x<<","<<conflict.overlap.candidate.z
                     <<" vs "<<conflict.overlap.owner.x<<","<<conflict.overlap.owner.z<<std::endl;
             }
         }
         if(formed){
             assert(w.survey_reasons().at(stale?"g21_formation_current_reanchor":"g21_formation_lattice_reanchor")==1);
+            // Check actual survey proof, not a translated old receipt.
+            for(const auto& [owner,cert]:w.g20_owner_progress_){
+                (void)owner;
+                assert(cert.geometry.closed.fine_horizontal_edges);
+            }
             const auto& other=w.basins_.at("neighbor");
             for(const auto& [id,basin]:w.basins_){
                 if(id==other.id)continue;

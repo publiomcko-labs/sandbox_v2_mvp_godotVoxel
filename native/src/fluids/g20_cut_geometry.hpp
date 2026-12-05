@@ -90,6 +90,9 @@ struct G20Flood {
     double bottom=0,spacing=g20_horizontal_spacing;
     int radius=12;
     bool tiled=false;
+    // A rejected formation receipt may require a finer local edge proof.
+    // Grid centers, C(h) integration, budgets and ownership are unchanged.
+    bool fine_horizontal_edges=false;
     int min_x=0,max_x=0,min_z=0,max_z=0;
     bool outside(DomainCell c)const{
         return tiled?(c.x<min_x||c.x>max_x||c.z<min_z||c.z>max_z):
@@ -161,7 +164,7 @@ struct G20Flood {
             if(!end)return false;
             if(*end<=g20_cut_margin){++neighbor;edge_probe=0;continue;}
             const int count=std::max(1,static_cast<int>(std::ceil(
-                (q-p).norm()/(n.y==c.y?0.0625:0.025))));
+                (q-p).norm()/(n.y==c.y&&!fine_horizontal_edges?0.0625:0.025))));
             bool blocked=false;
             for(int i=std::max(1,edge_probe);i<count;++i){
                 const auto v=cache.at(p+(q-p)*(static_cast<double>(i)/count),rev,sdf);
@@ -427,6 +430,7 @@ std::optional<G20Flood> g20_canonical_partition(const G20Flood& f,
     if(!floor||std::abs(*floor-f.bottom)>0.025)return std::nullopt;
     G20Flood tile;
     tile.anchor={to.x,*floor,to.z};tile.bottom=*floor;tile.spacing=s;
+    tile.fine_horizontal_edges=f.fine_horizontal_edges;
     tile.tiled=true;tile.radius=g20_tile_cells;
     tile.min_x=g20_tile_index(ix)*g20_tile_cells-ix;
     tile.max_x=tile.min_x+g20_tile_cells-1;
