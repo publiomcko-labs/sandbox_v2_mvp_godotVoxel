@@ -1610,7 +1610,8 @@ public:
             // can request a LOCAL joint remeasurement. Otherwise retry the
             // discrepant lattice with the finer edge proof. The installed
             // curves remain authoritative until the transaction below.
-            if(geom.search.owner_refined()&&geom.unresolved_owner&&!progress.owner_recovery){
+            const bool owner_contact_ready=geom.search.owner_refined();
+            if(owner_contact_ready&&geom.unresolved_owner&&!progress.owner_recovery){
                 const auto face=*geom.unresolved_owner;
                 const auto it=basins_.find(face.receipt.owner);
                 if(it!=basins_.end()&&current(face.receipt,std::numeric_limits<double>::infinity())&&
@@ -1886,8 +1887,11 @@ public:
                     if(!proof_pending)basin.publication_block=std::move(rejected);
                 }else if(survey.status=="PENDING_G20_STRUCTURAL_LIMIT"){
                     basin.publication_block=std::move(rejected);
-                }else if(progress.geometry.search.owner_refined()&&progress.geometry.unresolved_owner&&
+                }else if((owner_contact_ready||progress.owner_recovery)&&
+                         progress.geometry.search.owner_refined()&&progress.geometry.unresolved_owner&&
                          !r14_shared_cache_.pending_budget()&&!r14_shared_cache_.pending_unknown()){
+                    // A newly refined contact must receive one resolution
+                    // turn before its immutable refusal can be suspended.
                     const auto& hit=progress.geometry.unresolved_owner->receipt;
                     if(auto blocker=basins_.find(hit.owner);blocker!=basins_.end()){
                         const auto& stored=core_.reservoir(hit.owner);
