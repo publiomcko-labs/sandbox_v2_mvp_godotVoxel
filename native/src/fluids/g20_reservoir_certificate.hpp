@@ -408,6 +408,22 @@ struct G21WetDiagnostic {
     Vec3 active_focus{};
     std::size_t focus_count=0,focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0;
 };
+struct G21JointCoverageCursor {
+    using Key=std::pair<int,int>;
+    bool prepared=false;
+    double head=0,top=0;
+    std::uint64_t revision=0,generation=0;
+    std::size_t old_layer=0,new_layer=0,cell=0,covered=0;
+    std::vector<std::map<Key,std::pair<double,double>>> lattice;
+    std::string state="PENDING";
+};
+struct G21JointDiagnostic {
+    Id target;
+    std::string state="INVESTIGATING";
+    Litres mass=0,capacity=0,retention=0,displaced=0;
+    std::size_t imported=0,reused=0,rejected=0,coverage_self=0,coverage_other=0,internal_mouths=0;
+    double common_head=0;
+};
 struct G20Diagnostic {
     Vec3 anchor{};
     double floor_m=0,certified_top_m=0,physical_sill_m=0;
@@ -428,6 +444,7 @@ struct G20Diagnostic {
     bool owner_path_proved=false,owner_contact_known=false;
     std::size_t owner_witness_count=0,owner_witness_cursor=0;
     std::vector<G21WetDiagnostic> local_wet;
+    std::optional<G21JointDiagnostic> joint;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
@@ -448,6 +465,17 @@ struct G20RuntimeCertificate {
     bool owner_recovery=false;
     std::optional<G20OwnerBoundary> owner_union_target;
     std::map<Id,G21OwnerWetWork> wet_routes;
+    std::map<Id,G21JointCoverageCursor> joint_coverage;
+    G21JointDiagnostic joint;
+    std::set<Id> joint_internal_mouths;
+    void joint_diagnostic(G20Diagnostic& d)const{
+        if(!owner_union_target&&!geometry.closed.joint_seeds)return;
+        auto receipt=joint;
+        if(owner_union_target)receipt.target=owner_union_target->owner;
+        const auto& f=geometry.active_cm?geometry.trial:geometry.closed;
+        receipt.imported=f.joint_imported;receipt.reused=f.joint_reused;receipt.rejected=f.joint_rejected;
+        d.joint=std::move(receipt);
+    }
     std::size_t wet_contact_cut=0,wet_contact_cursor=0;
     void wet_diagnostic(G20Diagnostic& d)const{
         d.owner_witness_count=geometry.unresolved_witnesses.size();
@@ -505,7 +533,7 @@ struct G20RuntimeCertificate {
         d.queries=own_queries;d.cache_hits=own_hits;
         d.work_ms=work_ms;d.started_sim_s=started_sim_s;
         d.capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
-        d.cuts=geometry.search.cuts;wet_diagnostic(d);return d;
+        d.cuts=geometry.search.cuts;wet_diagnostic(d);joint_diagnostic(d);return d;
     }
     void rebind_revision(std::uint64_t rev){revision=rev;geometry.revision=rev;query_base=0;hit_base=0;}
     template<class Sampler>

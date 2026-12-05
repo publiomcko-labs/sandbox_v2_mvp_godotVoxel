@@ -577,6 +577,48 @@ struct G21RuntimeFixture {
         std::cout<<"G21_JOINT_MULTISEED_DOMAINS_PASS nodes="<<f.node_count()<<" imported="<<f.joint_imported<<std::endl;
         return true;
     }
+    static bool joint_transaction(bool external){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y+.20,p.x+.25,1.375-p.x,.24-std::abs(p.z),.40-p.y});
+        };
+        auto a=retained("left",0,0,.20,18);
+        a.geometry.slices[0].centers_xz={{0,0},{.375,0},{.75,0}};
+        auto b=retained("right",1.125,-.20,.202,8);
+        b.geometry.physical_sill=true;b.geometry.spill_head_m=.202;b.g20.refined=true;
+        const double end=external?1.80:.375;
+        b.geometry.spill_edges.push_back({1.125,.30,0,.75,.30,0});
+        b.geometry.spill_exits.push_back({.75,.30,0,end,.30,0});
+        b.geometry.spill_paths.push_back({{{1.125,.30,0}},{{.75,.30,0}},{{end,.30,0}}});
+        r14::SillProof proof;proof.accepted=true;proof.candidate=0;proof.sill_m=.202;
+        proof.flow_y=.30;proof.flow_width_m=.5;proof.flow_area_m2=.04;
+        b.r14_outlets.push_back(proof);
+        index_certified_basin(a);index_certified_basin(b);
+        insert(w,std::move(a),18);insert(w,std::move(b),8);
+        auto& left=w.basins_.at("left");auto& right=w.basins_.at("right");
+        assert(w.install_g20_lips(right,7)==1);
+        w.g21_update_owner_index("left");w.g21_update_owner_index("right");
+        r14::G20RuntimeCertificate progress;
+        assert(g21_prepare_joint_geometry(progress,left,right,.20,7));
+        progress.owner_recovery=true;
+        progress.owner_union_target=r14::G20OwnerBoundary{"right",7,right.surface_generation,{.9375,.19,0},
+            -.20,.202,.202,-.20,.202,true,true};
+        w.g20_owner_progress_.emplace("left",std::move(progress));
+        for(int n=0;n<2000&&w.basins_.size()==2;++n){
+            assert(w.step(.05,7,sdf).ledger_exact);
+            if(w.basins_.at("left").publication_block)break;
+        }
+        const bool merged=w.basins_.size()==1;
+        const auto& result=w.basins_.at("left");
+        std::cout<<"G21_JOINT_TRANSACTION external="<<external<<" merged="<<merged
+            <<" state="<<(result.g20.joint?result.g20.joint->state:"none")
+            <<" mass="<<w.core_.reservoir("left").litres<<" cap="<<w.core_.reservoir("left").capacity.maximum()<<std::endl;
+        if(external)return !merged&&w.core_.reservoir("left").litres==18&&w.core_.reservoir("right").litres==8;
+        return merged&&w.core_.reservoir("left").litres==26&&w.core_.reservoir("right").litres==0&&
+            result.outlets.empty()&&result.g20.joint&&result.g20.joint->internal_mouths==1;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -751,7 +793,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    if(!G21RuntimeFixture::joint_multiseed_geometry())return 1;
+    if(!G21RuntimeFixture::joint_multiseed_geometry()||!G21RuntimeFixture::joint_transaction(false)||!G21RuntimeFixture::joint_transaction(true))return 1;
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);

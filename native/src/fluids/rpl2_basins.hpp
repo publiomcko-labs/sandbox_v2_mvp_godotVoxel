@@ -503,6 +503,8 @@ inline bool g21_prepare_joint_geometry(r14::G20RuntimeCertificate& progress,
     const int target=static_cast<int>(std::floor((common-deep.bottom_m)*100.0));
     geom.search.target_cm=std::max(geom.search.retained_cm()+1,target);
     progress.selected=true;progress.revision=rev;progress.finite_ceiling=false;
+    progress.joint=r14::G21JointDiagnostic{};progress.joint.target=other.id;
+    progress.joint_coverage.clear();progress.joint_internal_mouths.clear();
     progress.spill=r14::G20SpillWork{};
     progress.seed=deep.anchor;progress.seed_reason="joint_certified_domains";
     progress.bed.bottom_m=deep.bottom_m;progress.bed.known=true;
@@ -554,6 +556,82 @@ bool g21_wet_domain_covered(const Basin& old,double old_head,
         if(lo>=old_head-1e-7)break;
     }
     return witnesses>0;
+}
+
+// Same coverage obligation as the original replacement guard, but retain
+// its cursor across frame budgets. All source bands are independently
+// covered on the new lattice; overlap cannot add a second copy of volume.
+template<class Sampler>
+bool g21_joint_cover(const Basin& old,double old_head,
+        const sandbox::fluids::DomainCertificate& cert,Vec3 anchor,double spacing,
+        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,r14::G21JointCoverageCursor& w){
+    if(!old.geometry.certified()||!cert.certified()||old.revision!=rev||
+       old_head>cert.top_m+1e-7||cert.bottom_m>old.geometry.bottom_m+.002||
+       std::abs(old.spacing_m-spacing)>1e-8){w.state="RANGE";return false;}
+    auto key=[&](double x,double z){return r14::G21JointCoverageCursor::Key{
+        static_cast<int>(std::llround((x-anchor.x)/spacing)),
+        static_cast<int>(std::llround((z-anchor.z)/spacing))};};
+    if(!w.prepared||w.revision!=rev||w.generation!=old.surface_generation||
+       std::abs(w.head-old_head)>1e-7||w.top!=cert.top_m){
+        w=r14::G21JointCoverageCursor{};w.prepared=true;w.revision=rev;
+        w.generation=old.surface_generation;w.head=old_head;w.top=cert.top_m;
+        for(const auto& layer:cert.slices){
+            std::map<r14::G21JointCoverageCursor::Key,std::pair<double,double>> cells;
+            for(const auto& p:layer.centers_xz)cells.emplace(key(p.first,p.second),p);
+            w.lattice.push_back(std::move(cells));
+        }
+    }
+    if(w.state=="COVERED")return true;
+    std::size_t work=0;
+    while(w.old_layer<old.geometry.slices.size()&&work<280){
+        const auto& layer=old.geometry.slices[w.old_layer];
+        const double lo=w.old_layer?old.geometry.slices[w.old_layer-1].head:old.geometry.bottom_m;
+        const double hi=std::min(layer.head,old_head);
+        if(hi<=lo+1e-7)break;
+        if(w.new_layer>=cert.slices.size()){
+            w.state="MISSING_BAND";return false;
+        }
+        const double nlo=w.new_layer?cert.slices[w.new_layer-1].head:cert.bottom_m;
+        const double nhi=cert.slices[w.new_layer].head;
+        const double lower=std::max(lo,nlo),upper=std::min(hi,nhi);
+        if(upper>lower+1e-7&&w.cell<layer.centers_xz.size()){
+            const auto& p=layer.centers_xz[w.cell];
+            const auto found=w.lattice[w.new_layer].find(key(p.first,p.second));
+            if(found==w.lattice[w.new_layer].end()){w.state="MISSING_CELL";return false;}
+            const auto& q=found->second;
+            const double y=upper-std::min(.002,(upper-lower)*.25);
+            const auto connected=r14::g20_owner_segment({p.first,y,p.second},{q.first,y,q.second},rev,sdf,cache);
+            if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
+            if(!*connected){w.state="SOLID_CONNECTOR";return false;}
+            ++w.cell;++w.covered;++work;continue;
+        }
+        w.cell=0;
+        if(nhi>=hi-1e-7){
+            ++w.old_layer;w.new_layer=0;
+        }else ++w.new_layer;
+    }
+    if(w.old_layer==old.geometry.slices.size()||
+       (w.old_layer>0&&old.geometry.slices[w.old_layer-1].head>=old_head-1e-7)){
+        w.state=w.covered?"COVERED":"MISSING_CELL";return w.covered>0;
+    }
+    w.state="PENDING";return false;
+}
+
+// A historical outlet is internal only when its witnessed exterior end
+// is now over an actual wet certified column of the joined body, with a
+// positive SDF connector. Neither proximity nor prior provenance suffices.
+template<class Sampler>
+std::optional<bool> g21_joint_internal_mouth(const Basin& candidate,
+        const std::vector<std::array<double,3>>& path,double flow_y,double head,
+        std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache){
+    if(path.size()<2||!std::isfinite(flow_y))return false;
+    const auto& last=path.back();
+    const Vec3 at{last[0],flow_y,last[2]};
+    const auto point=g21_owner_wet_point(candidate,{at.x,head,at.z},head,rev,sdf,cache);
+    if(cache.pending_unknown()||cache.pending_budget())return std::nullopt;
+    if(!point||std::abs(point->x-at.x)>candidate.spacing_m*.5+1e-7||
+       std::abs(point->z-at.z)>candidate.spacing_m*.5+1e-7)return false;
+    return r14::g20_owner_segment(at,*point,rev,sdf,cache);
 }
 
 struct G20JoinedGeometry {
@@ -1338,7 +1416,10 @@ public:
                 // Physically un-departed liquid may fall back into its
                 // own real wet component. Retain mass and mark the mouth
                 // invalid, not as a legitimate external return receipt.
-                const bool internal=(bid==origin_basin && !physical_return);
+                const bool topology_internal=bid==origin_basin&&
+                    g21_joined_internal_mouths_.contains(parcel.source_opening)&&
+                    outlet->second.state==OutletState::Sealed;
+                const bool internal=(bid==origin_basin && !physical_return&&!topology_internal);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
                 const Litres limit=g21_retention_limit(basin,receiver);
@@ -1389,6 +1470,8 @@ public:
                             core_.close_opening(parcel.source_opening);
                             ++survey_reasons_["r14_internal_mouth_sealed"];
                         }
+                    }else if(topology_internal){
+                        ++survey_reasons_["g21_retired_internal_arrival"];
                     }else{
                         record_arrival(bid,receipt);
                         basin.relay_retained_litres=add_exact(basin.relay_retained_litres,intake);
@@ -1403,7 +1486,8 @@ public:
                         const Litres relayed=g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result);
                         if(relayed>0){
                             Parcel receipt=parcel;receipt.litres=relayed;
-                            record_arrival(bid,receipt);
+                            if(!topology_internal)record_arrival(bid,receipt);
+                            else ++survey_reasons_["g21_retired_internal_relay"];
                             if(intake>0||relayed<parcel.litres-intake)++basin.relay_partial_count;
                         }
                     }else if(parcel.relay_hops>0 &&
@@ -1982,8 +2066,138 @@ public:
             // submerged connection, and sufficient capacity for both masses.
             // Retain the lower proven exterior sill, never sum old curves.
             std::vector<Id> joined;
+            std::vector<TopologyRelease> joint_releases;
+            const bool joint=progress.owner_union_target&&static_cast<bool>(progress.geometry.closed.joint_seeds);
             bool replacement=false,proof_pending=wet_work_pending;
-            if(real_receipt&&(overlaps_owner||progress.owner_recovery)&&
+            if(joint){
+                auto& receipt=progress.joint;
+                const Id other=progress.owner_union_target->owner;
+                receipt.target=other;receipt.state="INVESTIGATING";receipt.displaced=0;
+                if(basins_.contains(other)){
+                    const auto& old=basins_.at(other);
+                    const auto& mass=core_.reservoir(other);
+                    receipt.mass=add_exact(receiver.litres,mass.litres);
+                    receipt.capacity=cert.capacity.empty()?0:cert.capacity.back().litres;
+                    receipt.retention=0;
+                    // Explicit target is part of the transaction even if
+                    // the replacement grid only touches its old boundary.
+                    rejected.blockers.emplace(other,std::make_pair(old.surface_generation,
+                        mass.litres>g21_retention_limit(old,mass)));
+                    if(survey.certified()&&real_receipt&&(!cert.physical_sill||spill_ready)){
+                        std::vector<CapacityPoint> points;
+                        for(const auto& point:cert.capacity)points.push_back({point.head_m,point.litres});
+                        const Capacity measured(std::move(points));
+                        const Litres limit=cert.physical_sill?measured.volume_at(cert.spill_head_m):measured.maximum();
+                        receipt.retention=limit;
+                        const double final_head=measured.head(std::min(receipt.mass,limit));
+                        receipt.common_head=final_head;
+                        const double wet_head=std::min({receiver.head(),mass.head(),final_head});
+                        const bool real_lower=cert.physical_sill&&cert.spill_head_m<std::max(receiver.head(),mass.head())-1e-7;
+                        bool eligible=true;
+                        auto veto=[&](const std::string& reason,bool pending=false){
+                            eligible=false;receipt.state=reason;proof_pending=proof_pending||pending;
+                        };
+                        if(rejected.blockers.size()!=1||dirty_basins_.contains(other)||
+                           !current(*progress.owner_union_target,std::numeric_limits<double>::infinity())||
+                           basin.revision!=revision||mass.material!=receiver.material||
+                           old.geometry.virtual_partition||g20_merged_patches_.contains(other))
+                            veto("PARTICIPANT_OR_THIRD_OWNER");
+                        if(receipt.mass>limit&&!real_lower)veto("INSUFFICIENT_MEASURED_CAPACITY");
+                        const auto anchor=progress.geometry.closed.anchor;
+                        for(const auto* p:{&basin,&old}){
+                            if(!eligible)break;
+                            const auto& r=core_.reservoir(p->id);
+                            const double covered_head=real_lower?std::min(r.head(),cert.top_m):r.head();
+                            auto& work=progress.joint_coverage[p->id];
+                            const bool covered=g21_joint_cover(*p,covered_head,cert,anchor,survey.spacing_m,
+                                revision,sample,r14_shared_cache_,work);
+                            if(p->id==bid)receipt.coverage_self=work.covered;else receipt.coverage_other=work.covered;
+                            if(!covered)veto(std::string(p->id==bid?"SELF_COVERAGE_":"OTHER_COVERAGE_")+work.state,
+                                work.state=="PENDING"||work.state=="UNKNOWN");
+                        }
+                        if(eligible){
+                            auto& work=progress.wet_routes[other];
+                            const auto focus=work.focus_initialized?work.focus:progress.owner_union_target->target;
+                            const auto state=g21_local_owner_wet(basin,old,focus,wet_head,revision,sample,r14_shared_cache_,work);
+                            if(state!=r14::G21WetState::Connected)veto(std::string("FINAL_WET_")+r14::g21_wet_state_name(state),
+                                state==r14::G21WetState::Pending||state==r14::G21WetState::Unknown);
+                        }
+                        Basin candidate;
+                        if(eligible){
+                            candidate=basin;candidate.anchor=anchor;candidate.bottom_m=cert.bottom_m;
+                            candidate.spacing_m=survey.spacing_m;candidate.geometry=cert;
+                            candidate.r14_outlets=survey.candidates;candidate.g20=g20_last_cut_;
+                            candidate.revision=revision;candidate.spill_m=cert.spill_head_m;
+                            index_certified_basin(candidate);
+                            // The new measured mouths cannot point into a
+                            // participant or end inside its own wet body.
+                            for(const auto& mouth:survey.candidates){
+                                if(!mouth.accepted||mouth.flow_area_m2<=0||mouth.candidate>=cert.spill_paths.size())continue;
+                                if(mouth.receiving_owner==bid||mouth.receiving_owner==other){
+                                    veto("NEW_INTERNAL_OWNER_MOUTH");break;
+                                }
+                                const auto internal=g21_joint_internal_mouth(candidate,cert.spill_paths[mouth.candidate],
+                                    mouth.flow_y,final_head,revision,sample,r14_shared_cache_);
+                                if(!internal){veto("NEW_MOUTH_PROOF_PENDING",true);break;}
+                                if(*internal){veto("NEW_INTERNAL_GEOMETRIC_MOUTH");break;}
+                            }
+                            if(eligible&&cert.physical_sill){
+                                for(const auto& path:progress.geometry.open_paths)
+                                    if(path.proof.sill_m<cert.spill_head_m-1e-7){
+                                        veto("LOWER_EXTERNAL_PATH_UNRESOLVED");break;
+                                    }
+                            }
+                        }
+                        progress.joint_internal_mouths.clear();
+                        if(eligible){
+                            // Discard an older, lower sill only after a
+                            // positive proof that its real outlet now ends
+                            // inside the merged wet footprint.
+                            const double next_sill=cert.physical_sill?cert.spill_head_m:std::numeric_limits<double>::infinity();
+                            for(const auto* p:{&basin,&old}){
+                                if(!eligible||!p->geometry.physical_sill)continue;
+                                if(!std::isfinite(g21_formation_retention_top(*p,revision))){
+                                    veto("OLD_MOUTH_NOT_AUTHORITATIVE");break;
+                                }
+                                for(const auto& mouth_id:p->outlets){
+                                    const auto& o=core_.opening(mouth_id);
+                                    if(o.state==OutletState::Sealed||o.state==OutletState::Unknown||
+                                       o.geometry.terrain_revision!=revision)continue;
+                                    const auto path=spill_outlet_paths_.find(mouth_id);
+                                    if(path==spill_outlet_paths_.end()){
+                                        veto("OLD_MOUTH_PATH_MISSING");break;
+                                    }
+                                    const auto internal=g21_joint_internal_mouth(candidate,path->second,
+                                        o.geometry.throat.y,final_head,revision,sample,r14_shared_cache_);
+                                    if(!internal){veto("OLD_MOUTH_PROOF_PENDING",true);break;}
+                                    if(*internal)progress.joint_internal_mouths.insert(mouth_id);
+                                    else if(o.geometry.sill_m<next_sill-1e-7){
+                                        veto("LOWER_EXTERNAL_SILL_NOT_PRESERVED");break;
+                                    }
+                                }
+                            }
+                            receipt.internal_mouths=progress.joint_internal_mouths.size();
+                        }
+                        if(eligible&&receipt.mass>measured.maximum()){
+                            const Litres excess=receipt.mass-measured.maximum();
+                            const Litres debit=std::min(excess,receiver.litres);
+                            if(!g21_stage_excess(candidate,measured,receipt.mass,bid,debit,revision,sample,relay_occupied,joint_releases)||
+                               !g21_stage_excess(candidate,measured,receipt.mass,other,excess-debit,revision,sample,relay_occupied,joint_releases)){
+                                g21_cancel_releases(relay_occupied,joint_releases);
+                                veto("EXCESS_PLACEMENT_PENDING",true);
+                            }else receipt.displaced=excess;
+                        }
+                        if(eligible){
+                            joined.push_back(other);overlaps_owner=false;compatible=true;replacement=true;
+                            receipt.state="CERTIFIED";++survey_reasons_["g21_joint_transaction_certified"];
+                        }else ++survey_reasons_["g21_joint_"+receipt.state];
+                    }else if(survey.certified())receipt.state="TERMINAL_CERTIFICATE_INSUFFICIENT";
+                }else receipt.state="TARGET_MISSING";
+                // Do not let a partial combined curve publish or consume
+                // either participant. No immutable refusal while real work
+                // (coverage, SDF or placement) remains resumable.
+                if(!replacement){compatible=false;overlaps_owner=true;}
+            }else if(real_receipt&&(overlaps_owner||progress.owner_recovery)&&
                (!cert.physical_sill||spill_ready)&&!basin.geometry.virtual_partition&&
                !g20_merged_patches_.contains(bid)&&basin.revision==revision){
                 std::vector<CapacityPoint> points;
@@ -2078,15 +2292,25 @@ public:
                 }
             }
             progress.wet_diagnostic(g20_last_cut_);
+            progress.joint_diagnostic(g20_last_cut_);
             if(restarted){
                 basin.r14_status="PENDING_G20_OWNER_RECERTIFICATION";
                 basin.g20.state=basin.r14_status;
             }else if(!overlaps_owner && (survey.retained_certified()||survey.certified()) && cert.certified() &&
                compatible && (!progress.owner_recovery||replacement) && (!cert.physical_sill||spill_ready) &&
-               cert.capacity.back().litres>=receiver.litres){
+               (cert.capacity.back().litres>=receiver.litres||(joint&&replacement&&!joint_releases.empty()))){
                 std::vector<CapacityPoint> knots;
                 for(const auto& point:cert.capacity)knots.push_back({point.head_m,point.litres});
                 const Capacity capacity(std::move(knots));
+                if(joint){
+                    g21_commit_releases(joint_releases,result);
+                    for(const auto& mouth:basin.outlets){
+                        core_.close_opening(mouth);spill_outlet_paths_.erase(mouth);
+                    }
+                    basin.outlets.clear();
+                    g21_joined_internal_mouths_.insert(progress.joint_internal_mouths.begin(),progress.joint_internal_mouths.end());
+                    progress.joint.state="COMMITTED";progress.joint_diagnostic(g20_last_cut_);
+                }
                 core_.revise_capacity(bid,capacity,revision);
                 for(const auto& donor:joined){
                     const auto& old=basins_.at(donor);
@@ -2129,11 +2353,35 @@ public:
                 basin.r14_outlets=survey.candidates;
                 basin.revision=revision;
                 index_certified_basin(basin);
+                if(joint){
+                    // Incoming directional references remain resolvable
+                    // after retiring a donor. Geometry did not change.
+                    for(const auto& donor:joined){
+                        std::vector<Opening> incoming;
+                        for(const auto& [id,o]:core_.openings()){
+                            (void)id;
+                            if(o.geometry.downstream_owner==donor&&o.geometry.source!=bid&&
+                               o.state!=OutletState::Sealed&&o.state!=OutletState::Unknown&&
+                               o.geometry.terrain_revision==revision)incoming.push_back(o.geometry);
+                        }
+                        for(auto& o:incoming){
+                            o.downstream_owner=bid;core_.recertify_opening(o);
+                            if(auto source=basins_.find(o.source);source!=basins_.end())
+                                for(auto& proof:source->second.r14_outlets)
+                                    if(proof.receiving_owner==donor){
+                                        proof.receiving_owner=bid;proof.receiving_generation=basin.surface_generation;
+                                        proof.receiving_revision=revision;proof.receiving_head_m=core_.reservoir(bid).head();
+                                    }
+                        }
+                    }
+                    ++survey_reasons_["g21_joint_atomic_union"];
+                }
                 g20_queue_interfaces(bid);
                 if(strict_extension)++survey_reasons_["r14_retained_owner_capacity_extended"];
                 if(survey.certified()){
                     const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
                     install_lips(bid,basin,cert,spill,!cert.open_boundary);
+                    if(joint)g21_schedule_remap(bid);
                     ++survey_reasons_["r14_retained_owner_upgraded"];
                     g20_owner_progress_.erase(bid);
                     for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){
@@ -3735,6 +3983,7 @@ private:
     int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
+    std::set<Id> g21_joined_internal_mouths_;
     std::map<G21OwnerTile,std::set<Id>> g21_owner_index_;
     std::map<Id,std::vector<G21OwnerTile>> g21_owner_index_keys_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,

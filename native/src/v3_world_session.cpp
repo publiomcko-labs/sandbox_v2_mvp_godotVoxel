@@ -633,6 +633,16 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         e["path"]=path;wet_receipts.push_back(e);
     }
     d["local_wet_receipts"]=wet_receipts;
+    if(cut.joint){
+        const auto& j=*cut.joint;
+        Dictionary q;q["target_owner"]=String::utf8(j.target.c_str());q["state"]=String::utf8(j.state.c_str());
+        q["mass_litres"]=static_cast<int64_t>(j.mass);q["capacity_litres"]=static_cast<int64_t>(j.capacity);
+        q["retention_litres"]=static_cast<int64_t>(j.retention);q["displaced_litres"]=static_cast<int64_t>(j.displaced);
+        q["imported_cells"]=static_cast<int64_t>(j.imported);q["reused_cells"]=static_cast<int64_t>(j.reused);
+        q["rejected_cells"]=static_cast<int64_t>(j.rejected);q["coverage_self"]=static_cast<int64_t>(j.coverage_self);
+        q["coverage_other"]=static_cast<int64_t>(j.coverage_other);q["internal_mouths"]=static_cast<int64_t>(j.internal_mouths);
+        q["common_head_m"]=j.common_head;d["joint_reconstruction"]=q;
+    }
     if(cut.owner_boundary){
         const auto& face=*cut.owner_boundary;
         Dictionary hit;hit["owner"]=String::utf8(face.owner.c_str());
