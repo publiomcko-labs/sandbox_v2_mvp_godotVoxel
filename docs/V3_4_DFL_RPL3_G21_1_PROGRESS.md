@@ -1,3 +1,7 @@
+### Atualização causal — 2026-12-05
+
+Runtime a8d9bf64fd92c19973fe1d670bb3ce944ccc1844: Action47541187477 causal GCC145739596435 e MSVC145739596763 SUCCESS; ambos logs confirmam G21_FAR_OWNER_LOCAL_WET started=1 alternate=0 next=1 ledger=1 e alternate=1 next=1 ledger=1, G21_WET_CURVED_3D_PASS probes=840 e G21_WET_ROUTE_DISCRIMINANTS_PASS. Demais cinco jobs Core em execução na consulta; Action47541187472 SUCCESS integral. Action47541267477 core-verified145739837779 aguarda gate exato; não iniciar outra campanha. Próxima ação permanece consultar os três Actions e examinar artefato human37 se disponível, conforme checkpoint abaixo. Ainda não há prova B81/B82 ou qualificação final.
+
 ## 2026-12-05 — §3.9 contato local multiface, evidência e campanha condicionada (IN_PROGRESS)
 
 Entrada 370364c931ec36a5663894515b93373d2912dbf7; FAIL histórico human37 Action47518238162/art15932263730 preservado. ZIP SHA256 219975d518badcae9d2bdaa534c19ca2e7d087642d43c8af9d3dd0f7086d6178. B81 83486L/head -1.9462373708, B82 16163L/head -1.9373668033, diferença 8.8706mm. Anchors investigados separados 13.27m, acima do limite 2m de g21_known_wet_line; contato (103.4551,-1.938359,43.46794), passagem testemunhada -1.9192379743m acima de ambos os heads. H2 confirma a inadequação do segmento entre anchors, não a comunicação submersa real. H1 1cm/2cm validada como elegibilidade/sensibilidade sintética sem elevar cota molhada; não demonstrado que igualdade exata era a causa real.
