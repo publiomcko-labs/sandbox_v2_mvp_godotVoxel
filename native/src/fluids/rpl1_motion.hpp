@@ -1084,9 +1084,11 @@ public:
                 std::pow(dir.z*axes.z,2));
             candidate.position_m=to+dir*(extent+0.15+extra)+side*lateral;
             candidate.position_m.y-=lower;
-            if(!exterior(candidate))return RelayState::Internal;
+            // Reject occupied poses before any additional local source
+            // contact/SDF proof. This keeps the occupancy fast path cheap.
             if(!occupied.relay_clear_for_ellipsoid(candidate))
                 return RelayState::Occupied;
+            if(!exterior(candidate))return RelayState::Internal;
             if(!entrance)entrance=Core::check_entrance(crossing,revision,sdf);
             if(*entrance==GeometryState::Unknown)return RelayState::Unknown;
             if(*entrance!=GeometryState::Free)return RelayState::Solid;

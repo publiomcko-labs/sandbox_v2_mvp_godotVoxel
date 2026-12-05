@@ -263,6 +263,80 @@ func _human_interface_witness()->void:
         "cave_descent_sites":cave_sites}
     print("G21_HUMAN_INTERFACE_WITNESS revision=",rev," grids=",grids.size()," unchanged=",same)
 
+# Independent read-only witness for the dry-looking depression at the
+# right of the original camera view. Pixel seeds come from the historical
+# screenshot, not from an assumed XYZ or a synthetic terrain model.
+func _human_cave_camera_witness()->void:
+    var before:Dictionary=runtime.session.rpl2_snapshot()
+    var rev:int=int(before.get("revision",-1))
+    var head:float=human_origin.y
+    var received:int=-1
+    for owner:Dictionary in before.get("basins",[]):
+        var at:Vector3=owner.get("center",Vector3.ZERO)
+        if Vector2(at.x-human_origin.x,at.z-human_origin.z).length()<=6.548 and int(owner.get("received_litres",0))>received:
+            head=float(owner.get("head_m",head))
+            received=int(owner.get("received_litres",0))
+    var camera:Camera3D=player.get_node("Camera3D")
+    var viewport_size:Vector2=camera.get_viewport().get_visible_rect().size
+    var hits:Array=[]
+    var fields:Array=[]
+    for uv:Vector2 in [Vector2(.72,.34),Vector2(.82,.43),Vector2(.91,.48)]:
+        var pixel:Vector2=uv*viewport_size
+        var origin:Vector3=camera.project_ray_origin(pixel)
+        var direction:Vector3=camera.project_ray_normal(pixel)
+        var distance:float=0.0
+        var last_free:float=0.0
+        var result:String="NO_HIT_IN_40M"
+        var hit:Vector3=origin
+        for step in range(1600):
+            if distance>40.0:
+                break
+            var at:Vector3=origin+direction*distance
+            var v:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+            if int(v.get("revision",-2))!=rev or not bool(v.get("known",false)):
+                result="UNKNOWN"
+                break
+            var sdf:float=float(v["sdf"])
+            if sdf<=0.0:
+                var lo:float=last_free
+                var hi:float=distance
+                var known:bool=true
+                for k in range(10):
+                    var mid:float=(lo+hi)*.5
+                    var probe:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,origin+direction*mid)
+                    if int(probe.get("revision",-2))!=rev or not bool(probe.get("known",false)):
+                        known=false
+                        break
+                    if float(probe["sdf"])>0.0:
+                        lo=mid
+                    else:
+                        hi=mid
+                result="SDF_SURFACE_HIT" if known else "UNKNOWN"
+                hit=origin+direction*hi
+                break
+            last_free=distance
+            distance+=clampf(sdf*.8,.025,.25)
+        hits.append({"uv":uv,"ray_origin":origin,"ray_direction":direction,"state":result,"hit":hit})
+        if result!="SDF_SURFACE_HIT" or fields.size()>=2:
+            continue
+        var duplicate:bool=false
+        for prior:Dictionary in fields:
+            var p:Vector3=prior["at"]
+            if Vector2(p.x-hit.x,p.z-hit.z).length()<.75:
+                duplicate=true
+        if duplicate:
+            continue
+        # This local volume includes the actual waterline and the
+        # downward side. It does not prove an exterior hydraulic outlet.
+        var grid:Dictionary=_human_interface_grid(Vector3(hit.x-1.5,head-3.,hit.z-1.5),
+            Vector3i(25,33,25),.125,rev)
+        fields.append({"at":hit,"grid":grid})
+    var after:Dictionary=runtime.session.rpl2_snapshot()
+    report["human_cave_camera_witness"]={"schema":"g21_camera_cave_diagnostic_v1",
+        "revision":rev,"head_m":head,"hits":hits,"fields":fields,"classification":"NOT_AN_OUTLET_PROOF",
+        "same_snapshot":int(after.get("revision",-2))==rev and int(after.get("parcel_litres",-1))==int(before.get("parcel_litres",-2)) and int(after.get("reservoir_litres",-1))==int(before.get("reservoir_litres",-2)) and float(after.get("g20_simulated_seconds",-1))==float(before.get("g20_simulated_seconds",-2)) and bool(after.get("ledger_exact",false))}
+    print("G21_HUMAN_CAVE_CAMERA_WITNESS hits=",hits.size()," fields=",fields.size())
+
 func _human_shot(name:String)->void:
     var camera:Camera3D=player.get_node("Camera3D")
     camera.look_at(human_origin,Vector3.UP)
@@ -382,6 +456,7 @@ func _run()->void:
     await _human_shot("human-original-F10")
     if not progressed or not original.get("structural_limit_owners",[]).is_empty() or int(original.get("internal_return",1))!=0 or int(original.get("false_sill",1))!=0:
         _human_interface_witness()
+        _human_cave_camera_witness()
         _finish("G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN",9)
         return
     # Added phase only: ordinary solid brushes on each actual primary

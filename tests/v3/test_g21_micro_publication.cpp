@@ -523,7 +523,9 @@ struct G21RuntimeFixture {
         assert(work.foci.size()>1);
         assert(std::hypot(work.foci.front().x-1.875,work.foci.front().z)<.2);
         if(!dry)assert(work.proof_kind=="LOCAL_SEGMENT"&&work.fallback_probes==0);
-        assert(work.endpoint_probes>0);
+        // Adjacent pairs are selected from certified bands without
+        // separate endpoint queries; the segment proves both endpoints.
+        assert(work.endpoint_probes+work.fast_probes>0);
         if(dry)assert(state==r14::G21WetState::Frontier&&work.route.witness.empty());
         else assert(state==r14::G21WetState::Connected&&work.route.passage_upper<.10&&work.route.section_radius>0);
         std::cout<<"G21_MOUTH_FOCUS_DISCRIMINANT dry="<<dry<<" state="

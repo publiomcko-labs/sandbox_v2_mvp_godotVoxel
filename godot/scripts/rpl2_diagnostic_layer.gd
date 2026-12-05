@@ -327,8 +327,11 @@ func _g21_line(mesh:ImmediateMesh,a:Vector3,b:Vector3,color:Color)->void:
 func _update_g21_mouths(data:Dictionary)->void:
     var paths:Array=[]
     var crests:Array[Vector3]=[]
-    var births:Array=data.get("relay_births",[])
+    var births:Array=[]
     var revision:int=int(data.get("revision",-1))
+    for receipt:Dictionary in data.get("relay_births",[]):
+        if int(receipt.get("revision",-2))==revision:
+            births.append(receipt)
     for opening:Dictionary in data.get("openings",[]):
         if int(opening.get("revision",-2))!=revision:
             continue
