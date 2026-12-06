@@ -765,16 +765,45 @@ bool g21_joint_cover(const Basin& old,double old_head,
         const double lower=std::max(lo,nlo),upper=std::min(hi,nhi);
         if(upper>lower+1e-7&&w.cell<layer.centers_xz.size()){
             const auto& p=layer.centers_xz[w.cell];
-            const auto found=w.lattice[w.new_layer].find(key(p.first,p.second));
-            if(found==w.lattice[w.new_layer].end()){w.state="MISSING_CELL";return false;}
+            // A shifted old cell can straddle two candidate cells on either
+            // horizontal axis. Prove every overlapping footprint and its
+            // revisioned SDF connector; matching only the rounded center key
+            // can leave part of a previously certified volume uncovered.
+            auto axis_cells=[&](double value,double origin){
+                const double coordinate=(value-origin)/spacing;
+                const double nearest=std::round(coordinate);
+                std::vector<int> cells;
+                if(std::abs(coordinate-nearest)<=1e-6){
+                    cells.push_back(static_cast<int>(nearest));
+                }else{
+                    cells.push_back(static_cast<int>(std::floor(coordinate)));
+                    cells.push_back(static_cast<int>(std::ceil(coordinate)));
+                }
+                return cells;
+            };
+            const auto xs=axis_cells(p.first,anchor.x);
+            const auto zs=axis_cells(p.second,anchor.z);
+            std::vector<r14::G21JointCoverageCursor::Key> cover_cells;
+            for(const int x:xs)for(const int z:zs)cover_cells.emplace_back(x,z);
+            if(w.neighbor>=cover_cells.size()){
+                ++w.cell;++w.covered;w.neighbor=0;continue;
+            }
+            const auto found=w.lattice[w.new_layer].find(cover_cells[w.neighbor]);
+            if(found==w.lattice[w.new_layer].end()){
+                w.state="MISSING_CELL";return false;
+            }
             const auto& q=found->second;
             const double y=upper-std::min(.002,(upper-lower)*.25);
             const auto connected=r14::g20_owner_segment({p.first,y,p.second},{q.first,y,q.second},rev,sdf,cache);
             if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
             if(!*connected){w.state="SOLID_CONNECTOR";return false;}
-            ++w.cell;++w.covered;++work;continue;
+            ++w.neighbor;++work;
+            if(w.neighbor>=cover_cells.size()){
+                ++w.cell;++w.covered;w.neighbor=0;
+            }
+            continue;
         }
-        w.cell=0;
+        w.cell=0;w.neighbor=0;
         if(nhi>=hi-1e-7){
             ++w.old_layer;w.new_layer=0;
         }else ++w.new_layer;

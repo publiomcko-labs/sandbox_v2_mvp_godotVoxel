@@ -41,6 +41,53 @@ struct G21RuntimeFixture {
         r.capacity=Capacity(std::move(knots));w.core_.add_reservoir(r);
         const Id id=b.id;assert(w.basins_.emplace(id,std::move(b)).second);
     }
+    static bool joint_offset_coverage(){
+        constexpr double spacing=r14::g20_horizontal_spacing;
+        Basin old=retained("offset",.224,0,1,10);
+        old.revision=7;old.spacing_m=spacing;
+        auto candidate=[&](std::vector<std::pair<double,double>> centers){
+            sandbox::fluids::DomainCertificate cert;cert.state="r14_retained_pending";
+            cert.bottom_m=0;cert.top_m=1;cert.capacity={{0,0},{1,100}};
+            sandbox::fluids::DomainFootprint layer;layer.head=1;layer.connected_volume=100;
+            layer.centers_xz=std::move(centers);cert.slices.push_back(std::move(layer));
+            return cert;
+        };
+        auto run=[&](sandbox::fluids::DomainCertificate& cert,
+                     std::function<std::optional<double>(Vec3,std::uint64_t)> sdf,
+                     r14::G21JointCoverageCursor& cursor,r14::RevisionCache& cache){
+            cache.next_frame(1800);
+            return g21_joint_cover(old,1,cert,{0,0,0},spacing,7,sdf,cache,cursor);
+        };
+        auto free=[](Vec3,std::uint64_t)->std::optional<double>{return 1.0;};
+        auto complete=candidate({{0,0},{spacing,0}});
+        r14::G21JointCoverageCursor covered; r14::RevisionCache free_cache(7);
+        const bool complete_ok=run(complete,free,covered,free_cache)&&covered.covered==1&&covered.state=="COVERED";
+
+        // The old center rounds to the +X cell. That one cell is not enough
+        // to cover the whole shifted old footprint; the lower neighbor is required.
+        auto missing=candidate({{spacing,0}});
+        r14::G21JointCoverageCursor absent; r14::RevisionCache missing_cache(7);
+        const bool missing_rejected=!run(missing,free,absent,missing_cache)&&absent.state=="MISSING_CELL";
+
+        auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.x>.28&&p.x<.32?-.1:1.0;
+        };
+        auto blocked=candidate({{0,0},{spacing,0}});
+        r14::G21JointCoverageCursor solid; r14::RevisionCache solid_cache(7);
+        const bool wall_rejected=!run(blocked,wall,solid,solid_cache)&&solid.state=="SOLID_CONNECTOR";
+
+        auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            if(p.x>.28&&p.x<.32)return std::nullopt;
+            return 1.0;
+        };
+        auto uncertain=candidate({{0,0},{spacing,0}});
+        r14::G21JointCoverageCursor unknown_cursor; r14::RevisionCache unknown_cache(7);
+        const bool unknown_pending=!run(uncertain,unknown,unknown_cursor,unknown_cache)&&unknown_cursor.state=="UNKNOWN";
+        std::cout<<"G21_JOINT_OFFSET_COVERAGE_PASS complete="<<complete_ok
+            <<" missing="<<missing_rejected<<" wall="<<wall_rejected
+            <<" unknown="<<unknown_pending<<std::endl;
+        return complete_ok&&missing_rejected&&wall_rejected&&unknown_pending;
+    }
     static bool joint_horizontal_frontier(){
         // A long narrow connected reservoir reaches the original 24m
         // horizon before the real crest. Two certified beds are upstream.
@@ -463,7 +510,8 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    if(!G21RuntimeFixture::descending_cave_sill()||
+    if(!G21RuntimeFixture::joint_offset_coverage()||
+       !G21RuntimeFixture::descending_cave_sill()||
        !G21RuntimeFixture::descending_relay_uses_certified_3d_route()||
        !G21RuntimeFixture::joint_horizontal_frontier()||
        !G21RuntimeFixture::joint_horizontal_edit()||!G21RuntimeFixture::joint_horizontal_transaction())return 1;

@@ -420,7 +420,7 @@ struct G21JointCoverageCursor {
     bool prepared=false;
     double head=0,top=0;
     std::uint64_t revision=0,generation=0;
-    std::size_t old_layer=0,new_layer=0,cell=0,covered=0;
+    std::size_t old_layer=0,new_layer=0,cell=0,neighbor=0,covered=0;
     std::vector<std::map<Key,std::pair<double,double>>> lattice;
     std::string state="PENDING";
 };
