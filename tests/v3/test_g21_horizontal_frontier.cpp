@@ -64,6 +64,40 @@ struct G21RuntimeFixture {
         r14::G21JointCoverageCursor covered; r14::RevisionCache free_cache(7);
         const bool complete_ok=run(complete,free,covered,free_cache)&&covered.covered==1&&covered.state=="COVERED";
         const auto completed_probes=free_probes;
+
+        // A shifted common lattice can put one source support 9mm beyond
+        // the nearest candidate square. The next certified cell is still
+        // local, but its center must be joined by the exact SDF connector.
+        // The positive-volume support, not a larger capacity estimate, is
+        // what the certificate covers.
+        Basin shifted=retained("shifted",.13125,0,1,10);
+        shifted.geometry.slices.front().centers_xz={{.13125,.290625}};
+        auto shifted_cert=candidate({{0,0},{0,spacing},{spacing,0},{spacing,spacing}});
+        const Vec3 shifted_support{.0375,0,.196875};
+        const Vec3 near_square{0,0,spacing};
+        const Vec3 adjacent_cell{0,0,0};
+        auto local_gap_sdf=[](Vec3 p,std::uint64_t revision)->std::optional<double>{
+            if(revision!=7)return std::nullopt;
+            constexpr double wall_x=.01875,wall_z=.2859375,wall_radius=.005;
+            return std::hypot(p.x-wall_x,p.z-wall_z)-wall_radius;
+        };
+        r14::RevisionCache shifted_cache(7);shifted_cache.next_frame(1800);
+        const auto near_route=r14::g20_owner_segment(shifted_support,near_square,7,
+            local_gap_sdf,shifted_cache);
+        const auto adjacent_route=r14::g20_owner_segment(shifted_support,adjacent_cell,7,
+            local_gap_sdf,shifted_cache);
+        const double shifted_distance=std::hypot(shifted_support.x-adjacent_cell.x,
+            shifted_support.z-adjacent_cell.z);
+        const bool diagonal_neighbor_witness=near_route&&!*near_route&&adjacent_route&&*adjacent_route&&
+            std::abs(shifted_support.z-adjacent_cell.z)>spacing*.5&&
+            shifted_distance<=spacing*std::sqrt(0.5);
+        r14::G21JointCoverageCursor shifted_coverage;
+        shifted_cache.next_frame(1800);
+        const bool shifted_covered=diagonal_neighbor_witness&&g21_joint_cover(shifted,1,
+            shifted_cert,{0,0,0},spacing,7,local_gap_sdf,shifted_cache,shifted_coverage)&&
+            shifted_coverage.state=="COVERED"&&shifted_coverage.covered==1&&
+            shifted_cert.capacity.back().litres==100&&shifted.geometry.capacity.back().litres==10;
+
         auto extended=complete;extended.top_m=2;extended.capacity.push_back({2,200});
         sandbox::fluids::DomainFootprint extra;extra.head=2;extra.connected_volume=100;
         extra.centers_xz={{2*spacing,0}};extended.slices.push_back(extra);++extended.connected_cells;
@@ -77,7 +111,7 @@ struct G21RuntimeFixture {
 
         // A missing candidate neighbor is still a veto while the old source
         // subarea has measured positive volume.
-        auto missing=candidate({{spacing,0}});
+        auto missing=candidate({{2*spacing,2*spacing}});
         r14::G21JointCoverageCursor absent; r14::RevisionCache missing_cache(7);
         const bool missing_rejected=!run(missing,free,absent,missing_cache)&&absent.state=="MISSING_CELL";
         const auto missing_probes=free_probes;
@@ -88,16 +122,17 @@ struct G21RuntimeFixture {
         // Incremental candidate growth can add a cell within the existing
         // certified height. The same cursor must rebuild its lattice even
         // though top, revision, and the old basin generation are unchanged.
-        auto growing=candidate({{spacing,0}});
+        auto growing=candidate({{2*spacing,2*spacing}});
         growing.connected_cells=1;
         r14::G21JointCoverageCursor growing_cursor;
         r14::RevisionCache growing_cache(7);
         const bool initial_missing=!run(growing,free,growing_cursor,growing_cache)&&
             growing_cursor.state=="MISSING_CELL";
         const auto growth_before=free_probes;
-        growing.slices.front().centers_xz.emplace_back(0,0);
+        growing.slices.front().centers_xz.insert(growing.slices.front().centers_xz.end(),
+            {{0,0},{0,spacing},{spacing,0},{spacing,spacing}});
         std::sort(growing.slices.front().centers_xz.begin(),growing.slices.front().centers_xz.end());
-        ++growing.connected_cells;
+        growing.connected_cells+=4;
         r14::RevisionCache growth_retry_cache(7);growth_retry_cache.next_frame(1800);
         const bool growth_rechecked=g21_joint_cover(old,1,growing,{0,0,0},spacing,7,
             free,growth_retry_cache,growing_cursor)&&growing_cursor.state=="COVERED"&&
@@ -106,8 +141,9 @@ struct G21RuntimeFixture {
         std::size_t wall_probes=0;
         auto wall=[&](Vec3 p,std::uint64_t)->std::optional<double>{
             ++wall_probes;
-            if(p.x>=.052&&p.x<=.054)return -std::min(p.x-.052,.054-p.x);
-            return p.x<.052?.052-p.x:p.x-.054;
+            const double z=std::abs(p.z);
+            if(z>=.045&&z<=.05)return -std::min(z-.045,.05-z);
+            return z<.045?.045-z:z-.05;
         };
         auto blocked=candidate({{0,0},{spacing,0}});
         r14::G21JointCoverageCursor solid; r14::RevisionCache solid_cache(7);
@@ -147,8 +183,8 @@ struct G21RuntimeFixture {
             <<" unknown="<<unknown_pending<<":"<<unknown_cursor.state
             <<" solid_support_omitted="<<solid_support_omitted
             <<" growth="<<initial_missing<<":"
-            <<growth_rechecked<<std::endl;
-        return complete_ok&&prefix_preserved&&removed_prefix_rechecked&&missing_rejected&&
+            <<growth_rechecked<<" neighbor="<<shifted_covered<<":"<<diagonal_neighbor_witness<<std::endl;
+        return complete_ok&&shifted_covered&&diagonal_neighbor_witness&&prefix_preserved&&removed_prefix_rechecked&&missing_rejected&&
             missing_retry_deferred&&wall_rejected&&blocked_retry_deferred&&witness_neighbors_recorded&&unknown_pending&&
             initial_missing&&growth_rechecked&&solid_support_omitted;
     }

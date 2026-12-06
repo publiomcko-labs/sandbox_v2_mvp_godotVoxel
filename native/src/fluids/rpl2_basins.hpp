@@ -916,8 +916,16 @@ bool g21_joint_cover(const Basin& old,double old_head,
                     missing_x=x;missing_z=z;continue;
                 }
                 const auto& q=found->second;
-                if(std::abs(support.x-q.first)>spacing*.5+1e-7||
-                   std::abs(support.z-q.second)>spacing*.5+1e-7)continue;
+                // An anchor offset can put a positive source support just
+                // outside the square around its nearest candidate cell while
+                // the next cell center remains a local neighbor. Treat that
+                // as connected coverage only when the entire revisioned SDF
+                // segment is free. This maps no volume and changes no C(h):
+                // publication still uses only the candidate's measured
+                // capacity. Keep the search bounded to the four floor/ceil
+                // lattice neighbors and reject any farther cell.
+                const double local_limit=spacing*std::sqrt(0.5);
+                if(std::hypot(support.x-q.first,support.z-q.second)>local_limit+1e-7)continue;
                 saw_candidate=true;
                 const auto connected=r14::g20_owner_segment(support,{q.first,y,q.second},rev,sdf,cache);
                 if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
