@@ -53,7 +53,7 @@ struct G21RuntimeFixture {
             <<" endpoint="<<work.endpoint_probes<<" fallback="<<work.fallback_probes<<"\n";
         return true;
     }
-    static bool relay_near_mouth(){
+    static bool relay_certified_exterior(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
         auto basin=retained("B",0,0,.20,20);
@@ -78,16 +78,17 @@ struct G21RuntimeFixture {
         assert(relayed==original.litres&&w.core_.audit("hydro:water").exact());
         const auto& receipt=w.relay_births().back();
         const double distance=(receipt.birth-receipt.exit).norm();
-        assert(receipt.parcel==original.id&&receipt.litres==original.litres&&distance<.75&&
-            std::abs(receipt.exterior.x-receipt.exit.x-2.625)<1e-9&&!receipt.departed);
+        assert(receipt.parcel==original.id&&receipt.litres==original.litres&&receipt.departed&&
+            std::abs(receipt.exterior.x-3.375)<1e-9);
         assert(w.core_.reservoir("B").litres==20&&w.core_.parcels().size()==1);
-        std::cout<<"G21_NEAR_MOUTH_RELAY_PASS distance="<<distance<<" tail_distance=2.625 ledger=1\n";
+        std::cout<<"G21_CERTIFIED_EXTERIOR_RELAY_PASS distance_from_lip="<<distance
+            <<" departed=1 ledger=1\n";
         return true;
     }
 };
 }
 int main(){
     if(!G21RuntimeFixture::offset_pair(0,.001085)||!G21RuntimeFixture::offset_pair(.224,.004955)||
-       !G21RuntimeFixture::relay_near_mouth())return 1;
+       !G21RuntimeFixture::relay_certified_exterior())return 1;
     std::cout<<"G21_LOCAL_PRIORITY_PASS\n";return 0;
 }

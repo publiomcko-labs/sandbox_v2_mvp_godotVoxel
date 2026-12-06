@@ -18,6 +18,42 @@ static Opening mouth(Id id,Id source,Vec3 exit,Vec3 n,double sill){
     o.max_lps=.001;o.target_parcel_litres=20;o.wet_connection_certified=true;
     return o;
 }
+static void exact_geometry_cache(){
+    G21RelayGeometryCache cache;Parcel parcel;
+    parcel.position_m={1.0,2.0,3.0};parcel.half_axes_m={.4,.5,.6};
+    parcel.forward={1,0,0};
+    const Vec3 from{0,1,0},to{0,1,1};
+    std::size_t calls=0;
+    auto free_proof=[&](){++calls;return GeometryState::Free;};
+    assert(cache.trial(parcel,from,to,7,free_proof)==GeometryState::Free);
+    assert(cache.trial(parcel,from,to,7,free_proof)==GeometryState::Free);
+    assert(calls==1&&cache.hits()==1);
+    parcel.position_m.x+=0.0004; // submillimetre changes must not alias
+    assert(cache.trial(parcel,from,to,7,free_proof)==GeometryState::Free);
+    assert(calls==2);
+    parcel.position_m.z+=1.0;
+    auto unknown_proof=[&](){++calls;return GeometryState::Unknown;};
+    assert(cache.trial(parcel,from,to,7,unknown_proof)==GeometryState::Unknown);
+    assert(cache.trial(parcel,from,to,7,unknown_proof)==GeometryState::Unknown);
+    assert(calls==4);
+    parcel.position_m.x-=0.0004;
+    assert(cache.trial(parcel,from,to,8,free_proof)==GeometryState::Free);
+    assert(calls==5&&cache.hits()==0);
+    std::size_t exterior_calls=0;
+    auto clear_exterior=[&](){++exterior_calls;return G21RelayGeometryCache::ExternalProof{true,false};};
+    assert(cache.external("basin",1,from,to,parcel,2.0,8,clear_exterior).clear);
+    assert(cache.external("basin",1,from,to,parcel,2.0,8,clear_exterior).clear);
+    assert(exterior_calls==1&&cache.external_hits()==1);
+    parcel.position_m.x+=0.0004;
+    assert(cache.external("basin",1,from,to,parcel,2.0,8,clear_exterior).clear);
+    assert(exterior_calls==2);
+    parcel.position_m.z+=1.0;
+    auto unknown_exterior=[&](){++exterior_calls;return G21RelayGeometryCache::ExternalProof{false,true};};
+    assert(!cache.external("basin",1,from,to,parcel,2.0,8,unknown_exterior).clear);
+    assert(!cache.external("basin",1,from,to,parcel,2.0,8,unknown_exterior).clear);
+    assert(exterior_calls==4);
+    std::cout<<"G21_RELAY_EXACT_REVISION_CACHE_PASS\n";
+}
 static void exercise(bool partial){
     Core c(1,1);c.add_material({"water"});
     c.add_reservoir(owner("A",2500));
@@ -523,6 +559,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    exact_geometry_cache();
     local_exit_placement();concurrent_local_exit();narrow_outlet_partition();
     exercise(false);exercise(true);static_relay();scheduling_and_index();
     G21RuntimeFixture::integrated();G21RuntimeFixture::topology_capacity_release();

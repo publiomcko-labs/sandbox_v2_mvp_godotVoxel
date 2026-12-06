@@ -459,6 +459,10 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["topology_remap_litres"]=static_cast<int64_t>(state_->rpl_report.topology_remap_litres);
         d["relay_count"]=static_cast<int64_t>(state_->rpl_report.relayed);
         d["relay_attempts"]=static_cast<int64_t>(state_->rpl_report.relay_attempts);
+        d["relay_geometry_cache_hits"]=static_cast<int64_t>(
+            state_->rpl_report.relay_geometry_cache_hits);
+        d["relay_external_cache_hits"]=static_cast<int64_t>(
+            state_->rpl_report.relay_external_cache_hits);
         d["relay_index_builds"]=static_cast<int64_t>(state_->rpl_report.relay_index_builds);
         d["topology_index_builds"]=static_cast<int64_t>(state_->rpl_report.topology_index_builds);
         d["relay_remap_visits"]=static_cast<int64_t>(state_->rpl_report.remap_visits);
@@ -490,6 +494,18 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rpl3_step_ms"]=state_->rpl_report.total_ms;
         d["rpl3_motion_ms"]=state_->rpl_report.motion_ms;
         d["rpl3_absorber_survey_ms"]=state_->rpl_report.absorber_ms;
+        d["rpl3_absorber_prepare_ms"]=state_->rpl_report.absorber_prepare_ms;
+        d["rpl3_absorber_parcels_ms"]=state_->rpl_report.absorber_parcels_ms;
+        d["rpl3_interface_ms"]=state_->rpl_report.interface_ms;
+        d["rpl3_owner_turn_ms"]=state_->rpl_report.owner_turn_ms;
+        d["rpl3_remap_ms"]=state_->rpl_report.remap_ms;
+        d["rpl3_intake_contact_ms"]=state_->rpl_report.intake_contact_ms;
+        d["rpl3_relay_ms"]=state_->rpl_report.relay_ms;
+        d["rpl3_relay_external_ms"]=state_->rpl_report.relay_external_ms;
+        d["rpl3_relay_geometry_lookup_ms"]=state_->rpl_report.relay_geometry_lookup_ms;
+        d["rpl3_relay_geometry_proof_ms"]=state_->rpl_report.relay_geometry_proof_ms;
+        d["rpl3_relay_external_lookup_ms"]=state_->rpl_report.relay_external_lookup_ms;
+        d["rpl3_relay_external_proof_ms"]=state_->rpl_report.relay_external_proof_ms;
         d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
         d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
@@ -826,6 +842,8 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["relay_attempts"]=static_cast<int64_t>(b.relay_attempts);
             item["relay_sdf_queries"]=static_cast<int64_t>(b.relay_sdf_queries);
             item["relay_occupancy_cache_hits"]=static_cast<int64_t>(b.relay_occupancy_cache_hits);
+            item["relay_geometry_cache_hits"]=static_cast<int64_t>(b.relay_geometry_cache_hits);
+            item["relay_external_cache_hits"]=static_cast<int64_t>(b.relay_external_cache_hits);
             Array r14_mouths;
             for(const auto& proof:b.r14_outlets){
                 Dictionary detail;
@@ -1157,6 +1175,16 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
         d["last_step_total_ms"]=state_->rpl_report.total_ms;
         d["last_step_motion_ms"]=state_->rpl_report.motion_ms;
         d["last_step_absorber_survey_ms"]=state_->rpl_report.absorber_ms;
+        d["last_step_absorber_prepare_ms"]=state_->rpl_report.absorber_prepare_ms;
+        d["last_step_absorber_parcels_ms"]=state_->rpl_report.absorber_parcels_ms;
+        d["last_step_interface_ms"]=state_->rpl_report.interface_ms;
+        d["last_step_owner_turn_ms"]=state_->rpl_report.owner_turn_ms;
+        d["last_step_remap_ms"]=state_->rpl_report.remap_ms;
+        d["last_step_intake_contact_ms"]=state_->rpl_report.intake_contact_ms;
+        d["last_step_relay_ms"]=state_->rpl_report.relay_ms;
+        d["last_step_relay_external_ms"]=state_->rpl_report.relay_external_ms;
+        d["last_step_relay_geometry_lookup_ms"]=state_->rpl_report.relay_geometry_lookup_ms;
+        d["last_step_relay_geometry_proof_ms"]=state_->rpl_report.relay_geometry_proof_ms;
         d["last_step_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["cold_basin_revisions_pending"]=static_cast<int64_t>(
             simulation.pending_basins());

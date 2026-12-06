@@ -4,8 +4,11 @@
 #include "rpl0_core.hpp"
 #include "rpl3_temporal_retention.hpp"
 #include <array>
+#include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -188,6 +191,149 @@ struct MotionReport {
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
+class G21RelayGeometryCache {
+public:
+    struct ExternalProof {bool clear=false,unknown=false;};
+    void reset_if_revision(std::uint64_t revision){
+        if(revision_==revision)return;
+        entrances_.clear();entrance_fifo_.clear();trials_.clear();trial_fifo_.clear();
+        externals_.clear();external_fifo_.clear();
+        revision_=revision;hits_=evictions_=0;
+    }
+    template<class Proof>
+    GeometryState entrance(Vec3 from,Vec3 to,std::uint64_t revision,Proof&& proof){
+        reset_if_revision(revision);
+        const EntranceKey key{bits(from.x),bits(from.y),bits(from.z),
+            bits(to.x),bits(to.y),bits(to.z)};
+        const auto lookup_started=Clock::now();
+        const auto found=entrances_.find(key);
+        lookup_ms_+=elapsed_ms(lookup_started);
+        if(found!=entrances_.end()){
+            ++hits_;return found->second;
+        }
+        const auto proof_started=Clock::now();
+        const auto state=proof();
+        proof_ms_+=elapsed_ms(proof_started);
+        if(state!=GeometryState::Unknown){
+            constexpr std::size_t max_entries=120000;
+            if(entrances_.size()>=max_entries&&!entrance_fifo_.empty()){
+                entrances_.erase(entrance_fifo_.front());entrance_fifo_.pop_front();++evictions_;
+            }
+            entrances_.emplace(key,state);entrance_fifo_.push_back(key);
+        }
+        return state;
+    }
+    template<class Proof>
+    GeometryState trial(const Parcel& parcel,Vec3 from,Vec3 to,std::uint64_t revision,
+            Proof&& proof){
+        reset_if_revision(revision);
+        const Key key{bits(from.x),bits(from.y),bits(from.z),
+            bits(to.x),bits(to.y),bits(to.z),
+            bits(parcel.position_m.x),bits(parcel.position_m.y),bits(parcel.position_m.z),
+            bits(parcel.half_axes_m.x),bits(parcel.half_axes_m.y),bits(parcel.half_axes_m.z),
+            bits(parcel.forward.x),bits(parcel.forward.y),bits(parcel.forward.z)};
+        const auto lookup_started=Clock::now();
+        const auto found=trials_.find(key);
+        lookup_ms_+=elapsed_ms(lookup_started);
+        if(found!=trials_.end()){
+            ++hits_;return found->second;
+        }
+        const auto proof_started=Clock::now();
+        const auto state=proof();
+        proof_ms_+=elapsed_ms(proof_started);
+        if(state!=GeometryState::Unknown){
+            constexpr std::size_t max_entries=120000;
+            if(trials_.size()>=max_entries&&!trial_fifo_.empty()){
+                trials_.erase(trial_fifo_.front());trial_fifo_.pop_front();++evictions_;
+            }
+            trials_.emplace(key,state);trial_fifo_.push_back(key);
+        }
+        return state;
+    }
+    template<class Proof>
+    ExternalProof external(const std::string& owner,std::uint64_t generation,
+            Vec3 from,Vec3 to,const Parcel& parcel,double head,
+            std::uint64_t revision,Proof&& proof){
+        reset_if_revision(revision);
+        const ExternalKey key{owner,{generation,revision,bits(head),
+            bits(from.x),bits(from.y),bits(from.z),bits(to.x),bits(to.y),bits(to.z),
+            bits(parcel.position_m.x),bits(parcel.position_m.y),bits(parcel.position_m.z),
+            bits(parcel.half_axes_m.x),bits(parcel.half_axes_m.y),bits(parcel.half_axes_m.z)}};
+        const auto lookup_started=Clock::now();
+        const auto found=externals_.find(key);
+        external_lookup_ms_+=elapsed_ms(lookup_started);
+        if(found!=externals_.end()){
+            ++external_hits_;return {found->second,false};
+        }
+        const auto proof_started=Clock::now();
+        const auto result=proof();
+        external_proof_ms_+=elapsed_ms(proof_started);
+        if(!result.unknown){
+            constexpr std::size_t max_entries=120000;
+            if(externals_.size()>=max_entries&&!external_fifo_.empty()){
+                externals_.erase(external_fifo_.front());external_fifo_.pop_front();++evictions_;
+            }
+            externals_.emplace(key,result.clear);external_fifo_.push_back(key);
+        }
+        return result;
+    }
+    std::size_t hits()const{return hits_;}
+    std::size_t evictions()const{return evictions_;}
+    std::size_t external_hits()const{return external_hits_;}
+    void reset_step_metrics(){
+        lookup_ms_=proof_ms_=external_ms_=external_lookup_ms_=external_proof_ms_=0;
+        external_hits_=0;
+    }
+    void record_external(double ms){external_ms_+=ms;}
+    double lookup_ms()const{return lookup_ms_;}
+    double proof_ms()const{return proof_ms_;}
+    double external_ms()const{return external_ms_;}
+    double external_lookup_ms()const{return external_lookup_ms_;}
+    double external_proof_ms()const{return external_proof_ms_;}
+private:
+    using Clock=std::chrono::steady_clock;
+    static double elapsed_ms(Clock::time_point started){
+        return std::chrono::duration<double,std::milli>(Clock::now()-started).count();
+    }
+    using Key=std::array<std::uint64_t,15>;
+    using EntranceKey=std::array<std::uint64_t,6>;
+    struct ExternalKey {
+        std::string owner;
+        std::array<std::uint64_t,15> geometry{};
+        bool operator==(const ExternalKey&)const=default;
+    };
+    template<std::size_t N> struct ArrayHash {
+        std::size_t operator()(const std::array<std::uint64_t,N>& key)const noexcept{
+            std::size_t seed=0xcbf29ce484222325ULL;
+            for(const auto value:key){
+                seed^=std::hash<std::uint64_t>{}(value);
+                seed*=0x100000001b3ULL;
+            }
+            return seed;
+        }
+    };
+    struct ExternalHash {
+        std::size_t operator()(const ExternalKey& key)const noexcept{
+            std::size_t seed=std::hash<std::string>{}(key.owner);
+            for(const auto value:key.geometry){
+                seed^=std::hash<std::uint64_t>{}(value)+0x9e3779b97f4a7c15ULL+
+                    (seed<<6)+(seed>>2);
+            }
+            return seed;
+        }
+    };
+    static std::uint64_t bits(double value){return std::bit_cast<std::uint64_t>(value);}
+    std::uint64_t revision_=std::numeric_limits<std::uint64_t>::max();
+    std::unordered_map<EntranceKey,GeometryState,ArrayHash<6>> entrances_;
+    std::deque<EntranceKey> entrance_fifo_;
+    std::unordered_map<Key,GeometryState,ArrayHash<15>> trials_;
+    std::deque<Key> trial_fifo_;
+    std::unordered_map<ExternalKey,bool,ExternalHash> externals_;
+    std::deque<ExternalKey> external_fifo_;
+    std::size_t hits_=0,evictions_=0,external_hits_=0;
+    double lookup_ms_=0,proof_ms_=0,external_ms_=0;
+    double external_lookup_ms_=0,external_proof_ms_=0;
+};
 struct TopologyRelease {Id debit;Opening mouth;Parcel parcel;};
 class MotionCore {
 public:
@@ -926,7 +1072,8 @@ public:
     RelayState relay_at(std::size_t index,const Id& outlet_id,
             Vec3 from,Vec3 to,std::uint64_t revision,SpatialIndex& occupied,
             Sampler&& sdf,Exterior&& exterior,
-            const Id& static_from={},Litres static_litres=0,RelayReceipt* receipt=nullptr){
+            const Id& static_from={},Litres static_litres=0,RelayReceipt* receipt=nullptr,
+            G21RelayGeometryCache* geometry_cache=nullptr){
         if(receipt)*receipt={};
         const bool static_input=!static_from.empty();
         if(static_input){
@@ -979,7 +1126,7 @@ public:
         Parcel candidate;
         bool solid=false;
         auto verdict=prepare_relay(original,o,from,to,r.head(),revision,
-                                    occupied,sdf,exterior,candidate,&solid);
+                                    occupied,sdf,exterior,candidate,&solid,geometry_cache);
         // Prefer the complete existing owner. Partition only when no
         // whole-body local pose is geometrically admissible, never merely
         // because a free physical pose is temporarily occupied.
@@ -992,7 +1139,7 @@ public:
                 SpatialIndex without_occupants;
                 Parcel geometry_only;
                 return prepare_relay(piece,o,from,to,r.head(),revision,
-                    without_occupants,sdf,exterior,geometry_only)==RelayState::Solid;
+                    without_occupants,sdf,exterior,geometry_only,nullptr,geometry_cache)==RelayState::Solid;
             };
             if(needs_smaller(original,verdict,solid)){
                 for(Litres amount=original.litres/2;amount>0;amount/=2){
@@ -1003,7 +1150,7 @@ public:
                         static_cast<double>(amount)/static_cast<double>(original.litres));
                     solid=false;
                     verdict=prepare_relay(part,o,from,to,r.head(),revision,
-                        occupied,sdf,exterior,candidate,&solid);
+                        occupied,sdf,exterior,candidate,&solid,geometry_cache);
                     if(verdict==RelayState::Accepted){partitioned=true;break;}
                     if(!needs_smaller(part,verdict,solid))break;
                 }
@@ -1058,7 +1205,8 @@ public:
     template<class Sampler,class Exterior>
     static RelayState prepare_relay(const Parcel& original,const Opening& o,
             Vec3 from,Vec3 to,double head,std::uint64_t revision,
-            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed,bool* geometric_obstruction=nullptr){
+            SpatialIndex& occupied,Sampler&& sdf,Exterior&& exterior,Parcel& placed,
+            bool* geometric_obstruction=nullptr,G21RelayGeometryCache* geometry_cache=nullptr){
         if(geometric_obstruction)*geometric_obstruction=false;
         if(!from.finite()||!to.finite()||(to-from).norm()>5.0||
            !std::isfinite(head)) // caller proves integer C(sill), not rounded floating head
@@ -1088,22 +1236,36 @@ public:
             // contact/SDF proof. This keeps the occupancy fast path cheap.
             if(!occupied.relay_clear_for_ellipsoid(candidate))
                 return RelayState::Occupied;
-            if(!exterior(candidate))return RelayState::Internal;
-            if(!entrance)entrance=Core::check_entrance(crossing,revision,sdf);
+            const auto exterior_started=std::chrono::steady_clock::now();
+            const bool exterior_proved=exterior(candidate);
+            if(geometry_cache)geometry_cache->record_external(
+                std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-exterior_started).count());
+            if(!exterior_proved)return RelayState::Internal;
+            if(!entrance){
+                auto proof=[&](){return Core::check_entrance(crossing,revision,sdf);};
+                entrance=geometry_cache?
+                    geometry_cache->entrance(from,to,revision,proof):proof();
+            }
             if(*entrance==GeometryState::Unknown)return RelayState::Unknown;
             if(*entrance!=GeometryState::Free)return RelayState::Solid;
-            // Reject a physically impossible endpoint before sweeping.
-            auto state=body_state(candidate,candidate.position_m,revision,sdf,0.003);
+            auto geometry_proof=[&](){
+                // Reject a physically impossible endpoint before sweeping.
+                auto state=body_state(candidate,candidate.position_m,revision,sdf,0.003);
+                if(state!=GeometryState::Free)return state;
+                const double travel=(candidate.position_m-to).norm();
+                const int intervals=std::max(1,static_cast<int>(std::ceil(travel/0.08)));
+                for(int j=0;j<intervals;++j){
+                    const Vec3 at=to+(candidate.position_m-to)*(static_cast<double>(j)/intervals);
+                    state=body_state(candidate,at,revision,sdf,0.003);
+                    if(state!=GeometryState::Free)return state;
+                }
+                return GeometryState::Free;
+            };
+            const auto state=geometry_cache?
+                geometry_cache->trial(candidate,from,to,revision,geometry_proof):geometry_proof();
             if(state==GeometryState::Unknown)return RelayState::Unknown;
             if(state!=GeometryState::Free)return RelayState::Solid;
-            const double travel=(candidate.position_m-to).norm();
-            const int intervals=std::max(1,static_cast<int>(std::ceil(travel/0.08)));
-            for(int j=0;j<intervals;++j){
-                const Vec3 at=to+(candidate.position_m-to)*(static_cast<double>(j)/intervals);
-                state=body_state(candidate,at,revision,sdf,0.003);
-                if(state==GeometryState::Unknown)return RelayState::Unknown;
-                if(state!=GeometryState::Free)return RelayState::Solid;
-            }
             const double drop=std::max(0.0,head-candidate.position_m.y);
             candidate.velocity_mps=dir*(o.coefficient*std::sqrt(2*gravity_mps2*drop));
             candidate.energy_head_m=std::max(head,candidate.position_m.y);
@@ -1125,8 +1287,6 @@ public:
         };
         auto positions=[&](Vec3 axes){
             if(record(trial(axes,0.0,0.0)))return true;
-            if(to.y-axes.y>head+.002&&record(trial(axes,0.0,
-                std::min(.3,to.y-axes.y-head))))return true;
             // Extend only on a known, SDF-proved local outlet trajectory.
             // A lower pose can use real drop, never an invented pressure.
             if(entrance&&*entrance!=GeometryState::Free)return false;

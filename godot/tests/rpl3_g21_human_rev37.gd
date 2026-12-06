@@ -66,7 +66,9 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
             "blockers":owner.get("g20_publication_blockers",[]),
             "revision":owner.get("revision",0),"generation":owner.get("surface_generation",0),
             "sill_candidates":owner.get("r14_sill_candidates",[]),"mouth_count":mouths,
-            "partition_count":owner.get("g20_partition_count",0)})
+            "partition_count":owner.get("g20_partition_count",0),
+            "relay_geometry_cache_hits":owner.get("relay_geometry_cache_hits",0),
+            "relay_external_cache_hits":owner.get("relay_external_cache_hits",0)})
         work_signature[id]=[owner.get("litres",0),owner.get("received_litres",0),
             owner.get("relay_attempts",0),owner.get("relay_sdf_queries",0),
             owner.get("g20_intake_sdf_queries",0),cut.get("sdf_queries",0),
@@ -80,6 +82,21 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         "mass_balance_litres":baseline-int(s.get("reservoir_litres",0))-mobile,
         "ledger_exact":s.get("ledger_exact",false),"sdf_queries":step.get("sdf_queries",0),
         "motion_ms":step.get("rpl3_motion_ms",0),"step_ms":step.get("rpl3_step_ms",0),
+        "absorber_ms":step.get("rpl3_absorber_survey_ms",0),
+        "absorber_prepare_ms":step.get("rpl3_absorber_prepare_ms",0),
+        "absorber_parcels_ms":step.get("rpl3_absorber_parcels_ms",0),
+        "interface_ms":step.get("rpl3_interface_ms",0),
+        "owner_turn_ms":step.get("rpl3_owner_turn_ms",0),
+        "remap_ms":step.get("rpl3_remap_ms",0),
+        "intake_contact_ms":step.get("rpl3_intake_contact_ms",0),
+        "relay_ms":step.get("rpl3_relay_ms",0),
+        "relay_external_ms":step.get("rpl3_relay_external_ms",0),
+        "relay_geometry_lookup_ms":step.get("rpl3_relay_geometry_lookup_ms",0),
+        "relay_geometry_proof_ms":step.get("rpl3_relay_geometry_proof_ms",0),
+        "relay_geometry_cache_hits":step.get("relay_geometry_cache_hits",0),
+        "relay_external_cache_hits":step.get("relay_external_cache_hits",0),
+        "relay_external_lookup_ms":step.get("rpl3_relay_external_lookup_ms",0),
+        "relay_external_proof_ms":step.get("rpl3_relay_external_proof_ms",0),
         "remap_pending":step.get("relay_remap_pending",0),
         "relay_count_tick":step.get("relay_count",0)}
     human_rows.append(row)

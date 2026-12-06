@@ -62,7 +62,8 @@ struct Basin {
     double g20_formed_sim_s=0;
     Litres relay_litres=0,relay_retained_litres=0;
     std::uint64_t relay_count=0,relay_partial_count=0,relay_attempts=0,relay_sdf_queries=0;
-    std::uint64_t relay_occupancy_cache_hits=0;
+    std::uint64_t relay_occupancy_cache_hits=0,relay_geometry_cache_hits=0;
+    std::uint64_t relay_external_cache_hits=0;
     std::size_t relay_cursor=0;
     std::optional<G20PublicationBlock> publication_block;
 };
@@ -975,10 +976,16 @@ struct Rpl2Report {
     std::size_t surveyed=0,formed=0,absorbed=0,opened=0,unknown=0;
     Litres absorbed_litres=0,relayed_litres=0,topology_remap_litres=0;
     std::size_t relayed=0,relay_attempts=0;
+    std::uint64_t relay_geometry_cache_hits=0;
+    std::uint64_t relay_external_cache_hits=0;
     std::size_t relay_index_builds=0,topology_index_builds=0,remap_visits=0,remap_pending=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
     double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
+    double absorber_prepare_ms=0,absorber_parcels_ms=0,interface_ms=0;
+    double owner_turn_ms=0,remap_ms=0,intake_contact_ms=0,relay_ms=0;
+    double relay_external_ms=0,relay_geometry_lookup_ms=0,relay_geometry_proof_ms=0;
+    double relay_external_lookup_ms=0,relay_external_proof_ms=0;
     bool ledger_exact=false;
 };
 class ReservoirSystem {
@@ -1117,7 +1124,9 @@ public:
                lateral<=std::max(0.75,2.0*std::max(
                    half_axes.x,half_axes.z));
     }
-    void set_revision(std::uint64_t revision){revision_=revision;}
+    void set_revision(std::uint64_t revision){
+        revision_=revision;relay_geometry_cache_.reset_if_revision(revision);
+    }
     bool edit_would_overlap_water(Vec3 p,double radius)const{
         for(const auto& parcel:core_.parcels())
             if((parcel.position_m-p).norm()<radius+
@@ -1135,6 +1144,8 @@ public:
     std::size_t on_edit(Vec3 center,double radius,bool add,
                         std::uint64_t revision,Sampler&& sample){
         revision_=revision;
+        relay_geometry_cache_.reset_if_revision(revision);
+        relay_geometry_cache_.reset_step_metrics();
         motion_.invalidate_retention(revision);
         last_edit_tick_=tick_;
         last_survey_tick_.clear();
@@ -1278,11 +1289,19 @@ public:
         using Clock=std::chrono::steady_clock;
         const auto started=Clock::now();
         revision_=revision;
+        relay_geometry_cache_.reset_if_revision(revision);
+        relay_geometry_cache_.reset_step_metrics();
         Rpl2Report result;
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample,result);
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
+        auto absorber_phase_started=motion_done;
+        auto mark_absorber_phase=[&](double& total){
+            total+=std::chrono::duration<double,std::milli>(
+                Clock::now()-absorber_phase_started).count();
+            absorber_phase_started=Clock::now();
+        };
         // Select ONE geometrically eligible component, not the first
         // qualifying parcel in vector order. The old head-of-line policy
         // retried the same OPEN channel 1253 times while downstream 512
@@ -1470,6 +1489,7 @@ public:
         auto update_relay_index=[&](const Parcel& old,std::size_t index,Litres retained){
             relay_occupied.intake(core_,old,index,retained);
         };
+        mark_absorber_phase(result.absorber_prepare_ms);
         // Index traversal does not search an ID across all parcels for
         // every absorption. Erasing moves the next candidate into this slot.
         for(std::size_t parcel_index=0;
@@ -1572,7 +1592,10 @@ public:
                 // wet arrivals due to probing the solid at its C(0) level.
                 if(basin.g20.initialized){
                     G20ContactEvidence evidence;
+                    const auto contact_started=Clock::now();
                     const bool contact=g20_parcel_contact(basin,parcel,receiver.head(),revision,sample,&evidence);
+                    result.intake_contact_ms+=std::chrono::duration<double,std::milli>(
+                        Clock::now()-contact_started).count();
                     ++basin.g20_intake_attempts[static_cast<std::size_t>(evidence.reason)];
                     basin.g20_intake_queries+=evidence.probes;
                     if(!contact){
@@ -1621,7 +1644,10 @@ public:
                 if(!erased&&basin.geometry.physical_sill&&
                    core_.reservoir(bid).litres>=limit){
                     if(!internal){
+                        const auto relay_started=Clock::now();
                         const Litres relayed=g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result);
+                        result.relay_ms+=std::chrono::duration<double,std::milli>(
+                            Clock::now()-relay_started).count();
                         if(relayed>0){
                             Parcel receipt=parcel;receipt.litres=relayed;
                             if(!topology_internal)record_arrival(bid,receipt);
@@ -1983,7 +2009,12 @@ public:
             g20_queue_interfaces(bid);
             if(!erased)++parcel_index;
         }
+        mark_absorber_phase(result.absorber_parcels_ms);
+        const auto interface_started=Clock::now();
         process_g20_interfaces(dt,revision,sample,result,relay_occupied);
+        result.interface_ms=std::chrono::duration<double,std::milli>(
+            Clock::now()-interface_started).count();
+        absorber_phase_started=Clock::now();
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
             // A natural merge above can retire a demanded donor this tick.
             // Check identity before dereferencing the erased Core owner.
@@ -2475,6 +2506,8 @@ public:
                     basin.relay_count+=old.relay_count;basin.relay_partial_count+=old.relay_partial_count;
                     basin.relay_attempts+=old.relay_attempts;basin.relay_sdf_queries+=old.relay_sdf_queries;
                     basin.relay_occupancy_cache_hits+=old.relay_occupancy_cache_hits;
+                    basin.relay_geometry_cache_hits+=old.relay_geometry_cache_hits;
+                    basin.relay_external_cache_hits+=old.relay_external_cache_hits;
                     retired_basins_[bid].push_back(old);
                     if(auto history=retired_basins_.find(donor);history!=retired_basins_.end()){
                         auto& target=retired_basins_[bid];
@@ -2594,7 +2627,12 @@ public:
             }
             }
         }
+        mark_absorber_phase(result.owner_turn_ms);
+        const auto remap_started=Clock::now();
         g21_remap_excess(revision,sample,result,relay_occupied);
+        result.remap_ms=std::chrono::duration<double,std::milli>(
+            Clock::now()-remap_started).count();
+        absorber_phase_started=Clock::now();
         result.relay_index_builds=relay_occupied.builds();
         result.remap_pending=g21_remap_queue_.size();
         // No reader uses the cycle index after this boundary. Consolidation
@@ -2614,6 +2652,7 @@ public:
         // receiver absorption. It never creates a new mass owner or executes
         // when there are no mobile parcels.
         const auto absorbed_at=Clock::now();
+        mark_absorber_phase(result.owner_turn_ms);
         if(core_.parcels().size()>1 &&
            (core_.parcels().size()>=160 || tick_%2==0))
             consolidate_local(revision,sample,result);
@@ -2630,6 +2669,11 @@ public:
         result.parcel_count=core_.parcels().size();
         result.ledger_exact=core_.audit("hydro:water").exact()&&
                             core_.audit("hydro:lava").exact();
+        result.relay_external_ms=relay_geometry_cache_.external_ms();
+        result.relay_geometry_lookup_ms=relay_geometry_cache_.lookup_ms();
+        result.relay_geometry_proof_ms=relay_geometry_cache_.proof_ms();
+        result.relay_external_lookup_ms=relay_geometry_cache_.external_lookup_ms();
+        result.relay_external_proof_ms=relay_geometry_cache_.external_proof_ms();
         result.total_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-started).count();
         return result;
@@ -3698,6 +3742,8 @@ private:
         a.relay_count+=b.relay_count;a.relay_partial_count+=b.relay_partial_count;
         a.relay_attempts+=b.relay_attempts;a.relay_sdf_queries+=b.relay_sdf_queries;
         a.relay_occupancy_cache_hits+=b.relay_occupancy_cache_hits;
+        a.relay_geometry_cache_hits+=b.relay_geometry_cache_hits;
+        a.relay_external_cache_hits+=b.relay_external_cache_hits;
         retired_basins_[survivor].push_back(b);
         if(auto it=retired_basins_.find(donor);it!=retired_basins_.end()){
             auto& history=retired_basins_[survivor];
@@ -3860,34 +3906,36 @@ private:
             const auto path=spill_outlet_paths_.find(id);
             if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
             const auto& chain=path->second;
-            const Vec3 from=mouth.throat,to=mouth.exit;
-            const Vec3 outward=normalized_or(to-from,normalized_or(mouth.outward));
+            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
+            const Vec3 from{a[0],mouth.exit.y,a[2]},to{z[0],mouth.exit.y,z[2]};
+            const Vec3 physical_outward=normalized_or(mouth.exit-mouth.throat,
+                normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
-                const auto delta=candidate.position_m-to;
-                // An operational lip is not necessarily the terminal
-                // exterior witness. Require oriented local crossing and
-                // non-overlap with the installed source geometry.
-                if(dot(delta,outward)<=0.12||inside_connected(basin,candidate.position_m,0.8)||
-                   candidate.position_m.y-candidate.half_axes_m.y>receiver.head()+.002)return false;
-                // A flank may contact the source even when its centre
-                // lies outside the sampled footprint. Never seed a
-                // retransmission into the source's own wet component.
-                if(basin.g20.initialized){
-                    G20ContactEvidence contact;
-                    auto probe=[&](Vec3 p,std::uint64_t rr){++basin.relay_sdf_queries;return sample(p,rr);};
-                    if(g20_parcel_contact(basin,candidate,receiver.head(),rev,probe,&contact)||
-                       contact.reason==G20ContactReason::Unknown)return false;
-                }
-                return true;
+                auto proof=[&]()->G21RelayGeometryCache::ExternalProof{
+                    return {crossed_exterior_witness(chain,candidate.position_m,
+                                candidate.half_axes_m)&&
+                            !inside_connected(basin,candidate.position_m,0.8),false};
+                };
+                return relay_geometry_cache_.external(basin.id,basin.surface_generation,
+                    from,to,candidate,receiver.head(),rev,proof).clear;
             };
             auto counted=[&](Vec3 p,std::uint64_t revision){
                 ++basin.relay_sdf_queries;return sample(p,revision);
             };
             ++basin.relay_attempts;++result.relay_attempts;
             const auto hits_before=occupied.relay_cache_hits();
+            const auto geometry_hits_before=relay_geometry_cache_.hits();
+            const auto external_hits_before=relay_geometry_cache_.external_hits();
             RelayReceipt receipt;
-            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,static_from,static_litres,&receipt);
+            const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,
+                static_from,static_litres,&receipt,&relay_geometry_cache_);
             basin.relay_occupancy_cache_hits+=occupied.relay_cache_hits()-hits_before;
+            const auto geometry_hits=relay_geometry_cache_.hits()-geometry_hits_before;
+            basin.relay_geometry_cache_hits+=geometry_hits;
+            result.relay_geometry_cache_hits+=geometry_hits;
+            const auto external_hits=relay_geometry_cache_.external_hits()-external_hits_before;
+            basin.relay_external_cache_hits+=external_hits;
+            result.relay_external_cache_hits+=external_hits;
             if(verdict==RelayState::Accepted){
                 const Litres litres=receipt.litres;
                 basin.relay_cursor=(slot+1)%size;
@@ -3907,12 +3955,12 @@ private:
                 G21RelayBirth sample_birth;
                 sample_birth.owner=basin.id;sample_birth.mouth=id;sample_birth.revision=rev;
                 sample_birth.parcel=receipt.departure_id;sample_birth.litres=litres;
-                sample_birth.sill=mouth.sill_m;sample_birth.throat=from;sample_birth.exit=to;
+                sample_birth.sill=mouth.sill_m;sample_birth.throat=mouth.throat;sample_birth.exit=mouth.exit;
                 sample_birth.birth=receipt.birth;sample_birth.axes=receipt.axes;sample_birth.velocity=receipt.velocity;
                 sample_birth.head=receiver.head();sample_birth.departed=departed;
-                sample_birth.longitudinal=dot(receipt.birth-to,outward);
-                sample_birth.lateral=std::hypot(receipt.birth.x-to.x-outward.x*sample_birth.longitudinal,
-                    receipt.birth.z-to.z-outward.z*sample_birth.longitudinal);
+                sample_birth.longitudinal=dot(receipt.birth-mouth.exit,physical_outward);
+                sample_birth.lateral=std::hypot(receipt.birth.x-mouth.exit.x-physical_outward.x*sample_birth.longitudinal,
+                    receipt.birth.z-mouth.exit.z-physical_outward.z*sample_birth.longitudinal);
                 sample_birth.exterior={chain.back()[0],chain.back()[1],chain.back()[2]};
                 if(relay_births_.size()>=32)relay_births_.pop_front();
                 relay_births_.push_back(std::move(sample_birth));
@@ -3975,12 +4023,11 @@ private:
             o.throat={e[0],proof.flow_y,e[2]};o.exit={e[3],proof.flow_y,e[5]};
             o.outward=normalized_or(o.exit-o.throat);o.area_m2=proof.flow_area_m2;
             o.weir_width_m=proof.flow_width_m;o.wet_connection_certified=true;
-            const Vec3 from=o.throat,to=o.exit;
+            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
+            const Vec3 from{a[0],proof.flow_y,a[2]},to{z[0],proof.flow_y,z[2]};
             auto exterior=[&](const Parcel& p){
-                return dot(p.position_m-to,o.outward)>0.12&&
-                    crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
-                    !inside_connected(candidate,p.position_m,.8)&&
-                    p.position_m.y-p.half_axes_m.y<=head+.002;
+                return crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
+                    !inside_connected(candidate,p.position_m,.8);
             };
             // Bound by representation geometry, not hydraulic Q. One
             // proven placement per mouth in this atomic topology event.
@@ -4172,6 +4219,7 @@ private:
     sandbox::fluids::StaticRecipe recipe_;
     Core core_;
     MotionCore motion_;
+    G21RelayGeometryCache relay_geometry_cache_;
     int stress_scale_=1;
     Id primary_id_;
     std::map<Id,Basin> basins_;
