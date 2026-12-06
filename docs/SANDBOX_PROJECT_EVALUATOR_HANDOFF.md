@@ -1,3 +1,29 @@
+## G21.1 §3.11 — checkpoint R4 3D local route / Core cadence recovered (2026-12-06)
+
+```yaml
+objective: Execute §3.11 R1-R5, then all authorized G21.1 functional gates
+branch: exp/v3-reservoir-parcels
+baseline_approved: 64bdb2308fc9feb4de5eeddf5b6e0196583058a7 (relay)
+candidate: 20cd74ffc6c973104c6a67e676bdf2ef7fdf27d3
+status: IN_PROGRESS
+implemented: Preserve owner-connected prefix at waterline; use actual 3D parent route from its highest point through the descending exterior tail; relay birth and staged remap use the final witnessed 3D segment.
+verified: Local MSVC test_rpl2_basins passed unchanged at 2400-turn limit; g21_horizontal_frontier and g20_cut_geometry passed; official Windows bootstrap passed with /bigobj; Godot editor parse exit 0.
+pending_runs: None on candidate 20cd until pushed. Prior structural 47675863519 SUCCESS and Core 47675863483 FAILURE both target e0a9fdc; preserve as historical evidence.
+last_failure: Core 47675863483 GCC/MSVC test_rpl2_basins line 237: physical sill not certified within 2400 turns; diagnosis found 1215/1444 frontier candidates examined and no false outlet. Candidate 20cd locally recovers the original bound.
+next_action: Push candidate and docs; verify exact Core GCC/MSVC and structural runs; qualify Native; run human37 original 10x locally when no runner GPU job is active.
+remaining_gates: Exact candidate Core, structural, Native, human37 10x; R2 real frontier; local cave diagnosis remains inconclusive; closure/dormancy/rev7/focals/R14 matrix/halo/integrations.
+human_dependency: NONE for R1-R5; S2 visual remains explicitly deferred.
+launcher: Local DLL 81EE92A61FA30EECBD06EC520A83BC3B64EFCC36F13B5CC6DFBA735C85DC2098, Godot 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3; not formally pinned.
+```
+
+The candidate changes no SDF acceptance thresholds. Descending route segments receive the same dense 2.5 cm crest profile and full 3D SDF proof; the owner-facing horizontal prefix retains the previous work/cost. `g21_terminal_path_segment` and `g21_certify_path_3d` are covered by `G21_DESCENDING_3D_RELAY_PASS`: actual path is SDF-free, its flattened projection is solid, birth `y=-0.650009 m` crosses the external witness at `y=-0.45 m`. Existing horizontal union/remap focal remains PASS: provisional merge, coverage531:36, internal mouth sealed, 8L topology remap, `C_cert=11816 L`, `C_sill=6879 L`, one accepted parcel, exact ledger.
+
+Local focal evidence under `reports/generated/g21-r4-r5-terminal/`: `test_rpl2_basins.cpp` unchanged source SHA `4D9AAA6115D51744C450A31ED3BD2B05D037047F017392BFDD7384C0B298F9D2`, EXE `720C1E954B02CF0CFF73B84E2C038CBF64244CFEAE2CB415713217BE419A3D`, PASS log `C1040FE700AEB1023E96D2B6A4D33611CB8479A6650C83DC228CAE28B6B78859`; `test_g21_horizontal_frontier.cpp` source `EC1DF4B2DDCCDEC71CD4C94C43D7F8154571A6695408BC83F1CE73E8ED79DC39`, EXE `83A9020C53E048A60731792A3B053AB9F08F225D799257BC2E66BD7180FD3873`, log `28DFE9A77E9A049031CD7E7CB785D5005BE9F8DABD133D3BD65511553DF969B2`; `test_g20_cut_geometry.cpp` EXE `4DA8858A3F6D0DB15F8FDD7D9EE00E9CC7F01067B0694DC0D8786F0037A6391F`, log `31F2317443D9F82B8ED1036BE0F9C8B58B90B4DF07B4437426739B8830CF74DC`. Bootstrap `V3_NATIVE_OBJECTS_PASS` + `A0_BUILD_PASS`, log SHA `DD0A9D611AF6DC76407AB58A2B60000E9B399E72249C912059599C73E582EC14`; native source file hashes in PROGRESS. `/bigobj` remains configured in `native/SConstruct`.
+
+Real cave observation remains inconclusive: revisioned SDF grid `33x81x33` at 0.25m had UNKNOWN0, component17538, touching top and X/Z bounds but not lower Y. It does not classify the cavity as descending outlet, closed or isolated. Expand the diagnostic window at those measured bounds on the exact candidate human37 replay; keep the result read-only. R1 partial 10x replay and baseline windows remain documented in prior progress. R2 real interface74→75 remains pending; no forced merge. R3 synthetic provisional union is proven; this does not replace a positive real wet route.
+
+Before push, remote was `e0a9fdc6861d2fe72b24a59701bcbdcc0a5bbf99`; generated Godot `.uid` files and `scripts/__pycache__/` remain untracked and preserved. After publishing, record the exact new Actions IDs/SHA here before launching any local GPU replay. Do not run local GPU concurrently with a runner GPU job. The consolidated `.github/workflows/g21-relay-rev7.yml` still references older Core/structural IDs `47574153201` / `47573786357`; update its exact checks only after candidate Core+structural succeed. Continue through closure/dormancy, rev7, focals, R14, halo, integrations after exact Native/human qualification. Do not start R6, G21.2, DFL5 or §6; do not promote a formal pin or claim human acceptance.
+
 ## §3.11 — R4 caverna inconclusiva; R5 remap SDF local aprovado (2026-12-06)
 
 Checkpoint de runtime `5ed3e58643cefff559f98dcc18e07ba11b1862d3`, branch exclusiva `exp/v3-reservoir-parcels`. R1/R2/R3 e FAILs anteriores preservados. R5 corrigiu a divergência entre as três amostras externas já verificadas e a cadeia de spill usada para classificar/emendar a retransmissão: a cadeia de saída agora contém a testemunha externa, sem incluir esse espaço no C(h). Uma publicação terminal agenda remap mesmo após união provisória. Focal MSVC `/bigobj /O2 /W4 /WX` `test_g21_horizontal_frontier.cpp` PASS: `C_cert=11816 L`, `C_sill=6879 L`, remap conservativo8L, relay aceito, massa armazenada final igual a `C_sill`, parcelas externas SDF-livres e ledger exato; transação provisória e classificação de saturação também passam. Log SHA256 `CD85DA06A8E0D57A5779438FC7C222ED61D9A4F47596F1BCFE19F51CE35F616A`, EXE `2B491729785DB4C48205C27D3F584137F6595FA4E15150D6204C88D9419B2741`. Bootstrap oficial atual: `V3_NATIVE_OBJECTS_PASS`, `A0_BUILD_PASS`; DLL `FBDD0E1C77AC0033B381FF2725148AE467B0A20AAA85E1882AA4A0421CB7FF8A`, Godot `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`; headless editor parse PASS.
