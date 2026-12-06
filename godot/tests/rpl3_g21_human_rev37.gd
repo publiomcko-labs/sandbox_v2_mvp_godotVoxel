@@ -229,6 +229,40 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
         var sdf:float=float(sample.get("sdf",0.0))
         line_known_free=line_known_free and known and sdf>0.0
         direct.append({"position":at,"known":known,"revision":sample.get("revision",-1),"sdf":sdf})
+    # Sample the exact horizontal intersection of the old and missing
+    # candidate footprints at quarter-voxel spacing. This is diagnostic
+    # context only; finite samples never prove continuous coverage.
+    var overlap_min_x=maxf(old_x-spacing*.5,missing_point.x-spacing*.5)
+    var overlap_max_x=minf(old_x+spacing*.5,missing_point.x+spacing*.5)
+    var overlap_min_z=maxf(old_z-spacing*.5,missing_point.z-spacing*.5)
+    var overlap_max_z=minf(old_z+spacing*.5,missing_point.z+spacing*.5)
+    var overlap_step:float=.0125
+    var overlap_nx:int=maxi(2,ceili((overlap_max_x-overlap_min_x)/overlap_step)+1)
+    var overlap_nz:int=maxi(2,ceili((overlap_max_z-overlap_min_z)/overlap_step)+1)
+    var overlap_known:int=0
+    var overlap_free:int=0
+    var overlap_solid:int=0
+    var overlap_unknown:int=0
+    var overlap_min_sdf:float=INF
+    var overlap_max_sdf:float=-INF
+    for iz:int in range(overlap_nz):
+        for ix:int in range(overlap_nx):
+            var fx:float=float(ix)/float(overlap_nx-1)
+            var fz:float=float(iz)/float(overlap_nz-1)
+            var at:=Vector3(lerpf(overlap_min_x,overlap_max_x,fx),old_y,
+                lerpf(overlap_min_z,overlap_max_z,fz))
+            var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+            if not bool(sample.get("known",false)) or int(sample.get("revision",-2))!=revision:
+                overlap_unknown+=1
+                continue
+            var sdf:float=float(sample.get("sdf",0.0))
+            overlap_known+=1
+            overlap_min_sdf=minf(overlap_min_sdf,sdf)
+            overlap_max_sdf=maxf(overlap_max_sdf,sdf)
+            if sdf>0.0:
+                overlap_free+=1
+            else:
+                overlap_solid+=1
     return {"state":"SDF_DIAGNOSTIC_ONLY","owner":joint.get("coverage_missing_owner",""),
         "revision":revision,"old_layer":joint.get("coverage_missing_old_layer",-1),
         "old_cell":joint.get("coverage_missing_old_cell",-1),"candidate_layer":joint.get("coverage_missing_new_layer",-1),
@@ -237,7 +271,11 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
         "candidate_cells":joint.get("coverage_candidate_cells",0),
         "old_point":old_point,"candidate_head_m":joint.get("coverage_missing_candidate_head_m",0.0),
         "missing_key":[key_x,key_z],"candidate_centers":points,
-        "direct_segment_samples":direct,"direct_segment_known_free":line_known_free}
+        "direct_segment_samples":direct,"direct_segment_known_free":line_known_free,
+        "overlap_sample":{"step_m":overlap_step,"dimensions":[overlap_nx,overlap_nz],
+            "bounds_xz":[overlap_min_x,overlap_max_x,overlap_min_z,overlap_max_z],
+            "known":overlap_known,"free":overlap_free,"solid":overlap_solid,
+            "unknown":overlap_unknown,"min_sdf_m":overlap_min_sdf,"max_sdf_m":overlap_max_sdf}}
 
 func _human_add_interface_focus(foci:Array[Vector3],p:Vector3,head:float)->void:
     if foci.size()>=4:

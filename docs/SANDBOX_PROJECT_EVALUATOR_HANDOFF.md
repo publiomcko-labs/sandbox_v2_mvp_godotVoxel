@@ -1,3 +1,26 @@
+## Estado vivo — G21.1 §3.11, gap SDF 3D ainda em diagnóstico (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+head_before_checkpoint: 4a9770c2154bcffb09519126e92da000154612fd
+actions: core_47694905182_success_7_of_7; structural_47694905189_success
+candidate_runtime: ada171502c72e1293f654cb7fdfcd30f8ded60b8
+local_run: reports/generated/g21-human-rev37/candidate-1x/20261206-201019-355
+native_dll: 3DAE24034D896239E5BA98D0C7EA60E60F138C78E92120EA10857C211CB3F515
+engine: 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+human37: diagnostic_1x_fail_G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN; 37/37; load_193229L_below_193276L; relay_105409L; ledger_exact; internal_return_0; false_sill_0
+r3_gap: owner99_revision37_old_layer0_new_layer10_missing_key_23_21; missing_center_sdf=-0.0068444m; direct_segment_not_free
+r3_overlap: exact_XZ_intersection_at_y=-3.657422m; 160_of_160_known_free_samples_at_0.0125m; min_sdf=0.0065941m; diagnostic_only_no_continuous_or_3D_proof
+r4_cave: camera_3_of_3_target_7_of_7; NOT_AN_OUTLET_PROOF
+run_hashes: metadata=8993C0C2DC8662072A40C196E7FA84B77D71C5E156273B13932942D1B151B0CC; f9=1420AD02A2417DFC5E7B7865BC6BEC931200698A9908ECC906B83EEF1DE9B216; stdout=F4B1B681C0D6F8F9DFE18FB596A5856660A980329E72C0FD3AEC9ACAC98C8283
+status: R1_PARTIAL_PASS / R2_LOCALIZED_PASS / R3_REAL_COVERAGE_FAIL_PRESERVED / R4_INCONCLUSIVE / R5_PROVISIONAL_SATURATION
+next_action: prove_or_reject_3D_partial_overlap_and_connectors_to_present_candidate_cells; focal_with_thin_wall_and_UNKNOWN_controls; no_functional_change_until_proof
+remaining: R3,R4,R5; formal_human37_10x; closure/dormancy; rev7; focals; R14_matrix; halo; integrations
+forbidden: R6,G21.2,DFL5,adaptive_budget,formal_pin,human_acceptance
+```
+
+The overlap samples are spatial diagnosis only. They do not establish a wet 3D volume, replace the absent candidate center, certify capacity, or permit the merge. Keep the 10x FAIL at `c3a8f1d` and all earlier failures unchanged. The 1x run cannot replace it. Next inspect the exact vertical interval and test locally adaptive SDF connectors to present neighboring cells; if no sound continuous partial-footprint proof can be built, retain the rejection and report the R3 blocker accurately. `/bigobj` remains enabled. Check the runner for GPU jobs before each local GPU replay. The runtime and native DLL identities above are exact for this diagnostic; local read-only harness amendment is being checkpointed.
+
 ## Probe SDF do footprint ausente preparado (2026-12-06)
 
 ```yaml
