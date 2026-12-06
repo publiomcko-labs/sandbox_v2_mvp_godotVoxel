@@ -1,5 +1,9 @@
 ## G21.1-R retomada — C1128 corrigido; human37 local 10x FAIL horizonte (2026-12-05)
 
+### Native oficial PASS e human37 10x remoto em curso
+
+Run `47591757188`, commit testado `bb0ee8203a094a0735152e6282aea9649bf2a207`. Gate Core/estrutural exato `145899521122` SUCCESS; Native `145899580567` SUCCESS: full build custom Godot + parse. Artefato `15963157492`, digest ZIP `sha256:6a0458563c32c45ae29869b0222c43ed5571ede5249215e8103b21e05b705199`; `source_sha=bb0ee8203a094a0735152e6282aea9649bf2a207`, DLL SHA256 `7C7335ED36CD7B7EFDC724C7CF7790F7B08DEAC71BFDEFDDC526089B2EABB0A0`, Godot SHA256 `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. DLL hash local recomputado confere. Human `145901588585` iniciou e está verificando identidade/fixture; ainda sem resultado. Não confundir Native PASS com human37 ou G21.1.
+
 - Base `98aaa300d93cc0c057a35a7e27419b772fac7648`, branch exclusiva `exp/v3-reservoir-parcels`. Core47574153201 PASS 7 jobs; estrutural47573786357 PASS; 47574273085 Native FAIL C1128 pré-GPU preservado.
 - Correção `native/SConstruct`: `/bigobj` nos CXXFLAGS MSVC. SCons4.10.0/MSVC detectados. Bootstrap oficial concluiu `V3_NATIVE_OBJECTS_PASS` e `A0_BUILD_PASS`. DLL local SHA256 `753CACC081C369FD538F5BDF6F20907C3A04B1E3713FDF4747ECABAC55BE3B5F`; Godot SHA256 `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. Build local não substitui Action Native.
 - Checkpoint local `a3c8a7f` ainda não enviado; workflow consolidado agora compila/valida o SHA disparador, reusando Core/estrutural apenas quando `native/src`, testes e diagnósticos estão sem diff.
