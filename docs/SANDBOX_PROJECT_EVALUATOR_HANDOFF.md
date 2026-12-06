@@ -1,3 +1,19 @@
+## Instrumentação da lacuna de cobertura publicada; 1x diagnóstico pendente (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+runtime_diagnostic: 2c76068f7480ea7677ddbcb334608ca82bc3fbd2
+parent_runtime: c3a8f1d12751443f4887a553fa0d8f27c8191a2b
+behavior_change: none; reports first missing old XZ footprint, candidate grid key/layers and candidate row size
+local_focal: horizontal frontier PASS; log B5388874FBBFD7C1D93A08C604FEA33451151C0C58ACE9684E537FD183BCF0F3; EXE 58F1248D6661F7D59620AB60621D78C18A809FF395E3376EBF3EAFFC8098597B
+native: bootstrap V3_NATIVE_OBJECTS_PASS and A0_BUILD_PASS; actual v3_world_session.cpp rebuild; DLL 2161F4A4DF4384E7961B8AD50331A7A2ECB5857AC4F7B2F88688B2D44CE59BF8
+human37_10x: remains FAIL on c3a8f1d; SELF_COVERAGE_MISSING_CELL; no merge
+next: candidate-1x original fixture only to locate missing footprint; read-only SDF/cave; then focal causal explanation
+constraint: no new 10x until a new cause is isolated; no local GPU during runner GPU job
+```
+
+This diagnostic build adds reporting only and does not weaken or alter the failed coverage condition. It is not an R3 pass and the earlier exact human37 FAIL remains authoritative for `c3a8f1d`.
+
 ## R3 real permanece recusada; Core/estrutural exatos passam (2026-12-06)
 
 ```yaml
