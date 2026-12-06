@@ -747,6 +747,7 @@ bool g21_joint_cover(const Basin& old,double old_head,
        w.candidate_capacity_points!=cert.capacity.size()){
         w=r14::G21JointCoverageCursor{};w.prepared=true;w.revision=rev;
         w.generation=old.surface_generation;w.head=old_head;w.top=cert.top_m;
+        w.anchor_x=anchor.x;w.anchor_z=anchor.z;
         w.candidate_slices=cert.slices.size();
         w.candidate_cells=cert.connected_cells;
         w.candidate_capacity_points=cert.capacity.size();
@@ -796,6 +797,13 @@ bool g21_joint_cover(const Basin& old,double old_head,
             }
             const auto found=w.lattice[w.new_layer].find(cover_cells[w.neighbor]);
             if(found==w.lattice[w.new_layer].end()){
+                w.missing_old_x=p.first;w.missing_old_z=p.second;
+                w.missing_key_x=cover_cells[w.neighbor].first;
+                w.missing_key_z=cover_cells[w.neighbor].second;
+                w.missing_old_layer=w.old_layer;w.missing_old_cell=w.cell;
+                w.missing_new_layer=w.new_layer;
+                w.missing_layer_cells=w.lattice[w.new_layer].size();
+                w.missing_cell_valid=true;
                 w.state="MISSING_CELL";return false;
             }
             const auto& q=found->second;

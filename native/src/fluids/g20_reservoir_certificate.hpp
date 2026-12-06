@@ -422,6 +422,10 @@ struct G21JointCoverageCursor {
     std::uint64_t revision=0,generation=0;
     std::size_t candidate_slices=0,candidate_cells=0,candidate_capacity_points=0;
     std::size_t old_layer=0,new_layer=0,cell=0,neighbor=0,covered=0;
+    double anchor_x=0,anchor_z=0,missing_old_x=0,missing_old_z=0;
+    int missing_key_x=0,missing_key_z=0;
+    std::size_t missing_old_layer=0,missing_old_cell=0,missing_new_layer=0,missing_layer_cells=0;
+    bool missing_cell_valid=false;
     std::vector<std::map<Key,std::pair<double,double>>> lattice;
     std::string state="PENDING";
 };
@@ -433,6 +437,13 @@ struct G21JointDiagnostic {
     bool provisional=false;
     double common_head=0;
     std::size_t reject_outside=0,reject_connector=0,reject_owner=0,import_bent=0;
+    Id coverage_missing_owner;
+    double coverage_anchor_x=0,coverage_anchor_z=0,coverage_missing_old_x=0,coverage_missing_old_z=0;
+    int coverage_missing_key_x=0,coverage_missing_key_z=0;
+    std::size_t coverage_missing_old_layer=0,coverage_missing_old_cell=0,coverage_missing_new_layer=0;
+    std::size_t coverage_missing_layer_cells=0,coverage_candidate_slices=0;
+    std::size_t coverage_candidate_cells=0,coverage_candidate_capacity_points=0;
+    bool coverage_missing_cell_valid=false;
 };
 struct G20Diagnostic {
     Vec3 anchor{};
@@ -500,6 +511,21 @@ struct G20RuntimeCertificate {
         receipt.imported=f.joint_imported;receipt.reused=f.joint_reused;receipt.rejected=f.joint_rejected;
         receipt.reject_outside=f.joint_reject_outside;receipt.reject_connector=f.joint_reject_connector;
         receipt.reject_owner=f.joint_reject_owner;receipt.import_bent=f.joint_import_bent;
+        for(const auto& [owner,cursor]:joint_coverage){
+            if(!cursor.missing_cell_valid)continue;
+            receipt.coverage_missing_owner=owner;
+            receipt.coverage_anchor_x=cursor.anchor_x;receipt.coverage_anchor_z=cursor.anchor_z;
+            receipt.coverage_missing_old_x=cursor.missing_old_x;receipt.coverage_missing_old_z=cursor.missing_old_z;
+            receipt.coverage_missing_key_x=cursor.missing_key_x;receipt.coverage_missing_key_z=cursor.missing_key_z;
+            receipt.coverage_missing_old_layer=cursor.missing_old_layer;
+            receipt.coverage_missing_old_cell=cursor.missing_old_cell;
+            receipt.coverage_missing_new_layer=cursor.missing_new_layer;
+            receipt.coverage_missing_layer_cells=cursor.missing_layer_cells;
+            receipt.coverage_candidate_slices=cursor.candidate_slices;
+            receipt.coverage_candidate_cells=cursor.candidate_cells;
+            receipt.coverage_candidate_capacity_points=cursor.candidate_capacity_points;
+            receipt.coverage_missing_cell_valid=true;break;
+        }
         d.joint=std::move(receipt);
     }
     std::size_t wet_contact_cut=0,wet_contact_cursor=0;
