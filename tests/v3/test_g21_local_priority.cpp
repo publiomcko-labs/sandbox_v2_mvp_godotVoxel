@@ -53,6 +53,69 @@ struct G21RuntimeFixture {
             <<" endpoint="<<work.endpoint_probes<<" fallback="<<work.fallback_probes<<"\n";
         return true;
     }
+    static bool localized_variant(double translation_x,double z_offset,double height,
+            double owner_offset,double delta,double focus_x,bool reverse,
+            int initial_budget,int frame_budget,bool blocked){
+        const double a_x=translation_x,b_x=translation_x+.75+owner_offset;
+        const double top=height+.20;
+        auto a=retained("a",a_x,height,top,20);
+        auto b=retained("b",b_x,height,top,20);
+        a.geometry.slices[0].centers_xz={{a_x,z_offset},{a_x+.375,z_offset}};
+        b.geometry.slices[0].centers_xz={{b_x,z_offset},{b_x+.375,z_offset}};
+        b.geometry.physical_sill=true;b.geometry.spill_head_m=top;b.g20.refined=true;
+        b.geometry.spill_edges.push_back({b_x,top,z_offset,b_x-.375,top,z_offset});
+        b.geometry.spill_exits.push_back({b_x,top,z_offset,b_x-.375,top,z_offset});
+        b.geometry.spill_paths.push_back({{{b_x,top,z_offset}},{{b_x-.375,top,z_offset}}});
+        r14::SillProof proof;proof.accepted=true;proof.candidate=0;proof.sill_m=top;
+        proof.flow_area_m2=.04;proof.flow_width_m=.5;b.r14_outlets.push_back(proof);
+        index_certified_basin(a);index_certified_basin(b);
+        auto sdf=[=](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            double value=std::min({p.y-(height+.185),(height+.28)-p.y,
+                .20-std::abs(p.z-z_offset),p.x-(translation_x-.25),
+                translation_x+1.6-p.x});
+            if(blocked)value=std::min(value,std::abs(p.x-(translation_x+.56))-.035);
+            return value;
+        };
+        const Vec3 focus{translation_x+focus_x,top,z_offset};
+        const double ceiling=top-delta;
+        r14::RevisionCache cache(7);r14::G21OwnerWetWork work;
+        auto state=r14::G21WetState::Pending;std::size_t max_turn_probes=0;
+        for(int n=0;n<800&&state==r14::G21WetState::Pending;++n){
+            cache.next_frame(n==0?initial_budget:frame_budget);
+            const auto before=work.fast_probes+work.fallback_probes;
+            state=reverse?g21_local_owner_wet(b,a,focus,ceiling,7,sdf,cache,work):
+                g21_local_owner_wet(a,b,focus,ceiling,7,sdf,cache,work);
+            max_turn_probes=std::max(max_turn_probes,
+                work.fast_probes+work.fallback_probes-before);
+        }
+        std::cerr<<"G21_LOCAL_VARIANT_DIAG tx="<<translation_x<<" z="<<z_offset
+            <<" height="<<height<<" offset="<<owner_offset<<" reverse="<<reverse
+            <<" state="<<r14::g21_wet_state_name(state)<<" fast="<<work.fast_probes
+            <<" fallback="<<work.fallback_probes<<" endpoints="<<work.endpoint_probes
+            <<" max_turn="<<max_turn_probes<<" proof="<<work.proof_kind<<"\n";
+        if(blocked){
+            // The full SDF wall spans the route; local connectivity must
+            // remain pending/frontier rather than infer a wet connection.
+            assert(state==r14::G21WetState::Frontier&&
+                work.fast_probes>0&&work.fallback_probes>0&&max_turn_probes<=280);
+            std::cout<<"G21_LOCAL_WALL_CONTROL_PASS state="<<r14::g21_wet_state_name(state)
+                <<" probes="<<work.fast_probes+work.fallback_probes
+                <<" max_turn="<<max_turn_probes<<"\n";
+            return true;
+        }
+        assert(state==r14::G21WetState::Connected&&
+            work.route.passage_upper<ceiling&&work.route.section_radius>0);
+        // Pose/translation permutations allow a bounded incremental retry
+        // premium. The original fixtures above retain the strict <800 gate.
+        assert(work.fast_probes<1200&&work.fallback_probes==0&&
+            max_turn_probes<=96&&work.proof_kind=="LOCAL_SEGMENT");
+        std::cout<<"G21_LOCAL_VARIANT_PASS tx="<<translation_x<<" z="<<z_offset
+            <<" height="<<height<<" offset="<<owner_offset<<" reverse="<<reverse
+            <<" fast="<<work.fast_probes<<" endpoints="<<work.endpoint_probes
+            <<" fallback="<<work.fallback_probes<<"\n";
+        return true;
+    }
     static bool relay_certified_exterior(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -89,6 +152,9 @@ struct G21RuntimeFixture {
 }
 int main(){
     if(!G21RuntimeFixture::offset_pair(0,.001085)||!G21RuntimeFixture::offset_pair(.224,.004955)||
+       !G21RuntimeFixture::localized_variant(2.0,.25,.75,.224,.004955,.2,true,8,64,false)||
+       !G21RuntimeFixture::localized_variant(-3.25,-.125,-.8,0,.001085,1.4,false,16,64,false)||
+       !G21RuntimeFixture::localized_variant(0,0,0,.224,.004955,.56,false,64,64,true)||
        !G21RuntimeFixture::relay_certified_exterior())return 1;
     std::cout<<"G21_LOCAL_PRIORITY_PASS\n";return 0;
 }
