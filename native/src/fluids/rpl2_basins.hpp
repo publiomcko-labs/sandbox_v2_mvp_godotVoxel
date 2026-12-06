@@ -795,9 +795,11 @@ bool g21_joint_cover(const Basin& old,double old_head,
             if(w.neighbor>=cover_cells.size()){
                 ++w.cell;++w.covered;w.neighbor=0;continue;
             }
+            const double y=upper-std::min(.002,(upper-lower)*.25);
             const auto found=w.lattice[w.new_layer].find(cover_cells[w.neighbor]);
             if(found==w.lattice[w.new_layer].end()){
-                w.missing_old_x=p.first;w.missing_old_z=p.second;
+                w.missing_old_x=p.first;w.missing_old_y=y;w.missing_old_z=p.second;
+                w.missing_candidate_head=cert.slices[w.new_layer].head;
                 w.missing_key_x=cover_cells[w.neighbor].first;
                 w.missing_key_z=cover_cells[w.neighbor].second;
                 w.missing_old_layer=w.old_layer;w.missing_old_cell=w.cell;
@@ -807,7 +809,6 @@ bool g21_joint_cover(const Basin& old,double old_head,
                 w.state="MISSING_CELL";return false;
             }
             const auto& q=found->second;
-            const double y=upper-std::min(.002,(upper-lower)*.25);
             const auto connected=r14::g20_owner_segment({p.first,y,p.second},{q.first,y,q.second},rev,sdf,cache);
             if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
             if(!*connected){w.state="SOLID_CONNECTOR";return false;}

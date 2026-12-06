@@ -422,7 +422,8 @@ struct G21JointCoverageCursor {
     std::uint64_t revision=0,generation=0;
     std::size_t candidate_slices=0,candidate_cells=0,candidate_capacity_points=0;
     std::size_t old_layer=0,new_layer=0,cell=0,neighbor=0,covered=0;
-    double anchor_x=0,anchor_z=0,missing_old_x=0,missing_old_z=0;
+    double anchor_x=0,anchor_z=0,missing_old_x=0,missing_old_y=0,missing_old_z=0;
+    double missing_candidate_head=0;
     int missing_key_x=0,missing_key_z=0;
     std::size_t missing_old_layer=0,missing_old_cell=0,missing_new_layer=0,missing_layer_cells=0;
     bool missing_cell_valid=false;
@@ -438,7 +439,9 @@ struct G21JointDiagnostic {
     double common_head=0;
     std::size_t reject_outside=0,reject_connector=0,reject_owner=0,import_bent=0;
     Id coverage_missing_owner;
-    double coverage_anchor_x=0,coverage_anchor_z=0,coverage_missing_old_x=0,coverage_missing_old_z=0;
+    double coverage_anchor_x=0,coverage_anchor_z=0;
+    double coverage_missing_old_x=0,coverage_missing_old_y=0,coverage_missing_old_z=0;
+    double coverage_missing_candidate_head=0;
     int coverage_missing_key_x=0,coverage_missing_key_z=0;
     std::size_t coverage_missing_old_layer=0,coverage_missing_old_cell=0,coverage_missing_new_layer=0;
     std::size_t coverage_missing_layer_cells=0,coverage_candidate_slices=0;
@@ -515,7 +518,9 @@ struct G20RuntimeCertificate {
             if(!cursor.missing_cell_valid)continue;
             receipt.coverage_missing_owner=owner;
             receipt.coverage_anchor_x=cursor.anchor_x;receipt.coverage_anchor_z=cursor.anchor_z;
-            receipt.coverage_missing_old_x=cursor.missing_old_x;receipt.coverage_missing_old_z=cursor.missing_old_z;
+            receipt.coverage_missing_old_x=cursor.missing_old_x;receipt.coverage_missing_old_y=cursor.missing_old_y;
+            receipt.coverage_missing_old_z=cursor.missing_old_z;
+            receipt.coverage_missing_candidate_head=cursor.missing_candidate_head;
             receipt.coverage_missing_key_x=cursor.missing_key_x;receipt.coverage_missing_key_z=cursor.missing_key_z;
             receipt.coverage_missing_old_layer=cursor.missing_old_layer;
             receipt.coverage_missing_old_cell=cursor.missing_old_cell;

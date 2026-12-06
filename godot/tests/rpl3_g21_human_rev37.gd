@@ -190,6 +190,55 @@ func _human_interface_grid(origin:Vector3,dims:Vector3i,spacing:float,rev:int)->
         "spacing_m":spacing,"order":"y,z,x","values":values,
         "unknown":unknown,"wrong_revision":wrong_revision}
 
+func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
+    # Read-only samples locate the first failed old/candidate coverage pair.
+    # SDF observations explain the gap but never authorize a union.
+    if OS.get_environment("G21_JOINT_GAP_SDF")!="1":
+        return {}
+    var cut:Dictionary=owner.get("g20_cut",{})
+    var joint:Dictionary=cut.get("joint_reconstruction",{})
+    if not bool(joint.get("coverage_missing_cell_valid",false)):
+        return {"state":"NO_RECORDED_GAP"}
+    var revision:int=int(owner.get("revision",-1))
+    var spacing:float=float(cut.get("horizontal_spacing_m",.375))
+    var anchor_x:float=float(joint.get("coverage_anchor_x_m",0.0))
+    var anchor_z:float=float(joint.get("coverage_anchor_z_m",0.0))
+    var old_x:float=float(joint.get("coverage_missing_old_x_m",0.0))
+    var old_y:float=float(joint.get("coverage_missing_old_y_m",0.0))
+    var old_z:float=float(joint.get("coverage_missing_old_z_m",0.0))
+    var key_x:int=int(joint.get("coverage_missing_key_x",0))
+    var key_z:int=int(joint.get("coverage_missing_key_z",0))
+    var points:Array=[]
+    var x_keys:Array[int]=[floori((old_x-anchor_x)/spacing),ceili((old_x-anchor_x)/spacing)]
+    var z_keys:Array[int]=[floori((old_z-anchor_z)/spacing),ceili((old_z-anchor_z)/spacing)]
+    for x:int in x_keys:
+        for z:int in z_keys:
+            var at:=Vector3(anchor_x+x*spacing,old_y,anchor_z+z*spacing)
+            var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+            points.append({"key":[x,z],"position":at,"known":sample.get("known",false),
+                "revision":sample.get("revision",-1),"sdf":sample.get("sdf",0.0),
+                "is_missing_candidate_key":x==key_x and z==key_z})
+    var direct:Array=[]
+    var line_known_free:bool=true
+    var old_point:=Vector3(old_x,old_y,old_z)
+    var missing_point:=Vector3(anchor_x+key_x*spacing,old_y,anchor_z+key_z*spacing)
+    for i:int in range(9):
+        var at:=old_point.lerp(missing_point,float(i)/8.0)
+        var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+        var known:bool=bool(sample.get("known",false)) and int(sample.get("revision",-2))==revision
+        var sdf:float=float(sample.get("sdf",0.0))
+        line_known_free=line_known_free and known and sdf>0.0
+        direct.append({"position":at,"known":known,"revision":sample.get("revision",-1),"sdf":sdf})
+    return {"state":"SDF_DIAGNOSTIC_ONLY","owner":joint.get("coverage_missing_owner",""),
+        "revision":revision,"old_layer":joint.get("coverage_missing_old_layer",-1),
+        "old_cell":joint.get("coverage_missing_old_cell",-1),"candidate_layer":joint.get("coverage_missing_new_layer",-1),
+        "candidate_layer_cells":joint.get("coverage_missing_layer_cells",0),
+        "candidate_slices":joint.get("coverage_candidate_slices",0),
+        "candidate_cells":joint.get("coverage_candidate_cells",0),
+        "old_point":old_point,"candidate_head_m":joint.get("coverage_missing_candidate_head_m",0.0),
+        "missing_key":[key_x,key_z],"candidate_centers":points,
+        "direct_segment_samples":direct,"direct_segment_known_free":line_known_free}
+
 func _human_add_interface_focus(foci:Array[Vector3],p:Vector3,head:float)->void:
     if foci.size()>=4:
         return
@@ -277,7 +326,8 @@ func _human_interface_witness()->void:
         "runtime":OS.get_environment("RPL2_RUNTIME_SHA"),"native":OS.get_environment("RPL2_NATIVE_SHA256"),
         "engine":OS.get_environment("RPL2_GODOT_SHA256"),"common_head_m":common,
         "owners":[source,neighbor],"footprints":footprints,"grids":grids,
-        "cave_descent_sites":cave_sites}
+        "cave_descent_sites":cave_sites,
+        "joint_gap_sdf":_human_joint_gap_probe(source)}
     print("G21_HUMAN_INTERFACE_WITNESS revision=",rev," grids=",grids.size()," unchanged=",same)
 
 # Independent read-only witness for the dry-looking depression at the
