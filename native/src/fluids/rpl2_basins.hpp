@@ -741,9 +741,15 @@ bool g21_joint_cover(const Basin& old,double old_head,
         static_cast<int>(std::llround((x-anchor.x)/spacing)),
         static_cast<int>(std::llround((z-anchor.z)/spacing))};};
     if(!w.prepared||w.revision!=rev||w.generation!=old.surface_generation||
-       std::abs(w.head-old_head)>1e-7||w.top!=cert.top_m){
+       std::abs(w.head-old_head)>1e-7||w.top!=cert.top_m||
+       w.candidate_slices!=cert.slices.size()||
+       w.candidate_cells!=cert.connected_cells||
+       w.candidate_capacity_points!=cert.capacity.size()){
         w=r14::G21JointCoverageCursor{};w.prepared=true;w.revision=rev;
         w.generation=old.surface_generation;w.head=old_head;w.top=cert.top_m;
+        w.candidate_slices=cert.slices.size();
+        w.candidate_cells=cert.connected_cells;
+        w.candidate_capacity_points=cert.capacity.size();
         for(const auto& layer:cert.slices){
             std::map<r14::G21JointCoverageCursor::Key,std::pair<double,double>> cells;
             for(const auto& p:layer.centers_xz)cells.emplace(key(p.first,p.second),p);

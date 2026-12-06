@@ -69,6 +69,20 @@ struct G21RuntimeFixture {
         r14::G21JointCoverageCursor absent; r14::RevisionCache missing_cache(7);
         const bool missing_rejected=!run(missing,free,absent,missing_cache)&&absent.state=="MISSING_CELL";
 
+        // Incremental candidate growth can add a cell within the existing
+        // certified height. The same cursor must rebuild its lattice even
+        // though top, revision, and the old basin generation are unchanged.
+        auto growing=candidate({{spacing,0}});
+        growing.connected_cells=1;
+        r14::G21JointCoverageCursor growing_cursor;
+        r14::RevisionCache growing_cache(7);
+        const bool initial_missing=!run(growing,free,growing_cursor,growing_cache)&&
+            growing_cursor.state=="MISSING_CELL";
+        growing.slices.front().centers_xz.emplace_back(0,0);
+        ++growing.connected_cells;
+        const bool growth_rechecked=run(growing,free,growing_cursor,growing_cache)&&
+            growing_cursor.state=="COVERED"&&growing_cursor.covered==1;
+
         auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
             return p.x>.28&&p.x<.32?-.1:1.0;
         };
@@ -85,8 +99,10 @@ struct G21RuntimeFixture {
         const bool unknown_pending=!run(uncertain,unknown,unknown_cursor,unknown_cache)&&unknown_cursor.state=="UNKNOWN";
         std::cout<<"G21_JOINT_OFFSET_COVERAGE_PASS complete="<<complete_ok
             <<" missing="<<missing_rejected<<" wall="<<wall_rejected
-            <<" unknown="<<unknown_pending<<std::endl;
-        return complete_ok&&missing_rejected&&wall_rejected&&unknown_pending;
+            <<" unknown="<<unknown_pending<<" growth="<<initial_missing<<":"
+            <<growth_rechecked<<std::endl;
+        return complete_ok&&missing_rejected&&wall_rejected&&unknown_pending&&
+            initial_missing&&growth_rechecked;
     }
     static bool joint_horizontal_frontier(){
         // A long narrow connected reservoir reaches the original 24m
