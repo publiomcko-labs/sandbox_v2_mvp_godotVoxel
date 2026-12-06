@@ -799,6 +799,7 @@ bool g21_joint_cover(const Basin& old,double old_head,
             const auto found=w.lattice[w.new_layer].find(cover_cells[w.neighbor]);
             if(found==w.lattice[w.new_layer].end()){
                 w.missing_old_x=p.first;w.missing_old_y=y;w.missing_old_z=p.second;
+                w.missing_overlap_low=lower;w.missing_overlap_high=upper;
                 w.missing_candidate_head=cert.slices[w.new_layer].head;
                 w.missing_key_x=cover_cells[w.neighbor].first;
                 w.missing_key_z=cover_cells[w.neighbor].second;

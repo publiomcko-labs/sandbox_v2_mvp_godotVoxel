@@ -263,6 +263,64 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
                 overlap_free+=1
             else:
                 overlap_solid+=1
+    var overlap_y_low:float=float(joint.get("coverage_missing_overlap_low_m",old_y))
+    var overlap_y_high:float=float(joint.get("coverage_missing_overlap_high_m",old_y))
+    var overlap_y_step:float=.0125
+    var overlap_ny:int=maxi(2,ceili((overlap_y_high-overlap_y_low)/overlap_y_step)+1)
+    var volume_known:int=0
+    var volume_free:int=0
+    var volume_solid:int=0
+    var volume_unknown:int=0
+    var volume_min_sdf:float=INF
+    var volume_max_sdf:float=-INF
+    for iy:int in range(overlap_ny):
+        var fy:float=float(iy)/float(overlap_ny-1)
+        var y:float=lerpf(overlap_y_low,overlap_y_high,fy)
+        for iz:int in range(overlap_nz):
+            var fz:float=float(iz)/float(overlap_nz-1)
+            var z:float=lerpf(overlap_min_z,overlap_max_z,fz)
+            for ix:int in range(overlap_nx):
+                var fx:float=float(ix)/float(overlap_nx-1)
+                var x:float=lerpf(overlap_min_x,overlap_max_x,fx)
+                var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,Vector3(x,y,z))
+                if not bool(sample.get("known",false)) or int(sample.get("revision",-2))!=revision:
+                    volume_unknown+=1
+                    continue
+                var sdf:float=float(sample.get("sdf",0.0))
+                volume_known+=1
+                volume_min_sdf=minf(volume_min_sdf,sdf)
+                volume_max_sdf=maxf(volume_max_sdf,sdf)
+                if sdf>0.0:
+                    volume_free+=1
+                else:
+                    volume_solid+=1
+    var neighbor_routes:Array=[]
+    for candidate:Dictionary in points:
+        if bool(candidate.get("is_missing_candidate_key",false)):
+            continue
+        var target:Vector3=candidate.get("position",Vector3.ZERO)
+        var length:float=old_point.distance_to(target)
+        var travelled:float=0.0
+        var route_known_free:bool=true
+        var route_min_sdf:float=INF
+        var route_probes:int=0
+        for route_step:int in range(2048):
+            var at:Vector3=target if length<=1e-12 else old_point.lerp(target,travelled/length)
+            var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+            if not bool(sample.get("known",false)) or int(sample.get("revision",-2))!=revision:
+                route_known_free=false
+                break
+            var sdf:float=float(sample.get("sdf",0.0))
+            route_probes+=1
+            route_min_sdf=minf(route_min_sdf,sdf)
+            if not is_finite(sdf) or sdf<=.001:
+                route_known_free=false
+                break
+            if travelled>=length-1e-9:
+                break
+            travelled=minf(length,travelled+minf(.025,(sdf-.001)*.8))
+        neighbor_routes.append({"key":candidate.get("key",[]),"target":target,
+            "known_free":route_known_free,"probes":route_probes,"min_sdf_m":route_min_sdf})
     return {"state":"SDF_DIAGNOSTIC_ONLY","owner":joint.get("coverage_missing_owner",""),
         "revision":revision,"old_layer":joint.get("coverage_missing_old_layer",-1),
         "old_cell":joint.get("coverage_missing_old_cell",-1),"candidate_layer":joint.get("coverage_missing_new_layer",-1),
@@ -275,7 +333,12 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
         "overlap_sample":{"step_m":overlap_step,"dimensions":[overlap_nx,overlap_nz],
             "bounds_xz":[overlap_min_x,overlap_max_x,overlap_min_z,overlap_max_z],
             "known":overlap_known,"free":overlap_free,"solid":overlap_solid,
-            "unknown":overlap_unknown,"min_sdf_m":overlap_min_sdf,"max_sdf_m":overlap_max_sdf}}
+            "unknown":overlap_unknown,"min_sdf_m":overlap_min_sdf,"max_sdf_m":overlap_max_sdf},
+        "overlap_volume_sample":{"step_m":overlap_step,"dimensions":[overlap_nx,overlap_ny,overlap_nz],
+            "bounds_xyz":[overlap_min_x,overlap_max_x,overlap_y_low,overlap_y_high,overlap_min_z,overlap_max_z],
+            "known":volume_known,"free":volume_free,"solid":volume_solid,"unknown":volume_unknown,
+            "min_sdf_m":volume_min_sdf,"max_sdf_m":volume_max_sdf},
+        "neighbor_routes":neighbor_routes}
 
 func _human_add_interface_focus(foci:Array[Vector3],p:Vector3,head:float)->void:
     if foci.size()>=4:

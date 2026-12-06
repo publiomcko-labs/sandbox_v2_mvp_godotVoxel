@@ -677,6 +677,8 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
             q["coverage_anchor_x_m"]=j.coverage_anchor_x;q["coverage_anchor_z_m"]=j.coverage_anchor_z;
             q["coverage_missing_old_x_m"]=j.coverage_missing_old_x;q["coverage_missing_old_y_m"]=j.coverage_missing_old_y;
             q["coverage_missing_old_z_m"]=j.coverage_missing_old_z;
+            q["coverage_missing_overlap_low_m"]=j.coverage_missing_overlap_low;
+            q["coverage_missing_overlap_high_m"]=j.coverage_missing_overlap_high;
             q["coverage_missing_candidate_head_m"]=j.coverage_missing_candidate_head;
             q["coverage_missing_key_x"]=j.coverage_missing_key_x;q["coverage_missing_key_z"]=j.coverage_missing_key_z;
             q["coverage_missing_old_layer"]=static_cast<int64_t>(j.coverage_missing_old_layer);

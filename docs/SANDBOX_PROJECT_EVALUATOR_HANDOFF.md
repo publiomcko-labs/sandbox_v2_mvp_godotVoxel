@@ -14,12 +14,12 @@ r3_overlap: exact_XZ_intersection_at_y=-3.657422m; 160_of_160_known_free_samples
 r4_cave: camera_3_of_3_target_7_of_7; NOT_AN_OUTLET_PROOF
 run_hashes: metadata=8993C0C2DC8662072A40C196E7FA84B77D71C5E156273B13932942D1B151B0CC; f9=1420AD02A2417DFC5E7B7865BC6BEC931200698A9908ECC906B83EEF1DE9B216; stdout=F4B1B681C0D6F8F9DFE18FB596A5856660A980329E72C0FD3AEC9ACAC98C8283
 status: R1_PARTIAL_PASS / R2_LOCALIZED_PASS / R3_REAL_COVERAGE_FAIL_PRESERVED / R4_INCONCLUSIVE / R5_PROVISIONAL_SATURATION
-next_action: prove_or_reject_3D_partial_overlap_and_connectors_to_present_candidate_cells; focal_with_thin_wall_and_UNKNOWN_controls; no_functional_change_until_proof
+next_action: qualify_read_only_native_receipt_for_exact_vertical_overlap_bounds_then_run_original_fixture_diagnostic_with_3D_overlap_probe_neighbor_routes_and_extended_cave_scan; no_functional_change_until_proof
 remaining: R3,R4,R5; formal_human37_10x; closure/dormancy; rev7; focals; R14_matrix; halo; integrations
 forbidden: R6,G21.2,DFL5,adaptive_budget,formal_pin,human_acceptance
 ```
 
-The overlap samples are spatial diagnosis only. They do not establish a wet 3D volume, replace the absent candidate center, certify capacity, or permit the merge. Keep the 10x FAIL at `c3a8f1d` and all earlier failures unchanged. The 1x run cannot replace it. Next inspect the exact vertical interval and test locally adaptive SDF connectors to present neighboring cells; if no sound continuous partial-footprint proof can be built, retain the rejection and report the R3 blocker accurately. `/bigobj` remains enabled. Check the runner for GPU jobs before each local GPU replay. The runtime and native DLL identities above are exact for this diagnostic; local read-only harness amendment is being checkpointed.
+The overlap samples are spatial diagnosis only. They do not establish a wet 3D volume, replace the absent candidate center, certify capacity, or permit the merge. Keep the 10x FAIL at `c3a8f1d` and all earlier failures unchanged. The 1x run cannot replace it. Read-only code now records the exact vertical intersection bounds and probes the small 3D overlap plus adaptive SDF routes to present neighboring cells; after the exact Core/structural and Native gates, run one fixture-preserving diagnostic with the extended cave scan, only if no runner GPU job is active. If no sound continuous partial-footprint proof can be built, retain the rejection and report the R3 blocker accurately. `/bigobj` remains enabled.
 
 ## Probe SDF do footprint ausente preparado (2026-12-06)
 
