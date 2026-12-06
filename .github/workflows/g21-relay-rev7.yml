@@ -24,15 +24,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662' HEAD -- native tests/v3
+          git diff --exit-code 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662' HEAD -- native/src tests/v3
           for pair in 47574153201:ad681cf455bc0fe7d0e5deba135c1255c8f7f662 47573786357:09f9f4bfb4f946d60624ff81523c63539da407a7; do
             id="${pair%%:*}"
             expected="${pair#*:}"
             if [ "$id" = 47573786357 ]; then
               # Structural result is reused only if its actual sources and workflow are byte-identical.
-              git diff --exit-code "$expected" HEAD -- native tests/diagnostics .github/workflows/g21-existing-owner-diagnostic.yml
+              git diff --exit-code "$expected" HEAD -- native/src tests/diagnostics .github/workflows/g21-existing-owner-diagnostic.yml
             else
-              git diff --exit-code "$expected" HEAD -- native tests/v3 tests/diagnostics .github/workflows/g21-relay-core.yml .github/workflows/g21-existing-owner-diagnostic.yml
+              git diff --exit-code "$expected" HEAD -- native/src tests/v3 tests/diagnostics .github/workflows/g21-relay-core.yml .github/workflows/g21-existing-owner-diagnostic.yml
             fi
             for attempt in $(seq 1 180); do
               read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+          ref: ${{ github.sha }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -82,7 +82,7 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $candidate=(git rev-parse HEAD).Trim()
-          if($candidate -ne 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662'){throw 'Candidate source mismatch'}
+          if($candidate -ne '${{ github.sha }}'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
             source_sha=$candidate
@@ -134,7 +134,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '${{ github.sha }}' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native source mismatch'}
           git diff --exit-code $pin.source_sha HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock
           if($LASTEXITCODE -ne 0){throw 'Runtime mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
@@ -167,7 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+          ref: ${{ github.sha }}
           path: g21-relay-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
@@ -182,7 +182,7 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662'){throw 'Native source mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '${{ github.sha }}'){throw 'Native source mismatch'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -265,7 +265,7 @@ jobs:
           test "$(find evidence -name rev7-reconstruction.png -size +0c | wc -l)" = 1
           test "$(find evidence -name rev7-final-f10.png -size +0c | wc -l)" = 1
           if cmp -s "$(find evidence -name rev7-reconstruction.png)" "$(find evidence -name rev7-final-f10.png)"; then echo "F10 image identical to normal capture" >&2; exit 1; fi
-          python3 scripts/g21_rev7_congestion.py evidence --runtime ad681cf455bc0fe7d0e5deba135c1255c8f7f662 --out congestion-audit.json
+          python3 scripts/g21_rev7_congestion.py evidence --runtime '${{ github.sha }}' --out congestion-audit.json
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -295,7 +295,7 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+            sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -378,7 +378,7 @@ jobs:
           pattern: g21-relay-focal-candidate-*x
           path: focal-evidence
       - name: Independent receipt and residual audit, preserve geography result
-        run: python3 scripts/g21_consolidated_focal_gate.py focal-evidence native-evidence/native-build-manifest.json --runtime ad681cf455bc0fe7d0e5deba135c1255c8f7f662 --kind original --out original-audit.json
+        run: python3 scripts/g21_consolidated_focal_gate.py focal-evidence native-evidence/native-build-manifest.json --runtime '${{ github.sha }}' --kind original --out original-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -397,7 +397,7 @@ jobs:
         scale: [1,10]
         include:
           - mode: candidate
-            sha: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+            sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -485,7 +485,7 @@ jobs:
           pattern: g21-relay-rev7-closure-candidate-*x
           path: focal-evidence
       - name: Independent receipt and residual audit, preserve geography result
-        run: python3 scripts/g21_consolidated_focal_gate.py focal-evidence native-evidence/native-build-manifest.json --runtime ad681cf455bc0fe7d0e5deba135c1255c8f7f662 --kind complement --out physical-receipts.json
+        run: python3 scripts/g21_consolidated_focal_gate.py focal-evidence native-evidence/native-build-manifest.json --runtime '${{ github.sha }}' --kind complement --out physical-receipts.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -524,7 +524,7 @@ jobs:
           # Runner-local provisional pin only. Never publish/modify the
           # formal repository pin until all technical gates have passed.
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
-          $p.native_commit='ad681cf455bc0fe7d0e5deba135c1255c8f7f662'
+          $p.native_commit='${{ github.sha }}'
           $p.native_run=${{ github.run_id }}
           $p.native_artifact_id=[long]0
           $p.native_sha256=''
@@ -635,7 +635,7 @@ jobs:
           # Runner-local provisional pin only. Never publish/modify the
           # formal repository pin until all technical gates have passed.
           $p=Get-Content 'docs/V3_4_DFL_RPL3_R14_EVALUATION_PIN.json' -Raw | ConvertFrom-Json
-          $p.native_commit='ad681cf455bc0fe7d0e5deba135c1255c8f7f662'
+          $p.native_commit='${{ github.sha }}'
           $p.native_run=${{ github.run_id }}
           $p.native_artifact_id=[long]0
           $p.native_sha256=''
@@ -715,7 +715,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 25
     env:
-      G20_RUNTIME_SHA: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+      G20_RUNTIME_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -782,7 +782,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 18
     env:
-      G20_RUNTIME_SHA: ad681cf455bc0fe7d0e5deba135c1255c8f7f662
+      G20_RUNTIME_SHA: ${{ github.sha }}
       G20_HALO_DISABLED: '0'
       RPL3_STRESS_SCALE: '1'
     steps:

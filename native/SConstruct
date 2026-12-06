@@ -17,7 +17,7 @@ if env["disable_exceptions"]:
 env.Append(CPPPATH=[Dir("src").srcnode().abspath,
                     Dir("../third_party/nlohmann-json/single_include").srcnode().abspath])
 env.Append(LIBS=["bcrypt"])
-env.Append(CXXFLAGS=["/std:c++20"] if env["platform"] == "windows" else ["-std=c++20"])
+env.Append(CXXFLAGS=["/std:c++20", "/bigobj"] if env["platform"] == "windows" and env.get("is_msvc", False) else ["-std=c++20"])
 sources = Glob("src/*.cpp")
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
 if env["target"] not in ("template_debug", "template_release"):
