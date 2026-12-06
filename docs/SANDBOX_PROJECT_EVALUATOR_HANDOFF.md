@@ -1,3 +1,10 @@
+## Estado vivo do avaliador — G21.1 §3.11, requalificação no terreno pendente (2026-12-06)
+
+- Branch `exp/v3-reservoir-parcels`; HEAD observado antes deste registro `8e177293a2fec6519d1950f46c75f81926ba39a2`; runtime candidato `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`.
+- Objetivo vigente: corrigir o receptor que esgota a capacidade investigada antes de alcançar a soleira real, conforme R1–R5. Refinamento visual da emissão adiado.
+- Actions conferidas pelo avaliador no SHA do runtime: Core `47716910919` SUCCESS (7 jobs) e estrutural `47716910904` SUCCESS (GCC/MSVC). Native com /bigobj e focal R3 constam no registro do executor. R1 com recuperação parcial do relay e custo ainda aberto; R2 com testemunha real anterior de conectividade; R3 com união conservativa em focal sintético. Human37 no runtime atual, caverna/menor saída externa e expansão no terreno seguem pendentes. Preservar os FAILs anteriores.
+- Próxima ação do executor: human37 10x no runtime exato, seed 20261119, fixture original de 37 edições, horizonte 282,75 s e diagnóstico ampliado da caverna, após confirmar ausência de GPU concorrente. Conferir união efetiva, substituição da boca interna, absorção, ledger e desempenho em janelas equivalentes. Depois, validar os gates remanescentes conforme §3.11. Estado G21.1-R aberto; R6, G21.2, DFL5, orçamento adaptativo, pin e aceite humano seguem fora do escopo.
+
 ## Estado vivo — G21.1 §3.11 R3 subáreas medidas (2026-12-06)
 
 ```yaml
