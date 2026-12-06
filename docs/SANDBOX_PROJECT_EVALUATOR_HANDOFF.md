@@ -1,3 +1,25 @@
+## R3 real permanece recusada; Core/estrutural exatos passam (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+runtime: c3a8f1d12751443f4887a553fa0d8f27c8191a2b
+head: 6dd0af4f2b19c5e07a78896c11b8346120f5bd1d
+core: 47690009430 SUCCESS (GCC/MSVC, 7/7)
+structural: 47690009516 SUCCESS (GCC/MSVC)
+native: official local bootstrap recompiled v3_world_session.cpp; V3_NATIVE_OBJECTS_PASS; A0_BUILD_PASS; DLL 70E896214BD2EB662AA2D1465B83A95D70BEC28560B1BE617958BCB0A74201DE
+human37: reports/generated/g21-human-rev37/candidate-10x/20261206-192608-952; FAIL G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN; 37/37 edits; 282.8s; ledger exact
+load: 193209L < historical 193276L; accepted=false; growth=false; distinct_arrived=0; relay_windows=[0,0]; internal_return=0; false_sill=0
+owner99: stored=84241L; C_cert=84241L; C_investigated=C_operational=278422L; PENDING_BUDGET; no physical sill; provisional saturation only
+joint99_100: mass=100394L; measured capacity=278422L; coverage_self=0; coverage_other=0; SELF_COVERAGE_MISSING_CELL; rejected=571; reject_connector=571; merge=0
+performance: clean 200-240s; 40 samples each vs fa204fe; median FPS 58/58; step 7.45/7.40ms; source 143822.5/143822.5L; mobile 1685/1685L; relay 57912/57912L
+cave: revision37 read-only SDF; 88209 known, UNKNOWN0, component17538; 33x81x33 at .25m; upper/X/Z boundaries reached, lower not; NOT_AN_OUTLET_PROOF
+status: R1_PASS_PARTIAL_LOCAL / R2_LOCAL_FOCALS_PASS_REAL_CLEARANCE_LIMITED / R3_REAL_COVERAGE_FAIL_PRESERVED / R4_CAVE_INCONCLUSIVE / R5_PROVISIONAL_SATURATION_ONLY
+next_action: instrument and locate first missing certified footprint; continue R4/R5 focals and localized physical classification; no forced merge
+forbidden: R6, G21.2, DFL5, adaptive §6, formal pin, human acceptance
+```
+
+The new candidate-growth cursor focal and Native build pass, but the exact human37 replay proves the real coverage problem remains. The O(1) candidate-shape stamp did not produce a real union; do not infer R3 PASS from synthetic coverage. The source still emits enough relay to preserve R1 throughput in a clean equivalent window, while the formal load threshold misses by67L and the target secondary basin receives no distinct arrivals. `C_operational` is investigatory provisional capacity here, not proof of physical capacity or a terminal sill. The cave scan is spatial context only; it proves neither an outlet nor closed containment. Preserve this FAIL and every prior failure. Continue only with a diagnostic that identifies the actual missing footprint or a new physical hypothesis; do not loosen SDF proofs, force merge, or label the reservoir physically full.
+
 ## R3 cursor de cobertura acompanha expansão do certificado; terreno pendente (2026-12-06)
 
 ```yaml
