@@ -6,7 +6,7 @@ GCC/MSVC Core local 24/24, estrutural 3/3 e bootstrap Native oficial passaram. H
 
 Baseline quantitativo veio do Action `47563236152`, artefato `15951379186`; artefato local em `reports/generated/g21-human-rev37/baseline-10x`. Candidate artifacts/hashes, comparações por janela, hashes de logs e cave witness estão detalhados no topo de `docs/V3_4_DFL_RPL3_G21_1_PROGRESS.md`. A caverna gerou 3 hits e 2 campos SDF, sem prova de saída. A janela final 240–283 s ficou congestionada nos dois replays; comparações limpas feitas em janelas comuns anteriores.
 
-Actions estavam sem jobs ativos antes do GPU local e permanecem sem jobs ativos; não houve concorrência runner/local. Continuar R2 → R3 → R4 → R5, mantendo o FAIL do replay global e todos os gates subsequentes em aberto. Estado do programa ainda não é `G21_1_FUNCTIONAL_PASS`; S2 visual permanece DEFERRED, sem pin/aceite humano.
+Após push do checkpoint `5bb78c3c0005e80bef121b720a84bec53ff96389`, Actions oficiais passaram: Core GCC/MSVC `47657881995`, estrutural `47657881916`, RPL1 `47657882014` e R14 estreito `47657881951`. Actions estavam sem jobs ativos antes do GPU local; não houve concorrência runner/local. Continuar R2 → R3 → R4 → R5, mantendo o FAIL do replay global e todos os gates subsequentes em aberto. Estado do programa ainda não é `G21_1_FUNCTIONAL_PASS`; S2 visual permanece DEFERRED, sem pin/aceite humano.
 
 ## Reorientação autorizada — contenção física e união antecipada, emissão visual adiada (2026-12-06)
 
