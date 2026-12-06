@@ -426,6 +426,7 @@ struct G21JointDiagnostic {
     std::string state="INVESTIGATING";
     Litres mass=0,capacity=0,retention=0,displaced=0;
     std::size_t imported=0,reused=0,rejected=0,coverage_self=0,coverage_other=0,internal_mouths=0;
+    bool provisional=false;
     double common_head=0;
     std::size_t reject_outside=0,reject_connector=0,reject_owner=0,import_bent=0;
 };

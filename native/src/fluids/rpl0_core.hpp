@@ -319,7 +319,8 @@ public:
     // parcels can still resolve their provenance and source energy ceiling.
     void merge_finite_owners(const Id& survivor,const Id& donor,
                              Capacity joined_capacity,
-                             std::uint64_t revision){
+                             std::uint64_t revision,
+                             std::set<Id> preserve_donor_openings={}){
         require(survivor!=donor,"cannot merge identical reservoirs");
         auto& a=reservoirs_.at(survivor);
         auto& b=reservoirs_.at(donor);
@@ -330,6 +331,23 @@ public:
         const Litres combined=add_exact(a.litres,b.litres);
         require(combined<=joined_capacity.maximum(),
                 "merged connected capacity insufficient for water");
+        // Validate every retained mouth before changing either owner. The
+        // geometry layer may pass a previously suspended opening only after
+        // it rechecks its revisioned entrance and exterior path against SDF.
+        for(const auto& outlet_id:preserve_donor_openings){
+            const auto found=outlets_.find(outlet_id);
+            require(found!=outlets_.end(),"preserved merge outlet is missing");
+            const auto& outlet=found->second;
+            require(outlet.geometry.source==donor&&
+                    outlet.geometry.terrain_revision==revision&&
+                    outlet.geometry.wet_connection_certified&&
+                    outlet.geometry.downstream_owner!=donor&&
+                    outlet.geometry.downstream_owner!=survivor,
+                    "preserved merge outlet is not an external certified mouth");
+            auto reparented=outlet.geometry;
+            reparented.source=survivor;
+            validate_opening(reparented);
+        }
         a.capacity=std::move(joined_capacity);
         a.litres=combined;
         a.terrain_revision=revision;
@@ -339,6 +357,12 @@ public:
         wake_downstream(donor);
         for(auto& [outlet_id,outlet]:outlets_){
             if(outlet.geometry.source!=donor)continue;
+            if(preserve_donor_openings.contains(outlet_id)){
+                outlet.geometry.source=survivor;
+                outlet.state=OutletState::Ready;
+                active_.insert(outlet_id);
+                continue;
+            }
             outlet.state=OutletState::Sealed;
             active_.erase(outlet_id);
         }

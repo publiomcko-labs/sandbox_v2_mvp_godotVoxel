@@ -1,3 +1,13 @@
+## §3.11 — checkpoint R3 local; gate de expansão terminal pendente (2026-12-06)
+
+HEAD remoto/entrada `03e06721e4cd8d103b5ba07b7d7f32e054b96b90`, branch exclusiva `exp/v3-reservoir-parcels`; worktree mantém as edições R3 abaixo e o untracked preservado `scripts/__pycache__/`. R1 PASS parcial publicado; R2 variantes sintéticas PASS, fronteira real74→75 ainda PENDING_FRONTIER. A Action Core `47660230220` passou 7/7 no SHA R2 `48ab5f7`; não há Action para as mudanças R3 ainda.
+
+R3 permite commit provisório somente com prova positiva de cobertura/rota/capacidade. Boca antiga interna é aposentada; boca externa válida é reprovada por SDF, reparentada pelo mesmo ID, preservada como abertura do sobrevivente. A focal MSVC micro-publication PASS (external=0 interno selado; external=1 preservado/reparentado, ledger exato; lower-remap45+25L). Headers resultantes: g20 cert `E56FF962…306BFF57`, RPL0 `B5546BB2…FCB66FB7E`, RPL2 `ECA82AD9…793EEDA1`; detalhes e logs em `V3_4_DFL_RPL3_G21_1_PROGRESS.md`.
+
+Pendência sem mascaramento: o focal horizontal R3 comprova cobertura531:36, massa3416L/C5880L, boca interna fechada e `COMMITTED provisional`, mas após16.000 turnos continua `PENDING_CPU_BUDGET`, `physical_sill=0`, sem saída0.35m. Seu teste mantém essa exigência terminal e falha; isso é R5 aberto, não PASS funcional geral. Não relaxar nem substituir por mera união.
+
+**Próxima ação:** commitar/publicar o checkpoint R3, inspecionar Actions oficiais Core/estrutural e registrar os resultados; depois executar diagnóstico R4 local da caverna/bordas sob SDF autoritativo e corrigir em R5 a retomada de orçamento/expansão após união. Manter o par real74→75 sem merge até conexão e cobertura comprovadas. Estado `R3_LOCAL_CAUSAL_PASS / R5_EXPANSION_FAIL / OFFICIAL_CORE_PENDING`. Gates finais permanecem abertos; R6, G21.2, DFL5, §6, pin formal e aceite humano proibidos.
+
 ## §3.11 — retomada executora R2; interface real ainda em frontier (2026-12-06)
 
 **Branch:** `exp/v3-reservoir-parcels`; HEAD antes deste checkpoint `78ff22f8996b155ef6fbe44f3c3b8b28cc4f387a`. R1 publicado/PASS parcial. R2 está `SYNTHETIC_VARIANTS_PASS / REAL_INTERFACE_FRONTIER`, não PASS integral; nenhum runtime alterado. R3–R5 e gates finais seguem abertos; R6, G21.2, DFL5, §6, pin formal e aceite humano não autorizados.

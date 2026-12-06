@@ -126,6 +126,7 @@ struct G21RuntimeFixture {
         insert(w,std::move(a),left_mass);insert(w,std::move(b),right_mass);
         auto& left=w.basins_.at("left");auto& right=w.basins_.at("right");
         assert(w.install_g20_lips(right,7)==1);
+        const Id prior_internal_mouth=right.outlets.front();
         w.g21_update_owner_index("left");w.g21_update_owner_index("right");
         r14::G20RuntimeCertificate progress;
         assert(g21_prepare_joint_geometry(progress,left,right,.20,7));
@@ -138,15 +139,27 @@ struct G21RuntimeFixture {
             if(w.basins_.at("left").publication_block)break;
         }
         const bool merged=w.basins_.size()==1;
-        const auto& out=w.basins_.at("left");const auto& stored=w.core_.reservoir("left");
+        auto& out=w.basins_.at("left");const auto& stored=w.core_.reservoir("left");
+        const auto initial_joint=out.g20.joint;
+        const bool committed_provisionally=initial_joint&&initial_joint->provisional&&
+            !out.geometry.physical_sill;
+        for(int n=0;n<16000&&(!out.geometry.physical_sill||
+            std::abs(out.geometry.spill_head_m-.35)>.005);++n)
+            assert(w.step(.05,7,sdf).ledger_exact);
         const auto j=out.g20.joint;
+        const auto& prior_internal=w.core_.opening(prior_internal_mouth);
         std::cout<<"G21_JOINT_HORIZONTAL_TRANSACTION merged="<<merged<<" state="<<(j?j->state:"none")
             <<" mass="<<stored.litres<<" cap="<<stored.capacity.maximum()<<" sill="<<out.geometry.spill_head_m
-            <<" internal="<<(j?j->internal_mouths:0)<<" coverage="<<(j?j->coverage_self:0)<<":"<<(j?j->coverage_other:0)
+            <<" provisional_first="<<committed_provisionally<<" physical="<<out.geometry.physical_sill
+            <<" internal="<<(j?j->internal_mouths:0)<<" old_mouth_sealed="<<
+                (prior_internal.state==OutletState::Sealed)
+            <<" coverage="<<(j?j->coverage_self:0)<<":"<<(j?j->coverage_other:0)
             <<" status="<<out.r14_status<<std::endl;
         if(!merged||!j||j->internal_mouths!=1||j->coverage_self==0||j->coverage_other==0||
            !out.geometry.physical_sill||std::abs(out.geometry.spill_head_m-.35)>.005||
-           stored.litres!=add_exact(left_mass,right_mass)||out.outlets.empty())return false;
+           !committed_provisionally||prior_internal.state!=OutletState::Sealed||
+           stored.litres!=add_exact(left_mass,right_mass)||out.outlets.empty()||
+           !w.core_.audit("hydro:water").exact())return false;
         const auto before=w.survey_reasons().at("r14_retained_owner_resumes");
         for(int n=0;n<100;++n)assert(w.step(.05,7,sdf).ledger_exact);
         assert(w.survey_reasons().at("r14_retained_owner_resumes")==before);
