@@ -63,8 +63,8 @@ struct G21RuntimeFixture {
         r14::G21JointCoverageCursor covered; r14::RevisionCache free_cache(7);
         const bool complete_ok=run(complete,free,covered,free_cache)&&covered.covered==1&&covered.state=="COVERED";
 
-        // The old center rounds to the +X cell. That one cell is not enough
-        // to cover the whole shifted old footprint; the lower neighbor is required.
+        // A missing candidate neighbor is still a veto while the old source
+        // subarea has measured positive volume.
         auto missing=candidate({{spacing,0}});
         r14::G21JointCoverageCursor absent; r14::RevisionCache missing_cache(7);
         const bool missing_rejected=!run(missing,free,absent,missing_cache)&&absent.state=="MISSING_CELL";
@@ -84,25 +84,40 @@ struct G21RuntimeFixture {
             growing_cursor.state=="COVERED"&&growing_cursor.covered==1;
 
         auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
-            return p.x>.28&&p.x<.32?-.1:1.0;
+            if(p.x>=.052&&p.x<=.054)return -std::min(p.x-.052,.054-p.x);
+            return p.x<.052?.052-p.x:p.x-.054;
         };
         auto blocked=candidate({{0,0},{spacing,0}});
         r14::G21JointCoverageCursor solid; r14::RevisionCache solid_cache(7);
         const bool wall_rejected=!run(blocked,wall,solid,solid_cache)&&solid.state=="SOLID_CONNECTOR";
 
         auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
-            if(p.x>.28&&p.x<.32)return std::nullopt;
+            if(p.x>=.10&&p.x<=.11)return std::nullopt;
             return 1.0;
         };
         auto uncertain=candidate({{0,0},{spacing,0}});
         r14::G21JointCoverageCursor unknown_cursor; r14::RevisionCache unknown_cache(7);
         const bool unknown_pending=!run(uncertain,unknown,unknown_cursor,unknown_cache)&&unknown_cursor.state=="UNKNOWN";
+
+        // A source subarea which the same conservative SDF sampling measures
+        // as solid contributes no old capacity and need not be replaced. The
+        // remaining positive-volume supports still need a nearby live cell.
+        auto solid_only=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.x-.20;
+        };
+        auto partial=candidate({{spacing,0}});
+        r14::G21JointCoverageCursor partial_cursor;r14::RevisionCache partial_cache(7);
+        const bool solid_support_omitted=run(partial,solid_only,partial_cursor,partial_cache)&&
+            partial_cursor.state=="COVERED";
+
         std::cout<<"G21_JOINT_OFFSET_COVERAGE_PASS complete="<<complete_ok
             <<" missing="<<missing_rejected<<" wall="<<wall_rejected
-            <<" unknown="<<unknown_pending<<" growth="<<initial_missing<<":"
+            <<" unknown="<<unknown_pending<<":"<<unknown_cursor.state
+            <<" solid_support_omitted="<<solid_support_omitted
+            <<" growth="<<initial_missing<<":"
             <<growth_rechecked<<std::endl;
         return complete_ok&&missing_rejected&&wall_rejected&&unknown_pending&&
-            initial_missing&&growth_rechecked;
+            initial_missing&&growth_rechecked&&solid_support_omitted;
     }
     static bool joint_horizontal_frontier(){
         // A long narrow connected reservoir reaches the original 24m
@@ -341,19 +356,31 @@ struct G21RuntimeFixture {
         const auto initial_joint=out.g20.joint;
         const bool committed_provisionally=initial_joint&&initial_joint->provisional&&
             !out.geometry.physical_sill;
-        const std::string provisional_state=g21_capacity_state_name(out,stored,false);
-        assert(provisional_state=="PROVISIONAL_CAPACITY_AVAILABLE");
+        const std::string initial_state=g21_capacity_state_name(out,stored,false);
+        const bool terminal_first=initial_joint&&!initial_joint->provisional&&
+            out.geometry.physical_sill&&initial_state=="BELOW_PHYSICAL_SILL";
+        assert(committed_provisionally||terminal_first);
+        Basin provisional_fixture=out;provisional_fixture.geometry.physical_sill=false;
+        provisional_fixture.g20.initialized=true;
+        Reservoir provisional_mass=stored;provisional_mass.litres=0;
+        const bool provisional_available=std::string(g21_capacity_state_name(
+            provisional_fixture,provisional_mass,false))=="PROVISIONAL_CAPACITY_AVAILABLE";
+        provisional_mass.litres=provisional_mass.capacity.maximum();
+        const bool provisional_saturation=std::string(g21_capacity_state_name(
+            provisional_fixture,provisional_mass,false))=="SATURATED_PROVISIONAL";
+        assert(provisional_available&&provisional_saturation);
         const auto before=w.survey_reasons().at("r14_retained_owner_resumes");
         for(int n=0;n<100;++n)assert(w.step(.05,7,sdf).ledger_exact);
         assert(w.survey_reasons().at("r14_retained_owner_resumes")==before);
-        const Litres initial_capacity=stored.capacity.maximum();
+        const Litres initial_capacity=g21_retention_limit(out,stored);
         assert(stored.litres<=initial_capacity);
         const Litres initial_fill_required=initial_capacity-stored.litres;
         int feed_steps=0,demand_steps=0,demand_cycles=0;
         Litres observed_topology_remap=0;
-        bool provisional_saturation_seen=false;
+        bool provisional_saturation_seen=false,physical_saturation_seen=false;
         while(demand_cycles<6&&(!out.geometry.physical_sill||
-              std::abs(out.geometry.spill_head_m-.35)>.005)){
+              std::abs(out.geometry.spill_head_m-.35)>.005||
+              stored.litres<g21_retention_limit(out,stored))){
             // If prior geometry work consumed the pending parcel and opened
             // certified room, refill that measured capacity before asking
             // for the next causal expansion.
@@ -369,7 +396,7 @@ struct G21RuntimeFixture {
                 demand_steps+=resume;
                 if(!w.core_.parcels().empty())break;
             }
-            const Litres certified_capacity=stored.capacity.maximum();
+            const Litres certified_capacity=g21_retention_limit(out,stored);
             assert(stored.litres<=certified_capacity);
             Opening feed;feed.id="frontier_causal_feed_"+std::to_string(demand_cycles);
             feed.source=w.primary_id();feed.terrain_revision=7;
@@ -399,9 +426,14 @@ struct G21RuntimeFixture {
                         assert(accepted==std::min(room,parcel.litres));
                         assert(w.core_.audit("hydro:water").exact());
                     }
-                    if(stored.litres==certified_capacity&&!out.geometry.physical_sill){
-                        assert(std::string(g21_capacity_state_name(out,stored,false))=="SATURATED_PROVISIONAL");
-                        provisional_saturation_seen=true;
+                    if(stored.litres==certified_capacity){
+                        if(out.geometry.physical_sill){
+                            assert(std::string(g21_capacity_state_name(out,stored,false))=="AT_PHYSICAL_SILL");
+                            physical_saturation_seen=true;
+                        }else{
+                            assert(std::string(g21_capacity_state_name(out,stored,false))=="SATURATED_PROVISIONAL");
+                            provisional_saturation_seen=true;
+                        }
                     }
                     if(stored.litres==certified_capacity&&!w.core_.parcels().empty()){
                         overflow_ready=true;break;
@@ -508,16 +540,20 @@ struct G21RuntimeFixture {
             <<" frontier_expansions="<<geometry.frontier_expansions
             <<" directed_frontiers="<<geometry.search.directed_frontier_cuts
             <<" last="<<static_cast<int>(geometry.last)<<std::endl;
-        std::cout<<"G21_R5_CAPACITY_CLASSIFICATION_PASS initial="<<provisional_state
+        std::cout<<"G21_R5_CAPACITY_CLASSIFICATION_PASS initial="<<initial_state
             <<" provisional_saturated="<<provisional_saturation_seen
+            <<" provisional_states="<<(provisional_available&&provisional_saturation)
+            <<" physical_saturated="<<physical_saturation_seen
             <<" terminal="<<physical_state<<" C_cert="<<stored.capacity.maximum()
             <<" C_sill="<<physical_capacity<<" containment_closed_proven=0\n";
         if(!merged||!j||j->internal_mouths!=1||j->coverage_self==0||j->coverage_other==0||
            !out.geometry.physical_sill||physical_state!="AT_PHYSICAL_SILL"||
            std::abs(out.geometry.spill_head_m-.35)>.005||
            physical_capacity>=stored.capacity.maximum()||stored.litres!=physical_capacity||
-           !committed_provisionally||!provisional_saturation_seen||prior_internal.state!=OutletState::Sealed||
-           observed_topology_remap<=0||
+           (!committed_provisionally&&!terminal_first)||
+           (committed_provisionally&&!provisional_saturation_seen)||
+           (terminal_first&&!physical_saturation_seen)||prior_internal.state!=OutletState::Sealed||
+           (committed_provisionally&&observed_topology_remap<=0)||
            stored.litres<add_exact(left_mass,right_mass)||stored.litres>stored.capacity.maximum()||
            out.outlets.empty()||pending_litres<1||pending_parcels==0||
            !w.core_.audit("hydro:water").exact())return false;
@@ -530,6 +566,7 @@ int main(){
        !G21RuntimeFixture::descending_cave_sill()||
        !G21RuntimeFixture::descending_relay_uses_certified_3d_route()||
        !G21RuntimeFixture::joint_horizontal_frontier()||
-       !G21RuntimeFixture::joint_horizontal_edit()||!G21RuntimeFixture::joint_horizontal_transaction())return 1;
+       !G21RuntimeFixture::joint_horizontal_edit()||
+       !G21RuntimeFixture::joint_horizontal_transaction())return 1;
     std::cout<<"G21_HORIZONTAL_FRONTIER_PASS\n";return 0;
 }

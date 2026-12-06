@@ -772,10 +772,11 @@ bool g21_joint_cover(const Basin& old,double old_head,
         const double lower=std::max(lo,nlo),upper=std::min(hi,nhi);
         if(upper>lower+1e-7&&w.cell<layer.centers_xz.size()){
             const auto& p=layer.centers_xz[w.cell];
-            // A shifted old cell can straddle two candidate cells on either
-            // horizontal axis. Prove every overlapping footprint and its
-            // revisioned SDF connector; matching only the rounded center key
-            // can leave part of a previously certified volume uncovered.
+            // The old capacity curve is measured over four quadrant supports
+            // per cell. Cover only positive-volume supports: a candidate cell
+            // center may sit in rock even when that whole overlap never
+            // contributed capacity. Positive source supports still require a
+            // nearby certified candidate cell and a revisioned SDF connector.
             auto axis_cells=[&](double value,double origin){
                 const double coordinate=(value-origin)/spacing;
                 const double nearest=std::round(coordinate);
@@ -788,38 +789,69 @@ bool g21_joint_cover(const Basin& old,double old_head,
                 }
                 return cells;
             };
-            const auto xs=axis_cells(p.first,anchor.x);
-            const auto zs=axis_cells(p.second,anchor.z);
-            std::vector<r14::G21JointCoverageCursor::Key> cover_cells;
-            for(const int x:xs)for(const int z:zs)cover_cells.emplace_back(x,z);
-            if(w.neighbor>=cover_cells.size()){
-                ++w.cell;++w.covered;w.neighbor=0;continue;
+            if(w.subarea>=4){
+                ++w.cell;++w.covered;w.subarea=0;continue;
             }
             const double y=upper-std::min(.002,(upper-lower)*.25);
-            const auto found=w.lattice[w.new_layer].find(cover_cells[w.neighbor]);
-            if(found==w.lattice[w.new_layer].end()){
+            const double sign_x=(w.subarea&1u)?0.25:-0.25;
+            const double sign_z=(w.subarea&2u)?0.25:-0.25;
+            const Vec3 support{p.first+sign_x*spacing,y,p.second+sign_z*spacing};
+            const auto center=cache.at({p.first,y,p.second},rev,sdf);
+            if(!center){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
+            if(!std::isfinite(*center)){w.state="UNKNOWN";return false;}
+            double clearance=*center;
+            // Match G20's nine-point clearance sampling, but test the
+            // connector at this measured quadrant's center. The samples
+            // estimate its positive contribution; they are not nine separate
+            // hydraulic routes at every interpolated capacity band.
+            for(const double dx:{-0.25,0.0,0.25})for(const double dz:{-0.25,0.0,0.25}){
+                const Vec3 sample{support.x+dx*spacing,y,support.z+dz*spacing};
+                const auto value=cache.at(sample,rev,sdf);
+                if(!value){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
+                if(!std::isfinite(*value)){w.state="UNKNOWN";return false;}
+                clearance=std::min(clearance,*value);
+            }
+            // G20VolumeCursor contributes no volume for this support when
+            // its conservative sampled clearance is solid or at the margin.
+            if(clearance<=r14::g20_cut_margin){++w.subarea;++work;continue;}
+            const auto xs=axis_cells(support.x,anchor.x);
+            const auto zs=axis_cells(support.z,anchor.z);
+            bool mapped=false,saw_candidate=false,saw_blocked=false;
+            int missing_x=static_cast<int>(std::llround((support.x-anchor.x)/spacing));
+            int missing_z=static_cast<int>(std::llround((support.z-anchor.z)/spacing));
+            for(const int x:xs)for(const int z:zs){
+                const r14::G21JointCoverageCursor::Key candidate_key{x,z};
+                const auto found=w.lattice[w.new_layer].find(candidate_key);
+                if(found==w.lattice[w.new_layer].end()){
+                    missing_x=x;missing_z=z;continue;
+                }
+                const auto& q=found->second;
+                if(std::abs(support.x-q.first)>spacing*.5+1e-7||
+                   std::abs(support.z-q.second)>spacing*.5+1e-7)continue;
+                saw_candidate=true;
+                const auto connected=r14::g20_owner_segment(support,{q.first,y,q.second},rev,sdf,cache);
+                if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
+                const bool candidate_covers=*connected;
+                if(!candidate_covers)saw_blocked=true;
+                if(candidate_covers){mapped=true;break;}
+            }
+            ++work;
+            if(!mapped){
                 w.missing_old_x=p.first;w.missing_old_y=y;w.missing_old_z=p.second;
                 w.missing_overlap_low=lower;w.missing_overlap_high=upper;
                 w.missing_candidate_head=cert.slices[w.new_layer].head;
-                w.missing_key_x=cover_cells[w.neighbor].first;
-                w.missing_key_z=cover_cells[w.neighbor].second;
+                w.missing_key_x=missing_x;w.missing_key_z=missing_z;
                 w.missing_old_layer=w.old_layer;w.missing_old_cell=w.cell;
                 w.missing_new_layer=w.new_layer;
                 w.missing_layer_cells=w.lattice[w.new_layer].size();
                 w.missing_cell_valid=true;
-                w.state="MISSING_CELL";return false;
+                w.state=saw_candidate&&saw_blocked?"SOLID_CONNECTOR":"MISSING_CELL";
+                return false;
             }
-            const auto& q=found->second;
-            const auto connected=r14::g20_owner_segment({p.first,y,p.second},{q.first,y,q.second},rev,sdf,cache);
-            if(!connected){w.state=cache.pending_unknown()?"UNKNOWN":"PENDING";return false;}
-            if(!*connected){w.state="SOLID_CONNECTOR";return false;}
-            ++w.neighbor;++work;
-            if(w.neighbor>=cover_cells.size()){
-                ++w.cell;++w.covered;w.neighbor=0;
-            }
+            ++w.subarea;
             continue;
         }
-        w.cell=0;w.neighbor=0;
+        w.cell=0;w.subarea=0;
         if(nhi>=hi-1e-7){
             ++w.old_layer;w.new_layer=0;
         }else ++w.new_layer;

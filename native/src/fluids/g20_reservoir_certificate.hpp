@@ -421,7 +421,7 @@ struct G21JointCoverageCursor {
     double head=0,top=0;
     std::uint64_t revision=0,generation=0;
     std::size_t candidate_slices=0,candidate_cells=0,candidate_capacity_points=0;
-    std::size_t old_layer=0,new_layer=0,cell=0,neighbor=0,covered=0;
+    std::size_t old_layer=0,new_layer=0,cell=0,subarea=0,covered=0;
     double anchor_x=0,anchor_z=0,missing_old_x=0,missing_old_y=0,missing_old_z=0;
     double missing_overlap_low=0,missing_overlap_high=0;
     double missing_candidate_head=0;
