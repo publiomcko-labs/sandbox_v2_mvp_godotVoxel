@@ -1,3 +1,18 @@
+## R2 local PASS — contato positivo localizado, união continua pendente de cobertura (2026-12-06)
+
+```yaml
+runtime: fa204fe188d4da126c4dae3d0ce28732590346c7
+core: 47683650032 SUCCESS (7/7)
+structural: 47683650176 SUCCESS
+r2_focal: test_g21_local_priority.cpp MSVC PASS; 44/590 probes on offsets, 889/62 on translated/height variants, fallback 0 for connected cases; blocked-wall control remains PENDING_FRONTIER
+real_interface: owners 99/100; revision37; WET_CONNECTED/LOCAL_SEGMENT; 1922 fast, 274 endpoint, fallback0, section_radius_lower=0.000101m; exact snapshot stable
+merge: 0; PENDING_BUDGET; SELF_COVERAGE_MISSING_CELL=221; INSUFFICIENT_MEASURED_CAPACITY=48; owner_contact_known=false
+status: R2_LOCALIZED_CONNECTIVITY_PASS / REAL_SINGLE_SNAPSHOT_WET / R3_COVERAGE_PENDING
+next: investigate coverage/capacity receipts before provisional union; never force merge
+```
+
+The synthetic focal verifies the localized search under height/translation/head changes and rejects a wall; it does not certify terrain. The real human37 witness independently proves one narrow local SDF-connected segment at revision37. Its 0.101mm lower section clearance does not establish parcel passage, whole-domain coverage, or a safe merge. The candidate retained no false contact and exact ledger; R3 must resolve the221 missing self-coverage cells and48 insufficient-capacity receipts before union. The real witness arrays and hashes are in `V3_4_DFL_RPL3_G21_1_PROGRESS.md` and run `20261206-181120-095`.
+
 ## R1 local PASS parcial — human37 alimenta receptores e mantém throughput (2026-12-06)
 
 ```yaml
