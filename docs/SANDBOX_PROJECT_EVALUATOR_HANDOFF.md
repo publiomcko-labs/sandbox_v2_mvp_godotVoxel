@@ -8,9 +8,9 @@ candidate: 20cd74ffc6c973104c6a67e676bdf2ef7fdf27d3
 status: IN_PROGRESS
 implemented: Preserve owner-connected prefix at waterline; use actual 3D parent route from its highest point through the descending exterior tail; relay birth and staged remap use the final witnessed 3D segment.
 verified: Local MSVC test_rpl2_basins passed unchanged at 2400-turn limit; g21_horizontal_frontier and g20_cut_geometry passed; official Windows bootstrap passed with /bigobj; Godot editor parse exit 0.
-pending_runs: None on candidate 20cd until pushed. Prior structural 47675863519 SUCCESS and Core 47675863483 FAILURE both target e0a9fdc; preserve as historical evidence.
+pending_runs: Core 47678830335 and structural 47678830402 queued on exact HEAD 67c0c104ca1751a2f911e14753eb8a12b721cbe4; prior structural 47675863519 SUCCESS and Core 47675863483 FAILURE target e0a9fdc and remain historical.
 last_failure: Core 47675863483 GCC/MSVC test_rpl2_basins line 237: physical sill not certified within 2400 turns; diagnosis found 1215/1444 frontier candidates examined and no false outlet. Candidate 20cd locally recovers the original bound.
-next_action: Push candidate and docs; verify exact Core GCC/MSVC and structural runs; qualify Native; run human37 original 10x locally when no runner GPU job is active.
+next_action: Verify Core 47678830335 and structural 47678830402; qualify Native; run human37 original 10x locally only while no runner GPU job is active.
 remaining_gates: Exact candidate Core, structural, Native, human37 10x; R2 real frontier; local cave diagnosis remains inconclusive; closure/dormancy/rev7/focals/R14 matrix/halo/integrations.
 human_dependency: NONE for R1-R5; S2 visual remains explicitly deferred.
 launcher: Local DLL 81EE92A61FA30EECBD06EC520A83BC3B64EFCC36F13B5CC6DFBA735C85DC2098, Godot 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3; not formally pinned.
