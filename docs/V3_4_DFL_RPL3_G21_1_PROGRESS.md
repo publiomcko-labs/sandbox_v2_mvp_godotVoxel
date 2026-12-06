@@ -698,3 +698,12 @@ Diagnóstico read-only da caverna no snapshot revision37: 3/3 hits SDF na câmer
 Estado: `R1_PASS_PARTIAL_LOCAL / R2_LOCAL_FOCALS_PASS_REAL_CLEARANCE_LIMITED / R3_REAL_COVERAGE_FAIL_PRESERVED / R4_CAVE_INCONCLUSIVE / R5_PROVISIONAL_SATURATION_ONLY`. Próximas ações: registrar FAIL no handoff; obter localização reproduzível da primeira célula descoberta da cobertura e investigar a lacuna sem reduzir SDF; completar focais/localização R4 e classificação de capacidade/expansão R5; só então decidir campanha humana causal justificada. Todos os FAILs anteriores permanecem. Não executar R6, G21.2, DFL5, §6, pin formal ou aceite humano.
 
 ## G21.1 §3.11 — cursor de cobertura revalidado durante crescimento incremental (2026-12-06)
+## G21.1 §3.11 — sondagem SDF do primeiro gap de cobertura (2026-12-06)
+
+Build diagnóstico `ada171502c72e1293f654cb7fdfcd30f8ded60b8` adiciona a altura exata do footprint e da camada candidata à instrumentação; no modo `G21_JOINT_GAP_SDF=1`, o replay registra sondagens read-only revisionadas no centro antigo, nos quatro centros que cobririam seu footprint e em nove pontos do segmento direto ao primeiro centro ausente. A saída é contextual; não autoriza cobertura ou união. `G21_CAVE_EXTENDED=0` nesta próxima repetição poupa o scan de cave, já executado no human37 10x exato `c3a8f1d`.
+
+MSVC horizontal focal PASS `/bigobj /O2 /std:c++20 /EHsc /W4 /WX`; EXE `02294BB67369F3E0BFC96D5AE66F6EBEE2B9220D8118EB15E1BBA6DEDE982CB7`, log `B5388874FBBFD7C1D93A08C604FEA33451151C0C58ACE9684E537FD183BCF0F3`, fonte focal `2371726B3A8FF395E2334A0EBDE70E00F98AF99A47996895F483221FFDE7274D`. Bootstrap oficial realmente recompilou `v3_world_session.cpp`: `V3_NATIVE_OBJECTS_PASS`, `A0_BUILD_PASS`, DLL SHA256 `3DAE24034D896239E5BA98D0C7EA60E60F138C78E92120EA10857C211CB3F515`.
+
+Diagnóstico 1x anterior, no build de reporte `2c76068`, localizou a primeira ausência para owner99: old point `(112.979855848905, 50.1371905127464)`, anchor `(104.205082673375,41.9679400785781)`, chave candidata `(23,21)`, old layer0/new layer10, 231 centros na camada. Não contém sondagens SDF nesse ponto. Próxima ação: publicar `ada1715`, obter Core/estrutural de diagnóstico e, sem runner GPU ativo, executar apenas candidate1x original com probes de gap; preservar os FAILs e usar os dados para um focal de causa.
+
+## G21.1 §3.11 — witness da primeira lacuna de cobertura (2026-12-06)

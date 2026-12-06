@@ -1,3 +1,18 @@
+## Probe SDF do footprint ausente preparado (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+candidate: ada171502c72e1293f654cb7fdfcd30f8ded60b8
+purpose: diagnostic-only; exact missing old Y and candidate head, four authoritative SDF center probes plus nine direct-segment samples
+previous_gap: owner99 old=(112.979855848905,50.1371905127464); anchor=(104.205082673375,41.9679400785781); missing key=(23,21); old/new layers=0/10; candidate layer cells=231
+focal: horizontal frontier PASS; EXE 02294BB67369F3E0BFC96D5AE66F6EBEE2B9220D8118EB15E1BBA6DEDE982CB7; log B5388874FBBFD7C1D93A08C604FEA33451151C0C58ACE9684E537FD183BCF0F3
+native: official bootstrap PASS; DLL 3DAE24034D896239E5BA98D0C7EA60E60F138C78E92120EA10857C211CB3F515
+next: exact CPU Core/structural, then candidate1x with G21_JOINT_GAP_SDF=1 and G21_CAVE_EXTENDED=0, only with no runner GPU active
+status: real R3 coverage FAIL remains preserved; no merge
+```
+
+The previous 10x remains the only formal human replay for `c3a8f1d` and failed the causal load/coverage gates. The next 1x run is diagnostic evidence only; it cannot replace or reclassify that result. The SDF points are observations, not a relaxation of the coverage test.
+
 ## Instrumentação da lacuna de cobertura publicada; 1x diagnóstico pendente (2026-12-06)
 
 ```yaml
