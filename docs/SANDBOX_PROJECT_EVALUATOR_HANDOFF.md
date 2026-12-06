@@ -1,3 +1,23 @@
+## R3 cursor de cobertura acompanha expansão do certificado; terreno pendente (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+runtime_candidate: c3a8f1d12751443f4887a553fa0d8f27c8191a2b
+head_before_docs_checkpoint: c3a8f1d12751443f4887a553fa0d8f27c8191a2b
+status: R3_CURSOR_GROWTH_FOCAL_PASS / EXACT_ACTIONS_PENDING / REAL_PAIR_REQUALIFICATION_PENDING / R4_CAVE_INCONCLUSIVE / R5_HUMAN_REQUALIFICATION_PENDING
+local_horizontal_focal: PASS; MISSING_CELL then same-cursor growth to COVERED with top/revision/old generation unchanged; complete shifted coverage; absent cell, SDF wall and UNKNOWN rejected
+local_micro_focal: PASS; provisional internal/external union, mouth retirement/preservation, conservative remap, exact ledger
+bootstrap: official scripts/bootstrap-windows.ps1; actual v3_world_session.cpp rebuild, V3_NATIVE_OBJECTS_PASS, A0_BUILD_PASS; DLL 70E896214BD2EB662AA2D1465B83A95D70BEC28560B1BE617958BCB0A74201DE; Godot 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3; /bigobj retained
+prior_exact_core: 47688014095 SUCCESS @ 9ca83e3, before cursor invalidation
+prior_exact_structural: 47688014106 SUCCESS @ 9ca83e3, before cursor invalidation
+last_human37: 9ca83e3 FAIL G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN; SELF_COVERAGE_MISSING_CELL; 193229L < historical 193276L
+cave: revision37 authoritative bounded SDF remains NOT_AN_OUTLET_PROOF
+next_action: publish checkpoint; exact Core and structural on c3a8f1d; verify Native; then one human37 10x with no concurrent runner GPU
+forbidden: R6, G21.2, DFL5, adaptive §6, formal pin, human acceptance
+```
+
+The fresh focal reproduced stale candidate coverage during incremental growth without changing the old basin generation, terrain revision, or candidate top. The cursor now records the candidate slice count, connected-cell count, and capacity-point count, all checked in constant time; on change it rebuilds the lattice and restarts the coverage walk. The SDF wall, UNKNOWN, and missing-cell controls still reject. Synthetic coverage does not qualify the real owner pair. The prior `SELF_COVERAGE_MISSING_CELL` human37 result and emission shortfall remain historical FAILs; the new algorithm requires exact remote Core/structural qualification and a new real replay.
+
 ## R3 cobertura deslocada aprovada em focais; requalificação real pendente (2026-12-06)
 
 ```yaml
