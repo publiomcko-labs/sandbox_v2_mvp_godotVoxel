@@ -73,6 +73,17 @@ inline Litres g21_retention_limit(const Basin& basin,const Reservoir& owner){
     return basin.geometry.physical_sill?
         owner.capacity.volume_at(basin.geometry.spill_head_m):owner.capacity.maximum();
 }
+inline const char* g21_capacity_state_name(const Basin& basin,const Reservoir& owner,bool dirty){
+    if(dirty)return "EDIT_REMAP_PENDING";
+    const Litres limit=g21_retention_limit(basin,owner);
+    if(basin.geometry.physical_sill){
+        if(owner.litres>limit)return "OVER_PHYSICAL_SILL_REMAP_PENDING";
+        if(owner.litres>=limit)return "AT_PHYSICAL_SILL";
+        return "BELOW_PHYSICAL_SILL";
+    }
+    if(!basin.g20.initialized)return "GEOMETRY_PENDING";
+    return owner.litres>=limit?"SATURATED_PROVISIONAL":"PROVISIONAL_CAPACITY_AVAILABLE";
+}
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
 // index included ONLY wet_connected_cells at the FIRST seed parcel's head;
@@ -1110,11 +1121,11 @@ public:
         if(path.size()<2)return false;
         const auto& prev=path[path.size()-2];
         const auto& last=path.back();
-        Vec3 outward{last[0]-prev[0],0,last[2]-prev[2]};
+        Vec3 outward{last[0]-prev[0],last[1]-prev[1],last[2]-prev[2]};
         const double span=outward.norm();
         if(!std::isfinite(span)||span<0.1)return false;
         outward=outward*(1.0/span);
-        const Vec3 delta{center.x-last[0],0,center.z-last[2]};
+        const Vec3 delta{center.x-last[0],center.y-last[1],center.z-last[2]};
         const double forward=dot(delta,outward);
         if(!std::isfinite(forward)||
            forward<std::max(0.12,0.15*std::min(
@@ -2607,7 +2618,11 @@ public:
                 if(survey.certified()){
                     const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
                     install_lips(bid,basin,cert,spill,!cert.open_boundary);
-                    if(joint)g21_schedule_remap(bid);
+                    // Any newly certified physical sill can lower the
+                    // operative capacity, including a terminal certificate
+                    // reached after a provisional union on an earlier turn.
+                    // Reconcile stored mass at every certified publication.
+                    g21_schedule_remap(bid);
                     ++survey_reasons_["r14_retained_owner_upgraded"];
                     g20_owner_progress_.erase(bid);
                     for(auto it=r14_pending_owner_.begin();it!=r14_pending_owner_.end();){

@@ -547,9 +547,14 @@ struct G20Flood {
 struct G20PhysicalPath {
     SillProof proof;
     std::vector<std::array<double,3>> path;
+    // These samples are beyond the connected search route and are included
+    // only in the independent exterior witness. They never contribute to
+    // retained volume or to the certified C(h) curve.
+    std::vector<std::array<double,3>> exterior_witness;
     std::array<double,6> saddle{},exit{};
     std::optional<G20OwnerBoundary> receiving_owner;
     double owner_route_clearance=0;
+    double route_clearance_m=0,route_vertical_excursion_m=0;
 };
 
 struct G20ExteriorNote {
@@ -557,21 +562,34 @@ struct G20ExteriorNote {
     bool no_floor=false;
     double measured_crest=0;
 };
+struct G20ExteriorCandidateNote {
+    std::size_t rank=0,frontier_index=0,parent_points=0;
+    Vec3 start{},end{};
+    double high_y=0,endpoint_y=0;
+    double reference_distance=std::numeric_limits<double>::infinity();
+    bool descending=false;
+};
 struct G20Exterior {
     std::vector<G20ExteriorNote> rejection_notes;
+    std::vector<G20ExteriorCandidateNote> priority_notes;
+    std::size_t priority_base=0;
     void note(Vec3 at,bool floor){
         for(const auto& n:rejection_notes)if(n.no_floor==floor&&(at-n.at).norm()<.25)return;
         if(rejection_notes.size()>=8)rejection_notes.erase(rejection_notes.begin());
         rejection_notes.push_back({at,floor,std::isfinite(crest)?crest:0});
     }
     std::size_t index=0,point=0;
+    std::size_t prioritized_index=std::numeric_limits<std::size_t>::max();
     std::size_t reject_short=0,reject_solid=0,reject_floor=0,reject_crest=0,reject_drop=0,accepted=0;
     double crest=-std::numeric_limits<double>::infinity();
     std::size_t crest_index=0;
+    double path_clearance=std::numeric_limits<double>::infinity();
+    double vertical_excursion=0;
     std::vector<double> beds;
     std::vector<Vec3> path;
     void reset_candidate(){point=0;crest=-std::numeric_limits<double>::infinity();
-        crest_index=0;beds.clear();path.clear();}
+        crest_index=0;path_clearance=std::numeric_limits<double>::infinity();
+        vertical_excursion=0;beds.clear();path.clear();}
 };
 
 inline CutVerdict g20_debt(const RevisionCache& cache){
@@ -584,24 +602,65 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
+    // Inspect a bounded local batch for descending parent paths before the
+    // legacy horizontal candidates. Historical sill heights are only an
+    // ordering hint; each candidate still needs the same full SDF proof.
+    if(work.index<16 && work.index<flood.frontier.size()&&work.prioritized_index!=work.index){
+        const auto end=std::min(flood.frontier.size(),work.index+16);
+        struct Candidate {std::pair<DomainCell,DomainCell> edge;G20ExteriorCandidateNote note;};
+        std::vector<Candidate> candidates;candidates.reserve(end-work.index);
+        for(std::size_t i=work.index;i<end;++i){
+            const auto& edge=flood.frontier[i];
+            const auto route=flood.path(edge);
+            double high=-std::numeric_limits<double>::infinity();
+            for(const auto& point:route)high=std::max(high,point.y);
+            double reference=std::numeric_limits<double>::infinity();
+            if(flood.joint_seeds&&!flood.joint_seeds->sill_reference_cm.empty()){
+                const double cm=(high-flood.bottom)*100.0;
+                for(const int hint:flood.joint_seeds->sill_reference_cm)
+                    reference=std::min(reference,std::abs(cm-static_cast<double>(hint)));
+            }
+            G20ExteriorCandidateNote note;note.frontier_index=i;note.parent_points=route.size();
+            note.reference_distance=reference;
+            if(!route.empty()){note.start=route.front();note.end=route.back();
+                note.high_y=high;note.endpoint_y=route.back().y;}
+            note.descending=route.size()>1&&high-route.back().y>=0.05;
+            candidates.push_back({edge,note});
+        }
+        std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
+            if(a.note.descending!=b.note.descending)return a.note.descending>b.note.descending;
+            if(a.note.reference_distance!=b.note.reference_distance)
+                return a.note.reference_distance<b.note.reference_distance;
+            return a.note.parent_points<b.note.parent_points;
+        });
+        work.priority_base=work.index;work.priority_notes.clear();
+        for(std::size_t i=0;i<candidates.size();++i){
+            flood.frontier[work.index+i]=candidates[i].edge;
+            auto note=candidates[i].note;note.rank=i;note.frontier_index=work.index+i;
+            work.priority_notes.push_back(note);
+        }
+        work.prioritized_index=work.index;
+    }
     const std::size_t candidate_end=std::min(flood.frontier.size(),work.index+4);
     std::size_t profile_steps=0;
     while(work.index<candidate_end){
         if(work.path.empty()){
             auto route=flood.path(flood.frontier[work.index]);
             if(route.size()<2){++work.index;++work.reject_short;continue;}
-            const double y=route.back().y;
+            double high_y=-std::numeric_limits<double>::infinity();
+            double low_y=std::numeric_limits<double>::infinity();
             for(auto p:route){
-                p.y=y;
+                high_y=std::max(high_y,p.y);low_y=std::min(low_y,p.y);
                 if(work.path.empty()){work.path.push_back(p);continue;}
                 const auto a=work.path.back();const double len=(p-a).norm();
                 if(len<=.0001)continue;
-                // The grid is for capacity, not precision of the crest.
-                // Joint paths need the same fine horizontal rock profile
-                // as owner-facing paths: a ridge may lie between centres.
-                const int n=flood.joint_horizon()?std::max(1,static_cast<int>(std::ceil(len/.025))):1;
+                // Preserve the verified 3D parent route through descending
+                // cave passages. Fine samples keep the crest proof at least
+                // as strict as the local edge and owner-facing proofs.
+                const int n=std::max(1,static_cast<int>(std::ceil(len/.025)));
                 for(int j=1;j<=n;++j)work.path.push_back(a+(p-a)*(static_cast<double>(j)/n));
             }
+            work.vertical_excursion=high_y-low_y;
             if(work.path.size()<2){++work.index;++work.reject_short;work.reset_candidate();continue;}
             const Vec3 dir=unit(work.path.back()-work.path[work.path.size()-2]);
             const Vec3 end=work.path.back();
@@ -610,7 +669,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         bool rejected=false;
         const std::size_t exterior_start=work.path.size()-3;
         for(;work.point<work.path.size();++work.point){
-            if(flood.joint_horizon()&&profile_steps++>=280)return std::nullopt;
+            if((flood.joint_horizon()||work.vertical_excursion>0.025)&&profile_steps++>=280)return std::nullopt;
             const Vec3 p=work.path[work.point];
             const Vec3 a=work.point?work.path[work.point-1]:p;
             const int n=std::max(1,static_cast<int>(std::ceil((p-a).norm()/0.0625)));
@@ -622,6 +681,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
                     if(flood.joint_horizon())work.note(a+(p-a)*(static_cast<double>(j)/n),false);
                     break;
                 }
+                work.path_clearance=std::min(work.path_clearance,*v);
             }
             if(rejected)break;
             const auto floor=g20_column_floor(p,rev,sdf,cache);
@@ -659,9 +719,15 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             result.exit={last_in.x,last_in.y,last_in.z,last_out.x,last_out.y,last_out.z};
             p.departure_x=from.x;p.departure_z=from.z;
             p.exit_x=last_out.x;p.exit_z=last_out.z;
+            result.route_clearance_m=std::isfinite(work.path_clearance)?work.path_clearance:0;
+            result.route_vertical_excursion_m=work.vertical_excursion;
             for(std::size_t i=0;i<exterior_start;++i){
                 const auto at=work.path[i];result.path.push_back({at.x,at.y,at.z});
                 p.clearance_m.push_back(at.y-work.beds[i]);
+            }
+            for(std::size_t i=exterior_start;i<work.path.size();++i){
+                const auto at=work.path[i];
+                result.exterior_witness.push_back({at.x,at.y,at.z});
             }
             ++work.index;++work.accepted;work.reset_candidate();
             return result;
@@ -1057,7 +1123,8 @@ struct G20Geometry {
                         path->receiving_owner->owner==prior.receiving_owner->owner;
                     if(delta<-.001||(same_owner&&std::abs(delta)<=.001&&
                         path->owner_route_clearance>prior.owner_route_clearance+1e-7)||
-                        (!same_owner&&delta<0))prior=*path;
+                        (!same_owner&&delta<0)||(std::abs(delta)<=.001&&
+                        path->route_clearance_m>prior.route_clearance_m+1e-7))prior=*path;
                     duplicate=true;break;
                 }
             }

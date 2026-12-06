@@ -601,6 +601,12 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["bracket_refined"]=cut.refined;
     d["certified_top_m"]=cut.certified_top_m;
     d["capacity_litres"]=static_cast<int64_t>(cut.capacity_litres);
+    d["capacity_certified_litres"]=static_cast<int64_t>(cut.capacity_litres);
+    d["capacity_investigated_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
+    d["capacity_operational_litres"]=static_cast<int64_t>(cut.operational_capacity_litres);
+    d["capacity_limit_state"]=String::utf8(cut.capacity_limit_state.c_str());
+    d["physical_sill_capacity_litres"]=static_cast<int64_t>(cut.physical_sill_capacity_litres);
+    d["containment_closed_proven"]=cut.containment_closed_proven;
     d["physical_sill"]=cut.physical_sill;
     if(cut.physical_sill)d["physical_sill_m"]=cut.physical_sill_m;
     d["horizontal_spacing_m"]=sandbox::rpl::r14::g20_horizontal_spacing;
@@ -704,6 +710,21 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
         entry["measured_crest_m"]=note.measured_crest;reject_notes.push_back(entry);
     }
     frontier["rejection_sites"]=reject_notes;
+    frontier["candidate_priority_base"]=static_cast<int64_t>(cut.exterior_priority_base);
+    Array candidate_order;
+    for(const auto& note:cut.exterior_candidate_order){
+        Dictionary entry;entry["rank"]=static_cast<int64_t>(note.rank);
+        entry["frontier_index"]=static_cast<int64_t>(note.frontier_index);
+        entry["parent_points"]=static_cast<int64_t>(note.parent_points);
+        entry["start"]=Vector3(note.start.x,note.start.y,note.start.z);
+        entry["end"]=Vector3(note.end.x,note.end.y,note.end.z);
+        entry["high_y_m"]=note.high_y;entry["endpoint_y_m"]=note.endpoint_y;
+        entry["descending"]=note.descending;
+        entry["has_sill_reference"]=std::isfinite(note.reference_distance);
+        entry["reference_distance_cm"]=std::isfinite(note.reference_distance)?note.reference_distance:-1.0;
+        candidate_order.push_back(entry);
+    }
+    frontier["candidate_order"]=candidate_order;
     d["horizontal_frontier"]=frontier;
     d["structural_limit"]=cut.structural_limit;
     d["investigated_capacity_litres"]=static_cast<int64_t>(cut.investigated_capacity_litres);
@@ -829,6 +850,17 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
                 b.g20_formed_sim_s-b.g20.started_sim_s:0.0;
             item["g20_capacity_saturated"]=reservoir.litres>=reservoir.capacity.maximum();
+            const auto operational_capacity=sandbox::rpl::g21_retention_limit(b,reservoir);
+            item["g20_capacity_certified_litres"]=static_cast<int64_t>(reservoir.capacity.maximum());
+            item["g20_capacity_investigated_litres"]=static_cast<int64_t>(b.g20.investigated_capacity_litres);
+            item["g20_capacity_operational_litres"]=static_cast<int64_t>(operational_capacity);
+            item["g20_capacity_operational_reached"]=reservoir.litres>=operational_capacity;
+            item["g20_capacity_limit_state"]=String::utf8(sandbox::rpl::g21_capacity_state_name(
+                b,reservoir,simulation.basin_dirty(id)));
+            item["g20_physical_sill_capacity_litres"]=b.geometry.physical_sill?
+                static_cast<int64_t>(operational_capacity):static_cast<int64_t>(-1);
+            // No terminal closed-containment certificate is currently published.
+            item["g20_containment_closed_proven"]=false;
             Dictionary intake_attempts;
             for(std::size_t i=0;i<b.g20_intake_attempts.size();++i)
                 intake_attempts[sandbox::rpl::g20_contact_names[i]]=static_cast<int64_t>(b.g20_intake_attempts[i]);

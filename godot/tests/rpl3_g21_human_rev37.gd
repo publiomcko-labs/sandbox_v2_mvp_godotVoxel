@@ -348,11 +348,164 @@ func _human_cave_camera_witness()->void:
         var grid:Dictionary=_human_interface_grid(Vector3(hit.x-1.5,head-3.,hit.z-1.5),
             Vector3i(25,33,25),.125,rev)
         fields.append({"at":hit,"grid":grid})
+    var targeted_hits:Array=[]
+    # The saved F10 view places the dark entrance around this pixel region.
+    # These rays pass through the visible opening, if it is open, and can
+    # seed the later read-only volume from the interior side of a far wall.
+    for uv:Vector2 in [Vector2(.68,.27),Vector2(.69,.27),Vector2(.70,.27),
+            Vector2(.71,.28),Vector2(.72,.29),Vector2(.69,.30),Vector2(.70,.31)]:
+        var pixel:Vector2=uv*viewport_size
+        var origin:Vector3=camera.project_ray_origin(pixel)
+        var direction:Vector3=camera.project_ray_normal(pixel)
+        var distance:float=0.0
+        var last_free:float=0.0
+        var result:String="NO_HIT_IN_40M"
+        var hit:Vector3=origin+direction*40.0
+        for step in range(1600):
+            if distance>40.0:
+                break
+            var at:=origin+direction*distance
+            var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+            if int(sample.get("revision",-2))!=rev or not bool(sample.get("known",false)):
+                result="UNKNOWN"
+                break
+            var sdf:float=float(sample["sdf"])
+            if sdf<=0.0:
+                var lo:float=last_free
+                var hi:float=distance
+                var known:bool=true
+                for k in range(10):
+                    var mid:float=(lo+hi)*.5
+                    var probe:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,origin+direction*mid)
+                    if int(probe.get("revision",-2))!=rev or not bool(probe.get("known",false)):
+                        known=false
+                        break
+                    if float(probe["sdf"])>0.0:
+                        lo=mid
+                    else:
+                        hi=mid
+                result="SDF_SURFACE_HIT" if known else "UNKNOWN"
+                distance=hi
+                hit=origin+direction*distance
+                break
+            last_free=distance
+            distance+=clampf(sdf*.8,.025,.25)
+        targeted_hits.append({"uv":uv,"ray_origin":origin,"ray_direction":direction,
+            "state":result,"distance_m":distance,"hit":hit})
+    var extended:Array=[]
+    if OS.get_environment("G21_CAVE_EXTENDED")=="1":
+        var best:Dictionary={}
+        for witness:Dictionary in targeted_hits:
+            if String(witness.get("state",""))!="SDF_SURFACE_HIT":
+                continue
+            if best.is_empty() or float(witness["distance_m"])>float(best["distance_m"]):
+                best=witness
+        if not best.is_empty():
+            extended.append(_human_cave_extended_grid(
+                Vector3(best["hit"]),Vector3(best["ray_direction"]),rev))
     var after:Dictionary=runtime.session.rpl2_snapshot()
     report["human_cave_camera_witness"]={"schema":"g21_camera_cave_diagnostic_v1",
-        "revision":rev,"head_m":head,"hits":hits,"fields":fields,"classification":"NOT_AN_OUTLET_PROOF",
+        "revision":rev,"head_m":head,"hits":hits,"fields":fields,
+        "targeted_hits":targeted_hits,"extended_fields":extended,
+        "extended_scan_enabled":OS.get_environment("G21_CAVE_EXTENDED")=="1",
+        "classification":"NOT_AN_OUTLET_PROOF",
         "same_snapshot":int(after.get("revision",-2))==rev and int(after.get("parcel_litres",-1))==int(before.get("parcel_litres",-2)) and int(after.get("reservoir_litres",-1))==int(before.get("reservoir_litres",-2)) and float(after.get("g20_simulated_seconds",-1))==float(before.get("g20_simulated_seconds",-2)) and bool(after.get("ledger_exact",false))}
-    print("G21_HUMAN_CAVE_CAMERA_WITNESS hits=",hits.size()," fields=",fields.size())
+    print("G21_HUMAN_CAVE_CAMERA_WITNESS hits=",hits.size()," targeted=",targeted_hits.size(),
+        " fields=",fields.size()," extended=",extended.size(),
+        " same_snapshot=",report["human_cave_camera_witness"]["same_snapshot"])
+
+func _human_cave_extended_grid(hit:Vector3,direction:Vector3,rev:int)->Dictionary:
+    # Read-only authoritative SDF exploration around the interior side of a
+    # hit found through the visible cave entrance. This is a sampled field,
+    # not a route or closure certificate. The .25m lattice never authorizes
+    # hydraulic connectivity.
+    var spacing:float=.25
+    var dims:=Vector3i(33,81,33)
+    var origin:=Vector3(hit.x-4.0,hit.y-16.0,hit.z-4.0)
+    var total:int=dims.x*dims.y*dims.z
+    var air:=PackedByteArray()
+    air.resize(total)
+    var known:int=0
+    var unknown:int=0
+    var air_count:int=0
+    var min_sdf:float=INF
+    var max_sdf:float=-INF
+    for y in range(dims.y):
+        for z in range(dims.z):
+            for x in range(dims.x):
+                var at:=origin+Vector3(x*spacing,y*spacing,z*spacing)
+                var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
+                if int(sample.get("revision",-2))!=rev or not bool(sample.get("known",false)):
+                    unknown+=1
+                    continue
+                var sdf:float=float(sample.get("sdf",0.0))
+                known+=1
+                min_sdf=minf(min_sdf,sdf)
+                max_sdf=maxf(max_sdf,sdf)
+                if sdf>0.0:
+                    var index:int=(y*dims.z+z)*dims.x+x
+                    air[index]=1
+                    air_count+=1
+    var seed_at:=hit-direction*.20
+    var seed_x:int=clampi(roundi((seed_at.x-origin.x)/spacing),0,dims.x-1)
+    var seed_y:int=clampi(roundi((seed_at.y-origin.y)/spacing),0,dims.y-1)
+    var seed_z:int=clampi(roundi((seed_at.z-origin.z)/spacing),0,dims.z-1)
+    var seed_index:int=-1
+    var nearest:float=INF
+    for y in range(maxi(0,seed_y-2),mini(dims.y,seed_y+3)):
+        for z in range(maxi(0,seed_z-2),mini(dims.z,seed_z+3)):
+            for x in range(maxi(0,seed_x-2),mini(dims.x,seed_x+3)):
+                var index:int=(y*dims.z+z)*dims.x+x
+                if air[index]==0:
+                    continue
+                var at:=origin+Vector3(x*spacing,y*spacing,z*spacing)
+                var dist:float=at.distance_squared_to(seed_at)
+                if dist<nearest:
+                    nearest=dist
+                    seed_index=index
+    var component:int=0
+    var lower:bool=false
+    var upper:bool=false
+    var x_edges:bool=false
+    var z_edges:bool=false
+    if seed_index>=0:
+        var seen:=PackedByteArray()
+        seen.resize(total)
+        var queue:Array[int]=[seed_index]
+        seen[seed_index]=1
+        var cursor:int=0
+        while cursor<queue.size():
+            var index:int=queue[cursor]
+            cursor+=1
+            component+=1
+            var x:int=index%dims.x
+            var z:int=int(index/dims.x)%dims.z
+            var y:int=int(index/(dims.x*dims.z))
+            lower=lower or y==0
+            upper=upper or y==dims.y-1
+            x_edges=x_edges or x==0 or x==dims.x-1
+            z_edges=z_edges or z==0 or z==dims.z-1
+            for delta:Vector3i in [Vector3i(1,0,0),Vector3i(-1,0,0),
+                    Vector3i(0,1,0),Vector3i(0,-1,0),
+                    Vector3i(0,0,1),Vector3i(0,0,-1)]:
+                var nx:int=x+delta.x
+                var ny:int=y+delta.y
+                var nz:int=z+delta.z
+                if nx<0 or nx>=dims.x or ny<0 or ny>=dims.y or nz<0 or nz>=dims.z:
+                    continue
+                var next:int=(ny*dims.z+nz)*dims.x+nx
+                if air[next]==0 or seen[next]!=0:
+                    continue
+                seen[next]=1
+                queue.append(next)
+    return {"schema":"g21_cave_sdf_window_v1","revision":rev,
+        "hit":hit,"origin":origin,"dimensions":[dims.x,dims.y,dims.z],
+        "spacing_m":spacing,"known":known,"unknown":unknown,
+        "air_samples":air_count,"seed_index":seed_index,"component_voxels":component,
+        "touches_lower_y":lower,"touches_upper_y":upper,
+        "touches_x_boundary":x_edges,"touches_z_boundary":z_edges,
+        "min_sdf_m":min_sdf,"max_sdf_m":max_sdf,
+        "classification":"SAMPLED_COMPONENT_ONLY_NOT_HYDRAULIC_PROOF"}
 
 func _human_shot(name:String)->void:
     var camera:Camera3D=player.get_node("Camera3D")

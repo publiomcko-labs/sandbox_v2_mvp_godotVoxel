@@ -241,7 +241,9 @@ func _update_g20_cut(cut:Dictionary) -> void:
     var opened:float=float(cut.get("open_m",target))
     var has_open:bool=int(cut.get("open_cm",-1))>=0
     var signature:String=str(anchor,radius,target,closed,opened,cut.get("state"),
-        cut.get("capacity_litres"),cut.get("sdf_queries"),cut.get("increment_cm"))
+        cut.get("capacity_certified_litres",cut.get("capacity_litres")),
+        cut.get("capacity_operational_litres"),cut.get("capacity_limit_state"),
+        cut.get("physical_sill"),cut.get("sdf_queries"),cut.get("increment_cm"))
     if signature==_g20_cut_signature:
         return
     _g20_cut_signature=signature
@@ -273,10 +275,16 @@ func _update_g20_cut(cut:Dictionary) -> void:
     _g20_cut_mesh.mesh=mesh
     _g20_cut_mesh.visible=true
     _g20_label.position=Vector3(anchor.x,target+0.45,anchor.z)
-    _g20_label.text="G20 %s | cut %d cm / step %d cm\nclosed %d cm / open %d cm | %d L\n%d SDF | %.2f ms | window, not wall" % [
+    var c_cert:int=int(cut.get("capacity_certified_litres",cut.get("capacity_litres",0)))
+    var c_oper:int=int(cut.get("capacity_operational_litres",c_cert))
+    var sill:String="unknown"
+    if bool(cut.get("physical_sill",false)):
+        sill="%.3f m" % float(cut.get("physical_sill_m",0.0))
+    _g20_label.text="G20 %s | cut %d cm / step %d cm\nclosed %d cm / open %d cm\nCcert %d L / Coper %d L | %s | sill %s\n%d SDF | %.2f ms | window, not wall" % [
         String(cut.get("state","")),int(cut.get("target_cm",0)),
         int(cut.get("increment_cm",0)),int(cut.get("closed_cm",0)),
-        int(cut.get("open_cm",-1)),int(cut.get("capacity_litres",0)),
+        int(cut.get("open_cm",-1)),c_cert,c_oper,
+        String(cut.get("capacity_limit_state","PENDING_GEOMETRY")),sill,
         int(cut.get("sdf_queries",0)),float(cut.get("work_ms",0.0))]
     _g20_label.visible=true
 

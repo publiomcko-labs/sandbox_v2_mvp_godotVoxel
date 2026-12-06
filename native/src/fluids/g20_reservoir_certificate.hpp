@@ -387,7 +387,10 @@ struct G20SpillWork {
         for(auto& mouth:mouths){
             mouth.proof.candidate=cert.spill_edges.size();
             cert.spill_edges.push_back(mouth.saddle);cert.spill_exits.push_back(mouth.exit);
-            cert.spill_paths.push_back(mouth.path);
+            auto witness=mouth.path;
+            witness.insert(witness.end(),mouth.exterior_witness.begin(),
+                           mouth.exterior_witness.end());
+            cert.spill_paths.push_back(std::move(witness));
             cert.spill_head_m=std::min(cert.spill_head_m,mouth.proof.sill_m);
         }
         g.certified_mouths=mouths;g.opening=mouths.front();
@@ -440,6 +443,7 @@ struct G20Diagnostic {
     std::uint64_t attempts=0;
     double work_ms=0,started_sim_s=-1;
     Litres capacity_litres=0,investigated_capacity_litres=0;
+    Litres operational_capacity_litres=0,physical_sill_capacity_litres=-1;
     double investigated_top_m=0;
     std::size_t work_pages=0,work_page_migrations=0;
     bool partition_migrating=false,structural_limit=false,owner_recovery=false;
@@ -451,6 +455,8 @@ struct G20Diagnostic {
     std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
     int frontier_hint_cm=-1;
     std::vector<G20ExteriorNote> exterior_rejections;
+    std::size_t exterior_priority_base=0;
+    std::vector<G20ExteriorCandidateNote> exterior_candidate_order;
     std::optional<G20OwnerBoundary> owner_boundary;
     double owner_passage_m=0;
     bool owner_path_proved=false,owner_contact_known=false;
@@ -458,6 +464,8 @@ struct G20Diagnostic {
     std::vector<G21WetDiagnostic> local_wet;
     std::optional<G21JointDiagnostic> joint;
     bool initialized=false,minimum_used=false,physical_sill=false,refined=false;
+    bool containment_closed_proven=false;
+    std::string capacity_limit_state="PENDING_GEOMETRY";
     bool fine_horizontal_edges=false;
     std::string state="PENDING_CONNECTED_BED",seed_reason="not_selected";
     std::vector<CutReceipt> cuts;
@@ -544,6 +552,10 @@ struct G20RuntimeCertificate {
         d.exterior_drop=geometry.exterior_drop+work.reject_drop;
         d.exterior_accepted=geometry.exterior_accepted+work.accepted;
         d.exterior_rejections=geometry.exterior_rejections;
+        if(work.prioritized_index==work.index){
+            d.exterior_priority_base=work.priority_base;
+            d.exterior_candidate_order=work.priority_notes;
+        }
         for(const auto& note:work.rejection_notes){
             if(d.exterior_rejections.size()>=8)d.exterior_rejections.erase(d.exterior_rejections.begin());
             d.exterior_rejections.push_back(note);
@@ -572,6 +584,17 @@ struct G20RuntimeCertificate {
         d.queries=own_queries;d.cache_hits=own_hits;
         d.work_ms=work_ms;d.started_sim_s=started_sim_s;
         d.capacity_litres=geometry.retained.capacity.empty()?0:geometry.retained.capacity.back().litres;
+        d.operational_capacity_litres=d.capacity_litres;
+        if(geometry.retained.physical_sill&&geometry.retained.capacity.size()>=2){
+            std::vector<sandbox::rpl::CapacityPoint> knots;knots.reserve(geometry.retained.capacity.size());
+            for(const auto& point:geometry.retained.capacity)knots.push_back({point.head_m,point.litres});
+            d.operational_capacity_litres=sandbox::rpl::Capacity(std::move(knots)).volume_at(
+                geometry.retained.spill_head_m);
+            d.physical_sill_capacity_litres=d.operational_capacity_litres;
+            d.capacity_limit_state="PHYSICAL_SILL_CERTIFIED";
+        }else if(geometry.initialized){
+            d.capacity_limit_state="PROVISIONAL_NO_PHYSICAL_SILL";
+        }
         d.cuts=geometry.search.cuts;wet_diagnostic(d);joint_diagnostic(d);return d;
     }
     void rebind_revision(std::uint64_t rev){revision=rev;geometry.revision=rev;query_base=0;hit_base=0;}
