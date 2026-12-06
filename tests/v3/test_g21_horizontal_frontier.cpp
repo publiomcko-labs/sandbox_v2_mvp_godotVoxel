@@ -150,6 +150,50 @@ struct G21RuntimeFixture {
             <<" clearance="<<low->route_clearance_m<<"\n";
         return true;
     }
+    static bool descending_relay_uses_certified_3d_route(){
+        const std::vector<std::array<double,3>> chain={
+            {{0,.80,0}},{{.08,.55,0}},{{.16,.30,0}},
+            {{.24,.05,0}},{{.32,-.20,0}},{{.40,-.45,0}}};
+        const auto terminal=g21_terminal_path_segment(chain);
+        assert(terminal&&terminal->first.y>terminal->second.y);
+        Vec3 direction=normalized_or(terminal->second-terminal->first);
+        std::vector<Vec3> corridor;
+        for(const auto& point:chain)corridor.push_back({point[0],point[1],point[2]});
+        corridor.push_back(corridor.back()+direction*2.0);
+        auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            double distance=std::numeric_limits<double>::infinity();
+            for(std::size_t i=1;i<corridor.size();++i){
+                const auto a=corridor[i-1],delta=corridor[i]-a;
+                const double square=dot(delta,delta);
+                const double t=square>0?std::clamp(dot(p-a,delta)/square,0.0,1.0):0.0;
+                distance=std::min(distance,(p-(a+delta*t)).norm());
+            }
+            return .25-distance;
+        };
+        assert(g21_certify_path_3d(chain,7,sdf)==GeometryState::Free);
+        assert(ReservoirSystem::certify_spill_path(chain,.80,7,sdf)==GeometryState::Solid);
+
+        Opening outlet;outlet.id="descending";outlet.source="B";
+        outlet.terrain_revision=7;outlet.throat=terminal->first;
+        outlet.exit=terminal->second;outlet.outward=direction;
+        outlet.sill_m=.10;outlet.area_m2=.5;outlet.wet_connection_certified=true;
+        Parcel incoming;incoming.id=17;incoming.litres=12;incoming.material="water";
+        incoming.position_m={0,.90,0};incoming.half_axes_m={.06,.06,.06};
+        incoming.terrain_revision=7;incoming.source_opening="feed";
+        SpatialIndex occupied;Parcel placed;
+        auto exterior=[&](const Parcel& parcel){
+            return ReservoirSystem::crossed_exterior_witness(
+                chain,parcel.position_m,parcel.half_axes_m);
+        };
+        assert(MotionCore::prepare_relay(incoming,outlet,terminal->first,terminal->second,
+            .80,7,occupied,sdf,exterior,placed)==RelayState::Accepted);
+        assert(placed.position_m.y<chain.back()[1]);
+        assert(exterior(placed)&&g21_test_body_free(placed,7,sdf));
+        std::cout<<"G21_DESCENDING_3D_RELAY_PASS route_sdf=free flattened=solid "
+            <<"birth_y="<<placed.position_m.y<<" witness_y="<<chain.back()[1]<<"\n";
+        return true;
+    }
     static bool joint_horizontal_edit(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -419,7 +463,9 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    if(!G21RuntimeFixture::descending_cave_sill()||!G21RuntimeFixture::joint_horizontal_frontier()||
+    if(!G21RuntimeFixture::descending_cave_sill()||
+       !G21RuntimeFixture::descending_relay_uses_certified_3d_route()||
+       !G21RuntimeFixture::joint_horizontal_frontier()||
        !G21RuntimeFixture::joint_horizontal_edit()||!G21RuntimeFixture::joint_horizontal_transaction())return 1;
     std::cout<<"G21_HORIZONTAL_FRONTIER_PASS\n";return 0;
 }

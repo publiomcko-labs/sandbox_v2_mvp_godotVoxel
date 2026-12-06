@@ -84,6 +84,37 @@ inline const char* g21_capacity_state_name(const Basin& basin,const Reservoir& o
     if(!basin.g20.initialized)return "GEOMETRY_PENDING";
     return owner.litres>=limit?"SATURATED_PROVISIONAL":"PROVISIONAL_CAPACITY_AVAILABLE";
 }
+inline std::optional<std::pair<Vec3,Vec3>> g21_terminal_path_segment(
+        const std::vector<std::array<double,3>>& chain){
+    if(chain.size()<2)return std::nullopt;
+    const auto& a=chain[chain.size()-2];
+    const auto& z=chain.back();
+    const Vec3 from{a[0],a[1],a[2]},to{z[0],z[1],z[2]};
+    const double length=(to-from).norm();
+    if(!from.finite()||!to.finite()||!std::isfinite(length)||
+       length<=1e-8||length>5.0)return std::nullopt;
+    return std::make_pair(from,to);
+}
+template<class Sampler>
+GeometryState g21_certify_path_3d(
+        const std::vector<std::array<double,3>>& chain,std::uint64_t revision,
+        Sampler&& sdf){
+    if(chain.size()<2||chain.size()>8192)return GeometryState::Solid;
+    for(std::size_t k=1;k<chain.size();++k){
+        const Vec3 a{chain[k-1][0],chain[k-1][1],chain[k-1][2]};
+        const Vec3 z{chain[k][0],chain[k][1],chain[k][2]};
+        const double length=(z-a).norm();
+        if(!a.finite()||!z.finite()||!std::isfinite(length)||length>5.0)
+            return GeometryState::Solid;
+        const int count=std::max(1,static_cast<int>(std::ceil(length/.0625)));
+        for(int j=0;j<=count;++j){
+            const auto state=known_clear(
+                a+(z-a)*(static_cast<double>(j)/count),.09,revision,sdf);
+            if(state!=GeometryState::Free)return state;
+        }
+    }
+    return GeometryState::Free;
+}
 // One-time geometry index built from the actual SDF-certified connected
 // contour, not from a radial disc or a mass-owning voxel solver. The previous
 // index included ONLY wet_connected_cells at the FIRST seed parcel's head;
@@ -3962,8 +3993,9 @@ private:
             const auto path=spill_outlet_paths_.find(id);
             if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
             const auto& chain=path->second;
-            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
-            const Vec3 from{a[0],mouth.exit.y,a[2]},to{z[0],mouth.exit.y,z[2]};
+            const auto terminal=g21_terminal_path_segment(chain);
+            if(!terminal)continue;
+            const auto [from,to]=*terminal;
             const Vec3 physical_outward=normalized_or(mouth.exit-mouth.throat,
                 normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
@@ -4059,19 +4091,7 @@ private:
             if(chain.size()<2||chain.size()>8192)continue;
             // Revalidate the actual path once for this exceptional topology
             // transaction, using the original G20 sampled clearance policy.
-            bool known=true;
-            for(std::size_t k=1;k<chain.size()&&known;++k){
-                const Vec3 a{chain[k-1][0],proof.flow_y,chain[k-1][2]};
-                const Vec3 z{chain[k][0],proof.flow_y,chain[k][2]};
-                const double length=(z-a).norm();
-                if(!std::isfinite(length)||length>5.0){known=false;break;}
-                const int count=std::max(1,static_cast<int>(std::ceil(length/.0625)));
-                for(int j=0;j<=count;++j)
-                    if(known_clear(a+(z-a)*(static_cast<double>(j)/count),.09,rev,sdf)!=GeometryState::Free){
-                        known=false;break;
-                    }
-            }
-            if(!known)continue;
+            if(g21_certify_path_3d(chain,rev,sdf)!=GeometryState::Free)continue;
             Opening o;o.id=candidate.id+":remap:staged";o.source=candidate.id;
             o.kind=OpeningKind::Overflow;o.terrain_revision=rev;o.sill_m=proof.sill_m;
             o.downstream_owner=proof.receiving_owner;
@@ -4079,8 +4099,9 @@ private:
             o.throat={e[0],proof.flow_y,e[2]};o.exit={e[3],proof.flow_y,e[5]};
             o.outward=normalized_or(o.exit-o.throat);o.area_m2=proof.flow_area_m2;
             o.weir_width_m=proof.flow_width_m;o.wet_connection_certified=true;
-            const auto& a=chain[chain.size()-2];const auto& z=chain.back();
-            const Vec3 from{a[0],proof.flow_y,a[2]},to{z[0],proof.flow_y,z[2]};
+            const auto terminal=g21_terminal_path_segment(chain);
+            if(!terminal)continue;
+            const auto [from,to]=*terminal;
             auto exterior=[&](const Parcel& p){
                 return crossed_exterior_witness(chain,p.position_m,p.half_axes_m)&&
                     !inside_connected(candidate,p.position_m,.8);

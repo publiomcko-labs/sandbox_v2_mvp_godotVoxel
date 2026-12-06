@@ -581,15 +581,20 @@ struct G20Exterior {
     std::size_t index=0,point=0;
     std::size_t prioritized_index=std::numeric_limits<std::size_t>::max();
     std::size_t reject_short=0,reject_solid=0,reject_floor=0,reject_crest=0,reject_drop=0,accepted=0;
+    std::size_t descending_start_point=0;
+    bool descending_started=false;
     double crest=-std::numeric_limits<double>::infinity();
     std::size_t crest_index=0;
     double path_clearance=std::numeric_limits<double>::infinity();
     double vertical_excursion=0;
+    bool preserve_3d_route=false;
     std::vector<double> beds;
     std::vector<Vec3> path;
     void reset_candidate(){point=0;crest=-std::numeric_limits<double>::infinity();
         crest_index=0;path_clearance=std::numeric_limits<double>::infinity();
-        vertical_excursion=0;beds.clear();path.clear();}
+        vertical_excursion=0;preserve_3d_route=false;descending_start_point=0;
+        descending_started=false;
+        beds.clear();path.clear();}
 };
 
 inline CutVerdict g20_debt(const RevisionCache& cache){
@@ -649,16 +654,38 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             if(route.size()<2){++work.index;++work.reject_short;continue;}
             double high_y=-std::numeric_limits<double>::infinity();
             double low_y=std::numeric_limits<double>::infinity();
-            for(auto p:route){
-                high_y=std::max(high_y,p.y);low_y=std::min(low_y,p.y);
+            for(const auto& point:route){
+                high_y=std::max(high_y,point.y);low_y=std::min(low_y,point.y);
+            }
+            work.preserve_3d_route=high_y-route.back().y>=0.05;
+            std::size_t high_index=0;
+            if(work.preserve_3d_route){
+                for(std::size_t i=0;i<route.size();++i)
+                    if(route[i].y>=high_y-1e-8)high_index=i;
+            }
+            for(std::size_t i=0;i<route.size();++i){
+                auto p=route[i];
+                const bool descending_tail=work.preserve_3d_route&&i>=high_index;
+                if(work.preserve_3d_route&&i<high_index)p.y=high_y;
+                else if(!work.preserve_3d_route)p.y=route.back().y;
                 if(work.path.empty()){work.path.push_back(p);continue;}
                 const auto a=work.path.back();const double len=(p-a).norm();
                 if(len<=.0001)continue;
-                // Preserve the verified 3D parent route through descending
-                // cave passages. Fine samples keep the crest proof at least
-                // as strict as the local edge and owner-facing proofs.
-                const int n=std::max(1,static_cast<int>(std::ceil(len/.025)));
+                // Keep the owner-facing prefix at its waterline; preserve
+                // the real 3D descent from the highest local control to the
+                // exterior. SDF still covers every segment, while the dense
+                // crest profile is limited to the passage that can lower the
+                // controlling sill.
+                const int n=descending_tail||flood.joint_horizon()?
+                    std::max(1,static_cast<int>(std::ceil(len/.025))):1;
+                if(descending_tail&&!work.descending_started){
+                    work.descending_start_point=work.path.size()-1;
+                    work.descending_started=true;
+                }
                 for(int j=1;j<=n;++j)work.path.push_back(a+(p-a)*(static_cast<double>(j)/n));
+            }
+            if(work.preserve_3d_route&&!work.descending_started){
+                work.descending_start_point=0;work.descending_started=true;
             }
             work.vertical_excursion=high_y-low_y;
             if(work.path.size()<2){++work.index;++work.reject_short;work.reset_candidate();continue;}
@@ -669,7 +696,9 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         bool rejected=false;
         const std::size_t exterior_start=work.path.size()-3;
         for(;work.point<work.path.size();++work.point){
-            if((flood.joint_horizon()||work.vertical_excursion>0.025)&&profile_steps++>=280)return std::nullopt;
+            if((flood.joint_horizon()||
+                (work.descending_started&&work.point>=work.descending_start_point))&&
+               profile_steps++>=280)return std::nullopt;
             const Vec3 p=work.path[work.point];
             const Vec3 a=work.point?work.path[work.point-1]:p;
             const int n=std::max(1,static_cast<int>(std::ceil((p-a).norm()/0.0625)));
