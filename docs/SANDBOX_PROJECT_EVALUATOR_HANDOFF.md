@@ -1,3 +1,27 @@
+## Estado vivo — G21.1 §3.11 R3 subáreas medidas (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+runtime: 538d936f827c8b548a2dc885f378168c2dc59e25
+remote_head: 538d936f827c8b548a2dc885f378168c2dc59e25
+actions_core: 47703613737 SUCCESS (GCC/MSVC, 7/7)
+actions_structural: 47703613716 SUCCESS
+native: official_bootstrap_PASS; V3_NATIVE_OBJECTS_PASS; A0_BUILD_PASS; /bigobj=true; DLL=5599833AC2789C55829CBD15CF37B7B58CE5AF07AF75DA36A6557A969A24DD28; Godot=4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+horizontal_focal: MSVC_PASS; log=75C48823A7A459C0892A7136F0C9C77B8A35376E66DEC00EC72FE4C098082B4A; exe=F2065E5D8F3DC0964BFEF9E3CA8AE0310567E10BE3549C7789E7C7B134F0836E
+micro_publication_focal: MSVC_PASS; log=0B7BEF64F1C02DF7ED09CB564D447E030B121D492D0F38B94C9195AA9C8A268D; exe=1D4BD20F1FE49C3849223C79E5732D92BE0B6B57324D42BD66C8B54F9B4084F7
+r3_rule: 4 G20 volume subareas; 9-point clearance; only positive supports need nearby candidate and quadrant-center SDF connector; missing/solid/unknown remain vetoes; measured candidate capacity only
+r3_focal: shifted coverage/growth, missing cell, wall, UNKNOWN, solid-only omission PASS; synthetic union provisional-first; internal mouth sealed; 8L conservative remap; one relay accepted; ledger exact
+r3_real: pending human37 original replay; e081 historical FAIL 193229L<193276L stays preserved
+r4: cave still NOT_AN_OUTLET_PROOF pending exact candidate replay/read-only SDF investigation
+r5: synthetic states PROVISIONAL_CAPACITY_AVAILABLE -> SATURATED_PROVISIONAL -> AT_PHYSICAL_SILL; no real-world physical-full claim
+gpu: no runner GPU active; Core/structural CPU actions completed; local GPU not yet started for this candidate
+next: wait exact Core GCC/MSVC and structural Actions for 538d936; then run human37 fixture seed20261119 at original horizon/criteria, 10x; preserve replay and compare equal clean windows
+remaining: R3 terrain requalification; human37 10x; closure; dormancy; rev7; focals; R14 matrix; halo; integrations
+forbidden: R6,G21.2,DFL5,adaptive_budget,formal_pin,human_acceptance
+```
+
+The first all-nine-connector variant failed the micro transaction with `OTHER_COVERAGE_SOLID_CONNECTOR`; the failed log is preserved as `reports/generated/g21-r3-subarea-focal/micro-msvc-final.log`. The final focal retains nine SDF clearance probes and checks a revisioned SDF route from each positive measured quadrant center; the horizontal and micro publication focals now pass. This synthetic result is not evidence that owner99/100 merges on the human terrain. Keep the `e081d79` causal-progress FAIL and every earlier formal FAIL unchanged. `/bigobj` remains in first-party MSVC flags. No local GPU run may overlap a runner GPU Action.
+
 ## Estado vivo — G21.1 §3.11, sobreposição 3D parcialmente sólida (2026-12-06)
 
 ```yaml
