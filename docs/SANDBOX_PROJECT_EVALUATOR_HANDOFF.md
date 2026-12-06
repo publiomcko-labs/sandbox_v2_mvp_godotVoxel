@@ -1,3 +1,26 @@
+## Estado vivo G21.1-R — requalificação R1, replay completo ainda pendente (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+head_before_checkpoint: a8bd0064962b31736e78790a181f60716a743e62
+candidate_patch_sha256: 931E3D15597C68F89FCBF814456E91DB5CFF85A25B49A2CE15B832E34FA500D8
+status: R1_LOCAL_FOCALS_PASS / HUMAN37_REQUALIFICATION_PENDING
+latest_exact_core: 47678830335 @ 67c0c104ca1751a2f911e14753eb8a12b721cbe4 SUCCESS (preceding candidate only)
+latest_exact_structural: 47678830402 @ 67c0c104ca1751a2f911e14753eb8a12b721cbe4 SUCCESS (preceding candidate only)
+last_human37: 20cd74ffc6c973104c6a67e676bdf2ef7fdf27d3 FAIL G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN
+human37_local_evidence: reports/generated/g21-human-rev37/candidate-10x/20261206-174741-607
+patch: restore legacy mouth-height relay birth segment only; retain 3D certified route, exterior witness, full-body SDF and occupancy proofs
+pending: publish this candidate, exact Core/structural, local human37 10x, R1 gate; then R2-R5 and all §3.11 end gates
+human_dependency: NONE; S2 visual explicitly deferred
+forbidden: R6, G21.2, DFL5, adaptive §6, formal pin, human acceptance
+```
+
+R1 reversion is deliberately narrow: `g21_relay_contact` uses the pre-S2 local birth section at `mouth.exit.y` as in `64bdb230`; the certified route and external witness remain full 3D, and SDF entrance/body/sweep checks remain authoritative. The same four MSVC focals passed after the patch (`/bigobj /O2 /std:c++20 /EHsc /W4 /WX`): relay, RPL2 basins, horizontal frontier (including the descending-route proof, provisional union, internal-mouth closure and conservative remap), and G20 cut geometry. Official bootstrap passed `V3_NATIVE_OBJECTS_PASS` and `A0_BUILD_PASS`; local DLL SHA256 `07F139138F3E940D3F5DD35B48FC72345D0015D4A21193AD9662549A421219E2`, engine SHA256 `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`.
+
+The exact 20cd human37 replay remains FAIL and is not overwritten: 37/37 edits, seed20261119,282.8s, source193209L against193276L, exact ledger; secondary relay25950L versus 64bdb baseline105294L. Owner99 received24938L from owner43 plus9278L from the source, held34216/56463L at `PENDING_G20_DEMAND`, without physical sill/mouth; this is not terminal fullness. Owner43 accumulated150603 relay attempts,149783 occupied and101831 solid verdicts, with5,102,338 SDF samples; at the final update survey49.54ms and relay47.54ms over a three-tick update. The 5bb R1 local F9 showed105192L secondary gross transport. Full details and artifact hashes are in `V3_4_DFL_RPL3_G21_1_PROGRESS.md` and the run directory above.
+
+The extended cave scan on the same rev37 snapshot was `NOT_AN_OUTLET_PROOF`: SDF grid33×81×33 at0.25m, UNKNOWN0, connected component17538 samples, no downward continuation in the16m window but escape through top/X/Z bounds. It proves neither outlet nor closed/isolated cave. No local Godot or runner GPU job was active when the scan ran. Proceed with the exact candidate human37 only after publishing this focal checkpoint and rechecking runner GPU status; do not interpret synthetics as terrain evidence. The owner’s expected final status has not been met.
+
 ## G21.1 §3.11 — checkpoint R4 3D local route / Core cadence recovered (2026-12-06)
 
 ```yaml

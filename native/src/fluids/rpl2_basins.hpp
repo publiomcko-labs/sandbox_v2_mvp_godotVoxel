@@ -3993,9 +3993,13 @@ private:
             const auto path=spill_outlet_paths_.find(id);
             if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
             const auto& chain=path->second;
-            const auto terminal=g21_terminal_path_segment(chain);
-            if(!terminal)continue;
-            const auto [from,to]=*terminal;
+            // R1 restores the pre-S2 local birth section at the physical
+            // mouth. Keep the certified 3D chain as the independent exterior
+            // witness; the entrance, full-body endpoint and sweep are still
+            // checked against the authoritative SDF before a parcel is moved.
+            const auto& a=chain[chain.size()-2];
+            const auto& z=chain.back();
+            const Vec3 from{a[0],mouth.exit.y,a[2]},to{z[0],mouth.exit.y,z[2]};
             const Vec3 physical_outward=normalized_or(mouth.exit-mouth.throat,
                 normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
