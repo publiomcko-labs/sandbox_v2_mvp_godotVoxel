@@ -1,3 +1,27 @@
+## Estado vivo — G21.1 §3.11, sobreposição 3D parcialmente sólida (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+head: e081d7929959599e17ed4074f8380b3a5d5ef716
+core: 47697279941 SUCCESS (GCC/MSVC, 7/7)
+structural: 47697279938 SUCCESS
+native: official bootstrap PASS; V3_NATIVE_OBJECTS_PASS; A0_BUILD_PASS; DLL=D74BA470CA9DE78A52FEFFBF50004B7609C5EDEAF0236C3820BD9E71E905269F; engine=4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3; log=44EF9EB4B09F92BD64B0EEF6013D2EC0B33F639D198CB41A9EF975F5040DC0DC
+native_invocation: first attempt exited before compilation because scons shim directory was not in PATH; corrected official invocation passed; failure retained in reports/generated/g21-native-bootstrap/e081d792-native.txt
+human37_diagnostic: reports/generated/g21-human-rev37/candidate-1x/20261206-203715-307; original fixture/seed20261119/37 edits/282.75s; FAIL G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN; load193229L<193276L; relay105409L; ledger exact
+r3_gap: owner99 revision37; old layer0/new10; missing key23,21; exact overlap Y[-3.6993981181,-3.6554216953]m; 800 known samples at .0125m, 435 free,365 solid,0 unknown; missing center SDF=-.0068444m
+r3_neighbor_routes: three present centers pass adaptive SDF routes from old center (18/24/13 probes; min clearance5.548/6.273/26.175mm); these do not prove coverage of solid portion or full old domain
+r3_status: real SELF_COVERAGE_MISSING_CELL remains correctly rejected; no partial-coverage code change
+r4_cave: revision37, 33x81x33 at.25m; known88209/unknown0; component17538 touches upper/X/Z, not lower; camera3/3, targeted7/7; NOT_AN_OUTLET_PROOF
+r5_owner99: C_cert=C_operational=84241L; C_investigated=278422L; SATURATED_PROVISIONAL; PENDING_BUDGET; no physical sill; not full
+run_hashes: metadata=5BB15BECFC24B2C319221A92D047F20089F7FEB940097DB9343E22F71D2344BC; f9=0973429863F33A7D486DA0442687BAF2F33C052E5B27C8BC9ABDE6D5168F13B6; stdout=9359AC453CB59E5F9099BC4088A314026D6A0BA16C1A01EDE75F2135DA91BAE2
+status: R1_PARTIAL_PASS / R2_LOCALIZED_PASS / R3_FAIL_PRESERVED / R4_INCONCLUSIVE / R5_PROVISIONAL_SATURATION
+next_action: focalize measured old-cell subarea support versus candidate cells; prove conservatively or retain refusal; no criteria relaxation
+remaining_gates: formal_human37_10x_after_functional_candidate; closure/dormancy; rev7; focals; R14_matrix; halo; integrations
+forbidden: R6,G21.2,DFL5,adaptive_budget,formal_pin,human_acceptance
+```
+
+The earlier 2D slice was all free only at the upper plane; the exact vertical overlap has both solid and free samples. The adjacent route passes do not replace the missing footprint. Keep the 10x FAIL at `c3a8f1d` and all historical FAILs. A small-subarea coverage change is only a hypothesis until it maps the old measured volume without adding capacity or skipping solid/UNKNOWN. The 1x remains diagnostic. `/bigobj` and the candidate source are qualified by the exact Core/structural/Native results above. No remote GPU run is active; check again before any local GPU replay.
+
 ## Estado vivo — G21.1 §3.11, gap SDF 3D ainda em diagnóstico (2026-12-06)
 
 ```yaml
