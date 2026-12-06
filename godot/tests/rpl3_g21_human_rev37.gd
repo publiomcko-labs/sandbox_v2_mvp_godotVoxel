@@ -206,22 +206,29 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
     var old_x:float=float(joint.get("coverage_missing_old_x_m",0.0))
     var old_y:float=float(joint.get("coverage_missing_old_y_m",0.0))
     var old_z:float=float(joint.get("coverage_missing_old_z_m",0.0))
+    var support_x:float=float(joint.get("coverage_missing_support_x_m",old_x))
+    var support_y:float=float(joint.get("coverage_missing_support_y_m",old_y))
+    var support_z:float=float(joint.get("coverage_missing_support_z_m",old_z))
     var key_x:int=int(joint.get("coverage_missing_key_x",0))
     var key_z:int=int(joint.get("coverage_missing_key_z",0))
+    var candidate_cell_keys:Array=joint.get("coverage_missing_candidate_keys",[])
+    var present_cell_keys:Array=joint.get("coverage_missing_present_keys",[])
     var points:Array=[]
-    var x_keys:Array[int]=[floori((old_x-anchor_x)/spacing),ceili((old_x-anchor_x)/spacing)]
-    var z_keys:Array[int]=[floori((old_z-anchor_z)/spacing),ceili((old_z-anchor_z)/spacing)]
+    var x_keys:Array[int]=[floori((support_x-anchor_x)/spacing),ceili((support_x-anchor_x)/spacing)]
+    var z_keys:Array[int]=[floori((support_z-anchor_z)/spacing),ceili((support_z-anchor_z)/spacing)]
     for x:int in x_keys:
         for z:int in z_keys:
-            var at:=Vector3(anchor_x+x*spacing,old_y,anchor_z+z*spacing)
+            var at:=Vector3(anchor_x+x*spacing,support_y,anchor_z+z*spacing)
             var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
             points.append({"key":[x,z],"position":at,"known":sample.get("known",false),
                 "revision":sample.get("revision",-1),"sdf":sample.get("sdf",0.0),
-                "is_missing_candidate_key":x==key_x and z==key_z})
+                "is_missing_candidate_key":x==key_x and z==key_z,
+                "is_candidate_layer_cell":present_cell_keys.has([x,z])})
     var direct:Array=[]
     var line_known_free:bool=true
-    var old_point:=Vector3(old_x,old_y,old_z)
-    var missing_point:=Vector3(anchor_x+key_x*spacing,old_y,anchor_z+key_z*spacing)
+    var source_center:=Vector3(old_x,old_y,old_z)
+    var old_point:=Vector3(support_x,support_y,support_z)
+    var missing_point:=Vector3(anchor_x+key_x*spacing,support_y,anchor_z+key_z*spacing)
     for i:int in range(9):
         var at:=old_point.lerp(missing_point,float(i)/8.0)
         var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
@@ -249,7 +256,7 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
         for ix:int in range(overlap_nx):
             var fx:float=float(ix)/float(overlap_nx-1)
             var fz:float=float(iz)/float(overlap_nz-1)
-            var at:=Vector3(lerpf(overlap_min_x,overlap_max_x,fx),old_y,
+            var at:=Vector3(lerpf(overlap_min_x,overlap_max_x,fx),support_y,
                 lerpf(overlap_min_z,overlap_max_z,fz))
             var sample:Dictionary=runtime.session.rpl2_sdf_probe(runtime.world,at)
             if not bool(sample.get("known",false)) or int(sample.get("revision",-2))!=revision:
@@ -327,7 +334,10 @@ func _human_joint_gap_probe(owner:Dictionary)->Dictionary:
         "candidate_layer_cells":joint.get("coverage_missing_layer_cells",0),
         "candidate_slices":joint.get("coverage_candidate_slices",0),
         "candidate_cells":joint.get("coverage_candidate_cells",0),
-        "old_point":old_point,"candidate_head_m":joint.get("coverage_missing_candidate_head_m",0.0),
+        "old_point":old_point,"source_center":source_center,"source_support":old_point,
+        "subarea":joint.get("coverage_missing_subarea",-1),
+        "candidate_cell_keys":candidate_cell_keys,"present_candidate_cell_keys":present_cell_keys,
+        "candidate_head_m":joint.get("coverage_missing_candidate_head_m",0.0),
         "missing_key":[key_x,key_z],"candidate_centers":points,
         "direct_segment_samples":direct,"direct_segment_known_free":line_known_free,
         "overlap_sample":{"step_m":overlap_step,"dimensions":[overlap_nx,overlap_nz],

@@ -688,6 +688,17 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
             q["coverage_missing_old_cell"]=static_cast<int64_t>(j.coverage_missing_old_cell);
             q["coverage_missing_new_layer"]=static_cast<int64_t>(j.coverage_missing_new_layer);
             q["coverage_missing_subarea"]=static_cast<int64_t>(j.coverage_missing_subarea);
+            Array candidate_keys,present_keys;
+            for(const auto& key:j.coverage_missing_candidate_keys){
+                Array item;item.push_back(key.first);item.push_back(key.second);
+                candidate_keys.push_back(item);
+            }
+            for(const auto& key:j.coverage_missing_present_keys){
+                Array item;item.push_back(key.first);item.push_back(key.second);
+                present_keys.push_back(item);
+            }
+            q["coverage_missing_candidate_keys"]=candidate_keys;
+            q["coverage_missing_present_keys"]=present_keys;
             q["coverage_missing_layer_cells"]=static_cast<int64_t>(j.coverage_missing_layer_cells);
             q["coverage_candidate_slices"]=static_cast<int64_t>(j.coverage_candidate_slices);
             q["coverage_candidate_cells"]=static_cast<int64_t>(j.coverage_candidate_cells);

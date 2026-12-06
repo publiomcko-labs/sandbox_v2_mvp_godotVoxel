@@ -116,6 +116,8 @@ struct G21RuntimeFixture {
         r14::RevisionCache solid_retry_cache(7);solid_retry_cache.next_frame(1800);
         const bool blocked_retry_deferred=!g21_joint_cover(old,1,blocked,{0,0,0},spacing,7,
             wall,solid_retry_cache,solid)&&wall_probes==blocked_probes;
+        const bool witness_neighbors_recorded=solid.missing_candidate_keys.size()==4&&
+            solid.missing_present_keys.size()==2;
 
         auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
             if(p.x>=.10&&p.x<=.11)return std::nullopt;
@@ -140,12 +142,14 @@ struct G21RuntimeFixture {
             <<" missing="<<missing_rejected<<" wall="<<wall_rejected
             <<" prefix="<<prefix_preserved<<":"<<removed_prefix_rechecked
             <<" deferred="<<missing_retry_deferred<<":"<<blocked_retry_deferred
+            <<" neighbor_keys="<<solid.missing_candidate_keys.size()<<":"<<
+                solid.missing_present_keys.size()
             <<" unknown="<<unknown_pending<<":"<<unknown_cursor.state
             <<" solid_support_omitted="<<solid_support_omitted
             <<" growth="<<initial_missing<<":"
             <<growth_rechecked<<std::endl;
         return complete_ok&&prefix_preserved&&removed_prefix_rechecked&&missing_rejected&&
-            missing_retry_deferred&&wall_rejected&&blocked_retry_deferred&&unknown_pending&&
+            missing_retry_deferred&&wall_rejected&&blocked_retry_deferred&&witness_neighbors_recorded&&unknown_pending&&
             initial_missing&&growth_rechecked&&solid_support_omitted;
     }
     static bool joint_horizontal_frontier(){

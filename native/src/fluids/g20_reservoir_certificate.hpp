@@ -455,6 +455,8 @@ struct G21JointDiagnostic {
         coverage_missing_subarea=0;
     std::size_t coverage_missing_layer_cells=0,coverage_candidate_slices=0;
     std::size_t coverage_candidate_cells=0,coverage_candidate_capacity_points=0;
+    std::vector<G21JointCoverageCursor::Key> coverage_missing_candidate_keys,
+        coverage_missing_present_keys;
     bool coverage_missing_cell_valid=false;
 };
 struct G20Diagnostic {
@@ -540,6 +542,8 @@ struct G20RuntimeCertificate {
             receipt.coverage_missing_old_cell=cursor.missing_old_cell;
             receipt.coverage_missing_new_layer=cursor.missing_new_layer;
             receipt.coverage_missing_subarea=cursor.missing_subarea;
+            receipt.coverage_missing_candidate_keys=cursor.missing_candidate_keys;
+            receipt.coverage_missing_present_keys=cursor.missing_present_keys;
             receipt.coverage_missing_layer_cells=cursor.missing_layer_cells;
             receipt.coverage_candidate_slices=cursor.candidate_slices;
             receipt.coverage_candidate_cells=cursor.candidate_cells;
