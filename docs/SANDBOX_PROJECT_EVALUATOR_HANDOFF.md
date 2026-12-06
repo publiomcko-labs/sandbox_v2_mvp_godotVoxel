@@ -1,3 +1,25 @@
+## R1 local PASS parcial — human37 alimenta receptores e mantém throughput (2026-12-06)
+
+```yaml
+candidate: fa204fe188d4da126c4dae3d0ce28732590346c7
+status: R1_PASS_PARTIAL_LOCAL / EXACT_CORE_STRUCTURAL_PENDING / NATIVE_OFFICIAL_PENDING
+human37_local: 282.8s, 37/37 edits, seed20261119, exact ledger; harness FAIL G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN retained
+relay_total: 105409L, baseline_64bdb: 105294L
+secondary_distinct_receive: 77063L
+owner99: C_cert=84241L provisional, received=84241L, physical_sill=false, mouths=0; R2/R3/R5 open
+internal_return: 0
+false_sill: 0
+local_native: V3_NATIVE_OBJECTS_PASS, A0_BUILD_PASS; dll=07F139138F3E940D3F5DD35B48FC72345D0015D4A21193AD9662549A421219E2
+core_run: 47683650032 @ fa204fe (in progress at checkpoint)
+structural_run: 47683650176 @ fa204fe SUCCESS
+core_run: 47683650032 @ fa204fe (GCC in progress; six other jobs SUCCESS)
+next: exact Core completion (GCC in progress), then R2 localized connectivity; official Native/full end gates on final candidate
+```
+
+The clean comparable window is200–240s: both runs have40 samples, median source143822.5L, mobile1685 vs1854L, FPS58, candidate step7.446 vs9.879ms and SDF6600 vs6855; relay57912 vs55783L. The0–120s window is also healthy (60 FPS; step4.12 vs3.785ms). The120–200s states diverge in mobile load, and240–282.75s is severe congestion in both, so neither is presented as an equivalent acceptance window. Preserve the human harness FAIL: emission193229L is47L below its historical193276L threshold, and owner99 has no physical sill/mouth. §3.11 explicitly allows R1 partial approval without requiring the merge; no overall G21.1 pass is claimed.
+
+R1 code change is limited to the local relay birth segment at mouth height as in `64bdb230`; the complete descending route remains SDF-certified in 3D and the external witness, occupancy, entrance/body/sweep, provenance and conservation checks remain intact. Four MSVC focals passed after the patch. Local run directory and hashes are recorded in `V3_4_DFL_RPL3_G21_1_PROGRESS.md`. The earlier20cd regression and both failed human37 harness results remain intact.
+
 ## Estado vivo G21.1-R — requalificação R1, replay completo ainda pendente (2026-12-06)
 
 ```yaml
