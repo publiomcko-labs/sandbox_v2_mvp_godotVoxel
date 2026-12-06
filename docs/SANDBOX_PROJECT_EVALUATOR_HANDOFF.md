@@ -1,3 +1,26 @@
+## R3 cobertura deslocada aprovada em focais; requalificação real pendente (2026-12-06)
+
+```yaml
+branch: exp/v3-reservoir-parcels
+head: 6440fb8aac1e0722794956762bf2760edc238b80
+runtime: 6440fb8aac1e0722794956762bf2760edc238b80
+status: R3_FOCAL_PASS / REAL_PAIR_REQUALIFICATION_PENDING / R4_CAVE_INCONCLUSIVE / R5_HUMAN_REQUALIFICATION_PENDING
+r3_focal: test_g21_horizontal_frontier.cpp MSVC PASS; shifted full-cell coverage PASS; missing cell, SDF wall and UNKNOWN rejected
+r3_merge_focals: micro publication PASS; internal mouth retired only with replacement; external mouth preserved; ledger exact
+r4_focal: descending sill .209723m vs .349585m; 3D relay preserves real descent; closed/UNKNOWN cave and edit cases PASS
+r5_focal: provisional saturation, lower physical sill, conservative remap and relay PASS in reduced SDF scenario
+bootstrap: V3_NATIVE_OBJECTS_PASS; A0_BUILD_PASS; DLL 5BFAFDA9832F0D0D712EB343DC76163BB0E03D73641AE24EA293BD44E6916BAD; Godot 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3
+exact_core: pending for 6440fb8
+exact_structural: pending for 6440fb8
+last_human37: fa204fe FAIL retained; 282.8s, 37 edits, source 193229L < 193276L; owner99 at C_cert=84241L, no sill, PENDING_BUDGET, no terminal growth/arrival
+real_joint_before_fix: WET_CONNECTED local only; SELF_COVERAGE_MISSING_CELL; joint mass100394L, investigated capacity278422L, reused9260/imported1/rejected571; not evidence for 6440fb8
+cave: authoritative revision37 bounded SDF scan inconclusive; component touches upper/X/Z bounds, not lower; no hydraulic outlet proof
+next_action: publish/qualify 6440fb8 Core GCC/MSVC and structural; with no runner GPU active, run one exact human37 10x including read-only cave scan; compare clean windows against fa204fe
+forbidden: R6, G21.2, DFL5, adaptive §6, formal pin, human acceptance
+```
+
+The coverage correction treats every shifted old sample as an area footprint across the candidate lattice. It requires every covering candidate cell and an SDF-known free connector to each. The new local focal rejects a one-cell false cover, a solid connector and UNKNOWN; it accepts complete shifted coverage. Existing official Core/structural runs `47683650032` and `47683650176` validate only `fa204fe`, not this candidate. Native bootstrap on `6440fb8` passed locally; no consolidated remote campaign has run. The previous human37 failure and old R3 receipt remain historical evidence and must not be rewritten as passes.
+
 ## R2 local PASS — contato positivo localizado, união continua pendente de cobertura (2026-12-06)
 
 ```yaml
