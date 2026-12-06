@@ -58,16 +58,32 @@ struct G21RuntimeFixture {
             cache.next_frame(1800);
             return g21_joint_cover(old,1,cert,{0,0,0},spacing,7,sdf,cache,cursor);
         };
-        auto free=[](Vec3,std::uint64_t)->std::optional<double>{return 1.0;};
+        std::size_t free_probes=0;
+        auto free=[&](Vec3,std::uint64_t)->std::optional<double>{++free_probes;return 1.0;};
         auto complete=candidate({{0,0},{spacing,0}});
         r14::G21JointCoverageCursor covered; r14::RevisionCache free_cache(7);
         const bool complete_ok=run(complete,free,covered,free_cache)&&covered.covered==1&&covered.state=="COVERED";
+        const auto completed_probes=free_probes;
+        auto extended=complete;extended.top_m=2;extended.capacity.push_back({2,200});
+        sandbox::fluids::DomainFootprint extra;extra.head=2;extra.connected_volume=100;
+        extra.centers_xz={{2*spacing,0}};extended.slices.push_back(extra);++extended.connected_cells;
+        r14::RevisionCache extended_cache(7);extended_cache.next_frame(1800);
+        const bool prefix_preserved=g21_joint_cover(old,1,extended,{0,0,0},spacing,7,
+            free,extended_cache,covered)&&covered.covered==1&&free_probes==completed_probes;
+        auto removed=extended;removed.slices.front().centers_xz.clear();
+        r14::RevisionCache removed_cache(7);removed_cache.next_frame(1800);
+        const bool removed_prefix_rechecked=!g21_joint_cover(old,1,removed,{0,0,0},spacing,7,
+            free,removed_cache,covered)&&covered.state=="MISSING_CELL"&&free_probes>completed_probes;
 
         // A missing candidate neighbor is still a veto while the old source
         // subarea has measured positive volume.
         auto missing=candidate({{spacing,0}});
         r14::G21JointCoverageCursor absent; r14::RevisionCache missing_cache(7);
         const bool missing_rejected=!run(missing,free,absent,missing_cache)&&absent.state=="MISSING_CELL";
+        const auto missing_probes=free_probes;
+        r14::RevisionCache missing_retry_cache(7);missing_retry_cache.next_frame(1800);
+        const bool missing_retry_deferred=!g21_joint_cover(old,1,missing,{0,0,0},spacing,7,
+            free,missing_retry_cache,absent)&&free_probes==missing_probes;
 
         // Incremental candidate growth can add a cell within the existing
         // certified height. The same cursor must rebuild its lattice even
@@ -78,18 +94,28 @@ struct G21RuntimeFixture {
         r14::RevisionCache growing_cache(7);
         const bool initial_missing=!run(growing,free,growing_cursor,growing_cache)&&
             growing_cursor.state=="MISSING_CELL";
+        const auto growth_before=free_probes;
         growing.slices.front().centers_xz.emplace_back(0,0);
+        std::sort(growing.slices.front().centers_xz.begin(),growing.slices.front().centers_xz.end());
         ++growing.connected_cells;
-        const bool growth_rechecked=run(growing,free,growing_cursor,growing_cache)&&
-            growing_cursor.state=="COVERED"&&growing_cursor.covered==1;
+        r14::RevisionCache growth_retry_cache(7);growth_retry_cache.next_frame(1800);
+        const bool growth_rechecked=g21_joint_cover(old,1,growing,{0,0,0},spacing,7,
+            free,growth_retry_cache,growing_cursor)&&growing_cursor.state=="COVERED"&&
+            growing_cursor.covered==1&&free_probes>growth_before;
 
-        auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+        std::size_t wall_probes=0;
+        auto wall=[&](Vec3 p,std::uint64_t)->std::optional<double>{
+            ++wall_probes;
             if(p.x>=.052&&p.x<=.054)return -std::min(p.x-.052,.054-p.x);
             return p.x<.052?.052-p.x:p.x-.054;
         };
         auto blocked=candidate({{0,0},{spacing,0}});
         r14::G21JointCoverageCursor solid; r14::RevisionCache solid_cache(7);
         const bool wall_rejected=!run(blocked,wall,solid,solid_cache)&&solid.state=="SOLID_CONNECTOR";
+        const auto blocked_probes=wall_probes;
+        r14::RevisionCache solid_retry_cache(7);solid_retry_cache.next_frame(1800);
+        const bool blocked_retry_deferred=!g21_joint_cover(old,1,blocked,{0,0,0},spacing,7,
+            wall,solid_retry_cache,solid)&&wall_probes==blocked_probes;
 
         auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
             if(p.x>=.10&&p.x<=.11)return std::nullopt;
@@ -112,11 +138,14 @@ struct G21RuntimeFixture {
 
         std::cout<<"G21_JOINT_OFFSET_COVERAGE_PASS complete="<<complete_ok
             <<" missing="<<missing_rejected<<" wall="<<wall_rejected
+            <<" prefix="<<prefix_preserved<<":"<<removed_prefix_rechecked
+            <<" deferred="<<missing_retry_deferred<<":"<<blocked_retry_deferred
             <<" unknown="<<unknown_pending<<":"<<unknown_cursor.state
             <<" solid_support_omitted="<<solid_support_omitted
             <<" growth="<<initial_missing<<":"
             <<growth_rechecked<<std::endl;
-        return complete_ok&&missing_rejected&&wall_rejected&&unknown_pending&&
+        return complete_ok&&prefix_preserved&&removed_prefix_rechecked&&missing_rejected&&
+            missing_retry_deferred&&wall_rejected&&blocked_retry_deferred&&unknown_pending&&
             initial_missing&&growth_rechecked&&solid_support_omitted;
     }
     static bool joint_horizontal_frontier(){

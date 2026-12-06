@@ -740,22 +740,124 @@ bool g21_joint_cover(const Basin& old,double old_head,
     auto key=[&](double x,double z){return r14::G21JointCoverageCursor::Key{
         static_cast<int>(std::llround((x-anchor.x)/spacing)),
         static_cast<int>(std::llround((z-anchor.z)/spacing))};};
-    if(!w.prepared||w.revision!=rev||w.generation!=old.surface_generation||
-       std::abs(w.head-old_head)>1e-7||w.top!=cert.top_m||
-       w.candidate_slices!=cert.slices.size()||
-       w.candidate_cells!=cert.connected_cells||
-       w.candidate_capacity_points!=cert.capacity.size()){
-        w=r14::G21JointCoverageCursor{};w.prepared=true;w.revision=rev;
-        w.generation=old.surface_generation;w.head=old_head;w.top=cert.top_m;
-        w.anchor_x=anchor.x;w.anchor_z=anchor.z;
-        w.candidate_slices=cert.slices.size();
-        w.candidate_cells=cert.connected_cells;
-        w.candidate_capacity_points=cert.capacity.size();
-        for(const auto& layer:cert.slices){
-            std::map<r14::G21JointCoverageCursor::Key,std::pair<double,double>> cells;
-            for(const auto& p:layer.centers_xz)cells.emplace(key(p.first,p.second),p);
-            w.lattice.push_back(std::move(cells));
+    auto axis_cells=[&](double value,double origin){
+        const double coordinate=(value-origin)/spacing;
+        const double nearest=std::round(coordinate);
+        std::vector<int> cells;
+        if(std::abs(coordinate-nearest)<=1e-6){
+            cells.push_back(static_cast<int>(nearest));
+        }else{
+            cells.push_back(static_cast<int>(std::floor(coordinate)));
+            cells.push_back(static_cast<int>(std::ceil(coordinate)));
         }
+        return cells;
+    };
+    // Only slices that can overlap the old water level participate. New
+    // measured slices above old_head cannot invalidate coverage already
+    // established below it.
+    std::size_t coverage_layers=0;
+    for(const auto& layer:cert.slices){
+        ++coverage_layers;
+        if(layer.head>=old_head-1e-7)break;
+    }
+    if(coverage_layers==0||coverage_layers>cert.slices.size()||
+       cert.slices[coverage_layers-1].head<old_head-1e-7){
+        w.state="MISSING_BAND";return false;
+    }
+    std::vector<std::vector<std::pair<double,double>>> current_centers;
+    std::vector<double> current_heads;
+    current_centers.reserve(coverage_layers);current_heads.reserve(coverage_layers);
+    for(std::size_t i=0;i<coverage_layers;++i){
+        auto centers=cert.slices[i].centers_xz;
+        if(!std::is_sorted(centers.begin(),centers.end()))std::sort(centers.begin(),centers.end());
+        centers.erase(std::unique(centers.begin(),centers.end()),centers.end());
+        current_centers.push_back(std::move(centers));
+        current_heads.push_back(cert.slices[i].head);
+    }
+    bool reset=!w.prepared||w.revision!=rev||w.generation!=old.surface_generation||
+        std::abs(w.head-old_head)>1e-7||std::abs(w.candidate_bottom-cert.bottom_m)>1e-7||
+        std::abs(w.anchor_x-anchor.x)>1e-8||std::abs(w.anchor_z-anchor.z)>1e-8||
+        w.lattice.size()>coverage_layers||w.candidate_centers.size()!=w.lattice.size()||
+        w.candidate_layer_heads.size()!=w.lattice.size();
+    if(!reset){
+        // Candidate growth is monotone for a retained G20 certificate. Keep
+        // completed coverage only when every old layer/cell remains exactly
+        // present; removal, reordering, a changed head or a new anchor resets
+        // the proof cursor.
+        for(std::size_t i=0;i<w.lattice.size()&&!reset;++i){
+            if(std::abs(w.candidate_layer_heads[i]-current_heads[i])>1e-7||
+               !std::includes(current_centers[i].begin(),current_centers[i].end(),
+                              w.candidate_centers[i].begin(),w.candidate_centers[i].end())){
+                reset=true;break;
+            }
+            for(const auto& p:current_centers[i]){
+                const auto found=w.lattice[i].find(key(p.first,p.second));
+                if(found!=w.lattice[i].end()&&
+                   (std::abs(found->second.first-p.first)>1e-8||
+                    std::abs(found->second.second-p.second)>1e-8)){
+                    reset=true;break;
+                }
+            }
+        }
+    }
+    if(reset){
+        w=r14::G21JointCoverageCursor{};w.prepared=true;w.revision=rev;
+        w.generation=old.surface_generation;w.head=old_head;
+        w.candidate_bottom=cert.bottom_m;w.anchor_x=anchor.x;w.anchor_z=anchor.z;
+        w.lattice.resize(coverage_layers);
+        w.candidate_centers=current_centers;w.candidate_layer_heads=current_heads;
+        for(std::size_t i=0;i<coverage_layers;++i)
+            for(const auto& p:current_centers[i])
+                w.lattice[i].emplace(key(p.first,p.second),p);
+    }else{
+        // Add only new cells/layers to the revisioned candidate lattice.
+        // This lets the cursor continue as the certificate grows without
+        // reopening previously measured source subareas.
+        if(w.lattice.size()<coverage_layers)w.lattice.resize(coverage_layers);
+        for(std::size_t i=0;i<coverage_layers;++i)
+            for(const auto& p:current_centers[i])
+                w.lattice[i].emplace(key(p.first,p.second),p);
+        w.candidate_centers=std::move(current_centers);
+        w.candidate_layer_heads=std::move(current_heads);
+    }
+    w.top=cert.top_m;w.candidate_slices=cert.slices.size();
+    w.candidate_cells=cert.connected_cells;w.candidate_capacity_points=cert.capacity.size();
+    if((w.state=="SOLID_CONNECTOR"||w.state=="MISSING_CELL")&&w.missing_cell_valid&&
+       w.missing_old_layer<old.geometry.slices.size()&&
+       w.missing_new_layer<coverage_layers&&w.missing_new_layer<cert.slices.size()){
+        const auto& old_layer=old.geometry.slices[w.missing_old_layer];
+        if(w.missing_old_cell<old_layer.centers_xz.size()){
+            const double old_lo=w.missing_old_layer?
+                old.geometry.slices[w.missing_old_layer-1].head:old.geometry.bottom_m;
+            const double old_hi=std::min(old_layer.head,old_head);
+            const double new_lo=w.missing_new_layer?
+                cert.slices[w.missing_new_layer-1].head:cert.bottom_m;
+            const double new_hi=cert.slices[w.missing_new_layer].head;
+            const double lower=std::max(old_lo,new_lo),upper=std::min(old_hi,new_hi);
+            if(upper>lower+1e-7){
+                const double y=upper-std::min(.002,(upper-lower)*.25);
+                const auto xs=axis_cells(w.missing_support_x,anchor.x);
+                const auto zs=axis_cells(w.missing_support_z,anchor.z);
+                std::vector<r14::G21JointCoverageCursor::Key> candidates,present;
+                for(const int x:xs)for(const int z:zs){
+                    const r14::G21JointCoverageCursor::Key candidate{x,z};
+                    candidates.push_back(candidate);
+                    if(w.lattice[w.missing_new_layer].contains(candidate))present.push_back(candidate);
+                }
+                std::sort(candidates.begin(),candidates.end());
+                candidates.erase(std::unique(candidates.begin(),candidates.end()),candidates.end());
+                std::sort(present.begin(),present.end());
+                present.erase(std::unique(present.begin(),present.end()),present.end());
+                if(std::abs(lower-w.missing_overlap_low)<=1e-7&&
+                   std::abs(upper-w.missing_overlap_high)<=1e-7&&
+                   std::abs(y-w.missing_probe_y)<=1e-7&&
+                   std::abs(cert.slices[w.missing_new_layer].head-w.missing_candidate_head)<=1e-7&&
+                   candidates==w.missing_candidate_keys&&present==w.missing_present_keys)
+                    return false;
+            }
+        }
+        w.state="PENDING";w.missing_cell_valid=false;
+        w.missing_candidate_keys.clear();w.missing_present_keys.clear();
     }
     if(w.state=="COVERED")return true;
     std::size_t work=0;
@@ -764,7 +866,7 @@ bool g21_joint_cover(const Basin& old,double old_head,
         const double lo=w.old_layer?old.geometry.slices[w.old_layer-1].head:old.geometry.bottom_m;
         const double hi=std::min(layer.head,old_head);
         if(hi<=lo+1e-7)break;
-        if(w.new_layer>=cert.slices.size()){
+        if(w.new_layer>=cert.slices.size()||w.new_layer>=w.lattice.size()){
             w.state="MISSING_BAND";return false;
         }
         const double nlo=w.new_layer?cert.slices[w.new_layer-1].head:cert.bottom_m;
@@ -777,18 +879,6 @@ bool g21_joint_cover(const Basin& old,double old_head,
             // center may sit in rock even when that whole overlap never
             // contributed capacity. Positive source supports still require a
             // nearby certified candidate cell and a revisioned SDF connector.
-            auto axis_cells=[&](double value,double origin){
-                const double coordinate=(value-origin)/spacing;
-                const double nearest=std::round(coordinate);
-                std::vector<int> cells;
-                if(std::abs(coordinate-nearest)<=1e-6){
-                    cells.push_back(static_cast<int>(nearest));
-                }else{
-                    cells.push_back(static_cast<int>(std::floor(coordinate)));
-                    cells.push_back(static_cast<int>(std::ceil(coordinate)));
-                }
-                return cells;
-            };
             if(w.subarea>=4){
                 ++w.cell;++w.covered;w.subarea=0;continue;
             }
@@ -838,16 +928,33 @@ bool g21_joint_cover(const Basin& old,double old_head,
             ++work;
             if(!mapped){
                 w.missing_old_x=p.first;w.missing_old_y=y;w.missing_old_z=p.second;
+                w.missing_support_x=support.x;w.missing_support_y=support.y;
+                w.missing_support_z=support.z;w.missing_probe_y=y;
                 w.missing_overlap_low=lower;w.missing_overlap_high=upper;
                 w.missing_candidate_head=cert.slices[w.new_layer].head;
                 w.missing_key_x=missing_x;w.missing_key_z=missing_z;
                 w.missing_old_layer=w.old_layer;w.missing_old_cell=w.cell;
-                w.missing_new_layer=w.new_layer;
+                w.missing_new_layer=w.new_layer;w.missing_subarea=w.subarea;
                 w.missing_layer_cells=w.lattice[w.new_layer].size();
+                w.missing_candidate_keys.clear();w.missing_present_keys.clear();
+                for(const int x:xs)for(const int z:zs){
+                    const r14::G21JointCoverageCursor::Key candidate_key{x,z};
+                    w.missing_candidate_keys.push_back(candidate_key);
+                    if(w.lattice[w.new_layer].contains(candidate_key))
+                        w.missing_present_keys.push_back(candidate_key);
+                }
+                std::sort(w.missing_candidate_keys.begin(),w.missing_candidate_keys.end());
+                w.missing_candidate_keys.erase(std::unique(w.missing_candidate_keys.begin(),
+                    w.missing_candidate_keys.end()),w.missing_candidate_keys.end());
+                std::sort(w.missing_present_keys.begin(),w.missing_present_keys.end());
+                w.missing_present_keys.erase(std::unique(w.missing_present_keys.begin(),
+                    w.missing_present_keys.end()),w.missing_present_keys.end());
                 w.missing_cell_valid=true;
                 w.state=saw_candidate&&saw_blocked?"SOLID_CONNECTOR":"MISSING_CELL";
                 return false;
             }
+            w.missing_cell_valid=false;
+            w.missing_candidate_keys.clear();w.missing_present_keys.clear();
             ++w.subarea;
             continue;
         }
