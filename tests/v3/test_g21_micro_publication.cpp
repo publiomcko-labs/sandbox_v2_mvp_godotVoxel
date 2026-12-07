@@ -915,6 +915,59 @@ struct G21RuntimeFixture {
         diagnostic(ok?"PASS_BOTH_LINKS":"DIRECT_TRANSFER_FAILED");
         return ok;
     }
+    static bool pending_peer_search(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double ridge=std::max(0.0,.10-std::abs(p.x-.375)*.64);
+            return std::min({p.y-ridge,p.x+1.0,1.1-p.x,.8-std::abs(p.z),.8-p.y});
+        };
+        r14::G20RuntimeCertificate progress;progress.selected=true;progress.revision=7;
+        progress.geometry.initialize({0,0,0},0,7);
+        progress.bed.known=true;progress.bed.bottom_m=0;
+        r14::RevisionCache cache(7);r14::SurveyResult survey;
+        for(int n=0;n<800&&!survey.retained_certified();++n){
+            cache.next_frame(1800);survey=progress.tracked({0,.008,0},nullptr,7,sdf,cache);
+        }
+        if(!survey.retained_certified())return false;
+        const auto cap=survey.domain.capacity.back().litres;const double sill=survey.domain.top_m;
+        auto a=retained("resume_a",0,0,sill,cap);
+        a.geometry=survey.domain;a.geometry.physical_sill=true;a.geometry.spill_head_m=sill;
+        a.geometry.state="r14_spill_bounded";a.geometry.open_boundary=true;
+        a.g20=progress.diagnostic(cache);a.g20.refined=true;index_certified_basin(a);
+        insert(w,std::move(a),cap);
+        insert(w,retained("resume_b",.75,0,.20,40),1);
+        w.g21_update_owner_index("resume_a");w.g21_update_owner_index("resume_b");
+        if(g20_domains_overlap(w.basins_.at("resume_a").geometry,.375,
+                               w.basins_.at("resume_b").geometry,.375))return false;
+        Opening o;o.id="resume_control";o.source="resume_a";o.downstream_owner="resume_b";
+        o.kind=OpeningKind::Overflow;o.terrain_revision=7;o.sill_m=sill;
+        o.throat={.25,.16,0};o.exit={.5,.16,0};o.outward={1,0,0};
+        o.wet_connection_certified=true;w.core_.add_opening(o);
+        w.basins_.at("resume_a").outlets.push_back(o.id);
+        w.spill_outlet_paths_[o.id]={{{0,.16,0}},{{.375,.16,0}},{{.75,.16,0}}};
+        progress.geometry.retained=w.basins_.at("resume_a").geometry;
+        w.g21_save_spill_resume("resume_a",std::move(progress));
+        if(!w.g21_spill_resume_.contains("resume_a"))return false;
+        // Named, dry control: permit exclusive geometric investigation,
+        // but the old physical retention limit must remain unchanged.
+        w.g21_capacity_pressure_["resume_a"]=w.tick_;
+        bool grew=false;
+        for(int n=0;n<2400&&w.g21_spill_resume_.contains("resume_a");++n){
+            w.g21_capacity_pressure_["resume_a"]=w.tick_;
+            w.g21_advance_spill_resume("resume_a",7,sdf);
+            if(w.core_.reservoir("resume_a").capacity.maximum()>cap){grew=true;break;}
+        }
+        const auto& owner=w.core_.reservoir("resume_a");const auto& b=w.basins_.at("resume_a");
+        const bool safe=w.core_.audit("hydro:water").exact()&&w.basins_.size()==2&&
+            owner.litres==cap&&g21_retention_limit(b,owner)==cap&&
+            !g20_domains_overlap(b.geometry,.375,w.basins_.at("resume_b").geometry,.375);
+        std::cout<<"G21_PENDING_PEER_SEARCH "<<(grew&&safe)
+            <<" initial="<<cap<<" measured="<<owner.capacity.maximum()
+            <<" operative="<<g21_retention_limit(b,owner)<<" ledger="<<safe<<std::endl;
+        return grew&&safe;
+    }
     static bool drowned_control_resume(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1599,6 +1652,7 @@ int main(){
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool formed_cascade=G21RuntimeFixture::formed_three_owner_cascade();
+    const bool pending_peer=G21RuntimeFixture::pending_peer_search();
     const bool drowned_resume=G21RuntimeFixture::drowned_control_resume();
     const bool remote_revision=G21RuntimeFixture::physical_remote_revision();
     const bool physical_tube=G21RuntimeFixture::physical_tube_clearance();
@@ -1621,6 +1675,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!pending_peer||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

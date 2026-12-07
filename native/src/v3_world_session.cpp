@@ -865,6 +865,8 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["r14_cache_hits"]=static_cast<int64_t>(
                 b.r14_cache_hits);
             item["g20_cut"]=g20_cut_dictionary(b.g20);
+            if(const auto work=simulation.g21_independent_investigation(id))
+                item["g21_independent_investigation"]=g20_cut_dictionary(*work);
             if(b.publication_block){
                 Array blockers;
                 for(const auto& [owner,stamp]:b.publication_block->blockers){

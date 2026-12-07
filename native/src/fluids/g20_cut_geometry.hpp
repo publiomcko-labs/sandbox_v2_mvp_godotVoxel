@@ -606,11 +606,12 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 // the bracket. All route points are at or below this trial cut.
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
-        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity(),
+        bool prioritize_descent=false){
     // Inspect a bounded local batch for descending parent paths before the
     // legacy horizontal candidates. Historical sill heights are only an
     // ordering hint; each candidate still needs the same full SDF proof.
-    if(work.index<16 && work.index<flood.frontier.size()&&work.prioritized_index!=work.index){
+    if((prioritize_descent||work.index<16) && work.index<flood.frontier.size()&&work.prioritized_index!=work.index){
         const auto end=std::min(flood.frontier.size(),work.index+16);
         struct Candidate {std::pair<DomainCell,DomainCell> edge;G20ExteriorCandidateNote note;};
         std::vector<Candidate> candidates;candidates.reserve(end-work.index);
@@ -632,8 +633,12 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             note.descending=route.size()>1&&high-route.back().y>=0.05;
             candidates.push_back({edge,note});
         }
-        std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
+        std::stable_sort(candidates.begin(),candidates.end(),[&](const Candidate& a,const Candidate& b){
             if(a.note.descending!=b.note.descending)return a.note.descending>b.note.descending;
+            if(prioritize_descent&&a.note.descending&&b.note.descending){
+                const double da=a.note.high_y-a.note.endpoint_y,db=b.note.high_y-b.note.endpoint_y;
+                if(da!=db)return da>db;
+            }
             if(a.note.reference_distance!=b.note.reference_distance)
                 return a.note.reference_distance<b.note.reference_distance;
             return a.note.parent_points<b.note.parent_points;
@@ -777,13 +782,18 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
 // the rock profile at <= 2.5cm along it; no synthetic downstream drop.
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& work,
-        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity()){
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity(),
+        const std::set<Id>* continuation_peers=nullptr){
     const auto end=std::min(flood.owner_frontier.size(),work.index+2);
     std::size_t profile_steps=0;
     while(work.index<end){
         const auto& face=flood.owner_frontier[work.index];
         const auto& hit=face.receipt;
-        if(!face.known_connection||!hit.usable||hit.revision!=rev){
+        // An installed owner's separate search for another outlet may
+        // pass over a known peer receipt as a *candidate outlet*. The
+        // flood still excludes all of the peer's occupied prisms.
+        if((continuation_peers&&continuation_peers->contains(hit.owner))||
+           !face.known_connection||!hit.usable||hit.revision!=rev){
             ++work.index;work.reset_candidate();continue;
         }
         if(work.path.empty()){
@@ -1075,6 +1085,10 @@ struct G20Geometry {
     // Installed non-virtual owners may measure exclusive local bands without
     // turning an unresolved owner face into a physical closure or a spill.
     bool independent_owner_growth=false,independent_contact_seen=false;
+    // Only set by installed-owner continuation. Do not ignore a generic
+    // exterior frontier, or infer a closed basin from an excluded peer.
+    std::set<Id> continuation_peers;
+    bool continuation_search=false;
     CutVerdict last=CutVerdict::CpuDebt;
     void initialize(Vec3 anchor,double floor,std::uint64_t rev,double spacing=g20_horizontal_spacing){
         *this=G20Geometry{};initialized=true;revision=rev;
@@ -1153,8 +1167,8 @@ struct G20Geometry {
         if(open_paths_complete)return true;
         if(!search.refined()||!opening)return false;
         const bool flooded=open_trial.advance(rev,sdf,cache,280,owners);
-        auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache,joint_min_sill(open_trial));
-        if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache,joint_min_sill(open_trial));
+        auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache,joint_min_sill(open_trial),continuation_search);
+        if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache,joint_min_sill(open_trial),&continuation_peers);
         if(path){
             const auto& e=path->saddle;
             bool duplicate=false;
@@ -1227,7 +1241,7 @@ struct G20Geometry {
         // No early exterior verdict from only one participant's component.
         if(trial.joint_horizon()&&!flooded)return pause(g20_debt(cache));
         if(!trial.owner_frontier.empty()){
-            if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache,joint_min_sill(trial))){
+            if(auto proved=g20_owner_exterior(trial,owner_exterior,rev,sdf,cache,joint_min_sill(trial),&continuation_peers)){
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
@@ -1249,7 +1263,7 @@ struct G20Geometry {
                     return pause(CutVerdict::Frontier);
                 }
             }
-            auto proved=g20_exterior(trial,exterior,rev,sdf,cache,joint_min_sill(trial));
+            auto proved=g20_exterior(trial,exterior,rev,sdf,cache,joint_min_sill(trial),continuation_search);
             if(proved){
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
