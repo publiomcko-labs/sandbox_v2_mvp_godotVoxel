@@ -1310,6 +1310,56 @@ struct G21RuntimeFixture {
         std::cout<<"G21_EXISTING_OWNER_UNION joined="<<joined<<" ledger=1 owners="<<w.basins_.size()<<std::endl;
         return joined;
     }
+    static bool directional_deadband(){
+        // Named drop with 1 mm free-fall depth: no particle if the
+        // source/receiver head difference lies inside the 2 mm deadband.
+        // The mouth remains at exactly 1.0; never adjust C(h).
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(w,retained("db_a",0,0,2,2000),1001);
+        insert(w,retained("db_b",3,0,2,2000),999);
+        Reservoir supply;supply.id="db_supply";supply.material="hydro:water";
+        supply.terrain_revision=7;supply.litres=1000;
+        supply.capacity=Capacity({{0,0},{2,2000}});w.core_.add_reservoir(supply);
+        Opening o;o.id="db_drop";o.source="db_a";o.downstream_owner="db_b";
+        o.kind=OpeningKind::Overflow;o.terrain_revision=7;o.sill_m=1.0;
+        o.throat={1.,1.0,0};o.exit={1.25,1.0,0};o.outward={1,0,0};
+        o.area_m2=.3;o.weir_width_m=4;o.max_lps=1000;o.target_parcel_litres=1;
+        o.wet_connection_certified=true;w.core_.add_opening(o);
+        w.basins_.at("db_a").outlets.push_back(o.id);
+        w.spill_outlet_paths_[o.id]={{{1.,1.,0}},{{1.25,1.,0}},{{2.5,1.,0}}};
+        auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            return rev==7?std::optional<double>(100.):std::nullopt;
+        };
+        const auto& a=w.core_.reservoir("db_a");
+        const bool boundary=w.core_.downstream_level_blocks(o,a.head())&&
+            !w.core_.downstream_level_blocks(o,1.002001)&&
+            w.core_.downstream_level_blocks(o,.998);
+        if(!boundary)return false;
+        for(int n=0;n<20;++n)if(w.core_.step(.05,7,air).emitted_litres)return false;
+        if(w.core_.transfer_finite_owners("db_supply","db_a",99,7)!=99)return false;
+        if(w.core_.downstream_level_blocks(o,a.head()))return false;
+        Litres born=0;
+        for(int n=0;n<20;++n)born+=w.core_.step(.05,7,air).emitted_litres;
+        if(born<=0||a.head()<w.core_.reservoir("db_b").head())return false;
+        const auto in_flight=w.core_.parcels().size();
+        if(w.core_.transfer_finite_owners("db_supply","db_b",1,7)!=1)return false;
+        // Receiver reaches the sill: the same physical route must not
+        // produce both parcel and submerged flow.
+        for(int n=0;n<20;++n)if(w.core_.step(.05,7,air).emitted_litres)return false;
+        if(w.core_.parcels().size()!=in_flight||!w.core_.audit("hydro:water").exact())return false;
+        // Use the real relay routine with an existing incoming parcel.
+        w.core_.close_opening(o.id);
+        const auto before=w.core_.parcels().front();
+        SpatialIndex occupied;occupied.insert(before);
+        Rpl2Report report;
+        const auto moved=w.g21_relay_contact(w.basins_.at("db_a"),0,7,air,occupied,report);
+        const bool ok=moved==0&&w.core_.parcels().front().id==before.id&&
+            w.core_.parcels().front().litres==before.litres&&w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_DIRECTIONAL_DEADBAND "<<ok<<" tolerance="<<g20_head_equalization_m
+            <<" born="<<born<<" boundary="<<boundary<<" preserved="<<in_flight<<std::endl;
+        return ok;
+    }
     static bool terminal_witness_relay(){
         // Action 47898151219/artifact 16096006041/end-F9.json SHA256
         // 0323753a194ea018ce2dbc4da013edaefbf33a31113fa8b72a41a8f0c92fdc9c.
@@ -1542,7 +1592,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
-    if(!G21RuntimeFixture::terminal_witness_relay())return 1;
+    if(!G21RuntimeFixture::directional_deadband()||!G21RuntimeFixture::terminal_witness_relay())return 1;
     if(!G21RuntimeFixture::joint_multiseed_geometry()||!G21RuntimeFixture::joint_transaction(false)||!G21RuntimeFixture::joint_transaction(true)||!G21RuntimeFixture::joint_lower_sill_remap())return 1;
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);

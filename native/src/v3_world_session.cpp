@@ -1029,6 +1029,10 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             // infer destination from the nominal geometric exit alone.
             entry["downstream_owner"]=String::utf8(o.geometry.downstream_owner.c_str());
             entry["downstream_drowned"]=core.downstream_drowns(o.geometry);
+            entry["hydraulic_class"]=String::utf8(simulation.g21_mouth_class(oid));
+            entry["head_equalization_tolerance_m"]=sandbox::rpl::g20_head_equalization_m;
+            entry["downstream_level_blocked"]=core.downstream_level_blocks(o.geometry,source_head);
+            entry["downstream_particle_blocked"]=core.downstream_particle_blocks(o.geometry,source_head);
             entry["wet_connection_certified"]=o.geometry.wet_connection_certified;
             const double downstream_head=core.live_downstream_head(o.geometry);
             if(std::isfinite(downstream_head)&&std::abs(downstream_head)<1e10)

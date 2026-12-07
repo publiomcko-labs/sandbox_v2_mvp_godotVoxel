@@ -21,6 +21,8 @@ namespace sandbox::rpl {
 using Litres = std::int64_t;
 using Id = std::string;
 constexpr double gravity_mps2=9.81;
+// G20 hydraulic equilibrium deadband; never a geometric/SDF tolerance.
+constexpr double g20_head_equalization_m=.002;
 constexpr double pi=3.14159265358979323846;
 inline void require(bool ok,const char* message) {
     if(!ok)throw std::invalid_argument(message);
@@ -241,7 +243,9 @@ public:
            it->second.material!=reservoirs_.at(o.source).material||
            it->second.terrain_revision>o.terrain_revision)
             return std::numeric_limits<double>::max();
-        return std::max(o.downstream_head_m,it->second.head());
+        // A named physical owner is a live boundary, not a historical
+        // head sample. Anonymous boundary heads retain their old semantics.
+        return it->second.head();
     }
     // A directional overflow into a certified receiving owner is not
     // a free fall once its control is submerged. Direct wet-section flow
@@ -249,6 +253,20 @@ public:
     bool downstream_drowns(const Opening& o)const{
         return o.kind==OpeningKind::Overflow&&!o.downstream_owner.empty()&&
             live_downstream_head(o)>=o.sill_m-1e-9;
+    }
+    bool downstream_level_blocks(const Opening& o,double source_head)const{
+        return o.kind==OpeningKind::Overflow&&!o.downstream_owner.empty()&&
+            (!std::isfinite(source_head)||
+             source_head-live_downstream_head(o)<=g20_head_equalization_m+1e-9);
+    }
+    bool downstream_particle_blocks(const Opening& o,double source_head)const{
+        return downstream_drowns(o)||downstream_level_blocks(o,source_head);
+    }
+    // Only the discharge availability uses this threshold. The actual
+    // sill, capacity curve and hydrostatic head are not changed.
+    double particle_debit_floor(const Opening& o)const{
+        return std::max(o.sill_m,live_downstream_head(o)+
+            (o.kind==OpeningKind::Overflow&&!o.downstream_owner.empty()?g20_head_equalization_m:0.0));
     }
     // Atomic partial or complete intake. The returned amount is the sole
     // accepted debit; any remainder remains an independently moving owner.
@@ -469,7 +487,8 @@ public:
                 credits.push_back(credit);continue;
             }
             const double head=source.head();
-            if(o.throat.y>head+1e-9||downstream_drowns(o)){
+            if(o.throat.y>head+1e-9||downstream_particle_blocks(o,head)){
+                if(downstream_particle_blocks(o,head))runtime.fraction_litres=0;
                 runtime.state=OutletState::NoHead;active_.erase(id);
                 credits.push_back(credit);continue;
             }
@@ -482,7 +501,7 @@ public:
             const Litres available=source.kind==ReservoirKind::FixedHead?
                 std::numeric_limits<Litres>::max():
                 std::max<Litres>(0,source.litres-
-                    source.capacity.volume_at(effective_head));
+                    source.capacity.volume_at(particle_debit_floor(o)));
             if(available==0){
                 runtime.state=OutletState::OutOfWater;active_.erase(id);
                 credits.push_back(credit);continue;
@@ -526,13 +545,14 @@ public:
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
                 auto& source=reservoirs_.at(o.source);
-                if(downstream_drowns(o)){credit.remaining=0;runtime.state=OutletState::NoHead;
+                if(downstream_particle_blocks(o,source.head())){credit.remaining=0;credit.viable=false;
+                    runtime.fraction_litres=0;runtime.state=OutletState::NoHead;
                     active_.erase(credit.id);continue;}
                 const double effective_head=std::max(o.sill_m,live_downstream_head(o));
                 const double delta=std::max(0.0,source.head()-effective_head);
                 const Litres available=source.kind==ReservoirKind::FixedHead?
                     credit.remaining:std::max<Litres>(0,source.litres-
-                    source.capacity.volume_at(effective_head));
+                    source.capacity.volume_at(particle_debit_floor(o)));
                 const Litres want=std::min({credit.remaining,available,
                                             o.target_parcel_litres});
                 if(want==0){credit.remaining=0;continue;}

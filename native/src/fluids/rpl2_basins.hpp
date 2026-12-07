@@ -1411,6 +1411,22 @@ public:
         }
         return true;
     }
+    // Diagnostic classification of the installed physical mouth. An
+    // unnamed drop is NOT proof of discharge outside a hydraulic pair.
+    const char* g21_mouth_class(const Id& id)const{
+        const auto& out=core_.opening(id);const auto& o=out.geometry;
+        if(o.kind!=OpeningKind::Overflow||!basins_.contains(o.source))return "PRIMARY_ORIFICE";
+        if(r14_uncrossed_invalid_.contains(id))return "INTERNAL_RETURN_INVALID";
+        if(g21_downstream_pending_.contains(id)||out.state==OutletState::Unknown)
+            return "DESTINATION_PROOF_PENDING";
+        if(!o.downstream_owner.empty()){
+            const auto target=basins_.find(o.downstream_owner);
+            if(target==basins_.end()||dirty_basins_.contains(target->first)||
+               target->second.revision!=o.terrain_revision)return "DESTINATION_PROOF_PENDING";
+            return out.state==OutletState::Sealed?"RESERVOIR_LINK_SEALED":"RESERVOIR_LINK";
+        }
+        return out.state==OutletState::Sealed?"SEALED_DROP_PENDING":"DROP_WITHOUT_NAMED_RECEIVER";
+    }
     void set_revision(std::uint64_t revision){
         revision_=revision;relay_geometry_cache_.reset_if_revision(revision);
     }
@@ -4417,8 +4433,14 @@ private:
             }
             ++survey_reasons_[reason];
             ++survey_reasons_[std::string(reason)+":"+id];
-            if(verdict==RelayState::Invalid&&core_.downstream_drowns(mouth))
-                ++survey_reasons_["g21_relay_guard_downstream_drowned:"+id];
+            if(verdict==RelayState::Invalid){
+                if(core_.downstream_drowns(mouth))
+                    ++survey_reasons_["g21_relay_guard_downstream_drowned:"+id];
+                if(core_.downstream_level_blocks(mouth,receiver.head()))
+                    ++survey_reasons_["g21_relay_guard_level_deadband:"+id];
+                if(core_.opening(id).state==OutletState::Sealed)
+                    ++survey_reasons_["g21_relay_guard_sealed:"+id];
+            }
         }
         return false;
     }
@@ -4888,7 +4910,7 @@ private:
         const auto& receiver=forward?b:a;
         const Litres limit=g21_retention_limit(receiver,to);
         if(to.litres>=limit){sleep("RECEIVER_FULL");return;}
-        if(std::abs(link.head_a-link.head_b)<=.002||r14::g20_equalization_limit(from,to)==0){
+        if(std::abs(link.head_a-link.head_b)<=g20_head_equalization_m||r14::g20_equalization_limit(from,to)==0){
             sleep("WET_EQUILIBRIUM");return;
         }
         if(link.direction!=(forward?1:-1)){link.direction=forward?1:-1;link.residual=0;}
@@ -4997,8 +5019,7 @@ private:
                 const auto& stored=core_.opening(mouth_id);
                 auto mouth=stored.geometry;
                 if(mouth.kind!=OpeningKind::Overflow||mouth.source!=id||
-                   !mouth.wet_connection_certified||mouth.terrain_revision!=rev||
-                   stored.state==OutletState::Sealed)continue;
+                   !mouth.wet_connection_certified||mouth.terrain_revision!=rev)continue;
                 const auto path=spill_outlet_paths_.find(mouth_id);
                 if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
                 const auto& end=path->second.back();
@@ -5010,22 +5031,32 @@ private:
                         if(it!=g21_owner_tile_epoch_.end())local_epoch=std::max(local_epoch,it->second);
                     }
                 auto& stamp=g21_downstream_checked_[mouth_id];
-                const bool dynamic=g21_dynamic_downstream_.contains(mouth_id);
+                const bool sealed=stored.state==OutletState::Sealed;
+                const auto known=basins_.find(mouth.downstream_owner);
+                const bool receiver_current=known!=basins_.end()&&known->second.revision==rev&&
+                    !dirty_basins_.contains(known->first)&&known->second.geometry.certified()&&
+                    core_.reservoir(known->first).material==core_.reservoir(id).material;
                 const bool fresh=stamp.first!=rev||stamp.second!=local_epoch||
-                    g21_downstream_pending_.contains(mouth_id);
-                if(!mouth.downstream_owner.empty()&&!dynamic){
-                    // Original directional certificate remains authoritative;
-                    // a dirty or retired target is not an empty downstream.
-                    if(!basins_.contains(mouth.downstream_owner)||
-                       dirty_basins_.contains(mouth.downstream_owner))
-                        core_.suspend_opening_unknown(mouth_id);
-                    else{
-                        g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
-                        g21_register_physical_link(id,mouth.downstream_owner,at,rev,mouth_id);
-                    }
+                    g21_downstream_pending_.contains(mouth_id)||
+                    (!mouth.downstream_owner.empty()&&!receiver_current);
+                // The creation-time directional receipt is authoritative
+                // only for the live receiving generation and revision.
+                bool original_current=false;
+                if(receiver_current&&!g21_dynamic_downstream_.contains(mouth_id)){
+                    for(const auto& proof:basin.r14_outlets)
+                        if(proof.accepted&&!proof.pending&&proof.receiving_owner==mouth.downstream_owner&&
+                           proof.receiving_revision==rev&&proof.receiving_generation==known->second.surface_generation&&
+                           std::abs(proof.sill_m-mouth.sill_m)<1e-7&&
+                           std::abs(proof.flow_y-mouth.throat.y)<1e-7){original_current=true;break;}
+                }
+                if(original_current&&!sealed&&stored.state!=OutletState::Unknown){
+                    stamp={rev,local_epoch};
+                    g21_downstream_pending_.erase(mouth_id);
+                    g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
+                    g21_register_physical_link(id,mouth.downstream_owner,at,rev,mouth_id);
                     continue;
                 }
-                if(!fresh&&(!fallback||(!mouth.downstream_owner.empty()&&
+                if(!fresh&&(!fallback||sealed||(!mouth.downstream_owner.empty()&&
                     stored.state!=OutletState::Unknown)))continue;
                 if(mouth.downstream_owner.empty()&&stored.state!=OutletState::Unknown&&
                    core_.reservoir(id).head()<=mouth.sill_m&&!fresh)continue;
@@ -5055,22 +5086,29 @@ private:
                         if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown){
                             mouth.downstream_owner=target;
                             core_.recertify_opening(mouth);
+                            // Classification alone cannot reopen a sealed
+                            // birth. Retain its physical veto.
+                            if(sealed)core_.close_opening(mouth_id);
                             g21_dynamic_downstream_.insert(mouth_id);
                             ++survey_reasons_["g21_late_downstream_certified"];
                         }
                         g21_downstream_pending_.erase(mouth_id);
+                        ++survey_reasons_["g21_destination_proof_current:"+mouth_id];
                         g21_register_physical_link(id,target,mouth.throat,rev,mouth_id);
                         g21_register_physical_link(id,target,at,rev,mouth_id);
                         continue;
                     }
                     unresolved=true;
+                    ++survey_reasons_[path_proof==GeometryState::Unknown||entrance==GeometryState::Unknown?
+                        "g21_destination_route_unknown:"+mouth_id:"g21_destination_route_solid:"+mouth_id];
                 }
                 // Previously named receivers cannot be forgotten merely
                 // because the new proof is pending. Preserve in-flight IDs.
                 if(unresolved||!mouth.downstream_owner.empty()){
                     g21_downstream_pending_.insert(mouth_id);
-                    core_.suspend_opening_unknown(mouth_id);
+                    if(!sealed)core_.suspend_opening_unknown(mouth_id);
                     ++survey_reasons_["g21_downstream_pending_proof"];
+                    ++survey_reasons_["g21_downstream_pending_proof:"+mouth_id];
                 }
             }
         }
