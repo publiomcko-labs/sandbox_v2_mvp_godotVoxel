@@ -1,3 +1,9 @@
+## G21.1-R — focal causal MSVC recuperado (2026-12-07)
+
+- Runtime `62c80f44d4c09665d66ad3415f43ece60fbf8ba8`, [Core 47921740235, causal-msvc 146986292052](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47921740235/job/146986292052) PASS em DESKTOP-SAFGO15. Log conferido: G21_DROWNED_CONTROL_RESUME 1 initial=163 capacity=605 restored=163; G21_PENDING_PEER_SEARCH 1 initial=163 measured=605 operative=163 ledger=1; G21_FORMED_FORWARD_BOTH 1 ab=12 bc=5 reverse=0 particles=0; G21_FORMED_CASCADE phase=PASS_BOTH_LINKS owners=3 mobile=0 direct=17. Asserções originais preservadas, incluindo novas guardas de rota sem folga de partículas.
+- Também PASS G21_OWNER_UNKNOWN_RESUME, G21_CAVE_DESCENT_SILL, G21_DESCENDING_3D_RELAY, G21_CERTIFIED_EXTERIOR_RELAY e bateria causal MSVC inteira. O teste de caverna é sintético, não comprova caverna Human37. A correção combinada confirma recuperação do comportamento; não houve bisecção dinâmica isolando as duas alterações.
+- Causal GCC 146986292693 em setup na consulta; Core completo ainda pendente. Estrutural PASS 2/2 e auxiliares PASS como registrados abaixo. Não executar Native/Human37 antes da qualificação completa. Próxima ação concreta e comandos no checkpoint imediatamente abaixo. HOLD_ORCHESTRATOR_REVIEW; sem alteração do gate oficial, pin ou aceite humano.
+
 ## G21.1-R — checkpoint de qualificação local (2026-12-07)
 
 - Runtime candidato `62c80f44d4c09665d66ad3415f43ece60fbf8ba8`; correção de revalidação hidráulica estreita separada da folga de partículas, retry histórico após UNKNOWN e diagnóstico causal. Não declarar recuperação de drowned_control_resume antes do log positivo.
