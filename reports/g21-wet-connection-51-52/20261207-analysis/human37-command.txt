@@ -1,0 +1,1 @@
+--path "C:\Dev\sandbox-v3-dev\godot" --rendering-method gl_compatibility --script res://tests/rpl3_g21_human_rev37_wet_diag.gd

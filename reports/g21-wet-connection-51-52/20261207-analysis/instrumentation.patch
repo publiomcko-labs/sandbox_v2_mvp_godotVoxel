@@ -1,0 +1,495 @@
+diff --git a/native/src/fluids/g21_wet_route.hpp b/native/src/fluids/g21_wet_route.hpp
+index 93eb9db..c1fdcb9 100644
+--- a/native/src/fluids/g21_wet_route.hpp
++++ b/native/src/fluids/g21_wet_route.hpp
+@@ -13,35 +13,112 @@ inline bool g21_near_equal_heads(double a,double b,double epsilon=g21_equalizati
+ 
+ enum class G21WetState { Pending, Unknown, Stale, Frontier, Connected };
+ enum class G21WetEdgeState { Pending, Unknown, Blocked, Free };
++enum class G21WetEdgeReason { None, Invalid, HeightCeiling, Length, UnknownSdf, CacheBudget,
++    SdfMargin, WaterClearance, TurnWorkLimit, Free };
++inline const char* g21_wet_edge_reason_name(G21WetEdgeReason r){
++    switch(r){
++        case G21WetEdgeReason::None:return "NONE";
++        case G21WetEdgeReason::Invalid:return "INVALID";
++        case G21WetEdgeReason::HeightCeiling:return "HEIGHT_CEILING";
++        case G21WetEdgeReason::Length:return "LENGTH";
++        case G21WetEdgeReason::UnknownSdf:return "UNKNOWN_SDF";
++        case G21WetEdgeReason::CacheBudget:return "CACHE_BUDGET";
++        case G21WetEdgeReason::SdfMargin:return "SDF_MARGIN";
++        case G21WetEdgeReason::WaterClearance:return "WATER_CLEARANCE";
++        case G21WetEdgeReason::TurnWorkLimit:return "TURN_WORK_LIMIT";
++        case G21WetEdgeReason::Free:return "FREE";
++    }
++    return "UNKNOWN";
++}
++struct G21WetEdgeTrace {
++    G21WetEdgeReason reason=G21WetEdgeReason::None;
++    Vec3 point{};
++    double sdf=std::numeric_limits<double>::quiet_NaN();
++};
++struct G21WetRouteTurnTrace {
++    std::size_t edges=0,free_edges=0,blocked_edges=0,unknown_edges=0,pending_edges=0;
++    G21WetEdgeTrace first_non_free;
++};
++struct G21WetSdfSample {
++    Vec3 point{};
++    bool known=false;
++    double value=std::numeric_limits<double>::quiet_NaN();
++};
++struct G21WetTurnDiagnostic {
++    std::size_t turn=0,selected_alternative=std::numeric_limits<std::size_t>::max();
++    std::string stage,reason,state;
++    std::uint64_t revision=0,self_generation=0,other_generation=0;
++    double ceiling=0;
++    Vec3 focus{},active_focus_before{},active_focus_after{},from_before{},to_before{},from_after{},to_after{};
++    std::size_t alternative_cursor_before=0,alternative_cursor_after=0;
++    std::size_t focus_cursor_before=0,focus_cursor_after=0,focus_count=0;
++    std::size_t endpoint_probes_before=0,endpoint_probes_after=0;
++    std::size_t missing_self_before=0,missing_self_after=0,missing_other_before=0,missing_other_after=0;
++    std::size_t cache_queries=0,cache_hits=0,sdf_calls=0,route_probes=0;
++    std::size_t route_refinement_before=0,route_refinement_after=0;
++    std::size_t route_queue_before=0,route_queue_after=0;
++    int route_neighbor_before=0,route_neighbor_after=0;
++    bool selected=false,adjacent=false,deep=false,direct_before=false,direct_after=false;
++    bool endpoints_selected_before=false,endpoints_selected_after=false;
++    bool route_initialized_before=false,route_initialized_after=false;
++    bool alternative_attempted_before=false,alternative_attempted_after=false;
++    bool alternative_done_before=false,alternative_done_after=false;
++    bool simple_done_before=false,simple_done_after=false,cache_budget=false,unknown=false;
++    G21WetRouteTurnTrace route_trace;
++    std::vector<G21WetSdfSample> sdf_samples;
++    bool sdf_samples_truncated=false;
++};
+ 
+ struct G21WetSegment {
+     double travelled=0,clearance=std::numeric_limits<double>::infinity();
+     void reset(){*this=G21WetSegment{};}
+     template<class Sampler>
+     G21WetEdgeState advance(Vec3 a,Vec3 b,double ceiling,std::uint64_t rev,
+-            Sampler&& sdf,RevisionCache& cache,std::size_t& work){
++            Sampler&& sdf,RevisionCache& cache,std::size_t& work,G21WetEdgeTrace* trace=nullptr){
+         if(!a.finite()||!b.finite()||!std::isfinite(ceiling)||
+-           std::max(a.y,b.y)>=ceiling-g20_cut_margin)return G21WetEdgeState::Blocked;
++           std::max(a.y,b.y)>=ceiling-g20_cut_margin){
++            if(trace){trace->reason=G21WetEdgeReason::HeightCeiling;trace->point=a.y>b.y?a:b;}
++            return G21WetEdgeState::Blocked;
++        }
+         const double length=(b-a).norm();
+-        if(!std::isfinite(length))return G21WetEdgeState::Blocked;
++        if(!std::isfinite(length)){
++            if(trace){trace->reason=G21WetEdgeReason::Length;trace->point=a;}
++            return G21WetEdgeState::Blocked;
++        }
++        Vec3 last_point=a;
+         while(work){
+             const auto p=length>1e-12?a+(b-a)*(travelled/length):a;
++            last_point=p;
+             --work;
+             const auto d=cache.at(p,rev,sdf);
+-            if(!d)return cache.pending_unknown()?G21WetEdgeState::Unknown:G21WetEdgeState::Pending;
+-            if(!std::isfinite(*d)||*d<=g20_cut_margin)return G21WetEdgeState::Blocked;
++            if(!d){
++                if(trace){trace->reason=cache.pending_unknown()?G21WetEdgeReason::UnknownSdf:
++                    (cache.pending_budget()?G21WetEdgeReason::CacheBudget:G21WetEdgeReason::TurnWorkLimit);trace->point=p;}
++                return cache.pending_unknown()?G21WetEdgeState::Unknown:G21WetEdgeState::Pending;
++            }
++            if(!std::isfinite(*d)||*d<=g20_cut_margin){
++                if(trace){trace->reason=G21WetEdgeReason::SdfMargin;trace->point=p;trace->sdf=*d;}
++                return G21WetEdgeState::Blocked;
++            }
+             // Positive clearance and strictly submerged section; the
+             // tolerance of head equalization never changes this ceiling.
+             const double safe=std::min(*d-g20_cut_margin,ceiling-p.y-g20_cut_margin);
+-            if(safe<=1e-9)return G21WetEdgeState::Blocked;
++            if(safe<=1e-9){
++                if(trace){trace->reason=G21WetEdgeReason::WaterClearance;trace->point=p;trace->sdf=*d;}
++                return G21WetEdgeState::Blocked;
++            }
+             clearance=std::min(clearance,safe*.2);
+-            if(travelled>=length-1e-9)return G21WetEdgeState::Free;
++            if(travelled>=length-1e-9){
++                if(trace){trace->reason=G21WetEdgeReason::Free;trace->point=p;trace->sdf=*d;}
++                return G21WetEdgeState::Free;
++            }
+             // The entire linear segment is below the plane because
+             // both endpoints are. Water depth limits the section radius,
+             // not the terrain tracing step. The SDF clearance alone
+             // bounds the step, retaining the same 20% rock margin.
+             travelled=std::min(length,travelled+std::min(.025,(*d-g20_cut_margin)*.8));
+         }
++        if(trace){trace->reason=G21WetEdgeReason::TurnWorkLimit;trace->point=last_point;}
+         return G21WetEdgeState::Pending;
+     }
+ };
+@@ -64,6 +141,7 @@ struct G21WetRoute {
+     std::size_t preferred_edge=0;
+     double preferred_clearance=std::numeric_limits<double>::infinity();
+     G21WetSegment segment;
++    G21WetRouteTurnTrace diagnostic_turn;
+     std::map<Key,Key> parents;
+     std::map<Key,double> radii;
+     std::deque<Key> queue;
+@@ -110,6 +188,7 @@ struct G21WetRoute {
+     template<class Sampler>
+     G21WetState advance(std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,
+                         std::size_t work=280,bool allow_grid=true){
++        diagnostic_turn=G21WetRouteTurnTrace{};
+         if(!initialized||rev!=revision)return state=G21WetState::Stale;
+         if(state==G21WetState::Connected||state==G21WetState::Frontier||state==G21WetState::Stale)
+             return state;
+@@ -118,7 +197,18 @@ struct G21WetRoute {
+             return state=G21WetState::Frontier;
+         const auto initial=work;
+         const auto finish=[&](G21WetState s){probes+=initial-work;state=s;return s;};
+-        auto edge=[&](Vec3 a,Vec3 b){return segment.advance(a,b,ceiling,rev,sdf,cache,work);};
++        auto edge=[&](Vec3 a,Vec3 b){
++            G21WetEdgeTrace trace;
++            const auto result=segment.advance(a,b,ceiling,rev,sdf,cache,work,&trace);
++            ++diagnostic_turn.edges;
++            if(result==G21WetEdgeState::Free)++diagnostic_turn.free_edges;
++            else if(result==G21WetEdgeState::Blocked)++diagnostic_turn.blocked_edges;
++            else if(result==G21WetEdgeState::Unknown)++diagnostic_turn.unknown_edges;
++            else ++diagnostic_turn.pending_edges;
++            if(result!=G21WetEdgeState::Free&&diagnostic_turn.first_non_free.reason==G21WetEdgeReason::None)
++                diagnostic_turn.first_non_free=trace;
++            return result;
++        };
+         const auto pause=[&](G21WetEdgeState s){
+             return finish(s==G21WetEdgeState::Unknown?G21WetState::Unknown:G21WetState::Pending);
+         };
+@@ -213,6 +303,8 @@ struct G21OwnerWetWork {
+     std::vector<G21WetAlternative> alternatives;
+     std::size_t alternative_cursor=0,fast_turns=0,fallback_turns=0,fast_probes=0,fallback_probes=0;
+     std::string proof_kind="PENDING";
++    std::vector<G21WetTurnDiagnostic> diagnostic_turns;
++    mutable std::size_t diagnostic_emitted=0;
+ };
+ 
+ inline const char* g21_wet_state_name(G21WetState s){
+diff --git a/native/src/fluids/g20_reservoir_certificate.hpp b/native/src/fluids/g20_reservoir_certificate.hpp
+index 06ef933..9173aac 100644
+--- a/native/src/fluids/g20_reservoir_certificate.hpp
++++ b/native/src/fluids/g20_reservoir_certificate.hpp
+@@ -414,6 +414,7 @@ struct G21WetDiagnostic {
+     std::size_t focus_count=0,focus_cursor=0,endpoint_probes=0,missing_self=0,missing_other=0;
+     std::size_t fast_turns=0,fallback_turns=0,fast_probes=0,fallback_probes=0;
+     std::string proof_kind;
++    std::vector<G21WetTurnDiagnostic> diagnostic_turns;
+ };
+ struct G21JointCoverageCursor {
+     using Key=std::pair<int,int>;
+@@ -558,11 +559,17 @@ struct G20RuntimeCertificate {
+         d.owner_witness_cursor=wet_contact_cursor;
+         d.local_wet.clear();
+         for(const auto& [id,w]:wet_routes){
+-            d.local_wet.push_back({id,g21_wet_state_name(w.route.state),w.focus,w.route.from,w.route.to,
++            G21WetDiagnostic receipt{id,g21_wet_state_name(w.route.state),w.focus,w.route.from,w.route.to,
+                 w.ceiling,w.route.passage_upper,w.route.section_radius,w.revision,w.self_generation,
+                 w.other_generation,w.route.probes+w.prior_route_probes,w.endpoints_selected,w.route.witness,
+                 w.active_focus,w.foci.size(),w.focus_cursor,w.endpoint_probes,w.missing_self,w.missing_other,
+-                w.fast_turns,w.fallback_turns,w.fast_probes,w.fallback_probes,w.proof_kind});
++                w.fast_turns,w.fallback_turns,w.fast_probes,w.fallback_probes,w.proof_kind};
++            if(w.diagnostic_emitted<w.diagnostic_turns.size()){
++                receipt.diagnostic_turns.assign(w.diagnostic_turns.begin()+static_cast<std::ptrdiff_t>(w.diagnostic_emitted),
++                    w.diagnostic_turns.end());
++                w.diagnostic_emitted=w.diagnostic_turns.size();
++            }
++            d.local_wet.push_back(std::move(receipt));
+         }
+     }
+     std::string seed_reason="not_selected",state="PENDING_CONNECTED_BED";
+diff --git a/native/src/fluids/rpl2_basins.hpp b/native/src/fluids/rpl2_basins.hpp
+index 97853ba..5c0408d 100644
+--- a/native/src/fluids/rpl2_basins.hpp
++++ b/native/src/fluids/rpl2_basins.hpp
+@@ -496,17 +496,87 @@ inline std::optional<std::pair<Vec3,Vec3>> g21_adjacent_wet_pair(
+     return best;
+ }
+ 
++inline bool g21_wet_diagnostic_pair(const Basin& a,const Basin& b){
++    const auto near=[](const Basin& basin,double x,double z){
++        return std::hypot(basin.anchor.x-x,basin.anchor.z-z)<=4.0;
++    };
++    return (near(a,114.0,51.0)&&near(b,104.2051,41.96795))||
++        (near(b,114.0,51.0)&&near(a,104.2051,41.96795));
++}
++
+ template<class Sampler>
+ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 focus,
+         double ceiling,std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache,
+         r14::G21OwnerWetWork& w,const r14::G20Flood* flood=nullptr,
+         const r14::G20OwnerEdge* face=nullptr,const std::vector<Vec3>* saved_path=nullptr){
+     using State=r14::G21WetState;
+-    if(self.revision!=rev||other.revision!=rev)return State::Stale;
++    const bool trace_enabled=rev==37&&g21_wet_diagnostic_pair(self,other);
++    r14::G21WetTurnDiagnostic trace;
++    const auto trace_index=w.diagnostic_turns.size()+1;
++    const auto cache_queries_before=cache.queries(),cache_hits_before=cache.cache_hits();
++    if(trace_enabled){
++        trace.turn=trace_index;trace.revision=rev;trace.self_generation=self.surface_generation;
++        trace.other_generation=other.surface_generation;trace.ceiling=ceiling;trace.focus=focus;
++        trace.alternative_cursor_before=w.alternative_cursor;trace.focus_cursor_before=w.focus_cursor;
++        trace.active_focus_before=w.active_focus;trace.focus_count=w.foci.size();
++        trace.endpoint_probes_before=w.endpoint_probes;trace.missing_self_before=w.missing_self;
++        trace.missing_other_before=w.missing_other;
++    }
++    std::string stage="PRECONDITION";
++    std::string reset_reason;
++    std::size_t selected_index=std::numeric_limits<std::size_t>::max();
++    std::size_t sdf_calls=0;
++    constexpr std::size_t sample_limit=8;
++    auto observed_sdf=[&](Vec3 p,std::uint64_t sample_revision)->std::optional<double>{
++        const auto value=sdf(p,sample_revision);
++        if(trace_enabled){
++            ++sdf_calls;
++            if(trace.sdf_samples.size()<sample_limit)
++                trace.sdf_samples.push_back({p,value.has_value(),value.value_or(std::numeric_limits<double>::quiet_NaN())});
++            else trace.sdf_samples_truncated=true;
++        }
++        return value;
++    };
++    auto finish=[&](State state){
++        if(trace_enabled){
++            trace.stage=stage;trace.state=r14::g21_wet_state_name(state);
++            if(trace.reason.empty()){
++                if(state==State::Unknown||cache.pending_unknown())trace.reason="UNKNOWN_SDF";
++                else if(cache.pending_budget())trace.reason="CACHE_QUERY_BUDGET";
++                else if(stage=="ENDPOINT_SELECTION")trace.reason="NO_WET_ENDPOINT_FOR_SELECTED_ALTERNATIVE";
++                else if(stage=="ROUTE_ADVANCE"&&state==State::Pending)trace.reason="ROUTE_SEARCH_CONTINUES";
++                else trace.reason=r14::g21_wet_state_name(state);
++            }
++            trace.alternative_cursor_after=w.alternative_cursor;trace.focus_cursor_after=w.focus_cursor;
++            trace.active_focus_after=w.active_focus;trace.focus_count=w.foci.size();
++            trace.endpoint_probes_after=w.endpoint_probes;trace.missing_self_after=w.missing_self;
++            trace.missing_other_after=w.missing_other;trace.cache_queries=cache.queries()-cache_queries_before;
++            trace.cache_hits=cache.cache_hits()-cache_hits_before;trace.sdf_calls=sdf_calls;
++            if(selected_index<w.alternatives.size()){
++                const auto& selected=w.alternatives[selected_index];
++                trace.alternative_attempted_after=selected.attempted;trace.alternative_done_after=selected.done;
++                trace.endpoints_selected_after=selected.route.initialized;
++                trace.route_initialized_after=selected.route.initialized;trace.route_probes=selected.route.probes;
++                trace.from_after=selected.route.from;trace.to_after=selected.route.to;
++                trace.route_refinement_after=static_cast<std::size_t>(std::max(0,selected.route.refinement));
++                trace.route_queue_after=selected.route.queue.size();trace.route_neighbor_after=selected.route.neighbor;
++                trace.direct_after=selected.route.direct;trace.simple_done_after=selected.route.simple_done;
++                trace.route_trace=selected.route.diagnostic_turn;
++            }
++            trace.cache_budget=cache.pending_budget();trace.unknown=cache.pending_unknown();
++            w.diagnostic_turns.push_back(std::move(trace));
++        }
++        return state;
++    };
++    if(self.revision!=rev||other.revision!=rev)return finish(State::Stale);
+     const bool changed=w.revision!=rev||w.self_generation!=self.surface_generation||
+         w.other_generation!=other.surface_generation||ceiling<w.ceiling-1e-9||
+         (focus-w.focus).norm()>.05||
+         (w.route.state==State::Frontier&&ceiling>w.ceiling+1e-6);
++    if(trace_enabled&&changed){
++        reset_reason="revision_or_generation_or_ceiling_or_focus_changed";
++        trace.reason="WORK_RESET:"+reset_reason;
++    }
+     std::vector<Vec3> transient_path;
+     if(!saved_path&&flood&&face&&!flood->levels.empty()&&flood->contains_cell(face->edge.first)){
+         transient_path=flood->path(face->edge);saved_path=&transient_path;
+@@ -530,10 +600,14 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
+             r14::G21WetAlternative z;z.focus=i;w.alternatives.push_back(std::move(z));
+         }
+     }
+-    if(w.route.state==State::Connected||w.route.state==State::Frontier)return w.route.state;
+-    if(w.alternatives.empty())return w.route.state=State::Frontier;
++    if(w.route.state==State::Connected||w.route.state==State::Frontier)return finish(w.route.state);
++    if(w.alternatives.empty()){
++        stage="FOCUS_GENERATION";trace.reason="NO_ALTERNATIVES";
++        return finish(w.route.state=State::Frontier);
++    }
+     // Every focus gets a short direct/parent-chain turn before any
+     // grid search. Round-robin persists every segment and grid cursor.
++    stage="ALTERNATIVE_SELECTION";
+     const auto n=w.alternatives.size();
+     const bool first_pass=std::any_of(w.alternatives.begin(),w.alternatives.end(),
+         [](const auto& a){return !a.attempted&&!a.done;});
+@@ -547,11 +621,22 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
+         chosen=i;break;
+     }
+     if(!chosen){
++        trace.reason="NO_ELIGIBLE_ALTERNATIVE_AT_CURSOR";
+         if(std::all_of(w.alternatives.begin(),w.alternatives.end(),[](const auto& a){return a.done;}))
+-            return w.route.state=State::Frontier;
+-        return w.route.state=State::Pending;
++            return finish(w.route.state=State::Frontier);
++        return finish(w.route.state=State::Pending);
+     }
++    selected_index=*chosen;
+     auto& a=w.alternatives[*chosen];
++    if(trace_enabled){
++        trace.selected=true;trace.selected_alternative=*chosen;trace.adjacent=a.adjacent;trace.deep=a.deep;
++        trace.alternative_attempted_before=a.attempted;trace.alternative_done_before=a.done;
++        trace.endpoints_selected_before=a.route.initialized;trace.route_initialized_before=a.route.initialized;
++        trace.from_before=a.route.from;trace.to_before=a.route.to;trace.route_probes=a.route.probes;
++        trace.route_refinement_before=static_cast<std::size_t>(std::max(0,a.route.refinement));
++        trace.route_queue_before=a.route.queue.size();trace.route_neighbor_before=a.route.neighbor;
++        trace.direct_before=a.route.direct;trace.simple_done_before=a.route.simple_done;
++    }
+     w.alternative_cursor=(*chosen+1)%n;a.attempted=true;
+     w.focus_cursor=a.focus;w.active_focus=w.foci[a.focus];
+     const double wet_ceiling=w.ceiling; // immutable lower ceiling for this receipt
+@@ -560,26 +645,38 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
+         w.route.probes=a.route.probes;w.route.ceiling=wet_ceiling;
+         w.endpoints_selected=a.route.initialized;
+         w.prior_route_probes=w.fast_probes+w.fallback_probes-a.route.probes;
++        if(trace_enabled){
++            trace.endpoints_selected_after=a.route.initialized;trace.route_initialized_after=a.route.initialized;
++            trace.alternative_attempted_after=a.attempted;trace.alternative_done_after=a.done;
++            trace.from_after=a.route.from;trace.to_after=a.route.to;trace.route_probes=a.route.probes;
++            trace.route_refinement_after=static_cast<std::size_t>(std::max(0,a.route.refinement));
++            trace.route_queue_after=a.route.queue.size();trace.route_neighbor_after=a.route.neighbor;
++            trace.direct_after=a.route.direct;trace.simple_done_after=a.route.simple_done;
++            trace.route_trace=a.route.diagnostic_turn;
++        }
+         return state;
+     };
++    stage="ENDPOINT_SELECTION";
+     if(!a.route.initialized){
+         if(a.adjacent&&!a.self){
+             const auto pair=g21_adjacent_wet_pair(self,other,w.active_focus,wet_ceiling,a.deep);
+-            if(!pair){a.done=true;return snapshot(State::Pending);}
++            if(!pair){a.done=true;trace.reason="ADJACENT_PAIR_NOT_FOUND";return finish(snapshot(State::Pending));}
+             a.self=pair->first;a.other=pair->second;
+         }
+         if(!a.self){
+-            a.self=g21_owner_wet_point(self,w.active_focus,wet_ceiling,rev,sdf,cache,&w.endpoint_probes,a.deep);
+-            if(cache.pending_unknown()||cache.pending_budget())return snapshot(cache.pending_unknown()?State::Unknown:State::Pending);
++            a.self=g21_owner_wet_point(self,w.active_focus,wet_ceiling,rev,observed_sdf,cache,&w.endpoint_probes,a.deep);
++            if(cache.pending_unknown()||cache.pending_budget())return finish(snapshot(cache.pending_unknown()?State::Unknown:State::Pending));
+         }
+         if(!a.other){
+-            a.other=g21_owner_wet_point(other,w.active_focus,wet_ceiling,rev,sdf,cache,&w.endpoint_probes,a.deep);
+-            if(cache.pending_unknown()||cache.pending_budget())return snapshot(cache.pending_unknown()?State::Unknown:State::Pending);
++            a.other=g21_owner_wet_point(other,w.active_focus,wet_ceiling,rev,observed_sdf,cache,&w.endpoint_probes,a.deep);
++            if(cache.pending_unknown()||cache.pending_budget())return finish(snapshot(cache.pending_unknown()?State::Unknown:State::Pending));
+         }
+         if(!a.self||!a.other){
+             if(!a.self)++w.missing_self;
+             if(!a.other)++w.missing_other;
+-            a.done=true;return snapshot(State::Pending);
++            a.done=true;trace.reason=std::string("MISSING_WET_ENDPOINT:self=")+(a.self?"present":"absent")+
++                ",other="+(a.other?"present":"absent");
++            return finish(snapshot(State::Pending));
+         }
+         std::vector<Vec3> preferred;
+         if(!a.adjacent&&saved_path)for(const auto& p:*saved_path){
+@@ -596,29 +693,41 @@ r14::G21WetState g21_local_owner_wet(const Basin& self,const Basin& other,Vec3 f
+             preferred={{a.self->x,y,a.self->z},{a.other->x,y,a.other->z}};
+         }
+         a.route.start(*a.self,*a.other,wet_ceiling,rev,std::move(preferred));
++        if(trace_enabled){trace.from_after=a.route.from;trace.to_after=a.route.to;trace.route_initialized_after=true;}
+     }
+     // Complete all simple alternatives before opening a 3D grid,
+     // including partially progressed direct/parent segments.
++    stage="ROUTE_ADVANCE";
+     const bool simple_left=std::any_of(w.alternatives.begin(),w.alternatives.end(),
+         [](const auto& x){return !x.done&&!x.route.simple_done;});
+     const bool fallback=!a.adjacent&&!first_pass&&a.route.simple_done&&(!simple_left||w.fast_turns>=2*n);
+     // At most four grids retain working memory. A pending UNKNOWN on
+     // one alternative does not prevent another from receiving a turn.
+     const auto before=a.route.probes;
+-    const auto state=a.route.advance(rev,sdf,cache,fallback?280:96,fallback);
++    const auto query_before=cache.queries(),hit_before=cache.cache_hits();
++    const auto state=a.route.advance(rev,observed_sdf,cache,fallback?280:96,fallback);
+     const auto delta=a.route.probes-before;
++    if(trace_enabled){
++        trace.route_probes=delta;trace.cache_queries=cache.queries()-query_before;
++        trace.cache_hits=cache.cache_hits()-hit_before;trace.sdf_calls=sdf_calls;
++        if(state==State::Pending&&delta>=(fallback?280u:96u))trace.reason="PER_TURN_ROUTE_WORK_LIMIT";
++        else if(state==State::Pending&&cache.pending_budget())trace.reason="CACHE_QUERY_BUDGET";
++        else if(state==State::Pending&&cache.pending_unknown())trace.reason="UNKNOWN_SDF";
++        else trace.reason=r14::g21_wet_edge_reason_name(a.route.diagnostic_turn.first_non_free.reason);
++    }
+     if(fallback){++w.fallback_turns;w.fallback_probes+=delta;}
+     else{++w.fast_turns;w.fast_probes+=delta;}
+     if(state==State::Connected){
+         w.proof_kind=fallback?"LOCAL_GRID":"LOCAL_SEGMENT";
+         w.prior_route_probes=w.fast_probes+w.fallback_probes-a.route.probes;
++        if(trace_enabled)snapshot(state);
+         w.route=std::move(a.route);w.endpoints_selected=true;
+-        w.alternatives.clear();return State::Connected;
++        w.alternatives.clear();return finish(State::Connected);
+     }
+     if(state==State::Frontier||(a.adjacent&&a.route.simple_done)){
+         a.done=true;a.route.parents.clear();a.route.radii.clear();a.route.queue.clear();
+     }
+-    return snapshot(state==State::Unknown?State::Unknown:State::Pending);
++    return finish(snapshot(state==State::Unknown?State::Unknown:State::Pending));
+ }
+ 
+ // Joint work remains private until the existing coverage and mass guards
+--- a/native/src/v3_world_session.cpp
++++ b/native/src/v3_world_session.cpp
+@@ -657,7 +657,65 @@
+         e["fast_probes"]=static_cast<int64_t>(w.fast_probes);e["fallback_probes"]=static_cast<int64_t>(w.fallback_probes);
+         e["proof_kind"]=String::utf8(w.proof_kind.c_str());
+         Array path;for(const auto& p:w.path)path.push_back(Vector3(p.x,p.y,p.z));
+-        e["path"]=path;wet_receipts.push_back(e);
++        e["path"]=path;
++        Array wet_turns;
++        for(const auto& t:w.diagnostic_turns){
++            Dictionary q;
++            q["turn"]=static_cast<int64_t>(t.turn);q["stage"]=String::utf8(t.stage.c_str());
++            q["reason"]=String::utf8(t.reason.c_str());q["state"]=String::utf8(t.state.c_str());
++            q["revision"]=static_cast<int64_t>(t.revision);
++            q["self_generation"]=static_cast<int64_t>(t.self_generation);
++            q["other_generation"]=static_cast<int64_t>(t.other_generation);q["ceiling_m"]=t.ceiling;
++            q["focus"]=Vector3(t.focus.x,t.focus.y,t.focus.z);
++            q["active_focus_before"]=Vector3(t.active_focus_before.x,t.active_focus_before.y,t.active_focus_before.z);
++            q["active_focus_after"]=Vector3(t.active_focus_after.x,t.active_focus_after.y,t.active_focus_after.z);
++            q["selected_alternative"]=static_cast<int64_t>(t.selected_alternative);
++            q["selected"]=t.selected;q["adjacent"]=t.adjacent;q["deep"]=t.deep;
++            q["alternative_cursor_before"]=static_cast<int64_t>(t.alternative_cursor_before);
++            q["alternative_cursor_after"]=static_cast<int64_t>(t.alternative_cursor_after);
++            q["focus_cursor_before"]=static_cast<int64_t>(t.focus_cursor_before);
++            q["focus_cursor_after"]=static_cast<int64_t>(t.focus_cursor_after);
++            q["focus_count"]=static_cast<int64_t>(t.focus_count);
++            q["endpoints_selected_before"]=t.endpoints_selected_before;
++            q["endpoints_selected_after"]=t.endpoints_selected_after;
++            q["from_before"]=Vector3(t.from_before.x,t.from_before.y,t.from_before.z);
++            q["to_before"]=Vector3(t.to_before.x,t.to_before.y,t.to_before.z);
++            q["from_after"]=Vector3(t.from_after.x,t.from_after.y,t.from_after.z);
++            q["to_after"]=Vector3(t.to_after.x,t.to_after.y,t.to_after.z);
++            q["endpoint_probes_before"]=static_cast<int64_t>(t.endpoint_probes_before);
++            q["endpoint_probes_after"]=static_cast<int64_t>(t.endpoint_probes_after);
++            q["missing_self_before"]=static_cast<int64_t>(t.missing_self_before);
++            q["missing_self_after"]=static_cast<int64_t>(t.missing_self_after);
++            q["missing_other_before"]=static_cast<int64_t>(t.missing_other_before);
++            q["missing_other_after"]=static_cast<int64_t>(t.missing_other_after);
++            q["cache_queries"]=static_cast<int64_t>(t.cache_queries);q["cache_hits"]=static_cast<int64_t>(t.cache_hits);
++            q["sdf_calls"]=static_cast<int64_t>(t.sdf_calls);q["route_probes"]=static_cast<int64_t>(t.route_probes);
++            q["cache_budget"]=t.cache_budget;q["unknown"]=t.unknown;
++            q["route_refinement_before"]=static_cast<int64_t>(t.route_refinement_before);
++            q["route_refinement_after"]=static_cast<int64_t>(t.route_refinement_after);
++            q["route_queue_before"]=static_cast<int64_t>(t.route_queue_before);
++            q["route_queue_after"]=static_cast<int64_t>(t.route_queue_after);
++            q["route_neighbor_before"]=t.route_neighbor_before;q["route_neighbor_after"]=t.route_neighbor_after;
++            q["direct_before"]=t.direct_before;q["direct_after"]=t.direct_after;
++            q["simple_done_before"]=t.simple_done_before;q["simple_done_after"]=t.simple_done_after;
++            q["route_edges"]=static_cast<int64_t>(t.route_trace.edges);
++            q["route_free_edges"]=static_cast<int64_t>(t.route_trace.free_edges);
++            q["route_blocked_edges"]=static_cast<int64_t>(t.route_trace.blocked_edges);
++            q["route_unknown_edges"]=static_cast<int64_t>(t.route_trace.unknown_edges);
++            q["route_pending_edges"]=static_cast<int64_t>(t.route_trace.pending_edges);
++            q["first_non_free_reason"]=String::utf8(r14::g21_wet_edge_reason_name(t.route_trace.first_non_free.reason));
++            q["first_non_free_point"]=Vector3(t.route_trace.first_non_free.point.x,
++                t.route_trace.first_non_free.point.y,t.route_trace.first_non_free.point.z);
++            q["first_non_free_sdf"]=t.route_trace.first_non_free.sdf;
++            Array samples;
++            for(const auto& s:t.sdf_samples){
++                Dictionary z;z["point"]=Vector3(s.point.x,s.point.y,s.point.z);z["known"]=s.known;
++                z["value"]=s.value;samples.push_back(z);
++            }
++            q["sdf_samples"]=samples;q["sdf_samples_truncated"]=t.sdf_samples_truncated;
++            wet_turns.push_back(q);
++        }
++        e["diagnostic_turns"]=wet_turns;wet_receipts.push_back(e);
+     }
+     d["local_wet_receipts"]=wet_receipts;
+     if(cut.joint){

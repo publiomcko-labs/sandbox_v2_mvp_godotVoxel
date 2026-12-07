@@ -1,0 +1,16 @@
+Reference checkout before diagnostic: branch exp/v3-reservoir-parcels, local HEAD cf872684ae2d448d1c4a9640dc1563418549321e, remote branch HEAD 8ee950ca6eade99a125b4ac973e10451af69b8e7.
+
+Diagnostic Native build (official bootstrap/compile path):
+powershell -NoProfile -ExecutionPolicy Bypass -File reports/g21-owner99-recovery/20261207-flow-capture/build-diagnostic.ps1
+
+Single complementary Human37:
+powershell -NoProfile -ExecutionPolicy Bypass -File reports/g21-wet-connection-51-52/20261207-human37-diagnostic/capture-human37-wet-diagnostic.ps1
+Godot arguments: --path "C:\Dev\sandbox-v3-dev\godot" --rendering-method gl_compatibility --script res://tests/rpl3_g21_human_rev37_wet_diag.gd
+Fixture docs/fixtures/rpl3_human_20261204_rev37_edits.json; seed 20261119; 37 edits; scale 10; horizon 282.75 s.
+
+Production-route CPU focal:
+powershell -NoProfile -ExecutionPolicy Bypass -File reports/g21-wet-connection-51-52/20261207-analysis/run-focal.ps1
+Compile line: cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src reports\g21-wet-connection-51-52\20261207-analysis\owner_wet_ceiling_focal.cpp /Fe:reports\g21-wet-connection-51-52\20261207-analysis\owner_wet_ceiling_focal.exe
+
+Extract compact timeline and hashes:
+python reports/g21-wet-connection-51-52/20261207-analysis/extract-wet-route.py

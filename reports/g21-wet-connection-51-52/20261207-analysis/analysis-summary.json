@@ -1,0 +1,232 @@
+{
+  "status": "HOLD_ORCHESTRATOR_REVIEW",
+  "classification": "FIRST_DEMONSTRATED_VETO_IS_WET_CEILING_ON_THE_PREVIOUSLY_CONNECTED_SEGMENT; CURRENT_PENDING_ALTERNATIVE_FAILURES_NOT_FULLY_CLASSIFIED",
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "text_hash_policy": "SHA256 after CRLF-to-LF normalization for text artifacts; gzip artifacts use raw bytes.",
+  "captures": {
+    "published_pending": {
+      "metadata": "reports/g21-owner99-recovery/20261207-flow-capture/metadata.json",
+      "sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C",
+      "f9": "reports/g21-owner99-recovery/20261207-flow-capture/rpl2-2026-12-07 11-25-38.json",
+      "f9_sha256": "E2E83768AD63F1197496D0CA7C5949AC88F7022C3AB7EDA728EBCCB058A48CD7",
+      "milestones_sha256": "326AF7A4E54635F084C94A13BD1ED0AD70F94CC23FB0C221EC013FB1DFE8FB81",
+      "raw_trace_sha256": "13DE22A85A65E6823EA6A3F51E235D40D3B8ACB8EB5A779318936FE6CE35EE87",
+      "milestones_original_windows_file_sha256": "1B8C0C19205C30BFCB4CC5B981F79963574EC6254C81C395925F64B9FF335CC3",
+      "raw_trace_original_windows_file_sha256": "71F129B689C22BD8062D20C7A0FCD531B812ED64E6488D4049BF0D5117A43E2A",
+      "row_count": 36,
+      "horizon_s": 282.75000000003
+    },
+    "complementary_human37": {
+      "metadata": "reports/g21-wet-connection-51-52/20261207-analysis/complementary-metadata.json.gz",
+      "sha256": "ACC3A2DAB6AB6F38A577C2A15A78F7D732FA6822DCE962749CD8000F17B25A91",
+      "gzip_artifact": "reports/g21-wet-connection-51-52/20261207-analysis/complementary-metadata.json.gz",
+      "gzip_sha256": "C133AC05A27933848E5D557EEC6FB67DDE1BA3E4D6E76A1478CBBBB6A82B920D",
+      "f9": "reports/g21-wet-connection-51-52/20261207-analysis/complementary-f9.json",
+      "f9_sha256": "0E599FB2105744234858E9CFFA65ECEE5A74B2FAC4E16E1E141E4FAA085E3837",
+      "stdout_sha256": "4FA85DE2B0787F13A92E998438BB304FDDEE8EA6523F2141AE9D17E51B938A2A",
+      "stderr_sha256": "CBFC3E158F8CF5DDA984BB4271788EE6F7010C0EEF67FFBB6C0BC0F830DF650D",
+      "row_count": 35,
+      "horizon_s": 282.75000000003,
+      "reason": "OWNER_RECOVERY_ORIGINAL_HORIZON",
+      "turn_detail_rows": 0,
+      "runtime_source_sha": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+      "diagnostic_native_sha256": "B1F8F3D8B8B609F3FB29FC6290BAC12970FC32D8515B177D03F90631C74A27EF",
+      "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+      "fixture_sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+      "seed": 20261119,
+      "edits": 37,
+      "scale": 10,
+      "diagnostic_instrumentation_patch_sha256": "103D60A1C9846C68E581DC8D7BD4C3DB954F6BDAE77220E50816EA3CC201FFAF",
+      "diagnostic_harness_sha256": "42A2538915F947595124E43E5F4580BFE6E2D278A6082A81ECE54BF513E72E8A",
+      "capture_script_sha256": "0846D8E9C69C80FD0059B249056A47347F247FAC164591A93C43D2175A5DBB8E"
+    },
+    "candidate10x_reference": {
+      "metadata": "reports/g21-wet-connection-51-52/20261207-analysis/candidate10x-metadata.json.gz",
+      "metadata_sha256": "5AD874D1018ED503EC082952E983E4F3A74E37D572992256BD8589EDEE591A83",
+      "metadata_gzip_sha256": "D36346DBDABC2D0F28CC11DC9AF7B8860907E3B0576DECB65D8DD831B745E86E",
+      "row_count": 35,
+      "f9": "reports/g21-wet-connection-51-52/20261207-analysis/candidate10x-f9.json",
+      "f9_sha256": "FCE80625001E0B09CA7F4CD0E5793ADD799AEE688557B2E253C1EAEB7205613D"
+    }
+  },
+  "physical_mapping": {
+    "published_self": {
+      "id": "rpl:basin:51",
+      "center_xz": [
+        113.9321,
+        50.8474
+      ]
+    },
+    "complement_self": {
+      "id": "rpl:basin:99",
+      "center_xz": [
+        114.1049,
+        50.88719
+      ]
+    },
+    "self_xz_distance_m": 0.17732197861516788,
+    "published_neighbor": {
+      "id": "rpl:basin:52",
+      "center_xz": [
+        104.2051,
+        41.96795
+      ]
+    },
+    "complement_neighbor": {
+      "id": "rpl:basin:100",
+      "center_xz": [
+        104.2051,
+        41.96794
+      ]
+    },
+    "neighbor_xz_distance_m": 1.0000000003174137e-05,
+    "shared_boundary_witness_xz": [
+      103.4551,
+      43.46795
+    ],
+    "published_feed_l": {
+      "rpl:basin:52:overflow:0": 46974,
+      "rpl:basin:15:overflow:0": 27755,
+      "rpl:lake-opening:2": 9268
+    },
+    "complement_feed_l": {
+      "rpl:basin:100:overflow:0": 48969,
+      "rpl:basin:43:overflow:0": 25994,
+      "rpl:lake-opening:2": 9278
+    }
+  },
+  "published_pending_summary": {
+    "receipts": 36,
+    "first_sim_s": 247.600000000022,
+    "last_sim_s": 282.75000000003,
+    "last_state": "PENDING_BUDGET",
+    "last_focus_cursor": 8,
+    "last_focus_count": 17,
+    "last_fast_turns": 70,
+    "last_fast_probes": 4225,
+    "last_fallback_turns": 587,
+    "last_fallback_probes": 163271,
+    "last_local_wet_probes": 167496,
+    "last_whole_basin_sdf_queries": 302802,
+    "last_whole_basin_cache_hits": 521848,
+    "state_counts": {
+      "PENDING_BUDGET": 36
+    },
+    "observed_unknown_receipts": 0
+  },
+  "complementary_result": {
+    "receipt_rows": 35,
+    "turn_detail_rows": 0,
+    "first_connected": {
+      "capture": "one_complementary_human37_spatial_99_100",
+      "sim_s": 252.800000000023,
+      "revision": 37,
+      "owner": "rpl:basin:99",
+      "owner_center": [
+        114.1049,
+        -1.939398,
+        50.88719
+      ],
+      "owner_mass_l": 84241,
+      "owner_capacity_l": 84241,
+      "owner_head_m": -1.93939811814561,
+      "owner_generation": 7,
+      "neighbor": "rpl:basin:100",
+      "neighbor_center": [
+        104.2051,
+        -1.938272,
+        41.96794
+      ],
+      "neighbor_head_m": -1.93827237399334,
+      "neighbor_generation": 9,
+      "wet_ceiling_m": -1.93939811814561,
+      "witness_focus": [
+        103.4551,
+        -1.939297,
+        43.46794
+      ],
+      "active_focus": [
+        103.4551,
+        -1.939398,
+        43.84294
+      ],
+      "focus_count": 18,
+      "focus_cursor": 1,
+      "endpoints_selected": true,
+      "from": [
+        103.9799,
+        -1.940904,
+        44.13719
+      ],
+      "to": [
+        103.4551,
+        -1.940904,
+        43.46794
+      ],
+      "missing_self": 10,
+      "missing_other": 18,
+      "endpoint_probes": 274,
+      "fast_turns": 26,
+      "fast_probes": 1922,
+      "fallback_turns": 0,
+      "fallback_probes": 0,
+      "local_wet_probes_cumulative": 1922,
+      "whole_basin_sdf_queries": 329026,
+      "whole_basin_cache_hits": 591447,
+      "state": "WET_CONNECTED",
+      "proof_kind": "LOCAL_SEGMENT",
+      "passage_upper_m": -1.94090401242428,
+      "section_radius_lower_m": 0.000101178855735262,
+      "path": [
+        [
+          103.9799,
+          -1.940904,
+          44.13719
+        ],
+        [
+          103.4551,
+          -1.940904,
+          43.46794
+        ]
+      ],
+      "diagnostic_turns": []
+    },
+    "final_state": "WET_CONNECTED",
+    "fresh_owner_ids_differ_from_published_capture": true,
+    "turn_trace_not_armed": "The diagnostic gate compared Basin.anchor with the owner-center coordinates. In the F9, the basin99 certificate anchor x/z is the basin100 anchor, not the basin99 physical center, so the predicate did not arm. Receipts contain no detailed turn rows. No second Human37 was run.",
+    "ownership_anchor_example": {
+      "owner99_center": "(114.1049, -1.939398, 50.88719)",
+      "owner99_serialized_certificate_anchor": "(104.2051, -4.655422, 41.96794)",
+      "neighbor100_center": "(104.2051, -1.938272, 41.96794)",
+      "interpretation": "The anchor-based matcher used the neighbor-domain x/z instead of the owner99 physical center, so it did not arm."
+    }
+  },
+  "ceiling_gate_focal": {
+    "known_path_from": [
+      103.9799,
+      -1.94090401242428,
+      44.13719
+    ],
+    "known_path_to": [
+      103.4551,
+      -1.94090401242428,
+      43.46794
+    ],
+    "passage_y_m": -1.94090401242428,
+    "sdf_margin_m": 0.001,
+    "higher_ceiling_m": -1.93939811814561,
+    "higher_clearance_after_margin_m": 0.0005058942786702048,
+    "lower_pending_ceiling_m": -1.94132284450419,
+    "required_path_y_below_m": -1.9423228445041898,
+    "violation_m": 0.001418832079909782,
+    "higher_ceiling_production_result": "FREE; 35 SDF calls",
+    "lower_ceiling_production_result": "BLOCKED by height gate before SDF; 0 SDF calls",
+    "focal_output": "G21_OWNER_WET_CEILING_FOCAL_PASS old_state=FREE old_ceiling_m=-1.9393981181456099 old_passage_m=-1.94090401242428 old_clearance_m=0.00010117885573401892 old_sdf_calls=35 current_state=BLOCKED current_ceiling_m=-1.9413228445041899 required_below_m=-1.9423228445041898 violation_m=0.001418832079909782 current_sdf_calls=0"
+  },
+  "interpretation": [
+    "The published 51->52 proof advances across focuses and keeps cumulative counters monotonic; the receipts do not show a work reset.",
+    "PENDING_BUDGET is a per-turn continuation state here. Fallback probe growth is consistent with repeated 280-work slices, not a single exhausted global budget.",
+    "The one complementary Human37 reaches the same spatial pair under IDs 99->100 and proves a local segment at the higher ceiling. Its turn-level diagnostic array is empty because the spatial gate used the ownership anchor rather than the physical center; this is an instrumentation miss, not evidence of no work.",
+    "The first confirmed veto on the previously connected segment at the lower published water level is the strict wet-ceiling check in G21WetSegment::advance, before SDF. This does not prove every alternative route in the published capture failed for the same reason; per-turn failure causes for its 3D alternatives remain unobserved."
+  ]
+}

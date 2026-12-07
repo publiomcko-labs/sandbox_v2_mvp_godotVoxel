@@ -1,0 +1,126 @@
+{
+  "status": "HOLD_ORCHESTRATOR_REVIEW",
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "files": [
+    {
+      "path": "analysis-summary.json",
+      "size_bytes": 9860,
+      "sha256": "F18ABC6A66BCC9EC3AB755EC9CE0EBCA66FF507C780B75E4D5FEB8C17449D8FA",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "candidate10x-f9.json",
+      "size_bytes": 383705,
+      "sha256": "FCE80625001E0B09CA7F4CD0E5793ADD799AEE688557B2E253C1EAEB7205613D",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "candidate10x-metadata.json.gz",
+      "size_bytes": 2503027,
+      "sha256": "D36346DBDABC2D0F28CC11DC9AF7B8860907E3B0576DECB65D8DD831B745E86E",
+      "hash_policy": "raw"
+    },
+    {
+      "path": "command.txt",
+      "size_bytes": 225,
+      "sha256": "FD1ACA8B5DF111CEDF6C5A58BB55F25390E81FE078675D002C8A2ECEA1C6A169",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "commands.txt",
+      "size_bytes": 1306,
+      "sha256": "ACFDCD96CFCAEC53021FEEB307F7C7EC69663386867E1CBB38DC6A891DFD535E",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "complementary-f9.json",
+      "size_bytes": 382856,
+      "sha256": "0E599FB2105744234858E9CFFA65ECEE5A74B2FAC4E16E1E141E4FAA085E3837",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "complementary-metadata.json.gz",
+      "size_bytes": 1550290,
+      "sha256": "C133AC05A27933848E5D557EEC6FB67DDE1BA3E4D6E76A1478CBBBB6A82B920D",
+      "hash_policy": "raw"
+    },
+    {
+      "path": "extract-wet-route.py",
+      "size_bytes": 14556,
+      "sha256": "69BE346E9519AF9DE0D3E16C6E7A5903B8F34749E457A448FFD8B5F031CA4133",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "focal-output.txt",
+      "size_bytes": 644,
+      "sha256": "7FFEB75E7F35479524F07B7FDC140A551444641DD2381197CA6C847651F5EF5F",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-capture-script.ps1",
+      "size_bytes": 4320,
+      "sha256": "0846D8E9C69C80FD0059B249056A47347F247FAC164591A93C43D2175A5DBB8E",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-command.txt",
+      "size_bytes": 128,
+      "sha256": "FA8EA8CF3D5981D953E7A82FB96228EBE5530B6B8A913ECEF47A5F1FE64019D7",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-diagnostic-harness.gd",
+      "size_bytes": 47761,
+      "sha256": "42A2538915F947595124E43E5F4580BFE6E2D278A6082A81ECE54BF513E72E8A",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-execution-summary.json",
+      "size_bytes": 890,
+      "sha256": "ED379C536ED6BF16FEC1657DEBD495CDFA34578F1C94828FD38EE98607EEAA05",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-stderr.txt",
+      "size_bytes": 323,
+      "sha256": "CBFC3E158F8CF5DDA984BB4271788EE6F7010C0EEF67FFBB6C0BC0F830DF650D",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "human37-stdout.txt",
+      "size_bytes": 16923,
+      "sha256": "4FA85DE2B0787F13A92E998438BB304FDDEE8EA6523F2141AE9D17E51B938A2A",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "instrumentation.patch",
+      "size_bytes": 30743,
+      "sha256": "103D60A1C9846C68E581DC8D7BD4C3DB954F6BDAE77220E50816EA3CC201FFAF",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "owner_wet_ceiling_focal.cpp",
+      "size_bytes": 3071,
+      "sha256": "8882002C56E6957A8670D5DF58434CB7BE8ED1C7B56B8C6B2005CA0F1CE510C1",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "report.md",
+      "size_bytes": 5789,
+      "sha256": "EB3327F4E46600867AFE71A72B251CE21E44AE1EE868863C851C951D306B7D0A",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "run-focal.ps1",
+      "size_bytes": 1562,
+      "sha256": "844ED315B2BAC7E5565CD84B4F40A662C012DCA7EAE0AD1D66D8B7279BCB1D6A",
+      "hash_policy": "CRLF-to-LF normalized text"
+    },
+    {
+      "path": "wet-route-timeline.jsonl",
+      "size_bytes": 112630,
+      "sha256": "1E967485A01A1A170A6C40523CCB9525D0670E6C0F96B2D5900756AA1A7790C4",
+      "hash_policy": "CRLF-to-LF normalized text"
+    }
+  ]
+}
