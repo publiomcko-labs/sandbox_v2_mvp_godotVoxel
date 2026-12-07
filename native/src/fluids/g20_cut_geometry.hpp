@@ -1072,12 +1072,31 @@ struct G20Geometry {
     std::size_t expansions=0,trial_starts=0,frontier_expansions=0;
     std::size_t exterior_radius_rechecks=0;
     bool initialized=false,allow_local_partition=false;
+    // Installed non-virtual owners may measure exclusive local bands without
+    // turning an unresolved owner face into a physical closure or a spill.
+    bool independent_owner_growth=false,independent_contact_seen=false;
     CutVerdict last=CutVerdict::CpuDebt;
     void initialize(Vec3 anchor,double floor,std::uint64_t rev,double spacing=g20_horizontal_spacing){
         *this=G20Geometry{};initialized=true;revision=rev;
         closed.anchor=anchor;closed.bottom=floor;closed.spacing=spacing;
         retained.bottom_m=floor;retained.top_m=floor;retained.spill_head_m=floor;
         retained.capacity.push_back({floor,0});
+    }
+    // Opt in only from an installed retained prefix. Preserve physical-open
+    // evidence; remove the owner bracket, which is not a hydraulic ceiling.
+    bool enable_independent_owner_growth(){
+        if(!initialized||closed.tiled||closed.joint_horizon()||retained.physical_sill||
+           retained.capacity.size()<2)return false;
+        independent_owner_growth=true;
+        if(search.owner_cm>=0){
+            const int contact=search.owner_cm;
+            search.owner_cm=-1;
+            search.target_cm=std::max(search.retained_cm()+1,contact);
+            if(search.bracketed())search.target_cm=std::min(search.target_cm,search.open_cm);
+            active_cm=0;trial=G20Flood{};parked_frontier.reset();parked_cm=0;
+            search.frontier_hint_cm=-1;
+        }
+        return true;
     }
     // Geometry ownership changes do not imply a terrain edit. Restore the
     // actual lower connected cut before discarding any uncommitted mouth
@@ -1273,6 +1292,7 @@ struct G20Geometry {
         if(!flooded)return pause(g20_debt(cache));
         if(!trial.owner_frontier.empty()){
             if(owner_exterior.index<trial.owner_frontier.size())return pause(g20_debt(cache));
+            if(!volume.prepared){
             // Every other front was investigated. The disputed edge is
             // neither a rock wall nor a physical open cut. Find the last
             // disjoint lower prefix without authorizing a fictitious sill.
@@ -1306,7 +1326,16 @@ struct G20Geometry {
             std::stable_sort(unresolved_witnesses.begin()+1,unresolved_witnesses.end(),
                 [](const auto& a,const auto& b){return a.face.receipt.target.y<b.face.receipt.target.y;});
             ++owner_contact_cuts;
-            last=CutVerdict::OwnerContact;search.observe(last);active_cm=0;return last;
+            }
+            // The flood already excluded every disputed prism. Only an
+            // installed independent prefix may proceed to measured volume;
+            // the ordinary formation and joint-survey paths retain their
+            // existing contact bracket and merge semantics.
+            if(!independent_owner_growth||trial.tiled||trial.joint_horizon()||
+               trial.node_count()==0||retained.capacity.size()<2){
+                last=CutVerdict::OwnerContact;search.observe(last);active_cm=0;return last;
+            }
+            independent_contact_seen=true;
         }
         if(retained.capacity.size()+trial.levels.size()-closed.levels.size()>256){
             trial.structural_limit=true;return pause(CutVerdict::CpuDebt);
@@ -1334,7 +1363,8 @@ struct G20Geometry {
         if(before>0 && retained.capacity.back().litres>before)++expansions;
         account_exterior(exterior);exterior=G20Exterior{};
         closed=std::move(trial);
-        last=closed.tiled&&!retained.virtual_faces.empty()?CutVerdict::LocalPartition:CutVerdict::Closed;
+        last=(closed.tiled&&!retained.virtual_faces.empty())||
+            (independent_owner_growth&&independent_contact_seen)?CutVerdict::LocalPartition:CutVerdict::Closed;
         search.observe(last);active_cm=0;
         recheck_open_after_closed_growth();
         return last;

@@ -755,6 +755,66 @@ struct G21RuntimeFixture {
             std::abs(owner.geometry.spill_head_m-.15)<1e-8&&owner.outlets.size()==1&&
             stored.litres<=60&&add_exact(stored.litres,mobile)==70&&w.core_.reservoir("right").litres==0;
     }
+    // Installed measured prefix, followed by contact with a separately
+    // certified neighbour. Drive the ordinary owner scheduler with exact
+    // finite supply, not a fabricated replacement curve.
+    static bool existing_owner_independent_growth(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double ridge=std::max(0.0,.12-std::abs(p.x-.375)*.64);
+            return std::min({p.y-ridge,p.x+1.0,1.1-p.x,.8-std::abs(p.z),.8-p.y});
+        };
+        r14::G20RuntimeCertificate progress;progress.selected=true;progress.revision=7;
+        progress.geometry.initialize({0,0,0},0,7);
+        progress.bed.known=true;progress.bed.bottom_m=0;
+        r14::RevisionCache cache(7);r14::SurveyResult survey;
+        for(int n=0;n<800&&!survey.retained_certified();++n){
+            cache.next_frame(1800);
+            survey=progress.tracked({0,.008,0},nullptr,7,sdf,cache);
+        }
+        if(!survey.retained_certified())return false;
+        const auto initial_cap=survey.domain.capacity.back().litres;
+        auto left=retained("independent_left",0,0,survey.domain.top_m,initial_cap);
+        left.geometry=survey.domain;left.g20=progress.diagnostic(cache);index_certified_basin(left);
+        insert(w,std::move(left),initial_cap);
+        // Non-overlapping neighbour receipt, with head above the ridge:
+        // a wet owner contact is not a directional free-fall proof.
+        insert(w,retained("independent_right",.75,0,.20,4),4);
+        w.g21_update_owner_index("independent_left");w.g21_update_owner_index("independent_right");
+        if(g20_domains_overlap(w.basins_.at("independent_left").geometry,.375,
+                               w.basins_.at("independent_right").geometry,.375))return false;
+        if(!progress.geometry.enable_independent_owner_growth())return false;
+        w.g20_owner_progress_.emplace("independent_left",std::move(progress));
+        Reservoir supply;supply.id="independent_supply";supply.material="hydro:water";
+        supply.terrain_revision=7;supply.litres=10000;
+        supply.capacity=Capacity({{0,0},{2,10000}});w.core_.add_reservoir(supply);
+        bool extended=false;
+        for(int n=0;n<2400;++n){
+            const auto& owner=w.core_.reservoir("independent_left");
+            w.core_.transfer_finite_owners("independent_supply","independent_left",
+                owner.capacity.maximum()-owner.litres,7);
+            if(!w.step(.05,7,sdf).ledger_exact)return false;
+            if(w.survey_reasons().contains("g21_independent_owner_capacity_extended")){
+                extended=true;break;
+            }
+        }
+        const auto& a=w.basins_.at("independent_left");
+        const auto& b=w.basins_.at("independent_right");
+        const auto& owner=w.core_.reservoir(a.id);
+        const auto& pending=w.g20_owner_progress_.at(a.id);
+        const bool ok=extended&&w.basins_.size()==2&&owner.capacity.maximum()>initial_cap&&
+            w.core_.reservoir(b.id).litres==4&&!a.geometry.physical_sill&&
+            !pending.owner_union_target&&pending.geometry.independent_contact_seen&&
+            pending.geometry.unresolved_owner&&
+            !g20_domains_overlap(a.geometry,a.spacing_m,b.geometry,b.spacing_m)&&
+            w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_INDEPENDENT_OWNER_GROWTH "<<ok<<" initial="<<initial_cap
+            <<" capacity="<<owner.capacity.maximum()<<" state="<<a.r14_status
+            <<" contact="<<pending.geometry.independent_contact_seen<<std::endl;
+        return ok;
+    }
     static bool existing_owner_partial_union(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -934,6 +994,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
     const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true)&&
         G21RuntimeFixture::wet_mouth_focus(false)&&G21RuntimeFixture::wet_mouth_focus(true)&&G21RuntimeFixture::wet_thin_band();
@@ -949,6 +1010,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

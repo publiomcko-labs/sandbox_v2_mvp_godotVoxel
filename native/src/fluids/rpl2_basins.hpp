@@ -2230,6 +2230,9 @@ public:
                                             first);
             auto& discovered=placed->second;
             if(retained){
+                // Formation remains conservative. Once the exclusive prefix
+                // is installed, owner demand uses independent local cuts.
+                progress.geometry.enable_independent_owner_growth();
                 r14_pending_owner_.insert_or_assign(key,bid);
                 g20_owner_progress_.emplace(bid,std::move(progress));
                 ++survey_reasons_["r14_retained_owner_formed"];
@@ -2314,7 +2317,7 @@ public:
             // curves remain authoritative until the transaction below.
             const bool owner_contact_ready=geom.search.owner_refined();
             bool wet_work_pending=false;
-            if(owner_contact_ready&&geom.unresolved_owner&&(!progress.owner_recovery||!progress.owner_union_target)){
+            if(!geom.independent_owner_growth&&owner_contact_ready&&geom.unresolved_owner&&(!progress.owner_recovery||!progress.owner_union_target)){
                 if(progress.wet_contact_cut!=geom.owner_contact_cuts){
                     progress.wet_contact_cut=geom.owner_contact_cuts;progress.wet_contact_cursor=0;
                 }
@@ -2634,7 +2637,7 @@ public:
                 // either participant. No immutable refusal while real work
                 // (coverage, SDF or placement) remains resumable.
                 if(!replacement){compatible=false;overlaps_owner=true;}
-            }else if(real_receipt&&(overlaps_owner||progress.owner_recovery)&&
+            }else if(!geom.independent_owner_growth&&real_receipt&&(overlaps_owner||progress.owner_recovery)&&
                (!cert.physical_sill||spill_ready)&&!basin.geometry.virtual_partition&&
                !g20_merged_patches_.contains(bid)&&basin.revision==revision){
                 std::vector<CapacityPoint> points;
@@ -2701,7 +2704,7 @@ public:
             // with the blocking lattice (or its own bed with finer edges).
             // The old operative geometry and mass remain authoritative.
             bool restarted=false;
-            if(real_receipt&&overlaps_owner&&!proof_pending&&!progress.owner_recovery&&
+            if(!geom.independent_owner_growth&&real_receipt&&overlaps_owner&&!proof_pending&&!progress.owner_recovery&&
                overlap_witness&&progress.geometry.closed.node_count()<=512&&
                !basin.geometry.virtual_partition&&basin.revision==revision){
                 const auto& other=basins_.at(rejected.blockers.begin()->first);
@@ -2837,7 +2840,11 @@ public:
                     ++survey_reasons_["g21_joint_atomic_union"];
                 }
                 g20_queue_interfaces(bid);
-                if(strict_extension)++survey_reasons_["r14_retained_owner_capacity_extended"];
+                if(strict_extension){
+                    ++survey_reasons_["r14_retained_owner_capacity_extended"];
+                    if(geom.independent_owner_growth&&geom.independent_contact_seen)
+                        ++survey_reasons_["g21_independent_owner_capacity_extended"];
+                }
                 if(survey.certified()){
                     const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
                     install_lips(bid,basin,cert,spill,!cert.open_boundary);

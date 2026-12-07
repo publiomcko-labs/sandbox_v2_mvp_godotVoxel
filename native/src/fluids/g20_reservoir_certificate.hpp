@@ -756,11 +756,13 @@ struct G20RuntimeCertificate {
             bool new_nodes=false;
             for(const auto& c:geometry.closed.all_cells())
                 if(static_cast<std::size_t>(c.y)>=old_levels){new_nodes=true;break;}
-            if(!new_nodes && old_levels>0 && geometry.retained.capacity.size()>=2){
+            if(!new_nodes && old_levels>0 && geometry.retained.capacity.size()>=2 &&
+               !(geometry.independent_owner_growth&&geometry.independent_contact_seen)){
                 finite_ceiling=true;geometry.retained.state="domain_bounded_closed";
                 return finish("CLOSED");
             }
-            return finish("PENDING_G20_DEMAND");
+            return finish(geometry.independent_owner_growth&&geometry.independent_contact_seen?
+                "PENDING_G21_INDEPENDENT_GROWTH":"PENDING_G20_DEMAND");
         }
         if(verdict==CutVerdict::PhysicalOpen)return finish("PENDING_G20_BRACKET");
         if(verdict==CutVerdict::OwnerContact)return finish("PENDING_G21_OWNER_CONTACT");
