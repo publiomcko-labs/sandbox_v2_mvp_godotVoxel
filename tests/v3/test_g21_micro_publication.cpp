@@ -758,6 +758,71 @@ struct G21RuntimeFixture {
     // Installed measured prefix, followed by contact with a separately
     // certified neighbour. Drive the ordinary owner scheduler with exact
     // finite supply, not a fabricated replacement curve.
+    static bool drowned_control_resume(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double ridge=std::max(0.0,.10-std::abs(p.x-.375)*.64);
+            return std::min({p.y-ridge,p.x+1.0,1.1-p.x,.8-std::abs(p.z),.8-p.y});
+        };
+        r14::G20RuntimeCertificate progress;progress.selected=true;progress.revision=7;
+        progress.geometry.initialize({0,0,0},0,7);
+        progress.bed.known=true;progress.bed.bottom_m=0;
+        r14::RevisionCache cache(7);r14::SurveyResult survey;
+        for(int n=0;n<800&&!survey.retained_certified();++n){
+            cache.next_frame(1800);survey=progress.tracked({0,.008,0},nullptr,7,sdf,cache);
+        }
+        if(!survey.retained_certified())return false;
+        const auto cap=survey.domain.capacity.back().litres;const double sill=survey.domain.top_m;
+        auto a=retained("resume_a",0,0,sill,cap);
+        a.geometry=survey.domain;a.geometry.physical_sill=true;a.geometry.spill_head_m=sill;
+        a.geometry.state="r14_spill_bounded";a.geometry.open_boundary=true;
+        a.g20=progress.diagnostic(cache);a.g20.refined=true;index_certified_basin(a);
+        insert(w,std::move(a),cap);
+        insert(w,retained("resume_b",.75,0,.20,40),40);
+        w.g21_update_owner_index("resume_a");w.g21_update_owner_index("resume_b");
+        if(g20_domains_overlap(w.basins_.at("resume_a").geometry,.375,
+                               w.basins_.at("resume_b").geometry,.375))return false;
+        Opening o;o.id="resume_control";o.source="resume_a";o.downstream_owner="resume_b";
+        o.kind=OpeningKind::Overflow;o.terrain_revision=7;o.sill_m=sill;
+        o.throat={.25,.16,0};o.exit={.5,.16,0};o.outward={1,0,0};
+        o.wet_connection_certified=true;w.core_.add_opening(o);
+        w.basins_.at("resume_a").outlets.push_back(o.id);
+        w.spill_outlet_paths_[o.id]={{{0,.16,0}},{{.375,.16,0}},{{.75,.16,0}}};
+        progress.geometry.retained=w.basins_.at("resume_a").geometry;
+        w.g21_save_spill_resume("resume_a",std::move(progress));
+        if(!w.g21_spill_resume_.contains("resume_a"))return false;
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+        w.g21_advance_spill_resume("resume_a",7,unknown);
+        if(w.core_.reservoir("resume_a").capacity.maximum()!=cap||
+           !w.basins_.at("resume_a").geometry.physical_sill)return false;
+        for(int n=0;n<2400&&w.g21_spill_resume_.contains("resume_a");++n){
+            if(!w.step(.05,7,sdf).ledger_exact)return false;
+        }
+        const auto& owner=w.core_.reservoir("resume_a");const auto& b=w.basins_.at("resume_a");
+        const bool published=w.survey_reasons().contains("g21_spill_resume_published");
+        if(!published||owner.capacity.maximum()<=cap||b.geometry.physical_sill||
+           !b.conditional_mouths.contains(o.id)||std::isfinite(b.conditional_external_sill_m)||
+           b.outlets.size()!=1||w.basins_.size()!=2||
+           g20_domains_overlap(b.geometry,.375,w.basins_.at("resume_b").geometry,.375)){
+            std::cout<<"G21_DROWNED_RESUME_PENDING cap="<<owner.capacity.maximum()
+                <<" initial="<<cap<<" state="<<b.r14_status<<" published="<<published
+                <<" proof="<<w.survey_reasons().contains("g21_spill_resume_control_proved")<<std::endl;
+            return false;
+        }
+        Reservoir sink;sink.id="resume_sink";sink.material="hydro:water";
+        sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{1,1000}});w.core_.add_reservoir(sink);
+        if(w.core_.transfer_finite_owners("resume_b","resume_sink",40,7)!=40)return false;
+        w.g21_refresh_conditional_sills(7);
+        const bool ok=b.conditional_external_sill_m==sill&&
+            g21_retention_limit(b,owner)==owner.capacity.volume_at(sill)&&
+            w.core_.opening(o.id).geometry.downstream_owner=="resume_b"&&
+            w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_DROWNED_CONTROL_RESUME "<<ok<<" initial="<<cap
+            <<" capacity="<<owner.capacity.maximum()<<" restored="<<g21_retention_limit(b,owner)<<std::endl;
+        return ok;
+    }
     static bool physical_receiver_full_sleep_wake(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1138,6 +1203,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool drowned_resume=G21RuntimeFixture::drowned_control_resume();
     const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
@@ -1157,6 +1223,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!drowned_resume||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

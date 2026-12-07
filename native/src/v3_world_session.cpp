@@ -890,6 +890,11 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["g20_capacity_operational_reached"]=reservoir.litres>=operational_capacity;
             item["g20_capacity_limit_state"]=String::utf8(sandbox::rpl::g21_capacity_state_name(
                 b,reservoir,simulation.basin_dirty(id)));
+            if(std::isfinite(b.conditional_external_sill_m))
+                item["g21_conditional_external_sill_m"]=b.conditional_external_sill_m;
+            if(sandbox::rpl::g21_has_retention_sill(b))
+                item["g21_effective_external_sill_m"]=sandbox::rpl::g21_effective_sill_m(b);
+            item["g21_conditional_mouth_count"]=static_cast<int64_t>(b.conditional_mouths.size());
             item["g20_physical_sill_capacity_litres"]=b.geometry.physical_sill?
                 static_cast<int64_t>(operational_capacity):static_cast<int64_t>(-1);
             // No terminal closed-containment certificate is currently published.
