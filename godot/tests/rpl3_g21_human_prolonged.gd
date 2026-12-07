@@ -94,18 +94,18 @@ func _basin(s:Dictionary,id:String)->Dictionary:
             return b
     return {}
 
-func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool)->Dictionary:
+func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool,excluded:Array[String]=[])->Dictionary:
     if owner.is_empty() or bool(owner.get("geometry_dirty",true)) or int(owner.get("revision",-1))!=37:
         return {}
     var id:String=String(owner["id"])
     var cut:Dictionary=owner.get("g20_cut",{})
     if not bool(cut.get("physical_sill",false)) or not bool(cut.get("bracket_refined",false)) or not owner.has("g21_effective_external_sill_m"):
         return {}
-    var sill:float=float(owner["g21_effective_external_sill_m"])
-    if not is_finite(sill):
-        return {}
     for o:Dictionary in s.get("openings",[]):
-        if String(o.get("source",""))!=id or int(o.get("revision",-1))!=37 or absf(float(o.get("sill_m",INF))-sill)>EPS:
+        if String(o.get("source",""))!=id or int(o.get("revision",-1))!=37:
+            continue
+        var sill:float=float(o.get("sill_m",INF))
+        if not is_finite(sill):
             continue
         if bool(o.get("r14_invalid_internal_mouth",true)) or int(o.get("r14_uncrossed_internal_litres",0))!=0 or String(o.get("reason","")) in ["SDF_SOLID_OR_SEALED","SDF_UNKNOWN_OR_REVISION"] or float(o.get("certified_area_m2",0))<=0:
             continue
@@ -118,7 +118,7 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool)->Dictionary:
                 continue
             var receiver:String=String(proof.get("receiving_owner",""))
             var downstream:Dictionary={}
-            if receiver==id:
+            if receiver==id or (not excluded.is_empty() and (receiver.is_empty() or excluded.has(receiver))):
                 continue
             if not receiver.is_empty():
                 downstream=_basin(s,receiver)
@@ -232,6 +232,27 @@ func _select_peer(s:Dictionary,target:Dictionary)->Dictionary:
     peer_provenance=best.get("received_from_outlet_litres",{}).duplicate()
     return best
 
+# A peer-facing or unnamed drop cannot stop the outside-pair search.
+# Require a separately measured third owner, not an endpoint guessed from XZ.
+func _outside_pair_receipt(s:Dictionary,target:Dictionary,detailed:bool)->Dictionary:
+    if target.is_empty():
+        return {}
+    var peer:Dictionary=_select_peer(s,target)
+    if peer.is_empty():
+        return {}
+    var excluded:Array[String]=[String(target["id"]),String(peer["id"])]
+    for candidate:Dictionary in [target,peer]:
+        var receipt:Dictionary=_external_receipt(s,candidate,detailed,excluded)
+        if receipt.is_empty():
+            continue
+        var opening:Dictionary=receipt.get("opening",{})
+        if String(opening.get("hydraulic_class",""))!="RESERVOIR_LINK":
+            continue
+        if String(opening.get("downstream_owner",""))!=String(receipt.get("receiver","")):
+            continue
+        return receipt
+    return {}
+
 func _pair_owner(b:Dictionary)->Dictionary:
     if b.is_empty():
         return {}
@@ -245,7 +266,7 @@ func _pair_owner(b:Dictionary)->Dictionary:
         "relay_attempts":b.get("relay_attempts"),"relay_sdf_queries":b.get("relay_sdf_queries"),
         "sill_m":b.get("g21_effective_external_sill_m"),"dirty":b.get("geometry_dirty"),
         "revision":b.get("revision"),"generation":b.get("surface_generation"),
-        "cut":b.get("g20_cut",{})}
+        "cut":b.get("g20_cut",{}),"independent_investigation":b.get("g21_independent_investigation",{})}
 
 func _pair_snapshot(s:Dictionary,target:Dictionary)->Dictionary:
     var peer:Dictionary=_select_peer(s,target)
@@ -510,7 +531,7 @@ func _run()->void:
         "sim_s":original.get("sim_s",0),"revision":37,"receipt":receipt}
     report["diagnostic_only"]=true
     report["diagnostic_target_rule"]="anchor/footprint proxy and live intake provenance; no hardcoded ID; ambiguous re-identification withheld"
-    report["diagnostic_detection_limit"]="frame-observed publication; require effective physical sill, installed mouth, live receiver and refined matching drop proof, detailed path, reject drowned peer"
+    report["diagnostic_detection_limit"]="frame-observed outside-pair publication; named third owner with refined matching drop proof, detailed path and live classified receiver; unnamed cave drops remain unproven"
     report["diagnostic_pair_rule"]="B by region and intake; C near historical peer geometry with supplied or named receiver evidence; no fixed IDs; gross intake receipts not net storage"
     series=FileAccess.open(_folder().path_join("series.jsonl"),FileAccess.WRITE)
     if series==null:
@@ -521,10 +542,10 @@ func _run()->void:
     _sample(boundary,target,"original_boundary")
     _write_json("original-gate.json",report["diagnostic_original_gate"])
     # Preserve original sample and gate before rendering additional frames.
-    var already:Dictionary=_external_receipt(boundary,target,false)
+    var already:Dictionary=_outside_pair_receipt(boundary,target,false)
     if not already.is_empty():
         var detail:Dictionary=runtime.session.rpl2_snapshot(true)
-        observed_mouth=_external_receipt(detail,_basin(detail,String(target["id"])),true)
+        observed_mouth=_outside_pair_receipt(detail,_basin(detail,String(target["id"])),true)
         if not observed_mouth.is_empty():
             event_sim=float(detail.get("g20_simulated_seconds",0))
             report["diagnostic_publication_before_or_at_boundary"]=true
@@ -546,10 +567,10 @@ func _run()->void:
             _finish("DIAGNOSTIC_LEDGER_OR_REVISION",21)
             return
         if event_sim<0 and sim<=SEARCH_END+EPS:
-            var possible:Dictionary=_external_receipt(s,owner,false)
+            var possible:Dictionary=_outside_pair_receipt(s,owner,false)
             if not possible.is_empty():
                 var detail:Dictionary=runtime.session.rpl2_snapshot(true)
-                var verified:Dictionary=_external_receipt(detail,_basin(detail,String(owner["id"])),true)
+                var verified:Dictionary=_outside_pair_receipt(detail,_basin(detail,String(owner["id"])),true)
                 if not verified.is_empty():
                     observed_mouth=verified
                     event_sim=float(detail.get("g20_simulated_seconds",0))
@@ -565,7 +586,7 @@ func _run()->void:
             next_sample=sim+2.0
         if sim>=end_sim-EPS:
             var conclusion:String="DIAGNOSTIC_SILL_CERTIFIED" if event_sim>=0 else "DIAGNOSTIC_NO_SILL_600S"
-            if owner.is_empty():
+            if owner.is_empty() or _select_peer(s,owner).is_empty():
                 conclusion="DIAGNOSTIC_TARGET_UNRESOLVED"
             report["diagnostic_requested_end_sim_s"]=end_sim
             report["diagnostic_observed_end_sim_s"]=sim

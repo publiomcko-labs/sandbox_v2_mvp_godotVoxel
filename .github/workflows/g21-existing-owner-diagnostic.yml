@@ -18,22 +18,28 @@ permissions:
   contents: read
 jobs:
   real-limit-gcc:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        run: |
           set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/diagnostics/test_g21_existing_owner_progress.cpp -o /tmp/g21-real-limit
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/diagnostics/test_g21_existing_owner_progress.cpp -o /tmp/g21-real-limit
           /tmp/g21-real-limit
   real-limit-msvc:
-    runs-on: windows-2022
-    timeout-minutes: 10
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
       - shell: cmd
         run: |
-          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\diagnostics\test_g21_existing_owner_progress.cpp /Fe:g21-real-limit.exe
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\diagnostics\test_g21_existing_owner_progress.cpp /Fe:g21-real-limit.exe
           if errorlevel 1 exit /b 1
           g21-real-limit.exe

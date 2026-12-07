@@ -16,24 +16,29 @@ jobs:
   # test_g21_micro_passage.cpp is a superseded surcharge diagnostic (G21SurchargeWork), not a relay regression.
   # Preserve its source/history; test_g21_relay and test_g21_micro_publication cover current contracts.
   causal-gcc:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
         run: |
           set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_micro_publication.cpp -o /tmp/g21-micro
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_micro_publication.cpp -o /tmp/g21-micro
           /tmp/g21-micro
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_wet_route.cpp -o /tmp/g21-wet-route
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_wet_route.cpp -o /tmp/g21-wet-route
           /tmp/g21-wet-route
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_horizontal_frontier.cpp -o /tmp/g21-horizontal
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_horizontal_frontier.cpp -o /tmp/g21-horizontal
           /tmp/g21-horizontal
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
           /tmp/g21-local
   causal-msvc:
-    runs-on: windows-2022
-    timeout-minutes: 10
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -57,21 +62,26 @@ jobs:
 
   gcc:
     needs: [causal-gcc, causal-msvc]
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
         run: |
           set -euo pipefail
           for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14; do
-            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
             "/tmp/$t"
           done
   msvc:
     needs: [causal-gcc, causal-msvc]
-    runs-on: windows-2022
-    timeout-minutes: 35
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -87,20 +97,25 @@ jobs:
 
   capacity-differential:
     needs: [causal-gcc, causal-msvc]
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6
           path: g19-baseline
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
       - name: Compare identical SDF, inlet schedule and 640 ticks on one host
-        shell: bash
+        shell: msys2 {0}
         run: |
           set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g19-baseline/native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g19-compare
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g20-compare
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g19-baseline/native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g19-compare
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g20-compare
           echo G19_BASELINE_6e313ecf
           /tmp/g19-compare
           echo G20_CANDIDATE
@@ -108,8 +123,8 @@ jobs:
 
   integrated-differential:
     needs: [causal-gcc, causal-msvc]
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -120,13 +135,18 @@ jobs:
         with:
           ref: b1a0b084806698b2322b35457fac900c8e97c922
           path: g20-3-baseline
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
       - name: Same host compiler and fixture, three paired rounds
-        shell: bash
+        shell: msys2 {0}
         run: |
           set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-2-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-2
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-3-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-3
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/candidate
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-2-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-2
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-3-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-3
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/candidate
           for round in 1 2 3; do
             for name in g20-2 g20-3 candidate; do
               echo "ROUND=$round VERSION=$name"
@@ -139,18 +159,25 @@ jobs:
 
   previous-support:
     needs: [causal-gcc, causal-msvc]
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
       - name: Verify the same off-centre test fails specifically on prior motion
-        shell: bash
+        shell: msys2 {0}
         run: |
           set -euo pipefail
-          git worktree add --detach /tmp/previous 2ca0704d1d5b95e4eb1db03227b28348e75b482a
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I /tmp/previous/native/src tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
+          previous_dir=$(mktemp -d)
+          trap 'git worktree remove --force "$previous_dir" || true' EXIT
+          git worktree add --detach "$previous_dir" 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I "$previous_dir/native/src" tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
           set +e
           /tmp/previous-motion >/tmp/previous.log 2>&1
           status=$?
@@ -158,9 +185,9 @@ jobs:
           cat /tmp/previous.log
           test "$status" -ne 0
           grep 'G20_OFFCENTRE_SUPPORT_DIAG' /tmp/previous.log
-          grep 'Assertion.*after.position_m.x' /tmp/previous.log
+          grep -i 'assertion.*after.position_m.x' /tmp/previous.log
           if grep -q 'G20_OFFCENTRE_SUPPORT_PASS' /tmp/previous.log; then exit 1; fi
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl1_motion.cpp -o /tmp/current-motion
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl1_motion.cpp -o /tmp/current-motion
           /tmp/current-motion | tee /tmp/current.log
           grep G20_OFFCENTRE_SUPPORT_PASS /tmp/current.log
           echo G20_OFFCENTRE_DIFFERENTIAL_PASS

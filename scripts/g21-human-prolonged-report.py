@@ -34,9 +34,9 @@ valid=job=="success" and bool(last.get("ledger_exact")) and last.get("balance_li
 post=[r for r in rows if isinstance(event_t,(float,int)) and event_t>=0 and r.get("sim_s",-1)>=event_t-1e-4]
 event_row=next((r for r in post if r.get("phase")=="sill_detected"),post[0] if post else {})
 if valid and outcome=="DIAGNOSTIC_SILL_CERTIFIED" and event and post and end is not None and end-event_t>=60-1e-4:
-    conclusion="Soleira externa certificada; janela de 60 s observada."
+    conclusion="Saída para terceiro reservatório certificada; janela de 60 s observada."
 elif valid and outcome=="DIAGNOSTIC_NO_SILL_600S" and end is not None and end>=882.75-1e-4:
-    conclusion="Sem soleira externa comprovada após 600 s adicionais."
+    conclusion="Sem saída fora do par comprovada após 600 s adicionais."
     if (delta("capacity_certified_litres") or 0)>0 or (delta("received_litres") or 0)>0:
         conclusion+=" Houve progresso; resultado físico inconclusivo quanto à contenção final."
 elif valid and outcome=="DIAGNOSTIC_TARGET_UNRESOLVED":
@@ -84,16 +84,18 @@ else:
                 break
         lines.append(f"- Primeira janela observada de >=30 s sem aumento ({label}): {fmt(stalled)}.")
     lines.append(f"Motivos finais de alimentadores: {[(o.get('id'),o.get('reason')) for o in last.get('feeders',[])]}.")
-# Pair accounting uses monotone per-ID, per-mouth counters. Never
-# classify a certified direction or a relay birth alone as final outflow.
-if event:
-    lines += ["","## Par B ↔ C — janela após certificação"]
-    first_pair=event_row.get("pair",{})
+# Account for the entire search even without an outside-pair event.
+# A receipt is gross traversal, not net retained storage.
+if rows:
+    window=post if event else rows
+    selected=selected if event else [start,last]
+    lines += ["","## Par B ↔ C — janela após certificação" if event else "## Par B ↔ C — busca integral"]
+    first_pair=(event_row if event else start).get("pair",{})
     final_pair=last.get("pair",{})
     roles=final_pair.get("role_history",{})
-    stable=bool(post) and all(r.get("pair",{}).get("resolved") for r in post)
+    stable=bool(window) and all(r.get("pair",{}).get("resolved") for r in window)
     for role in ("B","C"):
-        ids={r.get("pair",{}).get(role,{}).get("id") for r in post}
+        ids={r.get("pair",{}).get(role,{}).get("id") for r in window}
         stable=stable and len(ids)==1 and None not in ids
     lines.append(f"Identidades resolvidas e estáveis na janela: {stable}; histórico: {roles}.")
     lines += ["| Instante | B: nível m / massa L | C: nível m / massa L |","|---|---|---|"]
@@ -130,7 +132,7 @@ if event:
     outside={f"{oid} → {dest}":v for (dest,oid),v in receipts.items()
              if dest not in ids and routes.get(oid) in ids and v>0}
     target_relay=flows.get(event.get("mouth"),{}).get("relay_litres",0)
-    target_arrival=sum(v for (dest,oid),v in receipts.items() if oid==event.get("mouth") and dest!=b_id)
+    target_arrival=sum(v for (dest,oid),v in receipts.items() if oid==event.get("mouth") and dest==event.get("receiver") and dest not in ids)
     lines += ["","| Boca | Origem | Destino nomeado / estado | Δ emissão L | Δ relay L | Δ remap L |",
               "|---|---|---|---:|---:|---:|"]
     for oid,ds in flows.items():
@@ -142,6 +144,8 @@ if event:
         f"Contadores aposentados/ausentes: mouths={sorted(retired)} receipts={sorted(lost)}. Evidência contínua: {stable}."]
     if not stable:
         verdict="INCONCLUSIVO_IDENTIDADE_OU_CONTADORES"
+    elif not event:
+        verdict="BUSCA_SEM_CERTIFICACAO_FORA_DO_PAR"
     elif target_relay<=0:
         verdict="RELAY_NAO_RESTABELECIDO"
     elif target_arrival<=0:
@@ -152,6 +156,19 @@ if event:
         verdict="RELAY_E_CHEGADA_SEM_ESCOAMENTO_FINAL_COMPROVADO"
     lines += ["",f"**Parecer hidráulico do par: {verdict}.**",
               "Uma chegada em terceiro domínio comprova saída do par observada, não drenagem definitiva do mundo. Uma troca B↔C sem chegada fora do par não comprova escoamento final."]
+    lines += ["","### Classificação e níveis das bocas ao final"]
+    for oid,o in sorted(me.items()):
+        lines.append(f"- {oid}: classe={o.get('hydraulic_class')}; destino={o.get('downstream_owner')}; jusante={o.get('downstream_head_m')}; tolerância={o.get('head_equalization_tolerance_m')}; bloqueio nível={o.get('downstream_level_blocked')}; selo={o.get('seal_reason')}; estado={o.get('reason')}.")
+    for role in ("B","C"):
+        a0,a1=first_pair.get(role,{}),final_pair.get(role,{})
+        lines.append(f"- {role}: capacidade operativa {a0.get('operational_litres')} → {a1.get('operational_litres')} L; investigada {a0.get('investigated_litres')} → {a1.get('investigated_litres')} L; investigação={a1.get('independent_investigation',{})}.")
+    seen=set()
+    for row in window:
+        for key,value in row.get("survey_reasons",{}).items():
+            if key in seen or not value or not key.startswith(("g21_independent_search_state:","g21_sealed_","g21_destination_","g21_spill_resume_pending_control:")):
+                continue
+            seen.add(key)
+            lines.append(f"- Primeiro registro amostrado {row.get('sim_s')} s: {key}={value}.")
     lines += ["","### Guardas de relay por boca (Δ na janela)"]
     guards0=first_pair.get("relay_guards",{})
     for key,value in sorted(final_pair.get("relay_guards",{}).items()):
@@ -161,6 +178,7 @@ if event:
     for oid,data in final_pair.get("mobile_routes",{}).items():
         lines.append(f"- {oid}: {data.get('litres')} L / {data.get('count')} parcelas; fases {data.get('phase_litres')}; posições de amostra {data.get('positions')}.")
     lines += ["",f"Interfaces submersas finais (não somadas aos recibos de boca): {last.get('physical_interfaces',[])}."]
+    lines += ["","Referência imediata Action 47903532757: B 89.532 L, C 16.153 L, relay B→C 24.625 L sem chegada e integralmente móvel; C com boca selada e 86.094 tentativas inválidas na janela. Sem prova de drenagem final."]
     lines += ["","Referência Action 47898151219: cota −1,897408685 m, 289,20 s, B 89.532 L, C 16.153 L, relay B 0 L, chegada B→C 0 L, móvel global 78.173 L; ledger exato. C→B histórico 37.072 L acumulados (não delta da janela)."]
 if interruption:
     lines += ["",f"Interrupção: {interruption.get('reason','não identificada')}."]
