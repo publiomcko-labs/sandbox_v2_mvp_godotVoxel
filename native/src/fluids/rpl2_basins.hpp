@@ -40,6 +40,11 @@ struct G21RelayBirth {
     double sill=0,head=0,longitudinal=0,lateral=0;
     bool departed=false;
 };
+struct G21ControlProof {
+    Id receiver;
+    std::uint64_t revision=0,generation=0,retry_tick=0;
+    double minimum_head=std::numeric_limits<double>::infinity();
+};
 struct Basin {
     Id id;
     Vec3 anchor;
@@ -67,6 +72,7 @@ struct Basin {
     std::size_t relay_cursor=0;
     std::optional<G20PublicationBlock> publication_block;
     std::set<Id> conditional_mouths; // historical controls, not new exterior proofs
+    std::map<Id,G21ControlProof> conditional_proofs;
     double conditional_external_sill_m=std::numeric_limits<double>::infinity();
 };
 // Keep the geometric curve for real remap/discharge. The arrival
@@ -76,7 +82,10 @@ inline double g21_effective_sill_m(const Basin& basin){
         basin.geometry.spill_head_m:std::numeric_limits<double>::infinity());
 }
 inline bool g21_has_retention_sill(const Basin& basin){
-    return std::isfinite(g21_effective_sill_m(basin));
+    // A higher known exterior does not stop demand for the as-yet
+    // unmeasured bands below it.
+    return basin.geometry.physical_sill||(std::isfinite(basin.conditional_external_sill_m)&&
+        basin.conditional_external_sill_m<=basin.geometry.top_m+1e-7);
 }
 inline Litres g21_retention_limit(const Basin& basin,const Reservoir& owner){
     const double sill=g21_effective_sill_m(basin);
@@ -1542,7 +1551,7 @@ public:
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample,result);
         g21_refresh_downstream(revision,sample);
-        g21_refresh_conditional_sills(revision);
+        g21_refresh_conditional_sills(revision,sample);
         // Transfer before birth. Both endpoints of any associated directional
         // mouth must remain above its sill throughout this transaction.
         const auto physical_interface_started=Clock::now();
@@ -1550,6 +1559,8 @@ public:
         const double physical_interface_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-physical_interface_started).count();
         result.motion=motion_.step(dt,revision,sample);
+        // A different outlet may have lowered a receiving head this tick.
+        g21_refresh_conditional_sills(revision,sample);
         const auto motion_done=Clock::now();
         auto absorber_phase_started=motion_done;
         auto mark_absorber_phase=[&](double& total){
@@ -2272,6 +2283,7 @@ public:
         mark_absorber_phase(result.absorber_parcels_ms);
         const auto interface_started=Clock::now();
         process_g20_interfaces(dt,revision,sample,result,relay_occupied);
+        g21_refresh_conditional_sills(revision,sample);
         result.interface_ms=physical_interface_ms+std::chrono::duration<double,std::milli>(
             Clock::now()-interface_started).count();
         absorber_phase_started=Clock::now();
@@ -3152,7 +3164,7 @@ private:
             spill_outlet_paths_.erase(old);
         }
         basin.outlets.clear();
-        basin.conditional_mouths.clear();
+        basin.conditional_mouths.clear();basin.conditional_proofs.clear();
         basin.conditional_external_sill_m=std::numeric_limits<double>::infinity();
         const auto& cert=basin.geometry;
         if(!cert.physical_sill)return;
@@ -4432,7 +4444,9 @@ private:
     struct G21SpillResume {
         r14::G20RuntimeCertificate progress;
         double prefix_top=0;
-        std::map<Id,std::uint64_t> verified;
+        std::map<Id,G21ControlProof> verified;
+        std::map<Id,double> blocked_heads;
+        Litres blocked_litres=0;
         std::uint64_t retry_tick=0,blocked_epoch=0;
         bool blocked=false;
     };
@@ -4457,19 +4471,47 @@ private:
            o.terrain_revision!=rev||!o.wet_connection_certified||
            g21_downstream_pending_.contains(id)||r14_uncrossed_invalid_.contains(id)||
            o.downstream_owner.empty()||!basins_.contains(o.downstream_owner)||
+           !basins_.contains(o.source)||dirty_basins_.contains(o.source)||
            dirty_basins_.contains(o.downstream_owner))return false;
         const auto& target=basins_.at(o.downstream_owner);
         return target.revision==rev&&target.geometry.certified()&&
             core_.reservoir(target.id).material==core_.reservoir(o.source).material&&
             core_.reservoir(target.id).head()>=o.sill_m+.005;
     }
-    void g21_refresh_conditional_sills(std::uint64_t rev){
+    bool g21_control_stamp_current(const Id& mouth,const G21ControlProof& proof,
+            std::uint64_t rev)const{
+        if(!g21_control_drowned(mouth,rev))return false;
+        const auto& o=core_.opening(mouth).geometry;
+        const auto& target=basins_.at(o.downstream_owner);
+        return proof.receiver==target.id&&proof.revision==rev&&
+            proof.generation==target.surface_generation&&
+            core_.reservoir(target.id).head()>=proof.minimum_head;
+    }
+    template<class Sampler>
+    void g21_refresh_conditional_sills(std::uint64_t rev,Sampler&& sdf){
         for(auto& [id,b]:basins_){
             if(b.conditional_mouths.empty()||dirty_basins_.contains(id))continue;
             double sill=std::numeric_limits<double>::infinity();
-            for(const auto& mouth:b.conditional_mouths)
-                if(!g21_control_drowned(mouth,rev))
-                    sill=std::min(sill,core_.opening(mouth).geometry.sill_m);
+            for(const auto& mouth:b.conditional_mouths){
+                const auto& o=core_.opening(mouth).geometry;
+                auto& stamp=b.conditional_proofs[mouth];
+                if(!g21_control_drowned(mouth,rev)){
+                    stamp=G21ControlProof{};
+                    sill=std::min(sill,o.sill_m);continue;
+                }
+                const auto& target=basins_.at(o.downstream_owner);
+                if(g21_control_stamp_current(mouth,stamp,rev))continue;
+                if(stamp.receiver!=target.id||stamp.revision!=rev||stamp.generation!=target.surface_generation)
+                    stamp=G21ControlProof{target.id,rev,target.surface_generation,0,
+                        std::numeric_limits<double>::infinity()};
+                if(tick_>=stamp.retry_tick){
+                    if(g21_prove_drowned_control(mouth,rev,sdf,&stamp))continue;
+                    stamp.retry_tick=tick_+20;
+                }
+                // UNKNOWN, changed receiving generation, or a falling head
+                // restores the old controlling limit until positive proof.
+                sill=std::min(sill,o.sill_m);
+            }
             if(sill!=b.conditional_external_sill_m){
                 b.conditional_external_sill_m=sill;g21_schedule_remap(id);
                 ++survey_reasons_["g21_conditional_external_changed"];
@@ -4478,8 +4520,14 @@ private:
     }
     bool g21_spill_resume_ready(const Id& id,const G21SpillResume& resume,std::uint64_t rev)const{
         if(!basins_.contains(id)||dirty_basins_.contains(id)||resume.progress.revision!=rev||
-           tick_<resume.retry_tick||(resume.blocked&&resume.blocked_epoch==g21_owner_epoch_))return false;
+           tick_<resume.retry_tick)return false;
         const auto& b=basins_.at(id);const auto& owner=core_.reservoir(id);
+        if(resume.blocked&&resume.blocked_epoch==g21_owner_epoch_&&resume.blocked_litres==owner.litres){
+            bool unchanged=true;
+            for(const auto& [other,head]:resume.blocked_heads)
+                if(!basins_.contains(other)||std::abs(core_.reservoir(other).head()-head)>.005){unchanged=false;break;}
+            if(unchanged)return false;
+        }
         if(b.revision!=rev||!b.geometry.physical_sill||b.geometry.virtual_partition||
            owner.litres<g21_retention_limit(b,owner)||
            b.conditional_external_sill_m<b.geometry.spill_head_m-1e-7)return false;
@@ -4494,7 +4542,8 @@ private:
     // Actual known mouth route at a live submerged height, terminating
     // in a certified receiving band. The result grants work, not litres.
     template<class Sampler>
-    bool g21_prove_drowned_control(const Id& id,std::uint64_t rev,Sampler&& sdf){
+    bool g21_prove_drowned_control(const Id& id,std::uint64_t rev,Sampler&& sdf,
+            G21ControlProof* receipt=nullptr){
         if(!g21_control_drowned(id,rev))return false;
         const auto& o=core_.opening(id).geometry;const auto& b=basins_.at(o.downstream_owner);
         const auto route=spill_outlet_paths_.find(id);
@@ -4513,7 +4562,11 @@ private:
             if(!proof||!*proof)return false;
         }
         const auto proof=r14::g20_owner_segment(at,*target,rev,sdf,cache);
-        return proof&&*proof&&!cache.pending_unknown()&&!cache.pending_budget();
+        if(!proof||!*proof||cache.pending_unknown()||cache.pending_budget())return false;
+        const double minimum=std::max(y+.005,target->y+.001);
+        if(minimum>head+1e-9)return false;
+        if(receipt)*receipt=G21ControlProof{b.id,rev,b.surface_generation,0,std::min(head,minimum)};
+        return true;
     }
     static bool g21_resume_covers_wet(const Basin& b,
             const sandbox::fluids::DomainCertificate& cert,double head){
@@ -4540,22 +4593,27 @@ private:
         if(!g21_spill_resume_ready(id,saved,rev))return;
         auto& b=basins_.at(id);auto& progress=saved.progress;
         const auto& owner=core_.reservoir(id);
-        if(saved.blocked){saved.blocked=false;saved.verified.clear();progress.geometry.discard_owner_bracket();}
+        if(saved.blocked){
+            saved.blocked=false;saved.verified.clear();progress.geometry.discard_owner_bracket();
+            progress.spill=r14::G20SpillWork{};progress.finite_ceiling=false;
+            progress.geometry.retained.state="r14_retained_pending";
+        }
         const double previous_sill=b.geometry.spill_head_m;
         std::vector<Id> controls;
         for(const auto& mouth:b.outlets){
             const auto& o=core_.opening(mouth).geometry;
             if(std::abs(o.sill_m-previous_sill)>1e-7)continue;
             controls.push_back(mouth);
-            const auto generation=basins_.at(o.downstream_owner).surface_generation;
-            if(!saved.verified.contains(mouth)||saved.verified.at(mouth)!=generation){
-                if(!g21_prove_drowned_control(mouth,rev,sdf)){
+            if(!saved.verified.contains(mouth)||!g21_control_stamp_current(mouth,saved.verified.at(mouth),rev)){
+                G21ControlProof proof;
+                if(!g21_prove_drowned_control(mouth,rev,sdf,&proof)){
                     saved.retry_tick=tick_+20;++survey_reasons_["g21_spill_resume_pending_control"];return;
                 }
                 if(saved.verified.contains(mouth)){
                     progress.geometry.discard_owner_bracket();progress.spill=r14::G20SpillWork{};
+                    progress.finite_ceiling=false;
                 }
-                saved.verified[mouth]=generation;
+                saved.verified[mouth]=std::move(proof);
                 ++survey_reasons_["g21_spill_resume_control_proved"];
             }
         }
@@ -4568,7 +4626,14 @@ private:
         ++survey_reasons_["g21_spill_resume_turn"];
         const auto& cert=survey.domain;const bool terminal=survey.certified();
         if(!survey.retained_certified()&&!terminal)return;
-        auto reject=[&](){if(terminal){saved.blocked=true;saved.blocked_epoch=g21_owner_epoch_;}};
+        auto reject=[&](){if(terminal){
+            saved.blocked=true;saved.blocked_epoch=g21_owner_epoch_;saved.blocked_litres=owner.litres;
+            saved.blocked_heads.clear();
+            for(const auto& mouth:controls){
+                const auto& other=core_.opening(mouth).geometry.downstream_owner;
+                saved.blocked_heads[other]=core_.reservoir(other).head();
+            }
+        }};
         if(!cert.certified()||cert.capacity.size()<2||cert.virtual_partition||
            cert.top_m<=previous_sill+.005||cert.capacity.back().litres<=g21_retention_limit(b,owner)||
            cert.capacity.back().litres<owner.litres||
@@ -4585,8 +4650,12 @@ private:
                 ++survey_reasons_["g21_spill_resume_overlap"];reject();return;
             }
         }
-        for(const auto& mouth:controls)if(!g21_prove_drowned_control(mouth,rev,sdf)){
-            saved.verified.erase(mouth);saved.retry_tick=tick_+20;return;
+        for(const auto& mouth:controls){
+            G21ControlProof proof;
+            if(!g21_prove_drowned_control(mouth,rev,sdf,&proof)){
+                saved.verified.erase(mouth);saved.retry_tick=tick_+20;return;
+            }
+            saved.verified[mouth]=std::move(proof);
         }
         std::vector<CapacityPoint> points;
         for(const auto& p:cert.capacity)points.push_back({p.head_m,p.litres});
@@ -4597,12 +4666,13 @@ private:
         // Only now replace the installed domain; preserve all prior mouth
         // identities and restore their external limits if the receiver falls.
         b.conditional_mouths.insert(b.outlets.begin(),b.outlets.end());
+        for(const auto& [mouth,proof]:saved.verified)b.conditional_proofs[mouth]=proof;
         b.geometry=cert;b.spill_m=cert.spill_head_m;b.r14_outlets=survey.candidates;
         b.r14_status=survey.status;b.g20=progress.diagnostic(r14_shared_cache_);
         b.publication_block.reset();
         core_.revise_capacity(id,std::move(capacity),rev);index_certified_basin(b);
         if(cert.physical_sill)install_g20_lips(b,rev);
-        g21_refresh_conditional_sills(rev);g20_queue_interfaces(id);
+        g21_refresh_conditional_sills(rev,sdf);g20_queue_interfaces(id);
         for(const auto& witness:progress.geometry.unresolved_witnesses){
             const auto& face=witness.face;
             if(face.known_connection&&face.receipt.revision==rev)

@@ -811,10 +811,16 @@ struct G21RuntimeFixture {
                 <<" proof="<<w.survey_reasons().contains("g21_spill_resume_control_proved")<<std::endl;
             return false;
         }
+        // A new receiver generation must not inherit the old drowned proof.
+        index_certified_basin(w.basins_.at("resume_b"));w.g21_update_owner_index("resume_b");
+        w.g21_refresh_conditional_sills(7,unknown);
+        if(b.conditional_external_sill_m!=sill)return false;
+        w.tick_+=20;w.g21_refresh_conditional_sills(7,sdf);
+        if(std::isfinite(b.conditional_external_sill_m))return false;
         Reservoir sink;sink.id="resume_sink";sink.material="hydro:water";
         sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{1,1000}});w.core_.add_reservoir(sink);
         if(w.core_.transfer_finite_owners("resume_b","resume_sink",40,7)!=40)return false;
-        w.g21_refresh_conditional_sills(7);
+        w.g21_refresh_conditional_sills(7,sdf);
         const bool ok=b.conditional_external_sill_m==sill&&
             g21_retention_limit(b,owner)==owner.capacity.volume_at(sill)&&
             w.core_.opening(o.id).geometry.downstream_owner=="resume_b"&&
