@@ -1,3 +1,10 @@
+## Estado vivo do avaliador — retomada após interrupção de contexto (2026-12-07)
+
+- Checkpoint publicado `eda6917280c2c0c6fd1e91e561d1bccc0fdef9b5` em `exp/v3-reservoir-parcels`. Inclui classificação de passagem entre owners, tolerância de nível de 2 mm, investigação individual além do contato e revalidação de bocas seladas. Harness prolongado distingue ligação B/C de descarga comprovada para fora. Sem Native ou GPU no candidato.
+- [Core 47917352342](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47917352342): causal GCC compilou e passou deadband, cascata 12 L/5 L e investigação de 163→605 L com limite operativo preservado em 163 L. O focal histórico de retomada por soleira afogada falhou em `G21_DROWNED_RESUME_PENDING cap=163 initial=163 state=PENDING_G20_DEMAND published=0 proof=0`. Causal MSVC falhou antes de compilar por ausência de Visual Studio no runner `DESKTOP-T0U6S55`. Cinco jobs dependentes não rodaram.
+- [Estrutural 47917352296](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47917352296): GCC PASS em `DESKTOP-SAFGO15`, MSVC falhou pelo mesmo preflight de toolchain em `DESKTOP-T0U6S55`. Gates auxiliares RPL0, RPL1, G20 virtual e R14 estreito passaram. Nenhum Action ativo ou na fila da branch na consulta.
+- `HOLD_ORCHESTRATOR_REVIEW`. Retomar pelo focal `drowned_control_resume`, isolar a condição que impede a prova e recuperar o comportamento anterior com a física preservada. Separadamente, rotear MSVC para runner local qualificado. Avançar para Native e Human37 prolongado somente após gates exatos. A rota para a caverna e escoamento fora do par ainda não foram demonstrados.
+
 ## G21.1-R — checkpoint de classificação e continuação independente (2026-12-07)
 
 - Estado: `HOLD_ORCHESTRATOR_REVIEW`. Base do avaliador `cebd1bb2e3f5fcf6a2ecd3df1e8da671f6dfb218`, referência física [47903532757](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47903532757), artefato 16099947261. B→C retransmitiu 24.625 L, integralmente móvel; C saturado em 16.153 L, boca selada, 86.094 tentativas inválidas. Sem chegada ou drenagem externa comprovada.
