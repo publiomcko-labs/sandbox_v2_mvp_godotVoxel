@@ -1528,6 +1528,7 @@ public:
         Rpl2Report result;
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample,result);
+        g21_refresh_downstream(revision,sample);
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
         auto absorber_phase_started=motion_done;
@@ -3834,6 +3835,7 @@ private:
         auto found=g21_owner_index_keys_.find(owner);
         if(found==g21_owner_index_keys_.end())return;
         for(const auto& key:found->second){
+            g21_owner_tile_epoch_[key]=++g21_owner_epoch_;
             auto it=g21_owner_index_.find(key);
             if(it==g21_owner_index_.end())continue;
             it->second.erase(owner);if(it->second.empty())g21_owner_index_.erase(it);
@@ -3852,6 +3854,7 @@ private:
         const int z1=g21_owner_tile(b.anchor.z+(box[3]+.5)*step);
         for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z){
             const G21OwnerTile key{x,z};g21_owner_index_[key].insert(id);
+            g21_owner_tile_epoch_[key]=++g21_owner_epoch_;
             g21_owner_index_keys_[id].push_back(key);
         }
     }
@@ -4377,6 +4380,93 @@ private:
         from[parcel.source_opening]=
             add_exact(from[parcel.source_opening],parcel.litres);
     }
+    // A late receiver can only be named by a live certified footprint at
+    // the already proved exterior endpoint and a revisioned SDF connector.
+    // A local projected hit alone never authorizes downstream ownership.
+    // Reuse existing path certificates, not a global flood or parcel history.
+    template<class Sampler>
+    void g21_refresh_downstream(std::uint64_t rev,Sampler&& sample){
+        const bool changed=g21_downstream_epoch_!=g21_owner_epoch_||
+            g21_downstream_revision_!=rev;
+        const bool fallback=tick_%20==0;
+        if(!changed&&!fallback)return;
+        g21_downstream_epoch_=g21_owner_epoch_;g21_downstream_revision_=rev;
+        for(const auto& [id,basin]:basins_){
+            if(dirty_basins_.contains(id))continue;
+            for(const auto& mouth_id:basin.outlets){
+                if(r14_uncrossed_invalid_.contains(mouth_id))continue;
+                const auto& stored=core_.opening(mouth_id);
+                auto mouth=stored.geometry;
+                if(mouth.kind!=OpeningKind::Overflow||mouth.source!=id||
+                   !mouth.wet_connection_certified||mouth.terrain_revision!=rev||
+                   stored.state==OutletState::Sealed)continue;
+                const auto path=spill_outlet_paths_.find(mouth_id);
+                if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
+                const auto& end=path->second.back();
+                const Vec3 at{end[0],mouth.exit.y,end[2]};
+                std::uint64_t local_epoch=0;
+                for(int x=g21_owner_tile(at.x-.375);x<=g21_owner_tile(at.x+.375);++x)
+                    for(int z=g21_owner_tile(at.z-.375);z<=g21_owner_tile(at.z+.375);++z){
+                        const auto it=g21_owner_tile_epoch_.find({x,z});
+                        if(it!=g21_owner_tile_epoch_.end())local_epoch=std::max(local_epoch,it->second);
+                    }
+                auto& stamp=g21_downstream_checked_[mouth_id];
+                const bool dynamic=g21_dynamic_downstream_.contains(mouth_id);
+                const bool fresh=stamp.first!=rev||stamp.second!=local_epoch;
+                if(!mouth.downstream_owner.empty()&&!dynamic){
+                    // Original directional certificate remains authoritative;
+                    // a dirty or retired target is not an empty downstream.
+                    if(!basins_.contains(mouth.downstream_owner)||
+                       dirty_basins_.contains(mouth.downstream_owner))
+                        core_.suspend_opening_unknown(mouth_id);
+                    continue;
+                }
+                if(!fresh&&(!fallback||(!mouth.downstream_owner.empty()&&
+                    stored.state!=OutletState::Unknown)))continue;
+                if(mouth.downstream_owner.empty()&&stored.state!=OutletState::Unknown&&
+                   core_.reservoir(id).head()<=mouth.sill_m&&!fresh)continue;
+                stamp={rev,local_epoch};
+                const auto hits=g21_owner_hits(id,at,at.y-4.0,at.y+.002,.002,rev);
+                Id target;bool unresolved=false;
+                r14::RevisionCache cache(rev);cache.next_frame(1800);
+                for(const auto& hit:hits){
+                    const auto found=basins_.find(hit.owner);
+                    if(found==basins_.end()||dirty_basins_.contains(hit.owner)||
+                       found->second.revision>rev||found->second.geometry.virtual_partition||
+                       core_.reservoir(hit.owner).material!=core_.reservoir(id).material){
+                        unresolved=true;continue;
+                    }
+                    if(hit.target.y>at.y+1e-7)continue;
+                    const auto proof=r14::g20_owner_segment(at,hit.target,rev,sample,cache);
+                    if(!proof){unresolved=true;continue;}
+                    if(!*proof)continue;
+                    if(!target.empty()&&target!=hit.owner){unresolved=true;break;}
+                    target=hit.owner;
+                }
+                if(!target.empty()&&!unresolved){
+                    // Check actual mouth/path before promoting the late hit.
+                    const auto path_proof=certify_spill_path(path->second,mouth.exit.y,rev,sample);
+                    const auto entrance=certify_line(mouth.throat,mouth.exit,rev,sample);
+                    if(path_proof==GeometryState::Free&&entrance==GeometryState::Free){
+                        if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown){
+                            mouth.downstream_owner=target;
+                            core_.recertify_opening(mouth);
+                            g21_dynamic_downstream_.insert(mouth_id);
+                            ++survey_reasons_["g21_late_downstream_certified"];
+                        }
+                        continue;
+                    }
+                    unresolved=true;
+                }
+                // Previously named receivers cannot be forgotten merely
+                // because the new proof is pending. Preserve in-flight IDs.
+                if(unresolved||!mouth.downstream_owner.empty()){
+                    core_.suspend_opening_unknown(mouth_id);
+                    ++survey_reasons_["g21_downstream_pending_proof"];
+                }
+            }
+        }
+    }
     template<class Sampler>
     void refresh_openings(std::uint64_t revision,Sampler&& sample){
         // An accepted edit anywhere advances the authoritative VoxelTool
@@ -4506,6 +4596,11 @@ private:
     std::set<Id> g21_joined_internal_mouths_;
     std::map<G21OwnerTile,std::set<Id>> g21_owner_index_;
     std::map<Id,std::vector<G21OwnerTile>> g21_owner_index_keys_;
+    std::map<G21OwnerTile,std::uint64_t> g21_owner_tile_epoch_;
+    std::uint64_t g21_owner_epoch_=0,g21_downstream_epoch_=0;
+    std::uint64_t g21_downstream_revision_=std::numeric_limits<std::uint64_t>::max();
+    std::map<Id,std::pair<std::uint64_t,std::uint64_t>> g21_downstream_checked_;
+    std::set<Id> g21_dynamic_downstream_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,
                             std::uint64_t>;
     // Revision-shared SDF samples are immutable until the next accepted

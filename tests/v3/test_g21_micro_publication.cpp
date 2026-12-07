@@ -758,6 +758,57 @@ struct G21RuntimeFixture {
     // Installed measured prefix, followed by contact with a separately
     // certified neighbour. Drive the ordinary owner scheduler with exact
     // finite supply, not a fabricated replacement curve.
+    static bool late_downstream_discovery(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(w,retained("late_source",0,0,2,2000),2000);
+        Opening mouth;mouth.id="late_mouth";mouth.source="late_source";
+        mouth.kind=OpeningKind::Overflow;mouth.terrain_revision=7;
+        mouth.sill_m=1;mouth.throat={.25,1.2,0};mouth.exit={.5,1.2,0};
+        mouth.outward={1,0,0};mouth.area_m2=.1;mouth.wet_connection_certified=true;
+        w.core_.add_opening(mouth);w.basins_.at("late_source").outlets.push_back(mouth.id);
+        w.spill_outlet_paths_[mouth.id]={{{.25,1.2,0}},{{.5,1.2,0}},{{.75,1.2,0}}};
+        w.g21_update_owner_index("late_source");
+        auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return 1.0;
+        };
+        w.g21_refresh_downstream(7,air);
+        if(!w.core_.opening(mouth.id).geometry.downstream_owner.empty())return false;
+        insert(w,retained("late_target",.75,0,1.1,1100),1100);
+        w.g21_update_owner_index("late_target");
+        auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return p.y>1.13&&p.y<1.17?-0.01:0.02;
+        };
+        w.g21_refresh_downstream(7,wall);
+        if(!w.core_.opening(mouth.id).geometry.downstream_owner.empty())return false;
+        auto unknown=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            if(p.y<1.18)return std::nullopt;
+            return 1.0;
+        };
+        w.g21_update_owner_index("late_target");
+        w.g21_refresh_downstream(7,unknown);
+        if(!w.core_.opening(mouth.id).geometry.downstream_owner.empty()||
+           w.core_.opening(mouth.id).state!=OutletState::Unknown)return false;
+        w.g21_update_owner_index("late_target");
+        w.g21_refresh_downstream(7,air);
+        if(w.core_.opening(mouth.id).geometry.downstream_owner!="late_target")return false;
+        if(w.core_.step(.05,7,air).emitted_litres!=0)return false;
+        // A real change in downstream level reactivates the same mouth.
+        Reservoir sink;sink.id="late_sink";sink.material="hydro:water";
+        sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{2,2000}});
+        w.core_.add_reservoir(sink);
+        if(w.core_.transfer_finite_owners("late_target","late_sink",800,7)!=800)return false;
+        if(w.core_.step(.05,7,air).emitted_litres<=0)return false;
+        const auto count=w.core_.parcels().size();
+        w.dirty_basins_.insert("late_target");w.g21_update_owner_index("late_target");
+        w.g21_refresh_downstream(7,air);
+        const bool ok=w.core_.opening(mouth.id).state==OutletState::Unknown&&
+            w.core_.step(.05,7,air).emitted_litres==0&&w.core_.parcels().size()==count&&
+            w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_LATE_DOWNSTREAM_DISCOVERY "<<ok<<" preserved="<<count<<std::endl;
+        return ok;
+    }
     static bool existing_owner_independent_growth(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -994,6 +1045,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
     const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
     const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true)&&
@@ -1010,6 +1062,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

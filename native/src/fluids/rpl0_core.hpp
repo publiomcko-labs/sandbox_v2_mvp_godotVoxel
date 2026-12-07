@@ -243,6 +243,13 @@ public:
             return std::numeric_limits<double>::max();
         return std::max(o.downstream_head_m,it->second.head());
     }
+    // A directional overflow into a certified receiving owner is not
+    // a free fall once its control is submerged. Direct wet-section flow
+    // is a separate geometry-layer transaction, never parcel birth here.
+    bool downstream_drowns(const Opening& o)const{
+        return o.kind==OpeningKind::Overflow&&!o.downstream_owner.empty()&&
+            live_downstream_head(o)>=o.sill_m-1e-9;
+    }
     // Atomic partial or complete intake. The returned amount is the sole
     // accepted debit; any remainder remains an independently moving owner.
     // The caller has already proved actual geometric contact using SDF.
@@ -462,7 +469,7 @@ public:
                 credits.push_back(credit);continue;
             }
             const double head=source.head();
-            if(o.throat.y>head+1e-9){
+            if(o.throat.y>head+1e-9||downstream_drowns(o)){
                 runtime.state=OutletState::NoHead;active_.erase(id);
                 credits.push_back(credit);continue;
             }
@@ -519,6 +526,8 @@ public:
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
                 auto& source=reservoirs_.at(o.source);
+                if(downstream_drowns(o)){credit.remaining=0;runtime.state=OutletState::NoHead;
+                    active_.erase(credit.id);continue;}
                 const double effective_head=std::max(o.sill_m,live_downstream_head(o));
                 const double delta=std::max(0.0,source.head()-effective_head);
                 const Litres available=source.kind==ReservoirKind::FixedHead?

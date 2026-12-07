@@ -96,7 +96,14 @@ int main(){
         c.add_opening(o);
         assert(c.step(.05,7,air).emitted_litres==0);
         assert(c.step(.05,7,air).openings_checked==0);
-        assert(c.transfer_finite_owners("lower","sink",1500,7)==1500);
+        // Upstream greater than downstream, but both above the crest:
+        // no parcel may be born through the submerged directional mouth.
+        assert(c.transfer_finite_owners("lower","sink",600,7)==600);
+        assert(c.reservoir("upper").head()>c.reservoir("lower").head());
+        assert(c.reservoir("lower").head()>o.sill_m);
+        assert(c.step(.05,7,air).emitted_litres==0);
+        assert(c.step(.05,7,air).openings_checked==0);
+        assert(c.transfer_finite_owners("lower","sink",900,7)==900);
         assert(c.step(.05,7,air).emitted_litres>0);
         assert(c.transfer_finite_owners("sink","lower",1500,7)==1500);
         assert(c.step(.05,7,air).emitted_litres==0);
