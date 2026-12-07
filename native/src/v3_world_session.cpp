@@ -1025,6 +1025,14 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                 Array route;for(const auto& p:path->second)route.push_back(Vector3(p[0],p[1],p[2]));
                 entry["certified_path"]=route;
             }
+            // Read-only identity of the live hydraulic receiver. Never
+            // infer destination from the nominal geometric exit alone.
+            entry["downstream_owner"]=String::utf8(o.geometry.downstream_owner.c_str());
+            entry["downstream_drowned"]=core.downstream_drowns(o.geometry);
+            entry["wet_connection_certified"]=o.geometry.wet_connection_certified;
+            const double downstream_head=core.live_downstream_head(o.geometry);
+            if(std::isfinite(downstream_head)&&std::abs(downstream_head)<1e10)
+                entry["downstream_live_head_m"]=downstream_head;
             entry["source_head_m"]=source_head;
             entry["certified_area_m2"]=o.geometry.area_m2;
             entry["sill_m"]=o.geometry.sill_m;

@@ -4,6 +4,11 @@ extends "res://tests/rpl3_g21_human_rev37.gd"
 const SEARCH_END:float=882.75
 const POST_SECONDS:float=60.0
 const TARGET_XZ:=Vector2(113.9321,50.8474)
+const PEER_XZ:=Vector2(104.2051,41.96794)
+var peer_id:String=""
+var pair_route_owners:Dictionary={}
+var pair_seen_ids:Dictionary={}
+var peer_provenance:Dictionary={}
 const EPS:float=0.0001
 var target_id:String=""
 var prior_from:Dictionary={}
@@ -119,8 +124,16 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool)->Dictionary:
                 downstream=_basin(s,receiver)
                 if downstream.is_empty() or bool(downstream.get("geometry_dirty",true)) or int(downstream.get("revision",-1))!=37 or int(proof.get("receiving_revision",-1))!=37 or float(downstream.get("head_m",INF))>=sill-EPS:
                     continue
-            # The pinned snapshot lacks Opening.downstream_owner. Fail closed
-            # if a target-associated live physical link has drowned water.
+            # Live opening receiver and backpressure must agree with the
+            # certified exterior receipt. This is observation, not a gate
+            # change to the original official replay.
+            if o.has("downstream_drowned") and bool(o["downstream_drowned"]):
+                continue
+            if o.has("downstream_owner"):
+                var live_receiver:String=String(o["downstream_owner"])
+                if live_receiver==id or (not live_receiver.is_empty() and live_receiver!=receiver):
+                    continue
+            # Fail closed if a target-associated live physical link has drowned water.
             var submerged:bool=false
             for link:Dictionary in s.get("g21_physical_interfaces",[]):
                 var other:String=""
@@ -155,6 +168,137 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool)->Dictionary:
                 "proof":proof,"opening":o,"receiver":receiver,"receiver_head_m":downstream.get("head_m",null),
                 "receiver_receipt_at_detection":downstream.get("received_from_outlet_litres",{}).get(o["id"],0)}
     return {}
+
+# Observe both independently measured owners, including historic inlet
+# provenance. A geometric neighbor alone is not enough to label the pair.
+func _select_peer(s:Dictionary,target:Dictionary)->Dictionary:
+    if target.is_empty():
+        return {}
+    var tid:String=String(target["id"])
+    var intake:Dictionary=target.get("received_from_outlet_litres",{})
+    var event_receiver:String=String(observed_mouth.get("receiver",""))
+    var best:Dictionary={}
+    var best_score:float=-INF
+    var runner_up:float=-INF
+    for candidate:Dictionary in s.get("basins",[]):
+        var cid:String=String(candidate.get("id",""))
+        if cid==tid:
+            continue
+        var center:Vector3=candidate.get("center",Vector3.ZERO)
+        var cut:Dictionary=candidate.get("g20_cut",{})
+        var anchor:Vector3=cut.get("anchor",center)
+        var distance:float=_xz(anchor).distance_to(PEER_XZ)
+        if distance>4.0 or not bool(cut.get("initialized",false)):
+            continue
+        var supplied:int=0
+        for mouth:Variant in intake:
+            if String(source_history.get(String(mouth),""))==cid:
+                supplied+=int(intake[mouth])
+        var named:bool=false
+        for o:Dictionary in s.get("openings",[]):
+            if String(o.get("source",""))==tid and String(o.get("downstream_owner",""))==cid:
+                named=true
+        var provenance:Dictionary=candidate.get("received_from_outlet_litres",{})
+        var shared:int=0
+        for mouth:Variant in provenance:
+            shared+=mini(int(provenance[mouth]),int(peer_provenance.get(mouth,0)))
+        # Initial identity requires inlet evidence or a named live outlet.
+        # Replacement requires the same geometry and positive provenance.
+        if supplied<=0 and not named and cid!=event_receiver and not (cid==peer_id and shared>0):
+            continue
+        if not peer_id.is_empty() and cid!=peer_id and shared<=0 and supplied<=0 and not named:
+            continue
+        var score:float=-distance+minf(2.0,float(supplied)/10000.0)
+        if named or cid==event_receiver:
+            score+=2.0
+        if cid==peer_id:
+            score+=4.0
+        if score>best_score:
+            runner_up=best_score
+            best_score=score
+            best=candidate
+        else:
+            runner_up=maxf(runner_up,score)
+    if best.is_empty() or best_score-runner_up<0.15:
+        return {}
+    var next_id:String=String(best["id"])
+    if next_id!=peer_id:
+        var history:Array=report.get("diagnostic_peer_history",[])
+        history.append({"sim_s":s.get("g20_simulated_seconds",0),"old":peer_id,"new":next_id,
+            "center":best.get("center"),"anchor":best.get("g20_cut",{}).get("anchor"),
+            "provenance":best.get("received_from_outlet_litres",{})})
+        report["diagnostic_peer_history"]=history
+        peer_id=next_id
+    peer_provenance=best.get("received_from_outlet_litres",{}).duplicate()
+    return best
+
+func _pair_owner(b:Dictionary)->Dictionary:
+    if b.is_empty():
+        return {}
+    return {"id":b.get("id"),"center":b.get("center"),"head_m":b.get("head_m"),
+        "litres":b.get("litres"),"capacity_litres":b.get("capacity_litres"),
+        "operational_litres":b.get("g20_capacity_operational_litres"),
+        "investigated_litres":b.get("g20_capacity_investigated_litres"),
+        "received_litres":b.get("received_litres"),
+        "received_from":b.get("received_from_outlet_litres",{}),
+        "relay_litres":b.get("relay_litres"),"retained_litres":b.get("relay_retained_litres"),
+        "relay_attempts":b.get("relay_attempts"),"relay_sdf_queries":b.get("relay_sdf_queries"),
+        "sill_m":b.get("g21_effective_external_sill_m"),"dirty":b.get("geometry_dirty"),
+        "revision":b.get("revision"),"generation":b.get("surface_generation"),
+        "cut":b.get("g20_cut",{})}
+
+func _pair_snapshot(s:Dictionary,target:Dictionary)->Dictionary:
+    var peer:Dictionary=_select_peer(s,target)
+    var tid:String=String(target.get("id",""))
+    var pid:String=String(peer.get("id",""))
+    if not tid.is_empty():
+        pair_seen_ids[tid]="B"
+    if not pid.is_empty():
+        pair_seen_ids[pid]="C"
+    var mouths:Array=[]
+    for o:Dictionary in s.get("openings",[]):
+        var oid:String=String(o.get("id",""))
+        var src:String=String(o.get("source",""))
+        if pair_seen_ids.has(src):
+            pair_route_owners[oid]=src
+        if pair_route_owners.has(oid):
+            mouths.append(o)
+    var owners:Array=[]
+    for b:Dictionary in s.get("basins",[]):
+        var arrivals:Dictionary={}
+        var from:Dictionary=b.get("received_from_outlet_litres",{})
+        for route:Variant in pair_route_owners:
+            if from.has(route):
+                arrivals[route]=int(from[route])
+        owners.append({"id":b.get("id"),"center":b.get("center"),"head_m":b.get("head_m"),
+            "litres":b.get("litres"),"received_from_pair":arrivals})
+    var mobile:Dictionary={}
+    for p:Dictionary in s.get("parcels",[]):
+        var route:String=String(p.get("source_opening",""))
+        if not pair_route_owners.has(route):
+            continue
+        var data:Dictionary=mobile.get(route,{"litres":0,"count":0,"positions":[],"phase_litres":{}})
+        var amount:int=int(p.get("litres",0))
+        data["litres"]=int(data["litres"])+amount
+        data["count"]=int(data["count"])+1
+        var phases:Dictionary=data["phase_litres"]
+        var phase:String=String(p.get("phase",""))
+        phases[phase]=int(phases.get(phase,0))+amount
+        var positions:Array=data["positions"]
+        if positions.size()<8:
+            positions.append({"id":p.get("id"),"position":p.get("position"),"litres":amount,
+                "phase":phase,"relay_origin_opening":p.get("relay_origin_opening","")})
+        mobile[route]=data
+    var reasons:Dictionary={}
+    for key:Variant in s.get("survey_reasons",{}):
+        for route:Variant in pair_route_owners:
+            if String(key).ends_with(":"+String(route)):
+                reasons[key]=s["survey_reasons"][key]
+                break
+    return {"resolved":not target.is_empty() and not peer.is_empty(),"B":_pair_owner(target),
+        "C":_pair_owner(peer),"role_history":pair_seen_ids.duplicate(),
+        "mouth_owners":pair_route_owners.duplicate(),"mouths":mouths,
+        "owner_arrivals":owners,"mobile_routes":mobile,"relay_guards":reasons}
 
 func _row(s:Dictionary,owner:Dictionary,phase:String)->Dictionary:
     var outgoing:Array=[]
@@ -212,6 +356,7 @@ func _row(s:Dictionary,owner:Dictionary,phase:String)->Dictionary:
         "ledger_exact":s.get("ledger_exact",false),"balance_litres":int(s.get("initial_litres",baseline))+int(s.get("injected_litres",0))-int(s.get("reservoir_litres",0))-int(s.get("parcel_litres",0)),
         "fps":Engine.get_frames_per_second(),"step":runtime.last_rpl2_step,
         "survey_reasons":s.get("survey_reasons",{}),"last_survey_reason":s.get("last_survey_reason","")}
+    row["pair"]=_pair_snapshot(s,owner)
     return row
 
 func _sample(s:Dictionary,owner:Dictionary,phase:String)->void:
@@ -365,7 +510,8 @@ func _run()->void:
         "sim_s":original.get("sim_s",0),"revision":37,"receipt":receipt}
     report["diagnostic_only"]=true
     report["diagnostic_target_rule"]="anchor/footprint proxy and live intake provenance; no hardcoded ID; ambiguous re-identification withheld"
-    report["diagnostic_detection_limit"]="frame-observed publication; downstream_owner not exported by pinned DLL, require effective physical sill plus installed mouth, refined matching drop proof and detailed path, reject known drowned peer"
+    report["diagnostic_detection_limit"]="frame-observed publication; require effective physical sill, installed mouth, live receiver and refined matching drop proof, detailed path, reject drowned peer"
+    report["diagnostic_pair_rule"]="B by region and intake; C near historical peer geometry with supplied or named receiver evidence; no fixed IDs; gross intake receipts not net storage"
     series=FileAccess.open(_folder().path_join("series.jsonl"),FileAccess.WRITE)
     if series==null:
         _finish("DIAGNOSTIC_SERIES_OPEN_FAILED",20)
@@ -382,6 +528,7 @@ func _run()->void:
         if not observed_mouth.is_empty():
             event_sim=float(detail.get("g20_simulated_seconds",0))
             report["diagnostic_publication_before_or_at_boundary"]=true
+            _sample(detail,_basin(detail,String(target["id"])),"sill_detected")
             _write_json("sill-event.json",{"sim_s":event_sim,"receipt":observed_mouth,"snapshot":detail})
     await _capture("original",boundary)
     if event_sim>=0:

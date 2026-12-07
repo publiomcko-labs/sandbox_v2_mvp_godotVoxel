@@ -6,6 +6,7 @@ def load(name):
         try: return json.loads(f.read_text(encoding="utf-8-sig"))
         except (ValueError,OSError): pass
     return {}
+identity=load("identity.json")
 m=load("metadata.json")
 c=load("checkpoint.json")
 g=load("original-gate.json") or m.get("diagnostic_original_gate",{}) or c.get("original_gate",{})
@@ -43,8 +44,8 @@ elif valid and outcome=="DIAGNOSTIC_TARGET_UNRESOLVED":
 else:
     conclusion="Execução interrompida ou evidência incompleta; preservar último checkpoint."
 lines=["# Human37 10x — alimentação prolongada (diagnóstico)", "",f"**Conclusão:** {conclusion}", "",
-       f"Action: [{run}]({url}); harness SHA: `{os.environ['GITHUB_SHA']}`; runtime: `c42a7699d49b3a1237de63ae7881b467056e672e`.",
-       "Artefato Native 16092032441; DLL 1472DFDCB456C8A2C7F0ED1D0376AA4A4A461CAF4A86AFFF158263588338DF84.",
+       f"Action: [{run}]({url}); harness SHA: `{os.environ['GITHUB_SHA']}`; runtime: `{identity.get('runtime_sha',os.environ['GITHUB_SHA'])}`.",
+       f"Artefato Native {identity.get('native_artifact','não registrado')}; DLL {identity.get('dll_sha256','não registrada')}; Godot {identity.get('godot_sha256','não registrado')}.",
        f"Resultado job: {job}; conclusão harness: {outcome}; último tempo observado: {fmt(end)} s.",
        f"Gate original: {g.get('status','não registrado')}; carga {fmt(g.get('source_emitted_litres'))} / 193276 L; horizonte {fmt(g.get('sim_s'))} s. Não substitui Human37 oficial.",
        "", "## Bacia-alvo: fase original → encerramento", "",
@@ -83,7 +84,85 @@ else:
                 break
         lines.append(f"- Primeira janela observada de >=30 s sem aumento ({label}): {fmt(stalled)}.")
     lines.append(f"Motivos finais de alimentadores: {[(o.get('id'),o.get('reason')) for o in last.get('feeders',[])]}.")
+# Pair accounting uses monotone per-ID, per-mouth counters. Never
+# classify a certified direction or a relay birth alone as final outflow.
+if event:
+    lines += ["","## Par B ↔ C — janela após certificação"]
+    first_pair=event_row.get("pair",{})
+    final_pair=last.get("pair",{})
+    roles=final_pair.get("role_history",{})
+    stable=bool(post) and all(r.get("pair",{}).get("resolved") for r in post)
+    for role in ("B","C"):
+        ids={r.get("pair",{}).get(role,{}).get("id") for r in post}
+        stable=stable and len(ids)==1 and None not in ids
+    lines.append(f"Identidades resolvidas e estáveis na janela: {stable}; histórico: {roles}.")
+    lines += ["| Instante | B: nível m / massa L | C: nível m / massa L |","|---|---|---|"]
+    for r in selected:
+        pair=r.get("pair",{})
+        a,b=pair.get("B",{}),pair.get("C",{})
+        lines.append(f"| {fmt(r.get('sim_s'))} | {fmt(a.get('head_m'))} / {fmt(a.get('litres'))} | {fmt(b.get('head_m'))} / {fmt(b.get('litres'))} |")
+    def counters(pair):
+        mouth={o["id"]:o for o in pair.get("mouths",[])}
+        receipt={(b["id"],oid):v for b in pair.get("owner_arrivals",[]) for oid,v in b.get("received_from_pair",{}).items()}
+        return mouth,receipt
+    ms,rs=counters(first_pair)
+    me,re=counters(final_pair)
+    # Missing at baseline is zero only for a genuinely newly published mouth
+    # or a newly observed receipt on an otherwise continuous ID. Retired
+    # counters are not assumed zero and are exposed as incomplete evidence.
+    retired=set(ms)-set(me)
+    lost=set(rs)-set(re)
+    stable=stable and not retired and not lost
+    flows={}
+    for oid,o in me.items():
+        prior=ms.get(oid,{})
+        ds={k:int(o.get(k,0))-int(prior.get(k,0)) for k in ("emitted_litres","relay_litres","topology_remap_litres")}
+        flows[oid]=ds
+        stable=stable and all(v>=0 for v in ds.values())
+    receipts={k:v-rs.get(k,0) for k,v in re.items()}
+    stable=stable and all(v>=0 for v in receipts.values())
+    b_id=final_pair.get("B",{}).get("id")
+    c_id=final_pair.get("C",{}).get("id")
+    ids={b_id,c_id}
+    routes=final_pair.get("mouth_owners",{})
+    b_to_c=sum(v for (dest,oid),v in receipts.items() if dest==c_id and routes.get(oid)==b_id)
+    c_to_b=sum(v for (dest,oid),v in receipts.items() if dest==b_id and routes.get(oid)==c_id)
+    outside={f"{oid} → {dest}":v for (dest,oid),v in receipts.items()
+             if dest not in ids and routes.get(oid) in ids and v>0}
+    target_relay=flows.get(event.get("mouth"),{}).get("relay_litres",0)
+    target_arrival=sum(v for (dest,oid),v in receipts.items() if oid==event.get("mouth") and dest!=b_id)
+    lines += ["","| Boca | Origem | Destino nomeado / estado | Δ emissão L | Δ relay L | Δ remap L |",
+              "|---|---|---|---:|---:|---:|"]
+    for oid,ds in flows.items():
+        o=me[oid]
+        lines.append(f"| {oid} | {routes.get(oid)} | {o.get('downstream_owner','')} / {o.get('reason','')} | {ds['emitted_litres']} | {ds['relay_litres']} | {ds['topology_remap_litres']} |")
+    lines += ["",f"Chegadas B→C: {b_to_c} L; C→B: {c_to_b} L. São recibos brutos de contato/relay, não aumento líquido de estoque.",
+        f"Chegadas por boca a owners fora do par: {outside}.",
+        f"Relay da nova boca: {target_relay} L; chegada a owner distinto atribuída à mesma boca: {target_arrival} L.",
+        f"Contadores aposentados/ausentes: mouths={sorted(retired)} receipts={sorted(lost)}. Evidência contínua: {stable}."]
+    if not stable:
+        verdict="INCONCLUSIVO_IDENTIDADE_OU_CONTADORES"
+    elif target_relay<=0:
+        verdict="RELAY_NAO_RESTABELECIDO"
+    elif target_arrival<=0:
+        verdict="RELAY_RESTABELECIDO_SEM_CHEGADA"
+    elif outside:
+        verdict="RELAY_E_CHEGADA_COM_SAIDA_DO_PAR_OBSERVADA"
+    else:
+        verdict="RELAY_E_CHEGADA_SEM_ESCOAMENTO_FINAL_COMPROVADO"
+    lines += ["",f"**Parecer hidráulico do par: {verdict}.**",
+              "Uma chegada em terceiro domínio comprova saída do par observada, não drenagem definitiva do mundo. Uma troca B↔C sem chegada fora do par não comprova escoamento final."]
+    lines += ["","### Guardas de relay por boca (Δ na janela)"]
+    guards0=first_pair.get("relay_guards",{})
+    for key,value in sorted(final_pair.get("relay_guards",{}).items()):
+        change=value-guards0.get(key,0)
+        if change: lines.append(f"- {key}: {change}")
+    lines += ["","### Água ainda móvel por boca"]
+    for oid,data in final_pair.get("mobile_routes",{}).items():
+        lines.append(f"- {oid}: {data.get('litres')} L / {data.get('count')} parcelas; fases {data.get('phase_litres')}; posições de amostra {data.get('positions')}.")
+    lines += ["",f"Interfaces submersas finais (não somadas aos recibos de boca): {last.get('physical_interfaces',[])}."]
+    lines += ["","Referência Action 47898151219: cota −1,897408685 m, 289,20 s, B 89.532 L, C 16.153 L, relay B 0 L, chegada B→C 0 L, móvel global 78.173 L; ledger exato. C→B histórico 37.072 L acumulados (não delta da janela)."]
 if interruption:
     lines += ["",f"Interrupção: {interruption.get('reason','não identificada')}."]
-lines += ["","## Evidências","Série temporal JSONL, metadata, checkpoints e capturas F9/F10 disponíveis no artefato `g21-human-prolonged-evidence`.","Limitação: publicação observada por frame; o runtime fixado não exporta downstream_owner da boca diretamente, por isso o detector exige recibo efetivo, prova de queda, caminho detalhado e rejeita pares afogados conhecidos.","","**HOLD_ORCHESTRATOR_REVIEW** — diagnóstico separado; física, vazão, teste oficial e pin inalterados."]
+lines += ["","## Evidências","Série temporal JSONL, metadata, checkpoints e capturas F9/F10 disponíveis no artefato `g21-human-prolonged-evidence`.","Limitação: publicação observada por frame; identidade espacial e proveniência precisam permanecer coerentes. Contadores de boca representam trânsito bruto, não água nova nem armazenamento líquido. O detector exige recibo efetivo, prova de queda, caminho detalhado e rejeita pares afogados conhecidos.","","**HOLD_ORCHESTRATOR_REVIEW** — diagnóstico separado; física, vazão, teste oficial e pin inalterados."]
 pathlib.Path("diagnostic-report.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
