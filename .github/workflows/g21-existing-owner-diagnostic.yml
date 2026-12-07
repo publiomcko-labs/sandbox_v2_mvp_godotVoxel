@@ -4,6 +4,8 @@ on:
     branches: [exp/v3-reservoir-parcels]
     paths:
       - '.github/workflows/g21-existing-owner-diagnostic.yml'
+      - '.github/workflows/g21-relay-rev7.yml'
+      - 'tests/v3/test_g21_micro_publication.cpp'
       - 'tests/diagnostics/test_g21_existing_owner_progress.cpp'
       - 'native/src/fluids/g20_cut_geometry.hpp'
       - 'native/src/fluids/g20_reservoir_certificate.hpp'

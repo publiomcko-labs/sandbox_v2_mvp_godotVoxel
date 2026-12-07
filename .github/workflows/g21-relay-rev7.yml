@@ -24,28 +24,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code 'ad681cf455bc0fe7d0e5deba135c1255c8f7f662' HEAD -- native/src tests/v3
-          for pair in 47574153201:ad681cf455bc0fe7d0e5deba135c1255c8f7f662 47573786357:09f9f4bfb4f946d60624ff81523c63539da407a7; do
-            id="${pair%%:*}"
-            expected="${pair#*:}"
-            if [ "$id" = 47573786357 ]; then
-              # Structural result is reused only if its actual sources and workflow are byte-identical.
-              git diff --exit-code "$expected" HEAD -- native/src tests/diagnostics .github/workflows/g21-existing-owner-diagnostic.yml
-            else
-              git diff --exit-code "$expected" HEAD -- native/src tests/v3 tests/diagnostics .github/workflows/g21-relay-core.yml .github/workflows/g21-existing-owner-diagnostic.yml
-            fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for workflow in g21-relay-core.yml g21-existing-owner-diagnostic.yml; do
+            # Require the SAME immutable commit, branch and workflow. No
+            # historical result, latest-branch lookup or source-only waiver.
+            id=""
             for attempt in $(seq 1 180); do
-              read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
-              test "$sha" = "$expected"
-              if [ "$status" = completed ]; then
-                test "$conclusion" = success
-                echo "CORE_EXACT_PASS $id $sha"
-                break
+              if [ -z "$id" ]; then
+                id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$GITHUB_SHA&branch=exp%2Fv3-reservoir-parcels&per_page=30" --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'" and .head_branch == "exp/v3-reservoir-parcels" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.id) | last | .id // empty')"
+              fi
+              if [ -n "$id" ]; then
+                read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
+                test "$sha" = "$GITHUB_SHA"
+                if [ "$status" = completed ]; then
+                  test "$conclusion" = success
+                  if [ "$workflow" = g21-relay-core.yml ]; then
+                    expected='["capacity-differential","causal-gcc","causal-msvc","gcc","integrated-differential","msvc","previous-support"]'
+                  else
+                    expected='["real-limit-gcc","real-limit-msvc"]'
+                  fi
+                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" | jq -e --argjson expected "$expected" --arg sha "$GITHUB_SHA" '([.jobs[] | .name] | sort) == $expected and all(.jobs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")'
+                  echo "CORE_EXACT_PASS $workflow $id $sha"
+                  break
+                fi
               fi
               test "$attempt" != 180
               sleep 10
             done
           done
+
   native-windows:
     needs: core-verified
     runs-on: windows-2022

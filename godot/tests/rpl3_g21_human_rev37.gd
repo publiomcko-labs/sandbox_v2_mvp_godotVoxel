@@ -67,6 +67,8 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
             "revision":owner.get("revision",0),"generation":owner.get("surface_generation",0),
             "sill_candidates":owner.get("r14_sill_candidates",[]),"mouth_count":mouths,
             "partition_count":owner.get("g20_partition_count",0),
+            "effective_external_sill":owner.get("g21_effective_external_sill_m",null),
+            "conditional_mouth_count":owner.get("g21_conditional_mouth_count",0),
             "relay_geometry_cache_hits":owner.get("relay_geometry_cache_hits",0),
             "relay_external_cache_hits":owner.get("relay_external_cache_hits",0)})
         work_signature[id]=[owner.get("litres",0),owner.get("received_litres",0),
@@ -78,6 +80,8 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         "owners":owners,"mouths":mouth_rows,"source_emitted":_source_emission(s),"mobile_litres":mobile,
         "nearby_mobile_litres":nearby,"route_mobile_litres":routes,
         "relay":relay,"internal_return":internal,"false_sill":false_sill,
+        "physical_direct_litres":s.get("g21_physical_direct_transfer_litres",0),
+        "physical_interfaces":s.get("g21_physical_interfaces",[]),
         "structural_limit_owners":structural,"work_signature":work_signature,
         "mass_balance_litres":baseline-int(s.get("reservoir_litres",0))-mobile,
         "ledger_exact":s.get("ledger_exact",false),"sdf_queries":step.get("sdf_queries",0),

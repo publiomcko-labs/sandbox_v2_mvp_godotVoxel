@@ -878,8 +878,8 @@ struct G21RuntimeFixture {
             if(delta<0&&w.core_.transfer_finite_owners(o.id,sink.id,-delta,7)!=-delta)return false;
             start_mass[i]=w.core_.reservoir(ids[i]).litres;
         }
-        const G20LinkKey ab{ids[0],ids[1]},bc{ids[1],ids[2]};
-        auto amounts=[&](const G20LinkKey& key){
+        const ReservoirSystem::G20LinkKey ab{ids[0],ids[1]},bc{ids[1],ids[2]};
+        auto amounts=[&](const ReservoirSystem::G20LinkKey& key){
             const auto found=w.g21_physical_links_.find(key);
             return found==w.g21_physical_links_.end()?std::pair<Litres,Litres>{0,0}:
                 std::make_pair(found->second.a_to_b,found->second.b_to_a);

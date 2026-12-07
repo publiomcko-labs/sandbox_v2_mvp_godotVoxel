@@ -4,6 +4,7 @@ on:
     branches: [exp/v3-reservoir-parcels]
     paths:
       - '.github/workflows/g21-relay-core.yml'
+      - '.github/workflows/g21-relay-rev7.yml'
       - 'native/src/fluids/*.hpp'
       - 'tests/v3/**'
       - 'native/src/v3_world_session.cpp'
