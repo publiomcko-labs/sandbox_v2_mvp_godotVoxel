@@ -1,3 +1,9 @@
+## Estado vivo do avaliador — teto da conexão molhada (2026-12-07)
+
+- Checkpoint do executor `b4688af16f0e04b91f36aa9648df4148bcab1201`, runtime de referência `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. O avaliador reexecutou o focal publicado com GCC. O segmento conhecido passa no teto −1,939398 m com 35 chamadas ao sampler sintético, mas no teto −1,941323 m seus extremos excedem o limite seguro em 1,419 mm e a rotina retorna `BLOCKED` antes de consultar o SDF. A recusa local por altura está demonstrada.
+- A prova no replay pendente avançou nos focos e nos contadores sem reset observado. As 167496 sondagens não classificam as alternativas 3D. A captura complementar conectou a 252,8 s no teto maior e não registrou o traço por turno devido ao filtro pela âncora do certificado. O diagnóstico da guarda de recuperação continua aberto.
+- `HOLD_ORCHESTRATOR_REVIEW`. Próximo teste proposto: verificar um par de extremos mais baixo na faixa certificada comum, adjacente à testemunha conhecida, sob o teto real e com SDF autoritativo da revisão 37. Reusar a seleção de bandas e a prova de segmento existentes, com margem de 1 mm. O focal de teto sintético serve como controle, e uma reconstrução do terreno sem certificados instalados só sustenta conclusão geométrica. Sem outro Human37 completo, mudança no nível, união forçada ou alteração do orçamento de produção nesta rodada.
+
 ## Estado vivo do avaliador — correspondência espacial no Human37 instrumentado (2026-12-07)
 
 - Branch `exp/v3-reservoir-parcels`, checkpoint publicado pelo executor `bef7c3cb85b56dafb111bc95e64c108fb3647fb2`, referência `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. Metadata e F9 conferem com o manifesto. JSONL conferido com a conversão CRLF do original Windows. O replay instrumentado alcançou 282,75 s com ledger exato, sem aprovação do gate.
