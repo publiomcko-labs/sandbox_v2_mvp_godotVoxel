@@ -857,23 +857,62 @@ struct G21RuntimeFixture {
         }
         if(!expanded_a||!expanded_b){diagnostic("DROWNED_EXPANSION_FAILED");return false;}
         diagnostic("DROWNED_EXPANSION");
-        // A real finite debit opens receiving room and creates a head
-        // gradient without changing either curve. Require runtime direct flow.
+        // The expansion phase intentionally filled C before B could rise.
+        // That is not a forward hydraulic gradient. Establish a measured
+        // A > B > C waterline with both connecting crests submerged, using
+        // finite ledger transactions ONLY, then disconnect all test inputs.
         Reservoir sink;sink.id="formed_sink";sink.material="hydro:water";
         sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{2,100000}});
         w.core_.add_reservoir(sink);
-        const auto before=w.g21_physical_direct_litres();
-        for(int n=0;n<1600;++n){
-            const auto& c=w.core_.reservoir(ids[2]);
-            const Litres remove=std::min<Litres>(5,std::max<Litres>(0,c.litres-
-                c.capacity.volume_at(.46)));
-            w.core_.transfer_finite_owners(c.id,sink.id,remove,7);
-            fill(ids[0]);
-            if(!step()||w.basins_.size()!=3)return false;
-            if(w.g21_physical_direct_litres()>before)break;
+        const std::array<double,3> heads={1.05,.72,.53};
+        std::array<Litres,3> start_mass{};
+        for(std::size_t i=0;i<ids.size();++i){
+            const auto& o=w.core_.reservoir(ids[i]);const auto& b=w.basins_.at(ids[i]);
+            const Litres target=o.capacity.volume_at(heads[i]);
+            if(o.capacity.maximum()<=target||g21_retention_limit(b,o)<=target||
+               std::abs(o.capacity.head(target)-heads[i])>.005){
+                diagnostic("INSUFFICIENT_MEASURED_HEAD");return false;
+            }
+            const auto delta=target-o.litres;
+            if(delta>0&&w.core_.transfer_finite_owners(supply.id,o.id,delta,7)!=delta)return false;
+            if(delta<0&&w.core_.transfer_finite_owners(o.id,sink.id,-delta,7)!=-delta)return false;
+            start_mass[i]=w.core_.reservoir(ids[i]).litres;
         }
-        const bool ok=w.g21_physical_direct_litres()>before&&w.core_.audit("hydro:water").exact();
-        diagnostic(ok?"PASS":"DIRECT_TRANSFER_FAILED");
+        const G20LinkKey ab{ids[0],ids[1]},bc{ids[1],ids[2]};
+        auto amounts=[&](const G20LinkKey& key){
+            const auto found=w.g21_physical_links_.find(key);
+            return found==w.g21_physical_links_.end()?std::pair<Litres,Litres>{0,0}:
+                std::make_pair(found->second.a_to_b,found->second.b_to_a);
+        };
+        const auto ab0=amounts(ab),bc0=amounts(bc);
+        const auto direct0=w.g21_physical_direct_litres();
+        diagnostic("FORWARD_GRADIENT");
+        Litres moved_ab=0,moved_bc=0;
+        for(int n=0;n<2400;++n){
+            if(!step()||w.basins_.size()!=3)return false;
+            const auto am=amounts(ab),bm=amounts(bc);
+            moved_ab=am.first-ab0.first;moved_bc=bm.first-bc0.first;
+            if(am.second!=ab0.second||bm.second!=bc0.second||
+               !w.core_.parcels().empty()){
+                diagnostic("UNEXPECTED_RETURN_OR_PARTICLE");return false;
+            }
+            const auto& a=w.core_.reservoir(ids[0]);
+            const auto& b=w.core_.reservoir(ids[1]);
+            const auto& c=w.core_.reservoir(ids[2]);
+            if(a.litres!=start_mass[0]-moved_ab||
+               b.litres!=start_mass[1]+moved_ab-moved_bc||
+               c.litres!=start_mass[2]+moved_bc||
+               a.head()+1e-8<b.head()||b.head()+1e-8<c.head()){
+                diagnostic("INDIVIDUAL_LEDGER_OR_HEAD");return false;
+            }
+            if(moved_ab>=5&&moved_bc>=5)break;
+        }
+        const bool ok=moved_ab>=5&&moved_bc>=5&&
+            w.g21_physical_direct_litres()-direct0==moved_ab+moved_bc&&
+            w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_FORMED_FORWARD_BOTH "<<ok<<" ab="<<moved_ab
+            <<" bc="<<moved_bc<<" reverse=0 particles=0"<<std::endl;
+        diagnostic(ok?"PASS_BOTH_LINKS":"DIRECT_TRANSFER_FAILED");
         return ok;
     }
     static bool drowned_control_resume(){
