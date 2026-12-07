@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/g21-relay-core.yml'
       - '.github/workflows/g21-relay-rev7.yml'
+      - '.github/workflows/g21-human-prolonged.yml'
       - 'native/src/fluids/*.hpp'
       - 'tests/v3/**'
       - 'native/src/v3_world_session.cpp'

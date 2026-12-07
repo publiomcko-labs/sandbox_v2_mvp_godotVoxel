@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/g21-existing-owner-diagnostic.yml'
       - '.github/workflows/g21-relay-rev7.yml'
+      - '.github/workflows/g21-human-prolonged.yml'
       - 'tests/v3/test_g21_micro_publication.cpp'
       - 'tests/diagnostics/test_g21_existing_owner_progress.cpp'
       - 'native/src/fluids/g20_cut_geometry.hpp'

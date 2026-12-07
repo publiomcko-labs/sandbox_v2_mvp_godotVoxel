@@ -10,7 +10,120 @@ concurrency:
   group: g21-relay-rev7
   cancel-in-progress: false
 jobs:
+  core-verified:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require exact consolidated Core and full-node diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for workflow in g21-relay-core.yml g21-existing-owner-diagnostic.yml; do
+            # Require the SAME immutable commit, branch and workflow. No
+            # historical result, latest-branch lookup or source-only waiver.
+            id=""
+            for attempt in $(seq 1 180); do
+              if [ -z "$id" ]; then
+                id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$GITHUB_SHA&branch=exp%2Fv3-reservoir-parcels&per_page=30" --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'" and .head_branch == "exp/v3-reservoir-parcels" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.id) | last | .id // empty')"
+              fi
+              if [ -n "$id" ]; then
+                read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
+                test "$sha" = "$GITHUB_SHA"
+                if [ "$status" = completed ]; then
+                  test "$conclusion" = success
+                  if [ "$workflow" = g21-relay-core.yml ]; then
+                    expected='["capacity-differential","causal-gcc","causal-msvc","gcc","integrated-differential","msvc","previous-support"]'
+                  else
+                    expected='["real-limit-gcc","real-limit-msvc"]'
+                  fi
+                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" | jq -e --argjson expected "$expected" --arg sha "$GITHUB_SHA" '([.jobs[] | .name] | sort) == $expected and all(.jobs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")'
+                  echo "CORE_EXACT_PASS $workflow $id $sha"
+                  break
+                fi
+              fi
+              test "$attempt" != 180
+              sleep 10
+            done
+          done
+
+  native-windows:
+    needs: core-verified
+    runs-on: windows-2022
+    timeout-minutes: 50
+    outputs:
+      artifact_id: ${{ steps.native-upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          $candidate=(git rev-parse HEAD).Trim()
+          if($candidate -ne '${{ github.sha }}'){throw 'Candidate source mismatch'}
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$candidate
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$candidate dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        id: native-upload
+        if: success()
+        with:
+          name: rpl2-windows-native
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt
+
   diagnostic:
+    needs: native-windows
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 160
     steps:
@@ -18,20 +131,9 @@ jobs:
         with:
           fetch-depth: 0
           path: g21-human-prolonged-${{ github.run_id }}
-      - name: Verify reference artifact availability
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference='Stop'
-          $a=Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/actions/runs/47886790088/artifacts" -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept="application/vnd.github+json"}
-          $pin=@($a.artifacts | Where-Object {$_.id -eq 16092032441 -and $_.name -eq 'rpl2-windows-native' -and !$_.expired})
-          if($pin.Count -ne 1 -or $pin[0].workflow_run.head_sha -ne 'c42a7699d49b3a1237de63ae7881b467056e672e'){throw 'Pinned artifact unavailable or identity mismatch'}
       - uses: actions/download-artifact@v4
         with:
           name: rpl2-windows-native
-          run-id: 47886790088
-          github-token: ${{ github.token }}
           path: g21-human-prolonged-${{ github.run_id }}/verified-native
       - name: Verify exact runtime and run single prolonged session
         shell: pwsh
@@ -43,9 +145,11 @@ jobs:
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
-          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne 'c42a7699d49b3a1237de63ae7881b467056e672e' -or $pin.dll_sha256 -ne '1472DFDCB456C8A2C7F0ED1D0376AA4A4A461CAF4A86AFFF158263588338DF84' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '${{ github.sha }}' -or $pin.dll_sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
           git diff --exit-code $pin.source_sha HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
-          if($LASTEXITCODE -ne 0){throw 'Reference runtime or official harness mismatch'}
+          if($LASTEXITCODE -ne 0){throw 'Candidate runtime or official harness mismatch'}
+          git diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e HEAD -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Official harness or original fixture changed'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
           Copy-Item (Join-Path verified-native $dest) $dest -Force
@@ -55,6 +159,7 @@ jobs:
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
           if((git hash-object 'docs/fixtures/rpl3_human_20261204_rev37_edits.json').Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
           $env:G20_RUNTIME_SHA=$pin.source_sha
+          Write-Host "G21_PROLONGED_NATIVE_PIN sha=$($pin.source_sha) dll=$($pin.dll_sha256) godot=$($pin.godot_sha256) artifact=${{ needs.native-windows.outputs.artifact_id }}"
           ./scripts/g21-human-prolonged.ps1
       - name: Preserve identity and runner failure context
         if: always()
@@ -62,7 +167,13 @@ jobs:
         working-directory: g21-human-prolonged-${{ github.run_id }}
         run: |
           New-Item -ItemType Directory -Force reports/generated/g21-human-prolonged | Out-Null
-          @{harness_sha='${{ github.sha }}';runtime_sha='c42a7699d49b3a1237de63ae7881b467056e672e';native_artifact=16092032441;run_id='${{ github.run_id }}';job_status='${{ job.status }}';run_attempt='${{ github.run_attempt }}'} | ConvertTo-Json | Set-Content reports/generated/g21-human-prolonged/identity.json -Encoding UTF8
+          $identity=@{harness_sha='${{ github.sha }}';runtime_sha='${{ github.sha }}';native_artifact='${{ needs.native-windows.outputs.artifact_id }}';run_id='${{ github.run_id }}';job_status='${{ job.status }}';run_attempt='${{ github.run_attempt }}'}
+          if(Test-Path verified-native/native-build-manifest.json){
+            $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+            $identity.dll_sha256=$pin.dll_sha256
+            $identity.godot_sha256=$pin.godot_sha256
+          }
+          $identity | ConvertTo-Json | Set-Content reports/generated/g21-human-prolonged/identity.json -Encoding UTF8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -76,7 +187,7 @@ jobs:
             g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.png
             !g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/worlds/**
   report:
-    needs: diagnostic
+    needs: [diagnostic, native-windows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -95,6 +206,7 @@ jobs:
       - name: Produce diagnostic report and preserve official gate
         env:
           DIAG_JOB_RESULT: ${{ needs.diagnostic.result }}
+          NATIVE_JOB_RESULT: ${{ needs.native-windows.result }}
         run: |
           python3 scripts/g21-human-prolonged-report.py evidence
           cat diagnostic-report.md >> "$GITHUB_STEP_SUMMARY"
@@ -118,7 +230,7 @@ jobs:
           run=os.environ['GITHUB_RUN_ID']
           link=f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}'
           report=pathlib.Path('diagnostic-report.md').read_text()
-          top='## Human37 prolongado — resultado diagnóstico\n\n'+f'- [Action {run}]({link}) / [relatório](diagnostics/G21_HUMAN_PROLONGED_{run}.md). Runtime c42a7699d49b3a1237de63ae7881b467056e672e, artefato 16092032441.\n'+next((l for l in report.splitlines() if l.startswith('**Conclusão:**')), '- Execução interrompida; consultar relatório.')+'\n- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.\n\n'
+          top='## Human37 prolongado — resultado diagnóstico\n\n'+f'- [Action {run}]({link}) / [relatório](diagnostics/G21_HUMAN_PROLONGED_{run}.md). Runtime {os.environ["GITHUB_SHA"]}; identidade e hashes no relatório.\n'+next((l for l in report.splitlines() if l.startswith('**Conclusão:**')), '- Execução interrompida; consultar relatório.')+'\n- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.\n\n'
           old=p.read_text()
           if f'G21_HUMAN_PROLONGED_{run}.md' not in old:
               p.write_text(top+old)
