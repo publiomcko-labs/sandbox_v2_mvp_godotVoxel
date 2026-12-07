@@ -1023,6 +1023,34 @@ struct G21RuntimeFixture {
             <<" resumed="<<resumed<<" ledger=1"<<std::endl;
         return ok;
     }
+    static bool physical_tube_clearance(){
+        // A 2cm tube fits above the crest; a 6cm tube intersects it.
+        // A thin wall between sample endpoints and unavailable terrain
+        // must not be accepted as a widened section.
+        const Vec3 a{-.375,.475,0},b{.375,.475,0};
+        auto channel=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min(p.y-(.42-std::abs(p.x)*.85),.2-std::abs(p.z));
+        };
+        auto wall=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            return std::min(*channel(p,rev),std::abs(p.x)-.001);
+        };
+        auto unknown=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(std::abs(p.x)<.06)return std::nullopt;
+            return channel(p,rev);
+        };
+        r14::RevisionCache cache(7);cache.next_frame(1800);
+        using E=r14::G21WetEdgeState;
+        const auto positive=r14::g21_prove_wet_tube(a,b,.53,.02,7,channel,cache);
+        const auto oversized=r14::g21_prove_wet_tube(a,b,.53,.06,7,channel,cache);
+        r14::RevisionCache blocked(7);blocked.next_frame(1800);
+        r14::RevisionCache missing(7);missing.next_frame(1800);
+        const auto barrier=r14::g21_prove_wet_tube(a,b,.53,.02,7,wall,blocked);
+        const auto unloaded=r14::g21_prove_wet_tube(a,b,.53,.02,7,unknown,missing);
+        const bool ok=positive==E::Free&&oversized==E::Blocked&&
+            barrier!=E::Free&&unloaded==E::Unknown;
+        std::cout<<"G21_PHYSICAL_TUBE_CLEARANCE "<<ok<<std::endl;
+        return ok;
+    }
     static bool physical_receiver_full_sleep_wake(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1406,6 +1434,7 @@ int main(){
     const bool formed_cascade=G21RuntimeFixture::formed_three_owner_cascade();
     const bool drowned_resume=G21RuntimeFixture::drowned_control_resume();
     const bool remote_revision=G21RuntimeFixture::physical_remote_revision();
+    const bool physical_tube=G21RuntimeFixture::physical_tube_clearance();
     const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
@@ -1425,6 +1454,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!remote_revision||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

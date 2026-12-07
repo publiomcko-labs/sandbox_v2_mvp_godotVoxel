@@ -468,7 +468,8 @@ inline void g21_add_mouth_foci(const Basin& b,Vec3 origin,double ceiling,
 // only the local owner index. The pair is a candidate, not a wet receipt.
 // SDF is checked over the entire segment by G21WetRoute.
 inline std::optional<std::pair<Vec3,Vec3>> g21_adjacent_wet_pair(
-        const Basin& a,const Basin& b,Vec3 focus,double ceiling,bool deep){
+        const Basin& a,const Basin& b,Vec3 focus,double ceiling,bool deep,
+        std::optional<double> fixed_height=std::nullopt){
     if(!a.geometry.certified()||!b.geometry.certified()||!a.g20.initialized||!b.g20.initialized||
        a.spacing_m<=0||b.spacing_m<=0)return std::nullopt;
     const double top=std::min({ceiling,a.geometry.top_m,b.geometry.top_m,
@@ -495,9 +496,9 @@ inline std::optional<std::pair<Vec3,Vec3>> g21_adjacent_wet_pair(
         const double low=std::max(lo_a,lo_b),high=std::min({ha,hb,top});
         if(low>=top)break;
         if(high>low+2*r14::g20_cut_margin&&high>=std::min(top,focus.y)-.75){
-            const double y=deep?(low+high)*.5:
-                high-std::max(1.1*r14::g20_cut_margin,std::min(.002,(high-low)*.25));
-            if(y<ceiling-r14::g20_cut_margin){
+            const double y=fixed_height?*fixed_height:(deep?(low+high)*.5:
+                high-std::max(1.1*r14::g20_cut_margin,std::min(.002,(high-low)*.25)));
+            if(y>low&&y<high&&y<ceiling-r14::g20_cut_margin){
                 const auto left=local(a,i,y),right=local(b,j,y);
                 for(const auto& p:left)for(const auto& q:right){
                     const double length=(p-q).norm();
@@ -4767,8 +4768,16 @@ private:
             b.geometry.physical_sill?b.geometry.spill_head_m:b.geometry.top_m});
         for(std::size_t i=0;i<b.geometry.slices.size();++i){
             const double high=std::min(top,b.geometry.slices[i].head);
-            if(p.y>low&&p.y<high&&b.connected_index.contains({x,static_cast<int>(i),z}))
-                return std::make_pair(low,high);
+            if(p.y>low&&p.y<high&&b.connected_index.contains({x,static_cast<int>(i),z})){
+                // Adjacent measured bands of the same column are one
+                // continuous owned interval, not artificial hydraulic walls.
+                std::size_t first=i,last=i;
+                while(first>0&&b.connected_index.contains({x,static_cast<int>(first-1),z}))--first;
+                while(last+1<b.geometry.slices.size()&&b.geometry.slices[last].head<top&&
+                      b.connected_index.contains({x,static_cast<int>(last+1),z}))++last;
+                return std::make_pair(first?b.geometry.slices[first-1].head:b.geometry.bottom_m,
+                    std::min(top,b.geometry.slices[last].head));
+            }
             low=b.geometry.slices[i].head;if(low>=top)break;
         }
         return std::nullopt;
@@ -4809,6 +4818,7 @@ private:
         const double common=std::min(link.head_a,link.head_b);
         link.section.reset();
         bool named=false;
+        double control=-std::numeric_limits<double>::infinity();
         // Consider ALL current mouths between these owners, not merely the
         // one which first registered the pair. No simultaneous dry emission
         // and wet transfer for a physical passage (conservatively the pair).
@@ -4816,7 +4826,7 @@ private:
             const auto& out=core_.opening(id);const auto& o=out.geometry;
             const Id& other=owner->id==a.id?b.id:a.id;
             if(o.downstream_owner!=other||out.state==OutletState::Sealed)continue;
-            named=true;
+            named=true;control=std::max(control,o.sill_m);
             if(o.terrain_revision!=rev||out.state==OutletState::Unknown||
                g21_downstream_pending_.contains(id)){
                 link.state="PENDING_MOUTH_PROOF";link.area=0;link.residual=0;return;
@@ -4837,38 +4847,71 @@ private:
         if(link.direction!=(forward?1:-1)){link.direction=forward?1:-1;link.residual=0;}
         r14::RevisionCache cache(rev);cache.next_frame(1800);
         bool pending=false;double area=0;
-        // Only a small locally measured rectangular passage is credited.
-        // A centreline without clearance or an UNKNOWN sample is not area.
-        for(const auto& focus:link.foci){
-            for(bool deep:{true,false}){
-                const auto pair=g21_adjacent_wet_pair(a,b,focus,common,deep);
-                if(!pair)continue;
-                const auto [p,q]=*pair;
-                if((p-q).norm()<.01)continue;
-                const auto band_a=g21_section_band(a,p,common),band_b=g21_section_band(b,q,common);
-                if(!band_a||!band_b)continue;
-                r14::G21WetSegment segment;std::size_t budget=512;
-                const auto proof=segment.advance(p,q,common,rev,sdf,cache,budget);
-                if(proof==r14::G21WetEdgeState::Unknown||proof==r14::G21WetEdgeState::Pending){
-                    pending=true;continue;
-                }
-                if(proof!=r14::G21WetEdgeState::Free)continue;
-                const double radius=std::min({segment.clearance,.075,
-                    p.y-std::max(band_a->first,band_b->first),
-                    std::min(band_a->second,band_b->second)-p.y});
-                if(!std::isfinite(radius)||radius<.005)continue;
-                // Inset G20 area lies wholly inside the clearance tube
-                // and both certified endpoint bands. Reprobe its samples.
+        // The previous path chose the nearest positive centreline and
+        // stopped, even if it lay just above a crest in a thin band.
+        // Prefer a local section halfway between the real controlling
+        // crest and common waterline; retain the old alternatives as
+        // fallback. Never sum overlapping alternatives.
+        auto credit=[&](const std::pair<Vec3,Vec3>& pair,bool widened){
+            const auto [p,q]=pair;
+            if((p-q).norm()<.01)return;
+            const auto band_a=g21_section_band(a,p,common),band_b=g21_section_band(b,q,common);
+            if(!band_a||!band_b)return;
+            const double geometric_limit=std::min({.075,
+                p.y-std::max(band_a->first,band_b->first),
+                std::min(band_a->second,band_b->second)-p.y,
+                common-p.y-r14::g20_cut_margin});
+            if(!std::isfinite(geometric_limit)||geometric_limit<.005)return;
+            auto publish=[&](double radius){
+                if(radius<.005)return;
                 r14::G20WetSection section{{p.x,0,p.z},{q.x,0,q.z},
                     p.y-radius*.5,p.y+radius*.5,2*radius};
-                const auto section_proof=r14::g20_wet_section_area({section},link.head_a,link.head_b,rev,sdf);
-                link.probes+=section_proof.probes;
-                if(section_proof.state==GeometryState::Unknown){pending=true;continue;}
-                if(section_proof.state==GeometryState::Free&&section_proof.area_m2>area){
-                    area=section_proof.area_m2;link.section=section;
+                const auto proof=r14::g20_wet_section_area({section},link.head_a,link.head_b,rev,sdf);
+                link.probes+=proof.probes;
+                if(proof.state==GeometryState::Unknown){pending=true;return;}
+                if(proof.state==GeometryState::Free&&proof.area_m2>area){
+                    area=proof.area_m2;link.section=section;
+                }
+            };
+            if(widened){
+                // Bounded radius trials. No multiplier on an unproved
+                // area: each proposed tube is traced with its full radius.
+                for(double fraction:{.5,.25}){
+                    const double radius=geometric_limit*fraction;
+                    if(radius<.005||.6*radius*radius<=area)continue;
+                    const auto proof=r14::g21_prove_wet_tube(p,q,common,radius,rev,sdf,cache);
+                    if(proof==r14::G21WetEdgeState::Unknown||proof==r14::G21WetEdgeState::Pending){
+                        pending=true;continue;
+                    }
+                    if(proof==r14::G21WetEdgeState::Free){publish(radius);break;}
+                }
+                return;
+            }
+            r14::G21WetSegment segment;std::size_t budget=512;
+            const auto proof=segment.advance(p,q,common,rev,sdf,cache,budget);
+            if(proof==r14::G21WetEdgeState::Unknown||proof==r14::G21WetEdgeState::Pending){
+                pending=true;return;
+            }
+            if(proof==r14::G21WetEdgeState::Free)publish(std::min(segment.clearance,geometric_limit));
+        };
+        for(const auto& focus:link.foci){
+            if(named&&common-control>.02){
+                const double depth=common-control;
+                for(double fraction:{.5,.65,.35}){
+                    const double y=control+fraction*depth;
+                    Vec3 local=focus;local.y=y;
+                    const auto pair=g21_adjacent_wet_pair(a,b,local,common,true,y);
+                    if(pair)credit(*pair,true);
+                    if(area>0)break;
                 }
             }
-            if(area>0)break; // never sum overlapping local alternatives
+            // Legacy short adjacent pair stays available for contacts,
+            // shallow passages or a failed explicit tube.
+            for(bool deep:{true,false}){
+                const auto pair=g21_adjacent_wet_pair(a,b,focus,common,deep);
+                if(pair)credit(*pair,false);
+            }
+            if(area>0)break;
         }
         link.probes+=cache.queries();
         link.area=area;

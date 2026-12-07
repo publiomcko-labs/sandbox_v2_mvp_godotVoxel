@@ -46,6 +46,33 @@ struct G21WetSegment {
     }
 };
 
+// Prove an explicit radius around a straight, submerged centreline.
+// The SDF is sampled with the proposed tube radius subtracted BEFORE
+// advancing. The remaining clearance bounds each step, so all intermediate
+// cross sections, not just the sampled centres, stay outside rock. This is
+// independent of the legacy wet-route witness's deliberately small radius.
+template<class Sampler>
+G21WetEdgeState g21_prove_wet_tube(Vec3 a,Vec3 b,double ceiling,double radius,
+        std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,std::size_t work=512){
+    if(!a.finite()||!b.finite()||!std::isfinite(ceiling)||
+       !std::isfinite(radius)||radius<=0||
+       std::max(a.y,b.y)+radius>=ceiling-g20_cut_margin)
+        return G21WetEdgeState::Blocked;
+    const double length=(b-a).norm();
+    if(!std::isfinite(length)||length<.01)return G21WetEdgeState::Blocked;
+    double travelled=0;
+    while(work--){
+        const auto p=a+(b-a)*(travelled/length);
+        const auto d=cache.at(p,rev,sdf);
+        if(!d)return cache.pending_unknown()?G21WetEdgeState::Unknown:G21WetEdgeState::Pending;
+        const double safe=*d-g20_cut_margin-radius;
+        if(!std::isfinite(safe)||safe<=1e-9)return G21WetEdgeState::Blocked;
+        if(travelled>=length-1e-9)return G21WetEdgeState::Free;
+        travelled=std::min(length,travelled+std::min(.025,safe*.8));
+    }
+    return G21WetEdgeState::Pending;
+}
+
 // Endpoints must be selected from the installed, actually wet owner domains
 // by the caller. A route is only positive evidence of communication, not
 // evidence of minimum crest, surveyed capacity or a valid merge transaction.
