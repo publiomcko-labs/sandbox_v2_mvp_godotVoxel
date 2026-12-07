@@ -803,6 +803,11 @@ struct G21RuntimeFixture {
         const auto count=w.core_.parcels().size();
         w.dirty_basins_.insert("late_target");w.g21_update_owner_index("late_target");
         w.g21_refresh_downstream(7,air);
+        if(w.core_.opening(mouth.id).state!=OutletState::Unknown)return false;
+        // Retrying the upstream opening alone cannot clear a pending
+        // downstream receipt, even without another owner-index change.
+        w.refresh_openings(7,air);
+        w.g21_refresh_downstream(7,air);
         const bool ok=w.core_.opening(mouth.id).state==OutletState::Unknown&&
             w.core_.step(.05,7,air).emitted_litres==0&&w.core_.parcels().size()==count&&
             w.core_.audit("hydro:water").exact();

@@ -4412,7 +4412,8 @@ private:
                     }
                 auto& stamp=g21_downstream_checked_[mouth_id];
                 const bool dynamic=g21_dynamic_downstream_.contains(mouth_id);
-                const bool fresh=stamp.first!=rev||stamp.second!=local_epoch;
+                const bool fresh=stamp.first!=rev||stamp.second!=local_epoch||
+                    g21_downstream_pending_.contains(mouth_id);
                 if(!mouth.downstream_owner.empty()&&!dynamic){
                     // Original directional certificate remains authoritative;
                     // a dirty or retired target is not an empty downstream.
@@ -4454,6 +4455,7 @@ private:
                             g21_dynamic_downstream_.insert(mouth_id);
                             ++survey_reasons_["g21_late_downstream_certified"];
                         }
+                        g21_downstream_pending_.erase(mouth_id);
                         continue;
                     }
                     unresolved=true;
@@ -4461,6 +4463,7 @@ private:
                 // Previously named receivers cannot be forgotten merely
                 // because the new proof is pending. Preserve in-flight IDs.
                 if(unresolved||!mouth.downstream_owner.empty()){
+                    g21_downstream_pending_.insert(mouth_id);
                     core_.suspend_opening_unknown(mouth_id);
                     ++survey_reasons_["g21_downstream_pending_proof"];
                 }
@@ -4600,7 +4603,7 @@ private:
     std::uint64_t g21_owner_epoch_=0,g21_downstream_epoch_=0;
     std::uint64_t g21_downstream_revision_=std::numeric_limits<std::uint64_t>::max();
     std::map<Id,std::pair<std::uint64_t,std::uint64_t>> g21_downstream_checked_;
-    std::set<Id> g21_dynamic_downstream_;
+    std::set<Id> g21_dynamic_downstream_,g21_downstream_pending_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,
                             std::uint64_t>;
     // Revision-shared SDF samples are immutable until the next accepted
