@@ -1310,6 +1310,122 @@ struct G21RuntimeFixture {
         std::cout<<"G21_EXISTING_OWNER_UNION joined="<<joined<<" ledger=1 owners="<<w.basins_.size()<<std::endl;
         return joined;
     }
+    static bool terminal_witness_relay(){
+        // Action 47898151219/artifact 16096006041/end-F9.json SHA256
+        // 0323753a194ea018ce2dbc4da013edaefbf33a31113fa8b72a41a8f0c92fdc9c.
+        // Last eight serialized samples of the 735-point path.
+        using Path=std::vector<std::array<double,3>>;
+        const Path real={{{103.155,-1.890396,43.61507}},{{103.1443,-1.890396,43.59405}},
+            {{103.1336,-1.890396,43.57303}},{{103.1229,-1.890396,43.55201}},
+            {{103.1122,-1.890396,43.53099}},{{103.1015,-1.890396,43.50998}},
+            {{103.0908,-1.890396,43.48896}},{{103.0801,-1.890396,43.46794}}};
+        auto point=[](const std::array<double,3>& p){return Vec3{p[0],p[1],p[2]};};
+        const Vec3 end=point(real.back()),edge=end-point(real[real.size()-2]);
+        const Vec3 dir=unit(edge),axes{.1,.1,.1},pose=end+dir*.25;
+        const bool legacy_veto=edge.norm()<.10;
+        auto witness=[](const Path& path,Vec3 at,Vec3 body){
+            return ReservoirSystem::crossed_exterior_witness(path,at,body);
+        };
+        Path subdivided{real.front()};
+        for(std::size_t i=1;i<real.size();++i){
+            const Vec3 a=point(real[i-1]),b=point(real[i]);
+            for(int n=1;n<=4;++n){
+                const Vec3 p=a+(b-a)*(static_cast<double>(n)/4);
+                subdivided.push_back({p.x,p.y,p.z});
+            }
+        }
+        const Path curved={{{-.15,0,-.04}},{{-.09,0,-.02}},{{-.04,0,0}},{{0,0,0}}};
+        const Path vertical={{{0,.18,0}},{{0,.12,0}},{{0,.06,0}},{{0,0,0}}};
+        const Path reversal={{{.16,0,0}},{{.02,0,0}},{{.04,0,0}}};
+        const Path degenerate={{{-.2,0,0}},{{0,0,0}},{{0,0,0}}};
+        const bool real_ok=witness(real,pose,axes),subdivision=witness(subdivided,pose,axes);
+        const bool curve=witness(curved,{.25,0,0},axes)&&!witness(curved,{-.25,0,0},axes);
+        const bool vert=witness(vertical,{0,-.25,0},axes)&&!witness(vertical,{.25,0,0},axes);
+        const bool reverse=!witness(reversal,{.3,0,0},axes),deg=!witness(degenerate,{.3,0,0},axes);
+        const bool inside=!witness(real,end-dir*.25,axes)&&!witness(real,end+dir*.05,axes);
+        const bool classified=legacy_veto&&real_ok&&subdivision&&curve&&vert&&reverse&&deg&&inside;
+        std::cout<<"G21_TERMINAL_WITNESS "<<classified<<" span="<<edge.norm()
+            <<" legacy_veto="<<legacy_veto<<" real="<<real_ok<<" subdivided="<<subdivision
+            <<" curve="<<curve<<" vertical="<<vert<<" reversal="<<reverse
+            <<" degenerate="<<deg<<" inside="<<inside<<std::endl;
+        if(!classified)return false;
+        // Full production relay routine, captured suffix, synthetic SDF
+        // and finite owner receipt. No claim of replaying the real terrain.
+        for(int mode=0;mode<5;++mode){
+            sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+            ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+            constexpr double sill=-1.89740868499943,flow=-1.75740868499943;
+            auto basin=retained("terminal",114.1049,sill-1,sill,89532);
+            basin.anchor.z=50.88719;
+            basin.geometry.slices[0].centers_xz={{basin.anchor.x,basin.anchor.z}};
+            basin.geometry.physical_sill=true;basin.g20.physical_sill=true;basin.g20.refined=true;
+            basin.geometry.spill_head_m=sill;
+            basin.geometry.top_m=sill+.24;basin.geometry.capacity.push_back({sill+.24,124030});
+            if(mode==4){
+                // Actual connected index extends over prospective births.
+                for(int x=-12;x<=12;++x)for(int z=-12;z<=12;++z)
+                    basin.geometry.slices[0].centers_xz.push_back({end.x+x*.375,end.z+z*.375});
+            }
+            index_certified_basin(basin);insert(w,std::move(basin),89532);
+            Opening mouth;mouth.id="terminal:overflow:0";mouth.source="terminal";
+            mouth.kind=OpeningKind::Overflow;mouth.terrain_revision=7;mouth.sill_m=sill;
+            mouth.throat={103.2299,flow,44.11219};mouth.exit={103.2299,flow,44.01219};
+            mouth.outward={0,0,-1};mouth.area_m2=.06;mouth.weir_width_m=.3;
+            mouth.wet_connection_certified=true;
+            w.core_.add_opening(mouth);w.basins_.at("terminal").outlets.push_back(mouth.id);
+            w.spill_outlet_paths_[mouth.id]=real;
+            auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+                return rev==7?std::optional<double>(100.):std::nullopt;
+            };
+            Opening feed;feed.id="terminal_feed";feed.source=w.primary_id();
+            feed.terrain_revision=7;feed.throat={114.1049,sill+.3,50.88719};feed.exit=feed.throat;
+            feed.outward={1,0,0};feed.sill_m=.01;feed.area_m2=2.;feed.max_lps=402.;
+            feed.target_parcel_litres=20;feed.wet_connection_certified=true;
+            w.core_.add_opening(feed);
+            const auto emitted=w.core_.step(.05,7,air);
+            if(emitted.parcels_spawned!=1||w.core_.parcels().size()!=1)return false;
+            w.core_.close_opening(feed.id);
+            const auto before=w.core_.parcels().front();
+            SpatialIndex occupied;occupied.insert(before);
+            if(mode==3){
+                Parcel obstacle=before;obstacle.id=before.id+1000;
+                obstacle.position_m=end+dir*.85;obstacle.half_axes_m={3,3,3};
+                occupied.insert(obstacle);
+            }
+            std::size_t probes=0;
+            auto sdf=[&](Vec3,std::uint64_t rev)->std::optional<double>{
+                ++probes;
+                if(rev!=7||mode==2)return std::nullopt;
+                return mode==1?-1.:100.;
+            };
+            Rpl2Report report;
+            const Litres moved=w.g21_relay_contact(w.basins_.at("terminal"),0,7,sdf,occupied,report);
+            const auto& after=w.core_.parcels().front();
+            const auto& stored=w.core_.reservoir("terminal");
+            const auto& reasons=w.survey_reasons();
+            auto count=[&](const std::string& key){
+                const auto it=reasons.find(key);return it==reasons.end()?0:it->second;
+            };
+            const bool ledger=w.core_.audit("hydro:water").exact()&&stored.litres==89532&&
+                std::abs(stored.head()-sill)<1e-8&&w.core_.parcels().size()==1&&
+                before.litres==after.litres&&before.id==after.id;
+            const bool passed=mode==0?moved==before.litres&&after.source_opening==mouth.id&&
+                after.relay_origin_opening==feed.id&&probes>0&&witness(real,after.position_m,after.half_axes_m):
+                moved==0&&after.source_opening==feed.id;
+            std::cout<<"G21_TERMINAL_RELAY mode="<<mode<<" pass="<<(passed&&ledger)
+                <<" litres="<<moved<<" probes="<<probes<<" ledger="<<ledger
+                <<" witness_pass="<<count("g21_relay_guard_exterior_pass:"+mouth.id)
+                <<" owned_veto="<<count("g21_relay_guard_owned_interior:"+mouth.id)
+                <<" solid="<<count("g21_relay_solid")<<" unknown="<<count("g21_relay_unknown")
+                <<" occupied="<<count("g21_relay_occupied")<<std::endl;
+            if(!passed||!ledger)return false;
+            if(mode==1&&!count("g21_relay_solid"))return false;
+            if(mode==2&&!count("g21_relay_unknown"))return false;
+            if(mode==3&&!count("g21_relay_occupied"))return false;
+            if(mode==4&&!count("g21_relay_guard_owned_interior:"+mouth.id))return false;
+        }
+        std::cout<<"G21_TERMINAL_RELAY_PASS"<<std::endl;return true;
+    }
     static bool exercise(bool overlap,bool dry_only=false,bool missing_mouth=false,Litres incoming=76){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1426,6 +1542,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    if(!G21RuntimeFixture::terminal_witness_relay())return 1;
     if(!G21RuntimeFixture::joint_multiseed_geometry()||!G21RuntimeFixture::joint_transaction(false)||!G21RuntimeFixture::joint_transaction(true)||!G21RuntimeFixture::joint_lower_sill_remap())return 1;
     const bool directional=G21RuntimeFixture::existing_owner_directional_contact();
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);

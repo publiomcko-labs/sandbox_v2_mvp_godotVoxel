@@ -113,6 +113,39 @@ inline std::optional<std::pair<Vec3,Vec3>> g21_terminal_path_segment(
        length<=1e-8||length>5.0)return std::nullopt;
     return std::make_pair(from,to);
 }
+// A local contiguous suffix gives a direction, not a new certified
+// straight path. Keep the actual terminal edge for entrance/body proofs.
+struct G21ExteriorDirection {Vec3 outward{},tangent{};};
+inline std::optional<G21ExteriorDirection> g21_exterior_direction(
+        const std::vector<std::array<double,3>>& path){
+    if(path.size()<2)return std::nullopt;
+    auto point=[&](std::size_t i){const auto& p=path[i];return Vec3{p[0],p[1],p[2]};};
+    const Vec3 end=point(path.size()-1);
+    const Vec3 edge=end-point(path.size()-2);
+    const double span=edge.norm();
+    if(!end.finite()||!edge.finite()||!std::isfinite(span)||span<=1e-8||span>5.0)
+        return std::nullopt;
+    const Vec3 tangent=edge*(1.0/span);
+    if(span>=.10)return G21ExteriorDirection{tangent,tangent};
+    constexpr double support_arc=.15,alignment=.7071067811865476;
+    double arc=0;Vec3 start=end;
+    for(std::size_t i=path.size()-1;i>0&&arc<support_arc-1e-9;--i){
+        const Vec3 a=point(i-1),z=point(i),e=z-a;
+        const double length=e.norm();
+        if(!a.finite()||!z.finite()||!std::isfinite(length)||length<=1e-8||length>5.0)
+            return std::nullopt;
+        const Vec3 direction=e*(1.0/length);
+        if(dot(direction,tangent)<alignment)return std::nullopt;
+        const double used=std::min(length,support_arc-arc);
+        start=z-direction*used;arc+=used;
+    }
+    const Vec3 chord=end-start;
+    const double length=chord.norm();
+    if(!std::isfinite(length)||length<.10-1e-9)return std::nullopt;
+    const Vec3 outward=chord*(1.0/length);
+    if(dot(outward,tangent)<alignment)return std::nullopt;
+    return G21ExteriorDirection{outward,tangent};
+}
 template<class Sampler>
 GeometryState g21_certify_path_3d(
         const std::vector<std::array<double,3>>& chain,std::uint64_t revision,
@@ -1362,22 +1395,21 @@ public:
     static bool crossed_exterior_witness(
         const std::vector<std::array<double,3>>& path,
         Vec3 center,Vec3 half_axes){
-        if(path.size()<2)return false;
-        const auto& prev=path[path.size()-2];
+        const auto direction=g21_exterior_direction(path);
+        if(!direction||!center.finite()||!half_axes.finite())return false;
         const auto& last=path.back();
-        Vec3 outward{last[0]-prev[0],last[1]-prev[1],last[2]-prev[2]};
-        const double span=outward.norm();
-        if(!std::isfinite(span)||span<0.1)return false;
-        outward=outward*(1.0/span);
         const Vec3 delta{center.x-last[0],center.y-last[1],center.z-last[2]};
-        const double forward=dot(delta,outward);
-        if(!std::isfinite(forward)||
-           forward<std::max(0.12,0.15*std::min(
-               half_axes.x,half_axes.z)))return false;
-        const double lateral=(delta-outward*forward).norm();
-        return std::isfinite(lateral)&&
-               lateral<=std::max(0.75,2.0*std::max(
-                   half_axes.x,half_axes.z));
+        const double minimum=std::max(0.12,0.15*std::min(half_axes.x,half_axes.z));
+        const double maximum=std::max(0.75,2.0*std::max(half_axes.x,half_axes.z));
+        // Both the local direction and real terminal tangent must agree
+        // with the pose. The last certified sample remains the reference.
+        for(const Vec3 outward:{direction->outward,direction->tangent}){
+            const double forward=dot(delta,outward);
+            if(!std::isfinite(forward)||forward<minimum)return false;
+            const double lateral=(delta-outward*forward).norm();
+            if(!std::isfinite(lateral)||lateral>maximum)return false;
+        }
+        return true;
     }
     void set_revision(std::uint64_t revision){
         revision_=revision;relay_geometry_cache_.reset_if_revision(revision);
@@ -4306,9 +4338,20 @@ private:
                 normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
                 auto proof=[&]()->G21RelayGeometryCache::ExternalProof{
-                    return {crossed_exterior_witness(chain,candidate.position_m,
-                                candidate.half_axes_m)&&
-                            !inside_connected(basin,candidate.position_m,0.8),false};
+                    if(!g21_exterior_direction(chain)){
+                        ++survey_reasons_["g21_relay_guard_terminal_direction:"+id];
+                        return {false,false};
+                    }
+                    if(!crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)){
+                        ++survey_reasons_["g21_relay_guard_exterior_crossing:"+id];
+                        return {false,false};
+                    }
+                    if(inside_connected(basin,candidate.position_m,0.8)){
+                        ++survey_reasons_["g21_relay_guard_owned_interior:"+id];
+                        return {false,false};
+                    }
+                    ++survey_reasons_["g21_relay_guard_exterior_pass:"+id];
+                    return {true,false};
                 };
                 return relay_geometry_cache_.external(basin.id,basin.surface_generation,
                     from,to,candidate,receiver.head(),rev,proof).clear;
@@ -4360,6 +4403,7 @@ private:
                 relay_births_.push_back(std::move(sample_birth));
                 ++survey_reasons_["g21_relay_local_birth"];
                 ++survey_reasons_["g21_relay_accepted"];
+                ++survey_reasons_["g21_relay_accepted:"+id];
                 return litres;
             }
             const char* reason="g21_relay_invalid";
@@ -4372,6 +4416,9 @@ private:
                 case RelayState::Invalid:break;
             }
             ++survey_reasons_[reason];
+            ++survey_reasons_[std::string(reason)+":"+id];
+            if(verdict==RelayState::Invalid&&core_.downstream_drowns(mouth))
+                ++survey_reasons_["g21_relay_guard_downstream_drowned:"+id];
         }
         return false;
     }
