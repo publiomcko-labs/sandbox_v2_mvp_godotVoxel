@@ -1253,6 +1253,7 @@ public:
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
     Litres g21_physical_direct_litres()const{return g21_physical_direct_litres_;}
+    const auto& g21_physical_links()const{return g21_physical_links_;}
     Litres g21_interface_relay_litres()const{return g21_interface_relay_litres_;}
     std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
     const std::optional<r14::G20MergeReceipt>& g20_last_merge()const{return g20_last_merge_;}
@@ -1533,7 +1534,10 @@ public:
         g21_refresh_downstream(revision,sample);
         // Transfer before birth. Both endpoints of any associated directional
         // mouth must remain above its sill throughout this transaction.
+        const auto physical_interface_started=Clock::now();
         g21_process_physical_links(dt,revision,sample);
+        const double physical_interface_ms=std::chrono::duration<double,std::milli>(
+            Clock::now()-physical_interface_started).count();
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
         auto absorber_phase_started=motion_done;
@@ -2255,7 +2259,7 @@ public:
         mark_absorber_phase(result.absorber_parcels_ms);
         const auto interface_started=Clock::now();
         process_g20_interfaces(dt,revision,sample,result,relay_occupied);
-        result.interface_ms=std::chrono::duration<double,std::milli>(
+        result.interface_ms=physical_interface_ms+std::chrono::duration<double,std::milli>(
             Clock::now()-interface_started).count();
         absorber_phase_started=Clock::now();
         for(auto it=demanded_owners.begin();it!=demanded_owners.end();){
@@ -2957,7 +2961,7 @@ public:
             consolidate_local(revision,sample,result);
         const auto consolidated_at=Clock::now();
         result.motion_ms=std::chrono::duration<double,std::milli>(
-            motion_done-started).count();
+            motion_done-started).count()-physical_interface_ms;
         result.absorber_ms=std::chrono::duration<double,std::milli>(
             absorbed_at-motion_done).count();
         result.consolidate_ms=std::chrono::duration<double,std::milli>(
@@ -4404,6 +4408,8 @@ private:
         double head_a=0,head_b=0,residual=0,area=0;
         Litres litres_a=0,litres_b=0,a_to_b=0,b_to_a=0;
         int direction=0;
+        std::uint64_t probes=0;
+        std::optional<r14::G20WetSection> section;
         std::string state="PENDING_SECTION";
     };
     // One conservative active section per unordered owner pair. Reciprocal
@@ -4468,7 +4474,8 @@ private:
         }
         if(!it->second.awake)return;
         const auto key=it->first;auto& link=it->second;g21_last_physical_link_=key;
-        auto sleep=[&](const char* state){link.state=state;link.awake=false;link.area=0;link.residual=0;};
+        auto sleep=[&](const char* state){link.state=state;link.awake=false;link.area=0;
+            link.residual=0;link.section.reset();};
         if(link.revision!=rev||!basins_.contains(key.first)||!basins_.contains(key.second)||
            dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)){
             sleep("PENDING_EDIT_REMAP");return;
@@ -4479,6 +4486,7 @@ private:
            ra.material!=rb.material){sleep("STALE_OR_VIRTUAL");return;}
         link.head_a=ra.head();link.head_b=rb.head();
         const double common=std::min(link.head_a,link.head_b);
+        link.section.reset();
         bool named=false;
         // Consider ALL current mouths between these owners, not merely the
         // one which first registered the pair. No simultaneous dry emission
@@ -4533,11 +4541,15 @@ private:
                 r14::G20WetSection section{{p.x,0,p.z},{q.x,0,q.z},
                     p.y-radius*.5,p.y+radius*.5,2*radius};
                 const auto section_proof=r14::g20_wet_section_area({section},link.head_a,link.head_b,rev,sdf);
+                link.probes+=section_proof.probes;
                 if(section_proof.state==GeometryState::Unknown){pending=true;continue;}
-                if(section_proof.state==GeometryState::Free)area=std::max(area,section_proof.area_m2);
+                if(section_proof.state==GeometryState::Free&&section_proof.area_m2>area){
+                    area=section_proof.area_m2;link.section=section;
+                }
             }
             if(area>0)break; // never sum overlapping local alternatives
         }
+        link.probes+=cache.queries();
         link.area=area;
         if(area<=0){
             link.residual=0;
@@ -4550,8 +4562,8 @@ private:
         if(moved<=0){link.state="WET_FRACTIONAL_FLOW";return;}
         if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
         else link.b_to_a=add_exact(link.b_to_a,moved);
+        // Preserve the historical G20 counter as virtual-interface-only.
         g21_physical_direct_litres_=add_exact(g21_physical_direct_litres_,moved);
-        g20_direct_litres_=add_exact(g20_direct_litres_,moved);
         ++survey_reasons_["g21_physical_direct_transfer"];
         link.state="DIRECT_WET_TRANSFER";
         g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);

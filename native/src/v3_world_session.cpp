@@ -1145,6 +1145,34 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             virtual_links.push_back(item);
         }
         d["g20_virtual_interfaces"]=virtual_links;
+        Array physical_links;
+        for(const auto& [key,link]:simulation.g21_physical_links()){
+            Dictionary item;
+            item["type"]="PHYSICAL_SUBMERGED_SECTION";
+            item["owner_a"]=String::utf8(key.first.c_str());
+            item["owner_b"]=String::utf8(key.second.c_str());
+            item["state"]=String::utf8(link.state.c_str());
+            item["revision"]=static_cast<int64_t>(link.revision);
+            item["generation_a"]=static_cast<int64_t>(link.generation_a);
+            item["generation_b"]=static_cast<int64_t>(link.generation_b);
+            item["head_a_m"]=link.head_a;item["head_b_m"]=link.head_b;
+            item["wet_area_m2"]=link.area;
+            item["litres_a_to_b"]=static_cast<int64_t>(link.a_to_b);
+            item["litres_b_to_a"]=static_cast<int64_t>(link.b_to_a);
+            item["sdf_probes"]=static_cast<int64_t>(link.probes);
+            item["awake"]=link.awake;
+            if(link.section){
+                const auto& section=*link.section;
+                item["section_from"]=Vector3(section.a.x,section.low_m,section.a.z);
+                item["section_to"]=Vector3(section.b.x,section.high_m,section.b.z);
+                item["section_low_m"]=section.low_m;
+                item["section_high_m"]=section.high_m;
+                item["section_width_m"]=section.width_m;
+            }
+            physical_links.push_back(item);
+        }
+        d["g21_physical_interfaces"]=physical_links;
+        d["g21_physical_direct_transfer_litres"]=static_cast<int64_t>(simulation.g21_physical_direct_litres());
         d["g20_direct_transfer_litres"]=static_cast<int64_t>(simulation.g20_direct_litres());
         d["g21_interface_relay_litres"]=static_cast<int64_t>(simulation.g21_interface_relay_litres());
         d["g20_automatic_merges"]=static_cast<int64_t>(simulation.g20_auto_merges());

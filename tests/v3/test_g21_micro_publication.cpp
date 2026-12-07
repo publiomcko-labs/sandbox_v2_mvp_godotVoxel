@@ -758,6 +758,37 @@ struct G21RuntimeFixture {
     // Installed measured prefix, followed by contact with a separately
     // certified neighbour. Drive the ordinary owner scheduler with exact
     // finite supply, not a fabricated replacement curve.
+    static bool physical_receiver_full_sleep_wake(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(w,retained("sleep_a",0,0,2,2000),1800);
+        insert(w,retained("sleep_b",.375,0,1,1000),1000);
+        w.g21_register_physical_link("sleep_a","sleep_b",{.1875,.5,0},7);
+        std::size_t probes=0;
+        auto air=[&](Vec3,std::uint64_t rev)->std::optional<double>{
+            ++probes;if(rev!=7)return std::nullopt;
+            return 1.0;
+        };
+        for(int n=0;n<80;++n)w.g21_process_physical_links(.05,7,air);
+        const auto& link=w.g21_physical_links_.at({"sleep_a","sleep_b"});
+        if(probes||link.awake||link.state!="RECEIVER_FULL"||link.a_to_b)return false;
+        Reservoir sink;sink.id="sleep_sink";sink.material="hydro:water";
+        sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{2,2000}});
+        w.core_.add_reservoir(sink);
+        if(w.core_.transfer_finite_owners("sleep_b","sleep_sink",100,7)!=100)return false;
+        for(int n=0;n<1200&&w.core_.reservoir("sleep_b").litres<1000;++n)
+            w.g21_process_physical_links(.05,7,air);
+        if(link.a_to_b!=100||w.core_.reservoir("sleep_b").litres!=1000)return false;
+        w.g21_process_physical_links(.05,7,air);
+        const auto stopped_probes=probes;
+        for(int n=0;n<80;++n)w.g21_process_physical_links(.05,7,air);
+        const bool ok=probes==stopped_probes&&!link.awake&&link.state=="RECEIVER_FULL"&&
+            w.core_.reservoir("sleep_a").litres==1700&&w.core_.audit("hydro:water").exact()&&
+            w.g20_direct_litres()==0&&w.g21_physical_direct_litres()==100&&w.core_.parcels().empty();
+        std::cout<<"G21_PHYSICAL_FULL_SLEEP_WAKE "<<ok<<" moved="<<link.a_to_b
+            <<" cold_probes="<<(probes-stopped_probes)<<std::endl;
+        return ok;
+    }
     static bool physical_three_owner_transfer(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1107,6 +1138,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
     const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
@@ -1125,6 +1157,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
