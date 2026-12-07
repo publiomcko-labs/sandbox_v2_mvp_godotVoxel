@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 47898151219](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47898151219) / [relatório](diagnostics/G21_HUMAN_PROLONGED_47898151219.md). Runtime c42a7699d49b3a1237de63ae7881b467056e672e, artefato 16092032441.
+**Conclusão:** Soleira externa certificada; janela de 60 s observada.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## Human37 10x prolongado — diagnóstico autorizado (2026-12-07)
 
 - HEAD de entrada `8cd153edbda3f85322c48aa8b9918cd20d979700`, runtime fixado `c42a7699d49b3a1237de63ae7881b467056e672e`. Action referência 47886790088, Native art16092032441 e DLL 1472DFDCB456C8A2C7F0ED1D0376AA4A4A461CAF4A86AFFF158263588338DF84, Godot 4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3. Artefato anterior conferido: alvo anchor113.9321/50.8474, capacidade100106L, recebido99208L, sem boca. Carga193259/193276L, FAIL oficial preservado.
