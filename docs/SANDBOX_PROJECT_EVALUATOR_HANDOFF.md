@@ -1,3 +1,10 @@
+## G21.1-R — Execução remota bloqueada antes da implementação (2026-12-07)
+
+- Entrada `db1f0780a821c12f505dabbd357bd4b0cadaf31c`, branch `exp/v3-reservoir-parcels`, runtime `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. HEAD coincidente e nenhuma Action em andamento/na fila desta branch na consulta. Core/estrutural históricos no runtime de referência e preflight histórico confirmados; não qualificam candidato novo.
+- Checkout independente indisponível: `git ls-remote` falhou com `Could not resolve host: github.com`. API GitHub permitiu inspeção e checkpoint exclusivamente documental; nenhuma mudança de runtime/teste/workflow nem novo gate executado.
+- Inspeção confirmou o retorno `OwnerContact` antes da medição de volume e o bloqueio de publicação conjunta sem replacement. O Core já possui head downstream vivo; refresh não redescobre destinos ativos e interfaces G20 são enfileiradas só para partições virtuais. Ver [relatório G21.1](V3_4_DFL_RPL3_G21_1_PROGRESS.md) para pontos de intervenção e gates.
+- `HOLD_ORCHESTRATOR_REVIEW`. Retomar em checkout próprio, com focal A de expansão individual exclusiva apesar do contato pendente; depois B/C e focal A→B→C, Core/estrutural do candidato, build e Human37 original. Não há PASS funcional. Pin formal, aceite humano e FAILs anteriores preservados; R6, G21.2, DFL5 e orçamento adaptativo fora do escopo.
+
 ## Proposta do avaliador — reservatórios independentes com conexões pela fronteira (2026-12-07)
 
 - Runtime de referência `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. Proposta após discussão com o proprietário. Manter curvas e massa exclusivas por bacia. Na G21.1-R, evitar que o contato com um vizinho torne a reconstrução conjunta pré-requisito para publicar extensão individual validada.
