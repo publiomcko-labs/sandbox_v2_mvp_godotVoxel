@@ -7,7 +7,6 @@
   "local_head_at_capture": "cf872684ae2d448d1c4a9640dc1563418549321e",
   "remote_head_before_publication": "d0a6c9111dfee926605498d1844a9d7c51e8012c",
   "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
-  "source_receipt_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
   "fixture": {
     "path": "docs/fixtures/rpl3_human_20261204_rev37_edits.json",
     "sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
@@ -57,13 +56,13 @@
   "artifacts": [
     {
       "path": "report.md",
-      "bytes": 5200,
-      "sha256": "BBA2B9416D52204A2975FBD05C9889671A76120C93220D4E738E69289343E923"
+      "bytes": 5351,
+      "sha256": "D99EE851B5A234CA74D6919D650CFFADB620F97D813BD6DCF7363B6DB7D3992E"
     },
     {
       "path": "selected-receipt.json",
-      "bytes": 2633,
-      "sha256": "5EF82AD02CA8DD2333D1C1899F23F7F0EC87522780515CBD0EDFD42EB5CCC9CB"
+      "bytes": 2718,
+      "sha256": "6329DA10132C6ACB9591847B02D84019DD72A22B490E7B700B18AE12A657BB55"
     },
     {
       "path": "segment-trace.compact.json",
@@ -135,5 +134,7 @@
       "bytes": 28908,
       "sha256": "A8265E7920B1C74485E0A57B2DA7C9F57A7E5409A6D99D4D4C2A450EA68E95FB"
     }
-  ]
+  ],
+  "source_metadata_capture_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
+  "source_timeline_analysis_commit": "b4688af16f0e04b91f36aa9648df4148bcab1201"
 }

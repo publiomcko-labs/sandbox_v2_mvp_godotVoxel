@@ -1,12 +1,13 @@
 {
   "schema": "g21_wet_route_selected_receipt_v1",
   "source": {
-    "capture_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
     "timeline_path": "reports/g21-wet-connection-51-52/20261207-analysis/wet-route-timeline.jsonl",
     "timeline_sha256": "1E967485A01A1A170A6C40523CCB9525D0670E6C0F96B2D5900756AA1A7790C4",
     "metadata_path": "reports/g21-owner99-recovery/20261207-flow-capture/metadata.json",
     "metadata_sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C",
-    "metadata_human_sample_index": 198
+    "metadata_human_sample_index": 198,
+    "metadata_capture_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
+    "timeline_analysis_commit": "b4688af16f0e04b91f36aa9648df4148bcab1201"
   },
   "metadata_sample": {
     "sim_s": 247.600000000022,
