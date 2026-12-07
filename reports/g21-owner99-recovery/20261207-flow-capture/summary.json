@@ -1,0 +1,131 @@
+{
+  "schema": "g21_owner99_flow_capture_summary_v1",
+  "classification": "D_TARGET_ABSENT_CAPTURE_DIVERGED_BEFORE_OWNER99",
+  "decision": "EVIDENCE_INSUFFICIENT_FOR_OWNER_RECOVERY_GATE",
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "checkpoint": "cf872684ae2d448d1c4a9640dc1563418549321e",
+  "diagnostic_native_sha256": "6EE5FCAD080EB71AB8C94F3C8FB4E70BDE37F07739AA2171FF7A9F939C58DB71",
+  "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "fixture": {
+    "path": "docs/fixtures/rpl3_human_20261204_rev37_edits.json",
+    "sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+    "seed": 20261119,
+    "edits": 37,
+    "revision": 37,
+    "scale": 10,
+    "horizon_sim_s": 282.75
+  },
+  "run": {
+    "reason": "OWNER_RECOVERY_ORIGINAL_HORIZON",
+    "harness_exit_code": 2,
+    "world_id": "g21_owner99_flow_human37",
+    "simulated_seconds": 282.75000000003,
+    "revision": 37,
+    "ledger_exact": true,
+    "mass_balance_litres": 0,
+    "source_emitted_litres": 193259,
+    "final_owner_ids": [
+      "rpl:basin:15",
+      "rpl:basin:51",
+      "rpl:basin:52"
+    ],
+    "f9_path": "reports/g21-owner99-recovery/20261207-flow-capture/rpl2-2026-12-07 11-25-38.json",
+    "f9_sha256": "E2E83768AD63F1197496D0CA7C5949AC88F7022C3AB7EDA728EBCCB058A48CD7",
+    "metadata_sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C"
+  },
+  "target": {
+    "owner": "rpl:basin:99",
+    "participant": "rpl:basin:100",
+    "present_in_current_samples": false,
+    "present_in_final_f9": false,
+    "tick_events": 3973,
+    "queue_reasons": {
+      "NO_OWNER_PROGRESS": 3973
+    },
+    "scheduler_slots": 1253,
+    "selected_owners": {
+      "rpl:basin:52": 107,
+      "rpl:basin:51": 967,
+      "rpl:basin:15": 179
+    },
+    "turn_start_events": 0,
+    "state_transition_events": 0,
+    "publication_decisions": 0,
+    "coverage_returns": 0,
+    "connector_results": 0,
+    "water_attempts": 0,
+    "conclusion": "No live basin99 progress, owner_recovery transition, joint candidate, coverage proof, water attempt, or publication gate was observed through the original horizon."
+  },
+  "instrumentation_validation": {
+    "raw_jsonl_lines": 5226,
+    "raw_jsonl_parse_errors": 0,
+    "raw_jsonl_sha256": "71F129B689C22BD8062D20C7A0FCD531B812ED64E6488D4049BF0D5117A43E2A",
+    "raw_event_counts": {
+      "owner99_tick": 3973,
+      "owner99_scheduler_slot": 1253
+    },
+    "schema_smoke_lines": 545,
+    "schema_smoke_parse_errors": 0,
+    "coverage_return_states_exercised": [
+      "COVERED",
+      "MISSING_BAND",
+      "MISSING_CELL",
+      "PENDING",
+      "RANGE",
+      "SOLID_CONNECTOR",
+      "UNKNOWN"
+    ],
+    "required_coverage_return_states": [
+      "RANGE",
+      "MISSING_BAND",
+      "PENDING",
+      "COVERED",
+      "MISSING_CELL",
+      "SOLID_CONNECTOR",
+      "UNKNOWN"
+    ]
+  },
+  "first_divergence_vs_candidate10x": {
+    "revision": 18,
+    "current_sim_s": 48.1999999999994,
+    "reference_sim_s": 48.3999999999994,
+    "current_owners": [
+      {
+        "id": "rpl:basin:15",
+        "center": "(90.78442, -0.835505, 58.03383)",
+        "capacity_litres": 12720,
+        "head_m": -0.835505269653374,
+        "generation": 3
+      }
+    ],
+    "reference_owners": [
+      {
+        "id": "rpl:basin:43",
+        "center": "(90.9438, -0.835495, 58.18305)",
+        "capacity_litres": 12624,
+        "head_m": -0.83549452463256,
+        "generation": 3
+      }
+    ],
+    "current_edit_timing": {
+      "actual_usec": 48531127,
+      "revision": 18,
+      "scheduled_usec": 48496218,
+      "sim_s": 48.1999999999994
+    },
+    "reference_edit_timing": {
+      "actual_usec": 48535078,
+      "revision": 18,
+      "scheduled_usec": 48496218,
+      "sim_s": 48.3999999999994
+    }
+  },
+  "causal_limit": "The first observed divergence is at edit revision 18. The capture build contains diagnostic per-parcel instrumentation in the absorption loop; this may have shifted wall-clock-driven simulation progress, but one run cannot isolate that cause. Since the target basin was absent, this run cannot answer whether owner_recovery vetoes a valid basin99 extension.",
+  "comparators": {
+    "candidate10x_metadata_path": "reports/generated/g21-human-rev37/candidate-10x/20261206-234651-726/metadata.json",
+    "candidate10x_metadata_sha256": "5AD874D1018ED503EC082952E983E4F3A74E37D572992256BD8589EDEE591A83",
+    "prior_partial_capture_path": "reports/generated/g21-basin99-owner-recovery/20261207-single-human37/metadata.json",
+    "prior_partial_capture_metadata_sha256": "46C612D5AA15D646A31B6DFFE019CAB3AB67D8941303694A068B7E8903AE5878",
+    "prior_partial_capture_reason": "OWNER_RECOVERY_INDIVIDUAL_CAPTURED"
+  }
+}

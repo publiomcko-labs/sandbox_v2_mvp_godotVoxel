@@ -1,0 +1,126 @@
+{
+  "schema": "g21_owner99_flow_capture_manifest_v1",
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "checkpoint": "cf872684ae2d448d1c4a9640dc1563418549321e",
+  "diagnostic_native_sha256": "6EE5FCAD080EB71AB8C94F3C8FB4E70BDE37F07739AA2171FF7A9F939C58DB71",
+  "reference_native_sha256": "70E5A0797432393C0711EDCB2A0E9D85D07495560C6951F40B1AE46A0273C1CC",
+  "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "fixture": {
+    "path": "docs/fixtures/rpl3_human_20261204_rev37_edits.json",
+    "sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+    "seed": 20261119,
+    "edits": 37,
+    "revision": 37,
+    "scale": 10,
+    "horizon_sim_s": 282.75
+  },
+  "run_reason": "OWNER_RECOVERY_ORIGINAL_HORIZON",
+  "classification": "D_TARGET_ABSENT_CAPTURE_DIVERGED_BEFORE_OWNER99",
+  "files": [
+    {
+      "path": "metadata.json",
+      "bytes": 18681260,
+      "sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C"
+    },
+    {
+      "path": "rpl2-2026-12-07 11-25-38.json",
+      "bytes": 389835,
+      "sha256": "E2E83768AD63F1197496D0CA7C5949AC88F7022C3AB7EDA728EBCCB058A48CD7"
+    },
+    {
+      "path": "owner99-flow.raw.jsonl",
+      "bytes": 1366136,
+      "sha256": "71F129B689C22BD8062D20C7A0FCD531B812ED64E6488D4049BF0D5117A43E2A"
+    },
+    {
+      "path": "schema-smoke.jsonl",
+      "bytes": 139045,
+      "sha256": "4051108AC742C2AD3E31176DC8FB12CD647AFD5F63D850A44584E65AF2DC751C"
+    },
+    {
+      "path": "execution-summary.json",
+      "bytes": 888,
+      "sha256": "3EA3CE7193ED7D82558E191B8C44B834001E10A5E780D04DD3DFFAB1A9401566"
+    },
+    {
+      "path": "command.txt",
+      "bytes": 130,
+      "sha256": "4CEA4718EC03A4A1B3A7B93DC587174AA8F8531F72DE876D0F75D84A423653E3"
+    },
+    {
+      "path": "stdout.txt",
+      "bytes": 16257,
+      "sha256": "972187EAB488821294DE448D18F189979530A132AF9AEE8F33DF89FD429B4422"
+    },
+    {
+      "path": "stderr.txt",
+      "bytes": 325,
+      "sha256": "E368A7147FAF9EC133AED2A9C04AA621B923EBE859B9EB0A61A255BDB53628B0"
+    },
+    {
+      "path": "rpl2_basins.diagnostic.hpp",
+      "bytes": 304006,
+      "sha256": "66CA321F22F5EB002F1950C8DD42726BE6576FE035B71DBAE452AB7DE6F91EA5"
+    },
+    {
+      "path": "rpl2_basins.instrumentation.patch",
+      "bytes": 51169,
+      "sha256": "2F66C2D6A900E1198BEB30720C2D646CE1AAC83BB71A3370EB46AB05397D7395"
+    },
+    {
+      "path": "preexisting-native-probe.patch",
+      "bytes": 20548,
+      "sha256": "34B8A134ED45E66C44A6207E379C2598FE8774756F3BA54EB02659EDFD0EDAF4"
+    },
+    {
+      "path": "capture-harness.gd",
+      "bytes": 47761,
+      "sha256": "42A2538915F947595124E43E5F4580BFE6E2D278A6082A81ECE54BF513E72E8A"
+    },
+    {
+      "path": "capture-human37.ps1",
+      "bytes": 4314,
+      "sha256": "178A7C9499B22502510EFC0F6C23639F182B810C8D4AE288BCDA8BF41518824C"
+    },
+    {
+      "path": "build-diagnostic.ps1",
+      "bytes": 944,
+      "sha256": "435BF5A2B71E60546A6A11E04FEE81CB6BA119EC60829096CBB1432D369E07B1"
+    },
+    {
+      "path": "schema-smoke.ps1",
+      "bytes": 1843,
+      "sha256": "BDE92945A9EEA7843280DC366FDF801475104C8F5EE3657A76F688D9C7CB16D7"
+    },
+    {
+      "path": "test_g21_owner99_schema_smoke.cpp",
+      "bytes": 42039,
+      "sha256": "390583CF64EDDB915C359D8F6B5E16931D5CE29090486124CAAB934BE0CFACC6"
+    },
+    {
+      "path": "summarize-capture.py",
+      "bytes": 11949,
+      "sha256": "2804A8685F3C7C80A08456189650FB21E8CE10466A8A88FE43017F383AD1328D"
+    },
+    {
+      "path": "report.md",
+      "bytes": 6433,
+      "sha256": "B6AC3C0EC573E020E9BE7399D53097B456ED269DD2547CB936F32414FB4BAE60"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 4872,
+      "sha256": "45AB9FFB9CFAAC39F38855FE04CFDED771EAA5EF75F5375BB19DA0DA01436D9E"
+    },
+    {
+      "path": "candidate10x-revision18.json",
+      "bytes": 1827,
+      "sha256": "149D806AF4A769A2127612C8B98768FF542010AEC3708B89C6371AB04D38FE1E"
+    },
+    {
+      "path": "milestones.jsonl",
+      "bytes": 3896,
+      "sha256": "1B8C0C19205C30BFCB4CC5B981F79963574EC6254C81C395925F64B9FF335CC3"
+    }
+  ]
+}

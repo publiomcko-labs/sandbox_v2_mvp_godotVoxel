@@ -1,0 +1,171 @@
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 581.57 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+A3_SQLITE_READY path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/terrain.sqlite
+A1_TERRAIN_READY seed=20261119 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical_swim
+V3.1: G physical swim | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+DFL1_LAYER_READY recipe=dfl_static_1 seed=20261119.0
+RPL2_GAME_RUNTIME_READY
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37 ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "geology_demo:granite", "geology_demo:rock", "hydro:lava", "hydro:static_water", "hydro:water", "karst:natural", "karst:wide", "life_demo:grazer", "life_demo:lava"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+DFL1_FIRST_TERRAIN_MESH uptime_ms=2975
+DFL1_FIRST_LIQUID_MESH uptime_ms=2981 after_terrain_ms=6.472 mesh_vertices=125 kind=lake
+DFL1_TILE_PUBLISHED count=1 active_tiles=1 packing_us=4247 publication_us=283
+DFL1_TILE_PUBLISHED count=32 active_tiles=32 packing_us=3462 publication_us=215
+A0_FRAMES samples=283 delta_max_ms=148.564333333333
+V3 edit accepted | revision 1 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=300 delta_max_ms=20.0850000000001
+A4_NATIVE_REMOVAL_TRANSFORM local=(92.16205, 1.441169, 53.03899) parent=(0.0, 0.0, 0.0)
+V3 edit accepted | revision 2 | earth:grass | shoreline flow activates after SDF opens
+A4_ROCK_PROMOTED id=x9216_y144_z5304 pos=(92.16205, 1.441169, 53.03899)
+V3 edit accepted | revision 3 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=300 delta_max_ms=24.6200000000003
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+V3 edit accepted | revision 4 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 5 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 6 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 7 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 8 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 9 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 10 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 11 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 12 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 13 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 14 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 15 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 16 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 17 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=299 delta_max_ms=24.96
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=300 delta_max_ms=24.8620000000001
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+V3 edit accepted | revision 18 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 19 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 20 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 21 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=298 delta_max_ms=48.9760000000008
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+V3 edit accepted | revision 22 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 23 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 24 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 25 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 26 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 27 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=301 delta_max_ms=16.666
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+V3 edit accepted | revision 28 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 29 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 30 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 31 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 32 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 33 | earth:grass | shoreline flow activates after SDF opens
+A4_NATIVE_REMOVAL_TRANSFORM local=(82.73792, 2.425828, 38.39502) parent=(0.0, 0.0, 0.0)
+V3 edit accepted | revision 34 | earth:grass | shoreline flow activates after SDF opens
+A4_ROCK_PROMOTED id=x8274_y243_z3840 pos=(82.73792, 2.425828, 38.39502)
+A0_FRAMES samples=299 delta_max_ms=27.7731111111111
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=299 delta_max_ms=24.966
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=299 delta_max_ms=24.8840000000001
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=298 delta_max_ms=49.9553333333334
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+V3 edit accepted | revision 35 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 36 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 37 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=282 delta_max_ms=54.1626666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=241 delta_max_ms=52.5293333333372
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=300 delta_max_ms=25.0184444444405
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=300 delta_max_ms=24.1126666666673
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=300 delta_max_ms=24.6740000000002
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=301 delta_max_ms=16.6666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=296 delta_max_ms=26.3842222222222
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=283 delta_max_ms=37.884
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=299 delta_max_ms=24.9893333333333
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=284 delta_max_ms=39.114
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=293 delta_max_ms=34.0376666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=285 delta_max_ms=59.9563333333333
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=287 delta_max_ms=31.9417777777778
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=286 delta_max_ms=33.9636666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=281 delta_max_ms=33.332
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=230 delta_max_ms=54.602
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=180 delta_max_ms=62.9636666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=170 delta_max_ms=72.1383333333208
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=180 delta_max_ms=67.9433333333208
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=214 delta_max_ms=56.7526666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=245 delta_max_ms=63.4346666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=284 delta_max_ms=59.6553333333333
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=221 delta_max_ms=59.8266666666538
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=224 delta_max_ms=75.2520000000129
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=289 delta_max_ms=49.9713333333334
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=291 delta_max_ms=49.978
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=292 delta_max_ms=49.976
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=291 delta_max_ms=49.972
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=290 delta_max_ms=49.9666666666667
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=229 delta_max_ms=76.4473333333474
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=168 delta_max_ms=48.4580000000142
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=90 delta_max_ms=90.399
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=65 delta_max_ms=134.310999999986
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=53 delta_max_ms=113.656
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=49 delta_max_ms=144.444444444444
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+A0_FRAMES samples=46 delta_max_ms=149.266666666653
+A4_SAVE_PASS rocks=2 path=C:/Dev/sandbox-v3-dev/reports/g21-owner99-recovery/20261207-flow-capture/worlds/g21_owner99_flow_human37/rocks.json
+RPL2 F9: C:\Dev\sandbox-v3-dev\reports\g21-owner99-recovery\20261207-flow-capture/rpl2-2026-12-07 11-25-38.json
+RPL2 F9: C:\Dev\sandbox-v3-dev\reports\g21-owner99-recovery\20261207-flow-capture/rpl2-2026-12-07 11-25-38.json

@@ -1,0 +1,17 @@
+{
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "diagnostic_native_sha256": "6EE5FCAD080EB71AB8C94F3C8FB4E70BDE37F07739AA2171FF7A9F939C58DB71",
+  "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "fixture": "C:\\Dev\\sandbox-v3-dev\\docs\\fixtures\\rpl3_human_20261204_rev37_edits.json",
+  "fixture_sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+  "seed": 20261119,
+  "edits": 37,
+  "revision_expected": 37,
+  "scale": 10,
+  "horizon_sim_s": 282.75,
+  "command": "--path \"C:\\Dev\\sandbox-v3-dev\\godot\" --rendering-method gl_compatibility --script res://tests/rpl3_g21_human_rev37_owner_flow.gd",
+  "exit_code": 2,
+  "reason": "OWNER_RECOVERY_ORIGINAL_HORIZON",
+  "capture_bytes": 1366136,
+  "run": "C:\\Dev\\sandbox-v3-dev\\reports\\g21-owner99-recovery\\20261207-flow-capture"
+}

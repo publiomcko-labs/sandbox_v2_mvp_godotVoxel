@@ -1,0 +1,62 @@
+{
+  "schema": "g21_owner99_candidate10x_comparison_v1",
+  "source_path": "reports/generated/g21-human-rev37/candidate-10x/20261206-234651-726/metadata.json",
+  "source_metadata_sha256": "5AD874D1018ED503EC082952E983E4F3A74E37D572992256BD8589EDEE591A83",
+  "first_divergence_revision": 18,
+  "revisions": [
+    {
+      "revision": 17,
+      "current_sim_s": 18.5500000000001,
+      "current_owners": [],
+      "reference_sim_s": 18.7000000000001,
+      "reference_owners": [],
+      "current_edit_timing": {
+        "actual_usec": 18859978,
+        "revision": 17,
+        "scheduled_usec": 18842105,
+        "sim_s": 18.5500000000001
+      },
+      "reference_edit_timing": {
+        "actual_usec": 18846921,
+        "revision": 17,
+        "scheduled_usec": 18842105,
+        "sim_s": 18.7000000000001
+      }
+    },
+    {
+      "revision": 18,
+      "current_sim_s": 48.1999999999994,
+      "current_owners": [
+        {
+          "id": "rpl:basin:15",
+          "center": "(90.78442, -0.835505, 58.03383)",
+          "capacity_litres": 12720,
+          "head_m": -0.835505269653374,
+          "generation": 3
+        }
+      ],
+      "reference_sim_s": 48.3999999999994,
+      "reference_owners": [
+        {
+          "id": "rpl:basin:43",
+          "center": "(90.9438, -0.835495, 58.18305)",
+          "capacity_litres": 12624,
+          "head_m": -0.83549452463256,
+          "generation": 3
+        }
+      ],
+      "current_edit_timing": {
+        "actual_usec": 48531127,
+        "revision": 18,
+        "scheduled_usec": 48496218,
+        "sim_s": 48.1999999999994
+      },
+      "reference_edit_timing": {
+        "actual_usec": 48535078,
+        "revision": 18,
+        "scheduled_usec": 48496218,
+        "sim_s": 48.3999999999994
+      }
+    }
+  ]
+}
