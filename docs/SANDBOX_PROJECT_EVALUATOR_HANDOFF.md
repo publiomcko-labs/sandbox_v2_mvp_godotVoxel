@@ -1,3 +1,9 @@
+## G21.1-R — Retomada pelo GitHub, candidato A em validação (2026-12-07)
+
+- Runtime candidato `4c85860f601dd11a32835d810b760d92353b7d81`. Implementação inicial da medição exclusiva de owner instalado apesar de contato pendente; focal `G21_INDEPENDENT_OWNER_GROWTH` integra scheduler e ledger. Sem mudança do pin, sem aceite.
+- [Estrutural 47854570655](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47854570655) SUCCESS GCC/MSVC no SHA exato; [Core 47854570359](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47854570359) ainda em andamento na última consulta. Não há PASS focal confirmado. Sem DLL ou campanha GPU nova.
+- `HOLD_ORCHESTRATOR_REVIEW`. Conferir conclusão e logs do Core, corrigir primeira causa se falhar. B/C e focal A→B→C permanecem pendentes; ver [progresso](V3_4_DFL_RPL3_G21_1_PROGRESS.md). Não repetir campanha GPU sem candidato qualificado. A restrição do terminal não bloqueia o conector GitHub.
+
 ## G21.1-R — Execução remota bloqueada antes da implementação (2026-12-07)
 
 - Entrada `db1f0780a821c12f505dabbd357bd4b0cadaf31c`, branch `exp/v3-reservoir-parcels`, runtime `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. HEAD coincidente e nenhuma Action em andamento/na fila desta branch na consulta. Core/estrutural históricos no runtime de referência e preflight histórico confirmados; não qualificam candidato novo.
