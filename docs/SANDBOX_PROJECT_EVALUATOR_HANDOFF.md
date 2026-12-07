@@ -1,3 +1,10 @@
+## G21.1-R — Integração parcial PASS; gate exato em andamento (2026-12-07)
+
+- `2bc23bbea318601557fb467a25e4485cdf5bc0f3`: [Core 47874683631](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47874683631) 7/7 PASS; [estrutural 47874683515](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47874683515) 2/2 PASS. Formação real A411→5374L/B308→4541L/C297→7022L, duas soleiras medidas, apenas 1L A→B; B→C não demonstrado (C acima de B). A estrutural pendente no enchimento até teto. Revisão remota PASS 17→50L, demais focais PASS.
+- `14e011ece070b9819015105f590b86008a8de374` exige gradiente real e ambas ligações >=5L, zero retorno/partículas e balanço individual. [Core 47879412977](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879412977) FAIL de compilação por alias não qualificado, não teste físico.
+- `b9a72af6b22fdbf08fc4b91984f2f57556c2d9c4` corrige alias e adapta rev7 para Core/estrutural do mesmo SHA com todos jobs esperados; Human37 recebe somente diagnóstico adicional. [Core 47879754785](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879754785), [estrutural 47879755149](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879755149), [Native/Human37/rev7 47879754825](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879754825) in_progress. Native pipeline no core-verified; GPU ainda NOT_RUN na consulta. Preservar FAIL, corrigir primeira causa; campanha só segue gates históricos se focais PASS.
+- `HOLD_ORCHESTRATOR_REVIEW`, sem pin/aceite. Ver [progresso](V3_4_DFL_RPL3_G21_1_PROGRESS.md).
+
 ## G21.1-R — C2 PASS focal; integração em CI (2026-12-07)
 
 - C2 `46c1dbbe7c4abfcfed50f9195b64c30b9bc9c018`: [Core 47870225087](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47870225087) 7/7 PASS; [estrutural 47870225116](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47870225116) 2/2 PASS. Logs GCC/MSVC: capacidade 163→605 L e limite restaurado 163 L; A/B/C1 e regressões PASS.
