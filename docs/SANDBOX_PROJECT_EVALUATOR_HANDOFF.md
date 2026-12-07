@@ -1,3 +1,10 @@
+## Estado vivo do avaliador — Human37 10x FAIL; revisão da cobertura (2026-12-06)
+
+- Branch `exp/v3-reservoir-parcels`; checkpoint do executor `cf872684ae2d448d1c4a9640dc1563418549321e`; runtime `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`. Core `47716910919` e estrutural `47716910904` conferidos no runtime exato. O Human37 10x local está documentado em cf87268, com hashes; os artefatos locais não foram inspecionados pelo avaliador.
+- Human37 `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN`, carga 193229/193276 L, relay total 105586 L, ledger exato, nenhuma união ou chegada ao C selecionado. Owner99 segue com 84241 L operativos de 278422 L investigados, `SATURATED_PROVISIONAL`, sem soleira física. `SELF_COVERAGE_PENDING`, cobertura 22/0 e 571 rejeições de conector. R1 custo segue aberto e a caverna permanece inconclusiva.
+- O contador acumulado do owner99 avançou de 305166 a 1121156 consultas SDF após saturar. Isso descarta retirada permanente da fila neste replay; skips transitórios não podem ser quantificados com o F9 atual. A correção da fila deixou de ser a primeira hipótese.
+- `HOLD_ORCHESTRATOR_REVIEW`. Próxima proposta: focal da fronteira real 99/100 para distinguir bloqueio geométrico de trabalho de cobertura que não conclui no orçamento atual, antes de qualquer novo ajuste ou campanha GPU. Preservar os FAILs e os gates R1/R3–R5 e downstream; R6, G21.2, DFL5, orçamento adaptativo, pin e aceite humano ficam fora do escopo.
+
 ## Estado vivo do avaliador — G21.1 §3.11, requalificação no terreno pendente (2026-12-06)
 
 - Branch `exp/v3-reservoir-parcels`; HEAD observado antes deste registro `8e177293a2fec6519d1950f46c75f81926ba39a2`; runtime candidato `2c41c8c2d559d97b8d59ccdd126d97dd389c1d49`.
