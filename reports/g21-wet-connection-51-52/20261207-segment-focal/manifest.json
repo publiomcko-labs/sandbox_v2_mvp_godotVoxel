@@ -1,0 +1,139 @@
+{
+  "schema": "g21_wet_segment_focal_manifest_v1",
+  "date": "2026-12-07",
+  "status": "HOLD_ORCHESTRATOR_REVIEW",
+  "repository": "publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+  "branch": "exp/v3-reservoir-parcels",
+  "local_head_at_capture": "cf872684ae2d448d1c4a9640dc1563418549321e",
+  "remote_head_before_publication": "d0a6c9111dfee926605498d1844a9d7c51e8012c",
+  "runtime_reference": "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+  "source_receipt_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
+  "fixture": {
+    "path": "docs/fixtures/rpl3_human_20261204_rev37_edits.json",
+    "sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+    "seed": 20261119,
+    "edits": 37,
+    "scale": 10,
+    "revision": 37,
+    "original_human37_horizon_s": 282.75,
+    "horizon_run_in_this_focal": false
+  },
+  "diagnostic_native_sha256": "BFC04024F5306555483B8BEAC4D1AB0964736182773E12A87661C352ED41458F",
+  "godot_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "restored_project_native_sha256": "70E5A0797432393C0711EDCB2A0E9D85D07495560C6951F40B1AE46A0273C1CC",
+  "extension_list_sha256": "2F9691AB70E8EA6978B43E32E2F256C3A63425C486C8B056D8ADE5575B03F13C",
+  "selected_source_metadata": {
+    "path": "reports/g21-owner99-recovery/20261207-flow-capture/metadata.json",
+    "sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C",
+    "human_sample_index": 198
+  },
+  "selected_source_timeline": {
+    "path": "reports/g21-wet-connection-51-52/20261207-analysis/wet-route-timeline.jsonl",
+    "sha256": "1E967485A01A1A170A6C40523CCB9525D0670E6C0F96B2D5900756AA1A7790C4",
+    "row": 1,
+    "sim_s": 247.600000000022
+  },
+  "commands_file": "commands.txt",
+  "headless_command": ".tools/godot.exe --headless --path godot --rendering-method gl_compatibility --script res://tests/rpl3_g21_wet_segment_focal.gd",
+  "diagnostic_patch": {
+    "path": "native-diagnostic-full.patch",
+    "sha256": "A8265E7920B1C74485E0A57B2DA7C9F57A7E5409A6D99D4D4C2A450EA68E95FB",
+    "validated_against": "d0a6c9111dfee926605498d1844a9d7c51e8012c"
+  },
+  "execution": {
+    "decimal_run_exit_code": -1073741819,
+    "decimal_trace_written_before_teardown_exit": true,
+    "vector3_crosscheck_exit_code": 0,
+    "classification": "BLOCKED / SDF_AT_OR_BELOW_1MM_MARGIN",
+    "native_queries": 71,
+    "cache_hits": 154,
+    "work_used": 225,
+    "work_budget": 280,
+    "unknown": 0,
+    "runner_gpu_campaign_started": false,
+    "human37_replay_started": false
+  },
+  "hash_convention": "SHA256 over exact published Git blob bytes; UTF-8 text is normalized to LF.",
+  "artifacts": [
+    {
+      "path": "report.md",
+      "bytes": 5200,
+      "sha256": "BBA2B9416D52204A2975FBD05C9889671A76120C93220D4E738E69289343E923"
+    },
+    {
+      "path": "selected-receipt.json",
+      "bytes": 2633,
+      "sha256": "5EF82AD02CA8DD2333D1C1899F23F7F0EC87522780515CBD0EDFD42EB5CCC9CB"
+    },
+    {
+      "path": "segment-trace.compact.json",
+      "bytes": 32972,
+      "sha256": "D450AED6DAFE5C685B7BCD6D7BB555D95650C37A2E223ADEECA9090F716D502B"
+    },
+    {
+      "path": "segment-trace.json",
+      "bytes": 45129,
+      "sha256": "5C1E09826C3AD9DDDA2F40085CC8B77E34C201B1B1DCAFE62EDFEA3654D426DB"
+    },
+    {
+      "path": "segment-trace-vector3.json",
+      "bytes": 58147,
+      "sha256": "7B212BB20D1785568ECC039A6DF6CE3A39AA0759C7BD7FC8F9320885D6AEA056"
+    },
+    {
+      "path": "execution-summary.json",
+      "bytes": 1162,
+      "sha256": "48EE8968640EB2DF4428052738B249E2C3FDD1C5C4E0C3152B93FE94C11FBB34"
+    },
+    {
+      "path": "execution-summary-vector3.json",
+      "bytes": 1130,
+      "sha256": "9DAA281D00DF53A98191A31067270D29549FE8BE2EF8DA318299D60A3810F539"
+    },
+    {
+      "path": "command.txt",
+      "bytes": 174,
+      "sha256": "661058EBD2FD45CCBC75981EEB911FCCE67E3A8B38CE2A2164702DB3A68C53EE"
+    },
+    {
+      "path": "command-vector3.txt",
+      "bytes": 174,
+      "sha256": "661058EBD2FD45CCBC75981EEB911FCCE67E3A8B38CE2A2164702DB3A68C53EE"
+    },
+    {
+      "path": "stdout.txt",
+      "bytes": 5002,
+      "sha256": "19A248D88B34409500EDFFC73C01856EDA098DBF8F0A6536E5A765CF77E8411E"
+    },
+    {
+      "path": "stdout-vector3.txt",
+      "bytes": 4936,
+      "sha256": "CF5020ED3516DDE7E52D4B69E16163304839CA43B824986D9A25E97B4EF82641"
+    },
+    {
+      "path": "stderr.txt",
+      "bytes": 9798,
+      "sha256": "4C95AEA177602EEAC11B7C106572DEE037BE41C7A4704612DDC4B8A4A25B8FB3"
+    },
+    {
+      "path": "stderr-vector3.txt",
+      "bytes": 9798,
+      "sha256": "4C95AEA177602EEAC11B7C106572DEE037BE41C7A4704612DDC4B8A4A25B8FB3"
+    },
+    {
+      "path": "g21_wet_segment_focal.gd",
+      "bytes": 9478,
+      "sha256": "20863A84356475CBD0CC2E364B596F9BA82EC9D4ECCE55F0432D349677DBBFF9"
+    },
+    {
+      "path": "run-wet-segment-focal.ps1",
+      "bytes": 5291,
+      "sha256": "8173599F67A2FF32C6D9D281C5F2EB19CA54C2B4883208506ADB739461583F3B"
+    },
+    {
+      "path": "native-diagnostic-full.patch",
+      "bytes": 28908,
+      "sha256": "A8265E7920B1C74485E0A57B2DA7C9F57A7E5409A6D99D4D4C2A450EA68E95FB"
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+ERROR: Destination block (2, 0, 0) not found when cascading edits on LOD 1
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (2, 0, 0) not found when cascading edits on LOD 1
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, -1, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)
+ERROR: Destination block (1, 0, 0) not found when cascading edits on LOD 2
+   at: zylann::voxel::VoxelData::update_lods (modules\voxel\storage\voxel_data.cpp:962)

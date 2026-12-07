@@ -1,0 +1,17 @@
+{
+    "runtime_reference":  "2c41c8c2d559d97b8d59ccdd126d97dd389c1d49",
+    "diagnostic_native_sha256":  "BFC04024F5306555483B8BEAC4D1AB0964736182773E12A87661C352ED41458F",
+    "godot_sha256":  "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+    "fixture_sha256":  "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7",
+    "seed":  20261119,
+    "edits":  37,
+    "revision_expected":  37,
+    "replay_horizon_s":  282.75,
+    "mode":  "headless geometry reconstruction; hydraulic scheduler paused before focal",
+    "command":  "C:\\Dev\\sandbox-v3-dev\\.tools\\godot.exe --headless --path \"C:\\Dev\\sandbox-v3-dev\\godot\" --rendering-method gl_compatibility --script res://tests/rpl3_g21_wet_segment_focal.gd",
+    "exit_code":  0,
+    "trace_status":  "SEGMENT_PROOF_BLOCKED",
+    "trace_reason":  "SDF_AT_OR_BELOW_1MM_MARGIN",
+    "trace_path":  "C:\\Dev\\sandbox-v3-dev\\reports\\g21-wet-connection-51-52\\20261207-segment-focal\\segment-trace.json",
+    "world_path":  "C:/Dev/sandbox-v3-dev/reports/g21-wet-connection-51-52/20261207-segment-focal/worlds/g21_wet_segment_focal_20261207"
+}

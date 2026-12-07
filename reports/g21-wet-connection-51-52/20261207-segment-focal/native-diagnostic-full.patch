@@ -1,0 +1,535 @@
+diff --git a/native/src/v3_world_session.cpp b/native/src/v3_world_session.cpp
+index 5b7195c..b6b7975 100644
+--- a/native/src/v3_world_session.cpp
++++ b/native/src/v3_world_session.cpp
+@@ -257,6 +257,9 @@ void V3WorldSession::_bind_methods() {
+     ClassDB::bind_method(D_METHOD("dfl3_snapshot"), &V3WorldSession::dfl3_snapshot);
+     ClassDB::bind_method(D_METHOD("dfl4_sdf_probe","world","position"), &V3WorldSession::dfl4_sdf_probe);
+     ClassDB::bind_method(D_METHOD("rpl2_sdf_probe","world","position"), &V3WorldSession::dfl4_sdf_probe);
++    ClassDB::bind_method(D_METHOD("rpl2_g21_subarea_probe","world","old_center","support","spacing","targets","expected_revision"), &V3WorldSession::rpl2_g21_subarea_probe);
++    ClassDB::bind_method(D_METHOD("rpl2_g21_detour_probe","world","support","paths","expected_revision"), &V3WorldSession::rpl2_g21_detour_probe);
++    ClassDB::bind_method(D_METHOD("rpl2_g21_wet_segment_probe","world","endpoints","ceiling","expected_revision"), &V3WorldSession::rpl2_g21_wet_segment_probe);
+     ClassDB::bind_method(D_METHOD("dfl3_has_flow"), &V3WorldSession::dfl3_has_flow);
+     ClassDB::bind_method(D_METHOD("dfl3_set_gate","owner","open"), &V3WorldSession::dfl3_set_gate);
+     ClassDB::bind_method(D_METHOD("open_dfl","first_party","external","world_root","world_id","seed","geology_root","profile","cave_root","cave_profile","fluid_root","fluid_profile"), &V3WorldSession::open_dfl);
+@@ -1417,6 +1420,486 @@ Dictionary V3WorldSession::dfl4_sdf_probe(
+     result["revision"]=static_cast<std::int64_t>(revision);
+     return result;
+ }
++Dictionary V3WorldSession::rpl2_g21_subarea_probe(WorldBootstrap *world,
++        const PackedFloat64Array &old_center,const PackedFloat64Array &support,
++        double spacing,const PackedFloat64Array &targets,int64_t expected_revision) const {
++    Dictionary out;
++    out["schema"]="g21_subarea_native_sdf_capture_v1";
++    out["state"]="INVALID_RUNTIME";
++    out["sdf_margin_m"]=sandbox::rpl::r14::g20_cut_margin;
++    out["cache_key_resolution_m"]=0.001;
++    out["query_budget_per_pass"]=1600;
++    out["segment_step_limit"]=2048;
++    if(!state_||!state_->core||!state_->rpl_enabled||!state_->rpl||!world||
++       !state_->bound_world||state_->bound_world!=world->get_instance_id())
++        return out;
++    const auto revision=state_->core->revision();
++    out["revision"]=static_cast<int64_t>(revision);
++    out["expected_revision"]=expected_revision;
++    if(revision!=static_cast<std::uint64_t>(expected_revision)){
++        out["state"]="REVISION_MISMATCH";
++        return out;
++    }
++    if(!std::isfinite(spacing)||spacing<=0||old_center.size()!=3||
++       support.size()!=3||targets.size()%3!=0){
++        out["state"]="INVALID_GEOMETRY";
++        return out;
++    }
++    const sandbox::rpl::Vec3 old_point{old_center[0],old_center[1],old_center[2]};
++    const sandbox::rpl::Vec3 support_point{support[0],support[1],support[2]};
++    const auto vector_array=[](sandbox::rpl::Vec3 v){
++        Array a;a.push_back(v.x);a.push_back(v.y);a.push_back(v.z);return a;
++    };
++    RevisionedVoxelProbe probe(world,revision);
++    sandbox::rpl::r14::RevisionCache cache(revision);
++    cache.next_frame(1600);
++    Array sdf_trace,clearance_samples,segments;
++    String phase="clearance_old_cell_center";
++    const auto sampler=[&](sandbox::rpl::Vec3 p,std::uint64_t rev)
++            ->std::optional<double>{
++        double value=0;
++        const bool known=probe.sample({p.x,p.y,p.z},rev,value);
++        Dictionary row;
++        row["sequence"]=static_cast<int64_t>(sdf_trace.size()+1);
++        row["phase"]=phase;
++        row["position_m"]=Array{p.x,p.y,p.z};
++        row["known"]=known;
++        row["revision"]=static_cast<int64_t>(rev);
++        row["sdf_m"]=known?Variant(value):Variant();
++        row["resident_tiles"]=static_cast<int64_t>(probe.tile_count());
++        row["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++        row["unavailable_samples"]=static_cast<int64_t>(probe.unavailable_count());
++        sdf_trace.push_back(row);
++        if(!known)return std::nullopt;
++        return value;
++    };
++    double clearance=std::numeric_limits<double>::infinity();
++    String clearance_state="POSITIVE";
++    const auto clearance_at=[&](const String &label,sandbox::rpl::Vec3 at)->bool{
++        phase=label;
++        const auto queries_before=cache.queries(),hits_before=cache.cache_hits();
++        const auto value=cache.at(at,revision,sampler);
++        Dictionary row;
++        row["label"]=label;
++        row["position_m"]=vector_array(at);
++        row["known"]=value.has_value();
++        row["sdf_m"]=value?Variant(*value):Variant();
++        row["native_query_delta"]=static_cast<int64_t>(cache.queries()-queries_before);
++        row["cache_hit_delta"]=static_cast<int64_t>(cache.cache_hits()-hits_before);
++        clearance_samples.push_back(row);
++        if(!value){
++            clearance_state=cache.pending_budget()?"PENDING_BUDGET":"UNKNOWN";
++            return false;
++        }
++        if(!std::isfinite(*value)){
++            clearance_state="UNKNOWN";
++            return false;
++        }
++        clearance=std::min(clearance,*value);
++        return true;
++    };
++    if(!clearance_at("clearance_old_cell_center",old_point)){
++        out["state"]=clearance_state;out["clearance_state"]=clearance_state;
++        out["clearance_samples"]=clearance_samples;out["sdf_trace"]=sdf_trace;
++        out["cache_queries"]=static_cast<int64_t>(cache.queries());
++        out["cache_hits"]=static_cast<int64_t>(cache.cache_hits());
++        return out;
++    }
++    for(const double dx:{-0.25,0.0,0.25})for(const double dz:{-0.25,0.0,0.25}){
++        const sandbox::rpl::Vec3 at{support_point.x+dx*spacing,support_point.y,
++            support_point.z+dz*spacing};
++        const String label=String("clearance_quadrant_dx_")+String::num_real(dx,false)+
++            "_dz_"+String::num_real(dz,false);
++        if(!clearance_at(label,at)){
++            out["state"]=clearance_state;out["clearance_state"]=clearance_state;
++            out["clearance_min_m"]=clearance;
++            out["clearance_samples"]=clearance_samples;out["sdf_trace"]=sdf_trace;
++            out["cache_queries"]=static_cast<int64_t>(cache.queries());
++            out["cache_hits"]=static_cast<int64_t>(cache.cache_hits());
++            return out;
++        }
++    }
++    out["clearance_min_m"]=clearance;
++    out["clearance_state"]=clearance<=sandbox::rpl::r14::g20_cut_margin?
++        "NON_POSITIVE_SUPPORT":"POSITIVE_SUPPORT";
++    out["clearance_samples"]=clearance_samples;
++    if(clearance<=sandbox::rpl::r14::g20_cut_margin){
++        out["state"]="NON_POSITIVE_SUPPORT";out["sdf_trace"]=sdf_trace;
++        out["cache_queries"]=static_cast<int64_t>(cache.queries());
++        out["cache_hits"]=static_cast<int64_t>(cache.cache_hits());
++        return out;
++    }
++    bool production_would_stop_after_connected=false;
++    String result_state="PROBE_COMPLETE";
++    for(int64_t i=0;i<targets.size()/3;++i){
++        const sandbox::rpl::Vec3 target{targets[i*3],targets[i*3+1],targets[i*3+2]};
++        if(!std::isfinite(target.x)||!std::isfinite(target.y)||!std::isfinite(target.z)){
++            out["state"]="INVALID_GEOMETRY";out["segments"]=segments;
++            out["sdf_trace"]=sdf_trace;return out;
++        }
++        phase=String("connector_")+String::num_int64(i+1);
++        const auto queries_before=cache.queries(),hits_before=cache.cache_hits();
++        const auto trace_begin=sdf_trace.size();
++        const auto connected=sandbox::rpl::r14::g20_owner_segment(
++            support_point,target,revision,sampler,cache);
++        Dictionary segment;
++        segment["order"]=i+1;
++        segment["origin_m"]=vector_array(support_point);
++        segment["destination_m"]=vector_array(target);
++        segment["length_m"]=(target-support_point).norm();
++        segment["known_result"]=connected.has_value();
++        segment["connected"]=connected?Variant(*connected):Variant();
++        segment["native_query_count"]=static_cast<int64_t>(cache.queries()-queries_before);
++        segment["cache_hit_count"]=static_cast<int64_t>(cache.cache_hits()-hits_before);
++        segment["sdf_trace_begin_sequence"]=static_cast<int64_t>(trace_begin+1);
++        segment["sdf_trace_end_sequence"]=static_cast<int64_t>(sdf_trace.size());
++        if(connected)segment["state"]=*connected?"CONNECTED":"BLOCKED_BY_SDF_OR_MARGIN";
++        else if(cache.pending_budget())segment["state"]="PENDING_BUDGET";
++        else if(cache.pending_unknown())segment["state"]="UNKNOWN";
++        else segment["state"]="UNKNOWN_OR_INVALID";
++        if(sdf_trace.size()>trace_begin)
++            segment["last_native_sample"]=sdf_trace[sdf_trace.size()-1];
++        segments.push_back(segment);
++        if(!connected||cache.pending_unknown()||cache.pending_budget()){
++            result_state=String(segment.get("state","UNKNOWN"));
++            break;
++        }
++        if(*connected)production_would_stop_after_connected=true;
++    }
++    out["state"]=result_state;
++    out["production_would_stop_after_connected"]=production_would_stop_after_connected;
++    out["diagnostic_continues_to_capture_all_supplied_targets"]=true;
++    out["segments"]=segments;
++    out["sdf_trace"]=sdf_trace;
++    out["cache_queries"]=static_cast<int64_t>(cache.queries());
++    out["cache_hits"]=static_cast<int64_t>(cache.cache_hits());
++    out["probe_sample_count"]=static_cast<int64_t>(probe.sample_count());
++    out["unavailable_probe_count"]=static_cast<int64_t>(probe.unavailable_count());
++    out["resident_tile_count"]=static_cast<int64_t>(probe.tile_count());
++    out["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++    return out;
++}
++Dictionary V3WorldSession::rpl2_g21_detour_probe(WorldBootstrap *world,
++        const PackedFloat64Array &support,const PackedFloat64Array &paths,
++        int64_t expected_revision) const {
++    Dictionary out;
++    out["schema"]="g21_subarea_native_detour_capture_v1";
++    out["state"]="INVALID_RUNTIME";
++    out["sdf_margin_m"]=sandbox::rpl::r14::g20_cut_margin;
++    out["cache_key_resolution_m"]=0.001;
++    out["query_budget_per_route"]=1600;
++    out["segment_step_limit"]=2048;
++    if(!state_||!state_->core||!state_->rpl_enabled||!state_->rpl||!world||
++       !state_->bound_world||state_->bound_world!=world->get_instance_id())
++        return out;
++    const auto revision=state_->core->revision();
++    out["revision"]=static_cast<int64_t>(revision);
++    out["expected_revision"]=expected_revision;
++    if(revision!=static_cast<std::uint64_t>(expected_revision)){
++        out["state"]="REVISION_MISMATCH";
++        return out;
++    }
++    if(support.size()!=3||paths.size()!=12){
++        out["state"]="INVALID_GEOMETRY";
++        return out;
++    }
++    const sandbox::rpl::Vec3 origin{support[0],support[1],support[2]};
++    const auto vector_array=[](sandbox::rpl::Vec3 v){
++        Array a;a.push_back(v.x);a.push_back(v.y);a.push_back(v.z);return a;
++    };
++    for(int64_t i=0;i<4;++i){
++        if(!std::isfinite(paths[i*3])||!std::isfinite(paths[i*3+1])||
++           !std::isfinite(paths[i*3+2])||paths[i*3+1]!=origin.y){
++            out["state"]="INVALID_GEOMETRY";
++            return out;
++        }
++    }
++    RevisionedVoxelProbe probe(world,revision);
++    Array routes,sdf_trace;
++    for(int64_t route_index=0;route_index<2;++route_index){
++        const sandbox::rpl::Vec3 waypoint{paths[route_index*6],
++            paths[route_index*6+1],paths[route_index*6+2]};
++        const sandbox::rpl::Vec3 destination{paths[route_index*6+3],
++            paths[route_index*6+4],paths[route_index*6+5]};
++        sandbox::rpl::r14::RevisionCache cache(revision);
++        cache.next_frame(1600);
++        String phase;
++        const auto sampler=[&](sandbox::rpl::Vec3 p,std::uint64_t rev)
++                ->std::optional<double>{
++            double value=0;
++            const bool known=probe.sample({p.x,p.y,p.z},rev,value);
++            Dictionary row;
++            row["sequence"]=static_cast<int64_t>(sdf_trace.size()+1);
++            row["phase"]=phase;
++            row["position_m"]=Array{p.x,p.y,p.z};
++            row["known"]=known;
++            row["revision"]=static_cast<int64_t>(rev);
++            row["sdf_m"]=known?Variant(value):Variant();
++            row["resident_tiles"]=static_cast<int64_t>(probe.tile_count());
++            row["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++            row["unavailable_samples"]=static_cast<int64_t>(probe.unavailable_count());
++            sdf_trace.push_back(row);
++            if(!known)return std::nullopt;
++            return value;
++        };
++        const sandbox::rpl::Vec3 points[3]={origin,waypoint,destination};
++        Array legs;
++        int64_t route_queries=0,route_cache_hits=0;
++        bool any_unknown=false,any_budget=false,all_connected=true;
++        const auto route_trace_begin=sdf_trace.size();
++        for(int64_t leg_index=0;leg_index<2;++leg_index){
++            phase=String("route_")+String::num_int64(route_index+1)+
++                "_leg_"+String::num_int64(leg_index+1);
++            const auto queries_before=cache.queries();
++            const auto hits_before=cache.cache_hits();
++            const auto trace_begin=sdf_trace.size();
++            const auto connected=sandbox::rpl::r14::g20_owner_segment(
++                points[leg_index],points[leg_index+1],revision,sampler,cache);
++            const auto query_delta=static_cast<int64_t>(cache.queries()-queries_before);
++            const auto hit_delta=static_cast<int64_t>(cache.cache_hits()-hits_before);
++            route_queries+=query_delta;
++            route_cache_hits+=hit_delta;
++            Dictionary leg;
++            leg["order"]=leg_index+1;
++            leg["origin_m"]=vector_array(points[leg_index]);
++            leg["destination_m"]=vector_array(points[leg_index+1]);
++            leg["length_m"]=(points[leg_index+1]-points[leg_index]).norm();
++            leg["known_result"]=connected.has_value();
++            leg["connected"]=connected?Variant(*connected):Variant();
++            leg["native_query_count"]=query_delta;
++            leg["cache_hit_count"]=hit_delta;
++            leg["sdf_trace_begin_sequence"]=static_cast<int64_t>(trace_begin+1);
++            leg["sdf_trace_end_sequence"]=static_cast<int64_t>(sdf_trace.size());
++            if(connected)leg["state"]=*connected?"CONNECTED":"BLOCKED_BY_SDF_OR_MARGIN";
++            else if(cache.pending_budget())leg["state"]="PENDING_BUDGET";
++            else if(cache.pending_unknown())leg["state"]="UNKNOWN";
++            else leg["state"]="UNKNOWN_OR_INVALID";
++            if(sdf_trace.size()>trace_begin)
++                leg["last_native_sample"]=sdf_trace[sdf_trace.size()-1];
++            if(!connected.has_value()){
++                all_connected=false;
++                any_budget=any_budget||cache.pending_budget();
++                any_unknown=any_unknown||cache.pending_unknown();
++            }else if(!*connected){
++                all_connected=false;
++            }
++            legs.push_back(leg);
++        }
++        Dictionary route;
++        route["order"]=route_index+1;
++        route["origin_m"]=vector_array(origin);
++        route["waypoint_m"]=vector_array(waypoint);
++        route["destination_m"]=vector_array(destination);
++        route["waypoint_height_matches_origin"]=(waypoint.y==origin.y);
++        route["length_m"]=(waypoint-origin).norm()+(destination-waypoint).norm();
++        route["legs"]=legs;
++        route["native_query_count"]=route_queries;
++        route["cache_hit_count"]=route_cache_hits;
++        route["sdf_trace_begin_sequence"]=static_cast<int64_t>(route_trace_begin+1);
++        route["sdf_trace_end_sequence"]=static_cast<int64_t>(sdf_trace.size());
++        double minimum_sdf=std::numeric_limits<double>::infinity();
++        sandbox::rpl::Vec3 minimum_position{};
++        String minimum_phase;
++        for(int64_t sample_index=route_trace_begin;sample_index<sdf_trace.size();++sample_index){
++            const Dictionary sample=sdf_trace[sample_index];
++            if(!static_cast<bool>(sample.get("known",false)))continue;
++            const Variant raw_sdf=sample.get("sdf_m",Variant());
++            if(raw_sdf.get_type()!=Variant::FLOAT&&raw_sdf.get_type()!=Variant::INT)
++                continue;
++            const double sdf=static_cast<double>(raw_sdf);
++            const Array position=sample.get("position_m",Array());
++            if(!std::isfinite(sdf)||position.size()!=3||sdf>=minimum_sdf)continue;
++            minimum_sdf=sdf;
++            minimum_position={static_cast<double>(position[0]),
++                static_cast<double>(position[1]),static_cast<double>(position[2])};
++            minimum_phase=sample.get("phase",String());
++        }
++        route["minimum_sdf_m"]=std::isfinite(minimum_sdf)?Variant(minimum_sdf):Variant();
++        route["minimum_sdf_position_m"]=std::isfinite(minimum_sdf)?
++            Variant(vector_array(minimum_position)):Variant();
++        route["minimum_sdf_phase"]=minimum_phase;
++        if(any_budget){
++            route["state"]="PENDING_BUDGET";
++            route["termination_reason"]="CACHE_QUERY_BUDGET_EXHAUSTED";
++        }else if(any_unknown){
++            route["state"]="UNKNOWN";
++            route["termination_reason"]="AUTHORITATIVE_SDF_UNKNOWN";
++        }else if(all_connected){
++            route["state"]="DETOUR_PASS";
++            route["termination_reason"]="ALL_LEGS_REACHED_ENDPOINT_WITH_CLEARANCE";
++        }else{
++            bool margin_blocked=false;
++            for(int64_t leg_index=0;leg_index<legs.size();++leg_index){
++                const Dictionary leg=legs[leg_index];
++                if(String(leg.get("state",""))!="BLOCKED_BY_SDF_OR_MARGIN")continue;
++                const Dictionary last=leg.get("last_native_sample",Dictionary());
++                const Variant raw_sdf=last.get("sdf_m",Variant());
++                if((raw_sdf.get_type()==Variant::FLOAT||raw_sdf.get_type()==Variant::INT)&&
++                   static_cast<double>(raw_sdf)<=sandbox::rpl::r14::g20_cut_margin)
++                    margin_blocked=true;
++            }
++            route["state"]="BLOCKED_BY_SDF_OR_MARGIN";
++            route["termination_reason"]=margin_blocked?
++                Variant("SDF_AT_OR_BELOW_1MM_MARGIN"):Variant("INVALID_OR_NONFINITE_SDF");
++        }
++        routes.push_back(route);
++    }
++    out["state"]="DETOURS_CAPTURED";
++    out["support_m"]=vector_array(origin);
++    out["routes"]=routes;
++    out["sdf_trace"]=sdf_trace;
++    out["probe_sample_count"]=static_cast<int64_t>(probe.sample_count());
++    out["unavailable_probe_count"]=static_cast<int64_t>(probe.unavailable_count());
++    out["resident_tile_count"]=static_cast<int64_t>(probe.tile_count());
++    out["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++    return out;
++}
++Dictionary V3WorldSession::rpl2_g21_wet_segment_probe(WorldBootstrap *world,
++        const PackedFloat64Array &endpoints,double ceiling,
++        int64_t expected_revision) const {
++    Dictionary out;
++    out["schema"]="g21_wet_segment_native_sdf_trace_v1";
++    out["state"]="INVALID_RUNTIME";
++    out["sdf_margin_m"]=sandbox::rpl::r14::g20_cut_margin;
++    out["work_slice_per_turn"]=280;
++    out["cache_query_budget_per_turn"]=1800;
++    if(!state_||!state_->core||!state_->rpl_enabled||!state_->rpl||!world||
++       !state_->bound_world||state_->bound_world!=world->get_instance_id())
++        return out;
++    const auto revision=state_->core->revision();
++    out["revision"]=static_cast<int64_t>(revision);
++    out["expected_revision"]=expected_revision;
++    if(revision!=static_cast<std::uint64_t>(expected_revision)){
++        out["state"]="REVISION_MISMATCH";
++        return out;
++    }
++    if(endpoints.size()!=6||!std::isfinite(ceiling)){
++        out["state"]="INVALID_GEOMETRY";
++        return out;
++    }
++    const sandbox::rpl::Vec3 from{endpoints[0],endpoints[1],endpoints[2]};
++    const sandbox::rpl::Vec3 to{endpoints[3],endpoints[4],endpoints[5]};
++    const auto vector_array=[](sandbox::rpl::Vec3 v){
++        return Array{v.x,v.y,v.z};
++    };
++    out["origin_m"]=vector_array(from);
++    out["destination_m"]=vector_array(to);
++    out["ceiling_m"]=ceiling;
++    out["height_limit_strict_m"]=ceiling-sandbox::rpl::r14::g20_cut_margin;
++    out["height_gate_pass"]=from.finite()&&to.finite()&&
++        std::max(from.y,to.y)<ceiling-sandbox::rpl::r14::g20_cut_margin;
++    out["length_m"]=(to-from).norm();
++    out["sampler"]="RevisionedVoxelProbe -> RevisionCache::at -> G21WetSegment::advance";
++
++    RevisionedVoxelProbe probe(world,revision);
++    sandbox::rpl::r14::RevisionCache cache(revision);
++    sandbox::rpl::r14::G21WetSegment segment;
++    Array sdf_trace,turns;
++    double minimum_sdf=std::numeric_limits<double>::infinity();
++    double minimum_sdf_clearance=std::numeric_limits<double>::infinity();
++    double minimum_water_clearance=std::numeric_limits<double>::infinity();
++    sandbox::rpl::Vec3 minimum_sdf_position{};
++    Dictionary first_sdf_block;
++    const auto sampler=[&](sandbox::rpl::Vec3 p,std::uint64_t rev)
++            ->std::optional<double>{
++        double value=0;
++        const bool known=probe.sample({p.x,p.y,p.z},rev,value);
++        Dictionary row;
++        row["sequence"]=static_cast<int64_t>(sdf_trace.size()+1);
++        row["position_m"]=vector_array(p);
++        row["known"]=known;
++        row["revision"]=static_cast<int64_t>(rev);
++        row["sdf_m"]=known?Variant(value):Variant();
++        row["resident_tile_count"]=static_cast<int64_t>(probe.tile_count());
++        row["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++        row["unavailable_sample_count"]=static_cast<int64_t>(probe.unavailable_count());
++        if(known){
++            const double sdf_clearance=value-sandbox::rpl::r14::g20_cut_margin;
++            const double water_clearance=ceiling-p.y-sandbox::rpl::r14::g20_cut_margin;
++            row["sdf_clearance_after_margin_m"]=sdf_clearance;
++            row["water_clearance_after_margin_m"]=water_clearance;
++            row["effective_clearance_after_margin_m"]=std::min(sdf_clearance,water_clearance);
++            if(value<minimum_sdf){minimum_sdf=value;minimum_sdf_position=p;}
++            minimum_sdf_clearance=std::min(minimum_sdf_clearance,sdf_clearance);
++            minimum_water_clearance=std::min(minimum_water_clearance,water_clearance);
++            if(first_sdf_block.is_empty()&&(!std::isfinite(value)||
++               value<=sandbox::rpl::r14::g20_cut_margin))first_sdf_block=row;
++        }
++        sdf_trace.push_back(row);
++        if(!known)return std::nullopt;
++        return value;
++    };
++
++    sandbox::rpl::r14::G21WetEdgeState edge=sandbox::rpl::r14::G21WetEdgeState::Pending;
++    const auto edge_name=[](sandbox::rpl::r14::G21WetEdgeState s){
++        switch(s){
++            case sandbox::rpl::r14::G21WetEdgeState::Pending:return "PENDING";
++            case sandbox::rpl::r14::G21WetEdgeState::Unknown:return "UNKNOWN";
++            case sandbox::rpl::r14::G21WetEdgeState::Blocked:return "BLOCKED";
++            case sandbox::rpl::r14::G21WetEdgeState::Free:return "FREE";
++        }
++        return "UNKNOWN";
++    };
++    constexpr std::size_t work_slice=280;
++    constexpr std::size_t max_slices=16;
++    for(std::size_t turn=0;turn<max_slices;++turn){
++        cache.next_frame(1800);
++        std::size_t work=work_slice;
++        const auto travelled_before=segment.travelled;
++        const auto trace_begin=sdf_trace.size();
++        const auto queries_before=cache.queries();
++        const auto hits_before=cache.cache_hits();
++        edge=segment.advance(from,to,ceiling,revision,sampler,cache,work);
++        Dictionary row;
++        row["turn"]=static_cast<int64_t>(turn+1);
++        row["state"]=edge_name(edge);
++        row["travelled_before_m"]=travelled_before;
++        row["travelled_after_m"]=segment.travelled;
++        row["work_used"]=static_cast<int64_t>(work_slice-work);
++        row["work_remaining"]=static_cast<int64_t>(work);
++        row["cache_query_delta"]=static_cast<int64_t>(cache.queries()-queries_before);
++        row["cache_hit_delta"]=static_cast<int64_t>(cache.cache_hits()-hits_before);
++        row["cache_budget_pending"]=cache.pending_budget();
++        row["sdf_unknown_pending"]=cache.pending_unknown();
++        row["sdf_trace_begin_sequence"]=static_cast<int64_t>(trace_begin+1);
++        row["sdf_trace_end_sequence"]=static_cast<int64_t>(sdf_trace.size());
++        turns.push_back(row);
++        if(edge!=sandbox::rpl::r14::G21WetEdgeState::Pending)break;
++    }
++    const bool height_block=(!from.finite()||!to.finite()||
++        std::max(from.y,to.y)>=ceiling-sandbox::rpl::r14::g20_cut_margin);
++    if(edge==sandbox::rpl::r14::G21WetEdgeState::Free){
++        out["state"]="FREE";out["termination_reason"]="ENDPOINT_REACHED_WITH_CLEARANCE";
++    }else if(edge==sandbox::rpl::r14::G21WetEdgeState::Blocked){
++        out["state"]="BLOCKED";
++        out["termination_reason"]=height_block?Variant("STRICT_WET_CEILING_MARGIN_BEFORE_SDF"):
++            Variant(first_sdf_block.is_empty()?"INVALID_SEGMENT_LENGTH":"SDF_AT_OR_BELOW_1MM_MARGIN");
++    }else if(edge==sandbox::rpl::r14::G21WetEdgeState::Unknown){
++        out["state"]="UNKNOWN";out["termination_reason"]="AUTHORITATIVE_SDF_NOT_RESIDENT_OR_UNKNOWN";
++    }else{
++        out["state"]="PENDING";out["termination_reason"]="WORK_SLICE_LIMIT_REACHED";
++    }
++    out["slices"]=turns;
++    out["sdf_trace"]=sdf_trace;
++    out["first_sdf_block"]=first_sdf_block;
++    out["minimum_sdf_m"]=std::isfinite(minimum_sdf)?Variant(minimum_sdf):Variant();
++    out["minimum_sdf_position_m"]=std::isfinite(minimum_sdf)?
++        Variant(vector_array(minimum_sdf_position)):Variant();
++    out["minimum_sdf_clearance_after_margin_m"]=std::isfinite(minimum_sdf_clearance)?
++        Variant(minimum_sdf_clearance):Variant();
++    out["minimum_water_clearance_after_margin_m"]=std::isfinite(minimum_water_clearance)?
++        Variant(minimum_water_clearance):Variant();
++    out["minimum_section_radius_m"]=std::isfinite(segment.clearance)?
++        Variant(segment.clearance):Variant();
++    out["travelled_m"]=segment.travelled;
++    out["cache_queries"]=static_cast<int64_t>(cache.queries());
++    out["cache_hits"]=static_cast<int64_t>(cache.cache_hits());
++    out["probe_sample_count"]=static_cast<int64_t>(probe.sample_count());
++    out["unavailable_probe_count"]=static_cast<int64_t>(probe.unavailable_count());
++    out["resident_tile_count"]=static_cast<int64_t>(probe.tile_count());
++    out["resident_tile_hits"]=static_cast<int64_t>(probe.tile_hits());
++    return out;
++}
+ Dictionary V3WorldSession::dfl3_snapshot() const {
+     Dictionary out;
+     if(!state_ || !state_->hydro_enabled || !state_->hydro)return out;
+diff --git a/native/src/v3_world_session.hpp b/native/src/v3_world_session.hpp
+index c001cd0..8822b80 100644
+--- a/native/src/v3_world_session.hpp
++++ b/native/src/v3_world_session.hpp
+@@ -2,6 +2,8 @@
+ #include <godot_cpp/classes/ref_counted.hpp>
+ #include <godot_cpp/variant/array.hpp>
+ #include <godot_cpp/variant/dictionary.hpp>
++#include <godot_cpp/variant/packed_float64_array.hpp>
++#include <godot_cpp/variant/packed_vector3_array.hpp>
+ #include <godot_cpp/variant/string.hpp>
+ #include <godot_cpp/variant/vector3.hpp>
+ #include <memory>
+@@ -50,6 +52,20 @@ public:
+     // Read-only, revision-pinned terrain authority for camera/visual
+     // evidence; UNKNOWN is never inferred to be air.
+     Dictionary dfl4_sdf_probe(WorldBootstrap *world,const Vector3 &position) const;
++    // Diagnostic-only execution of the production G21 nine-point clearance
++    // and G20 owner-segment proof at one recorded subarea.
++    Dictionary rpl2_g21_subarea_probe(WorldBootstrap *world,
++        const PackedFloat64Array &old_center,const PackedFloat64Array &support,
++        double spacing,const PackedFloat64Array &targets,int64_t expected_revision) const;
++    // Diagnostic-only proof of two explicitly supplied, same-height G21 detours.
++    Dictionary rpl2_g21_detour_probe(WorldBootstrap *world,
++        const PackedFloat64Array &support,const PackedFloat64Array &paths,
++        int64_t expected_revision) const;
++    // Diagnostic-only execution of the production G21WetSegment::advance on
++    // one recorded wet edge, with the authoritative revisioned VoxelTool SDF.
++    Dictionary rpl2_g21_wet_segment_probe(WorldBootstrap *world,
++        const PackedFloat64Array &endpoints,double ceiling,
++        int64_t expected_revision) const;
+     bool dfl3_has_flow() const;
+     bool dfl3_set_gate(const String &owner,bool open);
+     String get_fluid_json() const;

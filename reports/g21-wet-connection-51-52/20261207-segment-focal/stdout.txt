@@ -1,0 +1,51 @@
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+
+A3_SQLITE_READY path=C:/Dev/sandbox-v3-dev/reports/g21-wet-connection-51-52/20261207-segment-focal/worlds-exact-decimal/g21_wet_segment_focal_decimal_20261207/terrain.sqlite
+A1_TERRAIN_READY seed=20261119 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Dev/sandbox-v3-dev/reports/g21-wet-connection-51-52/20261207-segment-focal/worlds-exact-decimal/g21_wet_segment_focal_decimal_20261207/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical_swim
+V3.1: G physical swim | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+DFL1_LAYER_READY recipe=dfl_static_1 seed=20261119.0
+RPL2_GAME_RUNTIME_READY
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Dev/sandbox-v3-dev/reports/g21-wet-connection-51-52/20261207-segment-focal/worlds-exact-decimal/g21_wet_segment_focal_decimal_20261207 ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "geology_demo:granite", "geology_demo:rock", "hydro:lava", "hydro:static_water", "hydro:water", "karst:natural", "karst:wide", "life_demo:grazer", "life_demo:lava"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+V3 edit accepted | revision 1 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 2 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 3 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 4 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 5 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 6 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 7 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 8 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 9 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 10 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 11 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 12 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 13 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 14 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 15 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 16 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 17 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 18 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 19 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 20 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 21 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 22 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 23 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 24 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 25 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 26 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 27 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 28 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 29 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 30 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 31 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 32 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 33 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 34 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 35 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 36 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 37 | earth:grass | shoreline flow activates after SDF opens
+G21_WET_SEGMENT_FOCAL status=SEGMENT_PROOF_BLOCKED reason=SDF_AT_OR_BELOW_1MM_MARGIN revision=37 output=C:\Dev\sandbox-v3-dev\reports\g21-wet-connection-51-52\20261207-segment-focal\segment-trace.json

@@ -1,0 +1,98 @@
+{
+  "schema": "g21_wet_route_selected_receipt_v1",
+  "source": {
+    "capture_commit": "bef7c3cb85b56dafb111bc95e64c108fb3647fb2",
+    "timeline_path": "reports/g21-wet-connection-51-52/20261207-analysis/wet-route-timeline.jsonl",
+    "timeline_sha256": "1E967485A01A1A170A6C40523CCB9525D0670E6C0F96B2D5900756AA1A7790C4",
+    "metadata_path": "reports/g21-owner99-recovery/20261207-flow-capture/metadata.json",
+    "metadata_sha256": "59BFC4BD964DA6FF0B30A31EC707731AD351E2F7632B69801F921F44C784BE2C",
+    "metadata_human_sample_index": 198
+  },
+  "metadata_sample": {
+    "sim_s": 247.600000000022,
+    "revision": 37,
+    "owner_51": {
+      "id": "rpl:basin:51",
+      "center": "(113.9321, -1.941323, 50.8474)",
+      "generation": 7,
+      "litres": 83997,
+      "capacity": 83997,
+      "head": -1.94132284450419,
+      "retention": 83997,
+      "received": 83997,
+      "mouth_count": 0,
+      "revision": 37,
+      "sill": -1.94132284450419
+    },
+    "owner_51_cut": {
+      "capacity_certified_litres": 83997,
+      "capacity_investigated_litres": 83997,
+      "capacity_operational_litres": 83997,
+      "capacity_limit_state": "PROVISIONAL_NO_PHYSICAL_SILL",
+      "state": "PENDING_G21_LOCAL_WET_WORK"
+    }
+  },
+  "selected_wet_route_receipt": {
+    "capture": "published_pending_51_52",
+    "sim_s": 247.600000000022,
+    "revision": 37,
+    "owner": "rpl:basin:51",
+    "owner_center": [
+      113.9321,
+      -1.941323,
+      50.8474
+    ],
+    "owner_mass_l": 83997,
+    "owner_capacity_l": 83997,
+    "owner_head_m": -1.94132284450419,
+    "owner_generation": 7,
+    "neighbor": "rpl:basin:52",
+    "neighbor_center": [
+      104.2051,
+      -1.938271,
+      41.96795
+    ],
+    "neighbor_head_m": -1.93827059400602,
+    "neighbor_generation": 9,
+    "wet_ceiling_m": -1.94132284450419,
+    "witness_focus": [
+      103.4551,
+      -1.939295,
+      43.46795
+    ],
+    "active_focus": [
+      103.4551,
+      -1.941323,
+      43.46795
+    ],
+    "focus_count": 17,
+    "focus_cursor": 0,
+    "endpoints_selected": true,
+    "from": [
+      103.8071,
+      -1.943323,
+      44.0974
+    ],
+    "to": [
+      103.4551,
+      -1.942423,
+      43.46795
+    ],
+    "missing_self": 0,
+    "missing_other": 0,
+    "endpoint_probes": 20,
+    "fast_turns": 4,
+    "fast_probes": 289,
+    "fallback_turns": 0,
+    "fallback_probes": 0,
+    "local_wet_probes_cumulative": 289,
+    "whole_basin_sdf_queries": 302802,
+    "whole_basin_cache_hits": 521848,
+    "state": "PENDING_BUDGET",
+    "proof_kind": "PENDING",
+    "passage_upper_m": 0.0,
+    "section_radius_lower_m": 0.0,
+    "path": [],
+    "diagnostic_turns": []
+  }
+}
