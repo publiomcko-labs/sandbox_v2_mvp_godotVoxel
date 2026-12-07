@@ -1,4 +1,5 @@
 name: G21.1-R consolidated exact Native human rev37 rev7 focals and R14
+# Qualification checkpoint: 83a06981e38e0feeb974d030f5a091cb6c696272 passed both focal and structural gates. Requalify this exact workflow commit before Native.
 on:
   push:
     branches: [exp/v3-reservoir-parcels]

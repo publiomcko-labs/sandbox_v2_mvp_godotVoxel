@@ -1,3 +1,9 @@
+## G21.1-R — Dois links PASS; campanha Native/GPU (2026-12-07)
+
+- Runtime `83a06981e38e0feeb974d030f5a091cb6c696272`: [Core 47882219726](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47882219726) 7/7 PASS; [estrutural 47882219849](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47882219849) 2/2 PASS. GCC/MSVC `G21_FORMED_FORWARD_BOTH 1 ab=12 bc=5 reverse=0 particles=0`, áreas .00084375/.00043826m², ledger exato; tubo, parede, UNKNOWN, edição, expansão, reversão e dormência PASS. Focal de formação usa supply/sink finitos na fase de pressão. 
+- Checkpoint de workflow sem mudança funcional aciona Core/estrutural/Native no mesmo novo SHA exato, com gates originais. Human37 10x/282.75s/193276L, extensão240s e demais gates encadeados. Native/GPU ainda NOT_RUN na publicação. Observar custo, massa móvel e eventual limite estrutural; não confundir PASS focal com aceite real.
+- `HOLD_ORCHESTRATOR_REVIEW`; sem pin/aceite/R6/G21.2/DFL5. Ver [progresso](V3_4_DFL_RPL3_G21_1_PROGRESS.md).
+
 ## G21.1-R — Correção de seção após FAIL de vazão (2026-12-07)
 
 - `b9a72af6b22fdbf08fc4b91984f2f57556c2d9c4`: [Core 47879754785](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879754785) FAIL GCC/MSVC, `G21_FORMED_FORWARD_BOTH 0 ab=5 bc=2 reverse=0 particles=0`; áreas 0.000060/0.0000367839 m², massa exata; estrutural 47879755149 PASS. [Native pipeline 47879754825](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47879754825) bloqueado no core-verified, todos GPU SKIPPED.
