@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 47903532757](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47903532757) / [relatório](diagnostics/G21_HUMAN_PROLONGED_47903532757.md). Runtime a8ede8671fa5eefe5e6a2780ead4c4bcbc3eec0f; identidade e hashes no relatório.
+**Conclusão:** Soleira externa certificada; janela de 60 s observada.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## G21.1-R — Trecho terminal curto e diagnóstico bidirecional (2026-12-07)
 
 - Handoff base `ccbdf4ba1dbcd50f08f6fe30db508118d8dacc8a`. Nenhuma campanha GPU ativa ou queued na consulta inicial. [Action 47898151219](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47898151219) / [evidência 16096006041](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47898151219/artifacts/16096006041) baixada e F9 final SHA256 `0323753a194ea018ce2dbc4da013edaefbf33a31113fa8b72a41a8f0c92fdc9c` conferido. Rota 735 pontos; últimos dois `(103.0908,-1.890396,43.48896)` e `(103.0801,-1.890396,43.46794)`, distância 0.023586657m; corda dos 8 últimos 0.165097689m. Veto antigo 0.10m. B (112, X114.1049 Z50.88719) retém 89532L à cota −1.897408685m, boca 0.14m acima, emissão normal PHYSICAL_MOUTH_ABOVE_WATER. C (113, X104.2051 Z41.96794) retém16153L, head −1.938272m e boca histórica retransmitiu37072L; B recebeu exatamente37072L dessa origem. Nova boca de B aponta para C. Não confundir fluxo bruto B↔C com escoamento para fora.
