@@ -1252,6 +1252,7 @@ public:
     const Id& primary_id()const{return primary_id_;}
     const std::map<std::pair<Id,Id>,r14::G20InterfaceReceipt>& g20_interfaces()const{return g20_interfaces_;}
     Litres g20_direct_litres()const{return g20_direct_litres_;}
+    Litres g21_physical_direct_litres()const{return g21_physical_direct_litres_;}
     Litres g21_interface_relay_litres()const{return g21_interface_relay_litres_;}
     std::uint64_t g20_auto_merges()const{return g20_auto_merges_;}
     const std::optional<r14::G20MergeReceipt>& g20_last_merge()const{return g20_last_merge_;}
@@ -1394,6 +1395,7 @@ public:
         g20_remap_ready_.clear();
         g20_merged_exhausted_.clear();
         g20_active_interfaces_.clear();
+        g21_physical_links_.clear();g21_last_physical_link_.reset();
         for(auto& [key,link]:g20_interfaces_){(void)key;link.geometry_dirty=true;link.state="INVALIDATED_EDIT";link.residual_litres=0;}
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
@@ -1529,6 +1531,9 @@ public:
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample,result);
         g21_refresh_downstream(revision,sample);
+        // Transfer before birth. Both endpoints of any associated directional
+        // mouth must remain above its sill throughout this transaction.
+        g21_process_physical_links(dt,revision,sample);
         result.motion=motion_.step(dt,revision,sample);
         const auto motion_done=Clock::now();
         auto absorber_phase_started=motion_done;
@@ -2841,6 +2846,13 @@ public:
                     ++survey_reasons_["g21_joint_atomic_union"];
                 }
                 g20_queue_interfaces(bid);
+                if(geom.independent_owner_growth){
+                    for(const auto& witness:geom.unresolved_witnesses){
+                        const auto& face=witness.face;
+                        if(face.known_connection&&stamped(face.receipt))
+                            g21_register_physical_link(bid,face.receipt.owner,face.receipt.target,revision);
+                    }
+                }
                 if(strict_extension){
                     ++survey_reasons_["r14_retained_owner_capacity_extended"];
                     if(geom.independent_owner_growth&&geom.independent_contact_seen)
@@ -3916,6 +3928,10 @@ private:
     void g20_remove_interfaces(const Id& owner){
         g21_remove_owner_index(owner);
         g21_remap_queue_.set(owner,false);
+        for(auto it=g21_physical_links_.begin();it!=g21_physical_links_.end();){
+            if(it->first.first==owner||it->first.second==owner)it=g21_physical_links_.erase(it);
+            else ++it;
+        }
         for(auto it=g20_interfaces_.begin();it!=g20_interfaces_.end();){
             if(it->first.first==owner||it->first.second==owner){
                 g20_active_interfaces_.erase(it->first);it=g20_interfaces_.erase(it);
@@ -4380,6 +4396,166 @@ private:
         from[parcel.source_opening]=
             add_exact(from[parcel.source_opening],parcel.litres);
     }
+    struct G21PhysicalLink {
+        std::vector<Vec3> foci;
+        std::set<Id> mouths;
+        bool contact=false,awake=true,observed=false;
+        std::uint64_t revision=0,generation_a=0,generation_b=0;
+        double head_a=0,head_b=0,residual=0,area=0;
+        Litres litres_a=0,litres_b=0,a_to_b=0,b_to_a=0;
+        int direction=0;
+        std::string state="PENDING_SECTION";
+    };
+    // One conservative active section per unordered owner pair. Reciprocal
+    // contact and mouth witnesses cannot allocate a second hydraulic debit.
+    // Foci are hints only: every transfer re-proves owned endpoints and SDF.
+    void g21_register_physical_link(const Id& a,const Id& b,Vec3 focus,
+            std::uint64_t rev,const Id& mouth={}){
+        if(a==b||!focus.finite()||!basins_.contains(a)||!basins_.contains(b))return;
+        const auto& x=basins_.at(a);const auto& y=basins_.at(b);
+        if(x.geometry.virtual_partition||y.geometry.virtual_partition||
+           !x.g20.initialized||!y.g20.initialized||
+           dirty_basins_.contains(a)||dirty_basins_.contains(b)||
+           core_.reservoir(a).material!=core_.reservoir(b).material)return;
+        const G20LinkKey key=a<b?G20LinkKey{a,b}:G20LinkKey{b,a};
+        auto& link=g21_physical_links_[key];
+        if(link.revision!=rev){link=G21PhysicalLink{};link.revision=rev;}
+        bool added=false;
+        if(mouth.empty()){added=!link.contact;link.contact=true;}
+        else added=link.mouths.insert(mouth).second;
+        if(link.foci.size()<8&&std::none_of(link.foci.begin(),link.foci.end(),
+            [&](Vec3 p){return (p-focus).norm()<.18;})){
+            link.foci.push_back(focus);added=true;
+        }
+        if(added)link.awake=true;
+    }
+    // Actual common owned band around a candidate endpoint. Do not use
+    // dry clearance above an operative external sill as owned wet volume.
+    static std::optional<std::pair<double,double>> g21_section_band(
+            const Basin& b,Vec3 p,double ceiling){
+        const int x=static_cast<int>(std::llround((p.x-b.anchor.x)/b.spacing_m));
+        const int z=static_cast<int>(std::llround((p.z-b.anchor.z)/b.spacing_m));
+        double low=b.geometry.bottom_m;
+        const double top=std::min({ceiling,b.geometry.top_m,
+            b.geometry.physical_sill?b.geometry.spill_head_m:b.geometry.top_m});
+        for(std::size_t i=0;i<b.geometry.slices.size();++i){
+            const double high=std::min(top,b.geometry.slices[i].head);
+            if(p.y>low&&p.y<high&&b.connected_index.contains({x,static_cast<int>(i),z}))
+                return std::make_pair(low,high);
+            low=b.geometry.slices[i].head;if(low>=top)break;
+        }
+        return std::nullopt;
+    }
+    template<class Sampler>
+    void g21_process_physical_links(double dt,std::uint64_t rev,Sampler&& sdf){
+        if(g21_physical_links_.empty())return;
+        for(auto& [key,link]:g21_physical_links_){
+            if(!basins_.contains(key.first)||!basins_.contains(key.second))continue;
+            const auto& a=basins_.at(key.first);const auto& b=basins_.at(key.second);
+            const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
+            if(!link.observed||link.generation_a!=a.surface_generation||
+               link.generation_b!=b.surface_generation||link.litres_a!=ra.litres||
+               link.litres_b!=rb.litres){link.awake=true;link.observed=true;}
+            link.generation_a=a.surface_generation;link.generation_b=b.surface_generation;
+            link.litres_a=ra.litres;link.litres_b=rb.litres;
+        }
+        auto it=g21_last_physical_link_?g21_physical_links_.upper_bound(*g21_last_physical_link_):
+            g21_physical_links_.begin();
+        if(it==g21_physical_links_.end())it=g21_physical_links_.begin();
+        for(std::size_t n=0;n<g21_physical_links_.size();++n){
+            if(it->second.awake)break;
+            if(++it==g21_physical_links_.end())it=g21_physical_links_.begin();
+        }
+        if(!it->second.awake)return;
+        const auto key=it->first;auto& link=it->second;g21_last_physical_link_=key;
+        auto sleep=[&](const char* state){link.state=state;link.awake=false;link.area=0;link.residual=0;};
+        if(link.revision!=rev||!basins_.contains(key.first)||!basins_.contains(key.second)||
+           dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)){
+            sleep("PENDING_EDIT_REMAP");return;
+        }
+        const auto& a=basins_.at(key.first);const auto& b=basins_.at(key.second);
+        const auto& ra=core_.reservoir(a.id);const auto& rb=core_.reservoir(b.id);
+        if(a.revision!=rev||b.revision!=rev||a.geometry.virtual_partition||b.geometry.virtual_partition||
+           ra.material!=rb.material){sleep("STALE_OR_VIRTUAL");return;}
+        link.head_a=ra.head();link.head_b=rb.head();
+        const double common=std::min(link.head_a,link.head_b);
+        bool named=false;
+        // Consider ALL current mouths between these owners, not merely the
+        // one which first registered the pair. No simultaneous dry emission
+        // and wet transfer for a physical passage (conservatively the pair).
+        for(const Basin* owner:{&a,&b})for(const auto& id:owner->outlets){
+            const auto& out=core_.opening(id);const auto& o=out.geometry;
+            const Id& other=owner->id==a.id?b.id:a.id;
+            if(o.downstream_owner!=other||out.state==OutletState::Sealed)continue;
+            named=true;
+            if(o.terrain_revision!=rev||out.state==OutletState::Unknown||
+               g21_downstream_pending_.contains(id)){
+                link.state="PENDING_MOUTH_PROOF";link.area=0;link.residual=0;return;
+            }
+            if(!core_.downstream_drowns(o)||common<o.sill_m-1e-9){
+                sleep("FREE_FALL_OR_DRY");return;
+            }
+        }
+        if(!named&&!link.contact){sleep("RETIRED_MOUTH");return;}
+        const bool forward=link.head_a>link.head_b;
+        const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
+        const auto& receiver=forward?b:a;
+        const Litres limit=g21_retention_limit(receiver,to);
+        if(to.litres>=limit){sleep("RECEIVER_FULL");return;}
+        if(std::abs(link.head_a-link.head_b)<=.002||r14::g20_equalization_limit(from,to)==0){
+            sleep("WET_EQUILIBRIUM");return;
+        }
+        if(link.direction!=(forward?1:-1)){link.direction=forward?1:-1;link.residual=0;}
+        r14::RevisionCache cache(rev);cache.next_frame(1800);
+        bool pending=false;double area=0;
+        // Only a small locally measured rectangular passage is credited.
+        // A centreline without clearance or an UNKNOWN sample is not area.
+        for(const auto& focus:link.foci){
+            for(bool deep:{true,false}){
+                const auto pair=g21_adjacent_wet_pair(a,b,focus,common,deep);
+                if(!pair)continue;
+                const auto [p,q]=*pair;
+                if((p-q).norm()<.01)continue;
+                const auto band_a=g21_section_band(a,p,common),band_b=g21_section_band(b,q,common);
+                if(!band_a||!band_b)continue;
+                r14::G21WetSegment segment;std::size_t budget=512;
+                const auto proof=segment.advance(p,q,common,rev,sdf,cache,budget);
+                if(proof==r14::G21WetEdgeState::Unknown||proof==r14::G21WetEdgeState::Pending){
+                    pending=true;continue;
+                }
+                if(proof!=r14::G21WetEdgeState::Free)continue;
+                const double radius=std::min({segment.clearance,.075,
+                    p.y-std::max(band_a->first,band_b->first),
+                    std::min(band_a->second,band_b->second)-p.y});
+                if(!std::isfinite(radius)||radius<.005)continue;
+                // Inset G20 area lies wholly inside the clearance tube
+                // and both certified endpoint bands. Reprobe its samples.
+                r14::G20WetSection section{{p.x,0,p.z},{q.x,0,q.z},
+                    p.y-radius*.5,p.y+radius*.5,2*radius};
+                const auto section_proof=r14::g20_wet_section_area({section},link.head_a,link.head_b,rev,sdf);
+                if(section_proof.state==GeometryState::Unknown){pending=true;continue;}
+                if(section_proof.state==GeometryState::Free)area=std::max(area,section_proof.area_m2);
+            }
+            if(area>0)break; // never sum overlapping local alternatives
+        }
+        link.area=area;
+        if(area<=0){
+            link.residual=0;
+            if(pending){link.state="PENDING_UNKNOWN_SECTION";return;}
+            sleep("NO_PROVED_SECTION");return;
+        }
+        const auto requested=r14::g20_flow_amount(from,to,area,dt,link.residual);
+        const auto moved=core_.transfer_finite_owners(from.id,to.id,
+            std::min(requested,limit-to.litres),rev,limit);
+        if(moved<=0){link.state="WET_FRACTIONAL_FLOW";return;}
+        if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
+        else link.b_to_a=add_exact(link.b_to_a,moved);
+        g21_physical_direct_litres_=add_exact(g21_physical_direct_litres_,moved);
+        g20_direct_litres_=add_exact(g20_direct_litres_,moved);
+        ++survey_reasons_["g21_physical_direct_transfer"];
+        link.state="DIRECT_WET_TRANSFER";
+        g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
+    }
     // A late receiver can only be named by a live certified footprint at
     // the already proved exterior endpoint and a revisioned SDF connector.
     // A local projected hit alone never authorizes downstream ownership.
@@ -4420,6 +4596,10 @@ private:
                     if(!basins_.contains(mouth.downstream_owner)||
                        dirty_basins_.contains(mouth.downstream_owner))
                         core_.suspend_opening_unknown(mouth_id);
+                    else{
+                        g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
+                        g21_register_physical_link(id,mouth.downstream_owner,at,rev,mouth_id);
+                    }
                     continue;
                 }
                 if(!fresh&&(!fallback||(!mouth.downstream_owner.empty()&&
@@ -4456,6 +4636,8 @@ private:
                             ++survey_reasons_["g21_late_downstream_certified"];
                         }
                         g21_downstream_pending_.erase(mouth_id);
+                        g21_register_physical_link(id,target,mouth.throat,rev,mouth_id);
+                        g21_register_physical_link(id,target,at,rev,mouth_id);
                         continue;
                     }
                     unresolved=true;
@@ -4624,6 +4806,9 @@ private:
     std::map<Id,r14::G20RuntimeCertificate> r14_basin_incremental_;
     std::map<Id,r14::SurveyResult> g20_remap_ready_;
     std::map<G20LinkKey,r14::G20InterfaceReceipt> g20_interfaces_;
+    std::map<G20LinkKey,G21PhysicalLink> g21_physical_links_;
+    std::optional<G20LinkKey> g21_last_physical_link_;
+    Litres g21_physical_direct_litres_=0;
     std::set<G20LinkKey> g20_active_interfaces_;
     std::optional<G20LinkKey> g20_last_interface_;
     std::optional<r14::G20MergeReceipt> g20_last_merge_;

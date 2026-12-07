@@ -758,6 +758,63 @@ struct G21RuntimeFixture {
     // Installed measured prefix, followed by contact with a separately
     // certified neighbour. Drive the ordinary owner scheduler with exact
     // finite supply, not a fabricated replacement curve.
+    static bool physical_three_owner_transfer(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(w,retained("wet_a",0,0,2,2000),1800);
+        insert(w,retained("wet_b",.375,0,2,2000),1100);
+        insert(w,retained("wet_c",.75,0,2,2000),800);
+        for(const auto& id:{"wet_a","wet_b","wet_c"})w.g21_update_owner_index(id);
+        auto mouth=[&](const Id& a,const Id& b,double x){
+            Opening o;o.id=a+":wet";o.source=a;o.downstream_owner=b;
+            o.kind=OpeningKind::Overflow;o.terrain_revision=7;o.sill_m=.6;
+            o.throat={x,.7,0};o.exit={x+.1,.7,0};o.outward={1,0,0};
+            o.wet_connection_certified=true;w.core_.add_opening(o);
+            w.basins_.at(a).outlets.push_back(o.id);
+            w.spill_outlet_paths_[o.id]={{{x,.7,0}},{{x+.1,.7,0}},{{x+.1875,.7,0}}};
+        };
+        mouth("wet_a","wet_b",.1875);mouth("wet_b","wet_c",.5625);
+        auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return 1.0;
+        };
+        w.g21_refresh_downstream(7,air);
+        // Reciprocal witness for the same passage must not create a second link.
+        w.g21_register_physical_link("wet_b","wet_a",{.1875,.7,0},7);
+        if(w.g21_physical_links_.size()!=2)return false;
+        for(int n=0;n<120;++n)if(!w.step(.05,7,air).ledger_exact)return false;
+        const auto& ab=w.g21_physical_links_.at({"wet_a","wet_b"});
+        const auto& bc=w.g21_physical_links_.at({"wet_b","wet_c"});
+        if(ab.a_to_b<=0||bc.a_to_b<=0||ab.b_to_a||bc.b_to_a||
+           !w.core_.parcels().empty()||w.basins_.size()!=3||
+           w.core_.reservoir("wet_a").head()<w.core_.reservoir("wet_b").head()||
+           w.core_.reservoir("wet_b").head()<w.core_.reservoir("wet_c").head())return false;
+        // Raise C from an independent finite supply to reverse B/C, never
+        // by changing C(h). Full C cannot accept further positive flow.
+        Reservoir supply;supply.id="wet_supply";supply.material="hydro:water";
+        supply.terrain_revision=7;supply.litres=2000;
+        supply.capacity=Capacity({{0,0},{2,2000}});w.core_.add_reservoir(supply);
+        const auto missing=2000-w.core_.reservoir("wet_c").litres;
+        if(w.core_.transfer_finite_owners("wet_supply","wet_c",missing,7)!=missing)return false;
+        for(int n=0;n<120&&bc.b_to_a==0;++n)if(!w.step(.05,7,air).ledger_exact)return false;
+        if(bc.b_to_a<=0||!w.core_.parcels().empty())return false;
+        const auto before=w.g21_physical_direct_litres();
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+        for(int n=0;n<4;++n)w.g21_process_physical_links(.05,7,unknown);
+        if(w.g21_physical_direct_litres()!=before)return false;
+        auto wall=[](Vec3 p,std::uint64_t)->std::optional<double>{
+            return std::min(std::abs(p.x-.1875),std::abs(p.x-.5625))-.005;
+        };
+        for(int n=0;n<4;++n)w.g21_process_physical_links(.05,7,wall);
+        if(w.g21_physical_direct_litres()!=before)return false;
+        w.dirty_basins_.insert("wet_b");
+        for(int n=0;n<4;++n)w.g21_process_physical_links(.05,8,air);
+        const bool ok=w.g21_physical_direct_litres()==before&&w.core_.audit("hydro:water").exact()&&
+            w.core_.parcels().empty()&&w.basins_.size()==3;
+        std::cout<<"G21_PHYSICAL_THREE_OWNER_TRANSFER "<<ok<<" ab="<<ab.a_to_b
+            <<" bc="<<bc.a_to_b<<" reverse="<<bc.b_to_a<<" direct="<<before<<std::endl;
+        return ok;
+    }
     static bool late_downstream_discovery(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1050,6 +1107,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
     const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
@@ -1067,6 +1125,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
