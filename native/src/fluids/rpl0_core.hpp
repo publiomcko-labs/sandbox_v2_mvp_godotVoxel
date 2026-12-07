@@ -111,6 +111,10 @@ struct Opening {
     bool wet_connection_certified=false;
     // Optional physical receiving owner, never a synthetic head boundary.
     Id downstream_owner;
+    // A positive submerged-route proof can certify a hydraulic control
+    // without certifying particle clearance. Only full path revalidation
+    // may clear this particle-specific guard.
+    bool particle_route_certified=true;
 };
 struct Parcel {
     std::uint64_t id=0;
@@ -273,7 +277,7 @@ public:
              source_head-live_downstream_head(o)<=g20_head_equalization_m+1e-9);
     }
     bool downstream_particle_blocks(const Opening& o,double source_head)const{
-        return downstream_drowns(o)||downstream_level_blocks(o,source_head);
+        return !o.particle_route_certified||downstream_drowns(o)||downstream_level_blocks(o,source_head);
     }
     // Only the discharge availability uses this threshold. The actual
     // sill, capacity curve and hydrostatic head are not changed.

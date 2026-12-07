@@ -1018,7 +1018,16 @@ struct G21RuntimeFixture {
            g20_domains_overlap(b.geometry,.375,w.basins_.at("resume_b").geometry,.375)){
             std::cout<<"G21_DROWNED_RESUME_PENDING cap="<<owner.capacity.maximum()
                 <<" initial="<<cap<<" state="<<b.r14_status<<" published="<<published
-                <<" proof="<<w.survey_reasons().contains("g21_spill_resume_control_proved")<<std::endl;
+                <<" proof="<<w.survey_reasons().contains("g21_spill_resume_control_proved")
+                <<" turns="<<w.survey_reasons().contains("g21_spill_resume_turn")
+                <<" ready="<<(w.g21_spill_resume_.contains("resume_a")&&
+                    w.g21_spill_resume_ready("resume_a",w.g21_spill_resume_.at("resume_a"),7))
+                <<" outlet_state="<<static_cast<int>(w.core_.opening(o.id).state)
+                <<" pending_destination="<<w.g21_downstream_pending_.contains(o.id)
+                <<" narrow_route="<<w.survey_reasons().contains("g21_destination_wet_only:"+o.id)
+                <<" route_solid="<<w.survey_reasons().contains("g21_destination_route_solid:"+o.id)
+                <<" route_unknown="<<w.survey_reasons().contains("g21_destination_route_unknown:"+o.id)
+                <<std::endl;
             return false;
         }
         // A new receiver generation must not inherit the old drowned proof.
@@ -1034,6 +1043,9 @@ struct G21RuntimeFixture {
         const bool ok=b.conditional_external_sill_m==sill&&
             g21_retention_limit(b,owner)==owner.capacity.volume_at(sill)&&
             w.core_.opening(o.id).geometry.downstream_owner=="resume_b"&&
+            !w.core_.opening(o.id).geometry.particle_route_certified&&
+            w.core_.downstream_particle_blocks(w.core_.opening(o.id).geometry,owner.head())&&
+            w.survey_reasons().contains("g21_destination_wet_only:"+o.id)&&
             w.core_.audit("hydro:water").exact();
         std::cout<<"G21_DROWNED_CONTROL_RESUME "<<ok<<" initial="<<cap
             <<" capacity="<<owner.capacity.maximum()<<" restored="<<g21_retention_limit(b,owner)<<std::endl;

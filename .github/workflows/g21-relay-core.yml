@@ -37,7 +37,7 @@ jobs:
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
           /tmp/g21-local
   causal-msvc:
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +80,7 @@ jobs:
           done
   msvc:
     needs: [causal-gcc, causal-msvc]
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4

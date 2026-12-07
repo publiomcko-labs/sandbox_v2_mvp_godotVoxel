@@ -4594,11 +4594,16 @@ private:
         saved.progress=std::move(progress);
         g21_spill_resume_.insert_or_assign(id,std::move(saved));
     }
-    bool g21_control_drowned(const Id& id,std::uint64_t rev)const{
+    bool g21_control_drowned(const Id& id,std::uint64_t rev,
+            bool revalidating_destination=false)const{
         const auto& out=core_.opening(id);const auto& o=out.geometry;
-        if(out.state==OutletState::Unknown||out.state==OutletState::Sealed||
+        // The pending destination may be sampled for a fresh wet proof,
+        // never accepted on the strength of its stale state or stamp.
+        if(out.state==OutletState::Sealed||
+           (!revalidating_destination&&(out.state==OutletState::Unknown||
+               g21_downstream_pending_.contains(id)))||
            o.terrain_revision!=rev||!o.wet_connection_certified||
-           g21_downstream_pending_.contains(id)||r14_uncrossed_invalid_.contains(id)||
+           r14_uncrossed_invalid_.contains(id)||
            o.downstream_owner.empty()||!basins_.contains(o.downstream_owner)||
            !basins_.contains(o.source)||dirty_basins_.contains(o.source)||
            dirty_basins_.contains(o.downstream_owner))return false;
@@ -4690,8 +4695,8 @@ private:
     // in a certified receiving band. The result grants work, not litres.
     template<class Sampler>
     bool g21_prove_drowned_control(const Id& id,std::uint64_t rev,Sampler&& sdf,
-            G21ControlProof* receipt=nullptr){
-        if(!g21_control_drowned(id,rev))return false;
+            G21ControlProof* receipt=nullptr,bool revalidating_destination=false){
+        if(!g21_control_drowned(id,rev,revalidating_destination))return false;
         const auto& o=core_.opening(id).geometry;const auto& b=basins_.at(o.downstream_owner);
         const auto route=spill_outlet_paths_.find(id);
         if(route==spill_outlet_paths_.end()||route->second.size()<2)return false;
@@ -4770,6 +4775,14 @@ private:
             }
             saved.verified[mouth]=std::move(proof);
             ++survey_reasons_["g21_spill_resume_control_proved"];
+        }
+        // A failed wet proof without observed arrival pressure is not
+        // permission to switch into independent exterior investigation.
+        // Preserve the historical bounded retry after UNKNOWN.
+        if(!all_drowned&&!g21_recent_capacity_pressure(id)){
+            saved.retry_tick=tick_+20;
+            ++survey_reasons_["g21_spill_resume_waiting_control_without_pressure"];
+            return;
         }
         if(peers!=saved.peer_generations){reset=true;saved.peer_generations=peers;}
         if(progress.geometry.continuation_search==all_drowned)reset=true;
@@ -5132,7 +5145,8 @@ private:
                     core_.reservoir(known->first).material==core_.reservoir(id).material;
                 const bool fresh=stamp.first!=rev||stamp.second!=local_epoch||
                     g21_downstream_pending_.contains(mouth_id)||
-                    (!mouth.downstream_owner.empty()&&!receiver_current);
+                    (!mouth.downstream_owner.empty()&&!receiver_current)||
+                    !mouth.particle_route_certified;
                 // The creation-time directional receipt is authoritative
                 // only for the live receiving generation and revision.
                 bool original_current=false;
@@ -5143,7 +5157,8 @@ private:
                            std::abs(proof.sill_m-mouth.sill_m)<1e-7&&
                            std::abs(proof.flow_y-mouth.throat.y)<1e-7){original_current=true;break;}
                 }
-                if(original_current&&!sealed&&stored.state!=OutletState::Unknown){
+                if(original_current&&!sealed&&stored.state!=OutletState::Unknown&&
+                   mouth.particle_route_certified){
                     stamp={rev,local_epoch};
                     g21_downstream_pending_.erase(mouth_id);
                     g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
@@ -5189,8 +5204,10 @@ private:
                     const auto path_proof=certify_spill_path(path->second,mouth.exit.y,rev,sample);
                     const auto entrance=certify_line(mouth.throat,mouth.exit,rev,sample);
                     if(path_proof==GeometryState::Free&&entrance==GeometryState::Free){
-                        if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown||reopen){
+                        if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown||reopen||
+                           !mouth.particle_route_certified){
                             mouth.downstream_owner=target;
+                            mouth.particle_route_certified=true;
                             const std::string seal_reason=stored.seal_reason;
                             core_.recertify_opening(mouth);
                             if(sealed&&!reopen)core_.close_opening(mouth_id,seal_reason.c_str());
@@ -5199,6 +5216,25 @@ private:
                         }
                         g21_downstream_pending_.erase(mouth_id);
                         ++survey_reasons_["g21_destination_proof_current:"+mouth_id];
+                        g21_register_physical_link(id,target,mouth.throat,rev,mouth_id);
+                        g21_register_physical_link(id,target,at,rev,mouth_id);
+                        continue;
+                    }
+                    // A narrow, known submerged route is not a particle
+                    // corridor. Reprove the SAME live receiver and the
+                    // historical submerged chain with its original adaptive
+                    // SDF margin. Never reopen a seal or authorize particles
+                    // with this proof. UNKNOWN at either check stays pending.
+                    if(!sealed&&receiver_current&&target==mouth.downstream_owner&&
+                       path_proof!=GeometryState::Unknown&&entrance!=GeometryState::Unknown&&
+                       g21_prove_drowned_control(mouth_id,rev,sample,nullptr,true)){
+                        if(mouth.particle_route_certified||stored.state==OutletState::Unknown){
+                            mouth.particle_route_certified=false;
+                            core_.recertify_opening(mouth);
+                        }
+                        g21_dynamic_downstream_.insert(mouth_id);
+                        g21_downstream_pending_.erase(mouth_id);
+                        ++survey_reasons_["g21_destination_wet_only:"+mouth_id];
                         g21_register_physical_link(id,target,mouth.throat,rev,mouth_id);
                         g21_register_physical_link(id,target,at,rev,mouth_id);
                         continue;
