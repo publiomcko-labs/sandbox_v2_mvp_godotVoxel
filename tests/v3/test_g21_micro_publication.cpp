@@ -758,6 +758,124 @@ struct G21RuntimeFixture {
     // Installed measured prefix, followed by contact with a separately
     // certified neighbour. Drive the ordinary owner scheduler with exact
     // finite supply, not a fabricated replacement curve.
+    // No secondary owner, capacity curve, contact, path or connecting
+    // mouth is preinstalled. Three small pulses create the owners by
+    // gravity, retention history and the regular SDF publication path.
+    // The finite test supply subsequently isolates hydraulic pressure
+    // from feeder transport; it can fill only already certified room.
+    static bool formed_three_owner_cascade(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},256);
+        auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            const double base=p.x<0?0.0:p.x<3?-.20:-.40;
+            const double floor=std::max({base,.26-std::abs(p.x)*.85,.42-std::abs(p.x-3)*.85});
+            return std::min({p.y-floor,p.x+2.7,5.7-p.x,1.0-std::abs(p.z),1.4-p.y});
+        };
+        std::array<Id,3> ids;
+        const std::array<double,3> x={-1.5,1.5,4.5};
+        auto diagnostic=[&](const char* phase){
+            std::cout<<"G21_FORMED_CASCADE phase="<<phase<<" owners="<<w.basins_.size()
+                <<" mobile="<<w.core_.audit("hydro:water").parcels
+                <<" direct="<<w.g21_physical_direct_litres()
+                <<" last="<<w.last_survey_reason()<<std::endl;
+            for(const auto& [id,b]:w.basins_){
+                const auto& o=w.core_.reservoir(id);
+                std::cout<<"G21_FORMED_OWNER "<<id<<" anchor="<<b.anchor.x
+                    <<" mass="<<o.litres<<" cap="<<o.capacity.maximum()
+                    <<" retention="<<g21_retention_limit(b,o)<<" head="<<o.head()
+                    <<" top="<<b.geometry.top_m<<" sill="<<b.geometry.spill_head_m
+                    <<" state="<<b.r14_status<<" mouths="<<b.outlets.size()<<std::endl;
+                for(const auto& m:b.outlets){
+                    const auto& out=w.core_.opening(m);
+                    std::cout<<"G21_FORMED_MOUTH "<<m<<" target="<<out.geometry.downstream_owner
+                        <<" sill="<<out.geometry.sill_m<<" born="<<out.emitted_litres
+                        <<" relay="<<out.relay_litres<<std::endl;
+                }
+            }
+            for(const auto& [key,link]:w.g21_physical_links_)
+                std::cout<<"G21_FORMED_LINK "<<key.first<<" "<<key.second<<" "<<link.state
+                    <<" area="<<link.area<<" ab="<<link.a_to_b<<" ba="<<link.b_to_a<<std::endl;
+            for(const auto& [reason,count]:w.survey_reasons())std::cout<<reason<<"="<<count<<" ";
+            std::cout<<std::endl;
+        };
+        auto step=[&](){return w.step(.05,7,sdf).ledger_exact;};
+        for(std::size_t i=0;i<ids.size();++i){
+            Opening feed;feed.id="formed_feed:"+std::to_string(i);feed.source=w.primary_id();
+            feed.terrain_revision=7;feed.throat={x[i],.85,0};feed.exit=feed.throat;
+            feed.outward={0,-1,0};feed.sill_m=.25;feed.area_m2=.09;
+            feed.max_lps=20;feed.target_parcel_litres=3;feed.wet_connection_certified=true;
+            w.core_.add_opening(feed);
+            if(!step())return false;
+            w.core_.close_opening(feed.id);
+            for(int k=0;k<1800&&w.basins_.size()<=i;++k)if(!step())return false;
+            if(w.basins_.size()!=i+1){diagnostic("FORMATION_FAILED");return false;}
+            for(const auto& [id,b]:w.basins_)
+                if(std::abs(b.anchor.x-x[i])<.8)ids[i]=id;
+            if(ids[i].empty()||!w.basins_.at(ids[i]).geometry.certified()){
+                diagnostic("FORMATION_POSITION");return false;
+            }
+        }
+        for(std::size_t i=0;i<ids.size();++i)for(std::size_t j=i+1;j<ids.size();++j){
+            const auto& a=w.basins_.at(ids[i]);const auto& b=w.basins_.at(ids[j]);
+            if(g20_domains_overlap(a.geometry,a.spacing_m,b.geometry,b.spacing_m)){
+                diagnostic("FORMATION_OVERLAP");return false;
+            }
+        }
+        diagnostic("THREE_FORMED");
+        Reservoir supply;supply.id="formed_supply";supply.material="hydro:water";
+        supply.terrain_revision=7;supply.litres=100000;
+        supply.capacity=Capacity({{0,0},{2,100000}});w.core_.add_reservoir(supply);
+        auto fill=[&](const Id& id){
+            const auto& o=w.core_.reservoir(id);const auto& b=w.basins_.at(id);
+            const Litres room=std::max<Litres>(0,g21_retention_limit(b,o)-o.litres);
+            w.core_.transfer_finite_owners(supply.id,id,room,7);
+        };
+        auto has_mouth=[&](const Id& id,const Id& target){
+            for(const auto& m:w.basins_.at(id).outlets)
+                if(w.core_.opening(m).geometry.downstream_owner==target)return true;
+            return false;
+        };
+        for(std::size_t i=0;i<2;++i){
+            for(int n=0;n<2400&&!has_mouth(ids[i],ids[i+1]);++n){
+                fill(ids[i]);if(!step()||w.basins_.size()!=3)return false;
+            }
+            if(!has_mouth(ids[i],ids[i+1])){diagnostic("DIRECTIONAL_FAILED");return false;}
+        }
+        diagnostic("DIRECTIONAL_CERTIFIED");
+        // Drown both controls through independently measured receiving
+        // capacity. No fixture may change their head or insert a connection.
+        const auto old_a=g21_retention_limit(w.basins_.at(ids[0]),w.core_.reservoir(ids[0]));
+        const auto old_b=g21_retention_limit(w.basins_.at(ids[1]),w.core_.reservoir(ids[1]));
+        bool expanded_a=false,expanded_b=false;
+        for(int n=0;n<4000;++n){
+            fill(ids[2]);fill(ids[1]);fill(ids[0]);
+            if(!step()||w.basins_.size()!=3)return false;
+            expanded_a|=g21_retention_limit(w.basins_.at(ids[0]),w.core_.reservoir(ids[0]))>old_a;
+            expanded_b|=g21_retention_limit(w.basins_.at(ids[1]),w.core_.reservoir(ids[1]))>old_b;
+            if(expanded_a&&expanded_b)break;
+        }
+        if(!expanded_a||!expanded_b){diagnostic("DROWNED_EXPANSION_FAILED");return false;}
+        diagnostic("DROWNED_EXPANSION");
+        // A real finite debit opens receiving room and creates a head
+        // gradient without changing either curve. Require runtime direct flow.
+        Reservoir sink;sink.id="formed_sink";sink.material="hydro:water";
+        sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{2,100000}});
+        w.core_.add_reservoir(sink);
+        const auto before=w.g21_physical_direct_litres();
+        for(int n=0;n<1600;++n){
+            const auto& c=w.core_.reservoir(ids[2]);
+            const Litres remove=std::min<Litres>(5,std::max<Litres>(0,c.litres-
+                c.capacity.volume_at(.46)));
+            w.core_.transfer_finite_owners(c.id,sink.id,remove,7);
+            fill(ids[0]);
+            if(!step()||w.basins_.size()!=3)return false;
+            if(w.g21_physical_direct_litres()>before)break;
+        }
+        const bool ok=w.g21_physical_direct_litres()>before&&w.core_.audit("hydro:water").exact();
+        diagnostic(ok?"PASS":"DIRECT_TRANSFER_FAILED");
+        return ok;
+    }
     static bool drowned_control_resume(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1209,6 +1327,7 @@ int main(){
     const bool resumed=G21RuntimeFixture::existing_owner_directional_contact(true);
     const bool lower_first=G21RuntimeFixture::independent_lower_outlet(false);
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
+    const bool formed_cascade=G21RuntimeFixture::formed_three_owner_cascade();
     const bool drowned_resume=G21RuntimeFixture::drowned_control_resume();
     const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
@@ -1229,6 +1348,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!drowned_resume||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }
