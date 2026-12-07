@@ -1,3 +1,9 @@
+## G21.1-R — A focal aprovado; B revisão em qualificação (2026-12-07)
+
+- A `4c85860f601dd11a32835d810b760d92353b7d81`: [Core 47854570359](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47854570359) 7/7 PASS; [estrutural 47854570655](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47854570655) 2/2 PASS. Focal GCC/MSVC: 163→596 L, IDs separados e contato pendente, ledger exato. Regressão união parcial e fronteira PASS.
+- B `4272af19229947406d7c4f05afe42ef345f441e5`: descoberta local de downstream revisionada e supressão de nascimento afogado. Estrutural, RPL0, RPL1, G20 virtual, R14 narrow PASS; Core consolidado ainda em andamento na consulta. Revisão `a4623d57f0668c4b2173e26a7bd2ff46195208f9` preserva pendência do destino durante refresh upstream, com focal adicional. [Core 47858333813](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47858333813) e [estrutural 47858333796](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47858333796) in_progress no SHA exato.
+- `HOLD_ORCHESTRATOR_REVIEW`. Conferir logs do novo focal e regressões; C, seção submersa/saída externa/retomada da expansão de owner com soleira física, focal A→B→C e Human37 pendentes. Nenhuma DLL ou GPU nova, sem pin/aceite. Ver [progresso](V3_4_DFL_RPL3_G21_1_PROGRESS.md).
+
 ## G21.1-R — Retomada pelo GitHub, candidato A em validação (2026-12-07)
 
 - Runtime candidato `4c85860f601dd11a32835d810b760d92353b7d81`. Implementação inicial da medição exclusiva de owner instalado apesar de contato pendente; focal `G21_INDEPENDENT_OWNER_GROWTH` integra scheduler e ledger. Sem mudança do pin, sem aceite.
