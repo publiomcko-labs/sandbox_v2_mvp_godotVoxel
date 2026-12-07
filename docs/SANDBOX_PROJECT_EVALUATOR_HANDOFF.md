@@ -1,3 +1,10 @@
+## G21.1-R — C2 PASS focal; integração em CI (2026-12-07)
+
+- C2 `46c1dbbe7c4abfcfed50f9195b64c30b9bc9c018`: [Core 47870225087](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47870225087) 7/7 PASS; [estrutural 47870225116](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47870225116) 2/2 PASS. Logs GCC/MSVC: capacidade 163→605 L e limite restaurado 163 L; A/B/C1 e regressões PASS.
+- `dc9235f3023c54ea5929b2b6de0b0f09fd4bf409`: focal formação de três owners por parcelas reais, curvas e mouths medidas pelo runtime, supply finito posterior. [Core 47873983332](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47873983332) in_progress na consulta. Exige as duas mouths, expansão A/B e transferência positiva; ainda qualificar os dois sentidos progressivos individualmente e ausência de retorno artificial antes de GPU.
+- `2bc23bbea318601557fb467a25e4485cdf5bc0f3`: correção da revisão de owners não afetados por edição distante, invalidação da seção anterior, preservação do prefixo e recertificação; teste remoto/UNKNOWN/local. [Core 47874683631](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47874683631) e [estrutural 47874683515](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47874683515) in_progress no SHA exato.
+- `HOLD_ORCHESTRATOR_REVIEW`. Ver logs dos focais, corrigir primeira causa se falhar. Native/rev7/Human37 NOT_RUN, gate histórico ainda não adaptado; sem pin/aceite. Ver [progresso](V3_4_DFL_RPL3_G21_1_PROGRESS.md).
+
 ## G21.1-R — C1 focal PASS; C2 revisão em CI (2026-12-07)
 
 - C1 `20b3f37bf494aeb6d61ae39a301338e1833bfe74`: [Core 47865289289](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47865289289) 7/7 PASS; [estrutural 47865289295](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47865289295) 2/2 PASS. Logs GCC/MSVC idênticos: fluxo A→B 24 L, B→C 15 L, reverso 1 L, total 40 L, receptor cheio retorna a dormência após reposição 100 L, zero consultas SDF frias; A/B/regressões PASS.
