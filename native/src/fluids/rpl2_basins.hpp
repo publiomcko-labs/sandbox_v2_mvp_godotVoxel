@@ -1708,6 +1708,21 @@ public:
         // work slots to this pending owner, without increasing the per-tick
         // CPU budget or authorizing extra capacity or spill. The fourth
         // tick still surveys a mobile region so new valleys cannot starve.
+        // Rejoin ordinary demand once the last conditional control is
+        // positively released, not merely because its flow is suspended.
+        for(auto it=g21_spill_resume_.begin();it!=g21_spill_resume_.end();){
+            const auto found=basins_.find(it->first);
+            if(found==basins_.end()||dirty_basins_.contains(it->first)||
+               g21_has_retention_sill(found->second)){++it;continue;}
+            auto next=std::move(it->second.progress);
+            next.geometry.discard_owner_bracket();
+            next.geometry.continuation_peers.clear();
+            next.geometry.continuation_search=false;
+            next.spill=r14::G20SpillWork{};next.finite_ceiling=false;
+            g20_owner_progress_.insert_or_assign(it->first,std::move(next));
+            it=g21_spill_resume_.erase(it);
+            ++survey_reasons_["g21_independent_resume_uncontrolled"];
+        }
         std::map<Id,int> demanded_owners;
         for(const auto& [bid,progress]:g20_owner_progress_){
             if(progress.revision!=revision || !basins_.contains(bid) ||
@@ -1985,7 +2000,7 @@ public:
                                parcel.source_opening)){
                             r14_uncrossed_invalid_.insert(
                                 parcel.source_opening);
-                            core_.close_opening(parcel.source_opening);
+                            core_.close_opening(parcel.source_opening,"INTERNAL_REABSORPTION");
                             ++survey_reasons_["r14_internal_mouth_sealed"];
                         }
                     }else if(topology_internal){
@@ -2016,7 +2031,7 @@ public:
                             outlet->second.geometry.source==bid &&
                             std::find(basin.outlets.begin(),basin.outlets.end(),parcel.source_opening)!=basin.outlets.end()){
                         r14_uncrossed_invalid_.insert(parcel.source_opening);
-                        core_.close_opening(parcel.source_opening);
+                        core_.close_opening(parcel.source_opening,"INTERNAL_RELAY_RETURN");
                         ++survey_reasons_["g21_internal_relay_mouth_sealed"];
                     }
                     // A refused relay remains a physical moving owner.
@@ -4757,6 +4772,7 @@ private:
             ++survey_reasons_["g21_spill_resume_control_proved"];
         }
         if(peers!=saved.peer_generations){reset=true;saved.peer_generations=peers;}
+        if(progress.geometry.continuation_search==all_drowned)reset=true;
         if(reset){
             progress.geometry.discard_owner_bracket();progress.spill=r14::G20SpillWork{};
             progress.finite_ceiling=false;
@@ -5156,17 +5172,28 @@ private:
                     if(!target.empty()&&target!=hit.owner){unresolved=true;break;}
                     target=hit.owner;
                 }
+                bool reopen=false;
+                if(sealed&&!unresolved&&(!target.empty()||mouth.downstream_owner.empty())){
+                    const auto route=certify_spill_path(path->second,mouth.exit.y,rev,sample);
+                    const auto birth=route==GeometryState::Free?
+                        core_.probe_minimum_birth(mouth,rev,sample):route;
+                    reopen=route==GeometryState::Free&&birth==GeometryState::Free;
+                    if(reopen)++survey_reasons_["g21_sealed_mouth_reproved:"+mouth_id];
+                    else ++survey_reasons_[route!=GeometryState::Free?
+                        (route==GeometryState::Unknown?"g21_sealed_route_unknown:"+mouth_id:"g21_sealed_route_solid:"+mouth_id):
+                        (birth==GeometryState::Unknown?"g21_sealed_birth_unknown:"+mouth_id:"g21_sealed_birth_solid:"+mouth_id)];
+                    if(!reopen&&birth==GeometryState::Unknown)unresolved=true;
+                }
                 if(!target.empty()&&!unresolved){
                     // Check actual mouth/path before promoting the late hit.
                     const auto path_proof=certify_spill_path(path->second,mouth.exit.y,rev,sample);
                     const auto entrance=certify_line(mouth.throat,mouth.exit,rev,sample);
                     if(path_proof==GeometryState::Free&&entrance==GeometryState::Free){
-                        if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown){
+                        if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown||reopen){
                             mouth.downstream_owner=target;
+                            const std::string seal_reason=stored.seal_reason;
                             core_.recertify_opening(mouth);
-                            // Classification alone cannot reopen a sealed
-                            // birth. Retain its physical veto.
-                            if(sealed)core_.close_opening(mouth_id);
+                            if(sealed&&!reopen)core_.close_opening(mouth_id,seal_reason.c_str());
                             g21_dynamic_downstream_.insert(mouth_id);
                             ++survey_reasons_["g21_late_downstream_certified"];
                         }
@@ -5179,6 +5206,11 @@ private:
                     unresolved=true;
                     ++survey_reasons_[path_proof==GeometryState::Unknown||entrance==GeometryState::Unknown?
                         "g21_destination_route_unknown:"+mouth_id:"g21_destination_route_solid:"+mouth_id];
+                }
+                if(reopen&&target.empty()&&mouth.downstream_owner.empty()&&!unresolved){
+                    core_.recertify_opening(mouth);
+                    g21_downstream_pending_.erase(mouth_id);
+                    continue;
                 }
                 // Previously named receivers cannot be forgotten merely
                 // because the new proof is pending. Preserve in-flight IDs.
@@ -5239,7 +5271,8 @@ private:
                 GeometryState proof=path==spill_outlet_paths_.end()?
                     GeometryState::Solid:certify_spill_path(
                         path->second,opening.throat.y,revision,sample);
-                if(proof==GeometryState::Free)
+                const bool path_free=proof==GeometryState::Free;
+                if(path_free)
                     proof=certify_line(opening.throat,opening.exit,
                                        revision,sample);
                 if(proof==GeometryState::Free){
@@ -5247,7 +5280,7 @@ private:
                     core_.recertify_opening(std::move(opening));
                 }else if(proof==GeometryState::Unknown){
                     core_.suspend_opening_unknown(outlet_id);
-                }else core_.close_opening(outlet_id);
+                }else core_.close_opening(outlet_id,path_free?"REFRESH_ENTRANCE_SOLID":"REFRESH_SPILL_PATH_SOLID");
             }
         }
         last_openings_checked_revision_=revision;

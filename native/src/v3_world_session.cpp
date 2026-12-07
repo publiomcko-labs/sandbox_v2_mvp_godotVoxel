@@ -865,8 +865,18 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["r14_cache_hits"]=static_cast<int64_t>(
                 b.r14_cache_hits);
             item["g20_cut"]=g20_cut_dictionary(b.g20);
-            if(const auto work=simulation.g21_independent_investigation(id))
-                item["g21_independent_investigation"]=g20_cut_dictionary(*work);
+            if(const auto work=simulation.g21_independent_investigation(id)){
+                if(detailed)item["g21_independent_investigation"]=g20_cut_dictionary(*work);
+                else{
+                    Dictionary investigation;
+                    investigation["state"]=String::utf8(work->state.c_str());
+                    investigation["capacity_investigated_litres"]=static_cast<int64_t>(work->investigated_capacity_litres);
+                    investigation["target_cm"]=work->target_cm;
+                    investigation["attempts"]=static_cast<int64_t>(work->attempts);
+                    investigation["visited_nodes"]=static_cast<int64_t>(work->nodes);
+                    item["g21_independent_investigation"]=investigation;
+                }
+            }
             if(b.publication_block){
                 Array blockers;
                 for(const auto& [owner,stamp]:b.publication_block->blockers){
@@ -1017,6 +1027,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                o.geometry.throat.y>source_head+1e-6)
                 stop="PHYSICAL_MOUTH_ABOVE_WATER";
             entry["reason"]=stop;
+            if(!o.seal_reason.empty())entry["seal_reason"]=String::utf8(o.seal_reason.c_str());
             entry["revision"]=static_cast<int64_t>(o.geometry.terrain_revision);
             entry["exit"]=Vector3(o.geometry.exit.x,o.geometry.exit.y,
                                    o.geometry.exit.z);

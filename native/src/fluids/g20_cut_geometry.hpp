@@ -611,7 +611,8 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
     // Inspect a bounded local batch for descending parent paths before the
     // legacy horizontal candidates. Historical sill heights are only an
     // ordering hint; each candidate still needs the same full SDF proof.
-    if((prioritize_descent||work.index<16) && work.index<flood.frontier.size()&&work.prioritized_index!=work.index){
+    if((prioritize_descent||work.index<16) && work.index<flood.frontier.size()&&
+       work.prioritized_index!=work.index&&work.path.empty()){
         const auto end=std::min(flood.frontier.size(),work.index+16);
         struct Candidate {std::pair<DomainCell,DomainCell> edge;G20ExteriorCandidateNote note;};
         std::vector<Candidate> candidates;candidates.reserve(end-work.index);

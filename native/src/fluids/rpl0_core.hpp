@@ -148,6 +148,7 @@ struct OutletRuntime {
     Litres relay_litres=0; // incoming displacement, not autonomous discharge
     Litres topology_remap_litres=0; // pre-existing wet ownership displaced by a new sill
     std::uint64_t relayed_parcels=0,topology_remap_parcels=0;
+    std::string seal_reason{};
 };
 struct StepReport {
     Litres emitted_litres=0,stream_grown_litres=0;
@@ -213,13 +214,25 @@ public:
             if(!o.downstream_owner.empty())downstream_outlets_[o.downstream_owner].insert(o.id);
         }
         state.geometry=std::move(o);
+        state.seal_reason.clear();
         state.state=OutletState::Ready;
         active_.emplace(state.geometry.id);
     }
-    void close_opening(const Id& id){
+    void close_opening(const Id& id,const char* reason="EXPLICIT_OR_TOPOLOGY_CLOSE"){
         auto& o=outlets_.at(id);
-        o.state=OutletState::Sealed;
+        o.state=OutletState::Sealed;o.seal_reason=reason;
         active_.erase(id);
+    }
+    // Read-only exact minimum-birth proof: no parcel, credit or head mutation.
+    template<class Sampler>
+    GeometryState probe_minimum_birth(const Opening& o,std::uint64_t rev,Sampler&& sample)const{
+        if(o.terrain_revision!=rev||!o.wet_connection_certified)return GeometryState::Unknown;
+        const auto source=reservoirs_.find(o.source);
+        if(source==reservoirs_.end()||source->second.terrain_revision>rev)return GeometryState::Unknown;
+        const auto entrance=check_entrance(o,rev,sample);
+        if(entrance!=GeometryState::Free)return entrance;
+        const auto parcel=make_parcel(o,source->second.material,1,0.,source->second.head(),rev);
+        return check_birth(o,parcel,rev,sample);
     }
     void suspend_opening_unknown(const Id& id){
         auto& o=outlets_.at(id);
@@ -512,6 +525,7 @@ public:
             if(entrance!=GeometryState::Free){
                 runtime.state=entrance==GeometryState::Unknown?
                     OutletState::Unknown:OutletState::Sealed;
+                if(runtime.state==OutletState::Sealed)runtime.seal_reason="CORE_ENTRANCE_SOLID";
                 active_.erase(id);credits.push_back(credit);continue;
             }
             const double cubic_mps=o.kind==OpeningKind::Orifice?
@@ -572,6 +586,7 @@ public:
                 if(!proposed){
                     runtime.state=verdict==GeometryState::Unknown?
                         OutletState::Unknown:OutletState::Sealed;
+                    if(runtime.state==OutletState::Sealed)runtime.seal_reason="CORE_BIRTH_SOLID";
                     active_.erase(credit.id);
                     credit.viable=false;
                     continue;
