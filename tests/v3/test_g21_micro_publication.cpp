@@ -947,6 +947,43 @@ struct G21RuntimeFixture {
             <<" capacity="<<owner.capacity.maximum()<<" restored="<<g21_retention_limit(b,owner)<<std::endl;
         return ok;
     }
+    static bool physical_remote_revision(){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        insert(w,retained("remote_a",0,0,2,2000),1800);
+        insert(w,retained("remote_b",.375,0,2,2000),900);
+        w.g21_update_owner_index("remote_a");w.g21_update_owner_index("remote_b");
+        w.g21_register_physical_link("remote_a","remote_b",{.1875,.5,0},7);
+        auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7&&rev!=8)return std::nullopt;
+            return 1.0;
+        };
+        for(int n=0;n<40;++n)w.g21_process_physical_links(.05,7,air);
+        const auto before=w.g21_physical_direct_litres();
+        if(before<=0)return false;
+        const auto a_mass=w.core_.reservoir("remote_a").litres;
+        const auto b_mass=w.core_.reservoir("remote_b").litres;
+        w.on_edit({100,0,100},.25,true,8,air);
+        if(!w.dirty_basins_.empty()||w.basins_.at("remote_a").revision!=8||
+           w.basins_.at("remote_b").revision!=8||w.core_.reservoir("remote_a").terrain_revision!=8||
+           w.core_.reservoir("remote_a").litres!=a_mass||w.core_.reservoir("remote_b").litres!=b_mass||
+           w.g21_physical_links_.size()!=1)return false;
+        const auto& receipt=w.g21_physical_links_.begin()->second;
+        if(receipt.section||receipt.area!=0||receipt.revision!=8)return false;
+        auto unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+        for(int n=0;n<4;++n)w.g21_process_physical_links(.05,8,unknown);
+        if(w.g21_physical_direct_litres()!=before)return false;
+        for(int n=0;n<80;++n)w.g21_process_physical_links(.05,8,air);
+        const auto resumed=w.g21_physical_direct_litres();
+        if(resumed<=before)return false;
+        w.on_edit({.1875,.5,0},.25,true,9,unknown);
+        for(int n=0;n<4;++n)w.g21_process_physical_links(.05,9,unknown);
+        const bool ok=w.dirty_basins_.size()==2&&w.g21_physical_links_.empty()&&
+            w.g21_physical_direct_litres()==resumed&&w.core_.audit("hydro:water").exact();
+        std::cout<<"G21_PHYSICAL_REMOTE_REVISION "<<ok<<" before="<<before
+            <<" resumed="<<resumed<<" ledger=1"<<std::endl;
+        return ok;
+    }
     static bool physical_receiver_full_sleep_wake(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -1329,6 +1366,7 @@ int main(){
     const bool higher_first=G21RuntimeFixture::independent_lower_outlet(true);
     const bool formed_cascade=G21RuntimeFixture::formed_three_owner_cascade();
     const bool drowned_resume=G21RuntimeFixture::drowned_control_resume();
+    const bool remote_revision=G21RuntimeFixture::physical_remote_revision();
     const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
@@ -1348,6 +1386,6 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
-    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!drowned_resume||!remote_revision||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

@@ -1414,22 +1414,33 @@ public:
         g20_remap_ready_.clear();
         g20_merged_exhausted_.clear();
         g20_active_interfaces_.clear();
-        g21_physical_links_.clear();g21_last_physical_link_.reset();
+        // A remote edit may retain candidate foci, never a wet section
+        // receipt. Reprove the latter under the new revision below.
+        g21_last_physical_link_.reset();
         for(auto& [key,link]:g20_interfaces_){(void)key;link.geometry_dirty=true;link.state="INVALIDATED_EDIT";link.residual_litres=0;}
         // Only real edits intersecting a certified basin invalidate its
         // geometric capacity. Ownership/litres are retained throughout.
-        for(const auto& [id,basin]:basins_){
+        for(auto& [id,basin]:basins_){
             // Include the complete surveyed XZ window and any in-flight
             // outward profile, not just the historical 18m anchor ball.
             double reach=18.0;
-            if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
-                const auto& geom=p->second.geometry;
+            auto include_geometry=[&](const r14::G20Geometry& geom){
                 auto include=[&](const r14::G20Flood& f){
                     if(f.levels.empty()&&!f.joint_horizon())return;
                     reach=std::max(reach,std::hypot(f.anchor.x-basin.anchor.x,f.anchor.z-basin.anchor.z)+f.horizontal_reach_m());
                 };
                 include(geom.closed);include(geom.trial);include(geom.open_trial);
                 if(geom.parked_frontier)include(*geom.parked_frontier);
+            };
+            if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end())
+                include_geometry(p->second.geometry);
+            if(auto p=g21_spill_resume_.find(id);p!=g21_spill_resume_.end())
+                include_geometry(p->second.progress.geometry);
+            // A path may reach beyond the footprint's bounding rectangle.
+            for(const auto& mouth:basin.outlets){
+                const auto path=spill_outlet_paths_.find(mouth);
+                if(path!=spill_outlet_paths_.end())for(const auto& q:path->second)
+                    reach=std::max(reach,std::hypot(q[0]-basin.anchor.x,q[2]-basin.anchor.z)+2.0);
             }
             reach=std::max(reach,static_cast<double>(basin.r14_rectangle_radius)*
                 basin.spacing_m*1.42+3.0);
@@ -1439,7 +1450,8 @@ public:
                     std::max(std::abs(bounds[0]),std::abs(bounds[1]))*basin.spacing_m,
                     std::max(std::abs(bounds[2]),std::abs(bounds[3]))*basin.spacing_m)+3.0);
             }
-            bool affected=std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius;
+            bool affected=dirty_basins_.contains(id)||
+                std::hypot(center.x-basin.anchor.x,center.z-basin.anchor.z)<=reach+radius;
             if(auto parts=g20_merged_patches_.find(id);parts!=g20_merged_patches_.end())
                 for(const auto& patch:parts->second)
                     if(std::hypot(center.x-patch.anchor.x,center.z-patch.anchor.z)<=18.0+radius)affected=true;
@@ -1456,17 +1468,42 @@ public:
                     r14_uncrossed_invalid_.erase(outlet);
                     r14_uncrossed_litres_.erase(outlet);
                 }
-            }else if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
-                // Local proof survives a geographically disjoint normal edit.
-                p->second.rebind_revision(revision);
-                for(const auto& [key,owner]:old_owner_regions)
-                    if(owner==id){
-                        auto fresh=key;std::get<3>(fresh)=revision;
-                        r14_pending_owner_.emplace(fresh,id);
-                    }
-            }else if(auto merged=g20_merged_progress_.find(id);merged!=g20_merged_progress_.end()){
-                for(auto& [patch,proof]:merged->second){(void)patch;proof.rebind_revision(revision);}
+            }else{
+                // The full local geometry and its physical routes are
+                // disjoint from the edit. Preserve measured capacity and
+                // generation, but advance its authoritative revision.
+                basin.revision=revision;
+                core_.revise_capacity(id,core_.reservoir(id).capacity,revision);
+                basin.conditional_proofs.clear();
+                if(auto p=g20_owner_progress_.find(id);p!=g20_owner_progress_.end()){
+                    p->second.rebind_revision(revision);
+                    for(const auto& [key,owner]:old_owner_regions)
+                        if(owner==id){
+                            auto fresh=key;std::get<3>(fresh)=revision;
+                            r14_pending_owner_.emplace(fresh,id);
+                        }
+                }
+                if(auto p=g21_spill_resume_.find(id);p!=g21_spill_resume_.end()){
+                    auto& resume=p->second;resume.progress.rebind_revision(revision);
+                    resume.progress.geometry.discard_owner_bracket();
+                    resume.progress.spill=r14::G20SpillWork{};
+                    resume.progress.finite_ceiling=false;
+                    resume.verified.clear();resume.blocked=false;resume.retry_tick=0;
+                }
+                if(auto merged=g20_merged_progress_.find(id);merged!=g20_merged_progress_.end())
+                    for(auto& [patch,proof]:merged->second){(void)patch;proof.rebind_revision(revision);}
             }
+        }
+        for(auto it=g21_physical_links_.begin();it!=g21_physical_links_.end();){
+            auto& link=it->second;const auto& key=it->first;
+            const bool touched=dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)||
+                std::any_of(link.foci.begin(),link.foci.end(),[&](Vec3 p){
+                    return std::hypot(center.x-p.x,center.z-p.z)<=radius+2.0;
+                });
+            if(touched){it=g21_physical_links_.erase(it);continue;}
+            link.revision=revision;link.awake=true;link.observed=false;
+            link.state="PENDING_SECTION";link.section.reset();link.area=0;link.residual=0;
+            ++it;
         }
         for(const auto& [key,link]:g20_interfaces_){
             (void)link;
@@ -3727,6 +3764,7 @@ private:
                 static_cast<std::int32_t>(std::floor(b.bottom_m/3.0)),
                 static_cast<std::int32_t>(std::floor(b.anchor.z/4.0)),rev};
             r14_pending_owner_.emplace(key,id);
+            progress.geometry.enable_independent_owner_growth();
             g20_owner_progress_.insert_or_assign(id,std::move(progress));
         }else if(b.geometry.physical_sill)g21_save_spill_resume(id,std::move(progress));
         index_certified_basin(b);
