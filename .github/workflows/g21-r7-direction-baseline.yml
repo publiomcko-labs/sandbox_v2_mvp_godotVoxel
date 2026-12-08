@@ -25,19 +25,17 @@ jobs:
           version: "0.13.9"
           enable-cache: false
       - name: Recover immutable paths
-        shell: pwsh
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference='Stop'
-          $safe=(Get-Location).Path.Replace('\','/')
-          git -c "safe.directory=$safe" fetch --no-tags --depth=1 origin ca4da2d5e468fa543f7e1715963f5106ffaab54b
-          if($LASTEXITCODE -ne 0){throw 'Fetch baseline failed'}
-          git -c "safe.directory=$safe" diff --exit-code ca4da2d5e468fa543f7e1715963f5106ffaab54b HEAD -- native/
-          if($LASTEXITCODE -ne 0){throw 'Runtime baseline differs'}
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          $comparison=Invoke-RestMethod -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/compare/ca4da2d5e468fa543f7e1715963f5106ffaab54b...$env:GITHUB_SHA"
+          if($comparison.status -ne 'ahead' -or @($comparison.files|Where-Object {$_.filename -like 'native/*'}).Count){throw 'Runtime baseline differs'}
           New-Item -ItemType Directory -Force evidence | Out-Null
           $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
-          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16178756563/zip" -OutFile historical.zip
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16178756563/zip" -OutFile historical.zip -UseBasicParsing
           uv run --no-project --python 3.12 python scripts/g21-r7-direction/extract.py evidence historical.zip
           if($LASTEXITCODE -ne 0){throw 'Path extraction failed'}
           @{sha=$env:GITHUB_SHA;runner=$env:RUNNER_NAME;compiler='${{ matrix.compiler }}';input_sha256=(Get-FileHash evidence/paths.json -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content evidence/manifest.json
@@ -55,7 +53,7 @@ jobs:
           /tmp/g21-r7-direction | tee evidence/trace.txt
       - uses: ilammy/msvc-dev-cmd@v1
         if: matrix.compiler == 'msvc'
-      - shell: pwsh
+      - shell: powershell
         if: matrix.compiler == 'msvc'
         run: |
           cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src /I evidence scripts/g21-r7-direction/baseline.cpp /Fe:g21-r7-direction.exe

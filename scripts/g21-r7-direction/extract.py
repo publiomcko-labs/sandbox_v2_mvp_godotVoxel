@@ -4,7 +4,8 @@ out=pathlib.Path(sys.argv[1]);out.mkdir(exist_ok=True,parents=True)
 z=pathlib.Path(sys.argv[2]);assert hashlib.sha256(z.read_bytes()).hexdigest()=="c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4"
 with zipfile.ZipFile(z) as f:
     j=json.loads(f.read("candidate-10x/20261208-142303-747/rpl2-2026-12-08 14-44-41.json"))
-p=next(x["certified_path"] for x in j["owners"]["openings"] if x["id"]=="rpl:basin:112:overflow:0")
+raw=next(x["certified_path"] for x in j["owners"]["openings"] if x["id"]=="rpl:basin:112:overflow:0")
+p=[list(map(float,x.strip("()").split(","))) if isinstance(x,str) else x for x in raw]
 j=json.loads(pathlib.Path("docs/diagnostics/G21_R7_LIVE_48098639997/focal-real-input.json").read_text(encoding="utf-8"))
 m=next(x for x in j["events"] if x["event"]=="mouth_after" and x["seq"]==1805)
 n=m["path"];assert len(n)==261 and len(p)==473 and m["particle_route_certified"]==1
