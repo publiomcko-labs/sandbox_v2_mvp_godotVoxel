@@ -1,0 +1,31 @@
+{
+  "scope": "synthetic CPU discriminant, not historical first-turn replay",
+  "tested_sha": "24198e0e86193c0db821c906343a984248b2c737",
+  "historical_runtime": "ca4da2d5e468fa543f7e1715963f5106ffaab54b",
+  "run": 48093201151,
+  "job": 147572167123,
+  "runner": "DESKTOP-SAFGO15",
+  "exit_code": 0,
+  "artifact": 16183391208,
+  "artifact_sha256": "fcf2ee977fcefcd443f719389f553be46a807922b4a4e29cd7dd3aa4188819f0",
+  "historical_artifact": 16178756563,
+  "historical_artifact_sha256": "c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4",
+  "runner_file_sha256": {
+    "native/src/fluids/rpl2_basins.hpp": "6B60550904E50EECF3E12625884F0E1843C0CA63EBBCBD20487C2B0260725390",
+    "native/src/fluids/rpl1_motion.hpp": "F3C4B4FC638E072BE2201F023D9194559D75822343C1372B9D8F5F1F06B6F258",
+    "native/src/fluids/rpl0_core.hpp": "7526B6F2AF200759BC9DBF3046E7182F2258E5294D2AEE67FEC8477E9352D8DD",
+    "native/src/fluids/g20_reservoir_certificate.hpp": "9F54C641B2607128A735E5FC576FE4717924D0E93AC86161984E7FB6677B8A4B",
+    "tests/v3/test_g21_r7_retention_relay_focal.cpp": "A818E500194E322AD99CE5039B57EE0A35F0695ED3D93A713E97F40212F3E1D5",
+    "docs/diagnostics/G21_R7_RETENTION_RELAY_INPUT.json": "D01DDF08175A68328D6193BD2C879F8FF8E08D3A97345633ED2816A9765663FA",
+    ".github/workflows/g21-r7-retention-relay-focal.yml": "8CDEE4729A715073A2E05DEEAF869517667FCABEA0618F1FAA0BCE4399921894"
+  },
+  "raw_artifact_files_sha256": {
+    "input.json": "d01ddf08175a68328d6193bd2c879f8ff8e08d3a97345633ed2816a9765663fa",
+    "compile.txt": "c9e0029413a4fcde1d80616fc3f60405b3e1729b7eb30b694e4f404dde2db133",
+    "exit.txt": "a9f58776a09b5dac438049683f24bf85764e0ff8e7455952456165c68c158627",
+    "manifest.json": "678d40119469808d23967705dbc25a4c410fb68a3470db4016bf0bf4c837a2a7",
+    "trace.txt": "5d150d1e9fd2d187010c6b2a6b84e957a955a1963ad89a45f69577723749596a"
+  },
+  "status": "HOLD_ORCHESTRATOR_REVIEW",
+  "gpu_capture_count": 0
+}

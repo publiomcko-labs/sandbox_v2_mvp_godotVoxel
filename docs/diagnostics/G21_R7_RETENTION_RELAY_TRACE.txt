@@ -1,0 +1,18 @@
+# Traço compacto — exclusivamente sintético
+run=48093201151 job=147572167123 artifact=16183391208
+tested_sha=24198e0e86193c0db821c906343a984248b2c737
+historical_runtime=ca4da2d5e468fa543f7e1715963f5106ffaab54b
+runner=DESKTOP-SAFGO15 compiler=MSVC exit_code=0
+both: mass_B=120810 mass_C=16153 before_limit=120810 after_limit=109027 downstream_block=0
+wide=1 visits=1 attempts=9 owned_interior=63 internal_verdicts=9 sdf=0 remap=0 mobile_count=0 ledger=1
+wide=0 visits=1 attempts=9 exterior_pass=9 unknown=9 sdf=9 remap=0 mobile_count=0 ledger=1
+# separate cold prepare_relay, first 500 L piece; empty occupancy, rounded final suffix
+wide=1 position=1 xyz=107.764585954929,-1.62022324531988,45.2726305111994 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=2 xyz=107.324409861264,-1.62022324531988,45.509790808394 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=3 xyz=107.324409861264,-1.7293954932493,45.509790808394 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=4 xyz=106.884233767598,-1.62022324531988,45.7469511055885 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=5 xyz=106.884233767598,-1.7293954932493,45.7469511055885 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=6 xyz=106.444057673933,-1.62022324531988,45.984111402783 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=1 position=7 xyz=106.444057673933,-1.7293954932493,45.984111402783 occupied=false crossing=true owned=true first_veto=OWNED_INTERIOR sdf=NOT_EVALUATED
+wide=0 position=1 xyz=107.764585954929,-1.62022324531988,45.2726305111994 occupied=false crossing=true owned=false sdf=UNKNOWN
+G21_R7_SYNTHETIC_DISCRIMINANT_PASS (not Human37 replay)

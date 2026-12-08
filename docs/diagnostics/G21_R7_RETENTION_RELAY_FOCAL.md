@@ -1,6 +1,6 @@
 # G21.1-R7 — focal retenção/relay, checkpoint diagnóstico
 
-Status: HOLD_ORCHESTRATOR_REVIEW — reprodução real incompleta; focal CPU sintético preparado, não atribuir PASS antes do run. Sem GPU nova, mudança de física ou promoção.
+Status: HOLD_ORCHESTRATOR_REVIEW — reprodução real incompleta; focal CPU sintético PASS, não equivale a replay Human37. Sem GPU nova, mudança de física ou promoção.
 
 ## Identidade e evidência
 
@@ -32,3 +32,21 @@ B centro próximo (114.1049,50.88719), C (104.2051,41.96794), rev37, C geração
 ## Próximo ponto de coleta, somente se necessário após CPU
 
 Capturar na publicação normal 2977-3033 e independente 4915-4923 (antes/depois install_lips / refresh conditional), curvas completas, slices/prismas e índices, todos os SillProof com testemunha SDF, receptor e geração, estado da fila e da boca, alternativa rejeitada e causa. No primeiro turno g21_remap_excess→g21_static_outflow→g21_relay_contact→relay_at→prepare_relay, registrar volume, posições/axes, ordem e decisão de cada guarda (ocupação antes de exterior), cache e consultas, domínio efetivo vs geométrico; marcar NOT_EVALUATED após retorno. Antes de GPU corrigir launcher para gravar exit code independentemente de metadata e preservar gate. Uma única sessão Human37 local isolada, seed/37 edits/pin/horizonte intactos. Não iniciar merge, fase ou correção física. HOLD_ORCHESTRATOR_REVIEW.
+
+## Execução focal CPU — PASS sintético (2026-12-08)
+
+Action [48093201151](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48093201151), job 147572167123, DESKTOP-SAFGO15, MSVC, checkout 24198e0e86193c0db821c906343a984248b2c737. Preflight e diff native/ contra ca4da2d5e468fa543f7e1715963f5106ffaab54b PASS; compilação e execução PASS, exit 0. Artefato [16183391208](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48093201151/artifacts/16183391208) baixado, ZIP SHA256 fcf2ee977fcefcd443f719389f553be46a807922b4a4e29cd7dd3aa4188819f0 confirmado. Manifesto e traço compacto publicados ao lado deste relatório.
+
+Ambos os cenários sintéticos reproduzem publicação condicional de limite 120810→109027 L com massa de B=120810 L, C=16153 L, downstream_block=0 e OVER_PHYSICAL_SILL_REMAP_PENDING. Uma visita à fila real em cada cenário, 9 tentativas (500→1 L). Índice amplo: 63 guardas OWNED_INTERIOR, 9 verdicts internal, 0 SDF. Índice esparso: 9 exterior_pass, 9 UNKNOWN, 9 SDF. Zero remap, zero volume móvel, massas intactas e ledger exato em ambos. O sampler UNKNOWN é proposital, não terreno histórico. Em execução separada do prepare_relay com ocupação vazia, primeira posição 500 L (107.764585954929,-1.62022324531988,45.2726305111994), exterior aprovado, próprio interior recusado; SDF não avaliado. Todas as sete posições do índice amplo recusadas por interior. A mesma primeira posição do índice esparso passa interior e termina UNKNOWN no SDF. Não atribuir estes resultados a uma tentativa do replay real: índice, curva, ocupação e sampler são sintéticos e o sufixo é final arredondado. A guarda de altura ordinária não é a guarda do relay; sem emissão, recepção ou saída da caverna comprovada.
+
+### Janela histórica e seleção do controle
+
+Delta entre 379.10 e 381.20 s: g20_physical_mouths_installed=1, r14_retained_owner_upgraded=1, g21_conditional_external_changed=1, g21_spill_resume_published=38, g21_independent_search_capacity_published:rpl:basin:112=38, g21_spill_resume_pending_control:rpl:basin:112:overflow:0=38, g21_destination_proof_current:rpl:basin:112:overflow:0=37, g21_topology_remap_pending=42 (global). Compatível com publicação terminal normal seguida de 38 resumes independentes; não é log por turno. g20_owner_exterior (g20_cut_geometry.hpp:785-881) exige caminho SDF, crista interna real, crista acima do head receptor em >=.01 e queda terminal >=.05; collect_open_paths (1188-1226) ordena por menor cota. G20SpillWork (g20_reservoir_certificate.hpp:310-432) pode aceitar soleira hidráulica mesmo sem nascimento de partícula certificado, se área e demais condições atendidas. Portanto não é lícito inferir que mera fronteira foi promovida indevidamente, nem que a geometria da primeira boca era válida. Faltam prova SDF da crista e travessia no primeiro certificado, alternativas, domínio retido/slices, ocupação e caches por tentativa. A correção candidata deve discriminar domínio retido do domínio geométrico completo somente após confirmar o primeiro veto histórico; preservar travessia, SDF, ocupação, conservação e exclusividade.
+
+### Execuções e bloqueios
+
+- Action 48091836322, checkout c5f128ebffaa1ee2241982fd2eb0d9fa9355d4c1, job 147567260712, DESKTOP-SAFGO15: FAIL preflight antes de compilar; checkout raso e contexto Git.
+- Action 48092032959, checkout a9ceed97b29550306976a8e9382813e63f2753a8, job 147570486782, DESKTOP-SAFGO15: FAIL preflight antes de compilar, dubious ownership. Corrigido com safe.directory limitado ao checkout no SHA focal aprovado.
+- Action 48091836045, checkout c5f128ebffaa1ee2241982fd2eb0d9fa9355d4c1: Core disparado incidentalmente pelo filtro tests/v3/**, não necessário ao focal. Na última consulta causal-msvc 147567256310 DESKTOP-SAFGO15 success; causal-gcc 147567255788 DESKTOP-T0U6S55 in_progress. Não cancelar trabalho concorrente nem contar execução pendente como recibo.
+- Launcher scripts/g21-human-prolonged.ps1 corrigido em 5e18f17143472f1c5ec6f4b508971b44ccc3690b: process_exit.json escrito antes da avaliação da metadata e no finally, incluindo exit code e motivo de kill; interruption.json enriquecido; condições do gate intactas. Ajuste não testado em GPU.
+- Zero capturas GPU novas. A primeira decisão/veto real continua sem replay: instrumentação dirigida ainda não implementada. Não iniciar uma execução sem os eventos por decisão preparados. Limite desta entrega: focal CPU sintético PASS e investigação histórica, não resolução do diagnóstico real nem gate Human37. HOLD_ORCHESTRATOR_REVIEW.
