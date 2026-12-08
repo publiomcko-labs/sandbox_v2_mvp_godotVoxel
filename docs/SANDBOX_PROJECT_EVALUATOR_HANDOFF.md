@@ -1,3 +1,7 @@
+## G21.1-R7 — Human37 pós-correção em execução
+
+- [Action 48121404666](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48121404666), SHA orchestration 22a32558af18c576816a19ef01fdfcc63b636cd0, runtime e3d7646b04bfa399f058a23d1a0733ab750143a2. CPU reuse 11/11 verificado job 147672669167 SUCCESS; artifact 16196275643. Native 147672902476 in_progress no DESKTOP-SAFGO15. GPU ainda não comprovadamente iniciada. [Plano/checkpoint](diagnostics/G21_R7_DIRECTION_HUMAN37.md). Não duplicar execução; aguardar recibos Native, diagnóstico e relatório. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — Human37 pós-correção direcional autorizado
 
 - Base 16cf74b9d6bc69565127e0c408987f8fe2fca8fb; runtime e3d7646b04bfa399f058a23d1a0733ab750143a2, CPU 11/11 reusado após verificação exata. [Plano](diagnostics/G21_R7_DIRECTION_HUMAN37.md). Workflow `.github/workflows/g21-r7-direction-human37.yml`: Native + parser, uma sessão gráfica prolongada no DESKTOP-SAFGO15, fixture/gate original intactos. Sem repetição de gates CPU.
