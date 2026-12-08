@@ -1,0 +1,57 @@
+name: G21 R7 fill-discharge baseline CPU
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-flow-baseline.yml']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            labels: '["self-hosted","Windows","X64"]'
+          - compiler: msvc
+            labels: '["self-hosted","Windows","X64","interactive-gpu"]'
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 46a0b8a3dfa41d1eaf42d1438223b819d18b4241
+      - uses: msys2/setup-msys2@v2
+        if: matrix.compiler == 'gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/runtime.txt
+          sha256sum native/src/fluids/rpl2_basins.hpp tests/v3/test_g21_r7_retention_relay_focal.cpp > evidence/hashes.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_r7_retention_relay_focal.cpp -o /tmp/g21-r7-flow-baseline
+          /tmp/g21-r7-flow-baseline | tee evidence/trace.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.compiler == 'msvc'
+      - shell: pwsh
+        if: matrix.compiler == 'msvc'
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          git rev-parse HEAD | Set-Content evidence/runtime.txt
+          @('native/src/fluids/rpl2_basins.hpp','tests/v3/test_g21_r7_retention_relay_focal.cpp') | ForEach-Object { Get-FileHash $_ -Algorithm SHA256 } | Out-String | Set-Content evidence/hashes.txt
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src tests/v3/test_g21_r7_retention_relay_focal.cpp /Fe:g21-r7-flow-baseline.exe
+          if($LASTEXITCODE -ne 0){throw 'Baseline compile failed'}
+          & ./g21-r7-flow-baseline.exe | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Baseline failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-flow-baseline-${{ matrix.compiler }}
+          path: evidence/
+          if-no-files-found: warn
