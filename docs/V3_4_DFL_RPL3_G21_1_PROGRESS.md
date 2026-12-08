@@ -1,3 +1,9 @@
+## G21.1-R7 — hipótese fracionária confirmada em MSVC
+
+Action 48060392342, job 147456659791, SHA ca4da2d5e468fa543f7e1715963f5106ffaab54b: MSVC PASS. G21_NEGOTIATED_CLEARANCE_PASS old=84 new=116 peers=2 ledger=1; ALL_RESERVED_PASS. Ambas as direções: tick100 WET_FRACTIONAL_FLOW area=.000119044m² rate=.17475L/s residual=.873748L ab=ba=0; tick115 (5.75s) DIRECT_WET_TRANSFER, 1L no sentido correto, residual=.00481015, esperado=115; tick200 ainda 1L, residual=.803968. Rocha: NO_PROVED_SECTION, 10 probes totais sem repetição; UNKNOWN: PENDING_UNKNOWN_SECTION, 1200 probes, zero transferência. ROLLBACK_PASS, BOUNDARY_PASS, ledger exato em todos os ticks. Hipótese do teste insuficiente confirmada, sem alteração de runtime. GCC ainda pendente na consulta.
+
+- Estado da campanha: reuse-receipt 147456659283 completed/success; boundary-gcc 147456659711 in_progress/PENDING; boundary-msvc 147456659791 completed/success. Recibo de reuso PASS 16167511509. Cinco gates restantes devem passar antes de Native/GPU; não confundir sucesso focal com resolução do replay humano B/C. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — recibo de reutilização aprovado (2026-12-08)
 
 - Candidato `ca4da2d5e468fa543f7e1715963f5106ffaab54b`, runtime idêntico a baa8958a99edd7af6cd357329ddf325a74e79552 por diff exato de quatro arquivos (teste focal, novo workflow, dois docs). Action [48060392342](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48060392342): reuse-receipt 147456659283 PASS, artifact [16167511509](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48060392342/artifacts/16167511509), quatro marcadores de executáveis PASS por compilador e dois jobs estruturais PASS recuperados, SHA e logs verificados pelo job. Core standalone 48060391910 SKIPPED intencional; não conta como aprovação.
