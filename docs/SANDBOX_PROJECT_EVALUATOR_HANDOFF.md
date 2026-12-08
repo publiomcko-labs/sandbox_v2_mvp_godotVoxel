@@ -1,3 +1,8 @@
+## G21.1-R7 — Human37 pós-correção direcional autorizado
+
+- Base 16cf74b9d6bc69565127e0c408987f8fe2fca8fb; runtime e3d7646b04bfa399f058a23d1a0733ab750143a2, CPU 11/11 reusado após verificação exata. [Plano](diagnostics/G21_R7_DIRECTION_HUMAN37.md). Workflow `.github/workflows/g21-r7-direction-human37.yml`: Native + parser, uma sessão gráfica prolongada no DESKTOP-SAFGO15, fixture/gate original intactos. Sem repetição de gates CPU.
+- Inspecionar direção pendente/continuação provada, remap/chegada/retomada de absorção; diagnóstico não é aceite funcional. Resultado ainda não produzido. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — qualificação CPU encerrada (2026-12-08)
 
 - SHA funcional e3d7646b04bfa399f058a23d1a0733ab750143a2; focal 48110071360 2/2 PASS (MSVC 147632341311, artefato 16190373063, digest conferido; GCC 147632340896, artefato 16191420087), Core 48110071303 7/7 PASS, Structural 48110071422 2/2 PASS. Total 11/11. Ambos focais reproduzem negativo/positivo, preservam 123458 L limite e 30394 L excedente sem tentativas repetidas, liberam e absorvem 500 L em cenário controlado com dois segmentos novos e ledger exato; rocha/UNKNOWN sem descarga. Hashes de fonte LF/CRLF confirmados com blobs remotos; inputs iguais. [Relatório final CPU](diagnostics/G21_R7_DIRECTION_CONTRACT.md).

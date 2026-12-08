@@ -1,0 +1,364 @@
+name: G21 R7 terminal direction Human37 GPU
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-direction-human37.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+# R7: compile the exact source qualified by the composed CPU campaign.
+env:
+  G21_APPROVED_SHA: 'e3d7646b04bfa399f058a23d1a0733ab750143a2'
+  G21_CPU_RUN_ID: '48110071303'
+  G21_CPU_ATTEMPT: '1'
+jobs:
+  core-verified:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 5
+    steps:
+      - name: Verify immutable CPU receipts without rerunning tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $sha=$env:G21_APPROVED_SHA
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Campaign branch mismatch'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_RUN_ATTEMPT -ne '1'){throw 'Wrong runner or duplicate campaign attempt'}
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $plans=@(
+            @{id=48110071303;path='.github/workflows/g21-relay-core.yml';jobs=@{'147632341519'='causal-gcc';'147632341851'='causal-msvc';'147643559575'='integrated-differential';'147643559624'='gcc';'147643559739'='capacity-differential';'147643559785'='msvc';'147643559826'='previous-support'}},
+            @{id=48110071422;path='.github/workflows/g21-existing-owner-diagnostic.yml';jobs=@{'147632340971'='real-limit-gcc';'147632341646'='real-limit-msvc'}},
+            @{id=48110071360;path='.github/workflows/g21-r7-direction-correction.yml';jobs=@{'147632340896'='focal (gcc, ["self-hosted","Windows","X64"])';'147632341311'='focal (msvc, ["self-hosted","Windows","X64","interactive-gpu"])'}}
+          )
+          $receiptJobs=@()
+          foreach($plan in $plans){
+            $base="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$($plan.id)"
+            $run=Invoke-RestMethod -Uri $base -Headers $headers
+            if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success' -or $run.run_attempt -ne 1 -or ($run.path -split '@')[0] -ne $plan.path){throw "CPU run mismatch: $($plan.id)"}
+            $response=Invoke-RestMethod -Uri "$base/attempts/1/jobs?per_page=100" -Headers $headers
+            if($response.total_count -ne $plan.jobs.Count){throw "CPU job count mismatch: $($plan.id)"}
+            foreach($job in $response.jobs){
+              $id=[string]$job.id
+              if(!$plan.jobs.ContainsKey($id) -or $job.name -ne $plan.jobs[$id] -or $job.head_sha -ne $sha -or $job.status -ne 'completed' -or $job.conclusion -ne 'success' -or $job.runner_name -notin @('DESKTOP-SAFGO15','DESKTOP-T0U6S55')){throw "CPU gate mismatch: $($job.id) $($job.name)"}
+              $receiptJobs+= $job | Select-Object id,name,head_sha,status,conclusion,runner_name
+              Write-Host "G21_DIRECTION_CPU_EXACT_REUSED_PASS $($job.id) $($job.name) $sha"
+            }
+          }
+          if($receiptJobs.Count -ne 11){throw 'Expected 11 CPU jobs'}
+          $focalBase="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/48110071360/artifacts?per_page=100"
+          $artifacts=(Invoke-RestMethod -Uri $focalBase -Headers $headers).artifacts
+          $expectedDigests=@{'16191420087'='sha256:f2cdfb12b51b8ef0c43464b3ca97ed00fc15582820026f10553fed8539fdf2fb';'16190373063'='sha256:78df43196c8a94c1a8c7868ea6d6145d9b3e48ffe92a07abfb22eed6a86bd74f'}
+          $verified=@($artifacts | Where-Object { $expectedDigests.ContainsKey([string]$_.id) -and -not $_.expired -and $_.digest -eq $expectedDigests[[string]$_.id] -and $_.workflow_run.id -eq 48110071360 -and $_.workflow_run.head_sha -eq $sha })
+          if($verified.Count -ne 2){throw 'Focal artifact identity mismatch'}
+          foreach($status in @('in_progress','queued')){
+            $other=@((Invoke-RestMethod -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100").workflow_runs | Where-Object { $_.id -ne [long]$env:GITHUB_RUN_ID -and $_.head_branch -eq 'exp/v3-reservoir-parcels'})
+            if($other.Count){throw "Concurrent branch runs: $($other.id -join ',')"}
+          }
+          $receipt=@{schema='g21_direction_cpu_qualification_reuse_v1';source_sha=$sha;orchestration_sha=$env:GITHUB_SHA;cpu_run_id=$env:G21_CPU_RUN_ID;cpu_attempt=$env:G21_CPU_ATTEMPT;qualification_runs=@(48110071303,48110071422,48110071360);focal_artifacts=@($verified | Select-Object id,name,digest);jobs=$receiptJobs}
+          $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'g21-cpu-receipt.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g21-cpu-qualification-receipt
+          path: g21-cpu-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+
+  native-windows:
+    needs: core-verified
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 90
+    outputs:
+      artifact_id: ${{ steps.native-upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.G21_APPROVED_SHA }}
+          fetch-depth: 0
+          path: g21-native-${{ github.run_id }}
+      - name: Require previously qualified MSVC host
+        shell: pwsh
+        run: |
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw "Unqualified MSVC host: $env:RUNNER_NAME"}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        working-directory: g21-native-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        working-directory: g21-native-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          # Trust only the exact checkout and its pinned dependency for this process.
+          $env:GIT_CONFIG_COUNT='2'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $env:GIT_CONFIG_KEY_1='safe.directory'
+          $env:GIT_CONFIG_VALUE_1=(Join-Path $root 'third_party/godot-cpp').Replace('\','/')
+          $candidate=& $git -C $root rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or "$candidate".Trim() -ne $env:G21_APPROVED_SHA){throw 'Native checkout mismatch'}
+          $candidate="$candidate".Trim()
+          $changed=@(& $git -C $root diff --name-only ca4da2d5e468fa543f7e1715963f5106ffaab54b $candidate -- native godot scripts/g21-human-prolonged.ps1 scripts/g21-human-rev37.ps1 third_party.lock examples docs/fixtures)
+          if($LASTEXITCODE -ne 0){throw 'Native baseline diff failed'}
+          $expected=@('native/src/fluids/rpl2_basins.hpp','scripts/g21-human-prolonged.ps1')
+          if($changed.Count -ne $expected.Count -or @(Compare-Object ($expected | Sort-Object) ($changed | Sort-Object)).Count -ne 0){throw "Unexpected R7 runtime or harness changes: $changed"}
+          $disk=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+          if($disk.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space for native and diagnostic'}
+          & $git -C $root diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e $candidate -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Official harness or fixture changed'}
+          $env:PATH=(Split-Path -Parent $git)+';'+$env:PATH
+          if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Unexpected locked Godot binary'}
+          $after=& $git -C $root rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or "$after".Trim() -ne $candidate){throw 'Native checkout changed'}
+          $apiHash=(Get-FileHash extension_api.json -Algorithm SHA256).Hash
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$candidate
+            orchestration_sha=$env:GITHUB_SHA
+            cpu_run_id=$env:G21_CPU_RUN_ID
+            cpu_attempt=$env:G21_CPU_ATTEMPT
+            dll_sha256=$hash
+            godot_sha256=$engine
+            extension_api_sha256=$apiHash
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$candidate dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        working-directory: g21-native-${{ github.run_id }}
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          $q=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--path',('"' + (Resolve-Path godot).Path + '"'),'--check-only','--script','res://tests/rpl3_g21_human_prolonged.gd') -Wait -PassThru -RedirectStandardOutput godot-prolonged-parse-out.txt -RedirectStandardError godot-prolonged-parse-err.txt
+          Get-Content godot-prolonged-parse-err.txt | Select-Object -Last 40
+          if($q.ExitCode -ne 0 -or (Select-String godot-prolonged-parse-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')){throw 'Human37 prolonged harness parse failed'}
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        id: native-upload
+        if: success()
+        with:
+          name: rpl2-windows-native
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            g21-native-${{ github.run_id }}/godot/bin/*.dll
+            g21-native-${{ github.run_id }}/extension_api.json
+            g21-native-${{ github.run_id }}/native-build-manifest.json
+            g21-native-${{ github.run_id }}/godot-rpl2-out.txt
+            g21-native-${{ github.run_id }}/godot-rpl2-err.txt
+            g21-native-${{ github.run_id }}/godot-prolonged-parse-out.txt
+            g21-native-${{ github.run_id }}/godot-prolonged-parse-err.txt
+
+  diagnostic:
+    needs: native-windows
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.G21_APPROVED_SHA }}
+          fetch-depth: 0
+          path: g21-human-prolonged-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          path: g21-human-prolonged-${{ github.run_id }}/verified-native
+      - name: Verify exact runtime and run single prolonged session
+        shell: pwsh
+        working-directory: g21-human-prolonged-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "g21-human-prolonged-$env:GITHUB_RUN_ID")
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          $root=(Get-Location).Path
+          $env:GIT_CONFIG_COUNT='1'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $head=& $git -C $root rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or "$head".Trim() -ne $env:G21_APPROVED_SHA){throw 'GPU checkout mismatch'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_RUN_ATTEMPT -ne '1'){throw 'Wrong runner or duplicate GPU attempt'}
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){throw 'Concurrent Godot process'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne $env:G21_APPROVED_SHA -or $pin.orchestration_sha -ne $env:GITHUB_SHA -or $pin.cpu_run_id -ne $env:G21_CPU_RUN_ID -or $pin.cpu_attempt -ne $env:G21_CPU_ATTEMPT -or $pin.extension_api_sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $pin.dll_sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
+          & $git -C (Get-Location).Path diff --exit-code $pin.source_sha HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Candidate runtime or official harness mismatch'}
+          & $git -C (Get-Location).Path diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e HEAD -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Official harness or original fixture changed'}
+          $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
+          Copy-Item (Join-Path verified-native $dest) $dest -Force
+          Copy-Item verified-native/extension_api.json extension_api.json -Force
+          if((Get-FileHash extension_api.json -Algorithm SHA256).Hash -ne $pin.extension_api_sha256){throw 'Extension API mismatch'}
+          if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
+          $priorEngine=Join-Path $env:GITHUB_WORKSPACE "g21-native-$env:GITHUB_RUN_ID/.tools/godot.exe"
+          if((Test-Path -LiteralPath $priorEngine) -and (Get-FileHash $priorEngine -Algorithm SHA256).Hash -eq $pin.godot_sha256){
+            New-Item -ItemType Directory -Force .tools | Out-Null
+            Copy-Item -LiteralPath $priorEngine -Destination .tools/godot.exe -Force
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload
+          }else{
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          }
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
+          if((& $git -C (Get-Location).Path hash-object 'docs/fixtures/rpl3_human_20261204_rev37_edits.json').Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
+          $env:G20_RUNTIME_SHA=$pin.source_sha
+          Write-Host "G21_PROLONGED_NATIVE_PIN sha=$($pin.source_sha) dll=$($pin.dll_sha256) godot=$($pin.godot_sha256) artifact=${{ needs.native-windows.outputs.artifact_id }}"
+          Write-Host "G21_DIRECTION_GPU_SESSION_START sha=$($pin.source_sha) run=$env:GITHUB_RUN_ID"
+          ./scripts/g21-human-prolonged.ps1
+      - name: Preserve identity and runner failure context
+        if: always()
+        shell: pwsh
+        working-directory: g21-human-prolonged-${{ github.run_id }}
+        run: |
+          New-Item -ItemType Directory -Force reports/generated/g21-human-prolonged | Out-Null
+          $identity=@{harness_sha=$env:G21_APPROVED_SHA;runtime_sha=$env:G21_APPROVED_SHA;orchestration_sha=$env:GITHUB_SHA;cpu_run_id=$env:G21_CPU_RUN_ID;cpu_attempt=$env:G21_CPU_ATTEMPT;native_artifact='${{ needs.native-windows.outputs.artifact_id }}';run_id='${{ github.run_id }}';job_status='${{ job.status }}';run_attempt='${{ github.run_attempt }}'}
+          if(Test-Path verified-native/native-build-manifest.json){
+            $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+            $identity.dll_sha256=$pin.dll_sha256
+            $identity.godot_sha256=$pin.godot_sha256
+            $identity.extension_api_sha256=$pin.extension_api_sha256
+          }
+          $identity | ConvertTo-Json | Set-Content reports/generated/g21-human-prolonged/identity.json -Encoding UTF8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-human-prolonged-evidence
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.json
+            g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.jsonl
+            g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.txt
+            g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.png
+            !g21-human-prolonged-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/worlds/**
+  report:
+    needs: [core-verified, diagnostic, native-windows]
+    if: always()
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: g21-report-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: g21-human-prolonged-evidence
+          path: g21-report-${{ github.run_id }}/evidence
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Produce diagnostic report and preserve official gate
+        working-directory: g21-report-${{ github.run_id }}
+        env:
+          CPU_RECEIPT_RESULT: ${{ needs.core-verified.result }}
+          DIAG_JOB_RESULT: ${{ needs.diagnostic.result }}
+          NATIVE_JOB_RESULT: ${{ needs.native-windows.result }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Report Python install failed'}
+          $orchestration=$env:GITHUB_SHA
+          $env:GITHUB_SHA=$env:G21_APPROVED_SHA
+          uv run --no-project --python 3.12 python scripts/g21-human-prolonged-report.py evidence
+          if($LASTEXITCODE -ne 0){throw 'Report generation failed'}
+          uv run --no-project --python 3.12 python scripts/g21-r7-direction/human37_report.py evidence
+          if($LASTEXITCODE -ne 0){throw 'Direction-specific report failed'}
+          Add-Content -Encoding utf8 diagnostic-report.md "`nOrchestration SHA: $orchestration. Source/harness: $env:G21_APPROVED_SHA. CPU receipts: Actions 48110071360 / 48110071303 / 48110071422 (11/11 exact SHA; recheck: $env:CPU_RECEIPT_RESULT). Native: $env:NATIVE_JOB_RESULT.`n"
+          Get-Content -Raw -Encoding UTF8 diagnostic-report.md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g21-human-prolonged-report
+          retention-days: 30
+          path: |
+            g21-report-${{ github.run_id }}/diagnostic-report.md
+            g21-report-${{ github.run_id }}/direction-manifest.json
+            g21-report-${{ github.run_id }}/direction-compact.json
+      - name: Publish report and update handoff without modifying runtime
+        shell: pwsh
+        working-directory: g21-report-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          $env:GIT_CONFIG_COUNT='1'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $env:GITHUB_SHA=$env:G21_APPROVED_SHA
+          $repoRoot=(& $git -C $root rev-parse --show-toplevel)
+          if($LASTEXITCODE -ne 0 -or !$repoRoot){throw 'Report Git checkout missing'}
+          & $git -C $root config user.name 'github-actions[bot]'
+          if($LASTEXITCODE -ne 0){throw 'git config failed'}
+          & $git -C $root config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if($LASTEXITCODE -ne 0){throw 'git config failed'}
+          & $git -C $root fetch origin '+refs/heads/exp/v3-reservoir-parcels:refs/remotes/origin/exp/v3-reservoir-parcels'
+          if($LASTEXITCODE -ne 0){throw 'git fetch failed'}
+          & $git -C $root checkout -B diagnostic-publication origin/exp/v3-reservoir-parcels
+          if($LASTEXITCODE -ne 0){throw 'git checkout failed'}
+          New-Item -ItemType Directory -Force docs/diagnostics | Out-Null
+          $relative="docs/diagnostics/G21_R7_DIRECTION_HUMAN37_${env:GITHUB_RUN_ID}.md"
+          Copy-Item -LiteralPath diagnostic-report.md -Destination $relative -Force
+          @'
+          import os,pathlib
+          p=pathlib.Path('docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md')
+          run=os.environ['GITHUB_RUN_ID']
+          link=f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}'
+          report=pathlib.Path('diagnostic-report.md').read_text(encoding='utf-8')
+          top='## G21.1-R7 — Human37 pós-correção direcional\n\n'+f'- [Action {run}]({link}) / [relatório](diagnostics/G21_R7_DIRECTION_HUMAN37_{run}.md). Runtime {os.environ["GITHUB_SHA"]}; identidade e hashes no relatório.\n'+next((l for l in report.splitlines() if l.startswith('**Conclusão:**')), '- Execução interrompida; consultar relatório.')+'\n- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.\n\n'
+          old=p.read_text(encoding='utf-8')
+          if f'G21_R7_DIRECTION_HUMAN37_{run}.md' not in old:
+              p.write_text(top+old,encoding='utf-8')
+          '@ | uv run --no-project --python 3.12 python -
+          if($LASTEXITCODE -ne 0){throw 'Handoff generation failed'}
+          & $git -C $root add $relative docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md
+          if($LASTEXITCODE -ne 0){throw 'git add failed'}
+          & $git -C $root diff --cached --quiet
+          $diff=$LASTEXITCODE
+          if($diff -gt 1){throw 'git diff failed'}
+          if($diff -eq 1){
+            & $git -C $root commit -m "docs(g21): publish prolonged diagnostic $env:GITHUB_RUN_ID"
+            if($LASTEXITCODE -ne 0){throw 'git commit failed'}
+            & $git -C $root push origin HEAD:refs/heads/exp/v3-reservoir-parcels
+            if($LASTEXITCODE -ne 0){throw 'git push failed'}
+          }
