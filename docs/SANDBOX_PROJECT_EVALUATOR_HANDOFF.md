@@ -1,3 +1,8 @@
+## G21.1-R7 — qualificação CPU encerrada (2026-12-08)
+
+- SHA funcional e3d7646b04bfa399f058a23d1a0733ab750143a2; focal 48110071360 2/2 PASS (MSVC 147632341311, artefato 16190373063, digest conferido; GCC 147632340896, artefato 16191420087), Core 48110071303 7/7 PASS, Structural 48110071422 2/2 PASS. Total 11/11. Ambos focais reproduzem negativo/positivo, preservam 123458 L limite e 30394 L excedente sem tentativas repetidas, liberam e absorvem 500 L em cenário controlado com dois segmentos novos e ledger exato; rocha/UNKNOWN sem descarga. Hashes de fonte LF/CRLF confirmados com blobs remotos; inputs iguais. [Relatório final CPU](diagnostics/G21_R7_DIRECTION_CONTRACT.md).
+- HOLD_ORCHESTRATOR_REVIEW. Nenhum gate CPU pendente; descarga real não demonstrada, Human37/GPU não executados, gate histórico FAIL preservado. Sem promoção, merge ou nova fase. Próximo passo depende de autorização explícita do orquestrador.
+
 ## G21.1-R7 — focal GCC e Structural aprovados (2026-12-08)
 
 - SHA funcional e3d7646b04bfa399f058a23d1a0733ab750143a2; HEAD de inputs a09593a2a4edfbaf378810afe346a44bdb0df63b. [Action focal 48110071360](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48110071360) GCC job 147632340896 SUCCESS DESKTOP-T0U6S55; [artefato 16191420087](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48110071360/artifacts/16191420087) conferido. Baseline GCC/MSVC reproduz 9/36 vetos/0 SDF; negativo corrigido mantém 123458 L limite, 30394 L excedente, 0 tentativas, ledger exato. Continuação controlada +2 segmentos .025 m e 500 L débito/crédito móvel/absorção C; rocha/UNKNOWN sem descarga. Histórico positivo 473 pontos PASS direcional. Não é prova de saída real.

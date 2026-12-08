@@ -29,3 +29,19 @@ G21_DIRECTION_CORRECTION_PASS
 ```
 
 0=recorte real, SDF além da rota indisponível; 1=plano SDF/footprint controlado com dois novos segmentos de .025 m e débito B/crédito móvel/crédito C 500 L, usando contato g20_parcel_contact e absorção Core explícita (não replay); 2=rocha controlada; 3=UNKNOWN controlado. Direção inicial, crista, limite, conservação confirmados. Zero nova GPU. Nenhuma prova de continuação real em terreno. HOLD_ORCHESTRATOR_REVIEW enquanto faltam recibos MSVC focal e Core.
+
+## Encerramento da qualificação CPU — 2026-12-08
+
+**PASS 11/11 jobs, SHA funcional e3d7646b04bfa399f058a23d1a0733ab750143a2. HOLD_ORCHESTRATOR_REVIEW.**
+
+| Action | Jobs aprovados | Runners |
+|---|---|---|
+| 48110071360 | focal GCC 147632340896; focal MSVC 147632341311 | DESKTOP-T0U6S55; DESKTOP-SAFGO15 |
+| 48110071422 | structural GCC 147632340971; structural MSVC 147632341646 | DESKTOP-SAFGO15 |
+| 48110071303 | causal GCC 147632341519; causal MSVC 147632341851; integrated differential 147643559575; GCC 147643559624; capacity differential 147643559739; MSVC 147643559785; previous support 147643559826 | ambos |
+
+MSVC focal artifact [16190373063](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48110071360/artifacts/16190373063) ZIP SHA256 78df43196c8a94c1a8c7868ea6d6145d9b3e48ffe92a07abfb22eed6a86bd74f conferido. Traço coincide com GCC nos seis marcadores: negativo FAIL/positivo PASS; limite 123458 L, excedente 30394 L, zero tentativas em cenário real sem SDF, rocha e UNKNOWN; dois segmentos adicionais de .025 m e 500 L debitados, creditados em móvel e absorvidos por C no cenário controlado, ledger exato. Hashes de inputs idênticos. Diferença SHA256 de fontes entre runners explicada e verificada por recálculo LF/CRLF do conteúdo remoto do SHA funcional: rpl2_basins.hpp LF c035ff7cd9ddff98b02fb6b7dd861f80938751fe20130c38a38a5e1be092ab7c / CRLF ed2ee80cc308cda9d1107a58f322aca44d9dcc7efe1f6c4c843975cef3faeec3; correction.cpp LF f108c782e616190a354836332f626616f2bc6ce0fd290618ea8dbc064bf0d7cf / CRLF 8554ae681ef97264aae69e252b6f639e8f5c9cc585cfbe2895bbc25f7015b110. Todos correspondem aos recibos.
+
+Logs Core conferidos: fronteira negociada, rocha/UNKNOWN e rollback, relay exterior, rota 3D, classificação de capacidade, crescimento, merge/split regressivos e conservação passaram; os três rounds do diferencial integrado preservam ledger exato. Structural reproduziu em ambos os compiladores initial=354972 final=591792 threshold=32768 visited=48074 advanced=1 ledger=1. Diferenciais são contra os baselines históricos especificados nos workflows, não uma prova de equivalência temporal a ca4da2d5. Nenhum gate CPU solicitado pendente.
+
+Conclusão: contrato direcional corrigido e qualificado em CPU. A continuação descarregável do terreno real permanece não demonstrada porque as novas amostras SDF não existem no recorte. A absorção controlada usa a transação nativa de remap seguida de prova de contato e absorção Core explícita; não é replay completo. Human37/GPU não executados nem autorizados neste escopo; gate real histórico continua FAIL. Sem alteração adicional de runtime ou promoção. Próxima decisão pertence ao orquestrador.
