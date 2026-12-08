@@ -26,6 +26,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $baseline = 'ca4da2d5e468fa543f7e1715963f5106ffaab54b'
+          git fetch --no-tags --depth=1 origin $baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch exact baseline' }
           git diff --exit-code $baseline HEAD -- native/
           if ($LASTEXITCODE -ne 0) { throw 'Historical runtime differs' }
           $headers = @{Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'}
@@ -33,7 +35,11 @@ jobs:
             $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100"
             $runs = (Invoke-RestMethod -Headers $headers -Uri $uri).workflow_runs
             $other = @($runs | Where-Object {$_.id -ne [long]$env:GITHUB_RUN_ID -and $_.head_branch -eq 'exp/v3-reservoir-parcels'})
-            if ($other.Count) { throw "Concurrent branch runs: $($other.id -join ',')" }
+            # The earlier push also triggered Core CPU-only and an obsolete
+            # focal attempt. Neither launches Godot; keep their receipts.
+            $other | Select-Object id, name, status, head_sha | Format-Table
+            $unexpected = @($other | Where-Object {$_.id -notin @(48091836045,48091836322)})
+            if ($unexpected.Count) { throw "Unexpected concurrent branch runs: $($unexpected.id -join ',')" }
           }
           New-Item -ItemType Directory -Force evidence | Out-Null
           $paths = @('native/src/fluids/rpl2_basins.hpp','native/src/fluids/rpl1_motion.hpp','native/src/fluids/rpl0_core.hpp','native/src/fluids/g20_reservoir_certificate.hpp','tests/v3/test_g21_r7_retention_relay_focal.cpp','docs/diagnostics/G21_R7_RETENTION_RELAY_INPUT.json','.github/workflows/g21-r7-retention-relay-focal.yml')
