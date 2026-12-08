@@ -1,3 +1,7 @@
+## G21.1-R7 — captura real dirigida 48098639997
+
+- HOLD_ORCHESTRATOR_REVIEW; checkout 5a6ae9542a690398671ed4edb96d1e5a1e34c6e2. Relatório [automático](diagnostics/G21_R7_LIVE_48098639997/report.md), manifest e trace no mesmo diretório; [Action](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48098639997). Resultado diagnóstico, não aceite físico. Ler recibos antes de corrigir ou autorizar outra GPU.
+
 ## G21.1-R7 — captura real dirigida: Action em andamento (2026-12-08)
 
 - [Action 48098639997](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48098639997), checkout `5a6ae9542a690398671ed4edb96d1e5a1e34c6e2`, runtime histórico `ca4da2d5e468fa543f7e1715963f5106ffaab54b`. core-verified job 147591557632 completed/success DESKTOP-SAFGO15, capture job 147591767356 in_progress no mesmo runner (ainda sem recibo de smoke/Native/GPU). Primeiro run 48098094835 falhou exclusivamente no smoke MSVC; sem GPU. Uma única GPU permitida e condicionada aos preflights; não reexecutar esse workflow após lançamento do Godot.

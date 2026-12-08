@@ -1,0 +1,141 @@
+{
+  "checkout": "5a6ae9542a690398671ed4edb96d1e5a1e34c6e2",
+  "run": 48098639997,
+  "runner_manifest": {
+    "historical_cpu": "48060392342",
+    "source_sha": "5a6ae9542a690398671ed4edb96d1e5a1e34c6e2",
+    "run_id": "48098639997",
+    "files": [
+      {
+        "path": "godot/bin/sandbox_native.windows.template_debug.x86_64.dll",
+        "sha256": "22850438DE207CEEEBD19BBCA7F7264603C989320F5286BCBA56DE2563F903C5"
+      },
+      {
+        "path": ".tools/godot.exe",
+        "sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3"
+      },
+      {
+        "path": "extension_api.json",
+        "sha256": "4AC922F62ABB7B323BFCEB72FE020073EDBA9FEB4C760EB6F0D476A787B838B6"
+      },
+      {
+        "path": "docs/fixtures/rpl3_human_20261204_rev37_edits.json",
+        "sha256": "11D16D1777B354A8BED34D5DE080CBEC6B10D371525EC527CF50AAD1BD61A1B7"
+      },
+      {
+        "path": "godot/tests/rpl3_g21_human_rev37.gd",
+        "sha256": "99366DEE980C049628F70F88EC0E9680946660E74EFCCE4F54F36BF76305DB56"
+      },
+      {
+        "path": "godot/tests/rpl3_g21_human_prolonged.gd",
+        "sha256": "ABA210DE1FFD401C9E6ACB57CA266FA5F4F890595B2C32600F7BE1663AA21568"
+      },
+      {
+        "path": "scripts/g21-human-prolonged.ps1",
+        "sha256": "04841AC08A2ED2A097450B7C7D5123C056E6442ECC9FC7A0379090A2A6B6FF35"
+      },
+      {
+        "path": "scripts/g21-r7-capture/overlay.json",
+        "sha256": "F57CAAED0524A8CA5BAC16A24A11FB602B8FEE11BFB50E1E1DC1589220CD0959"
+      },
+      {
+        "path": "scripts/g21-r7-capture/g21_r7_trace.hpp",
+        "sha256": "C2250E483D52134F7C1470943FACC08B554020474F363550433041B6A99D1B6D"
+      },
+      {
+        "path": "native/src/fluids/rpl0_core.hpp",
+        "sha256": "48C4237D283DC9537DFC9E03FA5802229F8BBA9AD43BA95E99A7AC794E9FE0D8"
+      },
+      {
+        "path": "native/src/fluids/rpl1_motion.hpp",
+        "sha256": "A02E9F886C5CFFE07220142BFD0365761B2556B7A34BCBCC822284FB797250D7"
+      },
+      {
+        "path": "native/src/fluids/rpl2_basins.hpp",
+        "sha256": "CBA65E921A075B2AAD49D0B27CB5CFE8794329AA32A62B9696BB1606AE1F1392"
+      },
+      {
+        "path": "native/src/fluids/g20_cut_geometry.hpp",
+        "sha256": "FD850B758BF5B03864C05B0D3F391501DE7DEA4983610677CCDDFDFE5645DB23"
+      },
+      {
+        "path": "native/src/fluids/g20_reservoir_certificate.hpp",
+        "sha256": "AB42FC84A695A588E93EE7C04A83D1657A57F25FC70729DDD42331C52452CDD8"
+      },
+      {
+        "path": "native/src/fluids/g21_r7_trace.hpp",
+        "sha256": "C2250E483D52134F7C1470943FACC08B554020474F363550433041B6A99D1B6D"
+      }
+    ],
+    "runner": "DESKTOP-SAFGO15",
+    "historical_runtime": "ca4da2d5e468fa543f7e1715963f5106ffaab54b"
+  },
+  "files": [
+    {
+      "path": "evidence/manifest.json",
+      "sha256": "ebef2d2579784c4019c830709d4c48397c0c6e5655fdae1e279d8ed9ebf4c5c5"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/capture-complete.json",
+      "sha256": "5dfd623bb4d835ea41683804f5852a428565d2c1d83f0697541a8e1a792d8f31"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/checkpoint.json",
+      "sha256": "8826b893fcf4064379fe4ec179e6ad4590985dd632f76495b97ea71c1f20f3cb"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/decision.jsonl",
+      "sha256": "2bbd60f673ed1a5c20cb8d24dcbb7663e14846cde3ab3bd123b6fee1d7336ec2"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/end-snapshot.json",
+      "sha256": "0cf4b32c427935b9d0329a02790597a7b12d1218e4c52e6ea5b65fcf8f3091fa"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/metadata.json",
+      "sha256": "e23c0ff75d94cdf6492432aff9e6aff803e7b83c56c43da09e4c06917aaf2ef6"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/original-F10.png",
+      "sha256": "8db394d432b1f0dae71be2813a793655dcb89213fc4756bb584dc229a8ec2b78"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/original-F9.json",
+      "sha256": "c64600fa9d619930c360edc9b4e46883368cb9de98b5b05ece6f19874a6180ec"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/original-gate.json",
+      "sha256": "e4c008ea7afaaf39fa1afbed137749209b61d28632457e46dd713ac3d4aec535"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/original-surface.png",
+      "sha256": "cfd7d2eb0c23f3c8a320b48cc933141c3c959e1b06176a93e804fff42167b879"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/process_exit.json",
+      "sha256": "99cc6c7ef86fb40c6194bcb29a3ff937e1592b5974c2b4f55bb4cdba2e0ec643"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/rpl2-2026-12-08 16-07-25.json",
+      "sha256": "c64600fa9d619930c360edc9b4e46883368cb9de98b5b05ece6f19874a6180ec"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/rpl2-2026-12-08 16-10-26.json",
+      "sha256": "168a438253a9b6c12672ce0f1b4dc2b021128c5c620d545336bb54ddcb9f513a"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/series.jsonl",
+      "sha256": "2a8085d545142f31727154091c16c9e3862a424ca44ba9a9923506804635f67f"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "reports/generated/g21-human-prolonged/candidate-10x/20261208-160239-502/stdout.txt",
+      "sha256": "57b8f1325c3da1a20c168c4dfa097ba2c19626b00a29b2b44ec829a6bdc2d37b"
+    }
+  ],
+  "historical_artifact": 16178756563,
+  "historical_sha256": "c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4"
+}
