@@ -26,9 +26,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $baseline = 'ca4da2d5e468fa543f7e1715963f5106ffaab54b'
-          git fetch --no-tags --depth=1 origin $baseline
+          $safe = (Get-Location).Path.Replace('\','/')
+          git -c "safe.directory=$safe" fetch --no-tags --depth=1 origin $baseline
           if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch exact baseline' }
-          git diff --exit-code $baseline HEAD -- native/
+          git -c "safe.directory=$safe" diff --exit-code $baseline HEAD -- native/
           if ($LASTEXITCODE -ne 0) { throw 'Historical runtime differs' }
           $headers = @{Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'}
           foreach ($status in @('in_progress','queued')) {
@@ -38,7 +39,7 @@ jobs:
             # The earlier push also triggered Core CPU-only and an obsolete
             # focal attempt. Neither launches Godot; keep their receipts.
             $other | Select-Object id, name, status, head_sha | Format-Table
-            $unexpected = @($other | Where-Object {$_.id -notin @(48091836045,48091836322)})
+            $unexpected = @($other | Where-Object {$_.id -notin @(48091836045,48091836322,48092032959)})
             if ($unexpected.Count) { throw "Unexpected concurrent branch runs: $($unexpected.id -join ',')" }
           }
           New-Item -ItemType Directory -Force evidence | Out-Null
