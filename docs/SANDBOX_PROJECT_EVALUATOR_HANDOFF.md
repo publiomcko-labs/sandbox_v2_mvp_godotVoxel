@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 48078416320](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48078416320) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48078416320.md). Runtime ca4da2d5e468fa543f7e1715963f5106ffaab54b; identidade e hashes no relatório.
+**Conclusão:** Execução interrompida ou evidência incompleta; preservar último checkpoint.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## G21.1-R7 — checkpoint Native/GPU real
 
 - Action [48078416320](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48078416320); orquestração `69646d2815026185a06421b23eea46e471b56da3`; fonte/harness fixos `ca4da2d5e468fa543f7e1715963f5106ffaab54b`; CPU 48060392342. Diff orquestração vs fonte: somente workflow de retomada e dois docs. Estados observados: core-verified 147519518142 completed/success; native-windows 147519714975 in_progress/PENDING. Artefatos até a consulta: g21-cpu-qualification-receipt 16176026896. 
