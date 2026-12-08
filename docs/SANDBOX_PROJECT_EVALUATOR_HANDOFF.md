@@ -1,3 +1,7 @@
+## G21.1-R7 — captura real dirigida: preparação (2026-12-08)
+
+- Autorização: uma única sessão Human37 dirigida. Base a46831c1f449beec96e0766d72bc9ec5603cc29c; runtime histórico ca4da2d5e468fa543f7e1715963f5106ffaab54b. Instrumentação como overlay exato, sem mudanças no native versionado. Workflow g21-r7-live-capture.yml valida CPU histórico, compile/schema/trigger, Native e parser antes da GPU. [Checkpoint](diagnostics/G21_R7_LIVE_CAPTURE.md). Nenhum resultado presumido. Não repetir GPU; retomar pela Action e seus artefatos.
+
 ## G21.1-R7 — avaliação do focal de retenção e descarga (2026-12-08)
 
 - HEAD observado `06a3932c0465ea4f4ef24214333d730e9c405611`, runtime histórico `ca4da2d5e468fa543f7e1715963f5106ffaab54b`. B armazenava 120.810 L quando seu limite caiu para 109.027 L entre 379,10 e 381,20 s. A candidata de 373,05 s tem outra cota e seção hidráulica zero. C estava 17,75 cm abaixo do controle instalado e a garganta estava 5,92 cm acima da lâmina de B. A primeira publicação precisa de recibo próprio para validar a origem e a função hidráulica da boca. A guarda de altura da emissão ordinária é distinta das guardas de remapeamento. [Relatório](diagnostics/G21_R7_RETENTION_RELAY_FOCAL.md).

@@ -1,0 +1,187 @@
+name: G21 R7 first real retention and remap capture
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-live-capture.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+# R7: compile the exact source qualified by the composed CPU campaign.
+env:
+  G21_APPROVED_SHA: 'ca4da2d5e468fa543f7e1715963f5106ffaab54b'
+  G21_CPU_RUN_ID: '48060392342'
+  G21_CPU_ATTEMPT: '1'
+  G21_HISTORICAL_HUMAN_RUN: '48078416320'
+jobs:
+  core-verified:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 5
+    steps:
+      - name: Verify immutable CPU receipts without rerunning tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $sha=$env:G21_APPROVED_SHA
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Campaign branch mismatch'}
+          $base="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:G21_CPU_RUN_ID"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod -Uri $base -Headers $headers
+          if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success' -or [int]$run.run_attempt -ne [int]$env:G21_CPU_ATTEMPT -or ($run.path -split '@')[0] -ne '.github/workflows/g21-negotiated-boundary-resume.yml'){throw 'R7 CPU run identity mismatch'}
+          $expected=[ordered]@{
+            'reuse-receipt'=147456659283
+            'boundary-gcc'=147456659711
+            'boundary-msvc'=147456659791
+            'integrated-differential'=147458314275
+            'msvc'=147458314354
+            'previous-support'=147458314391
+            'capacity-differential'=147458314398
+            'gcc'=147458314426
+          }
+          $response=Invoke-RestMethod -Uri "$base/attempts/$env:G21_CPU_ATTEMPT/jobs?per_page=100" -Headers $headers
+          $cpu=@($response.jobs)
+          if($response.total_count -ne $expected.Count -or $cpu.Count -ne $expected.Count -or @(Compare-Object @($expected.Keys | Sort-Object) @($cpu.name | Sort-Object)).Count -ne 0){throw 'Unexpected CPU job set'}
+          foreach($job in $cpu){
+            if($job.id -ne $expected[$job.name] -or $job.head_sha -ne $sha -or $job.status -ne 'completed' -or $job.conclusion -ne 'success'){throw "CPU gate failed: $($job.name)"}
+            Write-Host "R7_CPU_EXACT_REUSED_PASS $($job.name) $($job.id) $sha"
+          }
+          $artifacts=(Invoke-RestMethod -Uri "$base/artifacts?per_page=100" -Headers $headers).artifacts
+          $verified=@($artifacts | Where-Object { $_.id -eq 16167511509 -and $_.name -eq 'g21-r7-reuse-receipt' -and -not $_.expired -and $_.digest -eq 'sha256:97b3b88a19dfa6af6bc9723e8902347704860d55b8afe1ffa357b7e6dbb7f34f' -and $_.workflow_run.id -eq 48060392342 -and $_.workflow_run.head_sha -eq $sha })
+          if($verified.Count -ne 1){throw 'Prior reuse receipt identity mismatch'}
+          $receipt=@{schema='g21_r7_cpu_qualification_reuse_v1';source_sha=$sha;orchestration_sha=$env:GITHUB_SHA;cpu_run_id=$env:G21_CPU_RUN_ID;cpu_attempt=$env:G21_CPU_ATTEMPT;historical_receipt_artifact=16167511509;historical_receipt_digest=$verified[0].digest;jobs=@($cpu | Select-Object id,name,head_sha,status,conclusion,runner_name)}
+          $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'g21-cpu-receipt.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g21-cpu-qualification-receipt
+          path: g21-cpu-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+
+
+  capture:
+    needs: core-verified
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: g21-r7-capture-${{ github.run_id }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Exact baseline, apply diagnostics, compile and validate trigger
+        shell: pwsh
+        working-directory: g21-r7-capture-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Wrong runner'}
+          $root=(Get-Location).Path
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $env:GIT_CONFIG_COUNT='2'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $env:GIT_CONFIG_KEY_1='safe.directory'
+          $env:GIT_CONFIG_VALUE_1=(Join-Path $root 'third_party/godot-cpp').Replace('\','/')
+          $env:PATH=(Split-Path -Parent $git)+';'+$env:PATH
+          & $git diff --exit-code $env:G21_APPROVED_SHA HEAD -- native godot docs/fixtures scripts/g21-human-rev37.ps1 third_party.lock examples
+          if($LASTEXITCODE -ne 0){throw 'Historical runtime/harness differs before instrumentation'}
+          New-Item -ItemType Directory -Force evidence/smoke | Out-Null
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python install failed'}
+          uv run --no-project --python 3.12 python scripts/g21-r7-capture/apply.py
+          if($LASTEXITCODE -ne 0){throw 'Overlay failed'}
+          & $git diff --binary | Set-Content evidence/instrumentation.diff -Encoding utf8
+          Copy-Item scripts/g21-r7-capture/overlay.json evidence/
+          Copy-Item native/src/fluids/g21_r7_trace.hpp evidence/
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src scripts/g21-r7-capture/smoke.cpp /Fe:evidence/smoke.exe
+          if($LASTEXITCODE -ne 0){throw 'Instrumentation smoke compile failed'}
+          $env:G21_R7_TRACE_ROOT=(Resolve-Path evidence/smoke).Path
+          & ./evidence/smoke.exe 2>&1 | Tee-Object evidence/smoke-output.txt
+          if($LASTEXITCODE -ne 0){throw 'Smoke failed'}
+          Remove-Item Env:G21_R7_TRACE_ROOT
+          uv run --no-project --python 3.12 python scripts/g21-r7-capture/validate_smoke.py evidence/smoke
+          if($LASTEXITCODE -ne 0){throw 'Smoke schema/trigger failed'}
+      - name: Build instrumented native and validate harness parser
+        shell: pwsh
+        working-directory: g21-r7-capture-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $env:GIT_CONFIG_COUNT='2'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $env:GIT_CONFIG_KEY_1='safe.directory'
+          $env:GIT_CONFIG_VALUE_1=(Join-Path $root 'third_party/godot-cpp').Replace('\','/')
+          $env:PATH=(Split-Path -Parent $git)+';'+$env:PATH
+          uv venv .venv --python 3.12
+          if($LASTEXITCODE -ne 0){throw 'venv failed'}
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if($LASTEXITCODE -ne 0){throw 'SCons failed'}
+          $env:PATH=(Resolve-Path '.venv/Scripts').Path+';'+$env:PATH
+          ./scripts/bootstrap-windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Native failed'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Wrong engine'}
+          $fixture='docs/fixtures/rpl3_human_20261204_rev37_edits.json'
+          if((& $git hash-object $fixture).Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
+          $files=@($dll,'.tools/godot.exe','extension_api.json',$fixture,'godot/tests/rpl3_g21_human_rev37.gd','godot/tests/rpl3_g21_human_prolonged.gd','scripts/g21-human-prolonged.ps1','scripts/g21-r7-capture/overlay.json','scripts/g21-r7-capture/g21_r7_trace.hpp','native/src/fluids/rpl0_core.hpp','native/src/fluids/rpl1_motion.hpp','native/src/fluids/rpl2_basins.hpp','native/src/fluids/g20_cut_geometry.hpp','native/src/fluids/g20_reservoir_certificate.hpp','native/src/fluids/g21_r7_trace.hpp')
+          @{source_sha=$env:GITHUB_SHA;historical_runtime=$env:G21_APPROVED_SHA;historical_cpu=$env:G21_CPU_RUN_ID;runner=$env:RUNNER_NAME;run_id=$env:GITHUB_RUN_ID;files=@($files|ForEach-Object{@{path=$_;sha256=(Get-FileHash $_ -Algorithm SHA256).Hash}})} | ConvertTo-Json -Depth 6 | Set-Content evidence/manifest.json -Encoding utf8
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput evidence/parse-out.txt -RedirectStandardError evidence/parse-err.txt
+          if($p.ExitCode -ne 0 -or (Select-String evidence/parse-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')){throw 'Editor parse failed'}
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--path',('"' + (Resolve-Path godot).Path + '"'),'--check-only','--script','res://tests/rpl3_g21_human_prolonged.gd') -Wait -PassThru -RedirectStandardOutput evidence/harness-out.txt -RedirectStandardError evidence/harness-err.txt
+          if($p.ExitCode -ne 0 -or (Select-String evidence/harness-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')){throw 'Harness parse failed'}
+          Write-Host 'G21_R7_NATIVE_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-capture-preflight
+          path: |
+            g21-r7-capture-${{ github.run_id }}/evidence/
+            g21-r7-capture-${{ github.run_id }}/godot/bin/*.dll
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Single interactive Human37 10x directed capture
+        shell: pwsh
+        working-directory: g21-r7-capture-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_RUN_ATTEMPT -ne '1'){throw 'One GPU session only; no rerun permitted'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive host required'}
+          $deadline=(Get-Date).AddMinutes(15)
+          while(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){
+            if((Get-Date) -ge $deadline){throw 'Concurrent Godot session did not end'}
+            Start-Sleep -Seconds 5
+          }
+          if(!((Get-Content scripts/g21-human-prolonged.ps1 -Raw).Contains('process_exit.json'))){throw 'Process receipt missing'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space'}
+          $manifest=Get-Content evidence/manifest.json -Raw|ConvertFrom-Json
+          foreach($file in $manifest.files){if((Get-FileHash $file.path -Algorithm SHA256).Hash -ne $file.sha256){throw "Hash drift $($file.path)"}}
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          Write-Host 'G21_R7_GPU_SESSION_START'
+          ./scripts/g21-human-prolonged.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-live-evidence
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            g21-r7-capture-${{ github.run_id }}/evidence/manifest.json
+            g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.json
+            g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.jsonl
+            g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.txt
+            g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.png
+            !g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/worlds/**
