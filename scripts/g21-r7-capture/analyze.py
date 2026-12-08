@@ -56,12 +56,17 @@ def val(row, keys):
         if k in t:return t[k]
     return None
 diff=None; common=0
+original_boundary=None
+if series and old_series and series[0].get("phase")=="original_boundary" and old_series[0].get("phase")=="original_boundary":
+    x,y=series[0],old_series[0]
+    keys=("sim_s","source_emitted_litres","litres","head_m","capacity_operational_litres","capacity_certified_litres","received_litres","mobile_litres","anchor")
+    original_boundary={k:{"capture":x.get(k),"historical":y.get(k)} for k in keys if x.get(k)!=y.get(k)}
 for x in series:
     candidates=[y for y in old_series if abs(float(y.get("sim_s",-1))-float(x.get("sim_s",-2)))<1e-5]
     if not candidates:continue
     y=candidates[0]; common+=1
     fields=[]
-    for keys in (("source_emitted_litres","source_emitted"),("stored_litres","stored","mass"),("capacity_litres","capacity","operative_capacity_litres"),("received_litres","received"),("mobile_litres","mobile")):
+    for keys in (("source_emitted_litres","source_emitted"),("litres","stored_litres","stored","mass"),("capacity_operational_litres","capacity_litres","capacity","operative_capacity_litres"),("received_litres","received"),("mobile_litres","mobile")):
         xx,yy=val(x,keys),val(y,keys)
         if xx is not None and yy is not None and xx!=yy:fields.append({"field":keys[0],"capture":xx,"historical":yy})
     if fields and diff is None:diff={"sim_s":x["sim_s"],"fields":fields}
@@ -74,7 +79,7 @@ compact={"schema":"g21.r7.live.capture.v1","run":int(a.run),"sha":a.sha,"publica
     "positions":positions,"interior_witnesses":witness,"mouth_attempts":groups["mouth_attempt"],
     "relay_guards":groups["relay_guard"],"relay_attempts":groups["relay_attempt_end"],
     "absorption":groups["tracked_parcel_absorption"],"missing_or_malformed_lines":malformed,
-    "snapshot_match_count":common,"first_sampled_difference":diff,"stop":stop,"process":process,"original_gate":gate,
+    "snapshot_match_count":common,"first_sampled_difference":diff,"original_boundary_difference":original_boundary,"stop":stop,"process":process,"original_gate":gate,
     "capture_complete":complete,"geometry_only_radius_matches":len(witness_only),"outside_actual_wet_radius_matches":len(actual_only)}
 (out/"trace-compact.json").write_text(json.dumps(compact,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
 if matched:
@@ -99,7 +104,7 @@ if remap:
               f"Veto por posição: {dict(veto)}. Testemunhas de interior geométrico sem match no raio recortado retido: {len(witness_only)}, também sem match no nível molhado real: {len(actual_only)}. Diagnóstico de geometria recortada não certifica caminho SDF nem autoriza remover guarda.",
               f"Absorção da parcela rastreada: {groups['tracked_parcel_absorption']}. Ausência de recibo não prova perda de água; possível coalescência/fragmentação não resolvida.",""]
 else:lines+=["Primeiro turno não capturado completo; não atribuir primeira recusa ao histórico.",""]
-lines += [f"Parada: {stop}; processo: {process}.",f"Gate oficial original deste replay: {gate}. Gate histórico FAIL preservado.",f"Amostras em tempos iguais: {common}; primeiro desvio comparável: {diff}. Comparação parcial: tempos não coincidentes e amostras de fase inicial podem faltar; sem igualdade contínua presumida.","",
+lines += [f"Parada: {stop}; processo: {process}.",f"Gate oficial original deste replay: {gate}. Gate histórico FAIL preservado.",f"Comparação de amostra original_boundary (mesma fase, tempos podem divergir): {original_boundary}. Amostras em tempos iguais: {common}; primeiro desvio comparável: {diff}. Comparação parcial: tempos não coincidentes e amostras de fase inicial podem faltar; sem igualdade contínua presumida.","",
           "Não autorizar correção física sem revisão do recibo. Próxima ação: avaliar a primeira guarda, evidência da crista e a comparação de prismas com SDF autoritativo; se insuficiente, declarar campo ausente. Não disparar outra GPU.",""]
 (out/"report.md").write_text("\n".join(lines),encoding="utf-8")
 print("G21_R7_CAPTURE_REPORT",len(rows),complete,dict(veto),stop)
