@@ -1,3 +1,7 @@
+## G21.1-R7 — fronteiras negociadas (autorizada)
+
+- HEAD de entrada a315bf275a2225d0f380f1047cfd3493c43cabc5; baseline GPU 48042719662 (relatório publicado), sem saída fora do par comprovada; gate original FAIL. Hipótese e plano §3.12 de V3_4_DFL_RPL3_R14_G21_PLAN.md. Atribuição de prismas exclusiva, fronteiras 3D locais entre vizinhos, crescimento independente e interface física SDF sob diferença de head. Priorizar discrepância entre flood e folga superior da soleira, preservar último veto e massas. Implementação/testes pendentes; não repetir CPU aprovado sem alteração relevante. HOLD_ORCHESTRATOR_REVIEW.
+
 ## Human37 prolongado — reutilização dos nove resultados CPU, retomada pré-Native (2026-12-08)
 
 - [Action 48035326675](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48035326675), tentativa 1, SHA `89603b8f4553f4b3387cff0002f27740a557eb03`: Core PASS 7/7 (causal-gcc 147370503557, causal-msvc 147370503343, gcc 147377230981, msvc 147377231023, integrated-differential 147377231027, capacity-differential 147377231040, previous-support 147377231099); estrutural PASS 2/2 (real-limit-gcc 147370503440, real-limit-msvc 147370502992). Todos status completed, conclusion success e head_sha exato. Core-verified 147391162117 e report 147391401503 FAIL por Git dubious ownership: diretório de serviço de rede e usuário interativo distintos. Native e diagnostic SKIPPED. Zero sessões GPU.
