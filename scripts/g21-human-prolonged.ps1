@@ -33,6 +33,24 @@ $env:RPL2_GODOT_SHA256=(Get-FileHash $engine -Algorithm SHA256).Hash
 $out=Join-Path $run 'stdout.txt'
 $err=Join-Path $run 'stderr.txt'
 $testScript='res://tests/rpl3_g21_human_prolonged.gd'
+$p=$null
+$killReason=$null
+$failureReason=$null
+function Save-ProcessReceipt {
+    $exitCode=$null
+    $processId=$null
+    if($null -ne $p){
+        $processId=$p.Id
+        if($p.HasExited){$p.WaitForExit();$exitCode=$p.ExitCode}
+    }
+    [ordered]@{runtime=$env:RPL2_RUNTIME_SHA;process_id=$processId;exit_code=$exitCode;
+        launcher_kill_reason=$killReason;failure_reason=$failureReason;
+        metadata_present=(Test-Path -LiteralPath $env:RPL2_GPU_JSON);
+        stdout_present=(Test-Path -LiteralPath $out);stderr_present=(Test-Path -LiteralPath $err);
+        utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'process_exit.json') -Encoding UTF8
+    Write-Host "RPL2_PROCESS_EXIT_CODE=$exitCode metadata_present=$(Test-Path -LiteralPath $env:RPL2_GPU_JSON) launcher_kill=$killReason"
+}
 try {
 $p=Start-Process -FilePath $engine -ArgumentList @('--path',('"'+(Join-Path $root 'godot')+'"'),'--rendering-method','gl_compatibility','--script',$testScript) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
 $null=$p.Handle
@@ -41,11 +59,13 @@ $finished=$false
 while((Get-Date) -lt $deadline){
     if($p.WaitForExit(2000)){$finished=$true;break}
     if((Test-Path $err) -and (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR:|Parser Error:' -Quiet)){
-        $p.Kill();$p.WaitForExit();throw "RPL2_SCRIPT_ERROR dir=$run"
+        $killReason="SCRIPT_ERROR";$p.Kill();$p.WaitForExit();throw "RPL2_SCRIPT_ERROR dir=$run"
     }
 }
-if(!$finished){$p.Kill();$p.WaitForExit();throw "RPL2_GPU_TIMEOUT dir=$run"}
+if(!$finished){$killReason="TIMEOUT";$p.Kill();$p.WaitForExit();throw "RPL2_GPU_TIMEOUT dir=$run"}
 $p.WaitForExit()
+# Independent process receipt is written before any metadata-dependent gate.
+Save-ProcessReceipt
 Get-Content $out | Select-Object -Last 20
 Get-Content $err | Select-Object -Last 20
 if(!(Test-Path $env:RPL2_GPU_JSON)){throw "RPL2_GPU_METADATA_MISSING dir=$run"}
@@ -55,9 +75,19 @@ if($m.diagnostic_outcome -notin @('DIAGNOSTIC_SILL_CERTIFIED','DIAGNOSTIC_NO_SIL
 Write-Host "G21_PROLONGED_OUTCOME=$($m.diagnostic_outcome) sim=$($m.diagnostic_last_sim_s) native=$env:RPL2_NATIVE_SHA256 godot=$env:RPL2_GODOT_SHA256"
 }
 catch {
-    @{reason=$_.Exception.Message; runtime=$env:RPL2_RUNTIME_SHA; utc=[DateTimeOffset]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content (Join-Path $run 'interruption.json') -Encoding UTF8
+    $failureReason=$_.Exception.Message
+    $exitCode=$null
+    if($null -ne $p -and $p.HasExited){$p.WaitForExit();$exitCode=$p.ExitCode}
+    @{reason=$failureReason;runtime=$env:RPL2_RUNTIME_SHA;exit_code=$exitCode;
+        launcher_kill_reason=$killReason;metadata_present=(Test-Path -LiteralPath $env:RPL2_GPU_JSON);
+        utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+        ConvertTo-Json | Set-Content (Join-Path $run 'interruption.json') -Encoding UTF8
     throw
 }
 finally {
-    if($null -ne (Get-Variable p -ErrorAction SilentlyContinue) -and !$p.HasExited){$p.Kill();$p.WaitForExit()}
+    if($null -ne $p -and !$p.HasExited){
+        if(!$killReason){$killReason="FINALLY_CLEANUP"}
+        $p.Kill();$p.WaitForExit()
+    }
+    Save-ProcessReceipt
 }
