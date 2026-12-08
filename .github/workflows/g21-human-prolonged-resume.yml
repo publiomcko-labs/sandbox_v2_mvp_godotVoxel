@@ -1,4 +1,4 @@
-name: G21 Human37 prolonged diagnostic (resume qualified SHA)
+name: G21 R7 Human37 prolonged diagnostic (qualified CPU)
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -9,11 +9,10 @@ permissions:
 concurrency:
   group: g21-relay-rev7
   cancel-in-progress: false
-# This is an orchestration-only recovery. Compile and execute the exact
-# immutable source AND diagnostic harness already qualified by all nine CPU jobs.
+# R7: compile the exact source qualified by the composed CPU campaign.
 env:
-  G21_APPROVED_SHA: '89603b8f4553f4b3387cff0002f27740a557eb03'
-  G21_CPU_RUN_ID: '48035326675'
+  G21_APPROVED_SHA: 'ca4da2d5e468fa543f7e1715963f5106ffaab54b'
+  G21_CPU_RUN_ID: '48060392342'
   G21_CPU_ATTEMPT: '1'
 jobs:
   core-verified:
@@ -31,36 +30,28 @@ jobs:
           $base="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:G21_CPU_RUN_ID"
           $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
           $run=Invoke-RestMethod -Uri $base -Headers $headers
-          if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne 'failure' -or [int]$run.run_attempt -ne [int]$env:G21_CPU_ATTEMPT -or ($run.path -split '@')[0] -ne '.github/workflows/g21-human-prolonged.yml'){throw 'Historical run identity mismatch'}
-          foreach($workflow in @('g21-relay-core.yml','g21-existing-owner-diagnostic.yml')){
-            $ref=@($run.referenced_workflows | Where-Object { $_.path -eq "$env:GITHUB_REPOSITORY/.github/workflows/$workflow@$sha" -and $_.sha -eq $sha -and $_.ref -eq $env:GITHUB_REF })
-            if($ref.Count -ne 1){throw "Reusable workflow identity mismatch: $workflow"}
-          }
+          if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success' -or [int]$run.run_attempt -ne [int]$env:G21_CPU_ATTEMPT -or ($run.path -split '@')[0] -ne '.github/workflows/g21-negotiated-boundary-resume.yml'){throw 'R7 CPU run identity mismatch'}
           $expected=[ordered]@{
-            'cpu-core / capacity-differential'=147377231040
-            'cpu-core / causal-gcc'=147370503557
-            'cpu-core / causal-msvc'=147370503343
-            'cpu-core / gcc'=147377230981
-            'cpu-core / integrated-differential'=147377231027
-            'cpu-core / msvc'=147377231023
-            'cpu-core / previous-support'=147377231099
-            'cpu-structural / real-limit-gcc'=147370503440
-            'cpu-structural / real-limit-msvc'=147370502992
+            'reuse-receipt'=147456659283
+            'boundary-gcc'=147456659711
+            'boundary-msvc'=147456659791
+            'integrated-differential'=147458314275
+            'msvc'=147458314354
+            'previous-support'=147458314391
+            'capacity-differential'=147458314398
+            'gcc'=147458314426
           }
           $response=Invoke-RestMethod -Uri "$base/attempts/$env:G21_CPU_ATTEMPT/jobs?per_page=100" -Headers $headers
-          if($response.total_count -gt 100){throw 'Unexpected job pagination'}
-          $cpu=@($response.jobs | Where-Object { $_.name -like 'cpu-core / *' -or $_.name -like 'cpu-structural / *' })
-          if($cpu.Count -ne $expected.Count -or @(Compare-Object @($expected.Keys | Sort-Object) @($cpu.name | Sort-Object)).Count -ne 0){throw "Unexpected CPU job set: $($cpu.name -join ', ')"}
+          $cpu=@($response.jobs)
+          if($response.total_count -ne $expected.Count -or $cpu.Count -ne $expected.Count -or @(Compare-Object @($expected.Keys | Sort-Object) @($cpu.name | Sort-Object)).Count -ne 0){throw 'Unexpected CPU job set'}
           foreach($job in $cpu){
-            if($job.id -ne $expected[$job.name] -or $job.head_sha -ne $sha -or $job.status -ne 'completed' -or $job.conclusion -ne 'success'){throw "CPU gate failed: $($job.name) $($job.id) $($job.head_sha) $($job.status) $($job.conclusion)"}
-            Write-Host "CORE_EXACT_REUSED_PASS $($job.name) $($job.id) $sha"
+            if($job.id -ne $expected[$job.name] -or $job.head_sha -ne $sha -or $job.status -ne 'completed' -or $job.conclusion -ne 'success'){throw "CPU gate failed: $($job.name)"}
+            Write-Host "R7_CPU_EXACT_REUSED_PASS $($job.name) $($job.id) $sha"
           }
-          foreach($name in @('core-verified','report','native-windows','diagnostic')){
-            $job=@($response.jobs | Where-Object name -eq $name)
-            $wanted=if($name -in @('core-verified','report')){'failure'}else{'skipped'}
-            if($job.Count -ne 1 -or $job[0].head_sha -ne $sha -or $job[0].status -ne 'completed' -or $job[0].conclusion -ne $wanted){throw "Unexpected previous stage: $name"}
-          }
-          $receipt=@{schema='g21_cpu_qualification_reuse_v1';source_sha=$sha;orchestration_sha=$env:GITHUB_SHA;cpu_run_id=$env:G21_CPU_RUN_ID;cpu_attempt=$env:G21_CPU_ATTEMPT;prior_gpu='skipped';jobs=@($cpu | Select-Object id,name,head_sha,status,conclusion,runner_name)}
+          $artifacts=(Invoke-RestMethod -Uri "$base/artifacts?per_page=100" -Headers $headers).artifacts
+          $verified=@($artifacts | Where-Object { $_.id -eq 16167511509 -and $_.name -eq 'g21-r7-reuse-receipt' -and -not $_.expired -and $_.digest -eq 'sha256:97b3b88a19dfa6af6bc9723e8902347704860d55b8afe1ffa357b7e6dbb7f34f' -and $_.workflow_run.id -eq 48060392342 -and $_.workflow_run.head_sha -eq $sha })
+          if($verified.Count -ne 1){throw 'Prior reuse receipt identity mismatch'}
+          $receipt=@{schema='g21_r7_cpu_qualification_reuse_v1';source_sha=$sha;orchestration_sha=$env:GITHUB_SHA;cpu_run_id=$env:G21_CPU_RUN_ID;cpu_attempt=$env:G21_CPU_ATTEMPT;historical_receipt_artifact=16167511509;historical_receipt_digest=$verified[0].digest;jobs=@($cpu | Select-Object id,name,head_sha,status,conclusion,runner_name)}
           $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'g21-cpu-receipt.json') -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
@@ -121,8 +112,12 @@ jobs:
           $candidate=& $git -C $root rev-parse HEAD
           if($LASTEXITCODE -ne 0 -or "$candidate".Trim() -ne $env:G21_APPROVED_SHA){throw 'Native checkout mismatch'}
           $candidate="$candidate".Trim()
-          & $git -C $root diff --exit-code 62c80f44d4c09665d66ad3415f43ece60fbf8ba8 $candidate -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
-          if($LASTEXITCODE -ne 0){throw 'Approved physical source changed'}
+          $changed=@(& $git -C $root diff --name-only 89603b8f4553f4b3387cff0002f27740a557eb03 $candidate -- native godot scripts third_party.lock examples docs/fixtures)
+          if($LASTEXITCODE -ne 0){throw 'Native baseline diff failed'}
+          $expected=@('native/src/fluids/g20_cut_geometry.hpp','native/src/fluids/g20_reservoir_certificate.hpp','native/src/fluids/rpl2_basins.hpp','native/src/v3_world_session.cpp')
+          if($changed.Count -ne $expected.Count -or @(Compare-Object ($expected | Sort-Object) ($changed | Sort-Object)).Count -ne 0){throw "Unexpected R7 runtime or harness changes: $changed"}
+          & $git -C $root diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e $candidate -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          if($LASTEXITCODE -ne 0){throw 'Official harness or fixture changed'}
           $env:PATH=(Split-Path -Parent $git)+';'+$env:PATH
           if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
           ./scripts/bootstrap-windows.ps1
@@ -289,7 +284,7 @@ jobs:
           $env:GITHUB_SHA=$env:G21_APPROVED_SHA
           uv run --no-project --python 3.12 python scripts/g21-human-prolonged-report.py evidence
           if($LASTEXITCODE -ne 0){throw 'Report generation failed'}
-          Add-Content -Encoding utf8 diagnostic-report.md "`nOrchestration SHA: $orchestration. Source/harness: $env:G21_APPROVED_SHA. CPU receipt: Action $env:G21_CPU_RUN_ID attempt $env:G21_CPU_ATTEMPT (7/7 + 2/2 from previous run; recheck: $env:CPU_RECEIPT_RESULT).`n"
+          Add-Content -Encoding utf8 diagnostic-report.md "`nOrchestration SHA: $orchestration. Source/harness: $env:G21_APPROVED_SHA. CPU receipt: Action $env:G21_CPU_RUN_ID attempt $env:G21_CPU_ATTEMPT (8/8 composed R7 qualification, including historical receipt 16167511509; recheck: $env:CPU_RECEIPT_RESULT).`n"
           Get-Content -Raw -Encoding UTF8 diagnostic-report.md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
