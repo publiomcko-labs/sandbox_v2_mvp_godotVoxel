@@ -1,3 +1,7 @@
+## G21.1-R7 — focal CPU da continuação/retry em preparação
+
+- Runtime e3d7646b04bfa399f058a23d1a0733ab750143a2, base 8a215d3db7e3fd5149c199075772ed8d1545166c, raw 16198152549; headless com DLL 16195522560, 37 edições sem simulação hidráulica, leitura SDF revisionada e validação de testemunhas. [Plano](diagnostics/G21_R7_CONTINUATION_FOCAL.md). Overlay de diagnóstico em checkout isolado; sem alteração funcional. Slices e estados retry históricos ausentes; controle reproduz a elegibilidade sem presumir causalidade real. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — avaliação da busca de continuação e das rechecagens (2026-12-08)
 
 - HEAD observado `d80d1a08627bc1d88d170fc92d6b0257df4c18ad`. [Action 48121404666](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48121404666) SUCCESS 4/4, recuperação hidráulica e gate oficial FAIL. SHA do ZIP bruto `16198152549` e 292 amostras verificados. B manteve 153.852 L com limite 123.413 L e 30.439 L de excedente. Descarga B→C zero. Na série, a primeira falha de continuação aparece em 463,75 s. O contador atinge 62 em 524,65 s e permanece nesse valor até 882,75 s, sem `proved` nem `unknown` nesse contador. A boca permaneceu `DESTINATION_PROOF_PENDING` em todas as amostras desde 463,75 s. A condição exata que encerrou as novas tentativas entre amostras segue sem registro. [Relatório](diagnostics/G21_R7_DIRECTION_HUMAN37_48121404666_REVIEW.md).

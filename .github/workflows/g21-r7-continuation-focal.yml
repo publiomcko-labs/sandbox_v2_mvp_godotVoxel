@@ -1,0 +1,113 @@
+name: G21 R7 continuation first veto CPU
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-continuation-focal.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  focal-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: focal
+      - uses: actions/checkout@v4
+        with:
+          ref: e3d7646b04bfa399f058a23d1a0733ab750143a2
+          path: runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 48121404666
+          github-token: ${{ github.token }}
+          path: runtime/verified-native
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Extract verified real input and prepare diagnostic overlay
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Wrong host'}
+          New-Item -ItemType Directory -Force runtime/evidence | Out-Null
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16198152549/zip" -OutFile raw.zip
+          uv run --no-project --python 3.12 python focal/scripts/g21-r7-continuation/extract.py raw.zip runtime/evidence
+          if($LASTEXITCODE -ne 0){throw 'Extract failed'}
+          Set-Location runtime
+          Copy-Item ../focal/scripts/g21-r7-continuation/terrain.gd godot/tests/g21_r7_continuation_terrain.gd
+          uv run --no-project --python 3.12 python ../focal/scripts/g21-r7-continuation/overlay.py
+          if($LASTEXITCODE -ne 0){throw 'Overlay failed'}
+          @{runtime='e3d7646b04bfa399f058a23d1a0733ab750143a2';orchestration=$env:GITHUB_SHA;runner=$env:RUNNER_NAME;raw_artifact=16198152549;native_artifact=16195522560} | ConvertTo-Json | Set-Content evidence/identity.json
+          Copy-Item ../focal/scripts/g21-r7-continuation/overlay.py evidence/
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src /I evidence ../focal/scripts/g21-r7-continuation/focal.cpp /Fe:evidence/focal.exe
+          if($LASTEXITCODE -ne 0){throw 'Focal compile failed'}
+      - name: Rebuild local authoritative SDF headless (no hydraulic ticks)
+        shell: pwsh
+        working-directory: runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne 'e3d7646b04bfa399f058a23d1a0733ab750143a2' -or $pin.dll_sha256 -ne '07998A5941C8E60C610D789D890102DBB1D5ABE4CABDA408A2CB50FFDFE5031E'){throw 'Native identity mismatch'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force godot/bin,godot/.godot | Out-Null
+          Copy-Item (Join-Path verified-native $dll) $dll
+          Copy-Item verified-native/extension_api.json extension_api.json
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256 -or (Get-FileHash extension_api.json -Algorithm SHA256).Hash -ne $pin.extension_api_sha256){throw 'Native hash mismatch'}
+          $prior=Join-Path $env:GITHUB_WORKSPACE 'g21-native-48121404666/.tools/godot.exe'
+          if((Test-Path $prior) -and (Get-FileHash $prior -Algorithm SHA256).Hash -eq $pin.godot_sha256){
+            New-Item -ItemType Directory -Force .tools | Out-Null
+            Copy-Item $prior .tools/godot.exe
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload
+          }else{./scripts/bootstrap-windows.ps1 -RuntimeOnly}
+          if((Get-FileHash .tools/godot.exe -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine hash mismatch'}
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $env:R7_EVIDENCE=(Resolve-Path evidence).Path
+          $env:V3_WORLD_ROOT=Join-Path $env:R7_EVIDENCE 'worlds'
+          $env:V3_MOD_ROOT=(Resolve-Path examples/v3/mods).Path
+          $env:V3_WORLD_ID='g21-r7-continuation-terrain'
+          $env:V3_WORLD_SEED='20261119'
+          $env:V3_GEOLOGY_PROFILE='earth:temperate'
+          $env:V3_CAVE_PROFILE='karst:natural'
+          $env:V3_CAVE_SPAWN='90,22,20'
+          $env:G20_HALO_DISABLED='0'
+          $env:RPL3_STRESS_SCALE='10'
+          $env:G21_COMPARE_MODE='candidate'
+          $p=Start-Process .tools/godot.exe -ArgumentList @('--headless','--path',('"' +(Resolve-Path godot).Path+'"'),'--script','res://tests/g21_r7_continuation_terrain.gd') -PassThru -RedirectStandardOutput evidence/terrain-stdout.txt -RedirectStandardError evidence/terrain-stderr.txt
+          if(!$p.WaitForExit(420000)){$p.Kill();$p.WaitForExit();$code='TIMEOUT'}else{$code=$p.ExitCode}
+          "headless_exit=$code" | Set-Content evidence/terrain-exit.txt
+          Get-Content evidence/terrain-stdout.txt | Select-Object -Last 15
+          Get-Content evidence/terrain-stderr.txt | Select-Object -Last 15
+          # Missing terrain does not license synthetic SDF. Still run controlled retry.
+      - name: Run production helper and retry focal
+        if: always()
+        shell: pwsh
+        working-directory: runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!(Test-Path evidence/focal.exe)){throw 'Focal compile missing'}
+          uv run --no-project --python 3.12 python ../focal/scripts/g21-r7-continuation/grid.py evidence
+          if($LASTEXITCODE -ne 0){throw 'Grid conversion failed'}
+          & ./evidence/focal.exe evidence/grid.txt | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Focal failed'}
+          Get-ChildItem evidence -File | Get-FileHash -Algorithm SHA256 | Select-Object Hash,Path | ConvertTo-Json | Set-Content evidence/hashes.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-continuation-focal
+          if-no-files-found: error
+          path: |
+            runtime/evidence/*
+            !runtime/evidence/worlds/**
+            !runtime/evidence/focal.exe
