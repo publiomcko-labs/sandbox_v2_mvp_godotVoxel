@@ -76,7 +76,7 @@ jobs:
           $env:R7_EVIDENCE=(Resolve-Path evidence).Path
           $env:V3_WORLD_ROOT=Join-Path $env:R7_EVIDENCE 'worlds'
           $env:V3_MOD_ROOT=(Resolve-Path examples/v3/mods).Path
-          $env:V3_WORLD_ID='g21-r7-continuation-terrain'
+          $env:V3_WORLD_ID='g21_r7_continuation_terrain'
           $env:V3_WORLD_SEED='20261119'
           $env:V3_GEOLOGY_PROFILE='earth:temperate'
           $env:V3_CAVE_PROFILE='karst:natural'
