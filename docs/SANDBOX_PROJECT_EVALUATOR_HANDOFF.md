@@ -1,3 +1,7 @@
+## G21.1-R7 — captura real: correção do preflight (2026-12-08)
+
+- Action 48098094835 checkout d131ae2c42fcba374cbc01bca3001308db57f34f: CPU histórico revalidado; smoke não compilou (serializer array retornava void). Nenhuma sessão GPU; Native skipped. Corrigida serialização e inclusão do header, mantidos os mesmos gatilhos. Nova execução autorizada somente porque a anterior terminou antes da GPU. Workflow gera relatório e handoff automaticamente por fast-forward após captura/impedimento, preserva artefatos. [Checkpoint](diagnostics/G21_R7_LIVE_CAPTURE.md).
+
 ## G21.1-R7 — captura real dirigida: preparação (2026-12-08)
 
 - Autorização: uma única sessão Human37 dirigida. Base a46831c1f449beec96e0766d72bc9ec5603cc29c; runtime histórico ca4da2d5e468fa543f7e1715963f5106ffaab54b. Instrumentação como overlay exato, sem mudanças no native versionado. Workflow g21-r7-live-capture.yml valida CPU histórico, compile/schema/trigger, Native e parser antes da GPU. [Checkpoint](diagnostics/G21_R7_LIVE_CAPTURE.md). Nenhum resultado presumido. Não repetir GPU; retomar pela Action e seus artefatos.

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 namespace sandbox::rpl::r7trace {
 inline std::string env(const char* key){
 #ifdef _MSC_VER
@@ -28,13 +29,15 @@ inline thread_local State state;
 inline std::ostream& str(std::ostream& o,const std::string& s){return o<<std::quoted(s);}
 inline std::ostream& num(std::ostream& o,double d){if(std::isfinite(d))o<<d;else o<<"null";return o;}
 inline std::ostream& vec(std::ostream& o,Vec3 p){o<<"[";num(o,p.x)<<",";num(o,p.y)<<",";num(o,p.z)<<"]";return o;}
-template<class T> inline void array(std::ostream& o,const T& a){
-    o<<"[";bool comma=false;for(const auto& v:a){if(comma)o<<",";comma=true;num(o,v);}o<<"]";
+template<class T> inline std::ostream& array(std::ostream& o,const T& a){
+    o<<"[";bool comma=false;for(const auto& v:a){if(comma)o<<",";comma=true;num(o,v);}o<<"]";return o;
+}
+inline std::ofstream& output(){
+    static thread_local std::ofstream out(root()+"/decision.jsonl",std::ios::out|std::ios::app);return out;
 }
 template<class F> inline void event(const char* kind,F&& fields){
     if(!enabled())return;
-    static thread_local std::ofstream out(root()+"/decision.jsonl",std::ios::out|std::ios::app);
-    if(!out)return;
+    auto& out=output();if(!out)return;
     out<<std::setprecision(17)<<"{\"event\":";str(out,kind)
         <<",\"seq\":"<<++state.seq<<",\"tick\":"<<state.tick<<",\"sim_s\":"<<state.sim
         <<",\"revision\":"<<state.rev<<",\"generation\":"<<state.gen<<",\"B\":";

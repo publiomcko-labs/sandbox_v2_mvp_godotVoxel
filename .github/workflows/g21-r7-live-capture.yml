@@ -1,4 +1,4 @@
-name: G21 R7 first real retention and remap capture
+name: G21 R7 first real retention and remap capture (preflight corrected)
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -153,11 +153,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - name: Single interactive Human37 10x directed capture
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         working-directory: g21-r7-capture-${{ github.run_id }}
         run: |
           $ErrorActionPreference='Stop'
           if($env:GITHUB_RUN_ATTEMPT -ne '1'){throw 'One GPU session only; no rerun permitted'}
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          $previous=(Invoke-RestMethod -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/48098094835/jobs").jobs
+          $old=@($previous|Where-Object {$_.name -eq 'capture'})
+          if($old.Count -ne 1 -or $old[0].conclusion -ne 'failure' -or @($old[0].steps|Where-Object {$_.name -eq 'Exact baseline, apply diagnostics, compile and validate trigger' -and $_.conclusion -eq 'failure'}).Count -ne 1){throw 'Previous attempt not proven pre-GPU'}
+
           if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive host required'}
           $deadline=(Get-Date).AddMinutes(15)
           while(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){
@@ -185,3 +192,90 @@ jobs:
             g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.txt
             g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/*.png
             !g21-r7-capture-${{ github.run_id }}/reports/generated/g21-human-prolonged/**/worlds/**
+
+  report:
+    needs: [core-verified, capture]
+    if: always()
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: exp/v3-reservoir-parcels
+          fetch-depth: 0
+          path: g21-r7-report-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: g21-r7-live-evidence
+          path: g21-r7-report-${{ github.run_id }}/capture-evidence
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: g21-r7-capture-preflight
+          path: g21-r7-report-${{ github.run_id }}/capture-preflight
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Produce report with raw hashes and historical sample comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTURE_JOB_STATUS: ${{ needs.capture.result }}
+        shell: pwsh
+        working-directory: g21-r7-report-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force capture-evidence, historical, diagnostic-report | Out-Null
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          try {
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16178756563/zip" -OutFile historical.zip
+            if((Get-FileHash historical.zip -Algorithm SHA256).Hash.ToLower() -ne 'c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4'){throw 'Historical digest mismatch'}
+            Expand-Archive historical.zip historical -Force
+          } catch { Write-Warning "Historical sample comparison unavailable: $_" }
+          if(!(Test-Path capture-evidence/manifest.json) -and (Test-Path capture-preflight/manifest.json)){Copy-Item capture-preflight/manifest.json capture-evidence/manifest.json}
+          uv run --no-project --python 3.12 python scripts/g21-r7-capture/analyze.py --evidence capture-evidence --historical historical --out diagnostic-report --run $env:GITHUB_RUN_ID --sha $env:GITHUB_SHA --job-status $env:CAPTURE_JOB_STATUS
+          if($LASTEXITCODE -ne 0){throw 'Report generation failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-live-report
+          path: g21-r7-report-${{ github.run_id }}/diagnostic-report/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Publish report and handoff by fast-forward only
+        if: success()
+        shell: pwsh
+        working-directory: g21-r7-report-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $root=(Get-Location).Path
+          $env:GIT_CONFIG_COUNT='1'
+          $env:GIT_CONFIG_KEY_0='safe.directory'
+          $env:GIT_CONFIG_VALUE_0=$root.Replace('\','/')
+          $branch='exp/v3-reservoir-parcels'
+          & $git fetch origin $branch
+          if($LASTEXITCODE -ne 0){throw 'Fetch failed'}
+          & $git checkout --detach "origin/$branch"
+          if($LASTEXITCODE -ne 0){throw 'Checkout failed'}
+          $dir="docs/diagnostics/G21_R7_LIVE_$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item diagnostic-report/* $dir/
+          $report=Get-Content "$dir/report.md" -Raw
+          $entry="## G21.1-R7 — captura real dirigida $env:GITHUB_RUN_ID`n`n- HOLD_ORCHESTRATOR_REVIEW; checkout $env:GITHUB_SHA. Relatório [automático](diagnostics/G21_R7_LIVE_$env:GITHUB_RUN_ID/report.md), manifest e trace no mesmo diretório; [Action](https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID). Resultado diagnóstico, não aceite físico. Ler recibos antes de corrigir ou autorizar outra GPU.`n`n"
+          $handoff='docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md'
+          $old=[IO.File]::ReadAllText((Join-Path $root $handoff))
+          [IO.File]::WriteAllText((Join-Path $root $handoff),$entry+$old,(New-Object Text.UTF8Encoding($false)))
+          & $git config user.name 'github-actions[bot]'
+          & $git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          & $git add -- $dir $handoff
+          & $git commit -m "docs(g21): publish R7 directed capture receipt $env:GITHUB_RUN_ID"
+          if($LASTEXITCODE -ne 0){throw 'Commit failed'}
+          & $git push origin "HEAD:refs/heads/$branch"
+          if($LASTEXITCODE -ne 0){throw 'Fast-forward publication blocked; report artifact preserved'}
+          & $git ls-remote origin "refs/heads/$branch"
+          & $git show "HEAD:$dir/report.md"

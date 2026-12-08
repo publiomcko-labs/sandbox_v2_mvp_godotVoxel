@@ -14,6 +14,11 @@
   "new_file": "native/src/fluids/g21_r7_trace.hpp",
   "operations": [
     {
+      "path": "native/src/fluids/g20_cut_geometry.hpp",
+      "old": "#include \"rpl3_adaptive_certificate.hpp\"",
+      "new": "#include \"rpl3_adaptive_certificate.hpp\"\n#include \"g21_r7_trace.hpp\""
+    },
+    {
       "path": "native/src/fluids/rpl0_core.hpp",
       "old": "    Litres maximum()const{return points_.back().litres;}",
       "new": "    const std::vector<CapacityPoint>& r7_trace_knots()const{return points_;}\n    Litres maximum()const{return points_.back().litres;}"

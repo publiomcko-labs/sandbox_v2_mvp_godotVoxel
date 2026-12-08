@@ -5,3 +5,7 @@ Estado: instrumentação preparada, execução não comprovada. Base a46831c1f44
 Entrada histórica e focal: docs/diagnostics/G21_R7_RETENTION_RELAY_FOCAL.md. Workflow .github/workflows/g21-r7-live-capture.yml; scripts/g21-r7-capture/overlay.json, apply.py, g21_r7_trace.hpp, smoke.cpp e validate_smoke.py. Registrar SHA do checkout e hashes dos arquivos efetivamente instrumentados (manifest.json); overlay é reproduzível e não equivale ao binário histórico. Artefato preflight e live preservados mesmo em falha. process_exit.json vem do launcher publicado e continua independente de metadata.
 
 Próximo passo: verificar jobs e artefatos; distinguir PASS sintético do replay real, primeira redução, veto por posição, caches/SDF, ledger, primeiro desvio da série, saída/absorção. Sem correção física ou promoção. HOLD_ORCHESTRATOR_REVIEW após relatório conclusivo ou impedimento documentado.
+
+## Preflight inicial
+
+Action 48098094835, checkout d131ae2c42fcba374cbc01bca3001308db57f34f, core-verified PASS; capture job 147589822244 FAIL durante compilação MSVC do smoke (C2296/C2297: serializer array retornava void). Native e sessão GPU não executados. Artefato preflight 16185170474. Corrigido serializer para retornar stream, inclusão explícita do header em g20_cut_geometry e stream único. Nova tentativa é somente preflight + única GPU autorizada, não repetição de GPU. Workflow possui relatório automático de evidência e publicação fast-forward.
