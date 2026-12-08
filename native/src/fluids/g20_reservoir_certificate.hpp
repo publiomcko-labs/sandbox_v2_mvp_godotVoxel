@@ -264,6 +264,29 @@ struct G20SpillWork {
     std::size_t column=0;
     int layer=0,prefix=0;
     std::string reason="PENDING_G20_SPILL_HEAD";
+    std::map<Id,std::vector<G20OwnerBoundary>> ownership_faces;
+    std::map<Id,std::uint64_t> clearance_retry_generations;
+    bool claim_clearance(Vec3 at,double low,double high,double spacing,
+                         const G20OwnerQuery* owners){
+        if(!owners)return true;
+        bool exclusive=true;
+        for(const auto& hit:(*owners)(at,low,high,spacing)){
+            if(!hit.prism_overlap)continue;
+            exclusive=false;
+            auto& faces=ownership_faces[hit.owner];
+            if(faces.size()<8&&std::none_of(faces.begin(),faces.end(),
+                [&](const G20OwnerBoundary& old){
+                    return (old.target-hit.target).norm()<.18;
+                }))faces.push_back(hit);
+        }
+        return exclusive;
+    }
+    void reset_exclusive_clearance(){
+        interior=G20Flood{};volume=G20VolumeCursor{};
+        columns.clear();next_columns.clear();ownership_faces.clear();
+        column=0;layer=0;prefix=0;interior_ready=false;done=false;
+        reason="PENDING_G21_PARTITION_CLEARANCE";
+    }
     template<class Sampler>
     bool advance(G20Geometry& g,std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,const G20OwnerQuery* owners=nullptr){
         if(done)return true;
@@ -362,6 +385,14 @@ struct G20SpillWork {
             auto c=columns[column];c.y=layer-1;
             auto n=c;n.y=layer;
             const Vec3 a=interior.world(c),b=interior.world(n);
+            // Same local, positive-volume ownership exclusion as the
+            // independent flood. A disputed vertical prism is not
+            // admitted, nor are cells above it reached via this column.
+            const double low=interior.bottom+interior.levels[static_cast<std::size_t>(layer-1)]*.01;
+            const double high=interior.bottom+interior.levels[static_cast<std::size_t>(layer)]*.01;
+            if(g.independent_owner_growth&&!claim_clearance(b,low,high,interior.spacing,owners)){
+                ++column;++work;continue;
+            }
             bool clear=true;
             const int steps=std::max(1,static_cast<int>(std::ceil((b-a).norm()/0.025)));
             for(int i=0;i<=steps;++i){
@@ -380,7 +411,8 @@ struct G20SpillWork {
         }
         volume.commit(interior,cert);
         if(cert.top_m<flow_y+0.05 || cert.capacity.back().litres<=g.retained.capacity.back().litres){
-            reason="PENDING_G20_INTERIOR_HEAD";return false;
+            reason=ownership_faces.empty()?"PENDING_G20_INTERIOR_HEAD":
+                "PENDING_G21_PARTITION_CLEARANCE";return false;
         }
         cert.spill_edges.clear();cert.spill_exits.clear();cert.spill_paths.clear();
         cert.spill_head_m=std::numeric_limits<double>::infinity();
@@ -511,6 +543,7 @@ struct G20RuntimeCertificate {
     bool owner_recovery=false;
     std::optional<G20OwnerBoundary> owner_union_target;
     std::map<Id,G21OwnerWetWork> wet_routes;
+    std::map<Id,std::uint64_t> exclusive_cut_retry_generations;
     std::map<Id,G21JointCoverageCursor> joint_coverage;
     G21JointDiagnostic joint;
     std::set<Id> joint_internal_mouths;

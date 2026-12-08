@@ -1179,6 +1179,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
         for(const auto& [key,link]:simulation.g21_physical_links()){
             Dictionary item;
             item["type"]="PHYSICAL_SUBMERGED_SECTION";
+            item["negotiated_boundary"]=link.negotiated_boundary;
             item["owner_a"]=String::utf8(key.first.c_str());
             item["owner_b"]=String::utf8(key.second.c_str());
             item["state"]=String::utf8(link.state.c_str());

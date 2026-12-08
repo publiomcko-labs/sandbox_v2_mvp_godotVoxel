@@ -1086,6 +1086,27 @@ struct G20Geometry {
     // Installed non-virtual owners may measure exclusive local bands without
     // turning an unresolved owner face into a physical closure or a spill.
     bool independent_owner_growth=false,independent_contact_seen=false;
+    struct ExclusiveCutCheckpoint {
+        G20Flood closed;
+        DomainCertificate retained;
+        VerticalSearch search;
+    };
+    std::optional<ExclusiveCutCheckpoint> exclusive_checkpoint;
+    // Only a rejected uncommitted cut can be rolled back. The installed
+    // ownership and water are never removed by this operation.
+    bool retry_exclusive_cut(){
+        if(!exclusive_checkpoint)return false;
+        const int rejected_target=exclusive_checkpoint->search.target_cm;
+        auto old=std::move(*exclusive_checkpoint);
+        exclusive_checkpoint.reset();
+        closed=std::move(old.closed);
+        retained=std::move(old.retained);
+        search=std::move(old.search);
+        discard_owner_bracket();
+        search.target_cm=std::max(search.retained_cm()+1,rejected_target);
+        volume=G20VolumeCursor{};
+        return true;
+    }
     // Only set by installed-owner continuation. Do not ignore a generic
     // exterior frontier, or infer a closed basin from an excluded peer.
     std::set<Id> continuation_peers;
@@ -1211,6 +1232,7 @@ struct G20Geometry {
         if(!initialized || revision!=rev || search.refined())
             throw std::logic_error("invalid G20 survey lifecycle");
         if(search.owner_refined())return CutVerdict::OwnerContact;
+        exclusive_checkpoint.reset();
         if(active_cm!=search.target_cm){
             active_cm=search.target_cm;volume=G20VolumeCursor{};++trial_starts;
             if(can_resume_parked()){
@@ -1373,6 +1395,10 @@ struct G20Geometry {
         if(!volume.advance(trial,prefix,rev,sdf,cache))
             return pause(g20_debt(cache));
         const auto before=retained.capacity.back().litres;
+        if(independent_owner_growth&&!trial.tiled&&!trial.joint_horizon()){
+            exclusive_checkpoint.emplace(ExclusiveCutCheckpoint{
+                std::move(closed),retained,search});
+        }
         volume.commit(trial,retained);
         g20_save_virtual_faces(trial,retained);
         if(before>0 && retained.capacity.back().litres>before)++expansions;

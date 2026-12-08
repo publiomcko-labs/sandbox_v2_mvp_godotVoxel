@@ -43,6 +43,8 @@ jobs:
           /tmp/g21-horizontal
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
           /tmp/g21-local
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_negotiated_boundary.cpp -o /tmp/g21-boundary
+          /tmp/g21-boundary
   causal-msvc:
     # This one explicit migration push is qualified by the reusable calls.
     if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
@@ -68,6 +70,10 @@ jobs:
           cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_local_priority.cpp /Fe:g21-local.exe
           if not "%errorlevel%"=="0" exit /b 1
           g21-local.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_negotiated_boundary.cpp /Fe:g21-boundary.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          g21-boundary.exe
 
   gcc:
     needs: [causal-gcc, causal-msvc]
