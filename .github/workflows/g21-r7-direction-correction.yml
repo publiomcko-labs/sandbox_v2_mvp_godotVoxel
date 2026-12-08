@@ -1,0 +1,70 @@
+name: G21 R7 terminal direction correction
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-direction-correction.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  focal:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            labels: '["self-hosted","Windows","X64"]'
+          - compiler: msvc
+            labels: '["self-hosted","Windows","X64","interactive-gpu"]'
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.compiler == 'gcc'
+        with:
+          ref: 28c63e52cb1a5d5cbbc4e537337222fbd610bc3b
+          path: reference
+      - uses: actions/download-artifact@v4
+        with:
+          name: g21-direction-baseline-msvc
+          run-id: 48109182284
+          github-token: ${{ github.token }}
+          path: captured
+      - uses: msys2/setup-msys2@v2
+        if: matrix.compiler == 'gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sha256sum captured/paths.json captured/captured_paths.hpp native/src/fluids/rpl2_basins.hpp scripts/g21-r7-direction/correction.cpp > evidence/hashes.txt
+          printf 'sha=%s\nrunner=%s\n' "$GITHUB_SHA" "$RUNNER_NAME" > evidence/identity.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I reference/native/src -I captured reference/scripts/g21-r7-direction/baseline.cpp -o /tmp/g21-r7-baseline
+          /tmp/g21-r7-baseline | tee evidence/baseline.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I native/src -I captured scripts/g21-r7-direction/correction.cpp -o /tmp/g21-r7-correction
+          /tmp/g21-r7-correction | tee evidence/trace.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.compiler == 'msvc'
+      - shell: pwsh
+        if: matrix.compiler == 'msvc'
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          @('captured/paths.json','captured/captured_paths.hpp','native/src/fluids/rpl2_basins.hpp','scripts/g21-r7-direction/correction.cpp') | ForEach-Object { Get-FileHash $_ -Algorithm SHA256 } | Out-String | Set-Content evidence/hashes.txt
+          "sha=$env:GITHUB_SHA runner=$env:RUNNER_NAME" | Set-Content evidence/identity.txt
+          Copy-Item captured/trace.txt evidence/baseline.txt
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src /I captured scripts/g21-r7-direction/correction.cpp /Fe:g21-r7-correction.exe
+          if($LASTEXITCODE -ne 0){throw 'Compile failed'}
+          & ./g21-r7-correction.exe | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Focal failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-direction-correction-${{ matrix.compiler }}
+          path: evidence/
+          if-no-files-found: warn

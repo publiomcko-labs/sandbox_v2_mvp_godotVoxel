@@ -1845,6 +1845,7 @@ public:
                 o.coefficient=0.62;o.max_lps=1400*stress_scale_;
                 o.target_parcel_litres=20;
                 o.wet_connection_certified=true;
+                g21_set_published_particle_direction(o,cert.spill_paths[lip.index]);
                 core_.add_opening(o);
                 accepted_mouths.push_back(exit);
                 discovered.outlets.push_back(o.id);
@@ -3250,6 +3251,15 @@ private:
         }
         return full;
     }
+    // This flag is a route certificate, not the hydraulic crest or an
+    // authorization to skip the actual occupancy/body/ownership checks.
+    // Existing direction-valid routes retain their prior birth semantics.
+    void g21_set_published_particle_direction(Opening& o,
+            const std::vector<std::array<double,3>>& chain){
+        o.particle_route_certified=static_cast<bool>(g21_exterior_direction(chain));
+        if(!o.particle_route_certified)
+            ++survey_reasons_["g21_particle_route_pending_terminal_direction:"+o.id];
+    }
     std::size_t install_g20_lips(Basin& basin,std::uint64_t rev){
         if(!basin.geometry.physical_sill || !basin.g20.refined)return 0;
         std::size_t installed=0;
@@ -3269,12 +3279,23 @@ private:
             o.area_m2=proof.flow_area_m2;o.weir_width_m=proof.flow_width_m;
             o.max_lps=1400*stress_scale_;o.target_parcel_litres=20;
             o.wet_connection_certified=true;
+            g21_set_published_particle_direction(o,basin.geometry.spill_paths[proof.candidate]);
             bool duplicate=false;
             for(const auto& id:basin.conditional_mouths){
                 const auto& old=core_.opening(id);
                 if(old.state!=OutletState::Sealed&&old.geometry.terrain_revision==rev&&
                    std::abs(old.geometry.sill_m-o.sill_m)<.01&&
-                   (old.geometry.throat-o.throat).norm()<.375){duplicate=true;break;}
+                   (old.geometry.throat-o.throat).norm()<.375){
+                    // Keep the old hydraulic control and its identity. An
+                    // independently surveyed, birth-proved alternate can
+                    // coexist only when the old terminal direction failed.
+                    const auto previous=spill_outlet_paths_.find(id);
+                    const bool alternate=o.particle_route_certified&&proof.minimum_birth_certified&&
+                        std::abs(old.geometry.sill_m-o.sill_m)<1e-7&&
+                        old.geometry.downstream_owner==o.downstream_owner&&
+                        previous!=spill_outlet_paths_.end()&&!g21_exterior_direction(previous->second);
+                    if(!alternate){duplicate=true;break;}
+                }
             }
             if(duplicate)continue;
             core_.add_opening(o);
@@ -3350,6 +3371,7 @@ private:
             o.coefficient=0.62;o.max_lps=1400*stress_scale_;
             o.target_parcel_litres=20;
             o.wet_connection_certified=true;
+            g21_set_published_particle_direction(o,cert.spill_paths[lip.index]);
             core_.add_opening(o);
             basin.outlets.push_back(o.id);
             spill_outlet_paths_[o.id]=cert.spill_paths[lip.index];
@@ -4395,6 +4417,12 @@ private:
             const auto path=spill_outlet_paths_.find(id);
             if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
             const auto& chain=path->second;
+            // An invariant of the route, not the pose or parcel volume.
+            // Fail before any occupancy index query or SDF sweep.
+            if(!g21_exterior_direction(chain)){
+                ++survey_reasons_["g21_relay_guard_terminal_direction:"+id];continue;
+            }
+            if(!mouth.particle_route_certified)continue;
             // R1 restores the pre-S2 local birth section at the physical
             // mouth. Keep the certified 3D chain as the independent exterior
             // witness; the entrance, full-body endpoint and sweep are still
@@ -4406,10 +4434,6 @@ private:
                 normalized_or(mouth.outward));
             auto external=[&](const Parcel& candidate){
                 auto proof=[&]()->G21RelayGeometryCache::ExternalProof{
-                    if(!g21_exterior_direction(chain)){
-                        ++survey_reasons_["g21_relay_guard_terminal_direction:"+id];
-                        return {false,false};
-                    }
                     if(!crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)){
                         ++survey_reasons_["g21_relay_guard_exterior_crossing:"+id];
                         return {false,false};
@@ -4515,7 +4539,7 @@ private:
                proof.sill_m>head+1e-8||i>=cert.spill_edges.size()||
                i>=cert.spill_paths.size())continue;
             const auto& chain=cert.spill_paths[i];
-            if(chain.size()<2||chain.size()>8192)continue;
+            if(chain.size()<2||chain.size()>8192||!g21_exterior_direction(chain))continue;
             // Revalidate the actual path once for this exceptional topology
             // transaction, using the original G20 sampled clearance policy.
             if(g21_certify_path_3d(chain,rev,sdf)!=GeometryState::Free)continue;
@@ -4561,6 +4585,16 @@ private:
     Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
             std::uint64_t rev,Sampler&& sample,Rpl2Report& result,G21CycleOccupancy& cycle){
         if(wanted<=0||receiver.outlets.empty())return 0;
+        bool has_route=false;
+        for(const auto& id:receiver.outlets){
+            const auto& mouth=core_.opening(id).geometry;
+            const auto path=spill_outlet_paths_.find(id);
+            if(path==spill_outlet_paths_.end()||!g21_exterior_direction(path->second)){
+                ++survey_reasons_["g21_static_route_pending_terminal_direction:"+id];continue;
+            }
+            if(mouth.particle_route_certified){has_route=true;break;}
+        }
+        if(!has_route)return 0; // preserve all mass; do not try nine volumes
         auto& occupied=cycle.get(core_);
         // Static input has no parcel identity to reuse. Try a bounded,
         // volume-conserving body, decreasing only for geometric fit.
@@ -4718,7 +4752,8 @@ private:
             found=true;
             all_drowned&=g21_control_drowned(mouth,rev);
             needs_investigation|=!o.downstream_owner.empty()||out.state==OutletState::Sealed||
-                out.state==OutletState::Unknown||g21_downstream_pending_.contains(mouth);
+                out.state==OutletState::Unknown||g21_downstream_pending_.contains(mouth)||
+                !o.particle_route_certified;
         }
         // Retain the historical drowned-control continuation. The new
         // investigation-only mode needs real arriving-water pressure.
@@ -5214,6 +5249,85 @@ private:
         link.state="DIRECT_WET_TRANSFER";
         g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
     }
+    // Bounded continuation of a failed terminal suffix. Never resample or
+    // replace the existing terminal edge to manufacture the .10 m shortcut.
+    // The existing adaptive local segment and owner-band search supplies
+    // independent current-revision evidence. The hydraulic crest, section,
+    // original approach and capacity are untouched. No mass is moved here.
+    template<class Sampler>
+    GeometryState g21_try_terminal_continuation(const Basin& basin,const Opening& mouth,
+            const std::vector<std::array<double,3>>& original,std::uint64_t rev,
+            Sampler&& sample,std::vector<std::array<double,3>>& repaired){
+        if(original.size()<2||original.size()>8186||g21_exterior_direction(original)||
+           mouth.terrain_revision!=rev||mouth.downstream_owner.empty()||
+           !basins_.contains(mouth.downstream_owner))return GeometryState::Solid;
+        const auto& receiver=basins_.at(mouth.downstream_owner);
+        if(receiver.revision!=rev||dirty_basins_.contains(receiver.id)||
+           !receiver.geometry.certified()||receiver.geometry.virtual_partition)return GeometryState::Solid;
+        const auto terminal=g21_terminal_path_segment(original);
+        if(!terminal)return GeometryState::Solid;
+        const auto [a,z]=*terminal;
+        const Vec3 horizontal{z.x-a.x,0,z.z-a.z};
+        if(horizontal.norm()<1e-8)return GeometryState::Solid;
+        const Vec3 dir=horizontal*(1.0/horizontal.norm());
+        r14::RevisionCache cache(rev);cache.next_frame(1800);
+        auto cached=[&](Vec3 at,std::uint64_t r){return cache.at(at,r,sample);};
+        auto chain=original;
+        Vec3 previous=z;
+        for(int k=1;k<=6;++k){
+            const Vec3 next=z+dir*(.025*k);
+            const Vec3 flow_a{previous.x,mouth.exit.y,previous.z},flow_z{next.x,mouth.exit.y,next.z};
+            const auto segment=r14::g20_owner_segment(previous,next,rev,sample,cache);
+            if(!segment)return GeometryState::Unknown;
+            if(!*segment)return GeometryState::Solid;
+            const auto section=r14::g20_owner_segment(flow_a,flow_z,rev,sample,cache);
+            if(!section)return GeometryState::Unknown;
+            if(!*section)return GeometryState::Solid;
+            // Same raised-path clearance used by G20, not a dry direction test.
+            const auto at=cache.at(flow_z,rev,sample);
+            const auto mid=cache.at((flow_a+flow_z)*.5,rev,sample);
+            if(!at||!mid)return GeometryState::Unknown;
+            if(*at<=.09||*mid<=.09)return GeometryState::Solid;
+            chain.push_back({next.x,next.y,next.z});previous=next;
+            if(!g21_exterior_direction(chain))continue;
+            const auto floor=r14::g20_column_floor(next,rev,sample,cache);
+            if(!floor)return (cache.pending_unknown()||cache.pending_budget())?
+                GeometryState::Unknown:GeometryState::Solid;
+            if(*floor>mouth.sill_m-.05)return GeometryState::Solid;
+            // Retain the same named receiver, re-proved locally at the
+            // extended endpoint. No invented receiver or new crest.
+            const auto hits=g21_owner_hits(basin.id,flow_z,flow_z.y-.002,flow_z.y+.002,.002,rev,Id{},true);
+            bool receiver_proved=false;
+            for(const auto& hit:hits){
+                if(hit.prism_overlap&&hit.owner!=receiver.id)return GeometryState::Solid;
+                if(hit.owner!=receiver.id||!hit.usable||!hit.prism_overlap||
+                   hit.revision!=rev||hit.generation!=receiver.surface_generation)continue;
+                const auto connection=r14::g20_owner_segment(flow_z,hit.target,rev,sample,cache);
+                if(!connection)return GeometryState::Unknown;
+                if(*connection)receiver_proved=true;
+            }
+            if(!receiver_proved)continue;
+            // A revised particle path needs both an ordinary minimum birth
+            // and an actual terminal relay pose. Empty temporary occupancy
+            // here is geometry-only; the production relay checks live
+            // occupancy again, along with the same exterior and ownership.
+            const auto birth=core_.probe_minimum_birth(mouth,rev,cached);
+            if(birth!=GeometryState::Free)return birth;
+            Parcel p,placed;p.material=core_.reservoir(basin.id).material;p.litres=1;p.terrain_revision=rev;
+            const double radius=equivalent_radius(1);p.half_axes_m={radius,radius,radius};
+            SpatialIndex empty;
+            const auto outside=[&](const Parcel& candidate){
+                return crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)&&
+                       !inside_connected(basin,candidate.position_m,.8);
+            };
+            const auto verdict=MotionCore::prepare_relay(p,mouth,flow_a,flow_z,
+                core_.reservoir(basin.id).head(),rev,empty,cached,outside,placed);
+            if(verdict==RelayState::Unknown||cache.pending_unknown()||cache.pending_budget())
+                return GeometryState::Unknown;
+            if(verdict==RelayState::Accepted){repaired=std::move(chain);return GeometryState::Free;}
+        }
+        return GeometryState::Solid;
+    }
     // A late receiver can only be named by a live certified footprint at
     // the already proved exterior endpoint and a revisioned SDF connector.
     // A local projected hit alone never authorizes downstream ownership.
@@ -5249,10 +5363,55 @@ private:
                 const bool receiver_current=known!=basins_.end()&&known->second.revision==rev&&
                     !dirty_basins_.contains(known->first)&&known->second.geometry.certified()&&
                     core_.reservoir(known->first).material==core_.reservoir(id).material;
+                bool direction_ok=static_cast<bool>(g21_exterior_direction(path->second));
+                if(!direction_ok){
+                    // Keep an old hydraulic control even while the route is
+                    // pending. Never turn this into a drowned/unknown control
+                    // solely because particle direction fails.
+                    if(mouth.particle_route_certified){
+                        mouth.particle_route_certified=false;
+                        const auto state=stored.state;
+                        const auto reason=stored.seal_reason;
+                        core_.recertify_opening(mouth);
+                        if(state==OutletState::Sealed)core_.close_opening(mouth_id,reason.c_str());
+                        else if(state==OutletState::Unknown)core_.suspend_opening_unknown(mouth_id);
+                        ++survey_reasons_["g21_particle_route_pending_terminal_direction:"+mouth_id];
+                    }
+                    // One bounded local attempt on a changed revision or
+                    // the existing 20-tick refresh. Solid failures retry
+                    // only after a local ownership change; UNKNOWN retries
+                    // at the existing cadence for streaming residency.
+                    auto& retry=g21_terminal_retry_[mouth_id];
+                    const bool new_revision=retry.revision!=rev;
+                    const bool local_changed=retry.epoch!=local_epoch;
+                    if(!sealed&&stored.state!=OutletState::Unknown&&receiver_current&&
+                       (new_revision||(fallback&&(local_changed||retry.unknown)))){
+                        retry.revision=rev;retry.epoch=local_epoch;
+                        std::vector<std::array<double,3>> repaired;
+                        const auto state=g21_try_terminal_continuation(basin,mouth,path->second,rev,sample,repaired);
+                        retry.unknown=state==GeometryState::Unknown;
+                        if(state==GeometryState::Free){
+                            path->second=std::move(repaired);
+                            mouth.particle_route_certified=true;
+                            core_.recertify_opening(mouth);
+                            g21_downstream_pending_.erase(mouth_id);
+                            g21_dynamic_downstream_.insert(mouth_id);
+                            stamp={rev,local_epoch};
+                            ++survey_reasons_["g21_terminal_continuation_proved:"+mouth_id];
+                            const auto& last=path->second.back();
+                            g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
+                            g21_register_physical_link(id,mouth.downstream_owner,{last[0],mouth.exit.y,last[2]},rev,mouth_id);
+                            g20_wake_interfaces(id);
+                            continue;
+                        }
+                        ++survey_reasons_[std::string(state==GeometryState::Unknown?
+                            "g21_terminal_continuation_unknown:":"g21_terminal_continuation_unproved:")+mouth_id];
+                    }
+                }
                 const bool fresh=stamp.first!=rev||stamp.second!=local_epoch||
                     g21_downstream_pending_.contains(mouth_id)||
                     (!mouth.downstream_owner.empty()&&!receiver_current)||
-                    !mouth.particle_route_certified;
+                    (direction_ok&&!mouth.particle_route_certified);
                 // The creation-time directional receipt is authoritative
                 // only for the live receiving generation and revision.
                 bool original_current=false;
@@ -5264,7 +5423,7 @@ private:
                            std::abs(proof.flow_y-mouth.throat.y)<1e-7){original_current=true;break;}
                 }
                 if(original_current&&!sealed&&stored.state!=OutletState::Unknown&&
-                   mouth.particle_route_certified){
+                   (mouth.particle_route_certified||!direction_ok)){
                     stamp={rev,local_epoch};
                     g21_downstream_pending_.erase(mouth_id);
                     g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
@@ -5298,7 +5457,7 @@ private:
                     const auto route=certify_spill_path(path->second,mouth.exit.y,rev,sample);
                     const auto birth=route==GeometryState::Free?
                         core_.probe_minimum_birth(mouth,rev,sample):route;
-                    reopen=route==GeometryState::Free&&birth==GeometryState::Free;
+                    reopen=direction_ok&&route==GeometryState::Free&&birth==GeometryState::Free;
                     if(reopen)++survey_reasons_["g21_sealed_mouth_reproved:"+mouth_id];
                     else ++survey_reasons_[route!=GeometryState::Free?
                         (route==GeometryState::Unknown?"g21_sealed_route_unknown:"+mouth_id:"g21_sealed_route_solid:"+mouth_id):
@@ -5310,10 +5469,15 @@ private:
                     const auto path_proof=certify_spill_path(path->second,mouth.exit.y,rev,sample);
                     const auto entrance=certify_line(mouth.throat,mouth.exit,rev,sample);
                     if(path_proof==GeometryState::Free&&entrance==GeometryState::Free){
+                        // A wet-only or failed directional receipt cannot
+                        // be promoted by the destination-name refresh.
+                        // A previously unproved birth needs its own SDF proof.
+                        const bool particle_ok=direction_ok&&(mouth.particle_route_certified||
+                            core_.probe_minimum_birth(mouth,rev,sample)==GeometryState::Free);
                         if(mouth.downstream_owner!=target||stored.state==OutletState::Unknown||reopen||
-                           !mouth.particle_route_certified){
+                           mouth.particle_route_certified!=particle_ok){
                             mouth.downstream_owner=target;
-                            mouth.particle_route_certified=true;
+                            mouth.particle_route_certified=particle_ok;
                             const std::string seal_reason=stored.seal_reason;
                             core_.recertify_opening(mouth);
                             if(sealed&&!reopen)core_.close_opening(mouth_id,seal_reason.c_str());
@@ -5400,6 +5564,9 @@ private:
                 if(!revision_changed &&
                    stored.state!=OutletState::Unknown)continue;
                 auto opening=stored.geometry;
+                const auto existing_path=spill_outlet_paths_.find(outlet_id);
+                if(existing_path==spill_outlet_paths_.end()||!g21_exterior_direction(existing_path->second))
+                    opening.particle_route_certified=false;
                 if(revision_changed &&
                    stored.state!=OutletState::Unknown &&
                    stored.state!=OutletState::Sealed){
@@ -5498,6 +5665,11 @@ private:
     std::map<G21OwnerTile,std::uint64_t> g21_owner_tile_epoch_;
     std::uint64_t g21_owner_epoch_=0,g21_downstream_epoch_=0;
     std::uint64_t g21_downstream_revision_=std::numeric_limits<std::uint64_t>::max();
+    struct G21TerminalRetry {
+        std::uint64_t revision=std::numeric_limits<std::uint64_t>::max(),epoch=0;
+        bool unknown=false;
+    };
+    std::map<Id,G21TerminalRetry> g21_terminal_retry_;
     std::map<Id,std::pair<std::uint64_t,std::uint64_t>> g21_downstream_checked_;
     std::set<Id> g21_dynamic_downstream_,g21_downstream_pending_;
     using R14Key=std::tuple<std::int32_t,std::int32_t,std::int32_t,

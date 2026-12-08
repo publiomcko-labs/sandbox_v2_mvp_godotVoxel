@@ -1,3 +1,8 @@
+## G21.1-R7 — correção focal do contrato direcional (2026-12-08)
+
+- Base 28c63e52cb1a5d5cbbc4e537337222fbd610bc3b, runtime histórico ca4da2d5e468fa543f7e1715963f5106ffaab54b. Baseline MSVC Action 48109182284 job 147629173417 PASS, artefato 16190057764: negativo 261 pontos FAIL, histórico 473 pontos PASS; 9 tentativas, 36 vetos, zero SDF, 123458 L limite. GCC preflight falhou por política de execução; novo workflow usa MSYS2 e mesmos inputs. Nenhuma GPU.
+- Patch focal: direção compartilhada em instalação/refresh/remap; controle hidráulico separado, retenção preservada; tentativa local limitada com prova SDF, receptor, nascimento e pose, sem inventar terreno. [Relatório](diagnostics/G21_R7_DIRECTION_CONTRACT.md). Candidato deve passar focal GCC/MSVC e Core existente. Não promover antes dos recibos; teste real de descarga permanece pendente. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — avaliação do veto terminal da captura real (2026-12-08)
 
 - HEAD observado `2f310c16c33802ec1f87812792cd438b910e97bb`. [Action 48098639997](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48098639997) SUCCESS 3/3. Conferidos o ZIP e o traço bruto da captura, com as 36 posições recusadas por `TERMINAL_DIRECTION` e ocupação aprovada em todas. A boca impôs 123.458 L de retenção a B com 153.852 L armazenados. A crista tem evidência hidráulica local e seção positiva, com o nascimento ainda sem prova. Os campos `minimum_birth=0` e `particle_route_certified=1` precisam de significados e provas compatíveis com o caminho de remapeamento. O gate oficial segue FAIL. [Recibos](diagnostics/G21_R7_LIVE_48098639997/REVIEW.md).
