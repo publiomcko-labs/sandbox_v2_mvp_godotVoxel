@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 48042719662](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48042719662) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48042719662.md). Runtime 89603b8f4553f4b3387cff0002f27740a557eb03; identidade e hashes no relatório.
+**Conclusão:** Sem saída fora do par comprovada após 600 s adicionais. Houve progresso; resultado físico inconclusivo quanto à contenção final.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## Human37 prolongado — reutilização dos nove resultados CPU, retomada pré-Native (2026-12-08)
 
 - [Action 48035326675](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48035326675), tentativa 1, SHA `89603b8f4553f4b3387cff0002f27740a557eb03`: Core PASS 7/7 (causal-gcc 147370503557, causal-msvc 147370503343, gcc 147377230981, msvc 147377231023, integrated-differential 147377231027, capacity-differential 147377231040, previous-support 147377231099); estrutural PASS 2/2 (real-limit-gcc 147370503440, real-limit-msvc 147370502992). Todos status completed, conclusion success e head_sha exato. Core-verified 147391162117 e report 147391401503 FAIL por Git dubious ownership: diretório de serviço de rede e usuário interativo distintos. Native e diagnostic SKIPPED. Zero sessões GPU.
