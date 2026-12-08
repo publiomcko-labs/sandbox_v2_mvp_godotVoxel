@@ -1,0 +1,11 @@
+{
+  "schema": "g21.r7.direction.historical-path.v1",
+  "artifact_id": 16178756563,
+  "artifact_sha256": "c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4",
+  "file": "candidate-10x/20261208-142303-747/rpl2-2026-12-08 14-44-41.json",
+  "mouth": "rpl:basin:112:overflow:0",
+  "points": 473,
+  "representation": "zlib+base64 of compact UTF-8 JSON array of the original rounded Vector3 coordinates parsed as doubles; no interpolation",
+  "decoded_sha256": "21a2a5df064fa312d14339a0797fe609d63ee3cb0e940dd9fb6662bd65916ae5",
+  "payload": "eNp92FFyYjkMhtENZVKWbEtmLV3Z/zaanhoycEOfvP6lHB4uHyS/fkWszxjr9vFPfFaPedsfe3ye03H7+vh3HX3TunmbvIU7P29w7+vmbfKW7qF76B66h27TbbpNt+kW3aJbdIvuprvpbrqb7qK76C66i+6kO+m+WSu1Tt6Gbptu0226TbfoFt2iW3Q33U13093P7o8n52Udus3WbdJNukk36AbdoBt0B91Bd9AdcPPNJ47X9f3kvF2Lt5O3dCfdSXfSnXSTbtJNukk36AbdeHZ/PDkva/J26PbQPXQP3UO36Tbdptt0i27RLbpFd9PddDfdTXfRXXQX3UV30p10J91JN+km3aSbdINu0A26QXfQHXQH3QE32Ktgr4K9CvYq2Ktgr96u3/V+t46j21G8pTv+7q7b5+3v7p+1eDt5S/fQPXQP3UO36faz+/rkXNeh28snznWl23SbbtEtukW36G66m+6mu+kuum/WpyfnzRq6raPbolt0i+6mu+luupvuorvoLrqL7qQ76U66k27STbpJN+kG3aAbdIPuoDvoDrrPnzjrx3v/ZU3eDt1OupPupDvpJt2km3STbtANukE36A66g+6gO+CO67e+67p5m7yle+geuofuodt0m27TbbpFt+gW3aK76W66m+6mu+guuovuojvpTrqT7qSbdJNu0k26QTfoBt2gO+gOuoMuejVu6tWfdfM2eUv30D10D91Dt+k23abbdItu0S26Zfeynv//dn6/Fm8nb+keuofuoXvoNt2m23SbbtEtukW36G66m+6mu+kuuovuorvoTrqT7qQ76SbdpJt0k27QDbpBN+gOuoPuoKteNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eNXvV7FWzV81eFXtV7FWxV8VeFXtV7FWxV8VeFXtV7FWxV8VeFXtV7FWxV8VeFXtV7FWxV8VeFXtV7FWxV8Ve1Uuvrv/9uKybt8lbuovuorvoLrqT7qQ76U66STfpJt2kG3SDbtANuoPuoDvoDrjnx38/LuvmbfKW7qF76B66h27TbbpNt+kW3aJbdIvuprvpbrqb7qL7Zv2u99t18jZ0m3STbtJNukE36AbdoDvoDrqD7oC7n771vV2Lt5O3dA/dQ/fQPXSbbtNtuk236Bbdolt0N91Nd9PddBfdRXfRXXQn3Ul30p10k27STbpJN+gG3aAbdAfdQXfQVa8We7XYq8VeLfZqvfZqn31Z7y9rPta7cv3NI+uxxu7LmnH+G+dtzetLvv881vs3mcu67m+zx7rj8qJuu1Y81jmuL+r+3WZ9ff0G97qOUA=="
+}
