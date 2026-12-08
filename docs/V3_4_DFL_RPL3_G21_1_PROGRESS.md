@@ -1,3 +1,8 @@
+## G21.1-R7 — checkpoint Native/GPU real
+
+- Action [48078416320](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48078416320); orquestração `69646d2815026185a06421b23eea46e471b56da3`; fonte/harness fixos `ca4da2d5e468fa543f7e1715963f5106ffaab54b`; CPU 48060392342. Diff orquestração vs fonte: somente workflow de retomada e dois docs. Estados observados: core-verified 147519518142 completed/success; native-windows 147519714975 in_progress/PENDING. Artefatos até a consulta: g21-cpu-qualification-receipt 16176026896. 
+- Verificar os quatro jobs e relatório automático ao término; avaliar o marcador negotiated_boundary e contadores da série, contra 48042719662. O relatório padrão permanece inalterado, sem adendo automático de comparação R7; usar série/F9 e relatório para a avaliação posterior. Não repetir CPU ou Native válido em caso de falha posterior. Nenhum PASS físico presumido. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — Native/GPU real autorizado (2026-12-08)
 
 - Candidato imutável ca4da2d5e468fa543f7e1715963f5106ffaab54b. CPU composto 48060392342 SUCCESS 8/8; revalidar os oito IDs, SHA, tentativa e status, mais identidade/digest do recibo histórico 16167511509. Sem repetir CPU. Reutilizar pipeline g21-human-prolonged-resume.yml comprovado por 48042719662. Novo Native obrigatório devido aos quatro arquivos de runtime R7 alterados frente ao baseline 89603b8f; verificar diff exato e harness/fixture oficial intactos. Host MSVC DESKTOP-SAFGO15, hashes DLL/Godot/API, parse, sessão interativa isolada, artifact do mesmo run.
