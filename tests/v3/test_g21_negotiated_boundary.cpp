@@ -105,8 +105,74 @@ struct G21RuntimeFixture {
             if(blocked)d=std::min(d,std::abs(p.x-.1875)-.035);
             return d;
         };
-        for(int n=0;n<100;++n)w.g21_process_physical_links(.05,7,sdf);
+        constexpr double dt=.05;
+        constexpr int original_ticks=100, max_ticks=200;
+        // Preserve the original 5s observation, then allow up to 10s.
+        // Only a measured positive section and accumulated demand may
+        // explain the old failure. No change to solver or geometry.
+        const double initial_delta=std::abs(w.core_.reservoir("A").head()-
+            w.core_.reservoir("B").head());
+        double accumulated=0,initial_rate=0,initial_area=0;
+        int first_litre_tick=0;
+        for(int n=1;n<=max_ticks;++n){
+            const auto pre_a=w.core_.reservoir("A").litres;
+            const auto pre_b=w.core_.reservoir("B").litres;
+            const double head_a=w.core_.reservoir("A").head();
+            const double head_b=w.core_.reservoir("B").head();
+            w.g21_process_physical_links(dt,7,sdf);
+            const auto& live=w.g21_physical_links_.begin()->second;
+            const Litres moved=add_exact(live.a_to_b,live.b_to_a);
+            const double rate=.62*live.area*std::sqrt(2*gravity_mps2*std::abs(head_a-head_b))*1000.;
+            if(n==1){initial_rate=rate;initial_area=live.area;}
+            if(!first_litre_tick)accumulated+=rate*dt;
+            const bool first=moved>0&&!first_litre_tick;
+            if(first)first_litre_tick=n;
+            if(n==1||n==original_ticks||n==max_ticks||first){
+                std::cerr<<"G21_NEGOTIATED_FLOW_TRACE solid="<<blocked<<" unknown="<<unknown
+                    <<" reverse="<<reverse<<" tick="<<n<<" state="<<live.state
+                    <<" head_a="<<head_a<<" head_b="<<head_b<<" area="<<live.area
+                    <<" rate_lps="<<rate<<" residual="<<live.residual
+                    <<" accumulated_until_first="<<accumulated<<" ab="<<live.a_to_b
+                    <<" ba="<<live.b_to_a<<" probes="<<live.probes<<"\n";
+            }
+            assert(w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty());
+            if(blocked||unknown){
+                assert(moved==0&&w.core_.reservoir("A").litres==before_a&&
+                    w.core_.reservoir("B").litres==before_b);
+                continue;
+            }
+            assert(reverse?live.a_to_b==0:live.b_to_a==0);
+            if(!first_litre_tick){
+                assert(live.area>0&&live.state=="WET_FRACTIONAL_FLOW");
+                assert(std::abs(live.residual-accumulated)<1e-8);
+                assert(accumulated<1.0&&w.core_.reservoir("A").litres==pre_a&&
+                    w.core_.reservoir("B").litres==pre_b);
+            }else if(first){
+                assert(accumulated>=1.0&&accumulated-rate*dt<1.0&&moved==1);
+                assert(std::abs(live.residual-(accumulated-1.0))<1e-8);
+            }
+            if(n==original_ticks){
+                // Quantitatively reproduce the 5s shortfall, not merely
+                // relax the original assertion or increase the rate.
+                const double common=.5*20./70.;
+                const double radius=.2*(common*.5-r14::g20_cut_margin);
+                const double expected_area=.6*radius*radius;
+                const double expected_rate=.62*expected_area*std::sqrt(2*gravity_mps2*initial_delta)*1000.;
+                assert(std::abs(initial_area-expected_area)<1e-9);
+                assert(std::abs(initial_rate-expected_rate)<1e-8);
+                assert(moved==0&&live.residual>0&&live.residual<1.0);
+                assert(std::abs(live.residual-expected_rate*dt*original_ticks)<1e-8);
+                std::cout<<"G21_NEGOTIATED_FRACTIONAL_SHORTFALL_PASS reverse="<<reverse
+                    <<" rate_lps="<<initial_rate<<" residual_5s="<<live.residual<<"\n";
+            }
+        }
         const auto& link=w.g21_physical_links_.begin()->second;
+        if(!blocked&&!unknown){
+            const int expected_tick=static_cast<int>(std::ceil(1.0/(initial_rate*dt)));
+            assert(first_litre_tick==expected_tick&&first_litre_tick>original_ticks&&first_litre_tick<=max_ticks);
+            std::cout<<"G21_NEGOTIATED_FIRST_LITRE_PASS reverse="<<reverse
+                <<" tick="<<first_litre_tick<<" expected_tick="<<expected_tick<<"\n";
+        }
         assert(w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty());
         if(blocked||unknown){
             assert(link.a_to_b==0&&link.b_to_a==0&&
@@ -135,6 +201,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(){
+    std::cout<<std::unitbuf;
     if(!G21RuntimeFixture::clearance(false)||!G21RuntimeFixture::clearance(true)||
        !G21RuntimeFixture::flow(false,false,false)||!G21RuntimeFixture::flow(false,false,true)||
        !G21RuntimeFixture::flow(true,false,false)||!G21RuntimeFixture::flow(false,true,false)||

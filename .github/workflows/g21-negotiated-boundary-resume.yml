@@ -1,0 +1,242 @@
+name: G21 R7 negotiated boundary focal and CPU continuation
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-negotiated-boundary-resume.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reuse-receipt:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R7_PREVIOUS_SHA: 'baa8958a99edd7af6cd357329ddf325a74e79552'
+    steps:
+      - name: Verify exact source identity and completed historical checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $api = "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
+          $compare = Invoke-RestMethod -Headers $headers -Uri "$api/compare/$env:R7_PREVIOUS_SHA...$env:GITHUB_SHA"
+          if ($compare.status -ne 'ahead' -or $compare.merge_base_commit.sha -ne $env:R7_PREVIOUS_SHA) { throw 'Invalid R7 ancestry' }
+          $allowed = @('tests/v3/test_g21_negotiated_boundary.cpp','.github/workflows/g21-negotiated-boundary-resume.yml','docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md','docs/V3_4_DFL_RPL3_G21_1_PROGRESS.md')
+          $changed = @($compare.files | ForEach-Object { $_.filename })
+          if ($changed.Count -ne $allowed.Count -or @($changed | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw "Unexpected changed files: $changed" }
+          foreach ($f in $compare.files) {
+            if ($f.status -notin @('added','modified') -or $f.previous_filename) { throw 'Unexpected file change kind' }
+          }
+          $receipts = @()
+          foreach ($runId in @(48052903446,48052903319)) {
+            $run = Invoke-RestMethod -Headers $headers -Uri "$api/actions/runs/$runId"
+            $core = $runId -eq 48052903446
+            $expectedConclusion = if ($core) { 'failure' } else { 'success' }
+            $expectedPath = if ($core) { '.github/workflows/g21-relay-core.yml' } else { '.github/workflows/g21-existing-owner-diagnostic.yml' }
+            if ($run.head_sha -ne $env:R7_PREVIOUS_SHA -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne $expectedConclusion -or $run.run_attempt -ne 1 -or $run.path -ne $expectedPath) { throw "Invalid historical run $runId" }
+            $jobs = (Invoke-RestMethod -Headers $headers -Uri "$api/actions/runs/$runId/attempts/1/jobs?per_page=100").jobs
+            if ($core) {
+              $expected = @{ 'causal-gcc'=147430903528; 'causal-msvc'=147430904165 }
+              if ($jobs.Count -ne 7 -or @($jobs | Where-Object { $_.name -notin $expected.Keys -and $_.conclusion -ne 'skipped' }).Count -ne 0) { throw 'Unexpected prior core job states' }
+              $markers = @('G21_MICRO_PUBLICATION_PASS','G21_WET_ROUTE_DISCRIMINANTS_PASS','G21_HORIZONTAL_FRONTIER_PASS','G21_LOCAL_PRIORITY_PASS')
+            } else {
+              $expected = @{ 'real-limit-gcc'=147430902633; 'real-limit-msvc'=147430902204 }
+              if ($jobs.Count -ne 2) { throw 'Unexpected structural job count' }
+              $markers = @('G21_EXISTING_NODE_LIMIT')
+            }
+            foreach ($name in $expected.Keys) {
+              $j = @($jobs | Where-Object { $_.name -eq $name })
+              if ($j.Count -ne 1 -or $j[0].id -ne $expected[$name] -or $j[0].head_sha -ne $env:R7_PREVIOUS_SHA -or $j[0].status -ne 'completed' -or $j[0].conclusion -ne $expectedConclusion) { throw "Invalid job identity $name" }
+              $jobId = $j[0].id
+              $response = Invoke-WebRequest -Headers $headers -Uri "$api/actions/jobs/$jobId/logs"
+              $log = if ($response.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($response.Content) } else { [string]$response.Content }
+              foreach ($marker in $markers) {
+                $pattern = '(?m)^\d{4}-\d{2}-\d{2}T\S+Z\s+' + [regex]::Escape($marker) + '(?:\s|$)'
+                if ($log -notmatch $pattern) { throw "Missing actual output $marker in $jobId" }
+              }
+              if ($core -and $log -notmatch '(?m)^\d{4}-\d{2}-\d{2}T\S+Z\s+Assertion failed: reverse\?') { throw "Unexpected prior causal failure $jobId" }
+              if (-not $core -and $log -notmatch 'G21_EXISTING_NODE_LIMIT[^\r\n]+advanced=1 ledger=1') { throw "Missing structural proof $jobId" }
+              $receipts += [ordered]@{ run_id=$runId; job_id=$jobId; job=$name; conclusion=$j[0].conclusion; sha=$j[0].head_sha; observed_pass_markers=$markers }
+              Write-Host "REUSED $name $jobId markers=$($markers -join ',')"
+            }
+          }
+          [ordered]@{ source_sha=$env:GITHUB_SHA; previous_sha=$env:R7_PREVIOUS_SHA; changed_files=$changed; receipts=$receipts } | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 r7-reuse-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g21-r7-reuse-receipt
+          path: r7-reuse-receipt.json
+          if-no-files-found: error
+  boundary-gcc:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_negotiated_boundary.cpp -o /tmp/g21-boundary
+          /tmp/g21-boundary
+  boundary-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_negotiated_boundary.cpp /Fe:g21-boundary.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          g21-boundary.exe
+
+  gcc:
+    needs: [boundary-gcc, boundary-msvc, reuse-receipt]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          for t in test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14; do
+            g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+  msvc:
+    needs: [boundary-gcc, boundary-msvc, reuse-receipt]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          setlocal EnableDelayedExpansion
+          for %%T in (test_g21_relay test_rpl0_core test_rpl1_motion test_rpl2_basins test_g20_capacity_runtime test_g20_contact test_g20_cut_geometry test_g20_multiple_mouths test_g20_partition_runtime test_g20_vertical_search test_g20_virtual_flow test_g20_halo_demand test_rpl3_g20_history_transfer test_rpl3_merge_split test_rpl3_r14_coalesce test_rpl3_cold test_rpl3_edit test_rpl3_r14_channel_motion test_rpl3_r14_incremental test_rpl3_r14) do (
+            cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if not "!errorlevel!"=="0" exit /b 1
+            %%T.exe
+            if not "!errorlevel!"=="0" exit /b 1
+          )
+
+  capacity-differential:
+    needs: [boundary-gcc, boundary-msvc, reuse-receipt]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e313ecfd5eac2963269d91a906c0f6db5d5f2b6
+          path: g19-baseline
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - name: Compare identical SDF, inlet schedule and 640 ticks on one host
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g19-baseline/native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g19-compare
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_capacity.cpp -o /tmp/g20-compare
+          echo G19_BASELINE_6e313ecf
+          /tmp/g19-compare
+          echo G20_CANDIDATE
+          /tmp/g20-compare
+
+  integrated-differential:
+    needs: [boundary-gcc, boundary-msvc, reuse-receipt]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 79f260bef39a2930ed168a50355e685c2cca0e37
+          path: g20-2-baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: b1a0b084806698b2322b35457fac900c8e97c922
+          path: g20-3-baseline
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - name: Same host compiler and fixture, three paired rounds
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-2-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-2
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I g20-3-baseline/native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/g20-3
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/benchmark_g20_integrated.cpp -o /tmp/candidate
+          for round in 1 2 3; do
+            for name in g20-2 g20-3 candidate; do
+              echo "ROUND=$round VERSION=$name"
+              "/tmp/$name" 2
+              "/tmp/$name" 2 motion
+            done
+            echo "ROUND=$round VERSION=g20-2-default"
+            /tmp/g20-2 5
+          done
+
+  previous-support:
+    needs: [boundary-gcc, boundary-msvc, reuse-receipt]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      # Exact historical archive checkout also works on a host where
+      # actions/checkout cannot find Git before MSYS2 is installed.
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+          path: previous-support-baseline
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - name: Verify the same off-centre test fails specifically on prior motion
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$GITHUB_WORKSPACE")"
+          test -f previous-support-baseline/native/src/fluids/rpl1_motion.hpp
+          if [ -d .git ]; then test "$(git rev-parse HEAD)" = "$GITHUB_SHA"; fi
+          if [ -d previous-support-baseline/.git ]; then
+            test "$(git -C previous-support-baseline rev-parse HEAD)" = 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+          fi
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I previous-support-baseline/native/src tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
+          set +e
+          /tmp/previous-motion >/tmp/previous.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/previous.log
+          test "$status" -ne 0
+          grep 'G20_OFFCENTRE_SUPPORT_DIAG' /tmp/previous.log
+          grep -i 'assertion.*after.position_m.x' /tmp/previous.log
+          if grep -q 'G20_OFFCENTRE_SUPPORT_PASS' /tmp/previous.log; then exit 1; fi
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl1_motion.cpp -o /tmp/current-motion
+          /tmp/current-motion | tee /tmp/current.log
+          grep G20_OFFCENTRE_SUPPORT_PASS /tmp/current.log
+          echo G20_OFFCENTRE_DIFFERENTIAL_PASS
