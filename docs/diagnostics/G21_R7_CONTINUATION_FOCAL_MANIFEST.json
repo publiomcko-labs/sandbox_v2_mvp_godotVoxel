@@ -1,0 +1,56 @@
+{
+  "schema": "g21.r7.continuation.focal.review.v1",
+  "runtime_sha": "e3d7646b04bfa399f058a23d1a0733ab750143a2",
+  "orchestration_sha": "5d8d3fc069db7642fe0b5439f928c20d5b290d0b",
+  "action": 48133612606,
+  "job": 147716078723,
+  "runner": "DESKTOP-SAFGO15",
+  "compiler": "MSVC",
+  "raw_artifact": {
+    "id": 16198152549,
+    "sha256": "3ded087ad34cf01235b47713b6dee5bffd55c83c160566c9ef91aef7fd2664d4"
+  },
+  "native_artifact": {
+    "id": 16195522560,
+    "sha256": "eb5e22be12d73817fd7ce81f5ff5e832ac5a00787e61f08bed24607866218f90",
+    "dll_sha256": "07998a5941c8e60c610d789d890102dbb1d5abe4cabda408a2cb50ffdfe5031e"
+  },
+  "focal_artifact": {
+    "id": 16202055467,
+    "sha256": "7acdee7e91315434ca35d28a10bec49aaeae542f16613e665334d0b308f38400",
+    "files_sha256": {
+      "hashes.json": "a5e60267770ecb7f9115c59d19ffde127d59d87d50fc2b4cc98210b71537d547",
+      "identity.json": "82f83dcecbb359e77cca67f7235c9c859f0e808bef2db4dc6d891c328380f55d",
+      "edits.json": "d56436562dc401a3499930315448339329102ada8b303e9c0673ca3bbb298b9c",
+      "grid.txt": "00bc06ef219c376e2ad8069e809f74945986bc11070cb958e1e520293f39e948",
+      "input.json": "940707fa64be5b38af9615e4cd9fe3f93fda12cddd17a3b2ad51976bb46a8b2d",
+      "overlay.py": "83aed617bb7b83197e862476cc3c074f70059a9d6ac980ff5776ae5e7dc78af0",
+      "real_input.hpp": "86f121aa429be47a3ad64fe5dfce830e0bf442b8925fc41c0f46090bfbfdf849",
+      "probe-input.json": "438bb40c437aa59120b4b22eea9161f03d85d2cd09576c6feea3ea9e6e846b28",
+      "terrain-exit.txt": "e55345d926070b05d1e657f49e69d726f94d6da017a785a548141e81229373a6",
+      "terrain-stderr.txt": "0fa0e81753763120cb0a1afca57581993073989d76dd2a7bf3d6ca8308b69947",
+      "terrain-stdout.txt": "e52e234654754ffeb4f8963c2cb9959d88a0ed494972fb267f71a9b9f61ab139",
+      "terrain.json": "4b22cc57bfb3cdd11a9246fc3126fc3e60a3528dbe138c54d0aa81de4943cb73",
+      "trace.txt": "fd85e3be76078fc09a4d430baa8729328654cf5b54987480e2851b73b277ccc4"
+    }
+  },
+  "headless": {
+    "exit_code": -1073741819,
+    "accepted_edits": 37,
+    "revision": 37,
+    "sim_s": 0,
+    "known_corners": 726,
+    "unknown_corners": 0,
+    "matched_floor_witnesses": 10,
+    "max_error_m": 0.0000030109149615764608,
+    "warning": "LOD cascade errors and nonzero exit after evidence written"
+  },
+  "first_attempt": {
+    "action": 48133238208,
+    "artifact": 16199153572,
+    "sha256": "a537062355a64e8ae638e8c33fc42cfc35b92effa702a409221af5e1bc51ea82",
+    "terrain": "invalid world ID",
+    "controlled_retry": "PASS"
+  },
+  "decision": "HOLD_ORCHESTRATOR_REVIEW"
+}
