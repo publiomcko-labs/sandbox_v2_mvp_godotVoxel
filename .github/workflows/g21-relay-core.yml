@@ -5,17 +5,24 @@ on:
     paths:
       - '.github/workflows/g21-relay-core.yml'
       - '.github/workflows/g21-relay-rev7.yml'
-      - '.github/workflows/g21-human-prolonged.yml'
       - 'native/src/fluids/*.hpp'
       - 'tests/v3/**'
       - 'native/src/v3_world_session.cpp'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      g21_campaign:
+        type: boolean
+        default: false
+        description: Called by the exact-SHA Human37 campaign
 permissions:
   contents: read
 jobs:
   # test_g21_micro_passage.cpp is a superseded surcharge diagnostic (G21SurchargeWork), not a relay regression.
   # Preserve its source/history; test_g21_relay and test_g21_micro_publication cover current contracts.
   causal-gcc:
+    # This one explicit migration push is qualified by the reusable calls.
+    if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 30
     steps:
@@ -37,6 +44,8 @@ jobs:
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_local_priority.cpp -o /tmp/g21-local
           /tmp/g21-local
   causal-msvc:
+    # This one explicit migration push is qualified by the reusable calls.
+    if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
     steps:

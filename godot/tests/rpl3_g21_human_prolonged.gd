@@ -39,9 +39,12 @@ func _checkpoint(s:Dictionary,phase:String)->void:
 func _xz(p:Vector3)->Vector2:
     return Vector2(p.x,p.z)
 
-func _select_target(s:Dictionary)->Dictionary:
+func _remember_sources(s:Dictionary)->void:
     for o:Dictionary in s.get("openings",[]):
         source_history[String(o.get("id",""))]=String(o.get("source",""))
+
+func _select_target(s:Dictionary)->Dictionary:
+    _remember_sources(s)
     var best:Dictionary={}
     var best_score:float=-INF
     var second:float=-INF
@@ -101,6 +104,7 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool,excluded:Arra
     var cut:Dictionary=owner.get("g20_cut",{})
     if not bool(cut.get("physical_sill",false)) or not bool(cut.get("bracket_refined",false)) or not owner.has("g21_effective_external_sill_m"):
         return {}
+    var best:Dictionary={}
     for o:Dictionary in s.get("openings",[]):
         if String(o.get("source",""))!=id or int(o.get("revision",-1))!=37:
             continue
@@ -117,6 +121,8 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool,excluded:Arra
             if absf(float(proof.get("flow_area_m2",0))-float(o.get("certified_area_m2",0)))>EPS or absf(float(proof.get("flow_y_m",INF))-float(o.get("physical_mouth_y",0)))>EPS:
                 continue
             var receiver:String=String(proof.get("receiving_owner",""))
+            if not excluded.is_empty() and (String(o.get("hydraulic_class",""))!="RESERVOIR_LINK" or String(o.get("downstream_owner",""))!=receiver):
+                continue
             var downstream:Dictionary={}
             if receiver==id or (not excluded.is_empty() and (receiver.is_empty() or excluded.has(receiver))):
                 continue
@@ -164,10 +170,11 @@ func _external_receipt(s:Dictionary,owner:Dictionary,detailed:bool,excluded:Arra
                         path_match=true
                 if not path_match:
                     continue
-            return {"owner":id,"mouth":String(o["id"]),"sill_m":sill,"revision":37,
-                "proof":proof,"opening":o,"receiver":receiver,"receiver_head_m":downstream.get("head_m",null),
-                "receiver_receipt_at_detection":downstream.get("received_from_outlet_litres",{}).get(o["id"],0)}
-    return {}
+            if best.is_empty() or sill<float(best["sill_m"]):
+                best={"owner":id,"mouth":String(o["id"]),"sill_m":sill,"revision":37,
+                    "proof":proof,"opening":o,"receiver":receiver,"receiver_head_m":downstream.get("head_m",null),
+                    "receiver_receipt_at_detection":downstream.get("received_from_outlet_litres",{}).get(o["id"],0)}
+    return best
 
 # Observe both independently measured owners, including historic inlet
 # provenance. A geometric neighbor alone is not enough to label the pair.
@@ -241,6 +248,7 @@ func _outside_pair_receipt(s:Dictionary,target:Dictionary,detailed:bool)->Dictio
     if peer.is_empty():
         return {}
     var excluded:Array[String]=[String(target["id"]),String(peer["id"])]
+    var best:Dictionary={}
     for candidate:Dictionary in [target,peer]:
         var receipt:Dictionary=_external_receipt(s,candidate,detailed,excluded)
         if receipt.is_empty():
@@ -250,8 +258,9 @@ func _outside_pair_receipt(s:Dictionary,target:Dictionary,detailed:bool)->Dictio
             continue
         if String(opening.get("downstream_owner",""))!=String(receipt.get("receiver","")):
             continue
-        return receipt
-    return {}
+        if best.is_empty() or float(receipt["sill_m"])<float(best["sill_m"]):
+            best=receipt
+    return best
 
 func _pair_owner(b:Dictionary)->Dictionary:
     if b.is_empty():
@@ -266,7 +275,8 @@ func _pair_owner(b:Dictionary)->Dictionary:
         "relay_attempts":b.get("relay_attempts"),"relay_sdf_queries":b.get("relay_sdf_queries"),
         "sill_m":b.get("g21_effective_external_sill_m"),"dirty":b.get("geometry_dirty"),
         "revision":b.get("revision"),"generation":b.get("surface_generation"),
-        "cut":b.get("g20_cut",{}),"independent_investigation":b.get("g21_independent_investigation",{})}
+        "cut":b.get("g20_cut",{}),"independent_investigation":b.get("g21_independent_investigation",{}),
+        "sill_candidates":b.get("r14_sill_candidates",[])}
 
 func _pair_snapshot(s:Dictionary,target:Dictionary)->Dictionary:
     var peer:Dictionary=_select_peer(s,target)
@@ -276,6 +286,12 @@ func _pair_snapshot(s:Dictionary,target:Dictionary)->Dictionary:
         pair_seen_ids[tid]="B"
     if not pid.is_empty():
         pair_seen_ids[pid]="C"
+    # Preserve historical source identity even if the mouth retired before
+    # the diagnostic boundary; absent counters remain absent.
+    for route:Variant in source_history:
+        var src:String=String(source_history[route])
+        if pair_seen_ids.has(src):
+            pair_route_owners[route]=src
     var mouths:Array=[]
     for o:Dictionary in s.get("openings",[]):
         var oid:String=String(o.get("id",""))
@@ -491,6 +507,7 @@ func _run()->void:
         report["edits"].append({"p":where,"revision":runtime.last_revision,"radius_m":1.5,"add":false})
         report["human_timing"].append({"revision":i+1,"scheduled_usec":scheduled,
             "actual_usec":Time.get_ticks_usec()-start,"sim_s":s.get("g20_simulated_seconds",0)})
+        _remember_sources(s)
         _human_sample(s,"original")
         if not bool(s.get("ledger_exact",false)):
             _finish("G21_HUMAN_LEDGER",7)
@@ -506,6 +523,7 @@ func _run()->void:
             _finish("G21_HUMAN_LEDGER",7)
             return
         if sim>=next_sample or sim>=282.75-0.0001:
+            _remember_sources(s)
             original=_human_sample(s,"original")
             next_sample=sim+1.0
         if sim>=282.75-0.0001:

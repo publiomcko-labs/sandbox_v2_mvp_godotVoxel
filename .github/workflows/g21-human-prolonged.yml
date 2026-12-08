@@ -10,58 +10,69 @@ concurrency:
   group: g21-relay-rev7
   cancel-in-progress: false
 jobs:
+  # Reuse the actual qualification workflows on this immutable commit.
+  # The service-side needs graph releases CPU runners before allocating
+  # the verification job. No polling for tests while holding a runner.
+  cpu-core:
+    name: cpu-core
+    uses: ./.github/workflows/g21-relay-core.yml
+    with:
+      g21_campaign: true
+  cpu-structural:
+    name: cpu-structural
+    uses: ./.github/workflows/g21-existing-owner-diagnostic.yml
+    with:
+      g21_campaign: true
   core-verified:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    needs: [cpu-core, cpu-structural]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Require exact consolidated Core and full-node diagnostic
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
+          CORE_RESULT: ${{ needs.cpu-core.result }}
+          STRUCTURAL_RESULT: ${{ needs.cpu-structural.result }}
+        shell: pwsh
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          for workflow in g21-relay-core.yml g21-existing-owner-diagnostic.yml; do
-            # Require the SAME immutable commit, branch and workflow. No
-            # historical result, latest-branch lookup or source-only waiver.
-            id=""
-            for attempt in $(seq 1 180); do
-              if [ -z "$id" ]; then
-                id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$GITHUB_SHA&branch=exp%2Fv3-reservoir-parcels&per_page=30" --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'" and .head_branch == "exp/v3-reservoir-parcels" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.id) | last | .id // empty')"
-              fi
-              if [ -n "$id" ]; then
-                read -r sha status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.status,(.conclusion // "pending")] | @tsv')
-                test "$sha" = "$GITHUB_SHA"
-                if [ "$status" = completed ]; then
-                  test "$conclusion" = success
-                  if [ "$workflow" = g21-relay-core.yml ]; then
-                    expected='["capacity-differential","causal-gcc","causal-msvc","gcc","integrated-differential","msvc","previous-support"]'
-                  else
-                    expected='["real-limit-gcc","real-limit-msvc"]'
-                  fi
-                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" | jq -e --argjson expected "$expected" --arg sha "$GITHUB_SHA" '([.jobs[] | .name] | sort) == $expected and all(.jobs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")'
-                  echo "CORE_EXACT_PASS $workflow $id $sha"
-                  break
-                fi
-              fi
-              test "$attempt" != 180
-              sleep 10
-            done
-          done
+          $ErrorActionPreference='Stop'
+          if($env:CORE_RESULT -ne 'success' -or $env:STRUCTURAL_RESULT -ne 'success'){throw 'CPU dependency failed'}
+          $sha=(git rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Campaign checkout mismatch'}
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Campaign branch mismatch'}
+          $base="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod -Uri $base -Headers $headers
+          if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or [int]$run.run_attempt -ne [int]$env:GITHUB_RUN_ATTEMPT -or ($run.path -split '@')[0] -ne '.github/workflows/g21-human-prolonged.yml'){throw 'Campaign run identity mismatch'}
+          $expected=@('cpu-core / capacity-differential','cpu-core / causal-gcc','cpu-core / causal-msvc','cpu-core / gcc','cpu-core / integrated-differential','cpu-core / msvc','cpu-core / previous-support','cpu-structural / real-limit-gcc','cpu-structural / real-limit-msvc')
+          $response=Invoke-RestMethod -Uri "$base/attempts/$env:GITHUB_RUN_ATTEMPT/jobs?per_page=100" -Headers $headers
+          if($response.total_count -gt 100){throw 'Unexpected job pagination'}
+          $cpu=@($response.jobs | Where-Object { $_.name -like 'cpu-core / *' -or $_.name -like 'cpu-structural / *' })
+          if($cpu.Count -ne $expected.Count -or @(Compare-Object ($expected | Sort-Object) ($cpu.name | Sort-Object)).Count -ne 0){throw "Unexpected CPU job set: $($cpu.name -join ', ')"}
+          foreach($job in $cpu){
+            if($job.head_sha -ne $sha -or $job.status -ne 'completed' -or $job.conclusion -ne 'success'){throw "CPU gate failed: $($job.name) $($job.head_sha) $($job.status) $($job.conclusion)"}
+            Write-Host "CORE_EXACT_PASS $($job.name) $($job.id) $sha"
+          }
 
   native-windows:
     needs: core-verified
-    runs-on: windows-2022
-    timeout-minutes: 50
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 90
     outputs:
       artifact_id: ${{ steps.native-upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+      - name: Require previously qualified MSVC host
+        shell: pwsh
+        run: |
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw "Unqualified MSVC host: $env:RUNNER_NAME"}
+      - uses: ilammy/msvc-dev-cmd@v1
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           version: "0.13.9"
@@ -189,8 +200,8 @@ jobs:
   report:
     needs: [diagnostic, native-windows]
     if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read
@@ -203,40 +214,62 @@ jobs:
         with:
           name: g21-human-prolonged-evidence
           path: evidence
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
       - name: Produce diagnostic report and preserve official gate
         env:
           DIAG_JOB_RESULT: ${{ needs.diagnostic.result }}
           NATIVE_JOB_RESULT: ${{ needs.native-windows.result }}
+        shell: pwsh
         run: |
-          python3 scripts/g21-human-prolonged-report.py evidence
-          cat diagnostic-report.md >> "$GITHUB_STEP_SUMMARY"
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Report Python install failed'}
+          uv run --no-project --python 3.12 python scripts/g21-human-prolonged-report.py evidence
+          if($LASTEXITCODE -ne 0){throw 'Report generation failed'}
+          Get-Content -Raw -Encoding UTF8 diagnostic-report.md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: g21-human-prolonged-report
           retention-days: 30
           path: diagnostic-report.md
       - name: Publish report and update handoff without modifying runtime
+        shell: pwsh
         run: |
-          set -euo pipefail
+          $ErrorActionPreference='Stop'
           git config user.name 'github-actions[bot]'
+          if($LASTEXITCODE -ne 0){throw 'git config failed'}
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if($LASTEXITCODE -ne 0){throw 'git config failed'}
           git fetch origin exp/v3-reservoir-parcels
+          if($LASTEXITCODE -ne 0){throw 'git fetch failed'}
           git checkout -B diagnostic-publication origin/exp/v3-reservoir-parcels
-          mkdir -p docs/diagnostics
-          cp diagnostic-report.md "docs/diagnostics/G21_HUMAN_PROLONGED_${GITHUB_RUN_ID}.md"
-          python3 - <<'PY'
+          if($LASTEXITCODE -ne 0){throw 'git checkout failed'}
+          New-Item -ItemType Directory -Force docs/diagnostics | Out-Null
+          $relative="docs/diagnostics/G21_HUMAN_PROLONGED_${env:GITHUB_RUN_ID}.md"
+          Copy-Item -LiteralPath diagnostic-report.md -Destination $relative -Force
+          @'
           import os,pathlib
           p=pathlib.Path('docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md')
           run=os.environ['GITHUB_RUN_ID']
           link=f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}'
-          report=pathlib.Path('diagnostic-report.md').read_text()
+          report=pathlib.Path('diagnostic-report.md').read_text(encoding='utf-8')
           top='## Human37 prolongado — resultado diagnóstico\n\n'+f'- [Action {run}]({link}) / [relatório](diagnostics/G21_HUMAN_PROLONGED_{run}.md). Runtime {os.environ["GITHUB_SHA"]}; identidade e hashes no relatório.\n'+next((l for l in report.splitlines() if l.startswith('**Conclusão:**')), '- Execução interrompida; consultar relatório.')+'\n- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.\n\n'
-          old=p.read_text()
+          old=p.read_text(encoding='utf-8')
           if f'G21_HUMAN_PROLONGED_{run}.md' not in old:
-              p.write_text(top+old)
-          PY
-          git add "docs/diagnostics/G21_HUMAN_PROLONGED_${GITHUB_RUN_ID}.md" docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md
-          if ! git diff --cached --quiet; then
-            git commit -m "docs(g21): publish prolonged diagnostic ${GITHUB_RUN_ID}"
+              p.write_text(top+old,encoding='utf-8')
+          '@ | uv run --no-project --python 3.12 python -
+          if($LASTEXITCODE -ne 0){throw 'Handoff generation failed'}
+          git add $relative docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md
+          if($LASTEXITCODE -ne 0){throw 'git add failed'}
+          git diff --cached --quiet
+          $diff=$LASTEXITCODE
+          if($diff -gt 1){throw 'git diff failed'}
+          if($diff -eq 1){
+            git commit -m "docs(g21): publish prolonged diagnostic $env:GITHUB_RUN_ID"
+            if($LASTEXITCODE -ne 0){throw 'git commit failed'}
             git push origin HEAD:refs/heads/exp/v3-reservoir-parcels
-          fi
+            if($LASTEXITCODE -ne 0){throw 'git push failed'}
+          }

@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/g21-existing-owner-diagnostic.yml'
       - '.github/workflows/g21-relay-rev7.yml'
-      - '.github/workflows/g21-human-prolonged.yml'
       - 'tests/v3/test_g21_micro_publication.cpp'
       - 'tests/diagnostics/test_g21_existing_owner_progress.cpp'
       - 'native/src/fluids/g20_cut_geometry.hpp'
@@ -14,10 +13,18 @@ on:
       - 'native/src/fluids/rpl0_core.hpp'
       - 'native/src/fluids/rpl1_motion.hpp'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      g21_campaign:
+        type: boolean
+        default: false
+        description: Called by the exact-SHA Human37 campaign
 permissions:
   contents: read
 jobs:
   real-limit-gcc:
+    # This one explicit migration push is qualified by the reusable calls.
+    if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 30
     steps:
@@ -33,6 +40,8 @@ jobs:
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/diagnostics/test_g21_existing_owner_progress.cpp -o /tmp/g21-real-limit
           /tmp/g21-real-limit
   real-limit-msvc:
+    # This one explicit migration push is qualified by the reusable calls.
+    if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 30
     steps:

@@ -34,7 +34,7 @@ valid=job=="success" and bool(last.get("ledger_exact")) and last.get("balance_li
 post=[r for r in rows if isinstance(event_t,(float,int)) and event_t>=0 and r.get("sim_s",-1)>=event_t-1e-4]
 event_row=next((r for r in post if r.get("phase")=="sill_detected"),post[0] if post else {})
 if valid and outcome=="DIAGNOSTIC_SILL_CERTIFIED" and event and post and end is not None and end-event_t>=60-1e-4:
-    conclusion="Saída para terceiro reservatório certificada; janela de 60 s observada."
+    conclusion="Soleira externa certificada; janela de 60 s observada. Descarga e chegada ainda devem ser demonstradas pelos recibos."
 elif valid and outcome=="DIAGNOSTIC_NO_SILL_600S" and end is not None and end>=882.75-1e-4:
     conclusion="Sem saída fora do par comprovada após 600 s adicionais."
     if (delta("capacity_certified_litres") or 0)>0 or (delta("received_litres") or 0)>0:
@@ -58,9 +58,9 @@ lines += ["",f"IDs observados: {', '.join(sorted({str(r.get('target_id')) for r 
 if event:
     oid=event.get("mouth")
     def mouth(r):
-        return next((o for o in r.get("outgoing",[]) if o.get("id")==oid),{})
+        return next((o for o in r.get("pair",{}).get("mouths",[]) if o.get("id")==oid),{})
     def arrived(r):
-        return {d["id"]:d.get("received_from_target",{}).get(oid,0) for d in r.get("destinations",[]) if oid in d.get("received_from_target",{})}
+        return {d["id"]:d.get("received_from_pair",{}).get(oid,0) for d in r.get("pair",{}).get("owner_arrivals",[]) if oid in d.get("received_from_pair",{})}
     lines += ["","## Soleira e 60 s seguintes",f"Owner {event.get('owner')}; boca {oid}; cota {event.get('sill_m')} m; primeira observação {event_t} s; receptor certificado {event.get('receiver') or 'queda externa sem owner nomeado'}; head jusante {fmt(event.get('receiver_head_m'))}.",
               f"Janela observada: {fmt(end-event_t if isinstance(end,(int,float)) and isinstance(event_t,(int,float)) else None)} s.",
               "| Instante | Emissão acumulada L | Relay acumulado L | Chegadas por destino (acumuladas L) | Nível m |","|---|---:|---:|---|---:|"]
@@ -71,6 +71,7 @@ if event:
     if last not in selected: selected.append(last)
     for r in selected:
         o=mouth(r); lines.append(f"| {fmt(r.get('sim_s'))} | {fmt(o.get('emitted_litres'))} | {fmt(o.get('relay_litres'))} | {arrived(r)} | {fmt(r.get('head_m'))} |")
+    lines.append(f"Trajeto certificado: {event.get('opening',{}).get('certified_path',[])}; prova: {event.get('proof',{})}. Cota mínima entre as bocas externas qualificadas observadas no instante, não mínimo global do terreno.")
     before,after=arrived(event_row),arrived(last)
     lines.append(f"Chegadas líquidas por ID ainda presente no encerramento: { {k:v-before.get(k,0) for k,v in after.items()} }. IDs aposentados/merge podem exigir leitura da série, não presumir perda. Emissão e relay são contadores separados; fluxo direto não é chegada atribuída à boca.")
 else:
@@ -154,11 +155,72 @@ if rows:
         verdict="RELAY_E_CHEGADA_COM_SAIDA_DO_PAR_OBSERVADA"
     else:
         verdict="RELAY_E_CHEGADA_SEM_ESCOAMENTO_FINAL_COMPROVADO"
+    if event and valid and outcome=="DIAGNOSTIC_SILL_CERTIFIED" and end is not None and end-event_t>=60-1e-4:
+        if stable and target_arrival>0 and (target_relay>0 or flows.get(event.get("mouth"),{}).get("emitted_litres",0)>0):
+            lines[2]="**Conclusão:** Descarga e chegada a terceiro reservatório observadas pela boca certificada; janela de 60 s concluída. Não prova drenagem definitiva do mundo."
+        else:
+            lines[2]="**Conclusão:** Inconclusivo quanto à saída efetiva do par: soleira externa certificada, porém falta recibo contínuo de emissão/relay e chegada após a certificação."
+    if stable and event and target_arrival>0 and target_relay<=0 and flows.get(event.get("mouth"),{}).get("emitted_litres",0)>0:
+        verdict="EMISSAO_E_CHEGADA_COM_SAIDA_DO_PAR_OBSERVADA"
     lines += ["",f"**Parecer hidráulico do par: {verdict}.**",
               "Uma chegada em terceiro domínio comprova saída do par observada, não drenagem definitiva do mundo. Uma troca B↔C sem chegada fora do par não comprova escoamento final."]
+    # Full diagnostic interval, including transfers before an outside event.
+    # Report mouth provenance separately from direct submerged-section counters.
+    lines += ["","### Alimentação C → B e B → C: horizonte original e encerramento"]
+    def gross_direction(row, src_role, dest_role):
+        pair=row.get("pair",{})
+        src=pair.get(src_role,{}).get("id")
+        dst=pair.get(dest_role,{}).get("id")
+        if not pair.get("resolved") or not src or not dst:
+            return None,None
+        mouth_ids={oid for oid,owner in pair.get("mouth_owners",{}).items() if owner==src}
+        mouth_received=sum(v for d in pair.get("owner_arrivals",[]) if d.get("id")==dst for oid,v in d.get("received_from_pair",{}).items() if oid in mouth_ids)
+        current_mouths=[o for o in pair.get("mouths",[]) if o.get("id") in mouth_ids and o.get("downstream_owner")==dst]
+        return mouth_received, [(o.get("id"),o.get("emitted_litres"),o.get("relay_litres")) for o in current_mouths]
+    for a,b in (("C","B"),("B","C")):
+        ra,ma=gross_direction(start,a,b)
+        rz,mz=gross_direction(last,a,b)
+        same_ids=bool(start.get("pair",{}).get("resolved")) and bool(last.get("pair",{}).get("resolved")) and all(start["pair"][role].get("id")==last["pair"][role].get("id") for role in ("B","C"))
+        lines.append(f"- {a}→{b}: recibos atribuídos às bocas {fmt(ra)} → {fmt(rz)} L acumulados; delta {fmt(rz-ra if same_ids and ra is not None and rz is not None and rz>=ra else None)} L; contadores de bocas com destino nomeado (id, emissão L, relay L) {ma} → {mz}. Contadores não provam chegada sozinhos.")
+    def direct(row):
+        pair=row.get("pair",{})
+        b=pair.get("B",{}).get("id")
+        c=pair.get("C",{}).get("id")
+        if not pair.get("resolved") or not b or not c:
+            return {}
+        out={}
+        for link in row.get("physical_interfaces",[]):
+            a,z=link.get("owner_a"),link.get("owner_b")
+            if {a,z}!={b,c}: continue
+            out[f"{'B' if a==b else 'C'}→{'B' if z==b else 'C'}"]=link.get("litres_a_to_b")
+            out[f"{'B' if z==b else 'C'}→{'B' if a==b else 'C'}"]=link.get("litres_b_to_a")
+        return out
+    lines.append(f"- Interface física submersa B/C, contadores separados: {direct(start)} → {direct(last)} L. Ausência/aposentadoria da interface não significa zero fluxo histórico.")
+    close_samples=[]
+    for row in rows:
+        pair=row.get("pair",{})
+        h1,h2=pair.get("B",{}).get("head_m"),pair.get("C",{}).get("head_m")
+        if pair.get("resolved") and isinstance(h1,(int,float)) and isinstance(h2,(int,float)) and abs(h1-h2)<=0.002:
+            close_samples.append(row.get("sim_s"))
+    lines.append(f"- Amostras com |nível B−C| ≤ 0,002 m: {len(close_samples)}; primeira/última: {close_samples[0] if close_samples else None} / {close_samples[-1] if close_samples else None} s. Consultar a série para fluxos nos intervalos; amostra não prova ausência de fluxo entre frames.")
+    if event:
+        duration=end-event_t if isinstance(end,(int,float)) and isinstance(event_t,(int,float)) else 0
+        if duration>0:
+            lines.append(f"- Vazão média atribuída à chegada externa na janela: {target_arrival/duration:.6g} L/s; validade depende da continuidade dos recibos ({stable}).")
+    else:
+        seen_candidates=set()
+        lines += ["","### Primeiros estados observados de candidatos de soleira (sem inferir que sejam a caverna)"]
+        for row in rows:
+            for role in ("B","C"):
+                for proof in row.get("pair",{}).get(role,{}).get("sill_candidates",[]):
+                    sig=(role,proof.get("candidate"),proof.get("state"),proof.get("receiving_owner"),proof.get("accepted"),proof.get("pending"))
+                    if sig in seen_candidates: continue
+                    seen_candidates.add(sig)
+                    lines.append(f"- {row.get('sim_s')} s {role}: candidato={proof.get('candidate')} estado={proof.get('state')} cota={proof.get('sill_m')} destino={proof.get('receiving_owner')} aceito={proof.get('accepted')} pendente={proof.get('pending')} queda={proof.get('external_drop_m')} nascimento={proof.get('minimum_birth_certified')}.")
+        lines.append("Queda sem receptor ou travessia identificados não comprova ligação à caverna; conferir end-snapshot.json e F9/F10. Primeiro estado amostrado não é causalidade demonstrada.")
     lines += ["","### Classificação e níveis das bocas ao final"]
     for oid,o in sorted(me.items()):
-        lines.append(f"- {oid}: classe={o.get('hydraulic_class')}; destino={o.get('downstream_owner')}; jusante={o.get('downstream_head_m')}; tolerância={o.get('head_equalization_tolerance_m')}; bloqueio nível={o.get('downstream_level_blocked')}; selo={o.get('seal_reason')}; estado={o.get('reason')}.")
+        lines.append(f"- {oid}: classe={o.get('hydraulic_class')}; destino={o.get('downstream_owner')}; jusante={o.get('downstream_live_head_m')}; tolerância={o.get('head_equalization_tolerance_m')}; bloqueio nível={o.get('downstream_level_blocked')}; selo={o.get('seal_reason')}; estado={o.get('reason')}.")
     for role in ("B","C"):
         a0,a1=first_pair.get(role,{}),final_pair.get(role,{})
         lines.append(f"- {role}: capacidade operativa {a0.get('operational_litres')} → {a1.get('operational_litres')} L; investigada {a0.get('investigated_litres')} → {a1.get('investigated_litres')} L; investigação={a1.get('independent_investigation',{})}.")
