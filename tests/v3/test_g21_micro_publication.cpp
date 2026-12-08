@@ -1234,8 +1234,17 @@ struct G21RuntimeFixture {
         };
         w.g21_update_owner_index("late_target");
         w.g21_refresh_downstream(7,unknown);
+        // UNKNOWN below the certified local corridor is a destination-only
+        // veto. It must not suspend the local particle route.
         if(!w.core_.opening(mouth.id).geometry.downstream_owner.empty()||
-           w.core_.opening(mouth.id).state!=OutletState::Unknown)return false;
+           w.core_.opening(mouth.id).state==OutletState::Unknown||
+           !w.g21_downstream_pending_.contains(mouth.id))return false;
+        // Independently fail the local path at the actual mouth.
+        auto local_unknown=[](Vec3,std::uint64_t)->std::optional<double>{return std::nullopt;};
+        w.g21_update_owner_index("late_target");
+        w.g21_refresh_downstream(7,local_unknown);
+        if(w.core_.opening(mouth.id).state!=OutletState::Unknown||
+           w.core_.step(.05,7,local_unknown).emitted_litres!=0)return false;
         w.g21_update_owner_index("late_target");
         w.g21_refresh_downstream(7,air);
         if(w.core_.opening(mouth.id).geometry.downstream_owner!="late_target")return false;
@@ -1249,15 +1258,21 @@ struct G21RuntimeFixture {
         const auto count=w.core_.parcels().size();
         w.dirty_basins_.insert("late_target");w.g21_update_owner_index("late_target");
         w.g21_refresh_downstream(7,air);
-        if(w.core_.opening(mouth.id).state!=OutletState::Unknown)return false;
-        // Retrying the upstream opening alone cannot clear a pending
-        // downstream receipt, even without another owner-index change.
+        if(w.core_.opening(mouth.id).state==OutletState::Unknown||
+           !w.core_.opening(mouth.id).geometry.downstream_owner.empty()||
+           !w.g21_downstream_pending_.contains(mouth.id))return false;
+        // Destination is dirty, but local corridor is still known free.
+        // The same opening may emit; never credit the dirty receiver.
+        const auto target_mass=w.core_.reservoir("late_target").litres;
         w.refresh_openings(7,air);
         w.g21_refresh_downstream(7,air);
-        const bool ok=w.core_.opening(mouth.id).state==OutletState::Unknown&&
-            w.core_.step(.05,7,air).emitted_litres==0&&w.core_.parcels().size()==count&&
+        const auto emitted=w.core_.step(.05,7,air).emitted_litres;
+        const bool ok=w.core_.opening(mouth.id).state!=OutletState::Unknown&&
+            emitted>0&&w.core_.parcels().size()>count&&
+            w.core_.reservoir("late_target").litres==target_mass&&
             w.core_.audit("hydro:water").exact();
-        std::cout<<"G21_LATE_DOWNSTREAM_DISCOVERY "<<ok<<" preserved="<<count<<std::endl;
+        std::cout<<"G21_LATE_DOWNSTREAM_DISCOVERY "<<ok<<" preserved="<<count
+                 <<" unnamed_emitted="<<emitted<<" ledger=1"<<std::endl;
         return ok;
     }
     static bool existing_owner_independent_growth(){
@@ -1687,6 +1702,34 @@ int main(){
     const bool dry=G21RuntimeFixture::exercise(true,true,false,76);
     const bool dry10=G21RuntimeFixture::exercise(true,true,false,156);
     const bool mouth=G21RuntimeFixture::exercise(false,false,true);
+    // Print exact failed predicate; do not collapse failures into one marker.
+    if(!directional)std::cout<<"G21_MICRO_FAILED directional\n";
+    if(!resumed)std::cout<<"G21_MICRO_FAILED resumed\n";
+    if(!lower_first)std::cout<<"G21_MICRO_FAILED lower_first\n";
+    if(!higher_first)std::cout<<"G21_MICRO_FAILED higher_first\n";
+    if(!formed_cascade)std::cout<<"G21_MICRO_FAILED formed_cascade\n";
+    if(!pending_peer)std::cout<<"G21_MICRO_FAILED pending_peer\n";
+    if(!drowned_resume)std::cout<<"G21_MICRO_FAILED drowned_resume\n";
+    if(!remote_revision)std::cout<<"G21_MICRO_FAILED remote_revision\n";
+    if(!physical_tube)std::cout<<"G21_MICRO_FAILED physical_tube\n";
+    if(!physical_full)std::cout<<"G21_MICRO_FAILED physical_full\n";
+    if(!physical_three)std::cout<<"G21_MICRO_FAILED physical_three\n";
+    if(!late_downstream)std::cout<<"G21_MICRO_FAILED late_downstream\n";
+    if(!independent_growth)std::cout<<"G21_MICRO_FAILED independent_growth\n";
+    if(!partial_union)std::cout<<"G21_MICRO_FAILED partial_union\n";
+    if(!far_wet)std::cout<<"G21_MICRO_FAILED far_wet\n";
+    if(!separated)std::cout<<"G21_MICRO_FAILED separated\n";
+    if(!unknown)std::cout<<"G21_MICRO_FAILED unknown\n";
+    if(!node_limit)std::cout<<"G21_MICRO_FAILED node_limit\n";
+    if(!union_ok)std::cout<<"G21_MICRO_FAILED union_ok\n";
+    if(!formation)std::cout<<"G21_MICRO_FAILED formation\n";
+    if(!aligned)std::cout<<"G21_MICRO_FAILED aligned\n";
+    if(!stale)std::cout<<"G21_MICRO_FAILED stale\n";
+    if(!prefix)std::cout<<"G21_MICRO_FAILED prefix\n";
+    if(!overlap)std::cout<<"G21_MICRO_FAILED overlap\n";
+    if(!dry)std::cout<<"G21_MICRO_FAILED dry\n";
+    if(!dry10)std::cout<<"G21_MICRO_FAILED dry10\n";
+    if(!mouth)std::cout<<"G21_MICRO_FAILED mouth\n";
     if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!pending_peer||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

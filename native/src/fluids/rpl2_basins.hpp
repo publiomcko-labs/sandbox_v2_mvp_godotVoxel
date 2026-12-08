@@ -5287,6 +5287,8 @@ private:
             Sampler&& sample,std::vector<std::array<double,3>>& repaired,Opening* repaired_mouth=nullptr){
         if(original.size()<2||original.size()>8186||g21_exterior_direction(original)||
            mouth.terrain_revision!=rev||!mouth.wet_connection_certified)return GeometryState::Solid;
+        const auto local_path=certify_spill_path(original,mouth.exit.y,rev,sample);
+        if(local_path!=GeometryState::Free)return local_path;
         const auto terminal=g21_terminal_path_segment(original);
         if(!terminal)return GeometryState::Solid;
         const auto [a,z]=*terminal;
@@ -5412,8 +5414,8 @@ private:
                     auto& retry=g21_terminal_retry_[mouth_id];
                     const bool new_revision=retry.revision!=rev;
                     const bool local_changed=retry.epoch!=local_epoch;
-                    if(!sealed&&stored.state!=OutletState::Unknown&&
-                       (new_revision||(fallback&&(local_changed||retry.unknown)))){
+                    if(!sealed&&
+                       (new_revision||(fallback&&(local_changed||retry.unknown||return_requests.contains(mouth_id))))){
                         retry.revision=rev;retry.epoch=local_epoch;
                         std::vector<std::array<double,3>> repaired;
                         Opening pose=mouth;
@@ -5432,7 +5434,7 @@ private:
                             at={last[0],mouth.exit.y,last[2]};
                             g20_wake_interfaces(id);
                         }
-                        ++survey_reasons_[std::string(state==GeometryState::Unknown?
+                        if(state!=GeometryState::Free)++survey_reasons_[std::string(state==GeometryState::Unknown?
                             "g21_terminal_continuation_unknown:":"g21_terminal_continuation_unproved:")+mouth_id];
                     }
                 }
@@ -5546,18 +5548,39 @@ private:
                     g21_downstream_pending_.erase(mouth_id);
                     continue;
                 }
-                // Previously named receivers cannot be forgotten merely
-                // because the new proof is pending. Preserve in-flight IDs.
+                // A pending destination is not a pending local corridor.
+                // Reprove the local path and minimum birth before detaching
+                // a stale receiving owner. Keep the mouth ID and all receipts.
                 if(unresolved||!mouth.downstream_owner.empty()){
                     g21_downstream_pending_.insert(mouth_id);
                     if(!sealed){
-                        if(local_failed||stored.state==OutletState::Unknown)core_.suspend_opening_unknown(mouth_id);
-                        else if(!mouth.downstream_owner.empty()){
-                            mouth.downstream_owner.clear();core_.recertify_opening(mouth);
+                        GeometryState local=GeometryState::Solid;
+                        if(!local_failed&&direction_ok){
+                            local=certify_spill_path(path->second,mouth.exit.y,rev,sample);
+                            if(local==GeometryState::Free)
+                                local=core_.probe_minimum_birth(mouth,rev,sample);
+                        }
+                        if(local==GeometryState::Free){
+                            if(!mouth.downstream_owner.empty()||!mouth.particle_route_certified||
+                               stored.state==OutletState::Unknown){
+                                mouth.downstream_owner.clear();
+                                mouth.particle_route_certified=true;
+                                core_.recertify_opening(mouth);
+                            }
+                            ++survey_reasons_["g21_local_route_destination_pending:"+mouth_id];
+                        }else{
+                            core_.suspend_opening_unknown(mouth_id);
+                            ++survey_reasons_["g21_local_route_pending:"+mouth_id];
                         }
                     }
                     ++survey_reasons_["g21_downstream_pending_proof"];
                     ++survey_reasons_["g21_downstream_pending_proof:"+mouth_id];
+                }else if(direction_ok&&stored.state==OutletState::Unknown&&!sealed){
+                    const auto local=certify_spill_path(path->second,mouth.exit.y,rev,sample);
+                    if(local==GeometryState::Free&&core_.probe_minimum_birth(mouth,rev,sample)==GeometryState::Free){
+                        mouth.particle_route_certified=true;core_.recertify_opening(mouth);
+                        g21_downstream_pending_.erase(mouth_id);
+                    }
                 }
             }
         }
