@@ -1,3 +1,9 @@
+## G21.1-R7 — captura real dirigida: Action em andamento (2026-12-08)
+
+- [Action 48098639997](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48098639997), checkout `5a6ae9542a690398671ed4edb96d1e5a1e34c6e2`, runtime histórico `ca4da2d5e468fa543f7e1715963f5106ffaab54b`. core-verified job 147591557632 completed/success DESKTOP-SAFGO15, capture job 147591767356 in_progress no mesmo runner (ainda sem recibo de smoke/Native/GPU). Primeiro run 48098094835 falhou exclusivamente no smoke MSVC; sem GPU. Uma única GPU permitida e condicionada aos preflights; não reexecutar esse workflow após lançamento do Godot.
+- Overlay em scripts/g21-r7-capture, diff/hashes gerados no checkout da Action; scripts de análise ajustados para série real no commit 226b8424d2e53571e73d9d03dbb2c1e3fa37cb70. Workflow contém job report com upload e publicação fast-forward do resultado. [Checkpoint](diagnostics/G21_R7_LIVE_CAPTURE.md). Nenhuma primeira decisão/veto real demonstrado ainda. Não confundir recibo CPU histórico com aprovação da instrumentação.
+- Core incidental 48091836045: seis jobs concluídos, gcc em execução no DESKTOP-T0U6S55 na consulta. Não é GPU concorrente. Preservar gate oficial e pin. Próximo passo: inspecionar smoke/schema e build da Action 48098639997, depois a única captura e seus artefatos; não iniciar outra GPU. HOLD_ORCHESTRATOR_REVIEW sem promoção.
+
 ## G21.1-R7 — captura real: correção do preflight (2026-12-08)
 
 - Action 48098094835 checkout d131ae2c42fcba374cbc01bca3001308db57f34f: CPU histórico revalidado; smoke não compilou (serializer array retornava void). Nenhuma sessão GPU; Native skipped. Corrigida serialização e inclusão do header, mantidos os mesmos gatilhos. Nova execução autorizada somente porque a anterior terminou antes da GPU. Workflow gera relatório e handoff automaticamente por fast-forward após captura/impedimento, preserva artefatos. [Checkpoint](diagnostics/G21_R7_LIVE_CAPTURE.md).
