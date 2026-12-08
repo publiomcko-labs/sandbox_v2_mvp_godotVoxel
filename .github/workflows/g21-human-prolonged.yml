@@ -25,7 +25,7 @@ jobs:
       g21_campaign: true
   core-verified:
     needs: [cpu-core, cpu-structural]
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -41,13 +41,20 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if($env:CORE_RESULT -ne 'success' -or $env:STRUCTURAL_RESULT -ne 'success'){throw 'CPU dependency failed'}
-          $sha=(git rev-parse HEAD).Trim()
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          $sha=(& $git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim()
           if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Campaign checkout mismatch'}
           if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Campaign branch mismatch'}
           $base="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
           $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
           $run=Invoke-RestMethod -Uri $base -Headers $headers
           if($run.head_sha -ne $sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or [int]$run.run_attempt -ne [int]$env:GITHUB_RUN_ATTEMPT -or ($run.path -split '@')[0] -ne '.github/workflows/g21-human-prolonged.yml'){throw 'Campaign run identity mismatch'}
+          foreach($workflow in @('g21-relay-core.yml','g21-existing-owner-diagnostic.yml')){
+            $ref=@($run.referenced_workflows | Where-Object { $_.path -eq "$env:GITHUB_REPOSITORY/.github/workflows/$workflow@$sha" -and $_.sha -eq $sha -and $_.ref -eq $env:GITHUB_REF })
+            if($ref.Count -ne 1){throw "Reusable workflow identity mismatch: $workflow"}
+          }
           $expected=@('cpu-core / capacity-differential','cpu-core / causal-gcc','cpu-core / causal-msvc','cpu-core / gcc','cpu-core / integrated-differential','cpu-core / msvc','cpu-core / previous-support','cpu-structural / real-limit-gcc','cpu-structural / real-limit-msvc')
           $response=Invoke-RestMethod -Uri "$base/attempts/$env:GITHUB_RUN_ATTEMPT/jobs?per_page=100" -Headers $headers
           if($response.total_count -gt 100){throw 'Unexpected job pagination'}
@@ -94,6 +101,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
           if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
           ./scripts/bootstrap-windows.ps1
           if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
@@ -101,7 +109,9 @@ jobs:
           if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
-          $candidate=(git rev-parse HEAD).Trim()
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $candidate=(& $git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0){throw 'Native Git checkout missing'}
           if($candidate -ne '${{ github.sha }}'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
@@ -151,15 +161,18 @@ jobs:
         working-directory: g21-human-prolonged-${{ github.run_id }}
         run: |
           $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "g21-human-prolonged-$env:GITHUB_RUN_ID")
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
           if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
           if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){throw 'Concurrent Godot process'}
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space; administrator intervention required'}
           $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
           if($pin.schema -ne 'rpl2_native_artifact_pin_v1' -or $pin.source_sha -ne '${{ github.sha }}' -or $pin.dll_sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Native manifest mismatch'}
-          git diff --exit-code $pin.source_sha HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          & $git -C (Get-Location).Path diff --exit-code $pin.source_sha HEAD -- native godot/scripts godot/scenes godot/project.godot godot/sandbox_native.gdextension examples third_party.lock scripts/bootstrap-windows.ps1 godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
           if($LASTEXITCODE -ne 0){throw 'Candidate runtime or official harness mismatch'}
-          git diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e HEAD -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
+          & $git -C (Get-Location).Path diff --exit-code c42a7699d49b3a1237de63ae7881b467056e672e HEAD -- godot/tests/rpl3_g21_human_rev37.gd scripts/g21-human-rev37.ps1 docs/fixtures/rpl3_human_20261204_rev37_edits.json
           if($LASTEXITCODE -ne 0){throw 'Official harness or original fixture changed'}
           $dest='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
           New-Item -ItemType Directory -Force (Split-Path -Parent $dest)|Out-Null
@@ -168,7 +181,7 @@ jobs:
           if((Get-FileHash $dest -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'DLL mismatch'}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine mismatch'}
-          if((git hash-object 'docs/fixtures/rpl3_human_20261204_rev37_edits.json').Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
+          if((& $git -C (Get-Location).Path hash-object 'docs/fixtures/rpl3_human_20261204_rev37_edits.json').Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
           $env:G20_RUNTIME_SHA=$pin.source_sha
           Write-Host "G21_PROLONGED_NATIVE_PIN sha=$($pin.source_sha) dll=$($pin.dll_sha256) godot=$($pin.godot_sha256) artifact=${{ needs.native-windows.outputs.artifact_id }}"
           ./scripts/g21-human-prolonged.ps1
@@ -200,7 +213,7 @@ jobs:
   report:
     needs: [diagnostic, native-windows]
     if: always()
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 15
     permissions:
       contents: write
@@ -227,6 +240,7 @@ jobs:
           $ErrorActionPreference='Stop'
           uv python install 3.12
           if($LASTEXITCODE -ne 0){throw 'Report Python install failed'}
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
           uv run --no-project --python 3.12 python scripts/g21-human-prolonged-report.py evidence
           if($LASTEXITCODE -ne 0){throw 'Report generation failed'}
           Get-Content -Raw -Encoding UTF8 diagnostic-report.md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
@@ -239,13 +253,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          git config user.name 'github-actions[bot]'
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          $root=(& $git -C $env:GITHUB_WORKSPACE rev-parse --show-toplevel)
+          if($LASTEXITCODE -ne 0 -or !$root){throw 'Report Git checkout missing'}
+          & $git -C $env:GITHUB_WORKSPACE config user.name 'github-actions[bot]'
           if($LASTEXITCODE -ne 0){throw 'git config failed'}
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          & $git -C $env:GITHUB_WORKSPACE config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           if($LASTEXITCODE -ne 0){throw 'git config failed'}
-          git fetch origin exp/v3-reservoir-parcels
+          & $git -C $env:GITHUB_WORKSPACE fetch origin '+refs/heads/exp/v3-reservoir-parcels:refs/remotes/origin/exp/v3-reservoir-parcels'
           if($LASTEXITCODE -ne 0){throw 'git fetch failed'}
-          git checkout -B diagnostic-publication origin/exp/v3-reservoir-parcels
+          & $git -C $env:GITHUB_WORKSPACE checkout -B diagnostic-publication origin/exp/v3-reservoir-parcels
           if($LASTEXITCODE -ne 0){throw 'git checkout failed'}
           New-Item -ItemType Directory -Force docs/diagnostics | Out-Null
           $relative="docs/diagnostics/G21_HUMAN_PROLONGED_${env:GITHUB_RUN_ID}.md"
@@ -262,14 +281,14 @@ jobs:
               p.write_text(top+old,encoding='utf-8')
           '@ | uv run --no-project --python 3.12 python -
           if($LASTEXITCODE -ne 0){throw 'Handoff generation failed'}
-          git add $relative docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md
+          & $git -C $env:GITHUB_WORKSPACE add $relative docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md
           if($LASTEXITCODE -ne 0){throw 'git add failed'}
-          git diff --cached --quiet
+          & $git -C $env:GITHUB_WORKSPACE diff --cached --quiet
           $diff=$LASTEXITCODE
           if($diff -gt 1){throw 'git diff failed'}
           if($diff -eq 1){
-            git commit -m "docs(g21): publish prolonged diagnostic $env:GITHUB_RUN_ID"
+            & $git -C $env:GITHUB_WORKSPACE commit -m "docs(g21): publish prolonged diagnostic $env:GITHUB_RUN_ID"
             if($LASTEXITCODE -ne 0){throw 'git commit failed'}
-            git push origin HEAD:refs/heads/exp/v3-reservoir-parcels
+            & $git -C $env:GITHUB_WORKSPACE push origin HEAD:refs/heads/exp/v3-reservoir-parcels
             if($LASTEXITCODE -ne 0){throw 'git push failed'}
           }
