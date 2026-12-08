@@ -1,0 +1,177 @@
+{
+  "schema": "sandbox.g21.r7.retention-relay-focal.v1",
+  "scope": "sampled historical evidence plus synthetic discrimination, not first-turn replay",
+  "source_sha": "ca4da2d5e468fa543f7e1715963f5106ffaab54b",
+  "orchestration_sha": "69646d2815026185a06421b23eea46e471b56da3",
+  "run": 48078416320,
+  "artifact": 16178756563,
+  "artifact_sha256": "c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4",
+  "native_artifact": 16176044431,
+  "dll_sha256": "7475468CB7AB47641D5793A10F8EFE02259B4F6EBD48EA311038D0209EC2FC65",
+  "engine_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "cpu_run": 48060392342,
+  "seed": 20261119,
+  "edits": 37,
+  "revision": 37,
+  "owner_B": {
+    "id": "rpl:basin:112",
+    "anchor": [
+      114.1049,
+      -3.6993954932493,
+      50.88719
+    ],
+    "head": -1.6793954932493,
+    "litres": 120810
+  },
+  "owner_C": {
+    "id": "rpl:basin:113",
+    "anchor": [
+      104.2051,
+      -4.655422,
+      41.96794
+    ],
+    "head": -1.9376765972211,
+    "litres": 16153,
+    "generation": 866
+  },
+  "samples": [
+    {
+      "s": 373.05,
+      "B_generation": 9,
+      "stored": 119408,
+      "operative": 119408,
+      "first_candidate": {
+        "sill": -1.73629510414279,
+        "exit": [
+          107.6229,
+          -1.736295,
+          44.56987
+        ],
+        "accepted": true,
+        "flow_area": 0,
+        "flow_width": 0,
+        "minimum_birth_certified": false,
+        "state": "G21_SDF_OWNER_DIRECTIONAL_DROP"
+      }
+    },
+    {
+      "s": 379.1,
+      "B_generation": 10,
+      "stored": 120810,
+      "operative": 120810,
+      "mouths": 0,
+      "relay_attempts": 0
+    },
+    {
+      "s": 381.2,
+      "B_generation": 49,
+      "stored": 120810,
+      "operative": 109027,
+      "geometric": 120810,
+      "relay_attempts": 1909,
+      "relay_sdf_queries": 0,
+      "cut_physical_sill": false,
+      "guard_counts": {
+        "crossing": 1163,
+        "owned_interior": 8986,
+        "internal_verdict": 615,
+        "occupied_verdict": 1294
+      }
+    },
+    {
+      "s": 826.4,
+      "B_generation": 2287,
+      "stored": 120810,
+      "operative": 109027,
+      "geometric": 460155,
+      "relay_attempts": 738520,
+      "relay_sdf_queries": 0
+    }
+  ],
+  "final_F9": {
+    "relay_attempts": 738872,
+    "relay_sdf_queries": 0,
+    "relay_external_cache_hits": 4220713,
+    "relay_occupancy_cache_hits": 7174096,
+    "relay_geometry_cache_hits": 0,
+    "conditional_sill": -1.76022324531988,
+    "geometry_sill": -0.621308572085026,
+    "geometry_sill_volume": 373786,
+    "conditional_mouth_count": 1
+  },
+  "mouth": {
+    "id": "rpl:basin:112:overflow:0",
+    "receiver": "rpl:basin:113",
+    "retention_sill": -1.76022324531988,
+    "mouth_y": -1.62022324531988,
+    "throat": [
+      108.4799,
+      -1.62022324531988,
+      44.98719
+    ],
+    "exit": [
+      108.4799,
+      -1.62022324531988,
+      44.88719
+    ],
+    "area": 0.06,
+    "path_suffix_from_final_F9_rounded": [
+      [
+        108.4799,
+        -1.670395,
+        44.88719
+      ],
+      [
+        108.4585,
+        -1.670395,
+        44.89873
+      ],
+      [
+        108.4371,
+        -1.670395,
+        44.91026
+      ],
+      [
+        108.4157,
+        -1.670395,
+        44.9218
+      ],
+      [
+        108.3943,
+        -1.670395,
+        44.93333
+      ],
+      [
+        108.3729,
+        -1.670395,
+        44.94487
+      ],
+      [
+        108.3515,
+        -1.670395,
+        44.95641
+      ],
+      [
+        108.3301,
+        -1.670395,
+        44.96794
+      ]
+    ],
+    "path_full_count": 473
+  },
+  "missing_first_turn": [
+    "full capacity knots",
+    "DomainFootprint slices and connected_index",
+    "unrounded exact terminal chain and candidate generation",
+    "first publication transaction and alternatives",
+    "per-attempt occupancy, cache keys/values and remap queue order",
+    "SDF receipts and receiver contact at first publication"
+  ],
+  "synthetic_inputs": [
+    "capacity knots reconstructed using sampled C(sill), mass/head, not actual curve",
+    "two different invented connected-index domains",
+    "empty occupancy",
+    "UNKNOWN SDF sampler",
+    "final F9 rounded path suffix, not first-turn path"
+  ]
+}

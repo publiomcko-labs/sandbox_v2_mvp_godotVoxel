@@ -1,0 +1,62 @@
+name: G21 R7 retention relay CPU discriminant
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r7-retention-relay-focal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-r7-retention-relay-focal
+  cancel-in-progress: false
+jobs:
+  focal-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Confirm exact historical source and absence of concurrent branch runs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseline = 'ca4da2d5e468fa543f7e1715963f5106ffaab54b'
+          git diff --exit-code $baseline HEAD -- native/
+          if ($LASTEXITCODE -ne 0) { throw 'Historical runtime differs' }
+          $headers = @{Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'}
+          foreach ($status in @('in_progress','queued')) {
+            $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100"
+            $runs = (Invoke-RestMethod -Headers $headers -Uri $uri).workflow_runs
+            $other = @($runs | Where-Object {$_.id -ne [long]$env:GITHUB_RUN_ID -and $_.head_branch -eq 'exp/v3-reservoir-parcels'})
+            if ($other.Count) { throw "Concurrent branch runs: $($other.id -join ',')" }
+          }
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $paths = @('native/src/fluids/rpl2_basins.hpp','native/src/fluids/rpl1_motion.hpp','native/src/fluids/rpl0_core.hpp','native/src/fluids/g20_reservoir_certificate.hpp','tests/v3/test_g21_r7_retention_relay_focal.cpp','docs/diagnostics/G21_R7_RETENTION_RELAY_INPUT.json','.github/workflows/g21-r7-retention-relay-focal.yml')
+          $hashes = @($paths | ForEach-Object { @{path=$_;sha256=(Get-FileHash $_ -Algorithm SHA256).Hash} })
+          @{tested_sha=$env:GITHUB_SHA;historical_runtime=$baseline;run_id=$env:GITHUB_RUN_ID;runner=$env:RUNNER_NAME;scope='synthetic CPU only';files=$hashes} | ConvertTo-Json -Depth 6 | Set-Content evidence/manifest.json
+          Copy-Item docs/diagnostics/G21_R7_RETENTION_RELAY_INPUT.json evidence/input.json
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile production-header synthetic discriminant
+        shell: cmd
+        run: |
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_r7_retention_relay_focal.cpp /Fe:g21-r7-focal.exe > evidence\compile.txt 2>&1
+          if not "%errorlevel%"=="0" (type evidence\compile.txt & exit /b 1)
+      - name: Run native queue and per-position discriminant
+        shell: pwsh
+        run: |
+          & .\g21-r7-focal.exe 2>&1 | Tee-Object -FilePath evidence/trace.txt
+          $code = $LASTEXITCODE
+          "exit_code=$code" | Set-Content evidence/exit.txt
+          if ($code -ne 0) { exit $code }
+          if (!(Select-String -Quiet -Path evidence/trace.txt -Pattern 'G21_R7_SYNTHETIC_DISCRIMINANT_PASS')) { throw 'Missing marker' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-retention-relay-focal-evidence
+          path: evidence/
+          if-no-files-found: warn
