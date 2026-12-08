@@ -1,3 +1,8 @@
+## Human37 prolongado — Action 47950762645 acionada (2026-12-07)
+
+- [Campanha 47950762645](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/47950762645), tentativa 1, SHA imutável `01c9e06356540ef400f544fc19035cfd0bc99fed`. API confirmou as duas referências reutilizáveis (g21-relay-core.yml e g21-existing-owner-diagnostic.yml) no mesmo SHA/branch. Nomes dos jobs efetivos têm prefixos cpu-core / e cpu-structural / conforme o verificador. Primeira consulta: causal-gcc 147087929837 in_progress, real-limit-gcc 147087930231 in_progress; MSVC aguarda runner compatível. Disparos independentes 47950762703 e 47950762589 foram SKIPPED intencionalmente; não contam como aprovação. Gate usa exclusivamente os nove jobs efetivos da campanha.
+- Diff desde 62c80f44 restrito a três workflows, harness diagnóstico prolongado, report Python e documentação. Nenhum runtime/fixture/harness Human37 oficial alterado. Core-verified só recebe runner após conclusão dos dois workflows reutilizáveis. Native, manifesto e GPU ainda NÃO concluídos; sem evidência nova sobre saída externa. Report automático publica relatório e atualiza handoff ao término. Preservar única campanha e não repetir GPU sem avaliação do resultado. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R — campanha única Human37 prolongada em runners locais (2026-12-07)
 
 - Base física aprovada `62c80f44d4c09665d66ad3415f43ece60fbf8ba8`, Core 47921740235 PASS 7/7 e estrutural 47921740314 PASS 2/2. Campanha requalifica seu próprio SHA (somente automação/teste observacional/documentação); física, fixture, harness oficial, pin e aceite humano intocados.
