@@ -211,9 +211,20 @@ std::optional<G20BirthMouth> g20_emittable_mouth(const G20PhysicalPath& path,
         const Vec3 at{path.path[i][0],y,path.path[i][2]};
         if((at-crest).norm()>1e-6)continue;
         const Vec3 next{path.path[i+1][0],y,path.path[i+1][2]};
-        const double length=(next-at).norm();
-        if(length<0.12)continue;
+        if((next-at).norm()<1e-8)continue;
         const auto dir=unit(next-at);
+        // Consecutive certified, aligned short edges constitute a run.
+        // Never bridge a bend or replace the section/body SDF checks.
+        double length=0;
+        Vec3 prev=at;
+        for(std::size_t j=i+1;j<path.path.size();++j){
+            const Vec3 q{path.path[j][0],y,path.path[j][2]};
+            const auto delta=q-prev;
+            if(delta.norm()<1e-8||(unit(delta)-dir).norm()>.045)break;
+            length+=(q-prev).norm();prev=q;
+            if(length>=.12)break;
+        }
+        if(length<.12||(prev-at).norm()<.12)continue;
         const Vec3 end=at+dir*std::min(0.08,length*0.25);
         const Vec3 side{-dir.z,0,dir.x};
         const std::array<double,6> edge={at.x,y,at.z,end.x,y,end.z};

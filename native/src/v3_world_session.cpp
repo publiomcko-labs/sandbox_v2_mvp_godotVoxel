@@ -895,7 +895,9 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["g20_formation_latency_s"]=b.g20.started_sim_s>=0?
                 b.g20_formed_sim_s-b.g20.started_sim_s:0.0;
             item["g20_capacity_saturated"]=reservoir.litres>=reservoir.capacity.maximum();
-            const auto operational_capacity=sandbox::rpl::g21_retention_limit(b,reservoir);
+            const auto operational_capacity=sandbox::rpl::g21_storage_limit(b,reservoir);
+            item["g21_full_storage_reserved"]=b.g21_full_storage_reserved;
+            item["g21_above_crest_litres"]=static_cast<int64_t>(std::max<sandbox::rpl::Litres>(0,reservoir.litres-sandbox::rpl::g21_retention_limit(b,reservoir)));
             item["g20_capacity_certified_litres"]=static_cast<int64_t>(reservoir.capacity.maximum());
             item["g20_capacity_investigated_litres"]=static_cast<int64_t>(b.g20.investigated_capacity_litres);
             item["g20_capacity_operational_litres"]=static_cast<int64_t>(operational_capacity);
@@ -908,7 +910,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                 item["g21_effective_external_sill_m"]=sandbox::rpl::g21_effective_sill_m(b);
             item["g21_conditional_mouth_count"]=static_cast<int64_t>(b.conditional_mouths.size());
             item["g20_physical_sill_capacity_litres"]=b.geometry.physical_sill?
-                static_cast<int64_t>(operational_capacity):static_cast<int64_t>(-1);
+                static_cast<int64_t>(reservoir.capacity.volume_at(b.geometry.spill_head_m)):static_cast<int64_t>(-1);
             // No terminal closed-containment certificate is currently published.
             item["g20_containment_closed_proven"]=false;
             Dictionary intake_attempts;
@@ -916,7 +918,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                 intake_attempts[sandbox::rpl::g20_contact_names[i]]=static_cast<int64_t>(b.g20_intake_attempts[i]);
             item["g20_intake_attempts"]=intake_attempts;
             item["g20_intake_sdf_queries"]=static_cast<int64_t>(b.g20_intake_queries);
-            item["relay_retention_litres"]=static_cast<int64_t>(sandbox::rpl::g21_retention_limit(b,reservoir));
+            item["relay_retention_litres"]=static_cast<int64_t>(operational_capacity);
             item["relay_litres"]=static_cast<int64_t>(b.relay_litres);
             item["relay_retained_litres"]=static_cast<int64_t>(b.relay_retained_litres);
             item["relay_count"]=static_cast<int64_t>(b.relay_count);

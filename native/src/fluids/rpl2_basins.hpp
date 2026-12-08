@@ -74,6 +74,8 @@ struct Basin {
     std::set<Id> conditional_mouths; // historical controls, not new exterior proofs
     std::map<Id,G21ControlProof> conditional_proofs;
     double conditional_external_sill_m=std::numeric_limits<double>::infinity();
+    // Full connected certificate reserved against every other owner.
+    bool g21_full_storage_reserved=false;
 };
 // Keep the geometric curve for real remap/discharge. The arrival
 // limit is the lowest physical sill, not the last certified knot.
@@ -91,11 +93,15 @@ inline Litres g21_retention_limit(const Basin& basin,const Reservoir& owner){
     const double sill=g21_effective_sill_m(basin);
     return std::isfinite(sill)?owner.capacity.volume_at(sill):owner.capacity.maximum();
 }
+// The crest determines discharge, not the amount of exclusive storage.
+inline Litres g21_storage_limit(const Basin& basin,const Reservoir& owner){
+    return basin.g21_full_storage_reserved?owner.capacity.maximum():g21_retention_limit(basin,owner);
+}
 inline const char* g21_capacity_state_name(const Basin& basin,const Reservoir& owner,bool dirty){
     if(dirty)return "EDIT_REMAP_PENDING";
     const Litres limit=g21_retention_limit(basin,owner);
     if(g21_has_retention_sill(basin)){
-        if(owner.litres>limit)return "OVER_PHYSICAL_SILL_REMAP_PENDING";
+        if(owner.litres>limit)return basin.g21_full_storage_reserved?"ABOVE_PHYSICAL_SILL_FLOW":"OVER_PHYSICAL_SILL_REMAP_PENDING";
         if(owner.litres>=limit)return "AT_PHYSICAL_SILL";
         return "BELOW_PHYSICAL_SILL";
     }
@@ -1729,7 +1735,8 @@ public:
                dirty_basins_.contains(bid))continue;
             const auto& owner=core_.reservoir(bid);
             const auto& basin=basins_.at(bid);
-            if(g21_has_retention_sill(basin))continue;
+            if(g21_has_retention_sill(basin)&&
+               (g21_spill_resume_.contains(bid)||!g21_recent_capacity_pressure(bid)))continue;
             if(basin.publication_block){
                 const auto& block=*basin.publication_block;
                 bool unchanged=block.revision==revision&&block.generation==basin.surface_generation;
@@ -1745,7 +1752,7 @@ public:
                 }
                 if(unchanged)continue;
             }
-            if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))
+            if(r14_capacity_exhausted(owner.litres,g21_storage_limit(basins_.at(bid),owner)))
                 demanded_owners.emplace(bid,0);
         }
         for(const auto& [bid,parts]:g20_merged_patches_){
@@ -1753,8 +1760,8 @@ public:
             if(dirty_basins_.contains(bid)||g20_merged_exhausted_.contains(bid)||
                !g20_merged_progress_.contains(bid)||g20_merged_progress_.at(bid).empty())continue;
             const auto& owner=core_.reservoir(bid);
-            if(basins_.at(bid).geometry.physical_sill)continue;
-            if(r14_capacity_exhausted(owner.litres,owner.capacity.maximum()))demanded_owners.emplace(bid,0);
+            if(basins_.at(bid).geometry.physical_sill&&!g21_recent_capacity_pressure(bid))continue;
+            if(r14_capacity_exhausted(owner.litres,g21_storage_limit(basins_.at(bid),owner)))demanded_owners.emplace(bid,0);
         }
         for(const auto& [bid,resume]:g21_spill_resume_)
             if(g21_spill_resume_ready(bid,resume,revision))demanded_owners.emplace(bid,0);
@@ -1953,8 +1960,7 @@ public:
                 const bool internal=(bid==origin_basin && !physical_return&&!topology_internal);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
-                const Litres limit=g21_retention_limit(basin,receiver);
-                if(receiver.litres>=limit&&!g21_has_retention_sill(basin))continue;
+                const Litres limit=g21_storage_limit(basin,receiver);
                 if(!basin.g20.initialized &&
                    (parcel.position_m.y>receiver.head()+0.5 ||
                     parcel.position_m.y<basin.bottom_m-0.6 ||
@@ -2008,18 +2014,23 @@ public:
                         ++survey_reasons_["g21_retired_internal_arrival"];
                     }else{
                         record_arrival(bid,receipt);
+                        if(bid==origin_basin&&physical_return){
+                            g21_return_pending_.insert(parcel.source_opening);
+                            ++survey_reasons_["g21_external_return_investigation"];
+                        }
                         basin.relay_retained_litres=add_exact(basin.relay_retained_litres,intake);
                     }
                     erased=intake==parcel.litres;
                     if(erased)confirmed_departure_.erase(parcel.id);
                     accepted=true;
                 }
+                if(!internal&&core_.reservoir(bid).litres>=limit)g21_capacity_pressure_[bid]=tick_;
                 if(!erased&&g21_has_retention_sill(basin)&&
                    core_.reservoir(bid).litres>=limit){
                     if(!internal){
-                        g21_capacity_pressure_[bid]=tick_;
                         const auto relay_started=Clock::now();
-                        const Litres relayed=g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result);
+                        const Litres relayed=g21_relay_route_ready(basin,revision)?
+                            g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result):0;
                         result.relay_ms+=std::chrono::duration<double,std::milli>(
                             Clock::now()-relay_started).count();
                         if(relayed>0){
@@ -2203,7 +2214,7 @@ public:
                 if(!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
                     std::numeric_limits<double>::infinity(),std::numeric_limits<double>::infinity(),&full))continue;
                 const auto& owned=core_.reservoir(bid);
-                const double retained_top=g21_formation_retention_top(basin,revision);
+                const double retained_top=g21_formation_reservation_top(basin,revision);
                 G20OverlapWitness conflict=full;
                 const bool operative=std::isfinite(retained_top);
                 if(operative&&!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
@@ -2338,6 +2349,7 @@ public:
             basin.g20=progress.diagnostic(witness);
             basin.g20_formed_sim_s=simulated_seconds_;
             index_certified_basin(basin);
+            basin.g21_full_storage_reserved=g21_full_storage_disjoint(basin);
             // A partial C(h) can accept only SDF-connected water within
             // its proved retained slices, never the unresolved spill layer.
             if(!g20_parcel_contact(basin,parcel,cert.top_m,revision,sample)){
@@ -2348,7 +2360,7 @@ public:
                 r14_pending_keys_.insert(key);
                 ++parcel_index;continue;
             }
-            if(g21_retention_limit(basin,reservoir)<=0){
+            if(g21_storage_limit(basin,reservoir)<=0){
                 ++survey_reasons_["g21_zero_retention_pending"];
                 ++parcel_index;continue;
             }
@@ -2356,7 +2368,7 @@ public:
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(parcel_index,bid,
-                g21_retention_limit(placed->second,core_.reservoir(bid)));
+                g21_storage_limit(placed->second,core_.reservoir(bid)));
             update_relay_index(parcel,parcel_index,first);
             placed->second.relay_retained_litres=first;
             require(first>0,"certified receiver must absorb physical litres");
@@ -2400,7 +2412,7 @@ public:
             const auto& owner=core_.reservoir(it->first);
             const bool resumed=g21_spill_resume_.contains(it->first)&&
                 g21_spill_resume_ready(it->first,g21_spill_resume_.at(it->first),revision);
-            if(!resumed&&owner.litres<owner.capacity.maximum())it=demanded_owners.erase(it);else ++it;
+            if(!resumed&&owner.litres<g21_storage_limit(basins_.at(it->first),owner))it=demanded_owners.erase(it);else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -2586,7 +2598,7 @@ public:
                         std::abs(p.sill_m-cert.spill_head_m)<1e-7;
                 });
             double retention_top=std::numeric_limits<double>::infinity();
-            if(spill_ready&&cert.certified()&&cert.capacity.size()>=2){
+            if(!basin.g21_full_storage_reserved&&spill_ready&&cert.certified()&&cert.capacity.size()>=2){
                 std::vector<CapacityPoint> knots;
                 for(const auto& point:cert.capacity)knots.push_back({point.head_m,point.litres});
                 if(receiver.litres<=Capacity(std::move(knots)).volume_at(cert.spill_head_m))
@@ -2610,7 +2622,7 @@ public:
                 // conservative retained ranges. Never shrink either curve.
                 double other_top=std::numeric_limits<double>::infinity();
                 if(owned.geometry.physical_sill&&
-                   !dirty_basins_.contains(other)&&!above)other_top=g21_formation_retention_top(owned,revision);
+                   !dirty_basins_.contains(other)&&!above)other_top=g21_formation_reservation_top(owned,revision);
                 if(!dirty_basins_.contains(other)&&!above&&(std::isfinite(retention_top)||std::isfinite(other_top))&&
                    !g20_domains_overlap(cert,basin.spacing_m,owned.geometry,owned.spacing_m,
                                         retention_top,other_top)){
@@ -3251,6 +3263,19 @@ private:
         }
         return full;
     }
+    // Never reuse upper clearance that has become a storage reservation.
+    double g21_formation_reservation_top(const Basin& b,std::uint64_t rev)const{
+        return b.g21_full_storage_reserved?std::numeric_limits<double>::infinity():
+            g21_formation_retention_top(b,rev);
+    }
+    bool g21_full_storage_disjoint(const Basin& b)const{
+        if(!b.g20.initialized||!b.geometry.certified()||b.geometry.slices.empty())return false;
+        for(const auto& [id,other]:basins_){
+            if(id==b.id)continue;
+            if(g20_domains_overlap(b.geometry,b.spacing_m,other.geometry,other.spacing_m))return false;
+        }
+        return true;
+    }
     // This flag is a route certificate, not the hydraulic crest or an
     // authorization to skip the actual occupancy/body/ownership checks.
     // Existing direction-valid routes retain their prior birth semantics.
@@ -3796,6 +3821,14 @@ private:
             if(!certified_wet_union(b,other,cert,head,rev,sample))continue;
             joined.push_back(other_id);joint_volume=sum;
         }
+        if(!split_completed)for(const auto& [other_id,other]:basins_){
+            if(other_id==id||std::find(joined.begin(),joined.end(),other_id)!=joined.end()||
+               !other.g21_full_storage_reserved)continue;
+            if(g20_domains_overlap(cert,survey.spacing_m,other.geometry,other.spacing_m)){
+                ++survey_reasons_["g21_remap_reserved_storage_conflict"];
+                return;
+            }
+        }
         if(joint_volume>updated.maximum()){
             Basin candidate=b;candidate.geometry=cert;
             candidate.anchor=progress.geometry.closed.anchor;
@@ -4031,7 +4064,7 @@ private:
             g21_remap_queue_.set(owner,false);return;
         }
         const auto& stored=core_.reservoir(owner);
-        g21_remap_queue_.set(owner,stored.litres>g21_retention_limit(it->second,stored));
+        g21_remap_queue_.set(owner,stored.litres>g21_storage_limit(it->second,stored));
     }
     void g20_wake_interfaces(const Id& owner){
         g21_schedule_remap(owner);
@@ -4057,6 +4090,7 @@ private:
         g21_remove_owner_index(id);
         const auto it=basins_.find(id);
         if(it==basins_.end()||!it->second.connected_bounds_valid)return;
+        it->second.g21_full_storage_reserved=g21_full_storage_disjoint(it->second);
         const auto& b=it->second;
         const auto& box=b.connected_bounds;const double step=b.spacing_m;
         const int x0=g21_owner_tile(b.anchor.x+(box[0]-.5)*step);
@@ -4085,7 +4119,7 @@ private:
             const auto& slices=b.geometry.slices;
             if(!b.g20.initialized||slices.empty()||!b.geometry.certified())continue;
             const double top=reserve_full_domain?b.geometry.top_m:
-                std::min(b.geometry.top_m,g21_formation_retention_top(b,rev));
+                std::min(b.geometry.top_m,g21_formation_reservation_top(b,rev));
             if(high<=b.bottom_m+1e-7||p.y>top+4.0)continue;
             const double step=b.spacing_m,reach=(step+spacing)*.5;
             const int cx=static_cast<int>(std::llround((p.x-b.anchor.x)/step));
@@ -4358,7 +4392,7 @@ private:
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         auto& receiver=basins_.at(to.id);
-        const Litres limit=g21_retention_limit(receiver,to);
+        const Litres limit=g21_storage_limit(receiver,to);
         const bool full_physical=receiver.geometry.physical_sill&&to.litres>=limit;
         if(std::abs(ra.head()-rb.head())<=0.002 ||
            (!full_physical&&r14::g20_equalization_limit(from,to)==0)){
@@ -4399,6 +4433,16 @@ private:
         if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit)
             link.state="PENDING_PHYSICAL_RELAY";
     }
+    bool g21_relay_route_ready(const Basin& basin,std::uint64_t rev)const{
+        for(const auto& id:basin.outlets){
+            if(!core_.openings().contains(id)||r14_uncrossed_invalid_.contains(id))continue;
+            const auto& out=core_.opening(id);const auto& mouth=out.geometry;
+            if(out.state==OutletState::Unknown||out.state==OutletState::Sealed||
+               mouth.terrain_revision!=rev||!mouth.particle_route_certified)continue;
+            return true;
+        }
+        return false;
+    }
     template<class Sampler>
     Litres g21_relay_contact(Basin& basin,std::size_t index,std::uint64_t rev,
             Sampler&& sample,SpatialIndex& occupied,Rpl2Report& result,
@@ -4419,10 +4463,10 @@ private:
             const auto& chain=path->second;
             // An invariant of the route, not the pose or parcel volume.
             // Fail before any occupancy index query or SDF sweep.
+            if(!mouth.particle_route_certified)continue;
             if(!g21_exterior_direction(chain)){
                 ++survey_reasons_["g21_relay_guard_terminal_direction:"+id];continue;
             }
-            if(!mouth.particle_route_certified)continue;
             // R1 restores the pre-S2 local birth section at the physical
             // mouth. Keep the certified 3D chain as the independent exterior
             // witness; the entrance, full-body endpoint and sweep are still
@@ -4584,7 +4628,7 @@ private:
     template<class Sampler>
     Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
             std::uint64_t rev,Sampler&& sample,Rpl2Report& result,G21CycleOccupancy& cycle){
-        if(wanted<=0||receiver.outlets.empty())return 0;
+        if(wanted<=0||receiver.outlets.empty()||!g21_relay_route_ready(receiver,rev))return 0;
         bool has_route=false;
         for(const auto& id:receiver.outlets){
             const auto& mouth=core_.opening(id).geometry;
@@ -4618,7 +4662,7 @@ private:
         }
         auto& basin=found->second;
         const auto& owner=core_.reservoir(id);
-        const Litres excess=owner.litres-g21_retention_limit(basin,owner);
+        const Litres excess=owner.litres-g21_storage_limit(basin,owner);
         if(excess>0){
             if(!g21_static_outflow(basin,id,excess,rev,sdf,report,occupied))
                 ++survey_reasons_["g21_topology_remap_pending"];
@@ -4745,19 +4789,16 @@ private:
            owner.litres<g21_retention_limit(b,owner))return false;
         const double current=b.geometry.physical_sill?b.geometry.spill_head_m:b.conditional_external_sill_m;
         if(!std::isfinite(current))return false;
-        bool found=false,all_drowned=true,needs_investigation=false;
+        bool found=false,all_drowned=true;
         for(const auto& mouth:b.outlets){
             const auto& out=core_.opening(mouth);const auto& o=out.geometry;
             if(std::abs(o.sill_m-current)>1e-7)continue;
             found=true;
             all_drowned&=g21_control_drowned(mouth,rev);
-            needs_investigation|=!o.downstream_owner.empty()||out.state==OutletState::Sealed||
-                out.state==OutletState::Unknown||g21_downstream_pending_.contains(mouth)||
-                !o.particle_route_certified;
         }
         // Retain the historical drowned-control continuation. The new
         // investigation-only mode needs real arriving-water pressure.
-        return found&&(all_drowned||(needs_investigation&&g21_recent_capacity_pressure(id)));
+        return (found&&all_drowned)||(owner.litres>=g21_storage_limit(b,owner)&&g21_recent_capacity_pressure(id));
     }
     // Actual known mouth route at a live submerged height, terminating
     // in a certified receiving band. The result grants work, not litres.
@@ -4890,24 +4931,9 @@ private:
         // A separate search may publish a different genuine exterior at
         // the same measured crest, but never clone the old mouth. Keep
         // all old controls until independent drowning proof.
-        bool alternative=false;
-        if(cert.physical_sill)for(const auto& proof:survey.candidates){
-            if(!proof.accepted||proof.flow_area_m2<=0||proof.flow_width_m<=0||
-               proof.candidate>=cert.spill_edges.size()||
-               proof.candidate>=cert.spill_paths.size())continue;
-            const auto& edge=cert.spill_edges[proof.candidate];
-            bool known=false;
-            for(const auto& mouth:b.outlets){
-                const auto& old=core_.opening(mouth).geometry;
-                if(std::abs(old.sill_m-proof.sill_m)<.01&&
-                   std::hypot(old.throat.x-edge[0],old.throat.z-edge[2])<.375){known=true;break;}
-            }
-            if(!known){alternative=true;break;}
-        }
         if(!cert.certified()||cert.capacity.size()<2||cert.virtual_partition||
-           cert.top_m<=previous_sill+.005||cert.capacity.back().litres<=g21_retention_limit(b,owner)||
-           cert.capacity.back().litres<owner.litres||
-           (cert.physical_sill&&cert.spill_head_m<=previous_sill+.005&&!alternative)){
+           cert.top_m<=previous_sill+.005||cert.capacity.back().litres<=g21_storage_limit(b,owner)||
+           cert.capacity.back().litres<owner.litres){
             if(terminal)++survey_reasons_["g21_independent_search_terminal_old_control:"+id];
             reject();return;
         }
@@ -4944,7 +4970,7 @@ private:
         Capacity capacity(std::move(points));
         if(capacity.head(owner.litres)>owner.head()+.01){reject();return;}
         if(cert.physical_sill&&(!progress.geometry.search.refined()||
-           survey.candidates.empty()||capacity.volume_at(cert.spill_head_m)<owner.litres)){reject();return;}
+           survey.candidates.empty())){reject();return;}
         // Only now replace the installed domain; preserve all prior mouth
         // identities and restore their external limits if the receiver falls.
         b.conditional_mouths.insert(b.outlets.begin(),b.outlets.end());
@@ -4953,6 +4979,7 @@ private:
         b.r14_status=survey.status;b.g20=progress.diagnostic(r14_shared_cache_);
         b.publication_block.reset();
         core_.revise_capacity(id,std::move(capacity),rev);index_certified_basin(b);
+        b.g21_full_storage_reserved=true; // full overlap veto passed above
         if(cert.physical_sill)install_g20_lips(b,rev);
         g21_refresh_conditional_sills(rev,sdf);g20_queue_interfaces(id);
         g21_publish_partition_contacts(id,progress,rev);
@@ -5156,7 +5183,7 @@ private:
         const bool forward=link.head_a>link.head_b;
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         const auto& receiver=forward?b:a;
-        const Litres limit=g21_retention_limit(receiver,to);
+        const Litres limit=g21_storage_limit(receiver,to);
         if(to.litres>=limit){sleep("RECEIVER_FULL");return;}
         if(std::abs(link.head_a-link.head_b)<=g20_head_equalization_m||r14::g20_equalization_limit(from,to)==0){
             sleep("WET_EQUILIBRIUM");return;
@@ -5257,13 +5284,9 @@ private:
     template<class Sampler>
     GeometryState g21_try_terminal_continuation(const Basin& basin,const Opening& mouth,
             const std::vector<std::array<double,3>>& original,std::uint64_t rev,
-            Sampler&& sample,std::vector<std::array<double,3>>& repaired){
+            Sampler&& sample,std::vector<std::array<double,3>>& repaired,Opening* repaired_mouth=nullptr){
         if(original.size()<2||original.size()>8186||g21_exterior_direction(original)||
-           mouth.terrain_revision!=rev||mouth.downstream_owner.empty()||
-           !basins_.contains(mouth.downstream_owner))return GeometryState::Solid;
-        const auto& receiver=basins_.at(mouth.downstream_owner);
-        if(receiver.revision!=rev||dirty_basins_.contains(receiver.id)||
-           !receiver.geometry.certified()||receiver.geometry.virtual_partition)return GeometryState::Solid;
+           mouth.terrain_revision!=rev||!mouth.wet_connection_certified)return GeometryState::Solid;
         const auto terminal=g21_terminal_path_segment(original);
         if(!terminal)return GeometryState::Solid;
         const auto [a,z]=*terminal;
@@ -5294,25 +5317,26 @@ private:
             if(!floor)return (cache.pending_unknown()||cache.pending_budget())?
                 GeometryState::Unknown:GeometryState::Solid;
             if(*floor>mouth.sill_m-.05)return GeometryState::Solid;
-            // Retain the same named receiver, re-proved locally at the
-            // extended endpoint. No invented receiver or new crest.
-            const auto hits=g21_owner_hits(basin.id,flow_z,flow_z.y-.002,flow_z.y+.002,.002,rev,Id{},true);
-            bool receiver_proved=false;
-            for(const auto& hit:hits){
-                if(hit.prism_overlap&&hit.owner!=receiver.id)return GeometryState::Solid;
-                if(hit.owner!=receiver.id||!hit.usable||!hit.prism_overlap||
-                   hit.revision!=rev||hit.generation!=receiver.surface_generation)continue;
-                const auto connection=r14::g20_owner_segment(flow_z,hit.target,rev,sample,cache);
-                if(!connection)return GeometryState::Unknown;
-                if(*connection)receiver_proved=true;
+            // Local geometry is independent of a named receiving basin.
+            r14::G20PhysicalPath local;
+            local.saddle={mouth.throat.x,mouth.throat.y,mouth.throat.z,
+                          mouth.exit.x,mouth.exit.y,mouth.exit.z};
+            local.path=chain;
+            const auto birth=r14::g20_emittable_mouth(local,mouth.exit.y,mouth.weir_width_m,
+                                                      mouth.area_m2,rev,sample,cache);
+            if(!birth)return (cache.pending_unknown()||cache.pending_budget())?
+                GeometryState::Unknown:GeometryState::Solid;
+            Opening candidate=mouth;
+            if(birth->redirected){
+                if(!repaired_mouth)return GeometryState::Solid;
+                const auto& e=birth->edge;
+                candidate.throat={e[0],e[1],e[2]};candidate.exit={e[3],e[4],e[5]};
+                candidate.outward=normalized_or(candidate.exit-candidate.throat,mouth.outward);
+                candidate.area_m2=birth->area;candidate.weir_width_m=birth->width;
             }
-            if(!receiver_proved)continue;
-            // A revised particle path needs both an ordinary minimum birth
-            // and an actual terminal relay pose. Empty temporary occupancy
-            // here is geometry-only; the production relay checks live
-            // occupancy again, along with the same exterior and ownership.
-            const auto birth=core_.probe_minimum_birth(mouth,rev,cached);
-            if(birth!=GeometryState::Free)return birth;
+            // Keep the ordinary birth and terminal relay/body proof separate.
+            const auto ordinary=core_.probe_minimum_birth(candidate,rev,cached);
+            if(ordinary!=GeometryState::Free)return ordinary;
             Parcel p,placed;p.material=core_.reservoir(basin.id).material;p.litres=1;p.terrain_revision=rev;
             const double radius=equivalent_radius(1);p.half_axes_m={radius,radius,radius};
             SpatialIndex empty;
@@ -5320,11 +5344,14 @@ private:
                 return crossed_exterior_witness(chain,candidate.position_m,candidate.half_axes_m)&&
                        !inside_connected(basin,candidate.position_m,.8);
             };
-            const auto verdict=MotionCore::prepare_relay(p,mouth,flow_a,flow_z,
+            const auto verdict=MotionCore::prepare_relay(p,candidate,flow_a,flow_z,
                 core_.reservoir(basin.id).head(),rev,empty,cached,outside,placed);
             if(verdict==RelayState::Unknown||cache.pending_unknown()||cache.pending_budget())
                 return GeometryState::Unknown;
-            if(verdict==RelayState::Accepted){repaired=std::move(chain);return GeometryState::Free;}
+            if(verdict==RelayState::Accepted){
+                if(repaired_mouth)*repaired_mouth=candidate;
+                repaired=std::move(chain);return GeometryState::Free;
+            }
         }
         return GeometryState::Solid;
     }
@@ -5337,7 +5364,8 @@ private:
         const bool changed=g21_downstream_epoch_!=g21_owner_epoch_||
             g21_downstream_revision_!=rev;
         const bool fallback=tick_%20==0;
-        if(!changed&&!fallback)return;
+        if(!changed&&!fallback&&g21_return_pending_.empty())return;
+        const auto return_requests=std::move(g21_return_pending_);g21_return_pending_.clear();
         g21_downstream_epoch_=g21_owner_epoch_;g21_downstream_revision_=rev;
         for(const auto& [id,basin]:basins_){
             if(dirty_basins_.contains(id))continue;
@@ -5350,7 +5378,7 @@ private:
                 const auto path=spill_outlet_paths_.find(mouth_id);
                 if(path==spill_outlet_paths_.end()||path->second.size()<2)continue;
                 const auto& end=path->second.back();
-                const Vec3 at{end[0],mouth.exit.y,end[2]};
+                Vec3 at{end[0],mouth.exit.y,end[2]};
                 std::uint64_t local_epoch=0;
                 for(int x=g21_owner_tile(at.x-.375);x<=g21_owner_tile(at.x+.375);++x)
                     for(int z=g21_owner_tile(at.z-.375);z<=g21_owner_tile(at.z+.375);++z){
@@ -5384,31 +5412,31 @@ private:
                     auto& retry=g21_terminal_retry_[mouth_id];
                     const bool new_revision=retry.revision!=rev;
                     const bool local_changed=retry.epoch!=local_epoch;
-                    if(!sealed&&stored.state!=OutletState::Unknown&&receiver_current&&
+                    if(!sealed&&stored.state!=OutletState::Unknown&&
                        (new_revision||(fallback&&(local_changed||retry.unknown)))){
                         retry.revision=rev;retry.epoch=local_epoch;
                         std::vector<std::array<double,3>> repaired;
-                        const auto state=g21_try_terminal_continuation(basin,mouth,path->second,rev,sample,repaired);
+                        Opening pose=mouth;
+                        const auto state=g21_try_terminal_continuation(basin,mouth,path->second,rev,sample,repaired,&pose);
                         retry.unknown=state==GeometryState::Unknown;
                         if(state==GeometryState::Free){
                             path->second=std::move(repaired);
-                            mouth.particle_route_certified=true;
+                            mouth=pose;mouth.particle_route_certified=true;
                             core_.recertify_opening(mouth);
-                            g21_downstream_pending_.erase(mouth_id);
+                            direction_ok=true;
+                            g21_downstream_pending_.insert(mouth_id);
                             g21_dynamic_downstream_.insert(mouth_id);
                             stamp={rev,local_epoch};
                             ++survey_reasons_["g21_terminal_continuation_proved:"+mouth_id];
                             const auto& last=path->second.back();
-                            g21_register_physical_link(id,mouth.downstream_owner,mouth.throat,rev,mouth_id);
-                            g21_register_physical_link(id,mouth.downstream_owner,{last[0],mouth.exit.y,last[2]},rev,mouth_id);
+                            at={last[0],mouth.exit.y,last[2]};
                             g20_wake_interfaces(id);
-                            continue;
                         }
                         ++survey_reasons_[std::string(state==GeometryState::Unknown?
                             "g21_terminal_continuation_unknown:":"g21_terminal_continuation_unproved:")+mouth_id];
                     }
                 }
-                const bool fresh=stamp.first!=rev||stamp.second!=local_epoch||
+                const bool fresh=return_requests.contains(mouth_id)||stamp.first!=rev||stamp.second!=local_epoch||
                     g21_downstream_pending_.contains(mouth_id)||
                     (!mouth.downstream_owner.empty()&&!receiver_current)||
                     (direction_ok&&!mouth.particle_route_certified);
@@ -5422,7 +5450,7 @@ private:
                            std::abs(proof.sill_m-mouth.sill_m)<1e-7&&
                            std::abs(proof.flow_y-mouth.throat.y)<1e-7){original_current=true;break;}
                 }
-                if(original_current&&!sealed&&stored.state!=OutletState::Unknown&&
+                if(original_current&&!return_requests.contains(mouth_id)&&!sealed&&stored.state!=OutletState::Unknown&&
                    (mouth.particle_route_certified||!direction_ok)){
                     stamp={rev,local_epoch};
                     g21_downstream_pending_.erase(mouth_id);
@@ -5436,7 +5464,7 @@ private:
                    core_.reservoir(id).head()<=mouth.sill_m&&!fresh)continue;
                 stamp={rev,local_epoch};
                 const auto hits=g21_owner_hits(id,at,at.y-4.0,at.y+.002,.002,rev);
-                Id target;bool unresolved=false;
+                Id target;bool unresolved=false,local_failed=false;
                 r14::RevisionCache cache(rev);cache.next_frame(1800);
                 for(const auto& hit:hits){
                     const auto found=basins_.find(hit.owner);
@@ -5509,7 +5537,7 @@ private:
                         g21_register_physical_link(id,target,at,rev,mouth_id);
                         continue;
                     }
-                    unresolved=true;
+                    unresolved=true;local_failed=true;
                     ++survey_reasons_[path_proof==GeometryState::Unknown||entrance==GeometryState::Unknown?
                         "g21_destination_route_unknown:"+mouth_id:"g21_destination_route_solid:"+mouth_id];
                 }
@@ -5522,7 +5550,12 @@ private:
                 // because the new proof is pending. Preserve in-flight IDs.
                 if(unresolved||!mouth.downstream_owner.empty()){
                     g21_downstream_pending_.insert(mouth_id);
-                    if(!sealed)core_.suspend_opening_unknown(mouth_id);
+                    if(!sealed){
+                        if(local_failed||stored.state==OutletState::Unknown)core_.suspend_opening_unknown(mouth_id);
+                        else if(!mouth.downstream_owner.empty()){
+                            mouth.downstream_owner.clear();core_.recertify_opening(mouth);
+                        }
+                    }
                     ++survey_reasons_["g21_downstream_pending_proof"];
                     ++survey_reasons_["g21_downstream_pending_proof:"+mouth_id];
                 }
@@ -5709,6 +5742,7 @@ private:
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
     std::set<Id> r14_uncrossed_invalid_;
+    std::set<Id> g21_return_pending_;
     std::map<Id,Litres> r14_uncrossed_litres_;
     std::set<Id> dirty_basins_;
     G21RemapQueue g21_remap_queue_;
