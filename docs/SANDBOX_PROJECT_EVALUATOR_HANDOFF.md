@@ -1,3 +1,9 @@
+## G21.1-R7 — Human37 real concluído, descarga ainda bloqueada
+
+- [Action 48121404666](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48121404666) SUCCESS 4/4, runtime e3d7646b04bfa399f058a23d1a0733ab750143a2, GTX 1050 Ti, 37 edits, 18485 ledger checks, exit 0, gate original FAIL 193199/193276 L. ZIP bruto 16198152549, relatório 16195614806, Native 16195522560: digests e 19/19 arquivos brutos conferidos. [Revisão independente](diagnostics/G21_R7_DIRECTION_HUMAN37_48121404666_REVIEW.md).
+- B51/C52 estáveis; B atinge 153852 L aos 451.65 s, primeira boca observada 463.75 s (limite 123413, excesso 30439 L), fim 882.75 s sem descarga, chegada C nem nova absorção B. Móvel 432750 L; ledger exato. Rota final arredondada 261 pontos, sufixo .1227245 m/79.198°. Publicação particulada negada, remap B zero tentativas/SDF, 8393 vetos estáticos; 641269 vetos direcionais residuais no caminho de contato, não nascimentos. 62 continuações unproved, zero proved/unknown; motivo exato de retorno não discriminado. Busca independente avança até 162299 L investigados, sem instalação de curva maior ou saída física.
+- HOLD_ORCHESTRATOR_REVIEW. Recomendar focal do primeiro veto de extensão com SDF autoritativo e razões granulares, cache do veto por rota/revisão/geração no contato, alternativas locais comprovadas. Nenhuma nova GPU ou alteração funcional nesta revisão.
+
 ## G21.1-R7 — Human37 pós-correção direcional
 
 - [Action 48121404666](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48121404666) / [relatório](diagnostics/G21_R7_DIRECTION_HUMAN37_48121404666.md). Runtime e3d7646b04bfa399f058a23d1a0733ab750143a2; identidade e hashes no relatório.
