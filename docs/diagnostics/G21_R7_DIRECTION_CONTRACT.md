@@ -1,0 +1,3 @@
+# G21.1-R7 — contrato direcional de descarga (preparação)
+
+Base d3a07be008b28a3d349f831e2dc313bc8d765782; runtime ca4da2d5e468fa543f7e1715963f5106ffaab54b. Sem ações concorrentes na consulta inicial. Focal pré-correção publicado antes de alterar native: extrai 261 pontos exatos do evento 1805 versionado, 473 pontos arredondados do F9 histórico (ZIP SHA256 c933857c0188b86e3b659ae53d1d2df6e60802c0d03de264c9cb71d36cc03be4), verifica a função de produção e reproduz publicação hidráulica com flag particulada inconsistente em domínio controlado, nove tentativas e 36 vetos. SDF UNKNOWN deliberado; nenhum terreno real inventado. Workflow CPU-only .github/workflows/g21-r7-direction-baseline.yml, GCC/MSVC. Aguardar recibo antes de publicar patch. Sem GPU, merge, pin ou fase.

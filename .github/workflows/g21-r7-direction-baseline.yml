@@ -1,0 +1,70 @@
+name: G21 R7 terminal direction baseline
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-direction-baseline.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            labels: '["self-hosted","Windows","X64"]'
+          - compiler: msvc
+            labels: '["self-hosted","Windows","X64","interactive-gpu"]'
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Recover immutable paths
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $safe=(Get-Location).Path.Replace('\','/')
+          git -c "safe.directory=$safe" fetch --no-tags --depth=1 origin ca4da2d5e468fa543f7e1715963f5106ffaab54b
+          if($LASTEXITCODE -ne 0){throw 'Fetch baseline failed'}
+          git -c "safe.directory=$safe" diff --exit-code ca4da2d5e468fa543f7e1715963f5106ffaab54b HEAD -- native/
+          if($LASTEXITCODE -ne 0){throw 'Runtime baseline differs'}
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16178756563/zip" -OutFile historical.zip
+          uv run --no-project --python 3.12 python scripts/g21-r7-direction/extract.py evidence historical.zip
+          if($LASTEXITCODE -ne 0){throw 'Path extraction failed'}
+          @{sha=$env:GITHUB_SHA;runner=$env:RUNNER_NAME;compiler='${{ matrix.compiler }}';input_sha256=(Get-FileHash evidence/paths.json -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content evidence/manifest.json
+      - uses: msys2/setup-msys2@v2
+        if: matrix.compiler == 'gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - shell: msys2 {0}
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -euo pipefail
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I native/src -I evidence scripts/g21-r7-direction/baseline.cpp -o /tmp/g21-r7-direction
+          /tmp/g21-r7-direction | tee evidence/trace.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.compiler == 'msvc'
+      - shell: pwsh
+        if: matrix.compiler == 'msvc'
+        run: |
+          cl /nologo /bigobj /Od /std:c++20 /EHsc /W4 /WX /I native/src /I evidence scripts/g21-r7-direction/baseline.cpp /Fe:g21-r7-direction.exe
+          if($LASTEXITCODE -ne 0){throw 'Compile failed'}
+          & ./g21-r7-direction.exe | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Focal failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-direction-baseline-${{ matrix.compiler }}
+          path: evidence/
+          if-no-files-found: warn
