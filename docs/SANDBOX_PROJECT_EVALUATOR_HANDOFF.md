@@ -2,6 +2,8 @@
 
 ## G21.1-R7 — flow refactor candidate (2026-12-08)
 
+Second CPU follow-up: 48173341117 Core FAIL at obsolete horizontal crest/remap expectation; late downstream PASS 49 L emission and exact ledger in GCC/MSVC. 48173341298 structural PASS. Revised active horizontal/relay/capacity tests to require new physical invariants and real birth/intake evidence; new gates pending. See G21_R7_FLOW_REFACTOR.md.
+
 CPU follow-up: focal 48148408393 and structural 48148407999 PASS 2/2; Core 48148407935 FAIL 2 causal jobs, 5 skipped. Local-vs-destination UNKNOWN regression corrected and requalification requested. See diagnostic report; Native/GPU withheld.
 
 HOLD_ORCHESTRATOR_REVIEW. Baseline GCC/MSVC reproduction: [48146737280](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48146737280). Functional candidate `1cba1c16b3c73b5cd61492cb1be34d523944d7b3`. CPU focal [48148408393](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48148408393), Core [48148407935](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48148407935), structural [48148407999](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48148407999); results not yet qualified. No Native/GPU authorization yet. See [G21_R7_FLOW_REFACTOR.md](diagnostics/G21_R7_FLOW_REFACTOR.md) for scope and unproved gates. Historical Human37 FAIL remains authoritative.

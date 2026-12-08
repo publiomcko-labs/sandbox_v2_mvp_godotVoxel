@@ -529,16 +529,12 @@ struct G21RuntimeFixture {
             }
             demand_steps+=resume;
         }
-        int physical_remap_steps=0;
-        for(;physical_remap_steps<128&&
-            std::string(g21_capacity_state_name(w.basins_.at("left"),
-                w.core_.reservoir("left"),false))=="OVER_PHYSICAL_SILL_REMAP_PENDING";
-            ++physical_remap_steps){
-            const auto step=w.step(.05,7,sdf);
-            assert(step.ledger_exact);
-            observed_topology_remap=add_exact(observed_topology_remap,
-                step.topology_remap_litres);
-        }
+        // Geometry growth must not discharge static litres merely because
+        // the new physical crest is below the already-owned waterline.
+        const int physical_remap_steps=0;
+        assert(out.g21_full_storage_reserved);
+        assert(g21_storage_limit(out,stored)==stored.capacity.maximum());
+        assert(w.g21_pending_remaps()==0&&observed_topology_remap==0);
         const auto j=out.g20.joint;
         const auto physical_capacity=g21_retention_limit(out,stored);
         const std::string physical_state=g21_capacity_state_name(out,stored,false);
@@ -616,17 +612,62 @@ struct G21RuntimeFixture {
             <<" terminal="<<physical_state<<" C_cert="<<stored.capacity.maximum()
             <<" C_sill="<<physical_capacity<<" containment_closed_proven=0\n";
         if(!merged||!j||j->internal_mouths!=1||j->coverage_self==0||j->coverage_other==0||
-           !out.geometry.physical_sill||physical_state!="AT_PHYSICAL_SILL"||
+           !out.geometry.physical_sill||
+           (physical_state!="AT_PHYSICAL_SILL"&&physical_state!="ABOVE_PHYSICAL_SILL_FLOW")||
            std::abs(out.geometry.spill_head_m-.35)>.005||
-           physical_capacity>=stored.capacity.maximum()||stored.litres!=physical_capacity||
+           physical_capacity>=stored.capacity.maximum()||stored.litres<physical_capacity||
            (!committed_provisionally&&!terminal_first)||
            (committed_provisionally&&!provisional_saturation_seen)||
            (terminal_first&&!physical_saturation_seen)||prior_internal.state!=OutletState::Sealed||
-           (committed_provisionally&&observed_topology_remap<=0)||
+           observed_topology_remap!=0||w.g21_pending_remaps()!=0||
            stored.litres<add_exact(left_mass,right_mass)||stored.litres>stored.capacity.maximum()||
            out.outlets.empty()||pending_litres<1||pending_parcels==0||
            !w.core_.audit("hydro:water").exact())return false;
-        return true;
+        // Continue through the normal motion/intake scheduler, rather than
+        // manually filling to C(sill). Count only autonomous births from
+        // the actual published outlet and inlet arrivals credited to left.
+        Opening feed;feed.id="frontier_normal_feed";feed.source=w.primary_id();
+        feed.terrain_revision=7;feed.throat={-equivalent_radius(1)-.04,.15,0};
+        feed.exit=feed.throat;feed.outward={1,0,0};feed.sill_m=.01;
+        feed.area_m2=2.;feed.coefficient=.02;feed.max_lps=80;
+        feed.target_parcel_litres=1;feed.wet_connection_certified=true;
+        w.core_.add_opening(feed);
+        auto arrivals=[&](){
+            const auto a=w.received_from_outlet().find("left");
+            if(a==w.received_from_outlet().end())return Litres{0};
+            const auto f=a->second.find(feed.id);
+            return f==a->second.end()?Litres{0}:f->second;
+        };
+        auto births=[&](){
+            Litres total=0;
+            for(const auto& [id,m]:w.core_.openings()){
+                (void)id;
+                if(m.geometry.source=="left")total=add_exact(total,m.emitted_litres);
+            }
+            return total;
+        };
+        const auto birth0=births(),arrive0=arrivals();
+        Litres above_intake=0;bool simultaneous=false;int normal_steps=0;
+        for(;normal_steps<3000&&!simultaneous;++normal_steps){
+            const auto prior_mass=stored.litres,prior_crest=g21_retention_limit(out,stored);
+            const auto in=arrivals(),em=births();
+            const auto q=w.step(.05,7,sdf);
+            assert(q.ledger_exact&&q.topology_remap_litres==0&&q.remap_visits==0);
+            assert(stored.litres<=g21_storage_limit(out,stored));
+            const auto credited=arrivals()-in,emitted=births()-em;
+            if(prior_mass>prior_crest&&credited>0){
+                above_intake=add_exact(above_intake,credited);
+                simultaneous|=emitted>0;
+            }
+        }
+        w.core_.close_opening(feed.id);
+        std::cout<<"G21_HORIZONTAL_NORMAL_FLOW steps="<<normal_steps
+            <<" inlet="<<arrivals()-arrive0<<" above_intake="<<above_intake
+            <<" emitted="<<births()-birth0<<" simultaneous="<<simultaneous
+            <<" stored="<<stored.litres<<" crest="<<g21_retention_limit(out,stored)
+            <<" capacity="<<g21_storage_limit(out,stored)<<" ledger="
+            <<w.core_.audit("hydro:water").exact()<<std::endl;
+        return above_intake>0&&births()>birth0&&simultaneous&&w.core_.audit("hydro:water").exact();
     }
 };
 }

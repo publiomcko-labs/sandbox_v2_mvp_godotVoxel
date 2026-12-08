@@ -100,7 +100,7 @@ int main(){
                 if(p.source_opening==id && std::hypot(p.position_m.x,p.position_m.z)>1.8)
                     departed=true;
         }
-        if(spill && departed && extensions>=2)break;
+        if(emitted>0 && departed && extensions>=2)break;
     }
     std::cout<<"G20_RUNTIME_DIAG capacity0="<<first_capacity
         <<" capacity="<<model.core().reservoir(bid).capacity.maximum()
@@ -111,8 +111,11 @@ int main(){
         <<" open="<<model.basins().at(bid).g20.open_cm
         <<" closed="<<model.basins().at(bid).g20.closed_cm
         <<" mobile="<<model.core().audit("hydro:water").parcels<<"\n";
-    assert(extensions>=2 && spill && departed && relayed>0);
-    assert(model.core().reservoir(bid).litres<=g21_retention_limit(model.basins().at(bid),model.core().reservoir(bid)));
+    // Discharge must be observed as actual births, not require saturation
+    // at the crest and forced relay. Overlapping domains still retain the
+    // conservative storage fallback through g21_storage_limit.
+    assert(extensions>=2 && spill && departed && emitted>0);
+    assert(model.core().reservoir(bid).litres<=g21_storage_limit(model.basins().at(bid),model.core().reservoir(bid)));
     assert(model.received_litres().at(bid)>first_litres);
     assert(model.core().audit("hydro:water").exact());
     std::cout<<"G20_2_REAL_RUNTIME_DEMAND_OVERFLOW_PASS\n";

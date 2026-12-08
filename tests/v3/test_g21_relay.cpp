@@ -361,9 +361,13 @@ struct G21RuntimeFixture {
         index_certified_basin(b);
         insert(world,std::move(b),168);
         Rpl2Report refused;G21CycleOccupancy occupied;
+        // Preserve the negative geometric guard independently of the
+        // normal-storage contract. A stale interior is not an exit.
+        assert(world.g21_static_outflow(world.basins_.at("b"),"b",112,7,air,refused,occupied)==0);
         world.g21_remap_excess(7,air,refused,occupied);
         assert(refused.topology_remap_litres==0&&world.core().parcels().empty());
-        assert(world.core().reservoir("b").litres==168&&world.g21_pending_remaps()==1);
+        assert(world.basins_.at("b").g21_full_storage_reserved);
+        assert(world.core().reservoir("b").litres==168&&world.g21_pending_remaps()==0);
         assert(world.core().audit("hydro:water").exact());
         // Replace the stale geometry with an exterior receipt of the
         // enlarged domain, then retry the same original static mass.
@@ -375,14 +379,19 @@ struct G21RuntimeFixture {
         world.g20_queue_interfaces("b");
         Rpl2Report released;G21CycleOccupancy next;
         world.g21_remap_excess(7,air,released,next);
-        assert(released.topology_remap_litres==112&&released.relayed_litres==0);
-        assert(world.core().reservoir("b").litres==56&&world.g21_pending_remaps()==0);
-        assert(world.core().parcels().size()==1&&world.core().parcels().front().litres==112);
+        assert(released.topology_remap_litres==0&&released.relayed_litres==0);
+        assert(world.core().reservoir("b").litres==168&&world.g21_pending_remaps()==0);
+        assert(world.core().parcels().empty()&&world.core().audit("hydro:water").exact());
+        // The repaired exterior is eligible for ordinary head-driven
+        // discharge, not instantaneous release of all 112 L above crest.
+        const auto emitted=world.core_.step(.05,7,air).emitted_litres;
+        assert(emitted>0&&emitted<=112);
+        assert(world.core().reservoir("b").litres==168-emitted);
         assert(world.core().audit("hydro:water").exact());
         Rpl2Report cold;G21CycleOccupancy unused;
         world.g21_remap_excess(7,air,cold,unused);
         assert(cold.remap_visits==0&&unused.builds()==0);
-        std::cout<<"G21_STALE_EXTERIOR_REMAP_AND_DORMANCY_PASS litres=112\n";
+        std::cout<<"G21_STALE_EXTERIOR_GUARD_AND_NORMAL_FLOW_PASS emitted="<<emitted<<" remap=0\n";
     }
     static void topology_capacity_release(){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
@@ -516,45 +525,38 @@ struct G21RuntimeFixture {
             if(rev!=7||p.x>1.5)return std::nullopt;
             return 100.;
         };
-        for(int n=0;n<4;++n){
-            const auto q=world.step(.05,7,unknown);
-            assert(q.ledger_exact&&q.relay_index_builds<=1);
-        }
-        assert(world.core().reservoir("a").litres==63&&world.core().reservoir("b").litres==56);
-        assert(world.core().parcels().empty()&&world.g21_interface_relay_litres()==0);
-        assert(world.g20_interfaces().begin()->second.state=="PENDING_PHYSICAL_RELAY");
-        Litres relay=0,remapped=0;bool had_inflight=false,merged=false;
+        // Both exclusive domains have free certified storage above their
+        // crests. A wet interface can equalize without relying on the
+        // unknown external corridor and without relay/remap substitution.
+        Litres remapped=0,relayed=0;
+        bool merged=false;
         for(int n=0;n<100;++n){
-            const auto q=world.step(.05,7,air);
+            const auto q=n<4?world.step(.05,7,unknown):world.step(.05,7,air);
             assert(q.ledger_exact&&q.relay_index_builds<=1&&q.remap_visits<=1);
-            relay=add_exact(relay,q.relayed_litres);
             remapped=add_exact(remapped,q.topology_remap_litres);
-            for(const auto& p:world.core().parcels()){
-                if(p.source_opening==b_mouth&&p.relay_origin_owner=="a")had_inflight=true;
+            relayed=add_exact(relayed,q.relayed_litres);
+            for(const auto& p:world.core().parcels())
                 assert(world.core().openings().contains(p.source_opening));
-            }
-            if(world.basins().size()==1){
-                merged=true;
-                if(world.g21_pending_remaps()==0)break;
-            }
+            if(world.basins().size()==1){merged=true;break;}
         }
-        assert(merged&&had_inflight&&relay>0&&world.g21_interface_relay_litres()>0);
-        assert(world.g20_direct_litres()==0); // full receiver did not store extra
+        assert(merged&&world.g20_direct_litres()>0);
+        assert(relayed==0&&remapped==0&&world.g21_interface_relay_litres()==0);
         const auto& merged_basin=world.basins().at("a");
         assert(merged_basin.geometry.physical_sill&&merged_basin.outlets.size()==1);
         assert(merged_basin.geometry.spill_head_m==.4);
         const auto& merged_owner=world.core().reservoir("a");
         assert(g21_retention_limit(merged_basin,merged_owner)==112);
-        assert(world.g20_last_merge()->merged_litres>=112);
-        assert(world.g20_last_merge()->merged_litres==merged_owner.litres+remapped);
-        assert(merged_owner.litres==112&&world.g21_pending_remaps()==0);
+        assert(merged_basin.g21_full_storage_reserved&&g21_storage_limit(merged_basin,merged_owner)>112);
+        assert(world.g20_last_merge()->merged_litres==119&&world.g20_last_merge()->displaced_litres==0);
+        assert(merged_owner.litres==119&&world.g21_pending_remaps()==0);
+        assert(world.core().audit("hydro:water").exact());
         assert(world.core().opening(a_mouth).state==OutletState::Sealed);
         assert(world.core().opening(b_mouth).state==OutletState::Sealed);
         assert(world.core().opening(a_mouth).geometry.exit.x==previous_a.exit.x);
         assert(world.core().opening(b_mouth).geometry.exit.x==previous_b.exit.x);
         assert(merged_basin.outlets.front()!=a_mouth&&merged_basin.outlets.front()!=b_mouth);
-        std::cout<<"G21_RUNTIME_INTERFACE_MERGE_PASS relay="<<relay
-                 <<" remapped="<<remapped<<" retention="<<merged_owner.litres<<"\n";
+        std::cout<<"G21_RUNTIME_INTERFACE_MERGE_PASS direct="<<world.g20_direct_litres()
+                 <<" remapped="<<remapped<<" storage="<<merged_owner.litres<<"\n";
     }
 };
 }
