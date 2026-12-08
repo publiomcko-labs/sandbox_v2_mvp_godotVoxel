@@ -2,6 +2,8 @@
 
 ## G21.1-R7 — flow refactor candidate (2026-12-08)
 
+Core 48176848930 PASS 7/7 at 80175f3; GCC/MSVC agree 2878 L above-crest intake, 1 L concurrent emission, 9766 L stored / 6879 L crest / 11816 L certified, ledger exact. Native and reconstructed local passage CPU qualification dispatched using reused Core/structural receipts; no GPU and no claim of full real B->C arrival. See diagnostic report.
+
 Second CPU follow-up: 48173341117 Core FAIL at obsolete horizontal crest/remap expectation; late downstream PASS 49 L emission and exact ledger in GCC/MSVC. 48173341298 structural PASS. Revised active horizontal/relay/capacity tests to require new physical invariants and real birth/intake evidence; new gates pending. See G21_R7_FLOW_REFACTOR.md.
 
 CPU follow-up: focal 48148408393 and structural 48148407999 PASS 2/2; Core 48148407935 FAIL 2 causal jobs, 5 skipped. Local-vs-destination UNKNOWN regression corrected and requalification requested. See diagnostic report; Native/GPU withheld.
