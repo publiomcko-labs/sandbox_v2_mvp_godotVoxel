@@ -1,3 +1,7 @@
+## G21.1-R7 — C2 focal: formação autônoma a jusante
+
+- C1 48302671522 PASS 4 cenários, crista .40055 m, topo .65, boca certificada e depressão excluída. C2 usa certificado real a montante e execução normal, sem inserir parcelas/receptor a jusante; inclui teto .68 m. Exige emissão, movimento, nova propriedade exclusiva, chegada por proveniência e massa armazenada. Focal MSVC; sem mudanças funcionais neste commit, sem Core longo/GPU. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — etapa C1, separador hidráulico interno
 
 - B focal 48301008371 PASS (302 L, saída +26,67 cm, crista invariável, ledger exato), 4 legados PASS. C1 candidato: prova de crista/queda em colunas baixas recém-conectadas DENTRO do raio, antes de publicar volume; fila separada e testemunha real, sem parede numérica. Focal MSVC, qualificação longa adiada. Formação natural a jusante, caverna real e casos de teto baixo pendentes. Ver [plano](diagnostics/G21_R7_CAUSAL_CORRECTIONS.md). HOLD_ORCHESTRATOR_REVIEW.
