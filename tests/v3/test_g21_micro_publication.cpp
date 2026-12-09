@@ -1376,7 +1376,14 @@ struct G21RuntimeFixture {
         const auto& a=w.basins_.at("independent_left");
         const auto& b=w.basins_.at("independent_right");
         const auto& owner=w.core_.reservoir(a.id);
-        const auto& pending=w.g20_owner_progress_.at(a.id);
+        const auto pending_it=w.g20_owner_progress_.find(a.id);
+        if(pending_it==w.g20_owner_progress_.end()){
+            std::cout<<"G21_INDEPENDENT_OWNER_GROWTH missing_progress state="<<a.r14_status
+                <<" physical_sill="<<a.geometry.physical_sill
+                <<" cap="<<owner.capacity.maximum()<<std::endl;
+            return false; // report the failed contract, do not abort the rest
+        }
+        const auto& pending=pending_it->second;
         const bool ok=extended&&w.basins_.size()==2&&owner.capacity.maximum()>initial_cap&&
             w.core_.reservoir(b.id).litres==4&&!a.geometry.physical_sill&&
             !pending.owner_union_target&&pending.geometry.independent_contact_seen&&
@@ -1746,7 +1753,9 @@ int main(){
         G21RuntimeFixture::mixed_passages(false,false,true);
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
+    std::cout<<"G21_MICRO_CASE_BEGIN existing_owner_independent_growth"<<std::endl;
     const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
+    std::cout<<"G21_MICRO_CASE_END existing_owner_independent_growth "<<independent_growth<<std::endl;
     const bool partial_union=G21RuntimeFixture::existing_owner_partial_union();
     const bool far_wet=G21RuntimeFixture::existing_owner_far_wet_route()&&G21RuntimeFixture::existing_owner_far_wet_route(true)&&
         G21RuntimeFixture::wet_mouth_focus(false)&&G21RuntimeFixture::wet_mouth_focus(true)&&G21RuntimeFixture::wet_thin_band();

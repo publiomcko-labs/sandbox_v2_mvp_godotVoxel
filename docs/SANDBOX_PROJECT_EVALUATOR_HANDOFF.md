@@ -1,3 +1,7 @@
+## G21.1-R7 — regressão integrada e correção focal
+
+- 48308454244: estrutural 2/2 PASS, causal 0/2, demais SKIP. C1 produz saída anônima em corte com vizinho; correção conservadora impede essa substituição quando existe fronteira de dono, preserva provas nomeadas e domínio sem receptor. Micro mantém predicados, registra ausência de progresso sem exceção. Focal MSVC micro/C1/C2; sem repetir campanha longa. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — qualificação integrada A-D
 
 - D 48305514291 PASS: 198 reusos, 12200 sondagens antes/depois, primeira transferência tick115, paginação retomada, massa exata. Ganho de sondagens não demonstrado.

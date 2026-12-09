@@ -1070,6 +1070,18 @@ struct G21InternalDropWork {
     std::size_t nodes=0,prefix=0;
     bool prepared=false;
     void prepare(const G20Flood& trial,const G20Flood& closed){
+        // An owner frontier is an authoritative disputed or connected
+        // boundary, not an unowned downstream depression. Anonymous
+        // internal candidates can end just before that frontier and steal
+        // the same crest from the named proof (including a drowned or
+        // intentionally excluded continuation peer). Until per-route
+        // disambiguation exists, keep the entire mixed trial on the
+        // original owner-aware path. Do not turn a failed directional
+        // proof into an anonymous opening. Reset even a prepared cursor.
+        if(!trial.owner_frontier.empty()){
+            *this=G21InternalDropWork{};prepared=true;
+            nodes=trial.node_count();prefix=closed.levels.size();return;
+        }
         if(prepared&&nodes==trial.node_count()&&prefix==closed.levels.size())return;
         *this=G21InternalDropWork{};prepared=true;
         nodes=trial.node_count();prefix=closed.levels.size();
@@ -1274,6 +1286,10 @@ struct G20Geometry {
                     const double delta=path->proof.sill_m-prior.proof.sill_m;
                     const bool same_owner=path->receiving_owner&&prior.receiving_owner&&
                         path->receiving_owner->owner==prior.receiving_owner->owner;
+                    const bool new_internal=path->proof.reason=="G21_SDF_INTERNAL_HYDRAULIC_DROP";
+                    const bool prior_internal=prior.proof.reason=="G21_SDF_INTERNAL_HYDRAULIC_DROP";
+                    if(new_internal&&prior.receiving_owner){duplicate=true;break;}
+                    if(prior_internal&&path->receiving_owner){prior=*path;duplicate=true;break;}
                     if(delta<-.001||(same_owner&&std::abs(delta)<=.001&&
                         path->owner_route_clearance>prior.owner_route_clearance+1e-7)||
                         (!same_owner&&delta<0)||(std::abs(delta)<=.001&&
