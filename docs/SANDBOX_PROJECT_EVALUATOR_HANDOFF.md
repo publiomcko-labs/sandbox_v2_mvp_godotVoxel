@@ -1,3 +1,7 @@
+## G21.1-R7 — etapa A, regressões restantes
+
+- 48289792184 causal GCC PASS, recibos FAIL por Git dubious ownership; cinco dependentes skipped. Novo gate REST sem Git local revalida quatro recibos aprovados e fixa candidato e358c03. Somente cinco regressões pendentes, sem novo runtime/GPU. Etapa B condicionada ao gate. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — etapa A, retry de qualificação
 
 - Core 48285834587 causal MSVC PASS, GCC compile FAIL apenas -Werror=misleading-indentation; 5 dependentes skipped. Estrutural 48285834618 PASS 2/2. Correção de formatação do teste, sem alteração de runtime. Retry dedicado executa GCC causal e cinco dependentes, verifica recibos MSVC e estrutural. Avançar B somente após gate aprovado. HOLD_ORCHESTRATOR_REVIEW.
