@@ -1,3 +1,9 @@
+## G21.1-R7 — Human37 pós-refatoração de fluxo
+
+- [Action 48193474222](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48193474222) / [relatório](diagnostics/G21_R7_FLOW_HUMAN37_48193474222.md). Runtime 80175f32821a3b90eead237609bc58e283248379; identidade e hashes no relatório.
+**Conclusão:** Sem saída fora do par comprovada após 600 s adicionais. Houve progresso; resultado físico inconclusivo quanto à contenção final.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## G21.1-R7 — avaliação do fluxo por soleira local e retorno observado (2026-12-08)
 
 ## G21.1-R7 — flow refactor candidate (2026-12-08)
