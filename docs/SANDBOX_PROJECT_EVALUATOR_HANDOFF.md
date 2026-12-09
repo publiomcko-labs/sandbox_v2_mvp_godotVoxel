@@ -1,3 +1,8 @@
+## G21.1-R8-D2 — soleira independente em corte misto (focal pendente)
+
+- D1 d0bacf58c309e2302a4bcc7b42506528d655136c: [48400174537](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48400174537) e [48400174921](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48400174921) PASS; recuperação vertical +25/-20 cm e controle molhado, negativos preservados.
+- D2 candidato: somente crescimento independente instalado e corte completo; rejeitar componentes novos ligados a qualquer contato físico, revalidar crista/sufixo contra halo/ramo do peer, manter veto R7 em formação/joint. Diagnóstico de candidatos/rejeições/limites. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). Limite de escala e projeção conservadora; sem prova Human37. Core/Native/GPU integrados após focal. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-D1 — bocas bloqueadas (focal pendente)
 
 - R8-C 20696b931bf2d0e61dbe6a7b874711c4f4b5da1f: [48397999113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48397999113) PASS; 5 seções 123,98 cm², 104,146x referência de seção única, 20 L em ambos sentidos, controles totais 0 L. Sem validação Human37.

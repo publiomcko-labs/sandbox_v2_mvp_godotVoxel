@@ -523,6 +523,8 @@ struct G20Diagnostic {
     std::size_t frontier_exhaustions=0,directed_frontier_cuts=0,frontier_resumes=0,frontier_rebases=0;
     std::size_t exterior_short=0,exterior_solid=0,exterior_floor=0,exterior_crest=0,exterior_drop=0,exterior_accepted=0;
     int frontier_hint_cm=-1;
+    std::size_t mixed_drop_candidates=0,mixed_drop_peer_rejected=0,mixed_drop_profile_rejected=0;
+    bool mixed_drop_guard_limited=false,mixed_drop_trial=false;
     std::vector<G20ExteriorNote> exterior_rejections;
     std::size_t exterior_priority_base=0;
     std::vector<G20ExteriorCandidateNote> exterior_candidate_order;
@@ -648,6 +650,13 @@ struct G20RuntimeCertificate {
         d.exterior_accepted=geometry.exterior_accepted+work.accepted+
             (geometry.search.refined()?geometry.open_internal_drop.profile.accepted:
                 geometry.internal_drop.profile.accepted);
+        const auto& internal=geometry.search.refined()?geometry.open_internal_drop:geometry.internal_drop;
+        d.mixed_drop_trial=internal.mixed;d.mixed_drop_guard_limited=internal.guard_limited;
+        if(internal.mixed){
+            d.mixed_drop_candidates=internal.edges.size();
+            d.mixed_drop_peer_rejected=internal.rejected_peer_branches;
+            d.mixed_drop_profile_rejected=internal.profile.reject_peer_route;
+        }
         d.exterior_rejections=geometry.exterior_rejections;
         if(work.prioritized_index==work.index){
             d.exterior_priority_base=work.priority_base;

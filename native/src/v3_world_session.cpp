@@ -736,6 +736,11 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     frontier["reject_crest"]=static_cast<int64_t>(cut.exterior_crest);
     frontier["reject_drop"]=static_cast<int64_t>(cut.exterior_drop);
     frontier["accepted"]=static_cast<int64_t>(cut.exterior_accepted);
+    frontier["mixed_drop_trial"]=cut.mixed_drop_trial;
+    frontier["mixed_drop_guard_limited"]=cut.mixed_drop_guard_limited;
+    frontier["mixed_drop_candidates"]=static_cast<int64_t>(cut.mixed_drop_candidates);
+    frontier["mixed_drop_peer_rejected"]=static_cast<int64_t>(cut.mixed_drop_peer_rejected);
+    frontier["mixed_drop_profile_rejected"]=static_cast<int64_t>(cut.mixed_drop_profile_rejected);
     Array reject_notes;
     for(const auto& note:cut.exterior_rejections){
         Dictionary entry;entry["at"]=Vector3(note.at.x,note.at.y,note.at.z);
