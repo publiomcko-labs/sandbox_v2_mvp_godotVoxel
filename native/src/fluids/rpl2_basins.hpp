@@ -1531,6 +1531,7 @@ public:
                     r14_uncrossed_litres_.erase(outlet);
                     g21_pose_internal_litres_.erase(outlet);
                     g21_adaptive_retry_.erase(outlet);
+                    g21_wet_birth_retry_tick_.erase(outlet);
                 }
             }else{
                 // The full local geometry and its physical routes are
@@ -6512,7 +6513,7 @@ private:
     template<class Sampler>
     GeometryState g21_try_adaptive_pose(const Basin& b,const Opening& old,
             const std::vector<std::array<double,3>>& chain,std::uint64_t rev,
-            Sampler&& sdf,Opening& repaired){
+            Sampler&& sdf,Opening& repaired,bool allow_vertical=false){
         if(!b.g21_full_storage_reserved||b.revision!=rev||old.terrain_revision!=rev||
            chain.size()<2||!g21_exterior_direction(chain))return GeometryState::Solid;
         const double head=core_.reservoir(b.id).head();
@@ -6532,6 +6533,40 @@ private:
         // alternatives. Keep the sill, width, area and downstream owner.
         const std::array<double,5> heights={std::min(old.exit.y,head-.005),
             head-.015,head-.05,head-.10,std::min(head-.005,old.exit.y+.10)};
+        // A solid birth or a mouth above the live head can sometimes be
+        // repaired at the original XZ approach, without moving the sill.
+        // In a known freefall, prove the wet upstream band and exact
+        // minimum body at the new elevation. Keep the historical terminal
+        // witness; this is not a downstream arrival certificate.
+        if(allow_vertical){
+            const Vec3 horizontal{old.outward.x,0,old.outward.z};
+            const double length=horizontal.norm();
+            if(length>1e-8){
+                const Vec3 dir=horizontal*(1./length);
+                const std::array<double,7> vertical={head-.05,head-.10,head-.15,
+                    old.exit.y+.10,old.exit.y-.10,old.exit.y+.20,old.exit.y-.20};
+                for(double y:vertical){
+                    if(y<=old.sill_m+.025||y>=head||std::abs(y-old.exit.y)>.35||
+                       std::abs(y-old.exit.y)<.025)continue;
+                    Opening candidate=old;
+                    candidate.throat.y=y;candidate.exit.y=y;candidate.outward=dir;
+                    candidate.emission_witness.adaptive=true;
+                    const Vec3 upstream=candidate.throat-dir*.025;
+                    if(!g21_section_band(b,candidate.throat,head)||
+                       !g21_section_band(b,upstream,head))continue;
+                    const auto approach=certify_line(upstream,candidate.exit,rev,sample);
+                    if(approach==GeometryState::Unknown){unknown=true;continue;}
+                    if(approach!=GeometryState::Free)continue;
+                    const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
+                    if(geometry==GeometryState::Unknown){unknown=true;continue;}
+                    if(geometry!=GeometryState::Free)continue;
+                    const auto parcel=Core::preview_birth(candidate,1,head,rev);
+                    if(parcel.position_m.y>head+1e-9||g21_birth_overlaps_wet(b,parcel,head)||
+                       inside_connected(b,parcel.position_m,.8))continue;
+                    repaired=std::move(candidate);return GeometryState::Free;
+                }
+            }
+        }
         for(double y:heights){
             if(y<=old.sill_m+.025||y>head||std::abs(y-old.exit.y)>.35)continue;
             Vec3 prev{old.exit.x,y,old.exit.z};
@@ -6583,25 +6618,96 @@ private:
         }
         return unknown?GeometryState::Unknown:GeometryState::Solid;
     }
+
+    // A failed ellipsoid birth is not evidence that the submerged
+    // hydraulic passage is sealed. Re-prove BOTH actual wet owners and
+    // the original approach/path at a common submerged elevation before
+    // reclassifying a CORE_BIRTH_SOLID seal as wet-only. No particle
+    // authorization and no direct litres are granted by this receipt.
+    template<class Sampler>
+    GeometryState g21_recover_birth_sealed_wet(const Basin& b,const Opening& old,
+            const std::vector<std::array<double,3>>& chain,std::uint64_t rev,Sampler&& sdf){
+        const auto found=basins_.find(old.downstream_owner);
+        if(found==basins_.end()||found->first==b.id||dirty_basins_.contains(found->first)||
+           dirty_basins_.contains(b.id)||b.revision!=rev||found->second.revision!=rev||
+           old.terrain_revision!=rev||!old.wet_connection_certified||chain.size()<2||
+           chain.size()>8192||!core_.downstream_drowns(old)||
+           core_.reservoir(found->first).material!=core_.reservoir(b.id).material)
+            return GeometryState::Solid;
+        const auto& receiver=found->second;
+        const double common=std::min(core_.reservoir(b.id).head(),core_.reservoir(receiver.id).head());
+        const double y=std::min(old.exit.y,common-.005);
+        if(y<=old.sill_m+.002)return GeometryState::Solid;
+        r14::RevisionCache cache(rev);cache.next_frame(1800);
+        auto failure=[&](){return cache.pending_unknown()||cache.pending_budget()?
+            GeometryState::Unknown:GeometryState::Solid;};
+        const auto& first=chain.front();const auto& last=chain.back();
+        const Vec3 throat{old.throat.x,y,old.throat.z};
+        const Vec3 start{first[0],y,first[2]},end{last[0],y,last[2]};
+        const auto source=g21_owner_wet_point(b,throat,common,rev,sdf,cache);
+        const auto target=g21_owner_wet_point(receiver,end,common,rev,sdf,cache);
+        if(!source||!target)return failure();
+        auto known=[&](Vec3 p,Vec3 q){
+            const auto ok=r14::g20_owner_segment(p,q,rev,sdf,cache);
+            return ok&&*ok;
+        };
+        if(!known(*source,throat)||!known(throat,start))return failure();
+        for(std::size_t k=1;k<chain.size();++k){
+            const Vec3 p{chain[k-1][0],y,chain[k-1][2]},q{chain[k][0],y,chain[k][2]};
+            if(!known(p,q))return failure();
+        }
+        if(!known(end,*target)||cache.pending_budget()||cache.pending_unknown())return failure();
+        return GeometryState::Free;
+    }
     template<class Sampler>
     void g21_refresh_adaptive_emission(std::uint64_t rev,Sampler&& sdf){
-        // One bounded investigation per tick, only on observed internal
-        // seal or a previously adapted pose overtaken by the wet domain.
+        // One bounded investigation per tick: internal return, a pose
+        // overtaken by its owner, or a specifically diagnosed birth seal/
+        // high mouth. Other seals are not reopened by this mechanism.
         for(const auto& [id,b]:basins_){
             if(dirty_basins_.contains(id)||!b.g21_full_storage_reserved||b.revision!=rev)continue;
             const double head=core_.reservoir(id).head();
             for(const auto& mouth_id:b.outlets){
                 const auto& stored=core_.opening(mouth_id);const auto old=stored.geometry;
                 const bool internal=r14_uncrossed_invalid_.contains(mouth_id);
-                if(!internal&&!old.emission_witness.adaptive)continue;
-                if(old.terrain_revision!=rev||!old.wet_connection_certified||
-                   core_.downstream_drowns(old)||core_.downstream_level_blocks(old,head))continue;
-                if(!internal){
+                const bool birth_seal=stored.state==OutletState::Sealed&&stored.seal_reason=="CORE_BIRTH_SOLID";
+                const bool high_mouth=stored.state==OutletState::NoHead&&old.throat.y>head+1e-9&&
+                    head>old.sill_m+.035;
+                if(!internal&&!old.emission_witness.adaptive&&!birth_seal&&!high_mouth)continue;
+                if(old.terrain_revision!=rev||!old.wet_connection_certified)continue;
+                if(birth_seal&&!internal&&core_.downstream_drowns(old)){
+                    const auto path=spill_outlet_paths_.find(mouth_id);
+                    if(path==spill_outlet_paths_.end())continue;
+                    auto& retry_tick=g21_wet_birth_retry_tick_[mouth_id];
+                    if(tick_<retry_tick)continue;
+                    retry_tick=tick_+20;
+                    const auto proof=g21_recover_birth_sealed_wet(b,old,path->second,rev,sdf);
+                    if(proof==GeometryState::Free){
+                        Opening wet=old;wet.particle_route_certified=false;
+                        core_.recertify_opening(wet);
+                        g21_dynamic_downstream_.insert(mouth_id);
+                        g21_downstream_pending_.erase(mouth_id);
+                        g21_register_physical_link(id,wet.downstream_owner,wet.throat,rev,mouth_id);
+                        const auto& end=path->second.back();
+                        g21_register_physical_link(id,wet.downstream_owner,{end[0],wet.exit.y,end[2]},rev,mouth_id);
+                        g20_wake_interfaces(id);
+                        ++survey_reasons_["g21_birth_seal_wet_only:"+mouth_id];
+                    }else ++survey_reasons_[std::string(proof==GeometryState::Unknown?
+                        "g21_birth_seal_wet_unknown:":"g21_birth_seal_wet_unproved:")+mouth_id];
+                    return;
+                }
+                if(core_.downstream_drowns(old)||core_.downstream_level_blocks(old,head)||
+                   !old.particle_route_certified)continue;
+                // A named but pending receiver cannot be reopened as
+                // anonymous freefall solely by a local body repair.
+                if((birth_seal||high_mouth)&&!old.downstream_owner.empty()&&
+                   g21_downstream_pending_.contains(mouth_id))continue;
+                if(!internal&&!birth_seal&&!high_mouth){
                     const auto p=Core::preview_birth(old,1,head,rev);
                     if(!g21_birth_overlaps_wet(b,p,head))continue;
                     r14_uncrossed_invalid_.insert(mouth_id);
                     core_.close_opening(mouth_id,"ADAPTIVE_POSE_INTERNALIZED");
-                }else if(stored.seal_reason!="INTERNAL_REABSORPTION"&&
+                }else if(internal&&stored.seal_reason!="INTERNAL_REABSORPTION"&&
                          stored.seal_reason!="INTERNAL_RELAY_RETURN"&&
                          stored.seal_reason!="ADAPTIVE_POSE_INTERNALIZED")continue;
                 const auto path=spill_outlet_paths_.find(mouth_id);
@@ -6612,7 +6718,7 @@ private:
                    !(stamp.unknown&&tick_%20==0))continue;
                 stamp={rev,b.surface_generation,old.emission_witness.version,head,true,false};
                 Opening pose=old;
-                const auto proof=g21_try_adaptive_pose(b,old,path->second,rev,sdf,pose);
+                const auto proof=g21_try_adaptive_pose(b,old,path->second,rev,sdf,pose,birth_seal||high_mouth);
                 stamp.unknown=proof==GeometryState::Unknown;
                 if(proof==GeometryState::Free){
                     g21_set_published_particle_direction(pose,path->second);
@@ -6621,6 +6727,7 @@ private:
                     r14_uncrossed_invalid_.erase(mouth_id);
                     g21_pose_internal_litres_.erase(mouth_id);
                     ++survey_reasons_["g21_adaptive_pose_recertified:"+mouth_id];
+                    if(birth_seal||high_mouth)++survey_reasons_["g21_birth_or_high_mouth_pose_recovered:"+mouth_id];
                 }else{
                     ++survey_reasons_[std::string(stamp.unknown?"g21_adaptive_pose_unknown:":"g21_adaptive_pose_blocked:")+mouth_id];
                 }
@@ -7049,6 +7156,7 @@ private:
         bool observed=false,unknown=false;
     };
     std::map<Id,G21AdaptiveRetry> g21_adaptive_retry_;
+    std::map<Id,std::uint64_t> g21_wet_birth_retry_tick_;
     std::set<Id> r14_uncrossed_invalid_;
     std::set<Id> g21_return_pending_;
     std::map<Id,Litres> r14_uncrossed_litres_;

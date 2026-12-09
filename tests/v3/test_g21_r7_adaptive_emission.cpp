@@ -4,6 +4,98 @@
 using namespace sandbox::rpl;
 namespace sandbox::rpl {
 struct G21RuntimeFixture {
+
+    static void birth_recovery(int mode){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        Basin b;b.id="B";b.anchor={0,0,0};b.bottom_m=0;b.revision=7;b.spacing_m=.375;
+        b.g20.initialized=true;b.g20.refined=true;b.geometry.state="r14_spill_bounded";
+        auto& g=b.geometry;g.bottom_m=0;g.top_m=1.2;g.spill_head_m=.4;
+        g.physical_sill=true;g.capacity={{0,0},{.4,1000},{1.2,3000}};
+        for(double y:{.4,.8,1.2}){
+            sandbox::fluids::DomainFootprint slice;slice.head=y;
+            slice.centers_xz={{0,0},{.375,0}};g.slices.push_back(slice);
+        }
+        index_certified_basin(b);b.g21_full_storage_reserved=true;
+        Reservoir owner;owner.id="B";owner.material="hydro:water";owner.terrain_revision=7;
+        owner.capacity=Capacity({{0,0},{.4,1000},{1.2,3000}});owner.litres=2500;
+        w.core_.add_reservoir(owner);w.basins_.emplace(b.id,b);
+        const bool drowned=mode>=4;
+        if(drowned){
+            Basin target=b;target.id="C";target.anchor.x=.75;
+            for(auto& slice:target.geometry.slices)slice.centers_xz={{.75,0},{1.125,0}};
+            index_certified_basin(target);target.g21_full_storage_reserved=true;
+            Reservoir other=owner;other.id="C";other.litres=2000;
+            w.core_.add_reservoir(other);w.basins_.emplace(target.id,target);
+        }
+        auto& live=w.basins_.at("B");
+        Opening o;o.id="B:birth";o.source="B";o.kind=OpeningKind::Overflow;
+        o.terrain_revision=7;o.sill_m=.4;o.throat={.44,mode==3?1.15:.70,0};
+        o.exit={.54,o.throat.y,0};o.outward={1,0,0};o.area_m2=.04;o.weir_width_m=.5;
+        o.wet_connection_certified=true;
+        if(drowned)o.downstream_owner="C";
+        std::vector<std::array<double,3>> path;
+        for(int i=0;i<=10;++i)path.push_back({.54+.05*i,o.exit.y,0});
+        w.g21_set_published_particle_direction(o,path);
+        w.core_.add_opening(o);live.outlets.push_back(o.id);w.spill_outlet_paths_[o.id]=path;
+        std::size_t probes=0;
+        const auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            ++probes;
+            if(rev!=7||((mode==2||mode==6)&&p.x>.58&&
+               (mode==6||std::abs(p.y-.70)>.06)))return std::nullopt;
+            double d=std::min({p.y+.1,2.-p.y,.6-std::abs(p.z)});
+            if(drowned){
+                // A known narrow water path can be too small for the
+                // minimum one-litre ellipsoid; a solid cross-wall cannot.
+                d=std::min(d,std::max(.56-p.x,.045-std::abs(p.z)));
+                if(mode==5)d=std::min(d,std::abs(p.x-.67)-.02);
+            }else if(mode!=3){
+                d=std::min(d,mode==1?.58-p.x:std::max(.58-p.x,std::abs(p.y-.70)-.035));
+            }
+            return d;
+        };
+        if(mode==3){
+            w.motion_.step(.05,7,sdf);
+            assert(w.core_.opening(o.id).state==OutletState::NoHead);
+        }else{
+            const auto minimum=w.core_.probe_minimum_birth(o,7,sdf);
+            assert(minimum!=GeometryState::Free);
+            // Install the exact observed production seal on the fixture;
+            // no mass has been moved, and the birth itself is SDF-tested.
+            w.core_.close_opening(o.id,"CORE_BIRTH_SOLID");
+        }
+        const auto mass=w.core_.reservoir("B").litres;
+        const auto old=Core::preview_birth(o,1,w.core_.reservoir("B").head(),7);
+        w.g21_refresh_adaptive_emission(7,sdf);
+        const auto& now=w.core_.opening(o.id);
+        const bool freefall=mode==0||mode==3,wet=mode==4;
+        assert(w.core_.reservoir("B").litres==mass&&w.core_.parcels().empty()&&
+               w.core_.audit("hydro:water").exact());
+        assert(now.geometry.sill_m==o.sill_m&&now.geometry.downstream_owner==o.downstream_owner);
+        if(freefall){
+            assert(now.state==OutletState::Ready&&now.geometry.emission_witness.adaptive&&
+                   now.geometry.emission_witness.version!=old.emission_witness.version);
+            assert(std::abs(now.geometry.exit.y-o.exit.y)>=.025);
+            assert(w.core_.probe_minimum_birth(now.geometry,7,sdf)==GeometryState::Free);
+            const auto p=Core::preview_birth(now.geometry,1,w.core_.reservoir("B").head(),7);
+            assert(!w.g21_birth_overlaps_wet(live,p,w.core_.reservoir("B").head())&&
+                   p.energy_head_m<=w.core_.reservoir("B").head()+1e-9);
+        }else if(wet){
+            assert(now.state==OutletState::Ready&&!now.geometry.particle_route_certified);
+            assert(w.g21_physical_links_.size()==1&&w.core_.downstream_drowns(now.geometry));
+            assert(w.g21_prove_drowned_control(o.id,7,sdf));
+            w.motion_.step(.05,7,sdf);
+            assert(w.core_.parcels().empty()&&w.core_.reservoir("B").litres==mass);
+        }else{
+            assert(now.state==OutletState::Sealed&&now.geometry.emission_witness.version==o.emission_witness.version);
+            const auto before=probes;
+            for(int i=1;i<20;++i){++w.tick_;w.g21_refresh_adaptive_emission(7,sdf);}
+            assert(probes==before);
+        }
+        std::cout<<"G21_R8_BIRTH_RECOVERY_PASS mode="<<mode<<" freefall="<<freefall
+            <<" wet_only="<<wet<<" old_y="<<o.exit.y<<" new_y="<<now.geometry.exit.y
+            <<" probes="<<probes<<" ledger=1\n";
+    }
     static void run(bool blocked,bool unknown){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
@@ -78,4 +170,6 @@ struct G21RuntimeFixture {
 };
 }
 int main(){G21RuntimeFixture::run(false,false);G21RuntimeFixture::run(true,false);
-    G21RuntimeFixture::run(false,true);return 0;}
+    G21RuntimeFixture::run(false,true);
+    for(int mode=0;mode<7;++mode)G21RuntimeFixture::birth_recovery(mode);
+    return 0;}

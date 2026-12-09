@@ -1053,6 +1053,17 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             if(std::isfinite(downstream_head)&&std::abs(downstream_head)<1e10)
                 entry["downstream_live_head_m"]=downstream_head;
             entry["source_head_m"]=source_head;
+            const double debit_floor=core.particle_debit_floor(o.geometry);
+            const char* live_block="NONE";
+            if(!o.geometry.particle_route_certified)live_block="PARTICLE_ROUTE_NOT_CERTIFIED";
+            else if(core.downstream_drowns(o.geometry))live_block="DOWNSTREAM_DROWNS_SILL";
+            else if(core.downstream_level_blocks(o.geometry,source_head))live_block="DOWNSTREAM_LEVEL_DEADBAND";
+            else if(o.geometry.throat.y>source_head+1e-9)live_block="PHYSICAL_MOUTH_ABOVE_WATER";
+            else if(source_head<=o.geometry.sill_m+1e-9)live_block="HEAD_BELOW_PHYSICAL_SILL";
+            else if(source_head<=debit_floor+1e-9)live_block="HEAD_BELOW_DEBIT_FLOOR";
+            entry["live_particle_block_reason"]=live_block;
+            entry["particle_debit_floor_m"]=debit_floor;
+            entry["active_emission_exit_y"]=o.geometry.exit.y;
             entry["certified_area_m2"]=o.geometry.area_m2;
             entry["sill_m"]=o.geometry.sill_m;
             const double necessary=std::max(

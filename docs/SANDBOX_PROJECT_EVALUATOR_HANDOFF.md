@@ -1,3 +1,8 @@
+## G21.1-R8-D1 — bocas bloqueadas (focal pendente)
+
+- R8-C 20696b931bf2d0e61dbe6a7b874711c4f4b5da1f: [48397999113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48397999113) PASS; 5 seções 123,98 cm², 104,146x referência de seção única, 20 L em ambos sentidos, controles totais 0 L. Sem validação Human37.
+- D1 candidato: separar bloqueio hidráulico do selo de nascimento, re-provar controle molhado para CORE_BIRTH_SOLID afogado (sem autorizar partículas); recuperar boca alta/selada em queda livre com pose vertical local, prova SDF e witness imutável. JSON detalha guarda real. D2 soleira independente em corte misto, Native e GPU pendentes. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-C — equalização por seções disjuntas (focal pendente)
 
 - B2b 251cd325be88d1bbf46f8d924da3218b78d519d0: [48395102740](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48395102740) PASS; 222 L conservados, 111+111→83+139 L; controles e micro/C2 PASS; regressões adicionais GCC/MSVC 6/6 PASS.
