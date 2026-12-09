@@ -1,3 +1,7 @@
+## G21.1-R7 — revisão causal da boca, equalização e caverna (2026-12-09)
+
+- [Revisão causal](diagnostics/G21_R7_FLOW_HUMAN37_48193474222_CAUSAL_REVIEW.md): raw 16233037546 e report 16234058555 verificados, 21/21 membros. B g:2 emitiu 83 L e reabsorveu internamente 83 L, selo INTERNAL_REABSORPTION; C abaixo da nova crista, não submersão bilateral. C saturado 28683 L desde 415,9 s, interface RECEIVER_FULL após equilíbrio a 653,3 s, 144 L C->B / 0 B->C; gap final 0,312 m. Clamps de banda e veto por par incompatíveis com o novo contrato. F10 mostra extensão para a caverna; atribuição volumétrica não provada sem slices e coordenadas. Plano de focais: seção de emissão adaptativa, interface por passagem com expansão do receptor, separador hidráulico interno e formação por chegada física, redução de vetos repetidos. Gate original FAIL; HOLD_ORCHESTRATOR_REVIEW. Sem alteração funcional ou novo GPU.
+
 ## G21.1-R7 — Human37 pós-refatoração de fluxo
 
 - [Action 48193474222](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48193474222) / [relatório](diagnostics/G21_R7_FLOW_HUMAN37_48193474222.md). Runtime 80175f32821a3b90eead237609bc58e283248379; identidade e hashes no relatório.
