@@ -4620,8 +4620,8 @@ private:
             for(const auto& peer:g21_prism_local(*envelope,2*step)){
                 if(peer==id)continue;
                 const auto& other=basins_.at(peer);
-                const auto box=g21_prism_box(other);
-                if(box&&g21_prism_overlap(*envelope,*box)&&
+                const auto peer_box=g21_prism_box(other);
+                if(peer_box&&g21_prism_overlap(*envelope,*peer_box)&&
                    core_.reservoir(id).material==core_.reservoir(peer).material){
                     const G20LinkKey key=id<peer?G20LinkKey{id,peer}:G20LinkKey{peer,id};
                     g21_prism_migrations_.try_emplace(key,std::nullopt);

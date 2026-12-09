@@ -1,3 +1,7 @@
+## G21.1-R8-B2a — correção de compilação focal
+
+- Action 48388461180, SHA a1929adadc9dad01792cf1a28422b91e0ce28414, falhou antes dos testes: MSVC C4456/C2220, variável interna `box` ocultava `connected_bounds` em `g21_update_owner_index`. Renomeada para `peer_box`, sem mudança funcional nem relaxamento /W4 /WX. Reexecutar focal B2a; B2b e demais pendências continuam bloqueadas. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-B2a — migração segura de reserva seca (focal pendente)
 
 - B1 f0a9a1e1c3b4c198d3f52fcc708c3e3008141e3c: [48386363158](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48386363158) PASS; fronteira lógica + formação disjunta C2 + micro. Focal anterior C2 adicional também PASS.

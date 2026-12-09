@@ -1,3 +1,4 @@
+# Retry after MSVC C4456 shadowed local correction; tests unchanged.
 name: G21 R8 dry prism migration focal
 on:
   push:
