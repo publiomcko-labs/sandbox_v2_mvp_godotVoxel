@@ -1127,9 +1127,13 @@ struct G21RuntimeFixture {
             ++probes;if(rev!=7)return std::nullopt;
             return 1.0;
         };
-        for(int n=0;n<80;++n)w.g21_process_physical_links(.05,7,air);
+        w.g21_process_physical_links(.05,7,air);
+        const auto first_probes=probes;
         const auto& link=w.g21_physical_links_.at({"sleep_a","sleep_b"});
-        if(probes||link.awake||link.state!="RECEIVER_FULL"||link.a_to_b)return false;
+        if(!first_probes||link.awake||link.state!="RECEIVER_FULL"||link.a_to_b||
+           !link.full_pressure_proved||!w.g21_recent_capacity_pressure("sleep_b"))return false;
+        for(int n=0;n<80;++n){++w.tick_;w.g21_process_physical_links(.05,7,air);}
+        if(probes!=first_probes||!w.g21_recent_capacity_pressure("sleep_b"))return false;
         Reservoir sink;sink.id="sleep_sink";sink.material="hydro:water";
         sink.terrain_revision=7;sink.capacity=Capacity({{0,0},{2,2000}});
         w.core_.add_reservoir(sink);
@@ -1145,6 +1149,57 @@ struct G21RuntimeFixture {
             w.g20_direct_litres()==0&&w.g21_physical_direct_litres()==100&&w.core_.parcels().empty();
         std::cout<<"G21_PHYSICAL_FULL_SLEEP_WAKE "<<ok<<" moved="<<link.a_to_b
             <<" cold_probes="<<(probes-stopped_probes)<<std::endl;
+        return ok;
+    }
+    static bool mixed_passages(bool reverse,bool blocked,bool missing){
+        sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
+        ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
+        auto left=retained("mixed_a",0,0,2,2000);
+        auto right=retained("mixed_b",.375,0,2,2000);
+        for(Basin* b:{&left,&right}){
+            b->geometry.physical_sill=true;b->geometry.spill_head_m=.4;
+            b->g21_full_storage_reserved=true;
+        }
+        insert(w,std::move(left),reverse?1100:1800);
+        insert(w,std::move(right),reverse?1800:1100);
+        auto& a=w.basins_.at("mixed_a");auto& b=w.basins_.at("mixed_b");
+        // Explicitly prove the formerly clipped band is usable only when
+        // full exclusive ownership has been established.
+        auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;return 1.0;
+        };
+        const Vec3 focus{.1875,.8,0};
+        if(!g21_adjacent_wet_pair(a,b,focus,1.1,true,.8))return false;
+        b.g21_full_storage_reserved=false;
+        if(g21_adjacent_wet_pair(a,b,focus,1.1,true,.8))return false;
+        b.g21_full_storage_reserved=true;
+        if(!w.g21_section_band(a,{0,.8,0},1.1))return false;
+        auto add=[&](Id id,double sill,double z){
+            Opening o;o.id=std::move(id);o.source="mixed_a";o.downstream_owner="mixed_b";
+            o.kind=OpeningKind::Overflow;o.terrain_revision=7;o.sill_m=sill;
+            o.throat={.1875,sill+.1,z};o.exit={.2875,sill+.1,z};o.outward={1,0,0};
+            o.wet_connection_certified=true;w.core_.add_opening(o);a.outlets.push_back(o.id);
+            w.g21_register_physical_link(a.id,b.id,o.throat,7,o.id);
+        };
+        add("dry_high",1.5,.75);
+        add("wet_low",.6,0);
+        // Independent pending route must not veto the wet low passage.
+        add("unknown_high",1.6,-.75);w.core_.suspend_opening_unknown("unknown_high");
+        auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7||(missing&&std::abs(p.x-.1875)<.08))return std::nullopt;
+            if(blocked)return std::abs(p.x-.1875)-.02;
+            return air(p,rev);
+        };
+        for(int n=0;n<120;++n)w.g21_process_physical_links(.05,7,sdf);
+        const auto& link=w.g21_physical_links_.at({"mixed_a","mixed_b"});
+        const auto moved=add_exact(link.a_to_b,link.b_to_a);
+        const bool ok=w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty()&&
+            w.g21_physical_links_.size()==1&&
+            (blocked||missing?moved==0:(moved>0&&(reverse?link.a_to_b==0:link.b_to_a==0)))&&
+            w.core_.opening("dry_high").emitted_litres==0;
+        std::cout<<"G21_R7_MIXED_PASSAGES "<<ok<<" reverse="<<reverse<<" solid="<<blocked
+            <<" unknown="<<missing<<" ab="<<link.a_to_b<<" ba="<<link.b_to_a
+            <<" ledger="<<w.core_.audit("hydro:water").exact()<<std::endl;
         return ok;
     }
     static bool physical_three_owner_transfer(){
@@ -1684,6 +1739,10 @@ int main(){
     const bool remote_revision=G21RuntimeFixture::physical_remote_revision();
     const bool physical_tube=G21RuntimeFixture::physical_tube_clearance();
     const bool physical_full=G21RuntimeFixture::physical_receiver_full_sleep_wake();
+    const bool mixed=G21RuntimeFixture::mixed_passages(false,false,false)&&
+        G21RuntimeFixture::mixed_passages(true,false,false)&&
+        G21RuntimeFixture::mixed_passages(false,true,false)&&
+        G21RuntimeFixture::mixed_passages(false,false,true);
     const bool physical_three=G21RuntimeFixture::physical_three_owner_transfer();
     const bool late_downstream=G21RuntimeFixture::late_downstream_discovery();
     const bool independent_growth=G21RuntimeFixture::existing_owner_independent_growth();
@@ -1713,6 +1772,7 @@ int main(){
     if(!remote_revision)std::cout<<"G21_MICRO_FAILED remote_revision\n";
     if(!physical_tube)std::cout<<"G21_MICRO_FAILED physical_tube\n";
     if(!physical_full)std::cout<<"G21_MICRO_FAILED physical_full\n";
+    if(!mixed)std::cout<<"G21_MICRO_FAILED mixed_passages\n";
     if(!physical_three)std::cout<<"G21_MICRO_FAILED physical_three\n";
     if(!late_downstream)std::cout<<"G21_MICRO_FAILED late_downstream\n";
     if(!independent_growth)std::cout<<"G21_MICRO_FAILED independent_growth\n";
@@ -1730,6 +1790,6 @@ int main(){
     if(!dry)std::cout<<"G21_MICRO_FAILED dry\n";
     if(!dry10)std::cout<<"G21_MICRO_FAILED dry10\n";
     if(!mouth)std::cout<<"G21_MICRO_FAILED mouth\n";
-    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!pending_peer||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
+    if(!directional||!resumed||!lower_first||!higher_first||!formed_cascade||!pending_peer||!drowned_resume||!remote_revision||!physical_tube||!physical_full||!mixed||!physical_three||!late_downstream||!independent_growth||!partial_union||!far_wet||!separated||!unknown||!node_limit||!union_ok||!formation||!aligned||!stale||!prefix||!overlap||!dry||!dry10||!mouth){std::cout<<"G21_MICRO_FALSE_PUBLICATION_REPRODUCED\n";return 1;}
     std::cout<<"G21_MICRO_PUBLICATION_PASS\n";return 0;
 }

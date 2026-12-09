@@ -1,0 +1,24 @@
+# G21.1-R7 — execução corretiva em estágios
+
+Base 2aa42bbcb26b02a27439930ffa0cb83a85e7344f. Referência causal: [revisão Human37](G21_R7_FLOW_HUMAN37_48193474222_CAUSAL_REVIEW.md). HOLD_ORCHESTRATOR_REVIEW. Todos os gates abaixo exigem candidato identificado; não promover o pin.
+
+## A — interface e pressão de capacidade (candidato publicado, testes pendentes)
+
+- `g21_wet_owned_top`: usar topo certificado exclusivo, limitado pelo nível real do chamador; manter clamp legado pela crista quando não houver reserva exclusiva.
+- Selecionar sementes de seção por boca submersa corrente; outras bocas secas/pendentes não vetam a seção. SDF/índices/revisão continuam obrigatórios. Uma única transferência conservativa por par em cada turno evita duplicar débitos; ainda não agrega vazões de seções físicas múltiplas comprovadamente disjuntas. Contatos sem boca nomeada seguem o caminho existente. Nenhuma transferência por passagem seca.
+- Receptor cheio: provar seção molhada antes de solicitar trabalho de expansão, sem creditar massa. Manter demanda de survey enquanto o par/revisão/gerações/massas permanecem iguais; revalidar se mudarem. Dormência sem repetição de sondagens no estado estável. A prova do novo volume permanece indispensável.
+- Veto hidráulico barato por boca antes do relay: revisão, selo, UNKNOWN, seção/rota, crista, afogamento e diferença de nível. Não remover as guardas finais de MotionCore. Não cachear falhas de pose ou SDF como permanentes.
+- Focais em test_g21_micro_publication: seções acima da crista com reserva exclusiva; pares com boca alta seca e pendente + boca baixa molhada, ambos sentidos, barreira e UNKNOWN; demanda de receptor cheio, sono sem sondagens repetidas, retomada após liberar room. Preservar regressões anteriores; Core e estrutural disparados pelo push. Não confundir liberação de room no fixture com expansão geométrica natural.
+- Limite: não resolve ainda a publicação estagnada de C em terreno real; investigar cursor/owner-bracket com provas de invalidação antes de alterar política de reset. Não relaxar geração, exclusividade, SDF, volume nem limiares.
+
+## B — seção de emissão adaptativa (pendente)
+
+Implementar recertificação local da seção, crista invariável, diante de mudança de domínio/pose internalizada; validar aproximação molhada, trajetória 3D e envelope da parcela, travessia externa com prova de geração e contato real. Manter identidade/proveniência e testemunha por parcela; impedir reuso de pose invalidada. Testes de emissão normal sustentada, retorno interno/externo, chegada e absorção parcial. Evitar mera elevação Y e teleportes.
+
+## C — fronteira hidráulica interna e caverna (pendente)
+
+Reproduzir primeiro duas depressões conectadas por soleira seca dentro do mesmo raio de busca. Introduzir separador hidráulico na expansão, não parede artificial ou limite arbitrário de raio. Só formar dono a jusante por chegada física e certificado; liberar conexão submersa e fusão justificadas. Testar região desconhecida, caverna isolada e cavidade realmente comunicante. Recuperar coordenadas/footprints do cenário real antes de atribuir mudança volumétrica ao túnel.
+
+## D — qualificação integrada (pendente)
+
+Tratar dívida de frontier e custo residual com métricas e testes causais; GCC/MSVC, estrutural, Native uma única vez no runtime final, Human37 GPU único. Gate oficial inalterado. Não executar GPU enquanto A/B/C não tiverem testes suficientes. Nenhuma aceitação automática.
