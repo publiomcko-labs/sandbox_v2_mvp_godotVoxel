@@ -1,3 +1,7 @@
+## R8 integrada — correção exclusivamente de CI
+
+- Action 48407201634 rejeitada antes de alocar jobs por duplicação acidental de YAML durante geração. Reconstruído o workflow a partir do modelo Human37 e verificadas seis chaves de jobs únicas. Nenhuma alteração funcional, nenhum teste perdido. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8 — qualificação integrada
 
 - D2 a36fef0ce5aad3b4edb03fac3716053e5d405c20: [48402497283](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48402497283), job 148656158692 PASS; 48402496964 PASS. Soleira independente 0,40055 m, SPILL_CERTIFIED, birth=1, mixed=1; veto de ramo de peer PASS. Negociação, migrações, seção múltipla, micro 56/5 L e C2 PASS.
