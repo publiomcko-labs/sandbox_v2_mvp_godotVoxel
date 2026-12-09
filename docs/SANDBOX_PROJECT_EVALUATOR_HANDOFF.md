@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 48374068809](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48374068809) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48374068809.md). Runtime 59e819a87aa093c79aec3cf3cb10983344e1e36b; identidade e hashes no relatório.
+**Conclusão:** Sem saída fora do par comprovada após 600 s adicionais. Houve progresso; resultado físico inconclusivo quanto à contenção final.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## G21.1-R7 — regressão integrada e correção focal
 
 - 48308454244: estrutural 2/2 PASS, causal 0/2, demais SKIP. C1 produz saída anônima em corte com vizinho; correção conservadora impede essa substituição quando existe fronteira de dono, preserva provas nomeadas e domínio sem receptor. Micro mantém predicados, registra ausência de progresso sem exceção. Focal MSVC micro/C1/C2; sem repetir campanha longa. HOLD_ORCHESTRATOR_REVIEW.
