@@ -1166,7 +1166,8 @@ struct G21RuntimeFixture {
         // Explicitly prove the formerly clipped band is usable only when
         // full exclusive ownership has been established.
         auto air=[](Vec3,std::uint64_t rev)->std::optional<double>{
-            if(rev!=7)return std::nullopt;return 1.0;
+            if(rev!=7)return std::nullopt;
+            return 1.0;
         };
         const Vec3 focus{.1875,.8,0};
         if(!g21_adjacent_wet_pair(a,b,focus,1.1,true,.8))return false;

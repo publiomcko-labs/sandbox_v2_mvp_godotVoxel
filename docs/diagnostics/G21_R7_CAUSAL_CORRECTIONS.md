@@ -22,3 +22,7 @@ Reproduzir primeiro duas depressões conectadas por soleira seca dentro do mesmo
 ## D — qualificação integrada (pendente)
 
 Tratar dívida de frontier e custo residual com métricas e testes causais; GCC/MSVC, estrutural, Native uma única vez no runtime final, Human37 GPU único. Gate oficial inalterado. Não executar GPU enquanto A/B/C não tiverem testes suficientes. Nenhuma aceitação automática.
+
+### A — follow-up after 48285834587 / 48285834618
+
+Structural GCC/MSVC PASS; causal MSVC PASS including mixed wet/dry/pending passages 45 L in each direction, solid/UNKNOWN 0 L, full receiver sleep/wake 100 L, cold probes 0, exact ledger. GCC causal compile stopped at -Werror=misleading-indentation in new test; no runtime result. Five dependent jobs skipped. Corrected only the formatting of the offending return statement. Dedicated retry runs causal GCC and all previously skipped jobs from the unchanged Core workflow, verifies exact diff plus prior MSVC and structural successful receipts. Push marker suppresses duplicated standard Core/structural jobs because this dedicated campaign covers the complete outstanding gate. No Native or GPU. Stage B must start only after retry PASS, with fresh HEAD verification. HOLD_ORCHESTRATOR_REVIEW.

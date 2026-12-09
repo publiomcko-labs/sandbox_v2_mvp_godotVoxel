@@ -1,3 +1,7 @@
+## G21.1-R7 — etapa A, retry de qualificação
+
+- Core 48285834587 causal MSVC PASS, GCC compile FAIL apenas -Werror=misleading-indentation; 5 dependentes skipped. Estrutural 48285834618 PASS 2/2. Correção de formatação do teste, sem alteração de runtime. Retry dedicado executa GCC causal e cinco dependentes, verifica recibos MSVC e estrutural. Avançar B somente após gate aprovado. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — correções causais em estágios
 
 - [Plano e progresso](diagnostics/G21_R7_CAUSAL_CORRECTIONS.md). A: candidato de interface por boca submersa, domínio molhado exclusivo, demanda de receptor cheio e veto barato de relay; Core/estrutural pendentes. B: emissão adaptativa; C: separador hidráulico interno; D: integração. Não declarar C expandido ou chegada comprovada. HOLD_ORCHESTRATOR_REVIEW; sem GPU.
