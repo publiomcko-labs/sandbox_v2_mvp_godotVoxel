@@ -2,6 +2,8 @@
 
 ## G21.1-R7 — flow refactor candidate (2026-12-08)
 
+GCC retry 48192101931 PASS, artifact 16232441490; exact agreement with MSVC. All CPU and Native gates approved. Single Human37 GPU dispatched using Native 16228754683, runtime 80175f3, diagnostic-only prolonged overlay preserving official phase and tracking ordinary B emission, C arrival and capacity. HOLD_ORCHESTRATOR_REVIEW.
+
 Native 48186068019 PASS artifact 16228754683, runtime 80175f3; MSVC reconstructed passage PASS 1 L birth and exterior crossing, exact ledger, artifact 16228579769. GCC failed REST checkout (Git absent) before compilation; GCC-only retry dispatched with MSYS2 Git and exact source identities. Native/MSVC reused, no GPU. Full owner departure and C arrival unproved.
 
 Core 48176848930 PASS 7/7 at 80175f3; GCC/MSVC agree 2878 L above-crest intake, 1 L concurrent emission, 9766 L stored / 6879 L crest / 11816 L certified, ledger exact. Native and reconstructed local passage CPU qualification dispatched using reused Core/structural receipts; no GPU and no claim of full real B->C arrival. See diagnostic report.
