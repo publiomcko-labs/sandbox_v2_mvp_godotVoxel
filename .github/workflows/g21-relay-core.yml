@@ -1,4 +1,5 @@
 name: G21.1-R consolidated geometry and relay Core qualification
+# G21.1-R7: Core-only requalification after mixed-owner focal 48312265669 PASS (runtime 0b5aea21).
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
