@@ -2,6 +2,7 @@
 
 - D 48305514291 PASS: 198 reusos, 12200 sondagens antes/depois, primeira transferência tick115, paginação retomada, massa exata. Ganho de sondagens não demonstrado.
 - Campanha única Core GCC/MSVC (inclui B/C1/C2) + estrutural, Native único condicionado, Human37 prolongado condicionado ao Native, artefatos e relatório. Runtime pai 77937f1; mesmo SHA de campanha em todos os gates. Harness oficial e fixture inalterados, pin não promovido. HOLD_ORCHESTRATOR_REVIEW.
+- Primeira submissão 48308206626 rejeitada sem jobs por duplicação YAML no bloco GPU; correção exclusivamente de orquestração.
 
 ## G21.1-R7 — D focal, custo de interface e retomada
 
