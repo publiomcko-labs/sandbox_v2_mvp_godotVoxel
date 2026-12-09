@@ -3110,8 +3110,13 @@ public:
                 }
                 if(strict_extension){
                     ++survey_reasons_["r14_retained_owner_capacity_extended"];
-                    if(geom.independent_owner_growth&&geom.independent_contact_seen)
+                    if(geom.independent_owner_growth&&geom.independent_contact_seen){
                         ++survey_reasons_["g21_independent_owner_capacity_extended"];
+                        ++survey_reasons_["g21_r9_independent_publication:"+bid];
+                        if(std::any_of(survey.candidates.begin(),survey.candidates.end(),
+                            [](const r14::SillProof& p){return p.accepted&&p.receiving_owner.empty();}))
+                            ++survey_reasons_["g21_r9_independent_publication_external_candidate:"+bid];
+                    }
                 }
                 if(survey.certified()){
                     const bool spill=cert.physical_sill&&!cert.spill_edges.empty();
@@ -6514,10 +6519,21 @@ private:
     GeometryState g21_try_adaptive_pose(const Basin& b,const Opening& old,
             const std::vector<std::array<double,3>>& chain,std::uint64_t rev,
             Sampler&& sdf,Opening& repaired,bool allow_vertical=false){
+        // R9-A: aggregate per attempted pose, never emit per-cell logs.
+        std::array<std::uint64_t,12> guards{};
+        const std::array<const char*,12> names={"precondition","head","path_distance",
+            "height","wet_band","approach_solid","approach_unknown","birth_solid",
+            "birth_unknown","inside_owner","energy","budget"};
+        auto finish=[&](GeometryState result){
+            ++survey_reasons_["g21_r9_pose_attempt:"+old.id];
+            for(std::size_t i=0;i<guards.size();++i)
+                if(guards[i])survey_reasons_[std::string("g21_r9_pose_guard_")+names[i]+":"+old.id]+=guards[i];
+            return result;
+        };
         if(!b.g21_full_storage_reserved||b.revision!=rev||old.terrain_revision!=rev||
-           chain.size()<2||!g21_exterior_direction(chain))return GeometryState::Solid;
+           chain.size()<2||!g21_exterior_direction(chain)){++guards[0];return finish(GeometryState::Solid);}
         const double head=core_.reservoir(b.id).head();
-        if(!std::isfinite(head)||head<=old.sill_m+.035)return GeometryState::Solid;
+        if(!std::isfinite(head)||head<=old.sill_m+.035){++guards[1];return finish(GeometryState::Solid);}
         auto point=[&](std::size_t i){return Vec3{chain[i][0],chain[i][1],chain[i][2]};};
         auto flat_distance=[](Vec3 a,Vec3 z){return std::hypot(a.x-z.x,a.z-z.z);};
         std::size_t start=0;double nearest=std::numeric_limits<double>::infinity();
@@ -6525,7 +6541,7 @@ private:
             const double distance=flat_distance(point(i),old.exit);
             if(distance<nearest){nearest=distance;start=i;}
         }
-        if(nearest>.15)return GeometryState::Solid;
+        if(nearest>.15){++guards[2];return finish(GeometryState::Solid);}
         r14::RevisionCache cache(rev);cache.next_frame(1800);
         auto sample=[&](Vec3 at,std::uint64_t r){return cache.at(at,r,sdf);};
         bool unknown=false;
@@ -6547,28 +6563,29 @@ private:
                     old.exit.y+.10,old.exit.y-.10,old.exit.y+.20,old.exit.y-.20};
                 for(double y:vertical){
                     if(y<=old.sill_m+.025||y>=head||std::abs(y-old.exit.y)>.35||
-                       std::abs(y-old.exit.y)<.025)continue;
+                       std::abs(y-old.exit.y)<.025){++guards[3];continue;}
                     Opening candidate=old;
                     candidate.throat.y=y;candidate.exit.y=y;candidate.outward=dir;
                     candidate.emission_witness.adaptive=true;
                     const Vec3 upstream=candidate.throat-dir*.025;
                     if(!g21_section_band(b,candidate.throat,head)||
-                       !g21_section_band(b,upstream,head))continue;
+                       !g21_section_band(b,upstream,head)){++guards[4];continue;}
                     const auto approach=certify_line(upstream,candidate.exit,rev,sample);
-                    if(approach==GeometryState::Unknown){unknown=true;continue;}
-                    if(approach!=GeometryState::Free)continue;
+                    if(approach==GeometryState::Unknown){++guards[6];unknown=true;continue;}
+                    if(approach!=GeometryState::Free){++guards[5];continue;}
                     const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
-                    if(geometry==GeometryState::Unknown){unknown=true;continue;}
-                    if(geometry!=GeometryState::Free)continue;
+                    if(geometry==GeometryState::Unknown){++guards[8];unknown=true;continue;}
+                    if(geometry!=GeometryState::Free){++guards[7];continue;}
                     const auto parcel=Core::preview_birth(candidate,1,head,rev);
-                    if(parcel.position_m.y>head+1e-9||g21_birth_overlaps_wet(b,parcel,head)||
-                       inside_connected(b,parcel.position_m,.8))continue;
-                    repaired=std::move(candidate);return GeometryState::Free;
+                    if(parcel.position_m.y>head+1e-9){++guards[10];continue;}
+                    if(g21_birth_overlaps_wet(b,parcel,head)||
+                       inside_connected(b,parcel.position_m,.8)){++guards[9];continue;}
+                    repaired=std::move(candidate);return finish(GeometryState::Free);
                 }
             }
         }
         for(double y:heights){
-            if(y<=old.sill_m+.025||y>head||std::abs(y-old.exit.y)>.35)continue;
+            if(y<=old.sill_m+.025||y>head||std::abs(y-old.exit.y)>.35){++guards[3];continue;}
             Vec3 prev{old.exit.x,y,old.exit.z};
             double travelled=0;
             for(std::size_t i=start;i<chain.size();++i){
@@ -6579,44 +6596,44 @@ private:
                 // No jumping across a bend or accepting an unproved
                 // approach merely because a terminal point is free.
                 const auto segment=certify_line(prev,at,rev,sample);
-                if(segment==GeometryState::Unknown){unknown=true;break;}
-                if(segment!=GeometryState::Free)break;
+                if(segment==GeometryState::Unknown){++guards[6];unknown=true;break;}
+                if(segment!=GeometryState::Free){++guards[5];break;}
                 const int steps=std::max(1,static_cast<int>(std::ceil(length/.025)));
                 const Vec3 dir=(at-prev)*(1./length);
                 for(int j=1;j<=steps;++j){
                     const Vec3 exit=prev+(at-prev)*(static_cast<double>(j)/steps);
                     const Vec3 throat=exit-dir*.10;
                     if((exit-old.exit).norm()<.025||
-                       !g21_section_band(b,throat,head))continue;
+                       !g21_section_band(b,throat,head)){++guards[4];continue;}
                     // A contiguous wet approach from the preceding point
                     // (not a detached column beyond a dry intervening gap).
                     const Vec3 upstream=throat-dir*.025;
-                    if(!g21_section_band(b,upstream,head))continue;
+                    if(!g21_section_band(b,upstream,head)){++guards[4];continue;}
                     const auto approach=certify_line(upstream,exit,rev,sample);
-                    if(approach==GeometryState::Unknown){unknown=true;continue;}
-                    if(approach!=GeometryState::Free)continue;
+                    if(approach==GeometryState::Unknown){++guards[6];unknown=true;continue;}
+                    if(approach!=GeometryState::Free){++guards[5];continue;}
                     Opening candidate=old;candidate.throat=throat;candidate.exit=exit;
                     candidate.outward=dir;
                     candidate.emission_witness.adaptive=true;
                     if(!g21_exterior_direction(chain))continue;
                     const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
-                    if(geometry==GeometryState::Unknown){unknown=true;continue;}
-                    if(geometry!=GeometryState::Free)continue;
+                    if(geometry==GeometryState::Unknown){++guards[8];unknown=true;continue;}
+                    if(geometry!=GeometryState::Free){++guards[7];continue;}
                     const auto p=Core::preview_birth(candidate,1,head,rev);
                     if(g21_birth_overlaps_wet(b,p,head)||
-                       inside_connected(b,p.position_m,.8))continue;
+                       inside_connected(b,p.position_m,.8)){++guards[9];continue;}
                     // No artificial uphill step or unsupported elevation.
-                    if(p.position_m.y>head+1e-9)continue;
+                    if(p.position_m.y>head+1e-9){++guards[10];continue;}
                     // Retain original terminal witness; a local pose is
                     // not itself proof of reaching that exterior or C.
-                    repaired=std::move(candidate);return GeometryState::Free;
+                    repaired=std::move(candidate);return finish(GeometryState::Free);
                 }
                 travelled+=length;prev=at;
             }
             if(cache.pending_budget()||cache.pending_unknown())unknown=true;
-            if(cache.pending_budget())break;
+            if(cache.pending_budget()){++guards[11];break;}
         }
-        return unknown?GeometryState::Unknown:GeometryState::Solid;
+        return finish(unknown?GeometryState::Unknown:GeometryState::Solid);
     }
 
     // A failed ellipsoid birth is not evidence that the submerged

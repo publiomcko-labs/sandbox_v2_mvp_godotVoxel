@@ -67,6 +67,9 @@ struct G21RuntimeFixture {
         const auto mass=w.core_.reservoir("B").litres;
         const auto old=Core::preview_birth(o,1,w.core_.reservoir("B").head(),7);
         w.g21_refresh_adaptive_emission(7,sdf);
+        if(!drowned){
+            assert(w.survey_reasons_.at("g21_r9_pose_attempt:"+o.id)==1);
+        }
         const auto& now=w.core_.opening(o.id);
         const bool freefall=mode==0||mode==3,wet=mode==4;
         assert(w.core_.reservoir("B").litres==mass&&w.core_.parcels().empty()&&

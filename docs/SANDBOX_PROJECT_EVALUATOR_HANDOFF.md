@@ -1,3 +1,10 @@
+## G21.1-R9-A — reconstrução e instrumentação inicial
+
+- Baseline remota confirmada e20535f5a732d22b715653c09edcbe200a77bbd5, runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5; 13/13 jobs R8 verificados. Artefato 16341134472 SHA/CRC verificados, F10 inicial/final inspecionados, 295 linhas rev37.
+- [Relatório causal inicial](diagnostics/G21_R9_A_CAUSAL_RECONSTRUCTION.md). Confirmado Cmax usado no intake apesar de C(sill), publicação provisória com candidato externo, duas bocas altas e retry por delta de head. Depressão à direita muda visualmente; atribuição espacial de ownership/AABB e guarda interna histórica ainda indeterminadas.
+- Candidato neste commit: contadores agregados de guarda de pose e publicação independente por owner; workflow focal `.github/workflows/g21-r9-a-guards-focal.yml` por push, resultado pendente. Sem alteração de critérios físicos.
+- Próxima ação: conferir Action focal deste SHA, corrigir instrumentação se necessário, completar recibo espacial por banda e focal CPU/SDF rev37 para identificar caverna e guardas da busca. R9-A IN_PROGRESS; R9-B/C/D pendentes; não promover pin, DFL5 ou outras branches. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9 — prioridade de descarga e isolamento do jusante (plano)
 
 - R8 integrada [48407479453](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48407479453) 13/13 jobs PASS, runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5, Native 16342473138, evidência 16341134472, [relatório](diagnostics/G21_HUMAN_PROLONGED_48407479453.md). PASS_ORIGINAL_PHASE, mas zero descarga B e zero chegada fora do par. 9 seções de equalização 0,050852 m² e 22379 L C→B; ledger exato. B final 430256/477820 L, C(sill)=390459 L, 39797 L acima da crista; duas bocas acima do head, adaptive_pose_blocked uma vez por boca.
