@@ -645,7 +645,9 @@ struct G20RuntimeCertificate {
         d.exterior_floor=geometry.exterior_floor+work.reject_floor;
         d.exterior_crest=geometry.exterior_crest+work.reject_crest;
         d.exterior_drop=geometry.exterior_drop+work.reject_drop;
-        d.exterior_accepted=geometry.exterior_accepted+work.accepted;
+        d.exterior_accepted=geometry.exterior_accepted+work.accepted+
+            (geometry.search.refined()?geometry.open_internal_drop.profile.accepted:
+                geometry.internal_drop.profile.accepted);
         d.exterior_rejections=geometry.exterior_rejections;
         if(work.prioritized_index==work.index){
             d.exterior_priority_base=work.priority_base;

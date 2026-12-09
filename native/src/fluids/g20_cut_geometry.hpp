@@ -607,17 +607,22 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 template<class Sampler>
 std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity(),
-        bool prioritize_descent=false){
+        bool prioritize_descent=false,
+        std::vector<std::pair<DomainCell,DomainCell>>* internal_edges=nullptr){
+    // Internal edges are a separate proof queue, never radius/frontier
+    // admissions. Every point comes from the actual connected trial.
+    const bool internal=internal_edges!=nullptr;
+    auto& edges=internal?*internal_edges:flood.frontier;
     // Inspect a bounded local batch for descending parent paths before the
     // legacy horizontal candidates. Historical sill heights are only an
     // ordering hint; each candidate still needs the same full SDF proof.
-    if((prioritize_descent||work.index<16) && work.index<flood.frontier.size()&&
+    if((prioritize_descent||work.index<16) && work.index<edges.size()&&
        work.prioritized_index!=work.index&&work.path.empty()){
-        const auto end=std::min(flood.frontier.size(),work.index+16);
+        const auto end=std::min(edges.size(),work.index+16);
         struct Candidate {std::pair<DomainCell,DomainCell> edge;G20ExteriorCandidateNote note;};
         std::vector<Candidate> candidates;candidates.reserve(end-work.index);
         for(std::size_t i=work.index;i<end;++i){
-            const auto& edge=flood.frontier[i];
+            const auto& edge=edges[i];
             const auto route=flood.path(edge);
             double high=-std::numeric_limits<double>::infinity();
             for(const auto& point:route)high=std::max(high,point.y);
@@ -646,17 +651,17 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         });
         work.priority_base=work.index;work.priority_notes.clear();
         for(std::size_t i=0;i<candidates.size();++i){
-            flood.frontier[work.index+i]=candidates[i].edge;
+            edges[work.index+i]=candidates[i].edge;
             auto note=candidates[i].note;note.rank=i;note.frontier_index=work.index+i;
             work.priority_notes.push_back(note);
         }
         work.prioritized_index=work.index;
     }
-    const std::size_t candidate_end=std::min(flood.frontier.size(),work.index+4);
+    const std::size_t candidate_end=std::min(edges.size(),work.index+4);
     std::size_t profile_steps=0;
     while(work.index<candidate_end){
         if(work.path.empty()){
-            auto route=flood.path(flood.frontier[work.index]);
+            auto route=flood.path(edges[work.index]);
             if(route.size()<2){++work.index;++work.reject_short;continue;}
             double high_y=-std::numeric_limits<double>::infinity();
             double low_y=std::numeric_limits<double>::infinity();
@@ -682,7 +687,7 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
                 // exterior. SDF still covers every segment, while the dense
                 // crest profile is limited to the passage that can lower the
                 // controlling sill.
-                const int n=descending_tail||flood.joint_horizon()?
+                const int n=internal||descending_tail||flood.joint_horizon()?
                     std::max(1,static_cast<int>(std::ceil(len/.025))):1;
                 if(descending_tail&&!work.descending_started){
                     work.descending_start_point=work.path.size()-1;
@@ -695,14 +700,30 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             }
             work.vertical_excursion=high_y-low_y;
             if(work.path.size()<2){++work.index;++work.reject_short;work.reset_candidate();continue;}
-            const Vec3 dir=unit(work.path.back()-work.path[work.path.size()-2]);
-            const Vec3 end=work.path.back();
-            for(double d:{0.375,0.75,1.5})work.path.push_back(end+dir*d);
+            if(!internal){
+                const Vec3 dir=unit(work.path.back()-work.path[work.path.size()-2]);
+                const Vec3 end=work.path.back();
+                for(double d:{0.375,0.75,1.5})work.path.push_back(end+dir*d);
+            }
         }
         bool rejected=false;
-        const std::size_t exterior_start=work.path.size()-3;
+        // In an enclosed depression the downstream evidence is the
+        // measured final 0.15 m of the real route, not an extrapolated
+        // 1.5 m ray through a tunnel wall. Leave at least two samples.
+        std::size_t exterior_start=work.path.size()-std::min<std::size_t>(3,work.path.size());
+        double witness_length=1.5;
+        if(internal){
+            exterior_start=work.path.size()-1;witness_length=0;
+            while(exterior_start>0&&witness_length<.15){
+                witness_length+=(work.path[exterior_start]-work.path[exterior_start-1]).norm();
+                --exterior_start;
+            }
+            if(witness_length<.15||exterior_start<3){
+                ++work.index;++work.reject_short;work.reset_candidate();continue;
+            }
+        }
         for(;work.point<work.path.size();++work.point){
-            if((flood.joint_horizon()||
+            if((internal||flood.joint_horizon()||
                 (work.descending_started&&work.point>=work.descending_start_point))&&
                profile_steps++>=280)return std::nullopt;
             const Vec3 p=work.path[work.point];
@@ -738,11 +759,11 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
            work.crest-work.beds[work.beds.size()-2]>=0.05){
             G20PhysicalPath result;
             auto& p=result.proof;
-            p.accepted=true;p.reason="G20_SDF_CONNECTED_EXTERNAL_DROP";
+            p.accepted=true;p.reason=internal?"G21_SDF_INTERNAL_HYDRAULIC_DROP":"G20_SDF_CONNECTED_EXTERNAL_DROP";
             p.sill_m=work.crest;p.drop_m=work.crest-work.beds.back();
-            p.bed_m=work.beds;p.profile_length_m=1.5;
+            p.bed_m=work.beds;p.profile_length_m=witness_length;
             std::size_t before=work.crest_index-1,exit_before=exterior_start-2;
-            if(flood.joint_horizon()){
+            if(internal||flood.joint_horizon()){
                 while(before>0&&(work.path[work.crest_index]-work.path[before]).norm()<.10)--before;
                 while(exit_before>0&&(work.path[exterior_start-1]-work.path[exit_before]).norm()<.10)--exit_before;
             }
@@ -1038,10 +1059,51 @@ inline void g20_save_virtual_faces(const G20Flood& f,DomainCertificate& cert){
     cert.open_boundary=!cert.virtual_faces.empty();
 }
 
+// Detect newly connected LOW columns behind a higher control inside
+// the computational horizon. A trial is not an ownership certificate.
+// An ordinary widening at the current top has no lower-column witness;
+// a communicating cavity already present in the retained cut is not
+// split. Proof still requires the measured rock profile and SDF route.
+struct G21InternalDropWork {
+    std::vector<std::pair<DomainCell,DomainCell>> edges;
+    G20Exterior profile;
+    std::size_t nodes=0,prefix=0;
+    bool prepared=false;
+    void prepare(const G20Flood& trial,const G20Flood& closed){
+        if(prepared&&nodes==trial.node_count()&&prefix==closed.levels.size())return;
+        *this=G21InternalDropWork{};prepared=true;
+        nodes=trial.node_count();prefix=closed.levels.size();
+        if(!prefix||trial.tiled||trial.joint_horizon())return;
+        const double prior_top=closed.bottom+closed.levels.back()*.01;
+        std::set<std::pair<int,int>> old_columns,low_new;
+        for(const auto& c:closed.all_cells())old_columns.emplace(c.x,c.z);
+        const auto cells=trial.all_cells();
+        std::map<std::pair<int,int>,DomainCell> upper;
+        for(const auto& c:cells){
+            const std::pair<int,int> key{c.x,c.z};
+            if(old_columns.contains(key))continue;
+            if(static_cast<std::size_t>(c.y)<prefix&&trial.world(c).y<=prior_top-.05)
+                low_new.insert(key);
+            auto it=upper.find(key);
+            if(it==upper.end()||c.y>it->second.y)upper.insert_or_assign(key,c);
+        }
+        // Profile the highest reached sample of each newly connected
+        // lower column: the approach crosses the real saddle while the
+        // bed profile detects the lower pocket. No voxel owns water.
+        for(const auto& key:low_new){
+            const auto cell=upper.at(key);
+            const auto parent=trial.parent_of(cell);
+            if(parent)edges.emplace_back(*parent,cell);
+        }
+    }
+    bool pending()const{return profile.index<edges.size();}
+};
+
 struct G20Geometry {
     VerticalSearch search;
     G20Flood closed,trial;
     G20Exterior exterior,owner_exterior;
+    G21InternalDropWork internal_drop,open_internal_drop;
     // At most one parked upper trial. Restore only when the lower graph
     // is an exact subset with identical vertical bands and lattice.
     std::optional<G20Flood> parked_frontier;
@@ -1157,6 +1219,7 @@ struct G20Geometry {
     }
     void discard_open_proof(){
         opening.reset();open_trial=G20Flood{};open_exterior=G20Exterior{};open_owner_exterior=G20Exterior{};
+        open_internal_drop=G21InternalDropWork{};
         open_paths.clear();certified_mouths.clear();open_paths_complete=false;
     }
     // A lower closed cut may expand past a previously witnessed outer
@@ -1191,6 +1254,12 @@ struct G20Geometry {
         const bool flooded=open_trial.advance(rev,sdf,cache,280,owners);
         auto path=g20_exterior(open_trial,open_exterior,rev,sdf,cache,joint_min_sill(open_trial),continuation_search);
         if(!path&&!cache.pending_budget()&&!cache.pending_unknown())path=g20_owner_exterior(open_trial,open_owner_exterior,rev,sdf,cache,joint_min_sill(open_trial),&continuation_peers);
+        if(flooded&&!cache.pending_budget()&&!cache.pending_unknown()){
+            open_internal_drop.prepare(open_trial,closed);
+            if(!path&&open_internal_drop.pending())
+                path=g20_exterior(open_trial,open_internal_drop.profile,rev,sdf,cache,
+                    closed.bottom+search.retained_cm()*.01-.005,true,&open_internal_drop.edges);
+        }
         if(path){
             const auto& e=path->saddle;
             bool duplicate=false;
@@ -1218,7 +1287,8 @@ struct G20Geometry {
             }
         }
         if(!flooded||cache.pending_unknown()||cache.pending_budget()||
-           open_exterior.index<open_trial.frontier.size()||open_owner_exterior.index<open_trial.owner_frontier.size())return false;
+           open_exterior.index<open_trial.frontier.size()||open_owner_exterior.index<open_trial.owner_frontier.size()||
+           open_internal_drop.pending())return false;
         std::sort(open_paths.begin(),open_paths.end(),[](const G20PhysicalPath& a,const G20PhysicalPath& b){
             return a.proof.sill_m<b.proof.sill_m;
         });
@@ -1235,6 +1305,7 @@ struct G20Geometry {
         exclusive_checkpoint.reset();
         if(active_cm!=search.target_cm){
             active_cm=search.target_cm;volume=G20VolumeCursor{};++trial_starts;
+            internal_drop=G21InternalDropWork{};
             if(can_resume_parked()){
                 trial=std::move(*parked_frontier);exterior=std::move(parked_exterior);
                 owner_exterior=std::move(parked_owner_exterior);parked_frontier.reset();parked_cm=0;
@@ -1268,11 +1339,30 @@ struct G20Geometry {
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
+                open_internal_drop=G21InternalDropWork{};
                 if(parked_frontier){account_exterior(parked_exterior);parked_frontier.reset();parked_cm=0;}
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;
             }
             if(cache.pending_unknown()||cache.pending_budget())return pause(g20_debt(cache));
+        }
+        if(flooded&&!cache.pending_budget()&&!cache.pending_unknown()){
+            internal_drop.prepare(trial,closed);
+            if(internal_drop.pending()){
+                auto proved=g20_exterior(trial,internal_drop.profile,rev,sdf,cache,
+                    closed.bottom+search.retained_cm()*.01-.005,true,&internal_drop.edges);
+                if(proved){
+                    opening=std::move(proved);
+                    open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
+                    open_trial=std::move(trial);open_exterior=std::move(exterior);
+                    open_owner_exterior=std::move(owner_exterior);open_internal_drop=std::move(internal_drop);
+                    if(parked_frontier){account_exterior(parked_exterior);parked_frontier.reset();parked_cm=0;}
+                    last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
+                    return last;
+                }
+                if(cache.pending_unknown()||cache.pending_budget()||internal_drop.pending())
+                    return pause(g20_debt(cache));
+            }
         }
         if(!trial.frontier.empty()){
             if(allow_local_partition && !trial.tiled && retained.capacity.size()==1){
@@ -1291,6 +1381,7 @@ struct G20Geometry {
                 opening=std::move(proved);
                 open_paths={*opening};certified_mouths.clear();open_paths_complete=false;
                 open_trial=std::move(trial);open_exterior=std::move(exterior);open_owner_exterior=std::move(owner_exterior);
+                open_internal_drop=G21InternalDropWork{};
                 if(parked_frontier){account_exterior(parked_exterior);parked_frontier.reset();parked_cm=0;}
                 last=CutVerdict::PhysicalOpen;search.observe(last);active_cm=0;
                 return last;

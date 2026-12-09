@@ -1,3 +1,7 @@
+## G21.1-R7 — etapa C1, separador hidráulico interno
+
+- B focal 48301008371 PASS (302 L, saída +26,67 cm, crista invariável, ledger exato), 4 legados PASS. C1 candidato: prova de crista/queda em colunas baixas recém-conectadas DENTRO do raio, antes de publicar volume; fila separada e testemunha real, sem parede numérica. Focal MSVC, qualificação longa adiada. Formação natural a jusante, caverna real e casos de teto baixo pendentes. Ver [plano](diagnostics/G21_R7_CAUSAL_CORRECTIONS.md). HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — B emissão adaptativa, candidato focal
 
 - A 48292810482 PASS 6/6, recibos anteriores revalidados. Desenvolvimento incremental com focais curtos, qualificação completa após B/C/D. B: seção móvel local após selo interno, crista e identidade mantidas; SDF e domínio molhado atual; testemunha imutável por parcela; proteção energética e de reabsorção de pose antiga. Focal MSVC pendente. C chegada e geometria real não comprovadas. Ver [progresso](diagnostics/G21_R7_CAUSAL_CORRECTIONS.md). HOLD_ORCHESTRATOR_REVIEW.
