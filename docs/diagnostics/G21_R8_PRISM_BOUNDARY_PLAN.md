@@ -80,3 +80,7 @@ D1 d0bacf58c309e2302a4bcc7b42506528d655136c, Actions 48400174537 (job 1486478108
 ## R8-D2 aprovado; qualificação integrada
 
 D2 a36fef0ce5aad3b4edb03fac3716053e5d405c20, Actions 48402497283 e 48402496964 PASS: soleira independente 0,40055 m com nascimento certificado em corte misto; regressões preservadas, ledger exato. Sete etapas aprovadas focalmente. Campanha .github/workflows/g21-r8-integrated-human37.yml valida Core 7 jobs + estrutural 2 jobs, Native e Human37 prolongado real GPU, mesma fixture, horizonte original e até 600 s adicionais. Preservar teste oficial/pin, comparar B/C com 48374068809. Nenhum aceite humano automático.
+
+## Continuação R9
+
+R8 integrada 48407479453 aprovou os 13 jobs e PASS_ORIGINAL_PHASE; saída fora do par não comprovada. Proprietário reportou enchimento abrupto da caverna por aparente expansão de B sem descarga. Próximo plano corretivo: [G21_R9_SPILL_PRIORITY_AND_DOWNSTREAM_ISOLATION_PLAN.md](G21_R9_SPILL_PRIORITY_AND_DOWNSTREAM_ISOLATION_PLAN.md). R9 preserva os avanços prismáticos e distingue capacidade de retenção, investigação e descarga. HOLD_ORCHESTRATOR_REVIEW.

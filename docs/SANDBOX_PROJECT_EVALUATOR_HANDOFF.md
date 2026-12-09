@@ -1,3 +1,10 @@
+## G21.1-R9 — prioridade de descarga e isolamento do jusante (plano)
+
+- R8 integrada [48407479453](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48407479453) 13/13 jobs PASS, runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5, Native 16342473138, evidência 16341134472, [relatório](diagnostics/G21_HUMAN_PROLONGED_48407479453.md). PASS_ORIGINAL_PHASE, mas zero descarga B e zero chegada fora do par. 9 seções de equalização 0,050852 m² e 22379 L C→B; ledger exato. B final 430256/477820 L, C(sill)=390459 L, 39797 L acima da crista; duas bocas acima do head, adaptive_pose_blocked uma vez por boca.
+- **Falha funcional humana:** B acumula água móvel ao atingir capacidade, depois enche subitamente a região da caverna por aparente expansão em vez de emitir. Saltos de capacidade/absorção comprovados na série; anexação da caverna e causa AABB específica ainda não comprovadas espacialmente.
+- **Plano normativo de correção:** [R9 — prioridade de descarga, isolamento do jusante e capacidade operacional](diagnostics/G21_R9_SPILL_PRIORITY_AND_DOWNSTREAM_ISOLATION_PLAN.md). A: reconstrução causal focal e guardas; B: separação hidráulica antes de publicar retenção; C: prioridade de descarga e pose adaptativa junto à crista; D: focais e campanha integrada única. Preservar R8, AABB como reserva (não parede ou água), prova SDF, massa/ownership, fixture/gate original. Não promover pin, não iniciar DFL5.
+- Próximo executor: iniciar R9-A e seguir B/C/D dentro da autorização de continuidade, reutilizar evidências e evitar campanhas longas repetidas. Se somente verificar, não alterar runtime. Não declarar saída real sem débito e chegada causal. HOLD_ORCHESTRATOR_REVIEW. Esta publicação não inicia Actions nem altera código.
+
 ## Human37 prolongado — resultado diagnóstico
 
 - [Action 48407479453](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48407479453) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48407479453.md). Runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5; identidade e hashes no relatório.
