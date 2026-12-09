@@ -1,4 +1,5 @@
 name: G21.1-R full structural limit diagnostic
+# G21.1-R7: structural-only qualification after Core 48313769805 PASS 7/7 on ae7b76e; runtime unchanged from 0b5aea21.
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
