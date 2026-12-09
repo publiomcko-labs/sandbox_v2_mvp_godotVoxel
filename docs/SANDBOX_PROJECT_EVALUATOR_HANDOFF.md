@@ -2,6 +2,8 @@
 
 ## G21.1-R7 — flow refactor candidate (2026-12-08)
 
+Native 48186068019 PASS artifact 16228754683, runtime 80175f3; MSVC reconstructed passage PASS 1 L birth and exterior crossing, exact ledger, artifact 16228579769. GCC failed REST checkout (Git absent) before compilation; GCC-only retry dispatched with MSYS2 Git and exact source identities. Native/MSVC reused, no GPU. Full owner departure and C arrival unproved.
+
 Core 48176848930 PASS 7/7 at 80175f3; GCC/MSVC agree 2878 L above-crest intake, 1 L concurrent emission, 9766 L stored / 6879 L crest / 11816 L certified, ledger exact. Native and reconstructed local passage CPU qualification dispatched using reused Core/structural receipts; no GPU and no claim of full real B->C arrival. See diagnostic report.
 
 Second CPU follow-up: 48173341117 Core FAIL at obsolete horizontal crest/remap expectation; late downstream PASS 49 L emission and exact ledger in GCC/MSVC. 48173341298 structural PASS. Revised active horizontal/relay/capacity tests to require new physical invariants and real birth/intake evidence; new gates pending. See G21_R7_FLOW_REFACTOR.md.

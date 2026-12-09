@@ -1,0 +1,80 @@
+name: G21 R7 reconstructed passage GCC retry only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-passage-gcc-retry.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+env:
+  G21_APPROVED_SHA: '80175f32821a3b90eead237609bc58e283248379'
+  G21_FOCAL_SHA: '798630d7fe9d3f11ee61def82fbe10adbf3926f3'
+jobs:
+  passage-gcc:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 25
+    steps:
+      # Install Git first; actions/checkout's REST archive fallback failed
+      # on DESKTOP-T0U6S55 in Windows PowerShell Expand-Archive.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git curl unzip
+          update: false
+      - name: Fetch exact commits and verified historical grid using MSYS2
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$GITHUB_WORKSPACE")"
+          case "$RUNNER_NAME" in DESKTOP-SAFGO15|DESKTOP-T0U6S55) ;; *) exit 1 ;; esac
+          mkdir -p "g21-gcc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cd "g21-gcc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p evidence
+          git --version | tee evidence/git-version.txt
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          for spec in "candidate:$G21_APPROVED_SHA" "orchestration:$G21_FOCAL_SHA"; do
+            dest="${spec%%:*}"
+            sha="${spec#*:}"
+            git init "$dest"
+            git -C "$dest" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$sha"
+            git -C "$dest" checkout --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$sha"
+          done
+          unset auth
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/16202055467/zip" -o historical-grid.zip
+          printf '%s  %s\n' '7acdee7e91315434ca35d28a10bec49aaeae542f16613e665334d0b308f38400' historical-grid.zip | sha256sum -c -
+          unzip -q historical-grid.zip -d historical-grid
+          for name in grid.txt real_input.hpp terrain.json; do
+            mapfile -t files < <(find historical-grid -type f -name "$name")
+            test "${#files[@]}" = 1
+            cp "${files[0]}" "evidence/$name"
+          done
+          (
+            cd evidence
+            printf '%s\n' '00bc06ef219c376e2ad8069e809f74945986bc11070cb958e1e520293f39e948  grid.txt' '86f121aa429be47a3ad64fe5dfce830e0bf442b8925fc41c0f46090bfbfdf849  real_input.hpp' '4b22cc57bfb3cdd11a9246fc3126fc3e60a3528dbe138c54d0aa81de4943cb73  terrain.json' | sha256sum -c -
+          )
+          printf '%s\n' "runtime=$G21_APPROVED_SHA" "focal_source=$G21_FOCAL_SHA" "orchestration=$GITHUB_SHA" "runner=$RUNNER_NAME" "historical_artifact=16202055467" 'owner_footprints=MISSING' 'source_headless_exit=-1073741819' > evidence/identity.txt
+      - name: Compile and execute only outstanding GCC focals
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$GITHUB_WORKSPACE")/g21-gcc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(git -C candidate rev-parse HEAD)" = "$G21_APPROVED_SHA"
+          test "$(git -C orchestration rev-parse HEAD)" = "$G21_FOCAL_SHA"
+          sha256sum candidate/native/src/fluids/rpl2_basins.hpp orchestration/scripts/g21-r7-continuation/candidate_passage.cpp > evidence/source-hashes.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I candidate/native/src candidate/tests/v3/test_g21_r7_flow_refactor.cpp -o /tmp/g21-storage
+          /tmp/g21-storage | tee evidence/storage.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O0 -Wall -Wextra -Werror -pedantic -I candidate/native/src -I evidence orchestration/scripts/g21-r7-continuation/candidate_passage.cpp -o /tmp/g21-passage
+          /tmp/g21-passage evidence/grid.txt | tee evidence/passage.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r7-reconstructed-passage-gcc
+          path: g21-gcc-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
