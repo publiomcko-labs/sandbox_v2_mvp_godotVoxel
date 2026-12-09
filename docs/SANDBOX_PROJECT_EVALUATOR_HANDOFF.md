@@ -1,3 +1,8 @@
+## G21.1-R8 — qualificação integrada
+
+- D2 a36fef0ce5aad3b4edb03fac3716053e5d405c20: [48402497283](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48402497283), job 148656158692 PASS; 48402496964 PASS. Soleira independente 0,40055 m, SPILL_CERTIFIED, birth=1, mixed=1; veto de ramo de peer PASS. Negociação, migrações, seção múltipla, micro 56/5 L e C2 PASS.
+- Campanha única [R8 integrada](../.github/workflows/g21-r8-integrated-human37.yml), sem alteração funcional: Core reutilizável 7 jobs + estrutural 2 jobs, identidade exata, Native MSVC/parser, artefato da própria campanha, GPU Human37 10x prolongado, relatório F9/F10/JSONL. Preservar gate e pin. Reutilizar jobs válidos em caso de falha. Comparar com 48374068809: B/C, área, bloqueios, saída e chegada fora do par, móvel, ledger e custo CPU. Limites B2b/D2 mantidos. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-D2 — soleira independente em corte misto (focal pendente)
 
 - D1 d0bacf58c309e2302a4bcc7b42506528d655136c: [48400174537](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48400174537) e [48400174921](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48400174921) PASS; recuperação vertical +25/-20 cm e controle molhado, negativos preservados.
