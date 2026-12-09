@@ -1,3 +1,7 @@
+## G21.1-R7 — D focal, custo de interface e retomada
+
+- C2 48303844801 PASS: aberto 196/196 L, túnel 115/111 L, dois donos, reabsorção 0, ledger exato, classificador de partida 0. D reutiliza somente posição/estratégia da seção (reprova SDF a cada turno), acorda interface por mudanças de boca e permite paginação de busca independente instalada após raio64. Focal MSVC, sem regressão longa/Native/GPU. Reset de geração preservado; causalidade real e ganhos ainda não comprovados. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — C2 focal: formação autônoma a jusante
 
 - C1 48302671522 PASS 4 cenários, crista .40055 m, topo .65, boca certificada e depressão excluída. C2 usa certificado real a montante e execução normal, sem inserir parcelas/receptor a jusante; inclui teto .68 m. Exige emissão, movimento, nova propriedade exclusiva, chegada por proveniência e massa armazenada. Focal MSVC; sem mudanças funcionais neste commit, sem Core longo/GPU. HOLD_ORCHESTRATOR_REVIEW.

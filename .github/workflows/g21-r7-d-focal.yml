@@ -1,0 +1,26 @@
+name: G21 R7 D section reuse and frontier focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-d-focal.yml']
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  focal-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: g21-d-${{ github.run_id }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        working-directory: g21-d-${{ github.run_id }}
+        run: |
+          cl /nologo /bigobj /O1 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_negotiated_boundary.cpp /Fe:g21-d.exe
+          if errorlevel 1 exit /b 1
+          g21-d.exe

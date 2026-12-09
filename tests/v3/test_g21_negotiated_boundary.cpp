@@ -185,6 +185,80 @@ struct G21RuntimeFixture {
             <<" reverse="<<reverse<<" ab="<<link.a_to_b<<" ba="<<link.b_to_a<<" ledger=1\n";
         return true;
     }
+    static bool section_reuse(){
+        auto run=[](bool reuse){
+            auto w=world();
+            insert(w,make_basin("A",0,0,.5,70),60);
+            insert(w,make_basin("B",.375,0,.5,70),20);
+            w.g21_register_physical_link("A","B",{.1875,.15,0},7,Id{},true);
+            std::size_t probes=0;
+            bool unavailable=false;
+            auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+                ++probes;
+                if(rev!=7||(unavailable&&std::abs(p.x-.1875)<.08))return std::nullopt;
+                return std::min({p.y,.8-p.y,1.-std::abs(p.z),p.x+.5,1.-p.x});
+            };
+            int first=0;
+            for(int n=1;n<=200;++n){
+                auto& link=w.g21_physical_links_.begin()->second;
+                if(!reuse)link.section_hint.reset();
+                w.g21_process_physical_links(.05,7,sdf);
+                if(!first&&link.a_to_b>0)first=n;
+                assert(w.core_.audit("hydro:water").exact());
+            }
+            auto& link=w.g21_physical_links_.begin()->second;
+            const auto measured=std::make_tuple(probes,first,link.a_to_b,link.residual,link.section_reuses);
+            const auto transferred=link.a_to_b;
+            // Same revision and heads, but current terrain unloaded.
+            // No stale hint may authorize flow or retain fractional demand.
+            unavailable=true;
+            for(int n=0;n<20;++n){
+                if(!reuse)link.section_hint.reset();
+                w.g21_process_physical_links(.05,7,sdf);
+                assert(link.a_to_b==transferred&&link.residual==0);
+            }
+            assert(w.core_.audit("hydro:water").exact());
+            return measured;
+        };
+        const auto [cold_probes,cold_tick,cold_mass,cold_residual,cold_hits]=run(false);
+        const auto [warm_probes,warm_tick,warm_mass,warm_residual,warm_hits]=run(true);
+        const bool ok=warm_probes<=cold_probes&&warm_hits>0&&cold_hits==0&&
+            cold_tick==warm_tick&&cold_mass==warm_mass&&
+            std::abs(cold_residual-warm_residual)<1e-9&&warm_mass>0;
+        std::cout<<"G21_R7_D_SECTION_REUSE "<<ok<<" baseline_probes="<<cold_probes
+            <<" candidate_probes="<<warm_probes<<" hits="<<warm_hits
+            <<" first="<<warm_tick<<" litres="<<warm_mass<<" ledger=1\n";
+        return ok;
+    }
+    static bool frontier_resume(){
+        // Reduced receipt of a radius64 completed nonjoint owner cut.
+        // The verified flat edge has no physical crest. Lower bound
+        // already one centimetre away, so direct paging is required.
+        r14::G20Geometry g;g.initialize({0,0,0},0,7);
+        g.closed.levels={10};g.closed.insert_cell({0,0,0});g.closed.seed_done=true;g.closed.done=true;
+        g.retained=make_basin("A",0,0,.10,14).geometry;
+        g.search.closed_cm=10;g.search.target_cm=11;
+        assert(g.enable_independent_owner_growth());
+        g.active_cm=11;g.trial=g.closed;g.trial.extend(11);
+        g.trial.clear_graph();g.trial.radius=64;g.trial.seed_done=true;g.trial.done=true;
+        const sandbox::fluids::DomainCell inside{64,1,0},outside{65,1,0};
+        g.trial.insert_cell(inside);g.trial.frontier.emplace_back(inside,outside);
+        g.exterior.index=1; // prior complete negative physical profile
+        auto flat=[](Vec3 p,std::uint64_t)->std::optional<double>{return p.y;};
+        r14::RevisionCache cache(7);
+        bool admitted=false;
+        for(int n=0;n<8;++n){
+            cache.next_frame(1800);
+            const auto v=g.advance(7,flat,cache);
+            if(v==r14::CutVerdict::Closed||v==r14::CutVerdict::PhysicalOpen)return false;
+            if(g.trial.contains_cell(outside)){admitted=true;break;}
+        }
+        const bool ok=admitted&&g.trial.horizontal_waves>0&&g.search.closed_cm==10&&
+            g.search.open_cm==-1&&g.retained.capacity.back().litres==14&&!g.retained.physical_sill;
+        std::cout<<"G21_R7_D_FRONTIER_RESUME "<<ok<<" waves="<<g.trial.horizontal_waves
+            <<" edges="<<g.trial.horizontal_edges<<" old_volume="<<g.retained.capacity.back().litres<<"\n";
+        return ok;
+    }
     static bool rollback(){
         r14::G20Geometry g;g.initialize({0,0,0},0,7);
         g.closed.levels={20};g.closed.insert_cell({0,0,0});
@@ -205,6 +279,7 @@ int main(){
     if(!G21RuntimeFixture::clearance(false)||!G21RuntimeFixture::clearance(true)||
        !G21RuntimeFixture::flow(false,false,false)||!G21RuntimeFixture::flow(false,false,true)||
        !G21RuntimeFixture::flow(true,false,false)||!G21RuntimeFixture::flow(false,true,false)||
+       !G21RuntimeFixture::section_reuse()||!G21RuntimeFixture::frontier_resume()||
        !G21RuntimeFixture::rollback())return 1;
     std::cout<<"G21_NEGOTIATED_BOUNDARY_PASS\n";return 0;
 }

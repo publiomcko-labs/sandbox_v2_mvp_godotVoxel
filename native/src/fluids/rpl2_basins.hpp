@@ -1566,7 +1566,8 @@ public:
                 });
             if(touched){it=g21_physical_links_.erase(it);continue;}
             link.revision=revision;link.awake=true;link.observed=false;
-            link.state="PENDING_SECTION";link.section.reset();link.area=0;link.residual=0;
+            link.state="PENDING_SECTION";link.section.reset();link.section_hint.reset();
+            link.full_pressure_proved=false;link.area=0;link.residual=0;
             ++it;
         }
         for(const auto& [key,link]:g20_interfaces_){
@@ -5037,6 +5038,17 @@ private:
         else if(!terminal)g20_owner_progress_.insert_or_assign(id,std::move(next));
     }
     struct G21PhysicalLink {
+        // A positive section is a reusable search hint, not cached SDF.
+        struct SectionHint {
+            std::pair<Vec3,Vec3> pair;
+            bool widened=false;
+            double area=0;
+        };
+        using MouthStamp=std::tuple<Id,Id,std::uint64_t,std::uint64_t,bool,bool,bool,
+            double,std::array<double,9>>;
+        std::vector<MouthStamp> mouth_stamps;
+        std::optional<SectionHint> section_hint;
+        std::uint64_t section_reuses=0;
         std::vector<Vec3> foci;
         std::set<Id> mouths;
         bool contact=false,awake=true,observed=false;
@@ -5077,7 +5089,7 @@ private:
             [&](Vec3 p){return (p-focus).norm()<.18;})){
             link.foci.push_back(focus);added=true;
         }
-        if(added){link.awake=true;link.full_pressure_proved=false;}
+        if(added){link.awake=true;link.full_pressure_proved=false;link.section_hint.reset();}
     }
     // A contact is a canonical pair receipt, not a hydraulic opening.
     // The existing physical-link processor re-proves wet endpoints and
@@ -5173,11 +5185,35 @@ private:
             if(!basins_.contains(key.first)||!basins_.contains(key.second))continue;
             const auto& a=basins_.at(key.first);const auto& b=basins_.at(key.second);
             const auto& ra=core_.reservoir(key.first);const auto& rb=core_.reservoir(key.second);
+            // Outlet recertification/retirement can change admissible
+            // sections without changing either mass or surface generation.
+            std::vector<G21PhysicalLink::MouthStamp> stamps;
+            for(const Basin* owner:{&a,&b})for(const auto& id:owner->outlets){
+                const auto& out=core_.opening(id);const auto& o=out.geometry;
+                const Id& other=owner->id==a.id?b.id:a.id;
+                if(o.downstream_owner!=other)continue;
+                Vec3 end=o.exit;
+                const auto path=spill_outlet_paths_.find(id);
+                if(path!=spill_outlet_paths_.end()&&!path->second.empty()){
+                    const auto& p=path->second.back();end={p[0],p[1],p[2]};
+                }
+                stamps.emplace_back(id,o.downstream_owner,o.terrain_revision,o.emission_witness.version,
+                    out.state==OutletState::Sealed,out.state==OutletState::Unknown||
+                    g21_downstream_pending_.contains(id),o.wet_connection_certified,o.sill_m,
+                    std::array<double,9>{o.throat.x,o.throat.y,o.throat.z,o.exit.x,o.exit.y,o.exit.z,
+                        end.x,end.y,end.z});
+            }
             const bool changed=!link.observed||link.revision!=rev||
                 dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)||
                 link.generation_a!=a.surface_generation||link.generation_b!=b.surface_generation||
-                link.litres_a!=ra.litres||link.litres_b!=rb.litres;
-            if(changed){link.awake=true;link.observed=true;link.full_pressure_proved=false;}
+                link.litres_a!=ra.litres||link.litres_b!=rb.litres||
+                link.head_a!=ra.head()||link.head_b!=rb.head()||stamps!=link.mouth_stamps;
+            if(changed){
+                link.awake=true;link.observed=true;link.full_pressure_proved=false;
+                link.section_hint.reset();
+            }
+            link.mouth_stamps=std::move(stamps);
+            link.head_a=ra.head();link.head_b=rb.head();
             // A sleeping full receiver keeps its bounded survey demand alive
             // without repeating section probes on an unchanged certificate.
             if(!changed&&link.full_pressure_proved&&link.state=="RECEIVER_FULL"){
@@ -5197,7 +5233,7 @@ private:
         if(!it->second.awake)return;
         const auto key=it->first;auto& link=it->second;g21_last_physical_link_=key;
         auto sleep=[&](const char* state){link.state=state;link.awake=false;link.area=0;
-            link.residual=0;link.section.reset();link.full_pressure_proved=false;};
+            link.residual=0;link.section.reset();link.section_hint.reset();link.full_pressure_proved=false;};
         if(link.revision!=rev||!basins_.contains(key.first)||!basins_.contains(key.second)||
            dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)){
             sleep("PENDING_EDIT_REMAP");return;
@@ -5283,6 +5319,7 @@ private:
                 if(proof.state==GeometryState::Unknown){pending=true;return;}
                 if(proof.state==GeometryState::Free&&proof.area_m2>area){
                     area=proof.area_m2;link.section=section;
+                    link.section_hint=G21PhysicalLink::SectionHint{pair,widened,area};
                 }
             };
             if(widened){
@@ -5306,7 +5343,20 @@ private:
             }
             if(proof==r14::G21WetEdgeState::Free)publish(std::min(segment.clearance,geometric_limit));
         };
-        for(const auto& candidate:wet_foci){
+        // Reprove the selected owned endpoints, full tube/segment and
+        // inset cross-section on EVERY turn, including fractional flow.
+        // If residency or geometry changed, retry the complete search.
+        // Never carry a positive SDF result across calls.
+        bool reused=false;
+        if(link.section_hint){
+            const auto hint=*link.section_hint;
+            link.section_hint.reset();
+            credit(hint.pair,hint.widened);
+            reused=!pending&&area>0&&std::abs(area-hint.area)<=1e-12;
+            if(reused)++link.section_reuses;
+            else{area=0;link.section.reset();link.section_hint.reset();}
+        }
+        if(!reused)for(const auto& candidate:wet_foci){
             const Vec3 focus=candidate.point;
             const double control=candidate.crest;
             if(std::isfinite(control)&&common-control>.02){

@@ -1396,7 +1396,10 @@ struct G20Geometry {
                     trial.expand(next);account_exterior(exterior);exterior=G20Exterior{};++frontier_expansions;
                     return pause(CutVerdict::Frontier);
                 }
-                if(trial.joint_horizon()){
+                if(trial.joint_horizon()||independent_owner_growth){
+                    // Installed owners also need a renewable search after
+                    // exhausting the rectangle. Keep the existing lower
+                    // prefix; page admission is computational work only.
                     ++frontier_exhaustions;
                     // Record the inconclusive cut BEFORE scheduling a
                     // different height. No open/closed bound is changed.
