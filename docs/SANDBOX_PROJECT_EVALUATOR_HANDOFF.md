@@ -1,3 +1,7 @@
+## G21.1-R7 — B emissão adaptativa, candidato focal
+
+- A 48292810482 PASS 6/6, recibos anteriores revalidados. Desenvolvimento incremental com focais curtos, qualificação completa após B/C/D. B: seção móvel local após selo interno, crista e identidade mantidas; SDF e domínio molhado atual; testemunha imutável por parcela; proteção energética e de reabsorção de pose antiga. Focal MSVC pendente. C chegada e geometria real não comprovadas. Ver [progresso](diagnostics/G21_R7_CAUSAL_CORRECTIONS.md). HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — etapa A, regressões restantes
 
 - 48289792184 causal GCC PASS, recibos FAIL por Git dubious ownership; cinco dependentes skipped. Novo gate REST sem Git local revalida quatro recibos aprovados e fixa candidato e358c03. Somente cinco regressões pendentes, sem novo runtime/GPU. Etapa B condicionada ao gate. HOLD_ORCHESTRATOR_REVIEW.

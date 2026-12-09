@@ -99,6 +99,13 @@ struct Reservoir {
         boundary_head_m:capacity.head(litres);}
 };
 enum class OpeningKind {Orifice,Overflow};
+// Compact immutable geometric departure witness. A new pose never
+// changes the witness attached to already moving liquid.
+struct EmissionWitness {
+    std::uint64_t version=0,revision=0;
+    Vec3 throat{},outward{},end{},direction{},tangent{};
+    bool adaptive=false;
+};
 struct Opening {
     Id id,source;
     OpeningKind kind=OpeningKind::Orifice;
@@ -115,6 +122,7 @@ struct Opening {
     // without certifying particle clearance. Only full path revalidation
     // may clear this particle-specific guard.
     bool particle_route_certified=true;
+    EmissionWitness emission_witness{};
 };
 struct Parcel {
     std::uint64_t id=0;
@@ -128,6 +136,7 @@ struct Parcel {
     Id relay_origin_opening{}; // first physical source, source_opening is last leg
     Id relay_origin_owner{}; // static interface/remap origin, never a virtual outlet
     std::uint64_t relay_hops=0;
+    EmissionWitness emission_witness{};
 };
 struct Ledger {
     Litres initial=0,injected=0,drained=0,finite=0,parcels=0;
@@ -207,7 +216,8 @@ public:
         validate_opening(o);
         auto& state=outlets_.at(o.id);
         require(state.geometry.source==o.source,"cannot reparent opening");
-        if(state.geometry.terrain_revision!=o.terrain_revision)
+        if(state.geometry.terrain_revision!=o.terrain_revision||
+           state.geometry.emission_witness.version!=o.emission_witness.version)
             state.fraction_litres=0;
         if(state.geometry.downstream_owner!=o.downstream_owner){
             if(!state.geometry.downstream_owner.empty()){
@@ -563,14 +573,18 @@ public:
                 auto& runtime=outlets_.at(credit.id);
                 const auto& o=runtime.geometry;
                 auto& source=reservoirs_.at(o.source);
-                if(downstream_particle_blocks(o,source.head())){credit.remaining=0;credit.viable=false;
+                if(downstream_particle_blocks(o,source.head())||
+                   (o.emission_witness.adaptive&&std::max(o.throat.y,o.exit.y)>source.head()+1e-9)){
+                    credit.remaining=0;credit.viable=false;
                     runtime.fraction_litres=0;runtime.state=OutletState::NoHead;
                     active_.erase(credit.id);continue;}
                 const double effective_head=std::max(o.sill_m,live_downstream_head(o));
                 const double delta=std::max(0.0,source.head()-effective_head);
+                const double debit_floor=o.emission_witness.adaptive?
+                    std::max({particle_debit_floor(o),o.throat.y,o.exit.y}):particle_debit_floor(o);
                 const Litres available=source.kind==ReservoirKind::FixedHead?
                     credit.remaining:std::max<Litres>(0,source.litres-
-                    source.capacity.volume_at(particle_debit_floor(o)));
+                    source.capacity.volume_at(debit_floor));
                 const Litres want=std::min({credit.remaining,available,
                                             o.target_parcel_litres});
                 if(want==0){credit.remaining=0;continue;}
@@ -691,6 +705,10 @@ public:
         require(result.exact(),"RPL0 ownership conservation violated");
         return result;
     }
+    // Preview the same actual body placement used by Core; no debit.
+    static Parcel preview_birth(const Opening& o,Litres litres,double head,std::uint64_t revision){
+        return make_parcel(o,Id{},litres,std::max(0.0,head-o.sill_m),head,revision);
+    }
     // Read-only compatibility witness, not a discharge or ledger action.
     // One litre is the smallest exact representable parcel. The production
     // step still checks the actual chosen volume and available head.
@@ -755,8 +773,13 @@ private:
         p.forward=n;
         p.half_axes_m={longitudinal,transverse,transverse};
         p.position_m=o.exit+n*(longitudinal+0.04);
+        p.emission_witness=o.emission_witness;
+        // The physical crest still controls Q. A raised birth cannot
+        // convert the same head twice into elevation and kinetic energy.
+        const double velocity_head=o.emission_witness.adaptive?
+            std::min(delta,std::max(0.0,source_head-p.position_m.y)):delta;
         p.velocity_mps=n*(o.coefficient*
-            std::sqrt(2*gravity_mps2*delta));
+            std::sqrt(2*gravity_mps2*velocity_head));
         p.terrain_revision=revision;
         p.energy_head_m=std::max(source_head,p.position_m.y+
             p.velocity_mps.norm()*p.velocity_mps.norm()/(2*gravity_mps2));

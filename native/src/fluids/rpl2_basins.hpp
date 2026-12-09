@@ -1529,6 +1529,8 @@ public:
                     core_.close_opening(outlet);
                     r14_uncrossed_invalid_.erase(outlet);
                     r14_uncrossed_litres_.erase(outlet);
+                    g21_pose_internal_litres_.erase(outlet);
+                    g21_adaptive_retry_.erase(outlet);
                 }
             }else{
                 // The full local geometry and its physical routes are
@@ -1657,7 +1659,17 @@ public:
         g21_process_physical_links(dt,revision,sample);
         const double physical_interface_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-physical_interface_started).count();
-        result.motion=motion_.step(dt,revision,sample);
+        g21_refresh_adaptive_emission(revision,sample);
+        result.motion=motion_.step(dt,revision,sample,[&](const Parcel& p){
+            if(!p.emission_witness.adaptive)return true;
+            const auto& opening=core_.opening(p.source_opening).geometry;
+            const auto owner=basins_.find(opening.source);
+            if(owner==basins_.end()||dirty_basins_.contains(owner->first)||
+               owner->second.revision!=revision||!owner->second.g21_full_storage_reserved)return false;
+            const double head=core_.reservoir(owner->first).head();
+            return p.position_m.y<=head+1e-9&&
+                !g21_birth_overlaps_wet(owner->second,p,head);
+        });
         // A different outlet may have lowered a receiving head this tick.
         g21_refresh_conditional_sills(revision,sample);
         const auto motion_done=Clock::now();
@@ -1912,9 +1924,11 @@ public:
                 // drifting sideways inside C never earns departure status.
                 if(!confirmed_departure_.contains(parcel.id)){
                     const auto& mouth=outlet->second.geometry;
-                    const Vec3 outward=normalized_or(mouth.outward);
-                    const double past=dot(parcel.position_m-mouth.throat,
-                                          outward);
+                    const auto& witness=parcel.emission_witness;
+                    const bool immutable=witness.version!=0;
+                    const Vec3 outward=immutable?witness.outward:normalized_or(mouth.outward);
+                    const Vec3 throat=immutable?witness.throat:mouth.throat;
+                    const double past=dot(parcel.position_m-throat,outward);
                     const double threshold=std::max(
                         parent.spacing_m,2.0*parcel.half_axes_m.x);
                     const auto path=spill_outlet_paths_.find(
@@ -1925,14 +1939,15 @@ public:
                     // of that crest is NOT departure from basin ownership.
                     // Use the separately proved exterior SDF witness,
                     // never a numerical offset from the nominal lip.
-                    const bool exterior=path!=spill_outlet_paths_.end() &&
-                        crossed_exterior_witness(path->second,
-                            parcel.position_m,parcel.half_axes_m);
+                    const bool exterior=immutable?
+                        (witness.revision==revision&&g21_crossed_pose(witness,parcel.position_m,parcel.half_axes_m)):
+                        (path!=spill_outlet_paths_.end()&&crossed_exterior_witness(path->second,
+                            parcel.position_m,parcel.half_axes_m));
                     if(past>threshold && exterior &&
                        !inside_connected(parent,parcel.position_m,1.0)){
-                        const auto& last=path->second.back();
-                        const Vec3 witnessed{
-                            last[0],parcel.position_m.y,last[2]};
+                        const Vec3 witnessed=immutable?
+                            Vec3{witness.end.x,parcel.position_m.y,witness.end.z}:
+                            Vec3{path->second.back()[0],parcel.position_m.y,path->second.back()[2]};
                         if(certify_line(witnessed,parcel.position_m,
                                         revision,sample)==
                            GeometryState::Free)
@@ -2004,7 +2019,11 @@ public:
                             r14_uncrossed_litres_[parcel.source_opening],
                             intake);
                         const auto& mouth=core_.opening(parcel.source_opening);
-                        if(r14_uncrossed_litres_[parcel.source_opening]>=
+                        auto& current_returns=g21_pose_internal_litres_[parcel.source_opening];
+                        const bool current_pose=parcel.emission_witness.version==
+                            mouth.geometry.emission_witness.version;
+                        if(current_pose)current_returns=add_exact(current_returns,intake);
+                        if(current_pose&&current_returns>=
                            std::max<Litres>(60,
                                4*mouth.geometry.target_parcel_litres) &&
                            !r14_uncrossed_invalid_.contains(
@@ -2044,6 +2063,7 @@ public:
                             if(intake>0||relayed<parcel.litres-intake)++basin.relay_partial_count;
                         }
                     }else if(parcel.relay_hops>0 &&
+                            parcel.emission_witness.version==outlet->second.geometry.emission_witness.version&&
                             outlet->second.geometry.source==bid &&
                             std::find(basin.outlets.begin(),basin.outlets.end(),parcel.source_opening)!=basin.outlets.end()){
                         r14_uncrossed_invalid_.insert(parcel.source_opening);
@@ -3285,7 +3305,14 @@ private:
     // Existing direction-valid routes retain their prior birth semantics.
     void g21_set_published_particle_direction(Opening& o,
             const std::vector<std::array<double,3>>& chain){
-        o.particle_route_certified=static_cast<bool>(g21_exterior_direction(chain));
+        const auto direction=g21_exterior_direction(chain);
+        o.particle_route_certified=static_cast<bool>(direction);
+        if(direction){
+            const auto& end=chain.back();
+            o.emission_witness={next_emission_pose_++,o.terrain_revision,o.throat,
+                normalized_or(o.outward),{end[0],end[1],end[2]},
+                direction->outward,direction->tangent,false};
+        }
         if(!o.particle_route_certified)
             ++survey_reasons_["g21_particle_route_pending_terminal_direction:"+o.id];
     }
@@ -3991,6 +4018,7 @@ private:
                                     continue;
                                 if(p.material!=q.material ||
                                    p.source_opening!=q.source_opening ||
+                                   p.emission_witness.version!=q.emission_witness.version ||
                                    (p.velocity_mps-q.velocity_mps).norm()>
                                        (dense?2.2:0.6) ||
                                    (p.position_m-q.position_m).norm()>
@@ -5407,6 +5435,174 @@ private:
         }
         return GeometryState::Solid;
     }
+    // Same exterior classifier as the historical chain, but independent
+    // of any subsequent mutation or retirement of that chain.
+    static bool g21_crossed_pose(const EmissionWitness& w,Vec3 center,Vec3 axes){
+        if(!w.version||!center.finite()||!axes.finite())return false;
+        const Vec3 delta=center-w.end;
+        const double minimum=std::max(.12,.15*std::min(axes.x,axes.z));
+        const double maximum=std::max(.75,2.*std::max(axes.x,axes.z));
+        for(const Vec3 dir:{w.direction,w.tangent}){
+            const double forward=dot(delta,dir);
+            if(!std::isfinite(forward)||forward<minimum||
+               (delta-dir*forward).norm()>maximum)return false;
+        }
+        return true;
+    }
+    // Conservative prism/body overlap: the indexed footprint is clipped
+    // by the real head, not the entire dry clearance certificate. An AABB
+    // over the oriented ellipsoid may reject marginal valid poses but
+    // cannot permit a known intersecting occupied prism.
+    static bool g21_birth_overlaps_wet(const Basin& b,const Parcel& p,double head){
+        if(!std::isfinite(head)||!p.position_m.finite()||!p.half_axes_m.finite()||
+           !b.geometry.certified()||b.connected_index.empty()||b.spacing_m<=0)return true;
+        const Vec3 n=normalized_or(p.forward);
+        const double axial=p.half_axes_m.x;
+        const double radial=std::max(p.half_axes_m.y,p.half_axes_m.z);
+        if(axial<=0||radial<=0)return true;
+        const auto extent=[&](double component){
+            return std::sqrt(axial*axial*component*component+
+                radial*radial*std::max(0.0,1.-component*component))+.005;
+        };
+        const Vec3 e{extent(n.x),extent(n.y),extent(n.z)};
+        const auto at=p.position_m;const double spacing=b.spacing_m;
+        const int x0=static_cast<int>(std::ceil((at.x-e.x-b.anchor.x)/spacing-.5));
+        const int x1=static_cast<int>(std::floor((at.x+e.x-b.anchor.x)/spacing+.5));
+        const int z0=static_cast<int>(std::ceil((at.z-e.z-b.anchor.z)/spacing-.5));
+        const int z1=static_cast<int>(std::floor((at.z+e.z-b.anchor.z)/spacing+.5));
+        double low=b.geometry.bottom_m;
+        const double top=std::min(head,g21_wet_owned_top(b));
+        for(std::size_t i=0;i<b.geometry.slices.size()&&low<top;++i){
+            const double high=std::min(top,b.geometry.slices[i].head);
+            if(high>low&&high>=at.y-e.y&&low<=at.y+e.y)
+                for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z)
+                    if(b.connected_index.contains({x,static_cast<int>(i),z}))return true;
+            low=b.geometry.slices[i].head;
+        }
+        return false;
+    }
+    // Only a bounded, contiguous suffix of the existing physical path is
+    // searched. The upstream approach remains inside the current wet
+    // certificate and SDF-known; no relocation to a remote path endpoint.
+    template<class Sampler>
+    GeometryState g21_try_adaptive_pose(const Basin& b,const Opening& old,
+            const std::vector<std::array<double,3>>& chain,std::uint64_t rev,
+            Sampler&& sdf,Opening& repaired){
+        if(!b.g21_full_storage_reserved||b.revision!=rev||old.terrain_revision!=rev||
+           chain.size()<2||!g21_exterior_direction(chain))return GeometryState::Solid;
+        const double head=core_.reservoir(b.id).head();
+        if(!std::isfinite(head)||head<=old.sill_m+.035)return GeometryState::Solid;
+        auto point=[&](std::size_t i){return Vec3{chain[i][0],chain[i][1],chain[i][2]};};
+        auto flat_distance=[](Vec3 a,Vec3 z){return std::hypot(a.x-z.x,a.z-z.z);};
+        std::size_t start=0;double nearest=std::numeric_limits<double>::infinity();
+        for(std::size_t i=0;i<chain.size();++i){
+            const double distance=flat_distance(point(i),old.exit);
+            if(distance<nearest){nearest=distance;start=i;}
+        }
+        if(nearest>.15)return GeometryState::Solid;
+        r14::RevisionCache cache(rev);cache.next_frame(1800);
+        auto sample=[&](Vec3 at,std::uint64_t r){return cache.at(at,r,sdf);};
+        bool unknown=false;
+        // Try at the old elevation first, then measured live-waterline
+        // alternatives. Keep the sill, width, area and downstream owner.
+        const std::array<double,5> heights={std::min(old.exit.y,head-.005),
+            head-.015,head-.05,head-.10,std::min(head-.005,old.exit.y+.10)};
+        for(double y:heights){
+            if(y<=old.sill_m+.025||y>head||std::abs(y-old.exit.y)>.35)continue;
+            Vec3 prev{old.exit.x,y,old.exit.z};
+            double travelled=0;
+            for(std::size_t i=start;i<chain.size();++i){
+                const auto q=point(i);const Vec3 at{q.x,y,q.z};
+                const double length=(at-prev).norm();
+                if(length<1e-8)continue;
+                if(travelled+length>1.25)break;
+                // No jumping across a bend or accepting an unproved
+                // approach merely because a terminal point is free.
+                const auto segment=certify_line(prev,at,rev,sample);
+                if(segment==GeometryState::Unknown){unknown=true;break;}
+                if(segment!=GeometryState::Free)break;
+                const int steps=std::max(1,static_cast<int>(std::ceil(length/.025)));
+                const Vec3 dir=(at-prev)*(1./length);
+                for(int j=1;j<=steps;++j){
+                    const Vec3 exit=prev+(at-prev)*(static_cast<double>(j)/steps);
+                    const Vec3 throat=exit-dir*.10;
+                    if((exit-old.exit).norm()<.025||
+                       !g21_section_band(b,throat,head))continue;
+                    // A contiguous wet approach from the preceding point
+                    // (not a detached column beyond a dry intervening gap).
+                    const Vec3 upstream=throat-dir*.025;
+                    if(!g21_section_band(b,upstream,head))continue;
+                    const auto approach=certify_line(upstream,exit,rev,sample);
+                    if(approach==GeometryState::Unknown){unknown=true;continue;}
+                    if(approach!=GeometryState::Free)continue;
+                    Opening candidate=old;candidate.throat=throat;candidate.exit=exit;
+                    candidate.outward=dir;
+                    candidate.emission_witness.adaptive=true;
+                    if(!g21_exterior_direction(chain))continue;
+                    const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
+                    if(geometry==GeometryState::Unknown){unknown=true;continue;}
+                    if(geometry!=GeometryState::Free)continue;
+                    const auto p=Core::preview_birth(candidate,1,head,rev);
+                    if(g21_birth_overlaps_wet(b,p,head)||
+                       inside_connected(b,p.position_m,.8))continue;
+                    // No artificial uphill step or unsupported elevation.
+                    if(p.position_m.y>head+1e-9)continue;
+                    // Retain original terminal witness; a local pose is
+                    // not itself proof of reaching that exterior or C.
+                    repaired=std::move(candidate);return GeometryState::Free;
+                }
+                travelled+=length;prev=at;
+            }
+            if(cache.pending_budget()||cache.pending_unknown())unknown=true;
+            if(cache.pending_budget())break;
+        }
+        return unknown?GeometryState::Unknown:GeometryState::Solid;
+    }
+    template<class Sampler>
+    void g21_refresh_adaptive_emission(std::uint64_t rev,Sampler&& sdf){
+        // One bounded investigation per tick, only on observed internal
+        // seal or a previously adapted pose overtaken by the wet domain.
+        for(const auto& [id,b]:basins_){
+            if(dirty_basins_.contains(id)||!b.g21_full_storage_reserved||b.revision!=rev)continue;
+            const double head=core_.reservoir(id).head();
+            for(const auto& mouth_id:b.outlets){
+                const auto& stored=core_.opening(mouth_id);const auto old=stored.geometry;
+                const bool internal=r14_uncrossed_invalid_.contains(mouth_id);
+                if(!internal&&!old.emission_witness.adaptive)continue;
+                if(old.terrain_revision!=rev||!old.wet_connection_certified||
+                   core_.downstream_drowns(old)||core_.downstream_level_blocks(old,head))continue;
+                if(!internal){
+                    const auto p=Core::preview_birth(old,1,head,rev);
+                    if(!g21_birth_overlaps_wet(b,p,head))continue;
+                    r14_uncrossed_invalid_.insert(mouth_id);
+                    core_.close_opening(mouth_id,"ADAPTIVE_POSE_INTERNALIZED");
+                }else if(stored.seal_reason!="INTERNAL_REABSORPTION"&&
+                         stored.seal_reason!="INTERNAL_RELAY_RETURN"&&
+                         stored.seal_reason!="ADAPTIVE_POSE_INTERNALIZED")continue;
+                const auto path=spill_outlet_paths_.find(mouth_id);
+                if(path==spill_outlet_paths_.end())continue;
+                auto& stamp=g21_adaptive_retry_[mouth_id];
+                if(stamp.observed&&stamp.revision==rev&&stamp.generation==b.surface_generation&&
+                   stamp.pose==old.emission_witness.version&&std::abs(stamp.head-head)<.05&&
+                   !(stamp.unknown&&tick_%20==0))continue;
+                stamp={rev,b.surface_generation,old.emission_witness.version,head,true,false};
+                Opening pose=old;
+                const auto proof=g21_try_adaptive_pose(b,old,path->second,rev,sdf,pose);
+                stamp.unknown=proof==GeometryState::Unknown;
+                if(proof==GeometryState::Free){
+                    g21_set_published_particle_direction(pose,path->second);
+                    pose.emission_witness.adaptive=true;
+                    core_.recertify_opening(pose);
+                    r14_uncrossed_invalid_.erase(mouth_id);
+                    g21_pose_internal_litres_.erase(mouth_id);
+                    ++survey_reasons_["g21_adaptive_pose_recertified:"+mouth_id];
+                }else{
+                    ++survey_reasons_[std::string(stamp.unknown?"g21_adaptive_pose_unknown:":"g21_adaptive_pose_blocked:")+mouth_id];
+                }
+                return;
+            }
+        }
+    }
     // A late receiver can only be named by a live certified footprint at
     // the already proved exterior endpoint and a revisioned SDF connector.
     // A local projected hit alone never authorizes downstream ownership.
@@ -5473,7 +5669,9 @@ private:
                         retry.unknown=state==GeometryState::Unknown;
                         if(state==GeometryState::Free){
                             path->second=std::move(repaired);
-                            mouth=pose;mouth.particle_route_certified=true;
+                            mouth=pose;
+                            g21_set_published_particle_direction(mouth,path->second);
+                            g21_pose_internal_litres_.erase(mouth_id);
                             core_.recertify_opening(mouth);
                             direction_ok=true;
                             g21_downstream_pending_.insert(mouth_id);
@@ -5814,6 +6012,14 @@ private:
     std::set<Id> g20_merged_exhausted_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
+    std::uint64_t next_emission_pose_=1;
+    std::map<Id,Litres> g21_pose_internal_litres_;
+    struct G21AdaptiveRetry {
+        std::uint64_t revision=0,generation=0,pose=0;
+        double head=0;
+        bool observed=false,unknown=false;
+    };
+    std::map<Id,G21AdaptiveRetry> g21_adaptive_retry_;
     std::set<Id> r14_uncrossed_invalid_;
     std::set<Id> g21_return_pending_;
     std::map<Id,Litres> r14_uncrossed_litres_;

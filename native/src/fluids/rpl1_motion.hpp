@@ -385,7 +385,8 @@ public:
     // One fixed physical step, including RPL0 emission behind a spatial guard.
     // Caller must provide current revision + positive-inside-air signed distance.
     template<class Sampler>
-    MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf){
+    MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf,
+            const std::function<bool(const Parcel&)>& owner_birth_guard={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         MotionReport report;
         // RPL0 tick is emission-event-only: after the source closes it
@@ -982,7 +983,8 @@ public:
             locations.emplace(core_.parcels_[i].id,i);
         }
         auto guard=[&](const Parcel& candidate)->bool{
-            if(!births.clear_for_ellipsoid(candidate)){
+            if((owner_birth_guard&&!owner_birth_guard(candidate))||
+               !births.clear_for_ellipsoid(candidate)){
                 ++report.birth_blocked;return false;
             }
             // A successfully reserved birth receives exactly this ID from
@@ -997,7 +999,8 @@ public:
         std::set<std::uint64_t> grown_owners;
         auto grow=[&](const Parcel& proposed)
             ->std::optional<std::pair<std::size_t,Parcel>>{
-            if(!stream_growth_enabled_)return std::nullopt;
+            if(!stream_growth_enabled_||(owner_birth_guard&&!owner_birth_guard(proposed)))
+                return std::nullopt;
             for(const auto& occupant:births.occupants_at(proposed.position_m)){
                 const auto target=locations.find(occupant.id);
                 if(target==locations.end() ||
@@ -1006,6 +1009,7 @@ public:
                 const Parcel& old=core_.parcels_[target->second];
                 if(old.id!=occupant.id ||
                    old.source_opening!=proposed.source_opening ||
+                   old.emission_witness.version!=proposed.emission_witness.version ||
                    old.relay_origin_opening!=proposed.relay_origin_opening ||
                    old.relay_origin_owner!=proposed.relay_origin_owner ||
                    old.material!=proposed.material ||
@@ -1036,7 +1040,8 @@ public:
                 merged.terrain_revision=revision;
                 if(body_state(merged,merged.position_m,revision,query,0.005)!=
                    GeometryState::Free)continue;
-                if(!births.clear_for_ellipsoid(merged,{old.id}))continue;
+                if((owner_birth_guard&&!owner_birth_guard(merged))||
+                   !births.clear_for_ellipsoid(merged,{old.id}))continue;
                 grown_owners.insert(old.id);
                 // Insert revised extent: the superseded smaller extent is
                 // deliberately still present for conservative collision
@@ -1273,6 +1278,7 @@ public:
             if(candidate.relay_origin_opening.empty())
                 candidate.relay_origin_opening=original.source_opening;
             candidate.source_opening=o.id;
+            candidate.emission_witness=o.emission_witness;
             ++candidate.relay_hops;
             placed=std::move(candidate);
             return RelayState::Accepted;
@@ -1622,6 +1628,7 @@ public:
         auto ib=std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;});
         if(ia==all.end()||ib==all.end()||ia->material!=ib->material||
+           ia->emission_witness.version!=ib->emission_witness.version||
            (ia->velocity_mps-ib->velocity_mps).norm()>1.0)return false;
         const auto distance=(ia->position_m-ib->position_m).norm();
         if(distance>1.3*(equivalent_radius(ia->litres)+
@@ -1690,6 +1697,7 @@ public:
         if(ia==all.end()||ib==all.end() ||
            ia->material!=ib->material ||
            ia->source_opening!=ib->source_opening ||
+           ia->emission_witness.version!=ib->emission_witness.version ||
            ia->relay_origin_opening!=ib->relay_origin_opening ||
            ia->relay_origin_owner!=ib->relay_origin_owner ||
            ia->terrain_revision!=revision ||
