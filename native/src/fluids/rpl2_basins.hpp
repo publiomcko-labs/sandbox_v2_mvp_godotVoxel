@@ -2659,6 +2659,12 @@ public:
                 overlap_witnesses.emplace(other,overlap);
                 rejected.blockers.emplace(other,std::make_pair(owned.surface_generation,above));
             }
+            if(geom.independent_owner_growth&&(strict_extension||real_receipt)&&!progress.owner_union_target){
+                for(const auto& [peer,generation]:g21_prism_growth_blockers(bid,cert,survey.spacing_m,revision)){
+                    overlaps_owner=true;
+                    rejected.blockers.insert_or_assign(peer,std::make_pair(generation,false));
+                }
+            }
             if(overlaps_owner)++survey_reasons_["g20_capacity_overlap_pending"];
             bool compatible=(strict_extension || (survey.certified()&&same_prefix));
             // A completed real survey may replace two overlapping receipts
@@ -4108,6 +4114,143 @@ private:
     }
     using G21OwnerTile=std::pair<int,int>;
     static int g21_owner_tile(double x){return static_cast<int>(std::floor(x/4.0));}
+
+    // R8: a prism is a conservative DOMAIN reservation, not fluid volume.
+    // Only measured SDF-connected columns contribute to the capacity curve.
+    struct G21PrismBox {
+        std::array<double,2> low{},high{};
+        double bottom=0,top=0;
+    };
+    struct G21PrismPlane {
+        int axis=0; // 0 = X, 1 = Z; vertical plane
+        double coordinate=0;
+        bool negative=false;
+        std::uint64_t revision=0;
+    };
+    static std::optional<G21PrismBox> g21_prism_box(const Basin& b){
+        if(!b.connected_bounds_valid||!b.g20.initialized||
+           !b.geometry.certified()||b.geometry.virtual_partition||b.spacing_m<=0)return std::nullopt;
+        const auto& q=b.connected_bounds;const double d=b.spacing_m;
+        return G21PrismBox{{b.anchor.x+(q[0]-.5)*d,b.anchor.z+(q[2]-.5)*d},
+            {b.anchor.x+(q[1]+.5)*d,b.anchor.z+(q[3]+.5)*d},
+            b.geometry.bottom_m,b.geometry.top_m};
+    }
+    static std::optional<G21PrismBox> g21_prism_box(
+            const sandbox::fluids::DomainCertificate& cert,double spacing){
+        if(!cert.certified()||cert.virtual_partition||spacing<=0)return std::nullopt;
+        G21PrismBox box;box.bottom=cert.bottom_m;box.top=cert.top_m;
+        bool found=false;
+        for(std::size_t i=0;i<cert.slices.size();++i){
+            if(cert.open_boundary&&cert.state!="r14_spill_bounded"&&i+1==cert.slices.size())break;
+            for(const auto& [x,z]:cert.slices[i].centers_xz){
+                const std::array<double,2> lo{x-spacing*.5,z-spacing*.5},hi{x+spacing*.5,z+spacing*.5};
+                if(!found){box.low=lo;box.high=hi;found=true;}
+                else for(std::size_t k=0;k<2;++k){
+                    box.low[k]=std::min(box.low[k],lo[k]);box.high[k]=std::max(box.high[k],hi[k]);
+                }
+            }
+        }
+        if(!found)return std::nullopt;
+        return box;
+    }
+    static bool g21_prism_on_side(const G21PrismBox& box,const G21PrismPlane& plane){
+        const auto k=static_cast<std::size_t>(plane.axis);
+        return plane.negative?box.high[k]<=plane.coordinate+1e-7:
+                              box.low[k]>=plane.coordinate-1e-7;
+    }
+    const G21PrismPlane* g21_active_prism(const Id& id,const Id& peer,std::uint64_t rev)const{
+        const auto own=g21_prism_planes_.find(id);
+        if(own==g21_prism_planes_.end())return nullptr;
+        const auto entry=own->second.find(peer);
+        if(entry==own->second.end()||entry->second.revision!=rev)return nullptr;
+        const auto a=basins_.find(id),b=basins_.find(peer);
+        if(a==basins_.end()||b==basins_.end()||a->second.revision!=rev||b->second.revision!=rev||
+           dirty_basins_.contains(id)||dirty_basins_.contains(peer))return nullptr;
+        const auto x=g21_prism_box(a->second),y=g21_prism_box(b->second);
+        auto opposite=entry->second;opposite.negative=!opposite.negative;
+        if(!x||!y||!g21_prism_on_side(*x,entry->second)||!g21_prism_on_side(*y,opposite))return nullptr;
+        return &entry->second;
+    }
+    std::set<Id> g21_prism_local(const G21PrismBox& box,double pad)const{
+        std::set<Id> peers;
+        for(int x=g21_owner_tile(box.low[0]-pad);x<=g21_owner_tile(box.high[0]+pad);++x)
+            for(int z=g21_owner_tile(box.low[1]-pad);z<=g21_owner_tile(box.high[1]+pad);++z){
+                const auto it=g21_owner_index_.find({x,z});
+                if(it!=g21_owner_index_.end())peers.insert(it->second.begin(),it->second.end());
+            }
+        return peers;
+    }
+    // Negotiate only from two intact, separable installed envelopes. A
+    // prospective expansion may trigger negotiation before publication.
+    // The plane is fixed for the revision; growth cannot move it around
+    // the neighbour. Already interlocked or vertically stacked envelopes
+    // need a separate conservative remeasurement, never mass deletion.
+    void g21_negotiate_prism(const Id& id,const Id& peer,const G21PrismBox& proposed,
+                             std::uint64_t rev){
+        if(id==peer||!basins_.contains(id)||!basins_.contains(peer))return;
+        if(g21_active_prism(id,peer,rev))return;
+        const auto old=g21_prism_planes_.find(id);
+        if(old!=g21_prism_planes_.end()){
+            const auto entry=old->second.find(peer);
+            if(entry!=old->second.end()&&entry->second.revision==rev)return;
+        }
+        const auto& a=basins_.at(id);const auto& b=basins_.at(peer);
+        if(a.revision!=rev||b.revision!=rev||dirty_basins_.contains(id)||dirty_basins_.contains(peer)||
+           core_.reservoir(id).material!=core_.reservoir(peer).material)return;
+        const auto x=g21_prism_box(a),y=g21_prism_box(b);
+        if(!x||!y||std::min(x->top,y->top)<=std::max(x->bottom,y->bottom)+1e-7)return;
+        const double pad=2*std::max(a.spacing_m,b.spacing_m);
+        for(std::size_t k=0;k<2;++k)
+            if(proposed.low[k]>y->high[k]+pad||proposed.high[k]<y->low[k]-pad)return;
+        std::optional<G21PrismPlane> best;
+        double best_gap=std::numeric_limits<double>::infinity();
+        for(std::size_t k=0;k<2;++k){
+            const auto t=1-k;
+            if(std::min(proposed.high[t],y->high[t])<=std::max(proposed.low[t],y->low[t])+1e-7)continue;
+            const bool negative=x->high[k]<=y->low[k]+1e-7;
+            const bool positive=y->high[k]<=x->low[k]+1e-7;
+            if(!negative&&!positive)continue;
+            const double edge=negative?x->high[k]:x->low[k];
+            const double foreign=negative?y->low[k]:y->high[k];
+            const double gap=std::abs(edge-foreign);
+            if(gap>=best_gap)continue;
+            // For a large prospective jump, keep all intervening space on
+            // the growing side until the actual facing edge of the peer.
+            const double coordinate=gap<=pad?(edge+foreign)*.5:foreign;
+            best=G21PrismPlane{static_cast<int>(k),coordinate,negative,rev};best_gap=gap;
+        }
+        if(!best)return;
+        g21_prism_planes_[id][peer]=*best;
+        best->negative=!best->negative;g21_prism_planes_[peer][id]=*best;
+        ++survey_reasons_["g21_prism_plane_negotiated"];
+    }
+    std::map<Id,std::uint64_t> g21_prism_growth_blockers(const Id& id,
+            const sandbox::fluids::DomainCertificate& cert,double spacing,std::uint64_t rev){
+        std::map<Id,std::uint64_t> blockers;
+        const auto box=g21_prism_box(cert,spacing);
+        if(!box)return blockers;
+        for(const auto& peer:g21_prism_local(*box,2*spacing))g21_negotiate_prism(id,peer,*box,rev);
+        const auto own=g21_prism_planes_.find(id);
+        if(own==g21_prism_planes_.end())return blockers;
+        for(const auto& [peer,stored]:own->second){
+            (void)stored;
+            const auto* plane=g21_active_prism(id,peer,rev);
+            if(plane&&!g21_prism_on_side(*box,*plane))
+                blockers.emplace(peer,basins_.at(peer).surface_generation);
+        }
+        if(!blockers.empty())++survey_reasons_["g21_prism_publication_pending"];
+        return blockers;
+    }
+    void g21_remove_prism_planes(const Id& id){
+        const auto it=g21_prism_planes_.find(id);
+        if(it==g21_prism_planes_.end())return;
+        for(const auto& [peer,plane]:it->second){
+            (void)plane;
+            auto other=g21_prism_planes_.find(peer);
+            if(other!=g21_prism_planes_.end())other->second.erase(id);
+        }
+        g21_prism_planes_.erase(it);
+    }
     void g21_remove_owner_index(const Id& owner){
         auto found=g21_owner_index_keys_.find(owner);
         if(found==g21_owner_index_keys_.end())return;
@@ -4135,6 +4278,9 @@ private:
             g21_owner_tile_epoch_[key]=++g21_owner_epoch_;
             g21_owner_index_keys_[id].push_back(key);
         }
+        if(const auto envelope=g21_prism_box(b))
+            for(const auto& peer:g21_prism_local(*envelope,2*step))
+                g21_negotiate_prism(id,peer,*envelope,b.revision);
     }
     std::vector<r14::G20OwnerBoundary> g21_owner_hits(const Id& self,Vec3 p,
             double low,double high,double spacing,std::uint64_t rev,const Id& jointly_remeasured={},
@@ -4194,9 +4340,39 @@ private:
             }
             if(best)hits.push_back(std::move(*best));
         }
+        // A plane constrains ownership only, never a physical drop. In
+        // an independent survey the entire half-space is protected, so
+        // advancing sideways around a finite face cannot wrap the peer.
+        if(reserve_full_domain){
+            const auto own=g21_prism_planes_.find(self);
+            if(own!=g21_prism_planes_.end())for(const auto& [peer,stored]:own->second){
+                (void)stored;
+                if(peer==jointly_remeasured)continue;
+                const auto* plane=g21_active_prism(self,peer,rev);
+                if(!plane)continue;
+                const double value=plane->axis==0?p.x:p.z;
+                if(plane->negative?value+spacing*.5<=plane->coordinate+1e-7:
+                                   value-spacing*.5>=plane->coordinate-1e-7)continue;
+                if(std::any_of(hits.begin(),hits.end(),[&](const auto& hit){
+                    return hit.owner==peer&&hit.prism_overlap;}))continue;
+                const auto& b=basins_.at(peer);
+                // Canonical potential contact at the facing envelopes;
+                // not a claim that this point is wet or even air.
+                const auto x=g21_prism_box(basins_.at(self)),y=g21_prism_box(b);
+                const auto t=static_cast<std::size_t>(1-plane->axis);
+                const double lo=std::max(x->low[t],y->low[t]),hi=std::min(x->high[t],y->high[t]);
+                const double along=lo<=hi?(lo+hi)*.5:p.z;
+                const double bottom=std::max(x->bottom,y->bottom),top=std::min(x->top,y->top);
+                const Vec3 focus=plane->axis==0?Vec3{plane->coordinate,(bottom+top)*.5,along}:
+                                                Vec3{along,(bottom+top)*.5,plane->coordinate};
+                hits.push_back(r14::G20OwnerBoundary{peer,rev,b.surface_generation,focus,
+                    bottom,top,core_.reservoir(peer).head(),b.bottom_m,b.geometry.top_m,true,false,true});
+            }
+        }
         return hits;
     }
     void g20_remove_interfaces(const Id& owner){
+        g21_remove_prism_planes(owner);
         g21_remove_owner_index(owner);
         g21_remap_queue_.set(owner,false);
         g21_spill_resume_.erase(owner);
@@ -4988,6 +5164,8 @@ private:
             if(g20_domains_overlap(cert,b.spacing_m,owned.geometry,owned.spacing_m))
                 partition_blockers.emplace(other,owned.surface_generation);
         }
+        for(const auto& [peer,generation]:g21_prism_growth_blockers(id,cert,b.spacing_m,rev))
+            partition_blockers.insert_or_assign(peer,generation);
         if(!partition_blockers.empty()){
             ++survey_reasons_["g21_spill_resume_overlap"];
             if(g21_retry_exclusive_publication(id,progress,partition_blockers,terminal)){
@@ -5101,6 +5279,10 @@ private:
             if(other==basins_.end()||hit.revision!=rev||
                other->second.surface_generation!=hit.generation||
                other->second.revision!=rev||dirty_basins_.contains(hit.owner))return;
+            // Logical-plane receipts are potential contact foci only.
+            // No SDF/crest proof is granted; the link solver must measure
+            // actual wet endpoints and a free submerged section.
+            if(hit.logical_partition&&!g21_active_prism(id,hit.owner,rev))return;
             if(connected||hit.prism_overlap)
                 g21_register_physical_link(id,hit.owner,hit.target,rev,Id{},hit.prism_overlap);
         };
@@ -5303,6 +5485,11 @@ private:
         auto credit=[&](const std::pair<Vec3,Vec3>& pair,bool widened){
             const auto [p,q]=pair;
             if((p-q).norm()<.01)return;
+            if(link.negotiated_boundary)if(const auto* plane=g21_active_prism(a.id,b.id,rev)){
+                const double x=plane->axis==0?p.x:p.z,y=plane->axis==0?q.x:q.z;
+                if(plane->negative?(x>plane->coordinate+1e-7||y<plane->coordinate-1e-7):
+                                   (x<plane->coordinate-1e-7||y>plane->coordinate+1e-7))return;
+            }
             const auto band_a=g21_section_band(a,p,common),band_b=g21_section_band(b,q,common);
             if(!band_a||!band_b)return;
             const double geometric_limit=std::min({.075,
@@ -6014,6 +6201,7 @@ private:
     Id primary_id_;
     std::map<Id,Basin> basins_;
     std::set<Id> g21_joined_internal_mouths_;
+    std::map<Id,std::map<Id,G21PrismPlane>> g21_prism_planes_;
     std::map<G21OwnerTile,std::set<Id>> g21_owner_index_;
     std::map<Id,std::vector<G21OwnerTile>> g21_owner_index_keys_;
     std::map<G21OwnerTile,std::uint64_t> g21_owner_tile_epoch_;

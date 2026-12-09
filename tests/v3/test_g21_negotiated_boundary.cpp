@@ -259,6 +259,78 @@ struct G21RuntimeFixture {
             <<" edges="<<g.trial.horizontal_edges<<" old_volume="<<g.retained.capacity.back().litres<<"\n";
         return ok;
     }
+
+    static bool prism_boundary(){
+        auto w=world();
+        auto a=make_basin("A",0,0,.5,210);
+        a.geometry.slices.front().centers_xz={{0,-.375},{0,0},{0,.375}};
+        index_certified_basin(a);insert(w,a,100);
+        auto b=make_basin("B",.375,0,.5,210);
+        b.geometry.slices.front().centers_xz={{.375,-.375},{.375,0},{.375,.375}};
+        index_certified_basin(b);insert(w,b,100);
+        const auto* plane=w.g21_active_prism("A","B",7);
+        assert(plane&&plane->axis==0&&plane->negative&&std::abs(plane->coordinate-.1875)<1e-9);
+        const auto* reciprocal=w.g21_active_prism("B","A",7);
+        assert(reciprocal&&!reciprocal->negative&&reciprocal->coordinate==plane->coordinate);
+        const auto probe=[&](const Id& owner,Vec3 p,bool reserve=true){
+            return w.g21_owner_hits(owner,p,0,.20,.375,7,Id{},reserve);
+        };
+        // No actual peer column here: the old cell-only rule admitted
+        // the wrapping arm. Both negotiated owners now reject it.
+        const auto around=probe("A",{.75,.15,2.25});
+        assert(around.size()==1&&around.front().logical_partition&&
+               around.front().prism_overlap&&!around.front().usable);
+        const auto reverse=probe("B",{-.375,.15,2.25});
+        assert(reverse.size()==1&&reverse.front().logical_partition);
+        assert(probe("A",{-.375,.15,2.25}).empty());
+        assert(probe("A",{.75,.15,2.25},false).empty());
+        // A stale in-flight publication cannot bypass the live plane,
+        // even if it avoids every individual column of its peer.
+        auto wrap=a.geometry;
+        wrap.slices.front().centers_xz.push_back({.75,2.25});
+        assert(!g20_domains_overlap(wrap,.375,b.geometry,.375));
+        assert(w.g21_prism_growth_blockers("A",wrap,.375,7).contains("B"));
+        // A measured extension on the owner side remains possible.
+        auto legal=a.geometry;legal.slices.front().centers_xz.push_back({-.375,2.25});
+        assert(w.g21_prism_growth_blockers("A",legal,.375,7).empty());
+        // Real flood on known air: a logical hit is retained as an
+        // ownership frontier, not a SDF obstruction or physical mouth.
+        r14::G20Flood flood;flood.anchor=a.anchor;flood.bottom=0;flood.levels={20};
+        flood.radius=8;
+        const r14::G20OwnerQuery owners=[&](Vec3 p,double low,double high,double spacing){
+            return w.g21_owner_hits("A",p,low,high,spacing,7,Id{},true);
+        };
+        const auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,.8-p.y,2.8-std::abs(p.x),2.8-std::abs(p.z)});
+        };
+        r14::RevisionCache cache(7);
+        for(int turn=0;turn<300&&!flood.done;++turn){
+            cache.next_frame(1800);flood.advance(7,sdf,cache,280,&owners);
+        }
+        assert(flood.done&&flood.node_count()>1);
+        std::size_t logical=0;
+        for(const auto& cell:flood.all_cells())assert(flood.world(cell).x+.1875<=.1875+1e-7);
+        for(const auto& face:flood.owner_frontier)if(face.receipt.logical_partition){
+            assert(!face.known_connection&&!face.receipt.usable);++logical;
+        }
+        assert(logical>0);
+        // Peer growth changes its generation, not the agreed plane.
+        auto& live=w.basins_.at("B");
+        live.geometry.slices.front().centers_xz.push_back({.75,0});
+        index_certified_basin(live);w.g21_update_owner_index("B");
+        const auto* stable=w.g21_active_prism("A","B",7);
+        assert(stable&&stable->coordinate==.1875);
+        assert(!w.g21_active_prism("A","B",8));
+        assert(w.core_.audit("hydro:water").exact());
+        // A vertically stacked, nonoverlapping pair is not separated by
+        // an invented horizontal ownership negotiation.
+        auto stacked=world();
+        insert(stacked,make_basin("L",0,0,.2,28),14);
+        insert(stacked,make_basin("U",0,.3,.6,42),14);
+        assert(!stacked.g21_active_prism("L","U",7));
+        std::cout<<"G21_R8_PRISM_BOUNDARY_PASS logical="<<logical<<" ledger=1\n";return true;
+    }
     static bool rollback(){
         r14::G20Geometry g;g.initialize({0,0,0},0,7);
         g.closed.levels={20};g.closed.insert_cell({0,0,0});
@@ -280,6 +352,6 @@ int main(){
        !G21RuntimeFixture::flow(false,false,false)||!G21RuntimeFixture::flow(false,false,true)||
        !G21RuntimeFixture::flow(true,false,false)||!G21RuntimeFixture::flow(false,true,false)||
        !G21RuntimeFixture::section_reuse()||!G21RuntimeFixture::frontier_resume()||
-       !G21RuntimeFixture::rollback())return 1;
+       !G21RuntimeFixture::prism_boundary()||!G21RuntimeFixture::rollback())return 1;
     std::cout<<"G21_NEGOTIATED_BOUNDARY_PASS\n";return 0;
 }

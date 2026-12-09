@@ -1,3 +1,8 @@
+## G21.1-R8 — fronteira prismática negociada (focal pendente)
+
+- Human37 48374068809 concluiu diagnóstico, gate original FAIL; expansão B/C melhorou sem saída comprovada fora do par. Hipótese do usuário: C contorna B por negociação célula a célula. [Plano R8](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md).
+- R8-A: candidato de reserva AABB e plano estável entre envelopes separáveis, veto na busca e publicação independente, nenhum crédito hidráulico sem SDF. Formação de novos prismas, migração de caixas intertravadas, seção completa e demais correções R8 pendentes. Focal somente. HOLD_ORCHESTRATOR_REVIEW.
+
 ## Human37 prolongado — resultado diagnóstico
 
 - [Action 48374068809](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48374068809) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48374068809.md). Runtime 59e819a87aa093c79aec3cf3cb10983344e1e36b; identidade e hashes no relatório.

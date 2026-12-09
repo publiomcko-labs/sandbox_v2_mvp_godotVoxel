@@ -100,6 +100,7 @@ struct G20OwnerBoundary {
     Vec3 target{};
     double low=0,high=0,head=0,bottom=0,retained_top=0;
     bool prism_overlap=false,usable=false;
+    bool logical_partition=false; // reservation only; no physical path or crest
 };
 using G20OwnerQuery=std::function<std::vector<G20OwnerBoundary>(Vec3,double,double,double)>;
 struct G20OwnerEdge {
@@ -219,7 +220,8 @@ struct G20Flood {
             const double low=bottom+(i?levels[i-1]:0)*.01,high=bottom+levels[i]*.01;
             ++owner_lookups;
             for(const auto& hit:(*owners)(p,low,high,spacing)){
-                const auto link=g20_owner_segment(p,hit.target,rev,sdf,cache);
+                const auto link=hit.logical_partition?std::optional<bool>{false}:
+                    g20_owner_segment(p,hit.target,rev,sdf,cache);
                 if(!link)return std::nullopt;
                 if(!*link&&!hit.prism_overlap)continue;
                 owner_frontier.push_back({{cell,cell},hit,*link});
@@ -442,7 +444,8 @@ struct G20Flood {
                 ++owner_lookups;
                 std::vector<G20OwnerEdge> seed_faces;
                 for(const auto& hit:(*owners)(world(seed),bottom,bottom+levels.front()*.01,spacing)){
-                    const auto connection=g20_owner_segment(world(seed),hit.target,rev,sdf,cache);
+                    const auto connection=hit.logical_partition?std::optional<bool>{false}:
+                        g20_owner_segment(world(seed),hit.target,rev,sdf,cache);
                     if(!connection)return false;
                     if(!*connection&&!hit.prism_overlap)continue;
                     seed_faces.push_back({{seed,seed},hit,*connection});
@@ -503,7 +506,8 @@ struct G20Flood {
                     // connection must be known air. A solid-separated cave
                     // is not an interface. True disputed prisms remain
                     // unresolved even if their sample centres are separated.
-                    const auto connection=g20_owner_segment(q,hit.target,rev,sdf,cache);
+                    const auto connection=hit.logical_partition?std::optional<bool>{false}:
+                        g20_owner_segment(q,hit.target,rev,sdf,cache);
                     if(!connection)return false;
                     if(!*connection&&!hit.prism_overlap)continue;
                     const auto found=std::find_if(owner_frontier.begin(),owner_frontier.end(),
@@ -815,7 +819,7 @@ std::optional<G20PhysicalPath> g20_owner_exterior(G20Flood& flood,G20Exterior& w
         // pass over a known peer receipt as a *candidate outlet*. The
         // flood still excludes all of the peer's occupied prisms.
         if((continuation_peers&&continuation_peers->contains(hit.owner))||
-           !face.known_connection||!hit.usable||hit.revision!=rev){
+           hit.logical_partition||!face.known_connection||!hit.usable||hit.revision!=rev){
             ++work.index;work.reset_candidate();continue;
         }
         if(work.path.empty()){
