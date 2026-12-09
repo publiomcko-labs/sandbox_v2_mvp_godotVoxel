@@ -24,7 +24,7 @@ jobs:
     # This one explicit migration push is qualified by the reusable calls.
     if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
@@ -45,11 +45,15 @@ jobs:
           /tmp/g21-local
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g21_negotiated_boundary.cpp -o /tmp/g21-boundary
           /tmp/g21-boundary
+          for t in test_g21_r7_adaptive_emission test_g21_r7_internal_drop test_g21_r7_c2_formation; do
+            g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src "tests/v3/$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
   causal-msvc:
     # This one explicit migration push is qualified by the reusable calls.
     if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -74,6 +78,14 @@ jobs:
           cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_negotiated_boundary.cpp /Fe:g21-boundary.exe
           if not "%errorlevel%"=="0" exit /b 1
           g21-boundary.exe
+          if not "%errorlevel%"=="0" exit /b 1
+          setlocal EnableDelayedExpansion
+          for %%T in (test_g21_r7_adaptive_emission test_g21_r7_internal_drop test_g21_r7_c2_formation) do (
+            cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\%%T.cpp /Fe:%%T.exe
+            if not "!errorlevel!"=="0" exit /b 1
+            %%T.exe
+            if not "!errorlevel!"=="0" exit /b 1
+          )
 
   gcc:
     needs: [causal-gcc, causal-msvc]
@@ -113,7 +125,7 @@ jobs:
   capacity-differential:
     needs: [causal-gcc, causal-msvc]
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -175,7 +187,7 @@ jobs:
   previous-support:
     needs: [causal-gcc, causal-msvc]
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -197,9 +209,9 @@ jobs:
           set -euo pipefail
           cd "$(cygpath -u "$GITHUB_WORKSPACE")"
           test -f previous-support-baseline/native/src/fluids/rpl1_motion.hpp
-          if [ -d .git ]; then test "$(git rev-parse HEAD)" = "$GITHUB_SHA"; fi
+          if [ -d .git ]; then test "$(git -c safe.directory="$(pwd -W)" rev-parse HEAD)" = "$GITHUB_SHA"; fi
           if [ -d previous-support-baseline/.git ]; then
-            test "$(git -C previous-support-baseline rev-parse HEAD)" = 2ca0704d1d5b95e4eb1db03227b28348e75b482a
+            test "$(git -c safe.directory="$(cd previous-support-baseline && pwd -W)" -C previous-support-baseline rev-parse HEAD)" = 2ca0704d1d5b95e4eb1db03227b28348e75b482a
           fi
           g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I previous-support-baseline/native/src tests/v3/test_rpl1_motion.cpp -o /tmp/previous-motion
           set +e

@@ -1,3 +1,8 @@
+## G21.1-R7 — qualificação integrada A-D
+
+- D 48305514291 PASS: 198 reusos, 12200 sondagens antes/depois, primeira transferência tick115, paginação retomada, massa exata. Ganho de sondagens não demonstrado.
+- Campanha única Core GCC/MSVC (inclui B/C1/C2) + estrutural, Native único condicionado, Human37 prolongado condicionado ao Native, artefatos e relatório. Runtime pai 77937f1; mesmo SHA de campanha em todos os gates. Harness oficial e fixture inalterados, pin não promovido. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R7 — D focal, custo de interface e retomada
 
 - C2 48303844801 PASS: aberto 196/196 L, túnel 115/111 L, dois donos, reabsorção 0, ledger exato, classificador de partida 0. D reutiliza somente posição/estratégia da seção (reprova SDF a cada turno), acorda interface por mudanças de boca e permite paginação de busca independente instalada após raio64. Focal MSVC, sem regressão longa/Native/GPU. Reset de geração preservado; causalidade real e ganhos ainda não comprovados. HOLD_ORCHESTRATOR_REVIEW.
