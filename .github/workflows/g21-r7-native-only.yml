@@ -1,0 +1,126 @@
+name: G21 R7 Native only (qualified CPU receipts)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r7-native-only.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  native-windows:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 90
+    outputs:
+      artifact_id: ${{ steps.native-upload.outputs.artifact-id }}
+    steps:
+
+      - name: Verify exact prior CPU receipts and unchanged build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Branch mismatch'}
+          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $core='ae7b76e3284d3971a4cb72b837eba80c7e205974'
+          $structural='60bbb3caeeba3024a552a15b940fe8823fb870c7'
+          foreach($check in @(
+            @{base=$core;expected=@('.github/workflows/g21-existing-owner-diagnostic.yml','.github/workflows/g21-r7-native-only.yml');ahead=2},
+            @{base=$structural;expected=@('.github/workflows/g21-r7-native-only.yml');ahead=1}
+          )){
+            $comparison=Invoke-RestMethod -Uri "$api/compare/$($check.base)...$env:GITHUB_SHA" -Headers $headers
+            if($comparison.status -ne 'ahead' -or $comparison.behind_by -ne 0 -or $comparison.ahead_by -ne $check.ahead -or $comparison.total_commits -ne $check.ahead -or $comparison.merge_base_commit.sha -ne $check.base){throw 'CPU ancestry mismatch'}
+            $files=@($comparison.files | ForEach-Object {$_.filename})
+            if($files.Count -ne $check.expected.Count -or @(Compare-Object ($files | Sort-Object) ($check.expected | Sort-Object)).Count -ne 0){throw "Unexpected changes since CPU gate: $($files -join ', ')"}
+          }
+          $receipts=@(
+            @{id='48313769805';sha=$core;path='.github/workflows/g21-relay-core.yml';jobs=@('causal-gcc','causal-msvc','gcc','msvc','capacity-differential','integrated-differential','previous-support')},
+            @{id='48364539468';sha=$structural;path='.github/workflows/g21-existing-owner-diagnostic.yml';jobs=@('real-limit-gcc','real-limit-msvc')}
+          )
+          foreach($receipt in $receipts){
+            $run=Invoke-RestMethod -Uri "$api/actions/runs/$($receipt.id)" -Headers $headers
+            if($run.head_sha -ne $receipt.sha -or $run.head_branch -ne 'exp/v3-reservoir-parcels' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success' -or ($run.path -split '@')[0] -ne $receipt.path){throw "Invalid CPU run $($receipt.id)"}
+            $response=Invoke-RestMethod -Uri "$api/actions/runs/$($receipt.id)/jobs?filter=latest&per_page=100" -Headers $headers
+            $jobs=@($response.jobs)
+            if($response.total_count -ne $receipt.jobs.Count -or $jobs.Count -ne $receipt.jobs.Count -or @(Compare-Object ($receipt.jobs | Sort-Object) ($jobs.name | Sort-Object)).Count -ne 0){throw "Unexpected job set $($receipt.id)"}
+            foreach($j in $jobs){
+              if($j.status -ne 'completed' -or $j.conclusion -ne 'success' -or $j.head_sha -ne $receipt.sha){throw "CPU receipt failed: $($j.name)"}
+              Write-Host "CPU_RECEIPT_PASS $($receipt.id) $($j.name) $($j.id) $($receipt.sha)"
+            }
+          }
+          Write-Host 'G21_R7_CPU_INPUT_IDENTITY_PASS'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Require previously qualified MSVC host
+        shell: pwsh
+        run: |
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw "Unqualified MSVC host: $env:RUNNER_NAME"}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
+          if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $candidate=(& $git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0){throw 'Native Git checkout missing'}
+          if($candidate -ne '${{ github.sha }}'){throw 'Candidate source mismatch'}
+          @{
+            schema='rpl2_native_artifact_pin_v1'
+            source_sha=$candidate
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "RPL2_WINDOWS_NATIVE_BUILD_PASS sha=$candidate dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        id: native-upload
+        if: success()
+        with:
+          name: rpl2-windows-native
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt
+
