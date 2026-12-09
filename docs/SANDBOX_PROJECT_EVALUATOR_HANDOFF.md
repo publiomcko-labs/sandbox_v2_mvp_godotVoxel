@@ -1,3 +1,8 @@
+## G21.1-R8-B1 — formação prismática independente (focal pendente)
+
+- R8-A 791b78e9c3eb3a13a7b7000f524e6831dfae3fa0: [48384335872](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48384335872) PASS, quatro executáveis MSVC; crescimento focal 439 L (R7 596 L). Não equivale a aceite Human37.
+- B1: veto antes da formação de AABB intertravada, preservar parcelas móveis e recuperação real de seed, impedir nova interpenetração na expansão, permitir queda física independente com fronteira exclusivamente lógica. Testes focais + C2/Micro; sem Core longo/Native/GPU. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). Interlocks instalados e ampliação de seção pendentes. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8 — fronteira prismática negociada (focal pendente)
 
 - Human37 48374068809 concluiu diagnóstico, gate original FAIL; expansão B/C melhorou sem saída comprovada fora do par. Hipótese do usuário: C contorna B por negociação célula a célula. [Plano R8](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md).

@@ -110,7 +110,14 @@ struct G21RuntimeFixture {
                 for(const auto& [mouth,amount]:from->second)
                     if(source_mouths.contains(mouth))credit=add_exact(credit,amount);
                 arrived=add_exact(arrived,credit);
-                if(credit>0)stored=add_exact(stored,world.core_.reservoir(id).litres);
+                if(credit>0){
+                    const auto upstream=world.g21_prism_box(live->second);
+                    const auto downstream=world.g21_prism_box(b);
+                    if(!upstream||!downstream||world.g21_prism_overlap(*upstream,*downstream)){
+                        std::cout<<"G21_R8_C2_INTERLOCKED_FORMATION tunnel="<<tunnel<<"\n";return false;
+                    }
+                    stored=add_exact(stored,world.core_.reservoir(id).litres);
+                }
             }
             if(step%200==0||arrived>0){
                 std::cout<<"G21_R7_C2_TICK tunnel="<<tunnel<<" tick="<<step

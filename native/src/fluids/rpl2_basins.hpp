@@ -2234,10 +2234,19 @@ public:
             // above C(sill). Only an operative, current, installed exterior
             // mouth authorizes treating that clearance as non-owned here.
             bool duplicate=false;
+            std::optional<Id> prism_blocker;
+            const auto formation_box=g21_prism_box(cert,survey.spacing_m);
             for(const auto& [bid,basin]:basins_){
                 G20OverlapWitness full;
+                // Keep actual cell conflicts on the existing SDF/lattice
+                // recovery path. AABB-only conflicts are logical debt,
+                // not a fabricated overlapping-cell witness.
                 if(!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
-                    std::numeric_limits<double>::infinity(),std::numeric_limits<double>::infinity(),&full))continue;
+                    std::numeric_limits<double>::infinity(),std::numeric_limits<double>::infinity(),&full)){
+                    if(!prism_blocker&&formation_box&&g21_formation_prism_conflict(*formation_box,basin,revision))
+                        prism_blocker=bid;
+                    continue;
+                }
                 const auto& owned=core_.reservoir(bid);
                 const double retained_top=g21_formation_reservation_top(basin,revision);
                 G20OverlapWitness conflict=full;
@@ -2245,6 +2254,8 @@ public:
                 if(operative&&!g20_domains_overlap(cert,survey.spacing_m,basin.geometry,basin.spacing_m,
                     std::numeric_limits<double>::infinity(),retained_top,&conflict)){
                     ++survey_reasons_["g21_formation_dry_clearance_overlap_only"];
+                    if(!prism_blocker&&formation_box&&g21_formation_prism_conflict(*formation_box,basin,revision))
+                        prism_blocker=bid;
                     continue;
                 }
                 duplicate=true;
@@ -2345,6 +2356,45 @@ public:
                         }else ++survey_reasons_["g20_adjacent_tile_seed_pending"];
                     }
                 }
+                ++parcel_index;continue;
+            }
+            if(prism_blocker){
+                // The owner-free certificate can be physically valid but
+                // cannot be installed as an interlocked rectangular owner.
+                // Keep the parcel mobile; never trim its curve, invent a
+                // spill, annex it or allocate an empty reservoir.
+                ++survey_reasons_["g21_formation_prism_conflict"];
+                g21_formation_conflicts_.erase(key);
+                const auto& peer=basins_.at(*prism_blocker);
+                const auto& history=state->second.retention;
+                auto [retry_it,fresh]=g21_formation_retries_.try_emplace(key);
+                auto& retry=retry_it->second;
+                if(fresh||retry.blocker!=*prism_blocker||retry.generation!=peer.surface_generation||
+                   (retry.floor-history.current).norm()>.5)
+                    retry={history.current,*prism_blocker,peer.surface_generation,false,false};
+                // A spatial scheduling key may refer to an obsolete bed.
+                // One real current-floor retry per blocker/floor stamp;
+                // a persistent nonseparable domain remains pending for
+                // conservative remeasurement, not arbitrary box clipping.
+                if(!retry.current_attempted&&history.current_known&&history.current_floor&&
+                   history.revision==revision&&
+                   std::hypot(fixed_witness.x-history.current.x,fixed_witness.z-history.current.z)>.75){
+                    const auto seed=r14::g20_formation_seed(history,std::nullopt,revision,sample,witness,
+                        motion_.retention_config().tolerance_m);
+                    if(seed||(!witness.pending_budget()&&!witness.pending_unknown()))retry.current_attempted=true;
+                    if(seed){
+                        progress=r14::G20RuntimeCertificate{};
+                        progress.forced_formation_seed=*seed;
+                        r14_witness_origins_[key]=*seed;
+                        r14_pending_keys_.insert(key);
+                        ++survey_reasons_["g21_formation_prism_current_reanchor"];
+                        ++parcel_index;continue;
+                    }
+                    if(witness.pending_budget()||witness.pending_unknown()){
+                        r14_pending_keys_.insert(key);++parcel_index;continue;
+                    }
+                }
+                r14_pending_keys_.erase(key);
                 ++parcel_index;continue;
             }
             g21_formation_conflicts_.erase(key);
@@ -4136,12 +4186,17 @@ private:
             b.geometry.bottom_m,b.geometry.top_m};
     }
     static std::optional<G21PrismBox> g21_prism_box(
-            const sandbox::fluids::DomainCertificate& cert,double spacing){
+            const sandbox::fluids::DomainCertificate& cert,double spacing,
+            double cap=std::numeric_limits<double>::infinity()){
         if(!cert.certified()||cert.virtual_partition||spacing<=0)return std::nullopt;
-        G21PrismBox box;box.bottom=cert.bottom_m;box.top=cert.top_m;
+        G21PrismBox box;box.bottom=cert.bottom_m;box.top=std::min(cert.top_m,cap);
+        if(box.top<=box.bottom+1e-7)return std::nullopt;
         bool found=false;
+        double low=cert.bottom_m;
         for(std::size_t i=0;i<cert.slices.size();++i){
+            if(low>=box.top-1e-7)break;
             if(cert.open_boundary&&cert.state!="r14_spill_bounded"&&i+1==cert.slices.size())break;
+            low=cert.slices[i].head;
             for(const auto& [x,z]:cert.slices[i].centers_xz){
                 const std::array<double,2> lo{x-spacing*.5,z-spacing*.5},hi{x+spacing*.5,z+spacing*.5};
                 if(!found){box.low=lo;box.high=hi;found=true;}
@@ -4152,6 +4207,21 @@ private:
         }
         if(!found)return std::nullopt;
         return box;
+    }
+    static bool g21_prism_overlap(const G21PrismBox& a,const G21PrismBox& b){
+        if(std::min(a.top,b.top)<=std::max(a.bottom,b.bottom)+1e-7)return false;
+        for(std::size_t k=0;k<2;++k)
+            if(std::min(a.high[k],b.high[k])<=std::max(a.low[k],b.low[k])+1e-7)return false;
+        return true;
+    }
+    bool g21_formation_prism_conflict(const G21PrismBox& candidate,const Basin& peer,
+                                       std::uint64_t rev)const{
+        if(!peer.g20.initialized)return false;
+        // The existing current physical outlet receipt may exempt dry
+        // clearance only. UNKNOWN, sealed or reserved storage stays full.
+        const double cap=g21_formation_reservation_top(peer,rev);
+        const auto box=g21_prism_box(peer.geometry,peer.spacing_m,cap);
+        return box&&g21_prism_overlap(candidate,*box);
     }
     static bool g21_prism_on_side(const G21PrismBox& box,const G21PrismPlane& plane){
         const auto k=static_cast<std::size_t>(plane.axis);
@@ -4229,9 +4299,25 @@ private:
         std::map<Id,std::uint64_t> blockers;
         const auto box=g21_prism_box(cert,spacing);
         if(!box)return blockers;
-        for(const auto& peer:g21_prism_local(*box,2*spacing))g21_negotiate_prism(id,peer,*box,rev);
+        const auto original=g21_prism_box(basins_.at(id));
+        for(const auto& peer:g21_prism_local(*box,2*spacing)){
+            if(peer==id)continue;
+            g21_negotiate_prism(id,peer,*box,rev);
+            const auto& other=basins_.at(peer);
+            const auto foreign=g21_prism_box(other);
+            // A diagonal or newly vertically intersecting pair may have
+            // no negotiated plane yet. Do not permit a new interlocked
+            // envelope to be installed through that gap. Existing legacy
+            // interlocks require their own mass-preserving migration.
+            if(original&&foreign&&!g21_prism_overlap(*original,*foreign)&&
+               g21_prism_overlap(*box,*foreign))
+                blockers.emplace(peer,other.surface_generation);
+        }
         const auto own=g21_prism_planes_.find(id);
-        if(own==g21_prism_planes_.end())return blockers;
+        if(own==g21_prism_planes_.end()){
+            if(!blockers.empty())++survey_reasons_["g21_prism_publication_pending"];
+            return blockers;
+        }
         for(const auto& [peer,stored]:own->second){
             (void)stored;
             const auto* plane=g21_active_prism(id,peer,rev);

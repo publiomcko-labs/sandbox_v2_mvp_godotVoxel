@@ -1082,7 +1082,11 @@ struct G21InternalDropWork {
         // disambiguation exists, keep the entire mixed trial on the
         // original owner-aware path. Do not turn a failed directional
         // proof into an anonymous opening. Reset even a prepared cursor.
-        if(!trial.owner_frontier.empty()){
+        // A logical partition contains no physical receiver or route;
+        // it must not suppress a real separate drop on the admitted side.
+        // Preserve the R7 veto for ANY actual owner frontier.
+        if(std::any_of(trial.owner_frontier.begin(),trial.owner_frontier.end(),
+            [](const G20OwnerEdge& e){return !e.receipt.logical_partition;})){
             *this=G21InternalDropWork{};prepared=true;
             nodes=trial.node_count();prefix=closed.levels.size();return;
         }

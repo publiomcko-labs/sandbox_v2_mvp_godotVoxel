@@ -16,19 +16,47 @@ static auto terrain(int mode){
         return d;
     };
 }
-static bool run(int mode){
+static bool run(int mode,bool logical=false){
     G20RuntimeCertificate progress;progress.selected=true;progress.revision=7;
     progress.geometry.initialize({0,0,0},0,7);
     progress.geometry.allow_local_partition=false;
-    auto sdf=terrain(mode);
+    const auto base=terrain(mode);
+    const auto sdf=[=](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        const auto d=base(p,rev);
+        if(!d||!logical)return d;
+        // A real rising bank on the LEFT is reached only after the
+        // first lower retained prefix; right-hand saddle is unchanged.
+        return std::min(*d,p.y-(.30-.8*(p.x+1.125)));
+    };
+    const G20OwnerQuery owners=[](Vec3 p,double low,double high,double spacing){
+        std::vector<G20OwnerBoundary> hits;
+        if(p.x-spacing*.5<-.9375-1e-7)
+            hits.push_back({"left",7,1,{-.9375,(low+high)*.5,p.z},
+                low,high,.2,0,.8,true,false,true});
+        return hits;
+    };
     RevisionCache cache(7);
     SurveyResult result;
-    bool saw_prefix=false;
+    bool saw_prefix=false,saw_logical=false;
     for(int n=0;n<14000;++n){
         cache.next_frame(1800);
-        result=progress.advance({0,.008,0},nullptr,7,sdf,cache);
-        const auto& g=progress.geometry;
-        if(g.retained.capacity.size()>1)saw_prefix=true;
+        result=progress.advance({0,.008,0},nullptr,7,sdf,cache,
+            std::numeric_limits<double>::quiet_NaN(),logical?&owners:nullptr);
+        auto& g=progress.geometry;
+        if(g.retained.capacity.size()>1){
+            saw_prefix=true;
+            if(logical&&!g.independent_owner_growth&&!g.retained.physical_sill)
+                g.enable_independent_owner_growth();
+        }
+        if(logical){
+            for(const auto* f:{&g.trial,&g.open_trial})
+                for(const auto& face:f->owner_frontier)if(face.receipt.logical_partition){
+                    if(face.known_connection)return false;
+                    saw_logical=true;
+                }
+            for(const auto& slice:g.retained.slices)for(const auto& xz:slice.centers_xz)
+                if(xz.first-.1875<-.9375-1e-7)return false;
+        }
         if(mode==0||mode==2||mode==3){
             for(const auto& slice:g.retained.slices)
                 for(const auto& xz:slice.centers_xz)
@@ -55,8 +83,9 @@ static bool run(int mode){
     std::cout<<"G21_R7_C_GEOMETRY mode="<<mode<<" status="<<result.status
         <<" top="<<g.retained.top_m<<" sill="<<g.retained.spill_head_m
         <<" downstream="<<downstream<<" internal="<<internal<<" birth="<<birth
-        <<" radius="<<g.closed.radius<<" probes="<<cache.queries()<<"\n";
-    if(!saw_prefix)return false;
+        <<" radius="<<g.closed.radius<<" probes="<<cache.queries()
+        <<" logical="<<logical<<" logical_seen="<<saw_logical<<"\n";
+    if(!saw_prefix||(logical&&!saw_logical))return false;
     if(mode==1)return downstream&&!g.retained.physical_sill;
     if(mode==2)return !downstream&&!g.retained.physical_sill&&result.certified();
     if(mode==3)return !downstream&&!g.retained.physical_sill&&cache.pending_unknown();
@@ -68,6 +97,8 @@ static bool run(int mode){
 int main(){
     std::cout<<std::unitbuf;
     for(int mode:{0,1,2,3})if(!run(mode))return 1;
+    if(!run(0,true))return 1;
+    std::cout<<"G21_R8_LOGICAL_FRONTIER_DROP_PASS\n";
     std::cout<<"G21_R7_C_INTERNAL_DROP_GEOMETRY_PASS\n";
     return 0;
 }

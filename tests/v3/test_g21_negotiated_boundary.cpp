@@ -331,6 +331,70 @@ struct G21RuntimeFixture {
         assert(!stacked.g21_active_prism("L","U",7));
         std::cout<<"G21_R8_PRISM_BOUNDARY_PASS logical="<<logical<<" ledger=1\n";return true;
     }
+
+    static bool prism_formation(){
+        auto w=world();
+        auto peer=make_basin("peer",.75,0,.20,28);
+        insert(w,peer,14);
+        auto candidate=make_basin("candidate",0,0,.20,84);
+        // Disjoint individual cells, but the bounding volume encloses
+        // the peer: reproduces the interlocking birth missed by R7.
+        candidate.geometry.slices.front().centers_xz={{0,0},{1.5,0},{1.5,.375}};
+        index_certified_basin(candidate);
+        const auto envelope=w.g21_prism_box(candidate);
+        assert(envelope&&!g20_domains_overlap(candidate.geometry,.375,peer.geometry,.375));
+        assert(w.g21_formation_prism_conflict(*envelope,w.basins_.at("peer"),7));
+        const auto separated=make_basin("separate",1.5,0,.20,28);
+        assert(!w.g21_formation_prism_conflict(*w.g21_prism_box(separated),w.basins_.at("peer"),7));
+        const auto stacked=make_basin("stacked",.75,.30,.50,28);
+        assert(!w.g21_formation_prism_conflict(*w.g21_prism_box(stacked),w.basins_.at("peer"),7));
+        // Exercise the production formation transaction: real retained
+        // parcel, deliberately injected completed conflicting receipt.
+        // The test never creates a downstream owner by box geometry.
+        auto floor=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,1.5-p.y,3.-std::abs(p.x),2.-std::abs(p.z)});
+        };
+        Opening feed;feed.id="prism_feed";feed.source=w.primary_id();
+        feed.terrain_revision=7;feed.throat={0,.85,0};feed.exit=feed.throat;
+        feed.outward={0,-1,0};feed.sill_m=.25;feed.area_m2=.09;
+        feed.max_lps=20;feed.target_parcel_litres=3;feed.wet_connection_certified=true;
+        w.core_.add_opening(feed);
+        assert(w.motion_.step(.05,7,floor).emission.parcels_spawned==1);
+        w.core_.close_opening(feed.id);
+        for(int n=0;n<300&&!w.motion_.retention_candidate(w.core_.parcels().front().id);++n)
+            w.motion_.step(.05,7,floor);
+        assert(w.core_.parcels().size()==1);
+        const auto p=w.core_.parcels().front();
+        assert(w.motion_.retention_candidate(p.id));
+        const auto at=w.motion_.state(p.id).retention.current;
+        assert(std::abs(at.x)<.05&&std::abs(at.z)<.05);
+        const auto key=ReservoirSystem::R14Key{static_cast<std::int32_t>(std::floor(at.x/4.0)),
+            static_cast<std::int32_t>(std::floor(at.y/3.0)),
+            static_cast<std::int32_t>(std::floor(at.z/4.0)),7};
+        auto& progress=w.r14_incremental_[key];progress.selected=true;progress.revision=7;
+        progress.geometry.initialize(candidate.anchor,0,7);
+        progress.geometry.retained=candidate.geometry;progress.geometry.last=r14::CutVerdict::Closed;
+        progress.bed.known=true;progress.bed.bottom_m=0;
+        w.r14_witness_origins_[key]=p.position_m;w.r14_pending_keys_.insert(key);w.tick_=100;
+        assert(w.step(.05,7,floor).ledger_exact);
+        assert(w.basins_.size()==1&&w.core_.reservoir("peer").litres==14&&
+            w.core_.audit("hydro:water").parcels==p.litres);
+        assert(w.survey_reasons().at("g21_formation_prism_conflict")==1);
+        assert(w.g21_formation_conflicts().empty()); // no fictitious cell receipt
+        // Candidate growth across a corner which has not negotiated a
+        // plane must not produce a new intersecting envelope either.
+        auto diagonal=world();
+        auto a=make_basin("A",0,0,.2,28);
+        auto b=make_basin("B",.75,0,.2,28);b.anchor.z=.75;
+        b.geometry.slices.front().centers_xz={{.75,.75}};
+        index_certified_basin(b);insert(diagonal,a,14);insert(diagonal,b,14);
+        assert(!diagonal.g21_active_prism("A","B",7));
+        auto wrap=a.geometry;wrap.slices.front().centers_xz.push_back({1.5,1.5});
+        assert(!g20_domains_overlap(wrap,.375,b.geometry,.375));
+        assert(diagonal.g21_prism_growth_blockers("A",wrap,.375,7).contains("B"));
+        std::cout<<"G21_R8_FORMATION_PRISM_PASS mobile="<<p.litres<<" ledger=1\n";return true;
+    }
     static bool rollback(){
         r14::G20Geometry g;g.initialize({0,0,0},0,7);
         g.closed.levels={20};g.closed.insert_cell({0,0,0});
@@ -352,6 +416,7 @@ int main(){
        !G21RuntimeFixture::flow(false,false,false)||!G21RuntimeFixture::flow(false,false,true)||
        !G21RuntimeFixture::flow(true,false,false)||!G21RuntimeFixture::flow(false,true,false)||
        !G21RuntimeFixture::section_reuse()||!G21RuntimeFixture::frontier_resume()||
-       !G21RuntimeFixture::prism_boundary()||!G21RuntimeFixture::rollback())return 1;
+       !G21RuntimeFixture::prism_boundary()||!G21RuntimeFixture::prism_formation()||
+       !G21RuntimeFixture::rollback())return 1;
     std::cout<<"G21_NEGOTIATED_BOUNDARY_PASS\n";return 0;
 }
