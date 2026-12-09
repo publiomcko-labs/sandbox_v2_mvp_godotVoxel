@@ -29,8 +29,8 @@ jobs:
           $core='ae7b76e3284d3971a4cb72b837eba80c7e205974'
           $structural='60bbb3caeeba3024a552a15b940fe8823fb870c7'
           foreach($check in @(
-            @{base=$core;expected=@('.github/workflows/g21-existing-owner-diagnostic.yml','.github/workflows/g21-r7-native-only.yml');ahead=2},
-            @{base=$structural;expected=@('.github/workflows/g21-r7-native-only.yml');ahead=1}
+            @{base=$core;expected=@('.github/workflows/g21-existing-owner-diagnostic.yml','.github/workflows/g21-r7-native-only.yml');ahead=3},
+            @{base=$structural;expected=@('.github/workflows/g21-r7-native-only.yml');ahead=2}
           )){
             $comparison=Invoke-RestMethod -Uri "$api/compare/$($check.base)...$env:GITHUB_SHA" -Headers $headers
             if($comparison.status -ne 'ahead' -or $comparison.behind_by -ne 0 -or $comparison.ahead_by -ne $check.ahead -or $comparison.total_commits -ne $check.ahead -or $comparison.merge_base_commit.sha -ne $check.base){throw 'CPU ancestry mismatch'}
@@ -60,6 +60,17 @@ jobs:
         shell: pwsh
         run: |
           if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw "Unqualified MSVC host: $env:RUNNER_NAME"}
+      - name: Verify native checkout before expensive compilation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(!(Test-Path -LiteralPath $git)){throw 'Qualified Windows Git missing'}
+          $workspace=(Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path.Replace('\','/')
+          $candidate=& $git -c "safe.directory=$workspace" -C $workspace rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or !$candidate){throw 'Native Git checkout missing'}
+          if($candidate.Trim() -ne $env:GITHUB_SHA){throw 'Candidate source mismatch'}
+          Write-Host "NATIVE_CHECKOUT_VERIFIED $($candidate.Trim())"
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
@@ -91,8 +102,10 @@ jobs:
           $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
           $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
           $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
-          $candidate=(& $git -C $env:GITHUB_WORKSPACE rev-parse HEAD).Trim()
-          if($LASTEXITCODE -ne 0){throw 'Native Git checkout missing'}
+          $workspace=(Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path.Replace('\','/')
+          $candidate=& $git -c "safe.directory=$workspace" -C $workspace rev-parse HEAD
+          if($LASTEXITCODE -ne 0 -or !$candidate){throw 'Native Git checkout missing'}
+          $candidate=$candidate.Trim()
           if($candidate -ne '${{ github.sha }}'){throw 'Candidate source mismatch'}
           @{
             schema='rpl2_native_artifact_pin_v1'
