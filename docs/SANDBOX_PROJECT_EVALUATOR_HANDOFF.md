@@ -1,3 +1,8 @@
+## G21.1-R8-B2b — repartição molhada equalizada (focal pendente)
+
+- B2a c9aa302ec42c4c711708d2b8a4dea00e8ddc8445: [48391936020](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48391936020) PASS; reserva seca 138→27 L, controles negativos, micro e C2 aprovados.
+- B2b candidato: transação Core de dois owners vivos, re-prova SDF e reintegra união molhada por plano em lattice comum e head igual em nó medido; preservar todos os litros e ambas cotas, sem Q fictícia. 96 nós/6000 sondagens, UNKNOWN retry 200 ticks, sem bocas ativas. Desnível real B/C e grafos grandes ainda não resolvidos; equalização ampliada e controles físicos são próximos. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-B2a — correção de compilação focal
 
 - Action 48388461180, SHA a1929adadc9dad01792cf1a28422b91e0ce28414, falhou antes dos testes: MSVC C4456/C2220, variável interna `box` ocultava `connected_bounds` em `g21_update_owner_index`. Renomeada para `peer_box`, sem mudança funcional nem relaxamento /W4 /WX. Reexecutar focal B2a; B2b e demais pendências continuam bloqueadas. HOLD_ORCHESTRATOR_REVIEW.

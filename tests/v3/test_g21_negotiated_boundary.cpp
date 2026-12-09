@@ -439,7 +439,7 @@ struct G21RuntimeFixture {
         const auto head=w.core_.reservoir("A").head();
         const auto cap=w.core_.reservoir("A").capacity.maximum();
         const auto gen=w.basins_.at("A").surface_generation;
-        w.tick_=20;w.g21_process_prism_migrations(7);
+        w.tick_=20;w.g21_process_prism_migrations(7,sdf);
         const bool expect=!wet_conflict&&!dirty&&!missing_graph;
         const auto& live=w.basins_.at("A");
         assert(w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty()&&w.basins_.size()==2);
@@ -459,7 +459,7 @@ struct G21RuntimeFixture {
                 !w.g21_active_prism("A","B",7)&&w.g21_prism_migrations_.size()==1);
             const auto count=w.survey_reasons_.contains("g21_prism_migration_unproved")?
                 w.survey_reasons_.at("g21_prism_migration_unproved"):0;
-            w.tick_=40;w.g21_process_prism_migrations(7);
+            w.tick_=40;w.g21_process_prism_migrations(7,sdf);
             assert((w.survey_reasons_.contains("g21_prism_migration_unproved")?
                 w.survey_reasons_.at("g21_prism_migration_unproved"):0)==count);
         }
@@ -467,6 +467,87 @@ struct G21RuntimeFixture {
             <<" wet="<<wet_conflict<<" dirty="<<dirty<<" missing_graph="<<missing_graph
             <<" capacity_before="<<cap<<" capacity_after="<<w.core_.reservoir("A").capacity.maximum()
             <<" ledger=1\n";
+        return true;
+    }
+
+    static bool wet_prism_migration(int mode){
+        auto w=world();
+        using Cell=sandbox::fluids::DomainCell;
+        const auto free=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(rev!=7)return std::nullopt;
+            return std::min({p.y,1.-p.y,4.-std::abs(p.x),4.-std::abs(p.z)});
+        };
+        // Both old graphs are real measured L-shaped paths at .20m,
+        // with disjoint cells but interlocked envelopes. The plane
+        // should re-label one cell to B, preserving the complete wet
+        // footprint union. Fixture supplies graph topology explicitly.
+        auto install=[&](const Id& id,double x,const std::vector<Cell>& nodes){
+            r14::G20RuntimeCertificate proof;proof.selected=true;proof.revision=7;
+            proof.geometry.initialize({x,0,0},0,7);
+            auto& g=proof.geometry;auto& f=g.closed;
+            f.levels={20};f.seed_done=true;f.done=true;
+            for(std::size_t i=0;i<nodes.size();++i){
+                f.insert_cell(nodes[i]);if(i)f.set_parent(nodes[i],nodes[i-1]);
+            }
+            r14::RevisionCache cache(7);cache.next_frame(1800);
+            r14::G20VolumeCursor volume;
+            assert(volume.advance(f,0,7,free,cache));volume.commit(f,g.retained);
+            g.search.closed_cm=20;g.search.target_cm=30;
+            assert(g.enable_independent_owner_growth());
+            auto owner=make_basin(id,x,0,.20,g.retained.capacity.back().litres);
+            owner.geometry=g.retained;index_certified_basin(owner);
+            const Litres mass=owner.geometry.capacity.back().litres;
+            insert(w,owner,(mode==3&&id=="B")?mass-2:mass);
+            w.g20_owner_progress_.emplace(id,std::move(proof));
+        };
+        install("A",0,{{0,0,0},{0,0,1},{1,0,1},{2,0,1}});
+        install("B",.75,{{0,0,0},{-1,0,0},{-1,0,-1},{-2,0,-1}});
+        const auto& a=w.basins_.at("A");const auto& b=w.basins_.at("B");
+        assert(w.g21_prism_overlap(*w.g21_prism_box(a),*w.g21_prism_box(b)));
+        assert(!g20_domains_overlap(a.geometry,.375,b.geometry,.375));
+        const auto ma=w.core_.reservoir("A").litres,mb=w.core_.reservoir("B").litres;
+        const auto ha=w.core_.reservoir("A").head(),hb=w.core_.reservoir("B").head();
+        const auto gen_a=a.surface_generation,gen_b=b.surface_generation;
+        const auto physical_before=w.g21_physical_direct_litres_;
+        const auto sampler=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+            if(p.x>.20&&p.z>.13&&p.z<.24){
+                if(mode==1)return -1.;
+                if(mode==2)return std::nullopt;
+            }
+            return free(p,rev);
+        };
+        w.tick_=20;w.g21_process_prism_migrations(7,sampler);
+        const bool success=mode==0;
+        assert(w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty()&&w.basins_.size()==2);
+        assert(add_exact(w.core_.reservoir("A").litres,w.core_.reservoir("B").litres)==add_exact(ma,mb));
+        assert(std::abs(w.core_.reservoir("A").head()-ha)<1e-7&&
+            std::abs(w.core_.reservoir("B").head()-hb)<1e-7);
+        assert(w.g21_physical_direct_litres_==physical_before);
+        if(success){
+            const auto* plane=w.g21_active_prism("A","B",7);
+            assert(plane&&plane->axis==0&&std::abs(plane->coordinate-.1875)<1e-7);
+            assert(!w.g21_prism_overlap(*w.g21_prism_box(a),*w.g21_prism_box(b)));
+            assert(w.g21_prism_migrations_.empty()&&w.g21_physical_links_.contains({"A","B"}));
+            // Tie between two grid cuts is resolved toward the smaller
+            // coordinate. Both participants now have a different mass.
+            assert(w.core_.reservoir("A").litres!=ma&&w.core_.reservoir("B").litres!=mb);
+            assert(w.g20_owner_progress_.at("A").geometry.independent_owner_growth&&
+                   w.g20_owner_progress_.at("B").geometry.independent_owner_growth);
+        }else{
+            assert(w.core_.reservoir("A").litres==ma&&w.core_.reservoir("B").litres==mb&&
+                a.surface_generation==gen_a&&b.surface_generation==gen_b&&
+                w.g21_prism_migrations_.size()==1&&!w.g21_active_prism("A","B",7));
+            if(mode==2){
+                assert(w.survey_reasons_.at("g21_prism_wet_migration_pending_sdf")==1);
+                w.tick_=40;w.g21_process_prism_migrations(7,free);
+                assert(w.basins_.at("A").surface_generation==gen_a);
+                w.tick_=220;w.g21_process_prism_migrations(7,free);
+                assert(w.g21_prism_migrations_.empty()&&w.core_.audit("hydro:water").exact());
+            }
+        }
+        std::cout<<"G21_R8_WET_PRISM_MIGRATION_PASS mode="<<mode<<" migrated="<<success
+            <<" old_a="<<ma<<" new_a="<<w.core_.reservoir("A").litres
+            <<" old_b="<<mb<<" new_b="<<w.core_.reservoir("B").litres<<" ledger=1\n";
         return true;
     }
     static bool rollback(){
@@ -495,6 +576,10 @@ int main(){
        !G21RuntimeFixture::prism_migration(true,false,false)||
        !G21RuntimeFixture::prism_migration(false,true,false)||
        !G21RuntimeFixture::prism_migration(false,false,true)||
+       !G21RuntimeFixture::wet_prism_migration(0)||
+       !G21RuntimeFixture::wet_prism_migration(1)||
+       !G21RuntimeFixture::wet_prism_migration(2)||
+       !G21RuntimeFixture::wet_prism_migration(3)||
        !G21RuntimeFixture::rollback())return 1;
     std::cout<<"G21_NEGOTIATED_BOUNDARY_PASS\n";return 0;
 }

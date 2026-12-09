@@ -474,6 +474,29 @@ public:
             wake_source(id);
         }
     }
+    // Atomic re-labeling of an already wet, connected pair at a common
+    // head. Geometry caller proves the complete two-domain partition and
+    // its remeasured capacities; no transport, injection or ledger edit.
+    bool repartition_live_pair(const Id& first,const Id& second,
+            Capacity first_capacity,Capacity second_capacity,
+            Litres first_litres,Litres second_litres,std::uint64_t revision){
+        if(first==second||!reservoirs_.contains(first)||!reservoirs_.contains(second))return false;
+        auto& a=reservoirs_.at(first);auto& b=reservoirs_.at(second);
+        if(a.kind!=ReservoirKind::Finite||b.kind!=ReservoirKind::Finite||
+           a.material!=b.material||a.terrain_revision!=revision||b.terrain_revision!=revision||
+           retired_receivers_.contains(first)||retired_receivers_.contains(second)||
+           first_litres<=0||second_litres<=0||
+           first_litres>first_capacity.maximum()||second_litres>second_capacity.maximum()||
+           add_exact(first_litres,second_litres)!=add_exact(a.litres,b.litres))return false;
+        // This is topology, not a hydraulic shortcut between unequal heads.
+        if(std::abs(a.head()-b.head())>1e-7||
+           std::abs(first_capacity.head(first_litres)-a.head())>1e-7||
+           std::abs(second_capacity.head(second_litres)-b.head())>1e-7)return false;
+        a.capacity=std::move(first_capacity);a.litres=first_litres;
+        b.capacity=std::move(second_capacity);b.litres=second_litres;
+        wake_source(first);wake_source(second);
+        return true;
+    }
     void revise_capacity(const Id& owner,Capacity new_capacity,
                          std::uint64_t revision){
         auto& r=reservoirs_.at(owner);

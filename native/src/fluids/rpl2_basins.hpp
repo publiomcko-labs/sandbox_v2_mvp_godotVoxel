@@ -3189,7 +3189,7 @@ public:
         mark_absorber_phase(result.owner_turn_ms);
         const auto remap_started=Clock::now();
         g21_remap_excess(revision,sample,result,relay_occupied);
-        g21_process_prism_migrations(revision);
+        g21_process_prism_migrations(revision,sample);
         result.remap_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-remap_started).count();
         absorber_phase_started=Clock::now();
@@ -4551,34 +4551,320 @@ private:
         ++survey_reasons_["g21_prism_migration_unproved"];
         return false;
     }
+
+    // B2b first safe wet case: equal actual heads at a common measured
+    // knot, same lattice and bottom, no live controls to reparent.
+    // Re-label the existing water cells; never teleport water from one
+    // elevation, disconnected cave, or arbitrary bounding box to another.
+    enum class G21WetPrismResult {Refused,Pending,Committed};
+    template<class Sampler>
+    G21WetPrismResult g21_try_wet_prism_migration(const G20LinkKey& key,
+            std::uint64_t rev,Sampler&& sdf){
+        using Cell=sandbox::fluids::DomainCell;
+        constexpr std::size_t node_limit=96;
+        constexpr double eps=1e-7;
+        const auto refuse=G21WetPrismResult::Refused;
+        const auto pending=G21WetPrismResult::Pending;
+        const auto ai=basins_.find(key.first),bi=basins_.find(key.second);
+        if(ai==basins_.end()||bi==basins_.end())return refuse;
+        const auto& a=ai->second;const auto& b=bi->second;
+        const auto& ra=core_.reservoir(a.id);const auto& rb=core_.reservoir(b.id);
+        if(a.revision!=rev||b.revision!=rev||ra.terrain_revision!=rev||rb.terrain_revision!=rev||
+           dirty_basins_.contains(a.id)||dirty_basins_.contains(b.id)||ra.material!=rb.material||
+           ra.litres<=0||rb.litres<=0||std::abs(ra.head()-rb.head())>eps||
+           std::abs(a.spacing_m-b.spacing_m)>eps||a.spacing_m<=0||
+           std::abs(a.geometry.bottom_m-b.geometry.bottom_m)>eps)return refuse;
+        const auto ax=g21_prism_box(a),bx=g21_prism_box(b);
+        if(!ax||!bx||!g21_prism_overlap(*ax,*bx)||
+           g20_domains_overlap(a.geometry,a.spacing_m,b.geometry,b.spacing_m))return refuse;
+        const double head=ra.head(),spacing=a.spacing_m,bottom=a.geometry.bottom_m;
+        // Incoming physical controls also need reparenting if their
+        // destination footprint changes. Leave these pairs untouched.
+        for(const auto& [id,outlet]:core_.openings()){
+            (void)id;
+            if(outlet.state!=OutletState::Sealed&&
+               (outlet.geometry.source==a.id||outlet.geometry.source==b.id||
+                outlet.geometry.downstream_owner==a.id||outlet.geometry.downstream_owner==b.id))return refuse;
+        }
+        auto graph_for=[&](const Basin& owner,const Reservoir& stored)->const r14::G20Flood*{
+            if(owner.geometry.state!="r14_retained_pending"||owner.geometry.physical_sill||
+               owner.geometry.open_boundary||owner.geometry.virtual_partition||
+               !owner.outlets.empty()||!owner.conditional_mouths.empty()||
+               std::isfinite(owner.conditional_external_sill_m)||g21_spill_resume_.contains(owner.id)||
+               g20_merged_patches_.contains(owner.id))return nullptr;
+            const auto it=g20_owner_progress_.find(owner.id);
+            if(it==g20_owner_progress_.end())return nullptr;
+            const auto& saved=it->second;const auto& geom=saved.geometry;const auto& f=geom.closed;
+            if(!saved.selected||saved.revision!=rev||geom.revision!=rev||!geom.initialized||
+               !f.done||f.migrating||f.tiled||f.joint_horizon()||f.node_count()>node_limit||
+               f.levels.empty()||std::abs(f.spacing-spacing)>eps||std::abs(f.bottom-bottom)>eps||
+               f.anchor.x!=owner.anchor.x||f.anchor.z!=owner.anchor.z||
+               geom.retained.capacity.size()!=owner.geometry.capacity.size()||
+               geom.retained.slices.size()!=owner.geometry.slices.size())return nullptr;
+            bool knot=false;
+            for(std::size_t i=0;i<geom.retained.capacity.size();++i){
+                const auto& p=geom.retained.capacity[i];const auto& q=owner.geometry.capacity[i];
+                if(p.head_m!=q.head_m||p.litres!=q.litres)return nullptr;
+                knot|=p.litres==stored.litres&&std::abs(p.head_m-head)<=eps;
+            }
+            if(!knot)return nullptr;
+            for(std::size_t i=0;i<geom.retained.slices.size();++i){
+                const auto& p=geom.retained.slices[i];const auto& q=owner.geometry.slices[i];
+                if(p.head!=q.head||p.connected_volume!=q.connected_volume||p.centers_xz!=q.centers_xz)
+                    return nullptr;
+            }
+            return &f;
+        };
+        const auto* ga=graph_for(a,ra);const auto* gb=graph_for(b,rb);
+        if(!ga||!gb||ga->node_count()+gb->node_count()>node_limit)return refuse;
+        const int cm=static_cast<int>(std::llround((head-bottom)*100.));
+        if(cm<=0||std::abs(bottom+cm*.01-head)>eps)return refuse;
+        const auto la=std::find(ga->levels.begin(),ga->levels.end(),cm);
+        const auto lb=std::find(gb->levels.begin(),gb->levels.end(),cm);
+        if(la==ga->levels.end()||lb==gb->levels.end())return refuse;
+        const auto n=static_cast<std::size_t>(la-ga->levels.begin()+1);
+        if(static_cast<std::size_t>(lb-gb->levels.begin()+1)!=n||
+           !std::equal(ga->levels.begin(),std::next(la),gb->levels.begin()))return refuse;
+        const std::vector<int> levels(ga->levels.begin(),std::next(la));
+        const double dx=(b.anchor.x-a.anchor.x)/spacing,dz=(b.anchor.z-a.anchor.z)/spacing;
+        if(std::abs(dx-std::round(dx))>eps||std::abs(dz-std::round(dz))>eps||
+           std::abs(dx)>256||std::abs(dz)>256)return refuse;
+        const int ox=static_cast<int>(std::llround(dx)),oz=static_cast<int>(std::llround(dz));
+        if(!ox&&!oz)return refuse;
+        const Cell root_a{0,0,0},root_b{ox,0,oz};
+        std::set<Cell> cells,old_wet;
+        auto collect=[&](const Basin& owner,const r14::G20Flood& f,int xoff,int zoff){
+            for(const auto& c:f.all_cells()){
+                if(c.y<0)return false;
+                if(static_cast<std::size_t>(c.y)>=n)continue;
+                if(!cells.insert({c.x+xoff,c.y,c.z+zoff}).second)return false;
+            }
+            // Every certified wet footprint must occur in the measured
+            // graph; no dropped or newly fabricated water-bearing column.
+            for(const auto& layer:owner.geometry.slices){
+                if(layer.head>head+eps)break;
+                const int k=static_cast<int>(std::llround((layer.head-bottom)*100.));
+                const auto level=std::find(levels.begin(),levels.end(),k);
+                if(level==levels.end())return false;
+                for(const auto& [x,z]:layer.centers_xz){
+                    const double ix=(x-owner.anchor.x)/spacing,iz=(z-owner.anchor.z)/spacing;
+                    if(std::abs(ix-std::round(ix))>eps||std::abs(iz-std::round(iz))>eps)return false;
+                    const Cell local{static_cast<int>(std::llround(ix)),
+                        static_cast<int>(level-levels.begin()),static_cast<int>(std::llround(iz))};
+                    if(!f.contains_cell(local)||!old_wet.insert({local.x+xoff,local.y,local.z+zoff}).second)
+                        return false;
+                }
+            }
+            return true;
+        };
+        if(!collect(a,*ga,0,0)||!collect(b,*gb,ox,oz)||
+           !cells.contains(root_a)||!cells.contains(root_b)||old_wet.empty())return refuse;
+        constexpr std::array<Cell,6> directions={Cell{1,0,0},Cell{-1,0,0},Cell{0,0,1},
+            Cell{0,0,-1},Cell{0,1,0},Cell{0,-1,0}};
+        const auto world=[&](Cell c){return ga->world(c);};
+        r14::RevisionCache cache(rev);cache.next_frame(6000);
+        std::array<int,2> axes{0,1};
+        if(std::abs(oz)>std::abs(ox))std::swap(axes[0],axes[1]);
+        for(const int axis:axes){
+            const int delta=axis==0?ox:oz;
+            if(!delta)continue;
+            const int cut=static_cast<int>(std::floor((static_cast<double>(delta)-1.)*.5));
+            const double origin=axis==0?a.anchor.x:a.anchor.z;
+            const G21PrismPlane plane{axis,origin+(cut+.5)*spacing,delta>0,rev};
+            auto opposite=plane;opposite.negative=!plane.negative;
+            const auto side_a=[&](Cell c){const int u=axis==0?c.x:c.z;return plane.negative?u<=cut:u>cut;};
+            if(!side_a(root_a)||side_a(root_b))continue;
+            // Re-prove every retained spanning-tree edge on its own
+            // side. No use of a path looping around the negotiated plane.
+            auto build=[&](const Basin& owner,Cell root,bool left,
+                           r14::G20RuntimeCertificate& out){
+                out.selected=true;out.revision=rev;out.allow_local_partition=false;
+                out.seed=owner.anchor;out.seed_reason="prism_wet_repartition";
+                auto& geom=out.geometry;geom.initialize(owner.anchor,bottom,rev,spacing);
+                geom.allow_local_partition=false;
+                auto& f=geom.closed;f.levels=levels;f.fine_horizontal_edges=true;
+                const int sx=root.x,sz=root.z;
+                auto local=[&](Cell c){return Cell{c.x-sx,c.y,c.z-sz};};
+                std::set<Cell> reached{root};std::deque<Cell> queue{root};
+                f.insert_cell(local(root));
+                while(!queue.empty()){
+                    const auto c=queue.front();queue.pop_front();
+                    for(const auto& d:directions){
+                        const Cell q{c.x+d.x,c.y+d.y,c.z+d.z};
+                        if(!cells.contains(q)||side_a(q)!=left||reached.contains(q))continue;
+                        const auto ok=r14::g20_owner_segment(world(c),world(q),rev,sdf,cache);
+                        if(!ok)return false;
+                        if(!*ok)continue;
+                        reached.insert(q);queue.push_back(q);
+                        f.insert_cell(local(q));f.set_parent(local(q),local(c));
+                        f.radius=std::max({f.radius,std::abs(q.x-sx),std::abs(q.z-sz)});
+                    }
+                }
+                const auto expected=static_cast<std::size_t>(std::count_if(cells.begin(),cells.end(),
+                    [&](Cell c){return side_a(c)==left;}));
+                if(reached.size()!=expected)return false;
+                f.done=true;f.seed_done=true;f.allow_partition_work=true;
+                r14::G20VolumeCursor volume;
+                if(!volume.advance(f,0,rev,sdf,cache))return false;
+                volume.commit(f,geom.retained);
+                if(!geom.retained.certified()||std::abs(geom.retained.top_m-head)>eps||
+                   geom.retained.capacity.back().litres<=0)return false;
+                geom.search.local_cm=cm;geom.search.target_cm=cm+10;
+                geom.independent_contact_seen=true;
+                if(!geom.enable_independent_owner_growth())return false;
+                geom.last=r14::CutVerdict::LocalPartition;
+                out.state="PENDING_G21_INDEPENDENT_GROWTH";
+                out.bed.known=true;out.bed.bottom_m=bottom;out.bed.reason="SDF_PRISM_REMEASURE";
+                return true;
+            };
+            r14::G20RuntimeCertificate pa,pb;
+            if(!build(a,root_a,true,pa)||!build(b,root_b,false,pb)){
+                if(cache.pending_budget()||cache.pending_unknown())return pending;
+                continue;
+            }
+            const auto& ca=pa.geometry.retained;const auto& cb=pb.geometry.retained;
+            const auto aa=g21_prism_box(ca,spacing),bb=g21_prism_box(cb,spacing);
+            if(!aa||!bb||!g21_prism_on_side(*aa,plane)||!g21_prism_on_side(*bb,opposite)||
+               g21_prism_overlap(*aa,*bb)||g20_domains_overlap(ca,spacing,cb,spacing))continue;
+            std::set<Cell> measured;
+            auto record=[&](const sandbox::fluids::DomainCertificate& cert){
+                for(const auto& layer:cert.slices){
+                    const int k=static_cast<int>(std::llround((layer.head-bottom)*100.));
+                    const auto l=std::find(levels.begin(),levels.end(),k);
+                    if(l==levels.end())return false;
+                    for(const auto& [x,z]:layer.centers_xz){
+                        const Cell c{static_cast<int>(std::llround((x-a.anchor.x)/spacing)),
+                            static_cast<int>(l-levels.begin()),static_cast<int>(std::llround((z-a.anchor.z)/spacing))};
+                        if(!measured.insert(c).second)return false;
+                    }
+                }
+                return true;
+            };
+            if(!record(ca)||!record(cb)||measured.size()!=old_wet.size()||
+               !std::equal(measured.begin(),measured.end(),old_wet.begin(),r14::g20_same_cell))continue;
+            const Litres va=ca.capacity.back().litres,vb=cb.capacity.back().litres;
+            if(add_exact(va,vb)!=add_exact(ra.litres,rb.litres))continue;
+            // Require a genuinely submerged connector through the new
+            // separating face; no connection inferred from envelope touch.
+            std::optional<Vec3> focus;
+            for(const auto& c:measured){
+                if(!side_a(c))continue;
+                const int step=plane.negative?1:-1;
+                const Cell q{c.x+(axis==0?step:0),c.y,c.z+(axis==1?step:0)};
+                if(!measured.contains(q)||side_a(q))continue;
+                const auto p=world(c),z=world(q);
+                const auto ok=r14::g20_owner_segment(p,z,rev,sdf,cache);
+                if(!ok)return pending;
+                if(*ok){focus=(p+z)*.5;break;}
+            }
+            if(!focus)continue;
+            auto third_safe=[&](const Basin& old,const sandbox::fluids::DomainCertificate& cert,
+                                const G21PrismBox& box,const Id& peer){
+                for(const auto& other:g21_prism_local(box,0.0)){
+                    if(other==old.id||other==peer)continue;
+                    const auto& foreign=basins_.at(other);
+                    const auto reserved=g21_prism_box(foreign);
+                    if((reserved&&g21_prism_overlap(box,*reserved))||
+                       g20_domains_overlap(cert,spacing,foreign.geometry,foreign.spacing_m))return false;
+                }
+                const auto planes=g21_prism_planes_.find(old.id);
+                if(planes!=g21_prism_planes_.end())for(const auto& [other,stamp]:planes->second){
+                    (void)stamp;
+                    if(other==peer)continue;
+                    const auto* prior=g21_active_prism(old.id,other,rev);
+                    if(prior&&!g21_prism_on_side(box,*prior))return false;
+                }
+                return true;
+            };
+            if(!third_safe(a,ca,*aa,b.id)||!third_safe(b,cb,*bb,a.id))continue;
+            auto curve=[](const sandbox::fluids::DomainCertificate& cert){
+                std::vector<CapacityPoint> points;
+                for(const auto& k:cert.capacity)points.push_back({k.head_m,k.litres});
+                return Capacity(std::move(points));
+            };
+            const Id aid=a.id,bid=b.id;
+            const Litres old_a=ra.litres;
+            if(!core_.repartition_live_pair(aid,bid,curve(ca),curve(cb),va,vb,rev))continue;
+            auto install=[&](const Id& id,r14::G20RuntimeCertificate& progress){
+                auto& owner=basins_.at(id);
+                owner.geometry=progress.geometry.retained;owner.spill_m=owner.geometry.top_m;
+                owner.r14_status=progress.state;owner.publication_block.reset();
+                owner.g20=progress.diagnostic(cache);
+                owner.r14_rectangle_radius=static_cast<std::size_t>(progress.geometry.closed.radius);
+                g20_owner_progress_.insert_or_assign(id,std::move(progress));
+                index_certified_basin(owner);
+            };
+            install(aid,pa);install(bid,pb);
+            g21_prism_planes_[aid][bid]=plane;g21_prism_planes_[bid][aid]=opposite;
+            g21_update_owner_index(aid);g21_update_owner_index(bid);
+            g21_register_physical_link(aid,bid,*focus,rev,Id{},true);
+            // Geometry generations invalidate the previous section proof.
+            // This relabeling is deliberately NOT counted as hydraulic Q.
+            auto& link=g21_physical_links_.at(key);
+            link.awake=true;link.observed=false;link.section.reset();link.section_hint.reset();
+            link.area=0;link.residual=0;link.full_pressure_proved=false;
+            g20_wake_interfaces(aid);g20_wake_interfaces(bid);
+            ++survey_reasons_["g21_prism_wet_migration_committed"];
+            survey_reasons_["g21_prism_wet_relabelled_litres"]+=
+                static_cast<std::uint64_t>(va>=old_a?va-old_a:old_a-va);
+            return G21WetPrismResult::Committed;
+        }
+        return refuse;
+    }
     // Local event admission through the owner index; at most one pair
     // gets a migration turn every 20 ticks. Sleeping pairs only retry on
     // changed revision, generation or required measured capacity knot.
-    using G21PrismMigrationStamp=std::tuple<std::uint64_t,std::uint64_t,std::uint64_t,double,double>;
-    void g21_process_prism_migrations(std::uint64_t rev){
+    using G21PrismMigrationStamp=std::tuple<std::uint64_t,std::uint64_t,std::uint64_t,double,double,double>;
+    template<class Sampler>
+    void g21_process_prism_migrations(std::uint64_t rev,Sampler&& sdf){
         if(g21_prism_migrations_.empty()||tick_%20!=0)return;
         auto it=g21_last_prism_migration_?g21_prism_migrations_.upper_bound(*g21_last_prism_migration_):
             g21_prism_migrations_.begin();
         if(it==g21_prism_migrations_.end())it=g21_prism_migrations_.begin();
         const auto key=it->first;g21_last_prism_migration_=key;
         const auto a=basins_.find(key.first),b=basins_.find(key.second);
-        if(a==basins_.end()||b==basins_.end()){g21_prism_migrations_.erase(key);return;}
+        if(a==basins_.end()||b==basins_.end()){
+            g21_prism_migrations_.erase(key);g21_prism_retry_tick_.erase(key);return;
+        }
         const auto x=g21_prism_box(a->second),y=g21_prism_box(b->second);
-        if(!x||!y||!g21_prism_overlap(*x,*y)){g21_prism_migrations_.erase(key);return;}
+        if(!x||!y||!g21_prism_overlap(*x,*y)){
+            g21_prism_migrations_.erase(key);g21_prism_retry_tick_.erase(key);return;
+        }
         if(dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)||
            a->second.revision!=rev||b->second.revision!=rev)return;
         const auto ah=g21_prism_required_top(a->second,core_.reservoir(key.first).litres);
         const auto bh=g21_prism_required_top(b->second,core_.reservoir(key.second).litres);
         if(!ah||!bh)return;
-        const G21PrismMigrationStamp stamp{rev,a->second.surface_generation,b->second.surface_generation,*ah,*bh};
+        const double ha=core_.reservoir(key.first).head(),hb=core_.reservoir(key.second).head();
+        const double common=std::abs(ha-hb)<=1e-7?ha:-std::numeric_limits<double>::infinity();
+        const G21PrismMigrationStamp stamp{rev,a->second.surface_generation,b->second.surface_generation,*ah,*bh,common};
         if(it->second&&*it->second==stamp)return;
+        const auto retry=g21_prism_retry_tick_.find(key);
+        if(retry!=g21_prism_retry_tick_.end()&&tick_<retry->second)return;
         it->second=stamp;
-        if(g21_try_prism_migration(key,rev))g21_prism_migrations_.erase(key);
+        if(g21_try_prism_migration(key,rev)){
+            g21_prism_migrations_.erase(key);g21_prism_retry_tick_.erase(key);return;
+        }
+        if(!std::isfinite(common))return;
+        const auto result=g21_try_wet_prism_migration(key,rev,sdf);
+        if(result==G21WetPrismResult::Committed){
+            g21_prism_migrations_.erase(key);g21_prism_retry_tick_.erase(key);
+        }else if(result==G21WetPrismResult::Pending){
+            // Streamed UNKNOWN/budget debt is not a permanent geometry veto.
+            // Throttle unchanged retries without inventing air.
+            g21_prism_migrations_.at(key).reset();
+            g21_prism_retry_tick_[key]=tick_+200;
+            ++survey_reasons_["g21_prism_wet_migration_pending_sdf"];
+        }else{
+            g21_prism_retry_tick_.erase(key);
+            ++survey_reasons_["g21_prism_wet_migration_unproved"];
+        }
     }
     void g21_remove_prism_planes(const Id& id){
         for(auto it=g21_prism_migrations_.begin();it!=g21_prism_migrations_.end();){
-            if(it->first.first==id||it->first.second==id)it=g21_prism_migrations_.erase(it);
-            else ++it;
+            if(it->first.first==id||it->first.second==id){
+                g21_prism_retry_tick_.erase(it->first);it=g21_prism_migrations_.erase(it);
+            }else ++it;
         }
         const auto it=g21_prism_planes_.find(id);
         if(it==g21_prism_planes_.end())return;
@@ -6550,6 +6836,7 @@ private:
     std::set<Id> g21_joined_internal_mouths_;
     std::map<Id,std::map<Id,G21PrismPlane>> g21_prism_planes_;
     std::map<G20LinkKey,std::optional<G21PrismMigrationStamp>> g21_prism_migrations_;
+    std::map<G20LinkKey,std::uint64_t> g21_prism_retry_tick_;
     std::optional<G20LinkKey> g21_last_prism_migration_;
     std::map<G21OwnerTile,std::set<Id>> g21_owner_index_;
     std::map<Id,std::vector<G21OwnerTile>> g21_owner_index_keys_;
