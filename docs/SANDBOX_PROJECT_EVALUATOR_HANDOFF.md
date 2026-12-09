@@ -1,3 +1,9 @@
+## Human37 prolongado — resultado diagnóstico
+
+- [Action 48407479453](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48407479453) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48407479453.md). Runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5; identidade e hashes no relatório.
+**Conclusão:** Sem saída fora do par comprovada após 600 s adicionais. Houve progresso; resultado físico inconclusivo quanto à contenção final.
+- HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## R8 integrada — correção exclusivamente de CI
 
 - Action 48407201634 rejeitada antes de alocar jobs por duplicação acidental de YAML durante geração. Reconstruído o workflow a partir do modelo Human37 e verificadas seis chaves de jobs únicas. Nenhuma alteração funcional, nenhum teste perdido. HOLD_ORCHESTRATOR_REVIEW.
