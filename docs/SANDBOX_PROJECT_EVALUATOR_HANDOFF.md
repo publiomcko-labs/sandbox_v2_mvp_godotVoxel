@@ -1,3 +1,8 @@
+## G21.1-R8-C — equalização por seções disjuntas (focal pendente)
+
+- B2b 251cd325be88d1bbf46f8d924da3218b78d519d0: [48395102740](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48395102740) PASS; 222 L conservados, 111+111→83+139 L; controles e micro/C2 PASS; regressões adicionais GCC/MSVC 6/6 PASS.
+- C: somar até 12 seções SDF realmente molhadas e disjuntas na lâmina ativa, de até 8 faixas laterais; não somar fallback; um débito por par. Reprova por turno, vetos sólido/UNKNOWN/crista/head, preservar R7 de coluna única. JSON com seções; Native pendente. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). Interlock molhado desigual/grande, soleiras e bocas e Human37 ainda pendentes. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-B2b — repartição molhada equalizada (focal pendente)
 
 - B2a c9aa302ec42c4c711708d2b8a4dea00e8ddc8445: [48391936020](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48391936020) PASS; reserva seca 138→27 L, controles negativos, micro e C2 aprovados.

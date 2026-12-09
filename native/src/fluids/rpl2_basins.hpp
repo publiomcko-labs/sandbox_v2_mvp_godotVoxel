@@ -1567,6 +1567,7 @@ public:
             if(touched){it=g21_physical_links_.erase(it);continue;}
             link.revision=revision;link.awake=true;link.observed=false;
             link.state="PENDING_SECTION";link.section.reset();link.section_hint.reset();
+            link.prism_sections.clear();
             link.full_pressure_proved=false;link.area=0;link.residual=0;
             ++it;
         }
@@ -4802,6 +4803,7 @@ private:
             // This relabeling is deliberately NOT counted as hydraulic Q.
             auto& link=g21_physical_links_.at(key);
             link.awake=true;link.observed=false;link.section.reset();link.section_hint.reset();
+            link.prism_sections.clear();
             link.area=0;link.residual=0;link.full_pressure_proved=false;
             g20_wake_interfaces(aid);g20_wake_interfaces(bid);
             ++survey_reasons_["g21_prism_wet_migration_committed"];
@@ -5873,6 +5875,9 @@ private:
         int direction=0;
         std::uint64_t probes=0;
         std::optional<r14::G20WetSection> section;
+        // Disjoint, current-turn inset sections on a negotiated plane.
+        // The legacy single section remains a compatibility witness.
+        std::vector<r14::G20WetSection> prism_sections;
         std::string state="PENDING_SECTION";
     };
     // One conservative active section per unordered owner pair. Reciprocal
@@ -5993,6 +5998,137 @@ private:
         }
         return std::nullopt;
     }
+
+    struct G21PrismFaceProof {
+        std::vector<r14::G20WetSection> sections;
+        double area=0;
+        bool pending=false;
+    };
+    // R8-C: a negotiated plane is a search aperture only. Measure
+    // mutually owned strips on its actual wet portions, not the AABB's
+    // face area. Normal rays are parallel, and transverse/vertical inset
+    // rectangles cannot overlap. Each ray/tube is reproved this turn.
+    template<class Sampler>
+    G21PrismFaceProof g21_prism_face_sections(const Basin& a,const Basin& b,
+            const G21PrismPlane& plane,double common,double crest,
+            std::uint64_t rev,Sampler&& sdf,r14::RevisionCache& cache)const{
+        G21PrismFaceProof out;
+        constexpr double eps=1e-7;
+        constexpr std::size_t lane_limit=8,section_limit=12;
+        const auto ax=g21_prism_box(a),bx=g21_prism_box(b);
+        if(!ax||!bx||plane.revision!=rev||a.spacing_m<=0||b.spacing_m<=0)return out;
+        const std::size_t normal=static_cast<std::size_t>(plane.axis),tangent=1-normal;
+        const std::array<double,2> origin_a{a.anchor.x,a.anchor.z},origin_b{b.anchor.x,b.anchor.z};
+        const auto facing=[&](double origin,double spacing,bool negative){
+            const double u=(plane.coordinate-origin)/spacing;
+            return static_cast<int>(negative?std::floor(u-.5+eps):std::ceil(u+.5-eps));
+        };
+        const int na=facing(origin_a[normal],a.spacing_m,plane.negative);
+        const int nb=facing(origin_b[normal],b.spacing_m,!plane.negative);
+        const double xa=origin_a[normal]+na*a.spacing_m,xb=origin_b[normal]+nb*b.spacing_m;
+        if(std::abs(xa-xb)<.01||std::abs(xa-xb)>1.125||
+           xa<ax->low[normal]||xa>ax->high[normal]||
+           xb<bx->low[normal]||xb>bx->high[normal])return out;
+        const double lo=std::max(ax->low[tangent],bx->low[tangent]);
+        const double hi=std::min(ax->high[tangent],bx->high[tangent]);
+        const double top=std::min({common,g21_wet_owned_top(a),g21_wet_owned_top(b)});
+        if(hi-lo<=eps||top<=std::max(a.geometry.bottom_m,b.geometry.bottom_m)+.01)return out;
+        const int first=static_cast<int>(std::ceil((lo-origin_a[tangent])/a.spacing_m-.5+eps));
+        const int last=static_cast<int>(std::floor((hi-origin_a[tangent])/a.spacing_m+.5-eps));
+        if(last<first)return out;
+        const auto count=static_cast<std::size_t>(static_cast<long long>(last)-first+1);
+        const std::size_t sampled=std::min(count,lane_limit);
+        struct Lane {double along,width,low,high;};
+        std::vector<Lane> lanes;
+        auto cell=[&](int n,int t,std::size_t layer){
+            return normal==0?sandbox::fluids::DomainCell{n,static_cast<int>(layer),t}:
+                             sandbox::fluids::DomainCell{t,static_cast<int>(layer),n};
+        };
+        for(std::size_t k=0;k<sampled;++k){
+            // Deterministic coverage across the face, not a scan of the
+            // reservoir or its whole connected volume. Very large faces
+            // deliberately get a conservative sampled lower bound.
+            const auto offset=sampled==1?0:(k*(count-1))/(sampled-1);
+            const int ta=first+static_cast<int>(offset);
+            const double ca=origin_a[tangent]+ta*a.spacing_m;
+            const int tb=static_cast<int>(std::llround((ca-origin_b[tangent])/b.spacing_m));
+            const double cb=origin_b[tangent]+tb*b.spacing_m;
+            const double left=std::max({lo,ca-a.spacing_m*.5,cb-b.spacing_m*.5});
+            const double right=std::min({hi,ca+a.spacing_m*.5,cb+b.spacing_m*.5});
+            if(right-left<.02)continue;
+            // Intersect the actual per-column vertical ownership bands.
+            // Only consecutive mutually owned intervals may be joined.
+            double low_a=a.geometry.bottom_m,low_b=b.geometry.bottom_m;
+            std::size_t i=0,j=0;
+            std::vector<std::pair<double,double>> bands;
+            while(i<a.geometry.slices.size()&&j<b.geometry.slices.size()){
+                const double ha=a.geometry.slices[i].head,hb=b.geometry.slices[j].head;
+                const double bottom=std::max({low_a,low_b,crest});
+                const double upper=std::min({ha,hb,top});
+                if(bottom>=top)break;
+                if(upper>bottom+eps&&
+                   a.connected_index.contains(cell(na,ta,i))&&b.connected_index.contains(cell(nb,tb,j))){
+                    if(!bands.empty()&&bottom<=bands.back().second+eps)
+                        bands.back().second=std::max(bands.back().second,upper);
+                    else bands.emplace_back(bottom,upper);
+                }
+                if(ha<=hb){low_a=ha;++i;}
+                if(hb<=ha){low_b=hb;++j;}
+            }
+            if(bands.empty())continue;
+            const auto widest=std::max_element(bands.begin(),bands.end(),[](const auto& x,const auto& y){
+                return x.second-x.first<y.second-y.first;
+            });
+            if(widest->second-widest->first>=.025)
+                lanes.push_back({(left+right)*.5,right-left,widest->first,widest->second});
+        }
+        // Preserve the single-column R7 proof and its exact fractional
+        // flow baseline. Widen only a genuinely multi-column face.
+        if(lanes.size()<2)return out;
+        const auto point=[&](double n,double t,double y){
+            return normal==0?Vec3{n,y,t}:Vec3{t,y,n};
+        };
+        for(const auto& lane:lanes){
+            const int rows=lane.high-lane.low>=.45?2:1;
+            for(int row=0;row<rows;++row){
+                if(out.sections.size()>=section_limit||cache.pending_budget()){
+                    out.pending|=cache.pending_budget();return out;
+                }
+                const double height=(lane.high-lane.low)/rows;
+                const double y=lane.low+(row+.5)*height;
+                const Vec3 p=point(xa,lane.along,y),q=point(xb,lane.along,y);
+                const double radius_limit=std::min({.15,.45*lane.width,.45*height,
+                    .45*a.spacing_m,.45*b.spacing_m,common-y-2*r14::g20_cut_margin});
+                if(radius_limit<.005)continue;
+                for(double fraction:{1.,.5}){
+                    const double radius=radius_limit*fraction;
+                    if(radius<.005)continue;
+                    const auto tube=r14::g21_prove_wet_tube(p,q,common,radius,rev,sdf,cache);
+                    if(tube==r14::G21WetEdgeState::Unknown||tube==r14::G21WetEdgeState::Pending){
+                        out.pending=true;continue;
+                    }
+                    if(tube!=r14::G21WetEdgeState::Free)continue;
+                    r14::G20WetSection section{{p.x,0,p.z},{q.x,0,q.z},
+                        y-radius*.5,y+radius*.5,2*radius};
+                    // Explicitly sample inset cross-sections as well:
+                    // residency can be UNKNOWN off the centreline. All
+                    // samples share the current 1800-query turn budget.
+                    const auto checked=[&](Vec3 at,std::uint64_t revision){
+                        return cache.at(at,revision,sdf);
+                    };
+                    const auto proof=r14::g20_wet_section_area({section},common,common,rev,checked);
+                    if(proof.state==GeometryState::Unknown){out.pending=true;continue;}
+                    if(proof.state!=GeometryState::Free||proof.area_m2<=0)continue;
+                    // The credited width is radius, not 2*radius.
+                    // Separate a-lattice strips have disjoint intervals;
+                    // vertical subdivisions are disjoint as well.
+                    out.sections.push_back(section);out.area+=proof.area_m2;
+                    break;
+                }
+            }
+        }
+        return out;
+    }
     template<class Sampler>
     void g21_process_physical_links(double dt,std::uint64_t rev,Sampler&& sdf){
         if(g21_physical_links_.empty())return;
@@ -6048,7 +6184,8 @@ private:
         if(!it->second.awake)return;
         const auto key=it->first;auto& link=it->second;g21_last_physical_link_=key;
         auto sleep=[&](const char* state){link.state=state;link.awake=false;link.area=0;
-            link.residual=0;link.section.reset();link.section_hint.reset();link.full_pressure_proved=false;};
+            link.residual=0;link.section.reset();link.section_hint.reset();link.prism_sections.clear();
+            link.full_pressure_proved=false;};
         if(link.revision!=rev||!basins_.contains(key.first)||!basins_.contains(key.second)||
            dirty_basins_.contains(key.first)||dirty_basins_.contains(key.second)){
             sleep("PENDING_EDIT_REMAP");return;
@@ -6059,7 +6196,8 @@ private:
            ra.material!=rb.material){sleep("STALE_OR_VIRTUAL");return;}
         link.head_a=ra.head();link.head_b=rb.head();
         const double common=std::min(link.head_a,link.head_b);
-        link.section.reset();
+        const double previous_area=link.area;
+        link.section.reset();link.prism_sections.clear();
         // Each live mouth supplies its own wet-section search seeds.
         // A high, dry or pending mouth cannot veto a different submerged
         // passage. Keep one conservative debit per pair; never sum duplicate
@@ -6110,6 +6248,23 @@ private:
         if(link.direction!=(forward?1:-1)){link.direction=forward?1:-1;link.residual=0;}
         r14::RevisionCache cache(rev);cache.next_frame(1800);
         bool pending=false;double area=0;
+        if(link.negotiated_boundary)if(const auto* plane=g21_active_prism(a.id,b.id,rev)){
+            // A named live control retains its original drowned/UNKNOWN
+            // gating above; do not infer submerged flow below its crest.
+            double crest=-std::numeric_limits<double>::infinity();
+            if(named){
+                crest=std::numeric_limits<double>::infinity();
+                for(const auto& f:wet_foci)crest=std::min(crest,f.crest);
+            }
+            auto face=g21_prism_face_sections(a,b,*plane,common,crest,rev,sdf,cache);
+            pending=face.pending;
+            if(face.area>0&&!face.sections.empty()){
+                area=face.area;link.prism_sections=std::move(face.sections);
+                link.section=link.prism_sections.front();link.section_hint.reset();
+                ++survey_reasons_["g21_prism_face_area_turn"];
+                if(pending&&std::abs(previous_area-area)>1e-12)link.residual=0;
+            }
+        }
         // The previous path chose the nearest positive centreline and
         // stopped, even if it lay just above a crest in a thin band.
         // Prefer a local section halfway between the real controlling
@@ -6168,7 +6323,7 @@ private:
         // If residency or geometry changed, retry the complete search.
         // Never carry a positive SDF result across calls.
         bool reused=false;
-        if(link.section_hint){
+        if(area<=0&&link.section_hint){
             const auto hint=*link.section_hint;
             link.section_hint.reset();
             credit(hint.pair,hint.widened);
@@ -6176,7 +6331,7 @@ private:
             if(reused)++link.section_reuses;
             else{area=0;link.section.reset();link.section_hint.reset();}
         }
-        if(!reused)for(const auto& candidate:wet_foci){
+        if(area<=0&&!reused)for(const auto& candidate:wet_foci){
             const Vec3 focus=candidate.point;
             const double control=candidate.crest;
             if(std::isfinite(control)&&common-control>.02){

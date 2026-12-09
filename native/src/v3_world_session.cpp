@@ -1194,6 +1194,19 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["litres_b_to_a"]=static_cast<int64_t>(link.b_to_a);
             item["sdf_probes"]=static_cast<int64_t>(link.probes);
             item["awake"]=link.awake;
+            item["wet_section_count"]=static_cast<int64_t>(
+                link.prism_sections.empty()?(link.section?1:0):link.prism_sections.size());
+            Array prism_sections;
+            for(const auto& strip:link.prism_sections){
+                Dictionary section_item;
+                section_item["from"]=Vector3(strip.a.x,strip.low_m,strip.a.z);
+                section_item["to"]=Vector3(strip.b.x,strip.high_m,strip.b.z);
+                section_item["low_m"]=strip.low_m;section_item["high_m"]=strip.high_m;
+                section_item["width_m"]=strip.width_m;
+                section_item["credited_area_m2"]=.5*strip.width_m*(strip.high_m-strip.low_m)*.6;
+                prism_sections.push_back(section_item);
+            }
+            item["prism_sections"]=prism_sections;
             if(link.section){
                 const auto& section=*link.section;
                 item["section_from"]=Vector3(section.a.x,section.low_m,section.a.z);

@@ -550,6 +550,95 @@ struct G21RuntimeFixture {
             <<" old_b="<<mb<<" new_b="<<w.core_.reservoir("B").litres<<" ledger=1\n";
         return true;
     }
+
+    static bool prism_face_flow(){
+        struct Receipt {double area=0;std::size_t sections=0,probes=0;Litres moved=0;};
+        auto run=[](int mode,bool reverse){
+            auto w=world();
+            for(const auto& id:{Id("A"),Id("B")}){
+                auto owner=make_basin(id,id=="A"?0.:.375,0,.5,350);
+                const double x=owner.anchor.x;
+                owner.geometry.slices.front().centers_xz={{x,-.75},{x,-.375},{x,0},{x,.375},{x,.75}};
+                index_certified_basin(owner);
+                insert(w,owner,(id=="A")!=reverse?300:100);
+            }
+            assert(w.g21_active_prism("A","B",7));
+            w.g21_register_physical_link("A","B",{.1875,.1,0},7,Id{},true);
+            w.g21_register_physical_link("B","A",{.1875,.1,0},7,Id{},true);
+            bool missing=false;
+            const auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
+                if(rev!=7||((missing||mode==4)&&std::abs(p.x-.1875)<.08)||
+                   (mode==2&&p.z>.15&&std::abs(p.x-.1875)<.08))return std::nullopt;
+                double d=std::min({p.y,.8-p.y,1.5-std::abs(p.z),p.x+.5,1.-p.x});
+                if(mode==1)d=std::min(d,std::max(std::abs(p.x-.1875)-.025,.15-p.z));
+                if(mode==3)d=std::min(d,std::abs(p.x-.1875)-.012);
+                return d;
+            };
+            const auto start_a=w.core_.reservoir("A").litres;
+            const auto start_b=w.core_.reservoir("B").litres;
+            Receipt result;
+            for(int n=0;n<20;++n){
+                w.g21_process_physical_links(.05,7,sdf);
+                const auto& link=w.g21_physical_links_.begin()->second;
+                if(n==0){
+                    result.area=link.area;result.sections=link.prism_sections.size();
+                    result.probes=static_cast<std::size_t>(link.probes);
+                    double sum=0;
+                    for(std::size_t i=0;i<link.prism_sections.size();++i){
+                        const auto& section=link.prism_sections[i];
+                        sum+=.5*section.width_m*(section.high_m-section.low_m)*.6;
+                        assert(section.a.x==0&&section.b.x==.375);
+                        assert(section.high_m<=std::min(.5*start_a/350.,.5*start_b/350.));
+                        for(std::size_t j=0;j<i;++j){
+                            const auto& other=link.prism_sections[j];
+                            const bool separated_z=std::abs(section.a.z-other.a.z)>=
+                                .25*(section.width_m+other.width_m)-1e-7;
+                            const bool separated_y=section.low_m>=other.high_m-1e-7||
+                                other.low_m>=section.high_m-1e-7;
+                            assert(separated_z||separated_y);
+                        }
+                    }
+                    if(!link.prism_sections.empty())assert(std::abs(sum-result.area)<1e-10);
+                    assert(result.probes<=1800+360); // bounded tube and legacy fallback samples
+                }
+                assert(w.core_.audit("hydro:water").exact()&&w.core_.parcels().empty());
+                assert(reverse?link.a_to_b==0:link.b_to_a==0);
+                assert(w.core_.reservoir("A").litres+w.core_.reservoir("B").litres==start_a+start_b);
+                assert(reverse?w.core_.reservoir("B").head()>=w.core_.reservoir("A").head():
+                    w.core_.reservoir("A").head()>=w.core_.reservoir("B").head());
+            }
+            const auto& live=w.g21_physical_links_.begin()->second;
+            result.moved=reverse?live.b_to_a:live.a_to_b;
+            // Residency loss at unchanged revision must revoke every
+            // positive strip before any further integer debit.
+            if(mode==0){
+                missing=true;
+                for(int n=0;n<5;++n){
+                    w.g21_process_physical_links(.05,7,sdf);
+                    assert((reverse?live.b_to_a:live.a_to_b)==result.moved);
+                    assert(live.area==0&&live.prism_sections.empty()&&live.residual==0);
+                }
+                assert(w.core_.audit("hydro:water").exact());
+            }
+            std::cout<<"G21_R8_PRISM_FACE_FLOW mode="<<mode<<" reverse="<<reverse
+                <<" sections="<<result.sections<<" area="<<result.area
+                <<" probes="<<result.probes<<" moved="<<result.moved<<" ledger=1\n";
+            return result;
+        };
+        const auto open=run(0,false),reverse=run(0,true),partial=run(1,false);
+        const auto unknown=run(2,false),solid=run(3,false),missing=run(4,false);
+        const double legacy=.6*std::pow(.2*(.5*100./350.*.5-r14::g20_cut_margin),2);
+        assert(open.sections==5&&open.area>5*legacy&&open.moved>0);
+        assert(reverse.sections==open.sections&&std::abs(reverse.area-open.area)<1e-10&&
+            reverse.moved==open.moved);
+        assert(partial.sections>0&&partial.sections<open.sections&&partial.area>0&&partial.area<open.area);
+        assert(unknown.sections>0&&unknown.sections<open.sections&&unknown.area>0&&unknown.area<open.area);
+        assert(solid.area==0&&solid.moved==0&&solid.sections==0);
+        assert(missing.area==0&&missing.moved==0&&missing.sections==0);
+        std::cout<<"G21_R8_PRISM_FACE_AREA_PASS old_single="<<legacy<<" multi="<<open.area
+            <<" ratio="<<open.area/legacy<<" ledger=1\n";
+        return true;
+    }
     static bool rollback(){
         r14::G20Geometry g;g.initialize({0,0,0},0,7);
         g.closed.levels={20};g.closed.insert_cell({0,0,0});
@@ -580,6 +669,7 @@ int main(){
        !G21RuntimeFixture::wet_prism_migration(1)||
        !G21RuntimeFixture::wet_prism_migration(2)||
        !G21RuntimeFixture::wet_prism_migration(3)||
+       !G21RuntimeFixture::prism_face_flow()||
        !G21RuntimeFixture::rollback())return 1;
     std::cout<<"G21_NEGOTIATED_BOUNDARY_PASS\n";return 0;
 }
