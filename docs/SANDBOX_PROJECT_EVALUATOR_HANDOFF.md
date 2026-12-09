@@ -1,3 +1,8 @@
+## G21.1-R8-B2a — migração segura de reserva seca (focal pendente)
+
+- B1 f0a9a1e1c3b4c198d3f52fcc708c3e3008141e3c: [48386363158](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48386363158) PASS; fronteira lógica + formação disjunta C2 + micro. Focal anterior C2 adicional também PASS.
+- B2a: detectar interlocks pelo índice local, separar prefixos atuais quando somente reserva seca conflita, conservar massa, nível, grafo enraizado e curvas originais, plano fixo; controles físicos e interlocks molhados não são cortados. Fila com stamp, um par/20 ticks. [Plano](diagnostics/G21_R8_PRISM_BOUNDARY_PLAN.md). B2b molhado, seção e bocas pendentes. Sem campanha longa. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R8-B1 — formação prismática independente (focal pendente)
 
 - R8-A 791b78e9c3eb3a13a7b7000f524e6831dfae3fa0: [48384335872](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48384335872) PASS, quatro executáveis MSVC; crescimento focal 439 L (R7 596 L). Não equivale a aceite Human37.
