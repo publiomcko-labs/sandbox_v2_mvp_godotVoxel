@@ -806,6 +806,12 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
             item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
             item["revision"]=static_cast<int64_t>(p.terrain_revision);
+            if(p.emission_witness.adaptive&&p.relay_hops==0){
+                item["r9f_pose_version"]=static_cast<int64_t>(p.emission_witness.version);
+                item["r9f_source_outside"]=simulation.r9f_source_outside(p);
+                item["r9f_terminal_crossed"]=simulation.r9f_terminal_crossed(p);
+                item["r9f_confirmed_departure"]=simulation.r9f_confirmed_departure(p.id);
+            }
             auto it=simulation.motion().states().find(p.id);
             auto phase=sandbox::rpl::MotionPhase::Active;
             if(it!=simulation.motion().states().end())
@@ -1079,6 +1085,9 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                         source.capacity.volume_at(necessary)-source.litres));
             }else entry["litres_to_physical_mouth"]=static_cast<int64_t>(0);
             entry["fraction_litres"]=o.fraction_litres;
+            entry["r9f_adaptive_pose"]=o.geometry.emission_witness.adaptive;
+            entry["r9f_pose_version"]=static_cast<int64_t>(o.geometry.emission_witness.version);
+            entry["r9f_outward"]=Vector3(o.geometry.outward.x,o.geometry.outward.y,o.geometry.outward.z);
             entry["emitted_litres"]=static_cast<int64_t>(o.emitted_litres);
             entry["emitted_parcels"]=static_cast<int64_t>(o.emitted_parcels);
             entry["relay_litres"]=static_cast<int64_t>(o.relay_litres);
@@ -1307,6 +1316,26 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             survey_histogram[String::utf8(reason.c_str())]=
                 static_cast<int64_t>(count);
         d["survey_reasons"]=survey_histogram;
+        Array r9f_retention;
+        for(const auto& [key,receipt]:simulation.r9f_retention_receipts()){
+            const auto& [source,mouth,destination,pose,revision]=key;
+            Dictionary row;
+            row["source"]=String::utf8(source.c_str());
+            row["mouth"]=String::utf8(mouth.c_str());
+            row["destination"]=String::utf8(destination.c_str());
+            row["pose_version"]=static_cast<int64_t>(pose);
+            row["revision"]=static_cast<int64_t>(revision);
+            row["retained_litres"]=static_cast<int64_t>(receipt.retained);
+            row["outside_litres"]=static_cast<int64_t>(receipt.outside);
+            row["confirmed_litres"]=static_cast<int64_t>(receipt.confirmed);
+            row["terminal_crossed_litres"]=static_cast<int64_t>(receipt.terminal_crossed);
+            row["first_s"]=receipt.first_s;row["last_s"]=receipt.last_s;
+            row["first_position"]=Vector3(receipt.first_position.x,receipt.first_position.y,receipt.first_position.z);
+            row["last_position"]=Vector3(receipt.last_position.x,receipt.last_position.y,receipt.last_position.z);
+            r9f_retention.push_back(row);
+        }
+        d["r9f_direct_retention"]=r9f_retention;
+        d["r9f_receipts_truncated"]=simulation.r9f_receipts_truncated();
         Dictionary merge_rejection_histogram;
         for(const auto& [reason,count]:simulation.motion().merge_rejects())
             merge_rejection_histogram[String::utf8(reason.c_str())]=
