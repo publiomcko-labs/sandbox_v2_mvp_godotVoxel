@@ -2,7 +2,7 @@
 
 - Determinação do proprietário: corrigir automaticamente falhas de Actions no escopo autorizado, inclusive quando pedir verificação; política registrada em [protocolo](SANDBOX_PROJECT_ORCHESTRATOR.md), §4. Não avançar etapas não autorizadas nem alterar gates.
 - Baseline documental 2a598c674ad0c24dd241a32f9a676048e5ea050b; runtime e testes fixados em cc9aa68e8a5c4966267525b458ce8e9290144d8b. MSVC aprovado no job 148803349919; separador R7 aprovado 148803052493. Corrigir somente workflow: MSYS2/Git antes do checkout, verificação de Git >=2.18, checkout curto r9gcc e SHA exato. Marcador [g21-r9-b1-gcc-recovery] limita recuperação a GCC no candidato já testado; MSVC será explicitamente skipped por reutilização de evidência. Nenhuma mudança física ou de critérios.
-- Focal disparado por push; resultado pendente. Se falhar, verificar primeiro erro e corrigir automaticamente dentro de R9-B1. Após aprovação, consolidar; R9-B2/C/D pendentes. HOLD_ORCHESTRATOR_REVIEW.
+- [Action 48446080774](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48446080774), workflow SHA 200538ddb1b939312233bbd30726d78d25393710, GCC 148809952118, MSVC 148809953314 SKIPPED intencional. Último estado observado: focal-gcc / in_progress / Run msys2/setup-msys2@v2; focal-msvc / completed / skipped. Diff entre candidato cc9aa68 e workflow 200538d verificado: somente workflow e três documentos; zero alterações em native/tests/godot/scripts/examples/fixtures. Resultado GCC pendente. Se falhar, verificar primeiro erro e corrigir automaticamente dentro de R9-B1. Após aprovação, consolidar; R9-B2/C/D pendentes. HOLD_ORCHESTRATOR_REVIEW.
 
 ## G21.1-R9-B1 — avaliação focal: MSVC PASS / GCC bloqueado por infraestrutura
 
