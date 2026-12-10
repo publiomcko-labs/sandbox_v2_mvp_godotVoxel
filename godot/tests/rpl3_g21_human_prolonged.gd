@@ -21,6 +21,9 @@ var start_row:Dictionary={}
 var latest_search_sim:float=0.0
 # R9-D: bounded observational footprint receipts, never hydraulic authority.
 var r9d_surface_stamps:Dictionary={}
+var r9f_series:FileAccess
+var r9f_next_sim:float=0.0
+var r9f_first_recovery:bool=false
 
 func _folder()->String:
     return OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
@@ -404,6 +407,71 @@ func _row(s:Dictionary,owner:Dictionary,phase:String)->Dictionary:
     row["pair"]=_pair_snapshot(s,owner)
     return row
 
+# Post-original only. Sample direct parcels by immutable pose, not relay.
+# Full counters cover all observed parcels; position list is bounded.
+func _r9f_trace(s:Dictionary,owner:Dictionary,force:bool=false)->void:
+    if r9f_series==null:
+        return
+    var sim:float=float(s.get("g20_simulated_seconds",0))
+    var bid:String=String(owner.get("id",""))
+    var mouths:Dictionary={}
+    var active:bool=false
+    for o:Dictionary in s.get("openings",[]):
+        if bid.is_empty() or String(o.get("source",""))!=bid:
+            continue
+        var oid:String=String(o.get("id",""))
+        mouths[oid]=o
+        if bool(o.get("r9f_adaptive_pose",false)) and int(s.get("survey_reasons",{}).get("g21_r9e_upstream_proved:"+oid,0))>0:
+            active=true
+    if not force and sim<r9f_next_sim and (not active or r9f_first_recovery):
+        return
+    r9f_next_sim=sim+(0.25 if active or r9f_first_recovery else 2.0)
+    var aggregates:Dictionary={}
+    for p:Dictionary in s.get("parcels",[]):
+        var oid:String=String(p.get("source_opening",""))
+        if not mouths.has(oid) or not p.has("r9f_pose_version") or int(p.get("relay_hops",0))!=0 or not String(p.get("relay_origin_opening","")).is_empty() or not String(p.get("relay_origin_owner","")).is_empty():
+            continue
+        var key:String=oid+"@"+str(p["r9f_pose_version"])
+        var q:Dictionary=aggregates.get(key,{"mouth":oid,"pose_version":p["r9f_pose_version"],"count":0,"litres":0,"outside_litres":0,"terminal_litres":0,"confirmed_litres":0,"positions":[]})
+        var amount:int=int(p.get("litres",0))
+        q["count"]=int(q["count"])+1
+        q["litres"]=int(q["litres"])+amount
+        if bool(p.get("r9f_source_outside",false)):
+            q["outside_litres"]=int(q["outside_litres"])+amount
+        if bool(p.get("r9f_terminal_crossed",false)):
+            q["terminal_litres"]=int(q["terminal_litres"])+amount
+        if bool(p.get("r9f_confirmed_departure",false)):
+            q["confirmed_litres"]=int(q["confirmed_litres"])+amount
+        var positions:Array=q["positions"]
+        if positions.size()<32:
+            positions.append({"id":p.get("id"),"position":p.get("position"),"velocity":p.get("velocity"),"litres":amount,
+                "phase":p.get("phase"),"outside":p.get("r9f_source_outside"),"terminal":p.get("r9f_terminal_crossed"),"confirmed":p.get("r9f_confirmed_departure")})
+        aggregates[key]=q
+    var receipts:Array=[]
+    var destinations:Dictionary={}
+    for b:Dictionary in s.get("basins",[]):
+        destinations[String(b.get("id",""))]={"litres":b.get("litres"),"center":b.get("center"),"head_m":b.get("head_m"),"revision":b.get("revision"),"dirty":b.get("geometry_dirty"),"formation_sim_s":b.get("g20_formation_sim_s")}
+    for rec:Dictionary in s.get("r9f_direct_retention",[]):
+        if String(rec.get("source",""))==bid:
+            receipts.append(rec)
+    var peer:Dictionary=_select_peer(s,owner)
+    var camera:Camera3D=root.get_camera_3d()
+    var camera_receipt:Dictionary={}
+    if camera!=null:
+        camera_receipt={"position":camera.global_position,"transform":camera.global_transform,"fov":camera.fov}
+    var row:Dictionary={"sim_s":sim,"revision":s.get("revision"),"ledger_exact":s.get("ledger_exact"),"B":bid,"C":peer.get("id",""),
+        "B_litres":owner.get("litres"),"B_head_m":owner.get("head_m"),"B_received_litres":owner.get("received_litres"),
+        "B_generation":owner.get("surface_generation"),"mouths":mouths,"mobile":aggregates,
+        "receipts":receipts,"destinations":destinations,"truncated":s.get("r9f_receipts_truncated",false),
+        "camera":camera_receipt}
+    r9f_series.store_line(JSON.stringify(row))
+    r9f_series.flush()
+    if active and not r9f_first_recovery:
+        r9f_first_recovery=true
+        var detail:Dictionary=runtime.session.rpl2_snapshot(true)
+        _write_json("r9f-first-recovery.json",{"row":row,"snapshot":detail})
+        print("R9F_FIRST_RECOVERY sim=",sim," B=",bid)
+
 func _sample(s:Dictionary,owner:Dictionary,phase:String)->void:
     last_row=_row(s,owner,phase)
     # Query only B/C and actual recipients, on sampled generation/head changes.
@@ -464,6 +532,8 @@ func _finish(reason:String,code:int)->void:
         _checkpoint(s,"finished:"+reason)
     if series!=null:
         series.close()
+    if r9f_series!=null:
+        r9f_series.close()
     super._finish(reason,code)
 
 func _run()->void:
@@ -584,8 +654,13 @@ func _run()->void:
     if series==null:
         _finish("DIAGNOSTIC_SERIES_OPEN_FAILED",20)
         return
+    r9f_series=FileAccess.open(_folder().path_join("r9f-trajectory.jsonl"),FileAccess.WRITE)
+    if r9f_series==null:
+        _finish("R9F_TRAJECTORY_OPEN_FAILED",20)
+        return
     var boundary:Dictionary=_snap()
     var target:Dictionary=_select_target(boundary)
+    _r9f_trace(boundary,target,true)
     _sample(boundary,target,"original_boundary")
     _write_json("original-gate.json",report["diagnostic_original_gate"])
     # Preserve original sample and gate before rendering additional frames.
@@ -613,6 +688,7 @@ func _run()->void:
             await _capture("interrupted",s)
             _finish("DIAGNOSTIC_LEDGER_OR_REVISION",21)
             return
+        _r9f_trace(s,owner)
         if event_sim<0 and sim<=SEARCH_END+EPS:
             var possible:Dictionary=_outside_pair_receipt(s,owner,false)
             if not possible.is_empty():
@@ -627,7 +703,8 @@ func _run()->void:
                     await _capture("sill",detail)
                     # Re-snapshot after drawing, never use pre-capture time.
                     continue
-        var end_sim:float=event_sim+POST_SECONDS if event_sim>=0 else SEARCH_END
+        # Preserve the full R9-D comparison horizon even if an early named mouth appears.
+        var end_sim:float=maxf(SEARCH_END,event_sim+POST_SECONDS) if event_sim>=0 else SEARCH_END
         if sim>=next_sample or sim>=end_sim-EPS:
             _sample(s,owner,"post_sill" if event_sim>=0 else "search")
             next_sample=sim+2.0
@@ -638,6 +715,7 @@ func _run()->void:
             report["diagnostic_requested_end_sim_s"]=end_sim
             report["diagnostic_observed_end_sim_s"]=sim
             report["diagnostic_post_sill_sim_s"]=sim-event_sim if event_sim>=0 else 0.0
+            _r9f_trace(s,owner,true)
             _write_json("end-snapshot.json",runtime.session.rpl2_snapshot(true))
             await _capture("end",s)
             _finish(conclusion,0)
