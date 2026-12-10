@@ -1,3 +1,9 @@
+## G21.1-R9-C1 — PASS focal GCC/MSVC; C2 pendente
+
+- HEAD observado bbfc7d426c3de78b01fe4d8715c432e44f4fb47c; candidato d8bce0ac38a09a58741f4c75122e866f07ba87c7. [Focal 48519368947](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48519368947) SUCCESS: GCC 149057754616 e MSVC 149057755017 PASS, cinco executáveis cada. [Adaptive 48519368968](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48519368968) SUCCESS job 149067923315. Três jobs aprovados; nenhum ativo. Core/estrutural 48519368915/48519368961 skipped deliberadamente.
+- [Relatório C1](diagnostics/G21_R9_C1_ADMISSION_PRIORITY.md): limite unitário 1413 L com massa existente 2000 L preservada; B2 15 candidatos recuperados e controles negativos; adaptive 302 L, crista .4, R8 modos 0..6 e fronteiras; C2 aberto 196/196 L e túnel 115/111 L, micro e ledger PASS. Aviso cache tar não bloqueante.
+- Próxima ação: R9-C2 — recuperação de pose com carga baixa, percurso inclinado e nascimento real certificado; teste integrado focal com entrada/descarga sustentadas e controle de admission sem starvation. C1 não é validação de vazão real nem replay; R9-D campanha única posterior. Preservar trabalho, gates, pin e DFL5. Sem alteração funcional ou nova Action nesta verificação. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-C1 — candidato: limite de admissão e guarda integral
 
 - Baseline ab63ce2bfc0b12ee17560684b098ea11f44cfb60. B2 aprovado focalmente, [relatório C1](diagnostics/G21_R9_C1_ADMISSION_PRIORITY.md). Guarda de ramo recuperado cobre sufixo completo; admissão limitada por crista candidata/elevação de seção publicada, separada de Cmax e remap. Não cortar massa armazenada. Busca com controle anônimo ativo não publica novo domínio sem prova de afogamento; retry de high mouth/birth seal a 1cm. Controles nomeados preservados.
