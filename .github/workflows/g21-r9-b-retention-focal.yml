@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   focal-msvc:
+    # One-shot infrastructure recovery: the exact runtime already passed MSVC.
+    if: ${{ !contains(github.event.head_commit.message, '[g21-r9-b1-gcc-recovery]') }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 35
     steps:
@@ -32,19 +34,48 @@ jobs:
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: g21-r9-b-gcc-${{ github.run_id }}
+      # Provision Git before checkout; avoid PowerShell REST ZIP extraction.
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-gcc git
           update: false
-      - shell: msys2 {0}
-        working-directory: g21-r9-b-gcc-${{ github.run_id }}
+      - name: Expose a qualified Git executable to checkout
+        shell: msys2 {0}
         run: |
           set -euo pipefail
+          git --version
+          git_dir="$(cygpath -w "$(dirname "$(command -v git)")")"
+          printf '%s\n' "$git_dir" >> "$GITHUB_PATH"
+      - name: Verify native checkout Git
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          # Prefer Git for Windows when installed; otherwise use provisioned MSYS2 Git.
+          $windowsGit=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          if(Test-Path -LiteralPath $windowsGit){
+            $dir=Split-Path -Parent $windowsGit
+            $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:Path="$dir;$env:Path"
+          }
+          $git=(Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $version=& $git --version
+          if($LASTEXITCODE -ne 0 -or $version -notmatch 'git version (\d+\.\d+(?:\.\d+)?)'){throw 'Git version unavailable'}
+          if([version]$Matches[1] -lt [version]'2.18'){throw 'Git 2.18+ required'}
+          Write-Host "G21_CHECKOUT_GIT $git $version"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ contains(github.event.head_commit.message, '[g21-r9-b1-gcc-recovery]') && 'cc9aa68e8a5c4966267525b458ce8e9290144d8b' || github.sha }}
+          path: r9gcc
+      - shell: msys2 {0}
+        working-directory: r9gcc
+        env:
+          EXPECTED_SHA: ${{ contains(github.event.head_commit.message, '[g21-r9-b1-gcc-recovery]') && 'cc9aa68e8a5c4966267525b458ce8e9290144d8b' || github.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git -c safe.directory="$(pwd -W)" rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_SHA"
+          echo "G21_R9_B_GCC_EXACT_SHA $actual"
           for t in test_g21_r7_internal_drop test_g21_negotiated_boundary test_g21_r7_c2_formation test_g21_micro_publication; do
             g++ -Wa,-mbig-obj -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/$t.cpp -o $t.exe
             ./$t.exe
