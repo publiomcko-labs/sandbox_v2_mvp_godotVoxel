@@ -1,5 +1,10 @@
 #include "fluids/rpl2_basins.hpp"
+#include <array>
+#include <vector>
+// Captured fixture constants must not pollute the Core template namespace.
+namespace r9e_input {
 #include "real_input.hpp"
+}
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -16,6 +21,7 @@ struct G21RuntimeFixture {
 
     template<class Sampler>
     static bool exercise(const Basin& basin,const Reservoir& owner,Opening old,Sampler&& sdf,int mode){
+        using namespace r9e_input;
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},512);
         w.core_.add_reservoir(owner);
@@ -94,6 +100,7 @@ struct G21RuntimeFixture {
 };
 }
 int main(int argc,char** argv){
+    using namespace r9e_input;
     if(argc!=2)return 2;
     std::cout<<std::setprecision(12)<<std::unitbuf;
     std::map<std::tuple<int,int,int>,double> grid;
