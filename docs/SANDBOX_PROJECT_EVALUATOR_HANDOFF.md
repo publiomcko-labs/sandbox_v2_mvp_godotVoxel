@@ -1,3 +1,9 @@
+## G21.1-R9-B1 — avaliação focal: MSVC PASS / GCC bloqueado por infraestrutura
+
+- HEAD observado 9dee87c00c79a1265896988b52b22f3e31a473f4, candidato cc9aa68e8a5c4966267525b458ce8e9290144d8b. [R9-B1 focal 48444093420](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48444093420): MSVC 148803349919 PASS (quatro executáveis); GCC 148803350708 FAIL checkout antes da compilação. Runner DESKTOP-T0U6S55 sem Git 2.18+ no PATH, REST ZIP, Expand-Archive PathNotFound. Causa raiz da extração não confirmada.
+- [Separador R7 48444093286](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48444093286) PASS; preservados fronteiras R8, UNKNOWN, comunicação legítima, C2 aberto/túnel e ledger. Core/estrutural deliberadamente SKIPPED, não aprovados neste candidato. [Relatório](diagnostics/G21_R9_B1_RETENTION_ISOLATION.md).
+- Próxima ação autorizável: corrigir checkout do runner GCC (Git no PATH e caminho curto), reexecutar somente focal GCC com runtime idêntico; depois R9-B2 prova positiva 3D. Não repetir MSVC/longos por falha de infraestrutura. R9-B IN_PROGRESS. Sem alteração funcional ou disparo de Actions nesta verificação. Pin/DFL5 preservados. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B1 — candidato de isolamento conservativo
 
 - Baseline 8482728a77d9e3c46fb2e5f457a212a9eb749d77, R9-A focal aprovado com limitações. [Relatório R9-B1](diagnostics/G21_R9_B1_RETENTION_ISOLATION.md).
