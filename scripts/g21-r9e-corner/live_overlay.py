@@ -5,12 +5,13 @@ import hashlib,json,pathlib,subprocess,sys
 root=pathlib.Path(sys.argv[1]).resolve()
 expected="1d3cd00c2d1d55a264ae44be2cefb3232cc17965"
 def git(*args):
-    return subprocess.check_output(["git","-C",str(root),*args],text=True).strip()
+    return subprocess.check_output(["git","-c","safe.directory="+root.as_posix(),"-C",str(root),*args],text=True).strip()
 assert git("rev-parse","HEAD")==expected
 assert not git("status","--porcelain","--untracked-files=no")
 changed={}
 def edit(path,blob,replace):
-    assert git("hash-object",path)==blob,path
+    assert git("rev-parse","HEAD:"+path)==blob,path
+    assert git("diff","--",path)=="",path
     p=root/path
     old=p.read_text(encoding="utf-8")
     new=replace(old)
