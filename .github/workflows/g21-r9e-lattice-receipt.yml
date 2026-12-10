@@ -1,0 +1,59 @@
+name: G21 R9-E2 R2 captured lattice CPU witness
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9e-lattice-receipt.yml'
+      - 'scripts/g21-r9e-lattice/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  focal-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: r9e-lattice-tools-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 1d3cd00c2d1d55a264ae44be2cefb3232cc17965
+          path: r9e-lattice-runtime-${{ github.run_id }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Verify capture and compile local production predicate witness
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Wrong host'}
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          $evidence='r9e-lattice-runtime-${{ github.run_id }}/evidence'
+          New-Item -ItemType Directory -Force $evidence | Out-Null
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16414813449/zip" -OutFile "$evidence/live.zip"
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16413471342/zip" -OutFile "$evidence/grid.zip"
+          uv run --no-project --python 3.12 python r9e-lattice-tools-${{ github.run_id }}/scripts/g21-r9e-lattice/verify.py "$evidence/live.zip" "$evidence/grid.zip" $evidence
+          if($LASTEXITCODE -ne 0){throw 'Capture receipt failed'}
+          Set-Location r9e-lattice-runtime-${{ github.run_id }}
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src /I evidence ../r9e-lattice-tools-${{ github.run_id }}/scripts/g21-r9e-lattice/focal.cpp /Fe:evidence/focal.exe
+          if($LASTEXITCODE -ne 0){throw 'Focal compile failed'}
+          & ./evidence/focal.exe evidence/grid.txt | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Local production predicate witness failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9e-verified-lattice-witness
+          if-no-files-found: error
+          path: |
+            r9e-lattice-runtime-${{ github.run_id }}/evidence/verified-capture.json
+            r9e-lattice-runtime-${{ github.run_id }}/evidence/trace.txt
+            r9e-lattice-runtime-${{ github.run_id }}/evidence/real_input.hpp
