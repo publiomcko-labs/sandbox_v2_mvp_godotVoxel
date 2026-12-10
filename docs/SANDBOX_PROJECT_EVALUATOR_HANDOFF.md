@@ -1,3 +1,9 @@
+## G21.1-R9-B1 — PASS focal GCC/MSVC; R9-B2 pendente
+
+- HEAD observado 36edeb6aca9d6296fa6ca55a08bafb5a26166871. [Action de recuperação 48446080774](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48446080774) SUCCESS, GCC 148809952118 PASS, checkout Git 2.55.0.windows.3, SHA funcional exato cc9aa68e8a5c4966267525b458ce8e9290144d8b. MSVC de recuperação 148809953314 SKIPPED deliberado; evidência anterior MSVC 148803349919 PASS no mesmo SHA. Quatro executáveis aprovados em ambos. Aviso cache tar/gzip não bloqueante. Nenhuma Action ativa.
+- [Relatório](diagnostics/G21_R9_B1_RETENTION_ISOLATION.md): seleção de bandas inferiores, separador, fronteiras R8, C2 (196/196 L aberto; 115/111 L túnel), micro e ledger preservados. R9-B1 PASS focal; R9-B ainda incompleta, risco de veto conservativo permanece; sem prova do replay humano. Core/estrutural ainda pendentes para R9-D.
+- Próxima ação: R9-B2 prova 3D positiva de ramo independente em corte misto, cenário de sobreposição Y com SDF, controle físico antes da boca e preservação de expansão legítima. Correções automáticas de Actions dentro da etapa autorizada conforme protocolo. Não avançar etapa sem autorização; sem novo runtime, promoção de pin ou DFL5 nesta verificação. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B1 — recuperação automática do checkout GCC
 
 - Determinação do proprietário: corrigir automaticamente falhas de Actions no escopo autorizado, inclusive quando pedir verificação; política registrada em [protocolo](SANDBOX_PROJECT_ORCHESTRATOR.md), §4. Não avançar etapas não autorizadas nem alterar gates.
