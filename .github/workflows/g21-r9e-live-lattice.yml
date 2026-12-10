@@ -1,0 +1,135 @@
+name: G21 R9-E2 live local owner lattice diagnostic
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9e-live-lattice.yml'
+      - 'scripts/g21-r9e-corner/live_overlay.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1d3cd00c2d1d55a264ae44be2cefb3232cc17965
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: r9e-overlay-tools-${{ github.run_id }}
+      - name: Require qualified host and immutable fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Wrong host'}
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){throw 'Concurrent Godot process'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Insufficient free space'}
+          if((git hash-object docs/fixtures/rpl3_human_20261204_rev37_edits.json).Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Install pinned SCons and discover MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv venv .venv --python 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'SCons failed' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+          & .venv/Scripts/python.exe -c "from SCons.Script import Environment; from SCons.Tool import msvc; e=Environment(tools=[]); assert msvc.exists(e)"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC missing' }
+      - name: Apply checked read-only diagnostic overlay to pinned checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv run --no-project --python 3.12 python r9e-overlay-tools-${{ github.run_id }}/scripts/g21-r9e-corner/live_overlay.py .
+          if($LASTEXITCODE -ne 0){throw 'Overlay generation failed'}
+      - name: Build custom pinned Godot native DLL (not historical DFL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
+          if(!(Select-String -LiteralPath native/SConstruct -SimpleMatch '/bigobj' -Quiet)){throw 'Missing /bigobj build flag'}
+          ./scripts/bootstrap-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'RPL2 native build failed' }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if (!(Test-Path $dll)) { throw 'RPL2 native DLL absent' }
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $workspace=(Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path.Replace('\','/')
+          $candidate=(& $git -c "safe.directory=$workspace" -C $workspace rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0){throw 'Native Git checkout missing'}
+          if($candidate -ne '1d3cd00c2d1d55a264ae44be2cefb3232cc17965'){throw 'Base source mismatch'}
+          if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Engine mismatch'}
+          $overlay=Get-Content r9e-overlay-manifest.json -Raw | ConvertFrom-Json
+          foreach($entry in $overlay.files.PSObject.Properties){if((Get-FileHash -LiteralPath $entry.Name -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.Value.overlay_sha256){throw 'Overlay changed during build'}}
+          @{
+            schema='r9e_diagnostic_overlay_native_v1'
+            orchestration_sha=$env:GITHUB_SHA
+            overlay_manifest_sha256=(Get-FileHash r9e-overlay-manifest.json -Algorithm SHA256).Hash
+            source_sha=$candidate
+            dll_sha256=$hash
+            godot_sha256=$engine
+          } | ConvertTo-Json | Set-Content -LiteralPath native-build-manifest.json -Encoding UTF8
+          "R9E_DIAGNOSTIC_NATIVE_BUILD_PASS sha=$candidate dll=$hash engine=$engine" | Write-Host
+      - name: Validate Godot RPL2 scene and script parsing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process '.tools/godot.exe' -ArgumentList @('--headless','--editor','--path',('"' + (Resolve-Path godot).Path + '"'),'--quit') -Wait -PassThru -RedirectStandardOutput godot-rpl2-out.txt -RedirectStandardError godot-rpl2-err.txt
+          Get-Content godot-rpl2-err.txt | Select-Object -Last 40
+          if ($p.ExitCode -ne 0 -or (Select-String godot-rpl2-err.txt -Pattern 'SCRIPT ERROR:|Parser Error:')) { throw 'RPL2 Godot scene/parser failed' }
+          Write-Host 'RPL2_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r9e-diagnostic-native
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            godot/bin/*.dll
+            extension_api.json
+            native-build-manifest.json
+            r9e-overlay-manifest.json
+            godot-rpl2-out.txt
+            godot-rpl2-err.txt
+      - name: Replay original edits and stop on matched sealed mouth (510 s ceiling)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          ./scripts/g21-human-prolonged.ps1
+          if($LASTEXITCODE -ne 0){throw 'R9E capture failed'}
+          $event=@(Get-ChildItem reports/generated/g21-human-prolonged -Filter r9e-event.json -File -Recurse)
+          if($event.Count -ne 1){throw 'Missing or ambiguous R9E capture'}
+          $e=Get-Content $event[0].FullName -Raw | ConvertFrom-Json
+          if($e.revision -ne 37 -or !$e.ledger_exact -or $e.sim_s -gt 510.1){throw 'R9E capture contract failed'}
+          Write-Host "R9E_CAPTURE_RECEIPT owner=$($e.owner) mouth=$($e.mouth) sim=$($e.sim_s) admission=$($e.admission_litres)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r9e-live-lattice-evidence
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            r9e-overlay-manifest.json
+            native-build-manifest.json
+            reports/generated/g21-human-prolonged/**/*.json
+            reports/generated/g21-human-prolonged/**/*.jsonl
+            reports/generated/g21-human-prolonged/**/*.txt
+            reports/generated/g21-human-prolonged/**/*.png
+            !reports/generated/g21-human-prolonged/**/worlds/**
