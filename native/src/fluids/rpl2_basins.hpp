@@ -1430,6 +1430,16 @@ public:
     };
     const auto& r9f_retention_receipts()const{return r9f_retention_receipts_;}
     bool r9f_receipts_truncated()const{return r9f_receipts_truncated_;}
+    // Conservative current-domain check; only requested on detailed snapshots.
+    bool r9f_disjoint_now(const Id& source,const Id& destination,std::uint64_t rev)const{
+        const auto a=basins_.find(source),z=basins_.find(destination);
+        if(a==basins_.end()||z==basins_.end()||a==z||
+           a->second.revision!=rev||z->second.revision!=rev||
+           dirty_basins_.contains(source)||dirty_basins_.contains(destination)||
+           !a->second.geometry.certified()||!z->second.geometry.certified())return false;
+        const auto x=g21_prism_box(a->second),y=g21_prism_box(z->second);
+        return x&&y&&!g21_prism_overlap(*x,*y);
+    }
     bool r9f_confirmed_departure(std::uint64_t id)const{return confirmed_departure_.contains(id);}
     bool r9f_terminal_crossed(const Parcel& p)const{
         return p.emission_witness.version!=0&&p.emission_witness.revision==p.terrain_revision&&
