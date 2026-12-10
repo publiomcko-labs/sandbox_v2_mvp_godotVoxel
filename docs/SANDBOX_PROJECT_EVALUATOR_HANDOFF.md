@@ -1,3 +1,9 @@
+## G21.1-R9-C2 — PASS focal; R9-D integrada pendente
+
+- HEAD observado f5ca664b0247e097e6502ed3c461168882ad6119, candidato 2a076a481b15fbc1f422c1e0ed766081191a6e0f. [Focal 48525990234](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48525990234) SUCCESS GCC 149080723499 / MSVC 149080723814, cinco executáveis cada. [Adaptive 48525990179](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48525990179) SUCCESS MSVC 149090930405. Três jobs PASS. Core/estrutural skipped deliberadamente, nenhuma Action ativa.
+- [Relatório C2](diagnostics/G21_R9_C2_INCLINED_LOW_HEAD.md): cabeça .53m, boca original .60m, garganta .52m, saída .27m, outward_y=-.780869. 9s de alimentação real: 72 L recebidos, 41 emitidos, 1325→1356 L, max_x=.908999, ledger=1. Sem anexação no fixture. Não prova equilíbrio estacionário, chegada a novo owner nesse mesmo cenário ou identidade da caverna humana. B2/C1/R8/adaptive 302L/C2 formação/micro preservados.
+- Próximo autorizado sob novo pedido: R9-D, preparar uma campanha integrada única com Core/estrutural/Native/GPU real, replay prolongado e recibos espaciais de domínio, crista, admissão, emissão, chegada e formação independente; comparar R8 sem exigir igualdade de dinâmica. Sem alteração funcional, novo teste, promoção de pin ou DFL5 nesta verificação. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-C2 — R2 correção de guarda da garganta
 
 - Baseline 2524a6888605f5910465e078fa217354c9425454; candidato 96d43617ec8236dd6a192e2a6ff5fd2b397cea5f. Actions 48524517049/48524516971 FAIL nos três jobs (149075599515, 149076439458, 149076440067), compilação OK, B2/C1 PASS onde executados; falha idêntica no primeiro assert low pose, boca permaneceu .60, head .53, sem pose adaptativa. Não chegou ao teste de alimentação. Core/estrutural skipped.
