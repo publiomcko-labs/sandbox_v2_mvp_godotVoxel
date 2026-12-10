@@ -1,3 +1,8 @@
+## G21.1-R9-C1 — candidato: limite de admissão e guarda integral
+
+- Baseline ab63ce2bfc0b12ee17560684b098ea11f44cfb60. B2 aprovado focalmente, [relatório C1](diagnostics/G21_R9_C1_ADMISSION_PRIORITY.md). Guarda de ramo recuperado cobre sufixo completo; admissão limitada por crista candidata/elevação de seção publicada, separada de Cmax e remap. Não cortar massa armazenada. Busca com controle anônimo ativo não publica novo domínio sem prova de afogamento; retry de high mouth/birth seal a 1cm. Controles nomeados preservados.
+- Focais GCC/MSVC: internal drop, adaptive emission (novo teste limite), negotiated boundary, C2 formation, micro publication. Core/estrutural adiados; workflows automáticos registrar. C1 IN_PROGRESS; próxima ação validar e corrigir falhas, depois C2 pose inclinada/baixa carga e vazão real. Sem GPU longa, promoção ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B2 — PASS focal GCC/MSVC; revisão do sufixo pendente
 
 - HEAD observado 3b19984936b3e0680a2bbed4fb30973277f632cb; candidato funcional/testes ed00b063d8122ecbd151ce7a195eeddfad9e5b56. [Action R3 48516103488](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48516103488) SUCCESS, GCC 149046459188 PASS, Git MSYS2 2.56.1, SHA exato confirmado. MSVC R3 149046461872 SKIPPED intencional; MSVC R2 148828436460 PASS no mesmo candidato. Quatro executáveis aprovados nos dois compiladores. Nenhuma Action ativa.

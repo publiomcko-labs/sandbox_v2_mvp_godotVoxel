@@ -4,6 +4,27 @@
 using namespace sandbox::rpl;
 namespace sandbox::rpl {
 struct G21RuntimeFixture {
+    static void admission_control(){
+        Basin b;b.g21_full_storage_reserved=true;b.geometry.physical_sill=true;
+        b.geometry.spill_head_m=.4;b.geometry.top_m=1.2;
+        Reservoir owner;owner.id="B";owner.material="hydro:water";owner.terrain_revision=7;
+        owner.capacity=Capacity({{0,0},{.4,1000},{1.2,3000}});owner.litres=2000;
+        r14::SillProof p;p.accepted=true;p.sill_m=.4;p.flow_y=.54;
+        p.flow_area_m2=.04;p.flow_width_m=.5;
+        b.r14_outlets={p};
+        const auto bound=g21_admission_limit(b,owner);
+        assert(bound==owner.capacity.volume_at(.565)&&bound<owner.litres);
+        assert(g21_storage_limit(b,owner)==3000&&owner.litres==2000);
+        b.geometry.physical_sill=false;
+        b.r14_outlets.clear();b.g21_pending_external_sill_m=.4;
+        assert(g21_admission_limit(b,owner)==1000);
+        assert(g21_storage_limit(b,owner)==3000);
+        b.g21_pending_external_sill_m=std::numeric_limits<double>::infinity();
+        p.receiving_owner="C";b.r14_outlets={p};
+        assert(g21_admission_limit(b,owner)==3000);
+        b.r14_outlets.clear();assert(g21_admission_limit(b,owner)==3000);
+        std::cout<<"G21_R9_C1_ADMISSION_BOUND_PASS limit="<<bound<<" mass="<<owner.litres<<"\n";
+    }
 
     static void birth_recovery(int mode){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=12;
@@ -172,7 +193,7 @@ struct G21RuntimeFixture {
     }
 };
 }
-int main(){G21RuntimeFixture::run(false,false);G21RuntimeFixture::run(true,false);
+int main(){G21RuntimeFixture::admission_control();G21RuntimeFixture::run(false,false);G21RuntimeFixture::run(true,false);
     G21RuntimeFixture::run(false,true);
     for(int mode=0;mode<7;++mode)G21RuntimeFixture::birth_recovery(mode);
     return 0;}

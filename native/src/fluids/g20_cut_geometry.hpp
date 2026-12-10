@@ -856,14 +856,19 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
             // suffix must stay outside the peer branch exclusion. A
             // successful bed profile alone cannot rename a peer passage.
             if(internal&&peer_columns&&!peer_columns->empty()){
-                bool peer_route=false;
+                bool needs_bands=false,peer_route=false;
                 for(std::size_t i=work.crest_index;i<work.path.size();++i){
                     const auto& at=work.path[i];
                     const int x=static_cast<int>(std::llround((at.x-flood.anchor.x)/flood.spacing));
                     const int z=static_cast<int>(std::llround((at.z-flood.anchor.z)/flood.spacing));
-                    if(peer_columns->contains({x,z})&&
-                       (!band_guard||!band_guard->independent_at(flood,at))){peer_route=true;break;}
+                    needs_bands|=peer_columns->contains({x,z});
                 }
+                // A recovered route needs the entire suffix proved by the
+                // same band guard, including detours outside projected XZ.
+                if(needs_bands)for(std::size_t i=work.crest_index;i<work.path.size();++i)
+                    if(!band_guard||!band_guard->independent_at(flood,work.path[i])){
+                        peer_route=true;break;
+                    }
                 if(peer_route){
                     ++work.index;++work.reject_peer_route;work.reset_candidate();continue;
                 }

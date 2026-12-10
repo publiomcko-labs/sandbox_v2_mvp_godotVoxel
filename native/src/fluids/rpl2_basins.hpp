@@ -76,6 +76,9 @@ struct Basin {
     double conditional_external_sill_m=std::numeric_limits<double>::infinity();
     // Full connected certificate reserved against every other owner.
     bool g21_full_storage_reserved=false;
+    // Revisioned physical crest found before a publishable mouth. It
+    // limits NEW admissions only, not existing mass or geometric C(h).
+    double g21_pending_external_sill_m=std::numeric_limits<double>::infinity();
 };
 // Keep the geometric curve for real remap/discharge. The arrival
 // limit is the lowest physical sill, not the last certified knot.
@@ -93,9 +96,38 @@ inline Litres g21_retention_limit(const Basin& basin,const Reservoir& owner){
     const double sill=g21_effective_sill_m(basin);
     return std::isfinite(sill)?owner.capacity.volume_at(sill):owner.capacity.maximum();
 }
-// The crest determines discharge, not the amount of exclusive storage.
+// Full exclusive geometry remains available for remap and existing mass.
 inline Litres g21_storage_limit(const Basin& basin,const Reservoir& owner){
     return basin.g21_full_storage_reserved?owner.capacity.maximum():g21_retention_limit(basin,owner);
+}
+// R9-C1: an accepted anonymous downhill control is not storage merely
+// because the upper clearance is reserved. Before a physical section is
+// measured, admit only to its crest. Once installed, permit a bounded
+// startup surcharge to the measured mouth elevation plus 2.5cm, never
+// to the entire clearance curve. No retroactive mass deletion/remap.
+inline double g21_external_admission_top(const Basin& basin){
+    double top=basin.g21_pending_external_sill_m;
+    for(const auto& p:basin.r14_outlets){
+        if(!p.accepted||!p.receiving_owner.empty()||!std::isfinite(p.sill_m))continue;
+        double at=p.sill_m;
+        if(basin.geometry.physical_sill&&p.flow_area_m2>0&&p.flow_width_m>0&&
+           std::isfinite(p.flow_y)&&p.flow_y>=p.sill_m)
+            at=std::min(p.sill_m+.425,p.flow_y+.025);
+        top=std::min(top,at);
+    }
+    return top;
+}
+inline Litres g21_admission_limit(const Basin& basin,const Reservoir& owner){
+    const double top=g21_external_admission_top(basin);
+    const Litres storage=g21_storage_limit(basin,owner);
+    return std::isfinite(top)?std::min(storage,owner.capacity.volume_at(top)):storage;
+}
+inline double g21_pending_external_crest(const r14::SurveyResult& survey){
+    double sill=std::numeric_limits<double>::infinity();
+    for(const auto& p:survey.candidates)
+        if(p.accepted&&p.receiving_owner.empty()&&std::isfinite(p.sill_m))
+            sill=std::min(sill,p.sill_m);
+    return sill;
 }
 inline const char* g21_capacity_state_name(const Basin& basin,const Reservoir& owner,bool dirty){
     if(dirty)return "EDIT_REMAP_PENDING";
@@ -1771,7 +1803,7 @@ public:
                 }
                 if(unchanged)continue;
             }
-            if(r14_capacity_exhausted(owner.litres,g21_storage_limit(basins_.at(bid),owner)))
+            if(r14_capacity_exhausted(owner.litres,g21_admission_limit(basins_.at(bid),owner)))
                 demanded_owners.emplace(bid,0);
         }
         for(const auto& [bid,parts]:g20_merged_patches_){
@@ -1780,7 +1812,7 @@ public:
                !g20_merged_progress_.contains(bid)||g20_merged_progress_.at(bid).empty())continue;
             const auto& owner=core_.reservoir(bid);
             if(basins_.at(bid).geometry.physical_sill&&!g21_recent_capacity_pressure(bid))continue;
-            if(r14_capacity_exhausted(owner.litres,g21_storage_limit(basins_.at(bid),owner)))demanded_owners.emplace(bid,0);
+            if(r14_capacity_exhausted(owner.litres,g21_admission_limit(basins_.at(bid),owner)))demanded_owners.emplace(bid,0);
         }
         for(const auto& [bid,resume]:g21_spill_resume_)
             if(g21_spill_resume_ready(bid,resume,revision))demanded_owners.emplace(bid,0);
@@ -1982,7 +2014,7 @@ public:
                 const bool internal=(bid==origin_basin && !physical_return&&!topology_internal);
                 if(internal && !strict_inside_parent)continue;
                 const auto& receiver=core_.reservoir(bid);
-                const Litres limit=g21_storage_limit(basin,receiver);
+                const Litres limit=g21_admission_limit(basin,receiver);
                 if(!basin.g20.initialized &&
                    (parcel.position_m.y>receiver.head()+0.5 ||
                     parcel.position_m.y<basin.bottom_m-0.6 ||
@@ -2437,7 +2469,7 @@ public:
                 r14_pending_keys_.insert(key);
                 ++parcel_index;continue;
             }
-            if(g21_storage_limit(basin,reservoir)<=0){
+            if(g21_admission_limit(basin,reservoir)<=0){
                 ++survey_reasons_["g21_zero_retention_pending"];
                 ++parcel_index;continue;
             }
@@ -2445,7 +2477,7 @@ public:
             auto [placed,ok]=basins_.emplace(bid,std::move(basin));
             require(ok,"duplicate discovered basin");
             const Litres first=core_.absorb_at(parcel_index,bid,
-                g21_storage_limit(placed->second,core_.reservoir(bid)));
+                g21_admission_limit(placed->second,core_.reservoir(bid)));
             update_relay_index(parcel,parcel_index,first);
             placed->second.relay_retained_litres=first;
             require(first>0,"certified receiver must absorb physical litres");
@@ -2489,7 +2521,7 @@ public:
             const auto& owner=core_.reservoir(it->first);
             const bool resumed=g21_spill_resume_.contains(it->first)&&
                 g21_spill_resume_ready(it->first,g21_spill_resume_.at(it->first),revision);
-            if(!resumed&&owner.litres<g21_storage_limit(basins_.at(it->first),owner))it=demanded_owners.erase(it);else ++it;
+            if(!resumed&&owner.litres<g21_admission_limit(basins_.at(it->first),owner))it=demanded_owners.erase(it);else ++it;
         }
         // G20.2: no speculative C(h) growth. An unsaturated cold owner
         // retains its proof with ZERO periodic survey or head changes.
@@ -2647,6 +2679,13 @@ public:
             };
             auto survey=progress.tracked(basin.anchor+Vec3{0,.008,0},nullptr,revision,sample,r14_shared_cache_,
                 std::numeric_limits<double>::quiet_NaN(),&owners);
+            // The accepted crest limits incoming water while its mouth
+            // is still being proved. The geometry cursor remains live.
+            // A terminal but not yet published proof must also hold the
+            // limit until installation succeeds.
+            basin.g21_pending_external_sill_m=g21_pending_external_crest(survey);
+            if(std::isfinite(basin.g21_pending_external_sill_m))
+                ++survey_reasons_["g21_r9_pending_external_control:"+bid];
             g20_last_cut_=progress.diagnostic(r14_shared_cache_);
             // The latest search receipt is not the installed owner.
             basin.r14_pending_fronts=survey.pending_fronts;
@@ -3076,6 +3115,8 @@ public:
                 basin.geometry=cert;
                 basin.spill_m=cert.spill_head_m;
                 basin.r14_outlets=survey.candidates;
+                basin.g21_pending_external_sill_m=survey.certified()?
+                    std::numeric_limits<double>::infinity():g21_pending_external_crest(survey);
                 basin.revision=revision;
                 index_certified_basin(basin);
                 if(joint){
@@ -4003,6 +4044,7 @@ private:
         b.r14_pending_fronts=survey.pending_fronts;
         b.r14_sdf_queries=survey.queries;
         b.r14_cache_hits=survey.cache_hits;
+        b.g21_pending_external_sill_m=std::numeric_limits<double>::infinity();
         b.r14_outlets=std::move(survey.candidates);
         b.g20=progress.diagnostic(witness);
         if(retained_remap){
@@ -5242,7 +5284,7 @@ private:
         const bool forward=ra.head()>rb.head();
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         auto& receiver=basins_.at(to.id);
-        const Litres limit=g21_storage_limit(receiver,to);
+        const Litres limit=g21_admission_limit(receiver,to);
         const bool full_physical=receiver.geometry.physical_sill&&to.litres>=limit;
         if(std::abs(ra.head()-rb.head())<=0.002 ||
            (!full_physical&&r14::g20_equalization_limit(from,to)==0)){
@@ -5654,7 +5696,7 @@ private:
         }
         // Retain the historical drowned-control continuation. The new
         // investigation-only mode needs real arriving-water pressure.
-        return (found&&all_drowned)||(owner.litres>=g21_storage_limit(b,owner)&&g21_recent_capacity_pressure(id));
+        return (found&&all_drowned)||(owner.litres>=g21_admission_limit(b,owner)&&g21_recent_capacity_pressure(id));
     }
     // Actual known mouth route at a live submerged height, terminating
     // in a certified receiving band. The result grants work, not litres.
@@ -5784,6 +5826,14 @@ private:
                     saved.blocked_heads[other]=core_.reservoir(other).head();
             }
         }};
+        // An anonymous external control is still physically active.
+        // Investigation may continue, but cannot publish new retained
+        // geometry above it simply in response to arrival pressure.
+        // Named-peer continuation retains its separate existing contract.
+        if(!all_drowned&&std::isfinite(g21_external_admission_top(b))){
+            ++survey_reasons_["g21_r9_discharge_before_growth:"+id];
+            reject();return;
+        }
         // A separate search may publish a different genuine exterior at
         // the same measured crest, but never clone the old mouth. Keep
         // all old controls until independent drowning proof.
@@ -5834,6 +5884,8 @@ private:
         b.conditional_mouths.insert(b.outlets.begin(),b.outlets.end());
         for(const auto& [mouth,proof]:saved.verified)b.conditional_proofs[mouth]=proof;
         b.geometry=cert;b.spill_m=cert.spill_head_m;b.r14_outlets=survey.candidates;
+        b.g21_pending_external_sill_m=survey.certified()?
+            std::numeric_limits<double>::infinity():g21_pending_external_crest(survey);
         b.r14_status=survey.status;b.g20=progress.diagnostic(r14_shared_cache_);
         b.publication_block.reset();
         core_.revise_capacity(id,std::move(capacity),rev);index_certified_basin(b);
@@ -6245,7 +6297,7 @@ private:
         const bool forward=link.head_a>link.head_b;
         const auto& from=forward?ra:rb;const auto& to=forward?rb:ra;
         const auto& receiver=forward?b:a;
-        const Litres limit=g21_storage_limit(receiver,to);
+        const Litres limit=g21_admission_limit(receiver,to);
         const bool full=to.litres>=limit;
         if(std::abs(link.head_a-link.head_b)<=g20_head_equalization_m||
            (!full&&r14::g20_equalization_limit(from,to)==0)){
@@ -6731,7 +6783,8 @@ private:
                 if(path==spill_outlet_paths_.end())continue;
                 auto& stamp=g21_adaptive_retry_[mouth_id];
                 if(stamp.observed&&stamp.revision==rev&&stamp.generation==b.surface_generation&&
-                   stamp.pose==old.emission_witness.version&&std::abs(stamp.head-head)<.05&&
+                   stamp.pose==old.emission_witness.version&&
+                   std::abs(stamp.head-head)<((birth_seal||high_mouth)?.01:.05)&&
                    !(stamp.unknown&&tick_%20==0))continue;
                 stamp={rev,b.surface_generation,old.emission_witness.version,head,true,false};
                 Opening pose=old;
