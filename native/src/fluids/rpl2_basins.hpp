@@ -1420,6 +1420,28 @@ public:
     }
     double last_survey_sill_m()const{return last_survey_sill_m_;}
     const std::map<Id,Litres>& received_litres()const{return received_litres_;}
+    // R9-F observation only: bounded receipts of actual retained direct
+    // adaptive emissions. Not used by scheduling, ownership or flow.
+    struct R9FRetentionReceipt {
+        Litres retained=0,outside=0,confirmed=0,terminal_crossed=0;
+        double first_s=0,last_s=0;
+        Vec3 first_position{},last_position{};
+        std::uint64_t revision=0;
+    };
+    const auto& r9f_retention_receipts()const{return r9f_retention_receipts_;}
+    bool r9f_receipts_truncated()const{return r9f_receipts_truncated_;}
+    bool r9f_confirmed_departure(std::uint64_t id)const{return confirmed_departure_.contains(id);}
+    bool r9f_terminal_crossed(const Parcel& p)const{
+        return p.emission_witness.version!=0&&p.emission_witness.revision==p.terrain_revision&&
+            g21_crossed_pose(p.emission_witness,p.position_m,p.half_axes_m);
+    }
+    bool r9f_source_outside(const Parcel& p)const{
+        const auto o=core_.openings().find(p.source_opening);
+        if(o==core_.openings().end())return false;
+        const auto b=basins_.find(o->second.geometry.source);
+        return b!=basins_.end()&&b->second.revision==p.terrain_revision&&
+            !dirty_basins_.contains(b->first)&&!inside_connected(b->second,p.position_m,1.0);
+    }
     const std::map<Id,std::map<Id,Litres>>& received_from_outlet()const{return received_from_outlet_;}
     const std::map<Id,Litres>& r14_internal_mouth_litres()const{
         return r14_uncrossed_litres_;
@@ -2072,6 +2094,7 @@ public:
                         ++survey_reasons_["g21_retired_internal_arrival"];
                     }else{
                         record_arrival(bid,receipt);
+                        r9f_record_retention(bid,receipt);
                         if(bid==origin_basin&&physical_return){
                             g21_return_pending_.insert(parcel.source_opening);
                             ++survey_reasons_["g21_external_return_investigation"];
@@ -2484,6 +2507,7 @@ public:
             Parcel receipt=parcel;
             receipt.litres=first;
             record_arrival(bid,receipt);
+            r9f_record_retention(bid,receipt);
             erased=first==parcel.litres;
             ++survey_reasons_["certified_formed"];
             ++result.formed;++result.absorbed;
@@ -5570,6 +5594,28 @@ private:
         // completed job immediately. No unrelated owners are inspected.
         g21_schedule_remap(id);
     }
+    void r9f_record_retention(const Id& destination,const Parcel& p){
+        if(!p.emission_witness.adaptive||p.relay_hops!=0||
+           !p.relay_origin_opening.empty()||!p.relay_origin_owner.empty()||
+           p.emission_witness.revision!=p.terrain_revision||p.litres<=0)return;
+        const auto o=core_.openings().find(p.source_opening);
+        if(o==core_.openings().end()||o->second.geometry.source==destination)return;
+        const auto key=std::make_tuple(o->second.geometry.source,p.source_opening,
+            destination,p.emission_witness.version,p.terrain_revision);
+        if(!r9f_retention_receipts_.contains(key)&&r9f_retention_receipts_.size()>=1024){
+            r9f_receipts_truncated_=true;return;
+        }
+        auto& receipt=r9f_retention_receipts_[key];
+        if(receipt.retained==0){
+            receipt.first_s=simulated_seconds_;receipt.first_position=p.position_m;
+            receipt.revision=p.terrain_revision;
+        }
+        receipt.last_s=simulated_seconds_;receipt.last_position=p.position_m;
+        receipt.retained=add_exact(receipt.retained,p.litres);
+        if(r9f_source_outside(p))receipt.outside=add_exact(receipt.outside,p.litres);
+        if(r9f_confirmed_departure(p.id))receipt.confirmed=add_exact(receipt.confirmed,p.litres);
+        if(r9f_terminal_crossed(p))receipt.terminal_crossed=add_exact(receipt.terminal_crossed,p.litres);
+    }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);
         received_litres_[basin]=add_exact(received_litres_[basin],parcel.litres);
@@ -7474,6 +7520,8 @@ private:
     std::set<Id> g20_merged_exhausted_;
     std::map<Id,std::vector<Basin>> retired_basins_;
     std::set<std::uint64_t> confirmed_departure_;
+    std::map<std::tuple<Id,Id,Id,std::uint64_t,std::uint64_t>,R9FRetentionReceipt> r9f_retention_receipts_;
+    bool r9f_receipts_truncated_=false;
     std::uint64_t next_emission_pose_=1;
     std::map<Id,Litres> g21_pose_internal_litres_;
     struct G21AdaptiveRetry {
