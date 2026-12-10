@@ -19,6 +19,8 @@ var series:FileAccess
 var last_row:Dictionary={}
 var start_row:Dictionary={}
 var latest_search_sim:float=0.0
+# R9-D: bounded observational footprint receipts, never hydraulic authority.
+var r9d_surface_stamps:Dictionary={}
 
 func _folder()->String:
     return OS.get_environment("RPL2_DIAGNOSTIC_ROOT")
@@ -274,6 +276,9 @@ func _pair_owner(b:Dictionary)->Dictionary:
         "relay_litres":b.get("relay_litres"),"retained_litres":b.get("relay_retained_litres"),
         "relay_attempts":b.get("relay_attempts"),"relay_sdf_queries":b.get("relay_sdf_queries"),
         "sill_m":b.get("g21_effective_external_sill_m"),"dirty":b.get("geometry_dirty"),
+        "physical_sill_capacity_litres":b.get("g20_physical_sill_capacity_litres"),
+        "above_crest_litres":b.get("g21_above_crest_litres"),"full_storage_reserved":b.get("g21_full_storage_reserved"),
+        "operational_reached":b.get("g20_capacity_operational_reached"),"formation_sim_s":b.get("g20_formation_sim_s"),
         "revision":b.get("revision"),"generation":b.get("surface_generation"),
         "cut":b.get("g20_cut",{}),"independent_investigation":b.get("g21_independent_investigation",{}),
         "sill_candidates":b.get("r14_sill_candidates",[])}
@@ -308,7 +313,10 @@ func _pair_snapshot(s:Dictionary,target:Dictionary)->Dictionary:
             if from.has(route):
                 arrivals[route]=int(from[route])
         owners.append({"id":b.get("id"),"center":b.get("center"),"head_m":b.get("head_m"),
-            "litres":b.get("litres"),"received_from_pair":arrivals})
+            "litres":b.get("litres"),"received_from_pair":arrivals,
+            "formation_sim_s":b.get("g20_formation_sim_s"),"revision":b.get("revision"),
+            "generation":b.get("surface_generation"),"dirty":b.get("geometry_dirty"),
+            "floor_m":b.get("g20_cut",{}).get("floor_m")})
     var mobile:Dictionary={}
     for p:Dictionary in s.get("parcels",[]):
         var route:String=String(p.get("source_opening",""))
@@ -398,6 +406,27 @@ func _row(s:Dictionary,owner:Dictionary,phase:String)->Dictionary:
 
 func _sample(s:Dictionary,owner:Dictionary,phase:String)->void:
     last_row=_row(s,owner,phase)
+    # Query only B/C and actual recipients, on sampled generation/head changes.
+    # Native API caps the surface at 4096 cells; a truncated receipt is not a full domain proof.
+    var pair:Dictionary=last_row.get("pair",{})
+    var roles:Dictionary={}
+    for role:String in ["B","C"]:
+        var b:Dictionary=pair.get(role,{})
+        if not b.is_empty():
+            roles[String(b.get("id",""))]=role
+    var receipts:Array=[]
+    for b:Dictionary in pair.get("owner_arrivals",[]):
+        var id:String=String(b.get("id",""))
+        if id.is_empty() or (not roles.has(id) and b.get("received_from_pair",{}).is_empty()):
+            continue
+        var stamp:Array=[b.get("revision"),b.get("generation"),b.get("head_m"),b.get("dirty")]
+        if r9d_surface_stamps.get(id,[])==stamp:
+            continue
+        r9d_surface_stamps[id]=stamp
+        # Quantized generation changes are recorded without another simulation tick.
+        var footprint:Dictionary=runtime.session.rpl3_surface_cells(id)
+        receipts.append({"owner":id,"role":roles.get(id,"recipient"),"stamp":stamp,"footprint":footprint})
+    last_row["r9d_surface_receipts"]=receipts
     if start_row.is_empty():
         start_row=last_row.duplicate(true)
     if series!=null:
