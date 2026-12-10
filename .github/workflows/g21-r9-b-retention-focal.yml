@@ -1,4 +1,5 @@
 name: G21 R9-B retention isolation focal
+# R9-B2: repeat both compilers with the new vertical peer-band proof.
 on:
   push:
     branches: [exp/v3-reservoir-parcels]

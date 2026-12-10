@@ -607,6 +607,94 @@ inline CutVerdict g20_debt(const RevisionCache& cache){
 }
 
 // Physical-open evidence requires a rock rise on a connected route AND
+// R9-B2: a complete cut can disprove an XZ-only veto when the actual
+// vertical bands have no possible route to a physical peer outside the
+// retained prefix. Six-neighbour adjacency is an OVERAPPROXIMATION:
+// even edges not proved free are considered connected. Missing graph,
+// unknown/stale contact or work limit preserves the legacy XZ veto.
+struct G21PeerBandGuard {
+    std::set<DomainCell> blocked;
+    bool ready=false;
+    std::size_t work=0;
+    void prepare(const G20Flood& trial,const G20Flood& closed){
+        *this=G21PeerBandGuard{};
+        if(!trial.done||trial.levels.empty()||trial.spacing<=0||
+           trial.node_count()>262144||trial.owner_frontier.size()>4096)return;
+        constexpr std::size_t limit=262144;
+        std::deque<DomainCell> queue;
+        auto mark=[&](DomainCell c){
+            if(blocked.insert(c).second&&trial.contains_cell(c)&&!closed.contains_cell(c))
+                queue.push_back(c);
+        };
+        auto halo=[&](DomainCell c){
+            for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz){
+                if(++work>limit)return false;
+                mark({c.x+dx,c.y,c.z+dz});
+            }
+            return true;
+        };
+        std::set<DomainCell> traced;
+        for(const auto& face:trial.owner_frontier){
+            const auto& hit=face.receipt;
+            if(hit.logical_partition)continue;
+            // No narrowing for unusable or geometrically unresolved faces.
+            if(!face.known_connection||!hit.usable||!hit.target.finite()||
+               !std::isfinite(hit.low)||!std::isfinite(hit.high)||hit.high<=hit.low)return;
+            if(!halo(face.edge.first)||!halo(face.edge.second))return;
+            const int x=static_cast<int>(std::llround((hit.target.x-trial.anchor.x)/trial.spacing));
+            const int z=static_cast<int>(std::llround((hit.target.z-trial.anchor.z)/trial.spacing));
+            for(std::size_t i=0;i<trial.levels.size();++i){
+                if(++work>limit)return;
+                const double low=trial.bottom+(i?trial.levels[i-1]:0)*.01;
+                const double high=trial.bottom+trial.levels[i]*.01;
+                if(std::min(high,hit.high)>std::max(low,hit.low)+1e-7||
+                   (hit.target.y>=low-1e-7&&hit.target.y<=high+1e-7))
+                    if(!halo({x,static_cast<int>(i),z}))return;
+            }
+            auto c=face.edge.first;
+            while(traced.insert(c).second){
+                if(!halo(c))return;
+                if(closed.contains_cell(c))break;
+                const auto parent=trial.parent_of(c);
+                if(!parent||!trial.contains_cell(*parent))return;
+                c=*parent;
+            }
+        }
+        // Unresolved horizontal continuations can hide alternate routes
+        // into a peer. Mark their new components as ambiguous too.
+        for(const auto& edge:trial.frontier)if(!halo(edge.first))return;
+        constexpr std::array<DomainCell,6> dirs={DomainCell{1,0,0},DomainCell{-1,0,0},
+            DomainCell{0,1,0},DomainCell{0,-1,0},DomainCell{0,0,1},DomainCell{0,0,-1}};
+        while(!queue.empty()){
+            const auto c=queue.front();queue.pop_front();
+            for(const auto& d:dirs){
+                if(++work>limit)return;
+                const DomainCell n{c.x+d.x,c.y+d.y,c.z+d.z};
+                if(trial.contains_cell(n)&&!closed.contains_cell(n))mark(n);
+            }
+        }
+        ready=true;
+    }
+    bool independent(DomainCell c)const{return ready&&!blocked.contains(c);}
+    bool independent_at(const G20Flood& flood,Vec3 p)const{
+        if(!ready||!p.finite())return false;
+        const int x=static_cast<int>(std::llround((p.x-flood.anchor.x)/flood.spacing));
+        const int z=static_cast<int>(std::llround((p.z-flood.anchor.z)/flood.spacing));
+        const double cm=(p.y-flood.bottom+g20_cut_margin)*100.0;
+        const auto it=std::lower_bound(flood.levels.begin(),flood.levels.end(),cm-1e-6);
+        if(it==flood.levels.end()||cm<0)return false;
+        const int y=static_cast<int>(it-flood.levels.begin());
+        const DomainCell c{x,y,z};
+        if(!flood.contains_cell(c)||blocked.contains(c))return false;
+        // Conservative near-band-boundary guard on the densified route.
+        if(y>0&&cm-flood.levels[static_cast<std::size_t>(y-1)]<=2.5&&
+           blocked.contains({x,y-1,z}))return false;
+        if(y+1<static_cast<int>(flood.levels.size())&&*it-cm<=2.5&&
+           blocked.contains({x,y+1,z}))return false;
+        return true;
+    }
+};
+
 // a measured downhill exterior. A rectangle crossing alone never narrows
 // the bracket. All route points are at or below this trial cut.
 template<class Sampler>
@@ -614,7 +702,8 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
         std::uint64_t rev,Sampler&& sdf,RevisionCache& cache,double min_sill=-std::numeric_limits<double>::infinity(),
         bool prioritize_descent=false,
         std::vector<std::pair<DomainCell,DomainCell>>* internal_edges=nullptr,
-        const std::set<std::pair<int,int>>* peer_columns=nullptr){
+        const std::set<std::pair<int,int>>* peer_columns=nullptr,
+        const G21PeerBandGuard* band_guard=nullptr){
     // Internal edges are a separate proof queue, never radius/frontier
     // admissions. Every point comes from the actual connected trial.
     const bool internal=internal_edges!=nullptr;
@@ -772,7 +861,8 @@ std::optional<G20PhysicalPath> g20_exterior(G20Flood& flood,G20Exterior& work,
                     const auto& at=work.path[i];
                     const int x=static_cast<int>(std::llround((at.x-flood.anchor.x)/flood.spacing));
                     const int z=static_cast<int>(std::llround((at.z-flood.anchor.z)/flood.spacing));
-                    if(peer_columns->contains({x,z})){peer_route=true;break;}
+                    if(peer_columns->contains({x,z})&&
+                       (!band_guard||!band_guard->independent_at(flood,at))){peer_route=true;break;}
                 }
                 if(peer_route){
                     ++work.index;++work.reject_peer_route;work.reset_candidate();continue;
@@ -1090,11 +1180,14 @@ struct G21InternalDropWork {
     std::vector<std::pair<DomainCell,DomainCell>> edges;
     G20Exterior profile;
     std::set<Column> peer_columns;
+    G21PeerBandGuard peer_bands;
+    std::size_t band_recovered=0;
     std::size_t nodes=0,prefix=0,contacts=0,rejected_peer_branches=0;
     std::size_t newly_lower_existing_columns=0;
     // An excluded candidate is not a proof of closed retention.
     bool retention_ambiguous()const{
-        return allow_mixed&&mixed&&(guard_limited||rejected_peer_branches>0||profile.reject_peer_route>0);
+        return allow_mixed&&mixed&&(guard_limited||rejected_peer_branches>0||profile.reject_peer_route>0||
+            (band_recovered>0&&profile.accepted==0));
     }
     bool prepared=false,mixed=false,guard_limited=false,allow_mixed=false;
     void prepare(const G20Flood& trial,const G20Flood& closed,bool installed_independent=false){
@@ -1117,7 +1210,7 @@ struct G21InternalDropWork {
         std::set<Column> old_columns,low_new;
         for(const auto& c:closed.all_cells())old_columns.emplace(c.x,c.z);
         const auto cells=trial.all_cells();
-        std::map<Column,DomainCell> upper,lower_existing;
+        std::map<Column,DomainCell> upper,lower_new,lower_existing;
         for(const auto& c:cells){
             const Column key{c.x,c.z};
             // XZ membership is not 3D retention: an upper passage can
@@ -1131,8 +1224,11 @@ struct G21InternalDropWork {
                 }
                 continue;
             }
-            if(static_cast<std::size_t>(c.y)<prefix&&trial.world(c).y<=prior_top-.05)
+            if(static_cast<std::size_t>(c.y)<prefix&&trial.world(c).y<=prior_top-.05){
                 low_new.insert(key);
+                const auto it=lower_new.find(key);
+                if(it==lower_new.end()||c.y<it->second.y)lower_new.insert_or_assign(key,c);
+            }
             auto it=upper.find(key);
             if(it==upper.end()||c.y>it->second.y)upper.insert_or_assign(key,c);
         }
@@ -1188,13 +1284,20 @@ struct G21InternalDropWork {
                 }
             }
             peer_columns.insert(blocked.begin(),blocked.end());
+            peer_bands.prepare(trial,closed);
         }
         // Profile a genuinely new lower pocket, never a frontier edge as
         // a sill. In mixed cuts its projected downstream component must
         // be independent of every known physical owner contact.
         for(const auto& key:low_new){
-            if(mixed&&peer_columns.contains(key)){++rejected_peer_branches;continue;}
-            const auto cell=upper.at(key);
+            auto cell=upper.at(key);
+            if(mixed&&peer_columns.contains(key)){
+                // Recover only a genuine lower endpoint with a disjoint
+                // 3D component; the complete suffix is checked again.
+                cell=lower_new.at(key);
+                if(!peer_bands.independent(cell)){++rejected_peer_branches;continue;}
+                ++band_recovered;
+            }
             const auto parent=trial.parent_of(cell);
             if(parent)edges.emplace_back(*parent,cell);
         }
@@ -1204,7 +1307,10 @@ struct G21InternalDropWork {
         // peer exclusion remain mandatory; no ownership is granted here.
         for(const auto& [key,cell]:lower_existing){
             ++newly_lower_existing_columns;
-            if(mixed&&peer_columns.contains(key)){++rejected_peer_branches;continue;}
+            if(mixed&&peer_columns.contains(key)){
+                if(!peer_bands.independent(cell)){++rejected_peer_branches;continue;}
+                ++band_recovered;
+            }
             const auto parent=trial.parent_of(cell);
             if(parent)edges.emplace_back(*parent,cell);
         }
@@ -1389,7 +1495,7 @@ struct G20Geometry {
             if(!path&&open_internal_drop.pending())
                 path=g20_exterior(open_trial,open_internal_drop.profile,rev,sdf,cache,
                     closed.bottom+search.retained_cm()*.01-.005,true,&open_internal_drop.edges,
-                    &open_internal_drop.peer_columns);
+                    &open_internal_drop.peer_columns,&open_internal_drop.peer_bands);
         }
         if(path){
             const auto& e=path->saddle;
@@ -1487,7 +1593,7 @@ struct G20Geometry {
             if(internal_drop.pending()){
                 auto proved=g20_exterior(trial,internal_drop.profile,rev,sdf,cache,
                     closed.bottom+search.retained_cm()*.01-.005,true,&internal_drop.edges,
-                    &internal_drop.peer_columns);
+                    &internal_drop.peer_columns,&internal_drop.peer_bands);
                 if(proved){
                     opening=std::move(proved);
                     open_paths={*opening};certified_mouths.clear();open_paths_complete=false;

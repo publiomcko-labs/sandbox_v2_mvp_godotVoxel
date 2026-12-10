@@ -170,9 +170,65 @@ static void existing_column_lower_band(){
     assert(!work.retention_ambiguous());
     std::cout<<"G21_R9_EXISTING_XZ_LOWER_BAND_PASS\n";
 }
+static void band_guard_terrain(){
+    auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
+        if(rev!=7)return std::nullopt;
+        const double walls=std::min({p.x+1.0,3.0-p.x,.60-std::abs(p.z)});
+        const double main=std::min({p.x+.95,.20-p.x,p.y,.80-p.y});
+        const double under=std::min({p.x+.1,p.y,.16-p.y});
+        const double ridge=.22+.18*std::max(0.0,1.0-std::abs(p.x-.75)/.40);
+        const double upper=std::min({p.x-.05,p.y-ridge,.70-p.y});
+        return std::min(walls,std::max({main,under,upper}));
+    };
+    const G20OwnerQuery owners=[](Vec3 p,double low,double high,double spacing){
+        std::vector<G20OwnerBoundary> out;
+        if(p.x+spacing*.5>1.50&&high<=.16)
+            out.push_back({"below",7,1,{p.x,p.y,p.z},low,high,.14,0,.16,true,true,false});
+        return out;
+    };
+    RevisionCache cache(7);
+    auto flood=[&](int cm){
+        G20Flood f;f.anchor={0,0,0};f.bottom=0;f.extend(40);
+        if(cm>40)f.extend(cm);
+        for(int i=0;i<3000&&!f.done;++i){cache.next_frame(1800);f.advance(7,sdf,cache,280,&owners);}
+        assert(f.done&&!cache.pending_unknown()&&!f.owner_frontier.empty());
+        return f;
+    };
+    auto closed=flood(40),trial=flood(50);
+    G21InternalDropWork work;work.prepare(trial,closed,true);
+    std::cout<<"G21_R9_B2_BANDS nodes="<<trial.node_count()<<" contacts="<<trial.owner_frontier.size()
+        <<" projected="<<work.peer_columns.size()<<" recovered="<<work.band_recovered
+        <<" ready="<<work.peer_bands.ready<<" rejected="<<work.rejected_peer_branches<<"\n";
+    assert(work.mixed&&work.peer_bands.ready&&work.band_recovered>0);
+    assert(work.peer_columns.contains({3,0}));
+    // A real SDF route to a lower endpoint above the separated peer;
+    // not merely matching horizontal coordinates.
+    bool proved=false;
+    for(int i=0;i<3000&&work.pending();++i){
+        cache.next_frame(1800);
+        auto path=g20_exterior(trial,work.profile,7,sdf,cache,.395,true,&work.edges,&work.peer_columns,&work.peer_bands);
+        if(path&&std::abs(path->proof.sill_m-.4)<.015&&!path->receiving_owner){
+            proved=true;break;
+        }
+    }
+    assert(proved);
+    // All projected candidates revert to the old guard on uncertain contact.
+    for(auto& face:trial.owner_frontier)face.receipt.usable=false;
+    G21InternalDropWork uncertain;uncertain.prepare(trial,closed,true);
+    assert(!uncertain.peer_bands.ready&&uncertain.band_recovered==0);
+    assert(uncertain.retention_ambiguous());
+    // Conservative graph adjacency must detect alternate routes beyond
+    // the BFS parent tree. Inject a bridge only in this negative graph test.
+    for(auto& face:trial.owner_frontier)face.receipt.usable=true;
+    for(int y=0;y<static_cast<int>(trial.levels.size());++y)trial.insert_cell({3,y,0});
+    G21PeerBandGuard blocked;blocked.prepare(trial,closed);
+    assert(blocked.ready&&!blocked.independent({3,3,0}));
+    std::cout<<"G21_R9_B2_VERTICAL_PEER_ISOLATION_PASS\n";
+}
 int main(){
     std::cout<<std::unitbuf;
     existing_column_lower_band();
+    band_guard_terrain();
     for(int mode:{0,1,2,3})if(!run(mode))return 1;
     if(!run(0,true))return 1;
     std::cout<<"G21_R8_LOGICAL_FRONTIER_DROP_PASS\n";

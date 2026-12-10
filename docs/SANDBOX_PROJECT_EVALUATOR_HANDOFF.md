@@ -1,3 +1,9 @@
+## G21.1-R9-B2 — candidato: prova de ramo por bandas 3D
+
+- Baseline fc2c64f7a679a18a8d93b74818d0165b07115e3d; B1 focal nos dois compiladores aprovado. [Relatório](diagnostics/G21_R9_B2_VERTICAL_BRANCH.md).
+- Prova adicional conservativa para veto XZ: bandas físicas do peer, prefixo por célula, propagação 6-vizinhos incluindo alternativas e horizontes incertos, orçamento limitado; fallback legado em caso incompleto. Perfil SDF original + guarda por banda no sufixo; não aceita ramo só por diferença Y. Novo focal SDF sobreposto e negativo de grafo. Não modifica fronteira R8, água ou intake.
+- Focais disparados por push, Core/estrutural completos adiados com marcador existente. Resultado pendente; corrigir automaticamente primeira falha causal. R9-B2 em andamento; R9-C e R9-D pendentes. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B1 — PASS focal GCC/MSVC; R9-B2 pendente
 
 - HEAD observado 36edeb6aca9d6296fa6ca55a08bafb5a26166871. [Action de recuperação 48446080774](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48446080774) SUCCESS, GCC 148809952118 PASS, checkout Git 2.55.0.windows.3, SHA funcional exato cc9aa68e8a5c4966267525b458ce8e9290144d8b. MSVC de recuperação 148809953314 SKIPPED deliberado; evidência anterior MSVC 148803349919 PASS no mesmo SHA. Quatro executáveis aprovados em ambos. Aviso cache tar/gzip não bloqueante. Nenhuma Action ativa.
