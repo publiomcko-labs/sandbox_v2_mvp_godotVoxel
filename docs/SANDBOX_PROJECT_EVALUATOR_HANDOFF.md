@@ -2,6 +2,7 @@
 
 - Baseline HEAD c6464bb8072f76070f9a55076bb5790023baee50; 11/11 jobs da instrumentação aprovados. Novo focal reutiliza runtime R8 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5, Native 16342473138, raw 16341134472 e fixture rev37. Nenhum header/runtime alterado. [Plano e limites](diagnostics/G21_R9_A_SPATIAL_FOCAL.md).
 - Terreno headless com 37 edits sem ticks, testemunhas de piso das duas rotas, nascimento isolado, grafo regional 3D por bandas/alturas. Não representa owners históricos; atribuição da caverna/AABB permanece aberta. Workflow `.github/workflows/g21-r9-a-spatial-focal.yml` acionado por push. Resultado pendente.
+- Action [48442761106](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48442761106), job 148798478426, SHA 1d0b1660484f23b963566eb0b912a559e1dc7f01; último estado in_progress (Rebuild local authoritative SDF headless (no hydraulic ticks)). Série histórica: 244 rejeições peer antes/durante salto 163297→288835 L aos 443.90s, +47541 L armazenados até 445.90s; não localiza colunas rejeitadas nem comprova causalidade AABB. Complemento no relatório.
 - Próxima ação: conferir Action/artefato, analisar guardas e recibos espaciais; completar R9-A antes de alterar R9-B/C. Sem Native novo, replay prolongado, promoção do pin ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
 
 ## G21.1-R9-A — reconstrução e instrumentação inicial
