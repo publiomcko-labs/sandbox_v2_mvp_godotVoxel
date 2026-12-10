@@ -6942,10 +6942,31 @@ private:
         // One bounded investigation per tick: internal return, a pose
         // overtaken by its owner, or a specifically diagnosed birth seal/
         // high mouth. Other seals are not reopened by this mechanism.
-        for(const auto& [id,b]:basins_){
+        // R9-E4: round-robin over the existing owner/outlet order.
+        // No new global work list: begin just after the last serviced mouth,
+        // wrap once, and still execute at most one investigation per tick.
+        const Id resume_owner=g21_adaptive_last_owner_;
+        std::size_t resume_index=0;
+        if(const auto it=basins_.find(resume_owner);it!=basins_.end()){
+            const auto pos=std::find(it->second.outlets.begin(),it->second.outlets.end(),
+                g21_adaptive_last_mouth_);
+            if(pos!=it->second.outlets.end())
+                resume_index=static_cast<std::size_t>(pos-it->second.outlets.begin())+1;
+        }
+        for(int pass=0;pass<2;++pass){
+        const auto first=pass==0?basins_.lower_bound(resume_owner):basins_.begin();
+        const auto last=pass==0?basins_.end():basins_.upper_bound(resume_owner);
+        for(auto owner_it=first;owner_it!=last;++owner_it){
+            const auto& [id,b]=*owner_it;
             if(dirty_basins_.contains(id)||!b.g21_full_storage_reserved||b.revision!=rev)continue;
             const double head=core_.reservoir(id).head();
-            for(const auto& mouth_id:b.outlets){
+            const std::size_t start=pass==0&&id==resume_owner?resume_index:0;
+            const std::size_t stop=pass==1&&id==resume_owner?resume_index:b.outlets.size();
+            for(std::size_t slot=start;slot<stop;++slot){
+                const auto& mouth_id=b.outlets[slot];
+                auto serviced=[&](){
+                    g21_adaptive_last_owner_=id;g21_adaptive_last_mouth_=mouth_id;
+                };
                 const auto& stored=core_.opening(mouth_id);const auto old=stored.geometry;
                 const bool internal=r14_uncrossed_invalid_.contains(mouth_id);
                 const bool birth_seal=stored.state==OutletState::Sealed&&stored.seal_reason=="CORE_BIRTH_SOLID";
@@ -6962,6 +6983,7 @@ private:
                     auto& retry_tick=g21_wet_birth_retry_tick_[mouth_id];
                     if(tick_<retry_tick)continue;
                     retry_tick=tick_+20;
+                    serviced();
                     const auto proof=g21_recover_birth_sealed_wet(b,old,path->second,rev,sdf);
                     if(proof==GeometryState::Free){
                         Opening wet=old;wet.particle_route_certified=false;
@@ -7000,11 +7022,13 @@ private:
                 Opening pose=old;
                 GeometryState proof=GeometryState::Solid;
                 if(same&&stamp.upstream_pending){
+                    serviced();
                     proof=g21_try_upstream_pose(b,old,path->second,rev,sdf,pose,stamp);
                     if(stamp.upstream_pending)return;
                     stamp.unknown=stamp.unknown||proof==GeometryState::Unknown;
                 }else{
                     if(same&&!(stamp.unknown&&tick_%20==0))continue;
+                    serviced();
                     stamp=G21AdaptiveRetry{};
                     stamp.revision=rev;stamp.generation=b.surface_generation;
                     stamp.pose=old.emission_witness.version;stamp.head=head;stamp.observed=true;
@@ -7034,6 +7058,7 @@ private:
                 }
                 return;
             }
+        }
         }
     }
     // A late receiver can only be named by a live certified footprint at
@@ -7461,6 +7486,7 @@ private:
         std::vector<std::pair<std::size_t,std::size_t>> upstream_pairs;
     };
     std::map<Id,G21AdaptiveRetry> g21_adaptive_retry_;
+    Id g21_adaptive_last_owner_,g21_adaptive_last_mouth_;
     std::map<Id,std::uint64_t> g21_wet_birth_retry_tick_;
     std::set<Id> r14_uncrossed_invalid_;
     std::set<Id> g21_return_pending_;
