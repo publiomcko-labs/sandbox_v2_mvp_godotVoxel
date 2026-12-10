@@ -1,3 +1,8 @@
+## G21.1-R9-G0/G1 — R2 infraestrutura Git/MSYS2
+
+- Action inicial [48667127480](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667127480), job 149583131288: FAIL antes de checkout por ProgramFiles unbound; setup MSYS2 SUCCESS, sem build/teste/artefato. R1 d231a5f0d64dc050e24d3b34ebc1cf6d7a12065d, [Action 48667608413](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667608413) observada pending, mesma causa potencial. R2 neste commit reaproveita a linha de fallback já aprovada no E4 e protege raiz de cache quando RUNNER_TEMP ausente.
+- Nova Action por push, grupo serial; nenhum gate G0/G1 aprovado. [Relatório](diagnostics/G21_R9G_G0_G1_PILOT.md). Próxima ação: localizar run R2, avaliar logs, recibos e perfil; corrigir automaticamente apenas gate falho, sem campanha longa. Sem alteração de runtime, pin, DFL5 ou outras branches. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — R1 correção preventiva de harness
 
 - Candidato inicial 631193d9f3b45f3c632c6c2e7cab1e8c679662d3; Action [48667127480](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667127480), job 149583131288 em setup na última consulta. Nenhum resultado novo comprovado. R1 neste commit corrige cap de emissão por workload, rampa abaixo do head, controle de flags e configuração local de cache; separa steps G0/G1 e permite campanhas focais futuras por marcador. Runtime, testes oficiais, critérios, pin e DFL5 inalterados. Nova Action disparada por push, serializada no grupo existente.

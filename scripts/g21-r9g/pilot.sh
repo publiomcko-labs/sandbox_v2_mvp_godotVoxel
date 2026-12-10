@@ -7,7 +7,11 @@ test "$actual" = "$EXPECTED_SHA"
 git -c safe.directory="$(pwd -W)" diff --exit-code HEAD --
 printf '%s\n' "$actual" > "$evidence/checkout-sha.txt"
 # Persistent, dedicated local cache; no external compiler-cache service.
-runner_root="$(dirname "$(dirname "$(cygpath -u "$RUNNER_TEMP")")")"
+if [[ -n "${RUNNER_TEMP:-}" ]]; then
+  runner_root="$(dirname "$(dirname "$(cygpath -u "$RUNNER_TEMP")")")"
+else
+  runner_root="$(dirname "$(dirname "$(dirname "$(cygpath -u "$GITHUB_WORKSPACE")")")")"
+fi
 cache="$runner_root/sandbox-r9g-gcc-ccache"
 mkdir -p "$cache"
 export CCACHE_DIR="$(cygpath -m "$cache")"

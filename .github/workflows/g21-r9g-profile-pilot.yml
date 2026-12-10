@@ -25,7 +25,7 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
-          windows_git="$(cygpath -u "$ProgramFiles")/Git/cmd/git.exe"
+          windows_git="$(cygpath -u "${ProgramFiles:-C:\\Program Files}")/Git/cmd/git.exe"
           if [[ -x "$windows_git" ]]; then git_exe="$windows_git"; else git_exe="$(command -v git)"; fi
           version="$("$git_exe" --version)"
           [[ "$version" =~ git\ version\ ([0-9]+)\.([0-9]+) ]]
