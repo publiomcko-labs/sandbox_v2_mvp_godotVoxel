@@ -1,3 +1,8 @@
+## G21.1-R9-C2 — candidato: recuperação inclinada sob baixa carga
+
+- Baseline 2f425d1cbfcae2f01035a4012f9bdd3b58a44a64; C1 focal aprovado. [Relatório](diagnostics/G21_R9_C2_INCLINED_LOW_HEAD.md). Nova pose inclinada local anônima, garganta molhada acima da crista, saída descendente no corredor histórico, SDF/1L/energia/domínio; crédito fracionário preservado; retry no limite da garganta adaptativa. Sem alterar crista ou propriedade.
+- Novo focal low-head com SDF/teto inclinado e alimentação FixedHead real, exige intake, débito, partícula exterior, admissão limitada e ledger. C1/B2/R8/C2 formação e micro mantidos. Focais GCC/MSVC, Core/estrutural adiados. C2 IN_PROGRESS, corrigir falhas automaticamente. R9-D integrada única posterior. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-C1 — PASS focal GCC/MSVC; C2 pendente
 
 - HEAD observado bbfc7d426c3de78b01fe4d8715c432e44f4fb47c; candidato d8bce0ac38a09a58741f4c75122e866f07ba87c7. [Focal 48519368947](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48519368947) SUCCESS: GCC 149057754616 e MSVC 149057755017 PASS, cinco executáveis cada. [Adaptive 48519368968](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48519368968) SUCCESS job 149067923315. Três jobs aprovados; nenhum ativo. Core/estrutural 48519368915/48519368961 skipped deliberadamente.

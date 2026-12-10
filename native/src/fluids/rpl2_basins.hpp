@@ -6636,6 +6636,67 @@ private:
                 }
             }
         }
+        // R9-C2: try a local descending birth when no vertical pose fits.
+        // The wet throat stays above the certified crest. The actual
+        // sloped approach and full one-litre body must be known free.
+        if(allow_vertical&&old.downstream_owner.empty()&&head<old.sill_m+.425){
+            const Vec3 horizontal{old.outward.x,0,old.outward.z};
+            const double norm=horizontal.norm();
+            if(norm>1e-8){
+                const Vec3 dir=horizontal*(1./norm);
+                const std::array<double,3> levels={head-.01,head-.025,
+                    old.sill_m+(head-old.sill_m)*.65};
+                const Vec3 origin{old.throat.x,0,old.throat.z};
+                double previous=dot(Vec3{old.exit.x,0,old.exit.z}-origin,dir);
+                for(std::size_t i=start;i<chain.size();++i){
+                    const auto q=point(i);const Vec3 flat{q.x,0,q.z};
+                    const Vec3 delta=flat-origin;
+                    const double along=dot(delta,dir);
+                    // Never shortcut a bend or relocate to a distant end.
+                    if(along>.40||along<previous-.03||
+                       (delta-dir*along).norm()>.025)break;
+                    previous=std::max(previous,along);
+                    if(along<.075)continue;
+                    for(double y:levels){
+                        if(y<=old.sill_m+.025||y>=head){++guards[3];continue;}
+                        const Vec3 throat{old.throat.x,y,old.throat.z};
+                        const Vec3 upstream=throat-dir*.025;
+                        if(!g21_section_band(b,throat,head)||
+                           !g21_section_band(b,upstream,head)){++guards[4];continue;}
+                        for(double grade:{.5,.75,1.0,1.25}){
+                            const Vec3 exit{q.x,y-grade*along,q.z};
+                            if(exit.y<old.sill_m-.30||std::abs(exit.y-old.exit.y)>.40||
+                               (exit-throat).norm()>.50){++guards[3];continue;}
+                            Opening candidate=old;
+                            candidate.throat=throat;candidate.exit=exit;
+                            candidate.outward=normalized_or(exit-throat);
+                            candidate.emission_witness.adaptive=true;
+                            candidate.target_parcel_litres=1;
+                            const auto a=certify_line(upstream,throat,rev,sample);
+                            const auto z=certify_line(throat,exit,rev,sample);
+                            if(a==GeometryState::Unknown||z==GeometryState::Unknown){
+                                ++guards[6];unknown=true;continue;
+                            }
+                            if(a!=GeometryState::Free||z!=GeometryState::Free){
+                                ++guards[5];continue;
+                            }
+                            const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
+                            if(geometry==GeometryState::Unknown){++guards[8];unknown=true;continue;}
+                            if(geometry!=GeometryState::Free){++guards[7];continue;}
+                            const auto p=Core::preview_birth(candidate,1,head,rev);
+                            if(p.position_m.y>head+1e-9||p.energy_head_m>head+1e-9){
+                                ++guards[10];continue;
+                            }
+                            if(g21_birth_overlaps_wet(b,p,head)||
+                               inside_connected(b,p.position_m,.8)){++guards[9];continue;}
+                            ++survey_reasons_["g21_r9_inclined_pose_proved:"+old.id];
+                            repaired=std::move(candidate);return finish(GeometryState::Free);
+                        }
+                    }
+                    if(cache.pending_budget()){++guards[11];return finish(GeometryState::Unknown);}
+                }
+            }
+        }
         for(double y:heights){
             if(y<=old.sill_m+.025||y>head||std::abs(y-old.exit.y)>.35){++guards[3];continue;}
             Vec3 prev{old.exit.x,y,old.exit.z};
@@ -6740,8 +6801,11 @@ private:
                 const auto& stored=core_.opening(mouth_id);const auto old=stored.geometry;
                 const bool internal=r14_uncrossed_invalid_.contains(mouth_id);
                 const bool birth_seal=stored.state==OutletState::Sealed&&stored.seal_reason=="CORE_BIRTH_SOLID";
-                const bool high_mouth=stored.state==OutletState::NoHead&&old.throat.y>head+1e-9&&
-                    head>old.sill_m+.035;
+                const bool adaptive_floor=old.emission_witness.adaptive&&
+                    (stored.state==OutletState::NoHead||stored.state==OutletState::OutOfWater)&&
+                    head<=std::max(old.throat.y,old.exit.y)+.002;
+                const bool high_mouth=((stored.state==OutletState::NoHead&&old.throat.y>head+1e-9)||
+                    adaptive_floor)&&head>old.sill_m+.035;
                 if(!internal&&!old.emission_witness.adaptive&&!birth_seal&&!high_mouth)continue;
                 if(old.terrain_revision!=rev||!old.wet_connection_certified)continue;
                 if(birth_seal&&!internal&&core_.downstream_drowns(old)){
