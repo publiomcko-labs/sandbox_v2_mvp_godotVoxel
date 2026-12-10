@@ -1,3 +1,9 @@
+## G21.1-R9-G0/G1 — piloto CI e perfil focal (2026-12-10)
+
+- Estado IN_PROGRESS / HOLD_ORCHESTRATOR_REVIEW; proprietário autorizou G0/G1. HEAD inicial a7e69fa3a2b9e1b13aa2dd2e532d80bea0efd990, runtime 31f9c29ee7d364015e3baadf583bdc22ecad2033, diff exclusivamente documental. R9-F 48608249352 FAIL preservado. Sem mudança funcional.
+- [Relatório vivo G0/G1](diagnostics/G21_R9G_G0_G1_PILOT.md) inventário real de duração dos 13 jobs e método. Candidato neste commit: novo workflow g21-r9g-profile-pilot.yml, scripts/g21-r9g/pilot.sh e motion_profile.cpp. Cache GCC local 2G, frio/quente, hash de objeto, teste existente em ambos, controles de invalidação; perfil preliminar MotionCore com 512 slots, 3 pares e ledger. Não reutilizar gates sem equivalência; sem campanha integrada.
+- Próxima ação: localizar Action deste candidato, verificar logs/artefato e corrigir automaticamente falha causal, registrar resultados. G0 e G1 não aprovadas; G1 ainda requer instrumentação por fase, integração C2/E4/relay/retention e diagnóstico Native ON/OFF. Não iniciar G2 ou G4, promover pin ou DFL5. Respeitar [plano integral](diagnostics/G21_R9G_DISCHARGE_OPTIMIZATION_PLAN.md) e protocolo §5.1.
+
 ## G21.1-R9-G — otimização de descarga: ponto de retomada vigente (2026-12-10)
 
 - **Estado: PLANO_DOCUMENTADO / HOLD_ORCHESTRATOR_REVIEW.** Branch exclusiva `exp/v3-reservoir-parcels`; HEAD de planejamento `13471d185624a0e15cbf434bf0780f2846c67e77`; runtime da última campanha integrada `31f9c29ee7d364015e3baadf583bdc22ecad2033`. As mudanças posteriores são documentais. Confirmar HEAD, diff e Actions remotos antes de escrever. Este checkpoint substitui as instruções de retomada R9-D abaixo, preservando histórico. Não repetir etapas concluídas.
