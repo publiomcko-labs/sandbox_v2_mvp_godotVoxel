@@ -1,3 +1,8 @@
+## G21.1-R9-B2 — R2 correção do negativo de grafo
+
+- Candidato 5ae7c0f43f18c785f8c6757f7fdbcadbf8a543b6, [Action 48449903092](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48449903092), MSVC 148823144581 FAIL no assert final de bridge, após SDF positivo e fallback indisponível passarem: 129 nós, 6 contatos, 26 colunas projetadas, 15 candidatos recuperados, zero rejeitados, guard ready=1. GCC ainda em curso no momento.
+- O bridge antigo em x3,z0 passava pelas células do prefixo inferior, compartilhamento permitido pelo contrato. Novo negativo injeta bridge lateral x3,z2 inteiramente fora do prefixo, verifica explicitamente a ausência de células antigas e propagação pela adjacência de novo ramo até x3,z0. Sem alterar runtime, sem remover assert da independência negativa. Novo focal disparado por push, gates completos adiados. Corrigir automaticamente se nova falha. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B2 — candidato: prova de ramo por bandas 3D
 
 - Baseline fc2c64f7a679a18a8d93b74818d0165b07115e3d; B1 focal nos dois compiladores aprovado. [Relatório](diagnostics/G21_R9_B2_VERTICAL_BRANCH.md).

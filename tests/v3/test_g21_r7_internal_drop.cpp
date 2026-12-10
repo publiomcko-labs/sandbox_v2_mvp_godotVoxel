@@ -219,10 +219,18 @@ static void band_guard_terrain(){
     assert(uncertain.retention_ambiguous());
     // Conservative graph adjacency must detect alternate routes beyond
     // the BFS parent tree. Inject a bridge only in this negative graph test.
+    // All added cells must be outside the proved prefix: a bridge through
+    // the common retained domain is intentionally NOT a peer suffix.
     for(auto& face:trial.owner_frontier)face.receipt.usable=true;
-    for(int y=0;y<static_cast<int>(trial.levels.size());++y)trial.insert_cell({3,y,0});
+    for(int y=0;y<static_cast<int>(trial.levels.size());++y){
+        assert(!closed.contains_cell({3,y,2}));
+        trial.insert_cell({3,y,2});
+    }
+    assert(trial.contains_cell({3,3,1})&&trial.contains_cell({3,3,0}));
+    assert(!closed.contains_cell({3,3,1})&&!closed.contains_cell({3,3,0}));
     G21PeerBandGuard blocked;blocked.prepare(trial,closed);
-    assert(blocked.ready&&!blocked.independent({3,3,0}));
+    assert(blocked.ready&&!blocked.independent({3,3,2}));
+    assert(!blocked.independent({3,3,1})&&!blocked.independent({3,3,0}));
     std::cout<<"G21_R9_B2_VERTICAL_PEER_ISOLATION_PASS\n";
 }
 int main(){
