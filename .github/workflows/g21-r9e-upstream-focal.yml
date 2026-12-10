@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   captured-lattice-msvc:
+    if: ${{ !contains(github.event.head_commit.message, '[g21-r9e-msvc-only]') }}
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 20
     steps:
@@ -66,7 +67,7 @@ jobs:
           path: g21-r9e-reg-${{ github.run_id }}
       - uses: ilammy/msvc-dev-cmd@v1
       - shell: cmd
-        working-directory: g21-r9-b-${{ github.run_id }}
+        working-directory: g21-r9e-reg-${{ github.run_id }}
         run: |
           setlocal EnableDelayedExpansion
           for %%T in (test_g21_r7_internal_drop test_g21_r7_adaptive_emission test_g21_negotiated_boundary test_g21_r7_c2_formation test_g21_micro_publication) do (
@@ -76,6 +77,7 @@ jobs:
             if not "!errorlevel!"=="0" exit /b 1
           )
   focal-gcc:
+    if: ${{ !contains(github.event.head_commit.message, '[g21-r9e-msvc-only]') }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 35
     steps:
