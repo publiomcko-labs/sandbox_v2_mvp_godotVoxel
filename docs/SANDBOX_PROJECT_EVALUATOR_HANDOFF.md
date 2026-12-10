@@ -1,3 +1,10 @@
+## G21.1-R9-D — Human37 integrado: resultado técnico a avaliar
+
+- [Action 48536626032](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48536626032) / [relatório](diagnostics/G21_HUMAN_PROLONGED_48536626032.md). Runtime 1d3cd00c2d1d55a264ae44be2cefb3232cc17965; identidade e hashes no relatório.
+**Conclusão:** Execução interrompida ou evidência incompleta; preservar último checkpoint.
+**R9-D físico: INCONCLUSIVO_EVIDENCIA_OU_IDENTIDADE.** Correspondências amostradas: [].
+- Verificar todos os jobs e artefatos; revisão espacial da caverna pendente. HOLD_ORCHESTRATOR_REVIEW; teste oficial e pin inalterados.
+
 ## G21.1-R9-D — campanha integrada autorizada / preparação
 
 - HEAD observado na retomada 4d30bb98aeb547558e9520284e443fea6f4fe258; runtime focal aprovado 2a076a481b15fbc1f422c1e0ed766081191a6e0f; focais 48525990234/48525990179 3/3 PASS. Core/estrutural anteriormente adiados. Proprietário autorizou próxima etapa.
