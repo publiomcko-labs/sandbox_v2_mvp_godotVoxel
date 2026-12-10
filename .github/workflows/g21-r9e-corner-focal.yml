@@ -2,7 +2,9 @@ name: G21 R9-E real corner birth diagnostic
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
-    paths: ['.github/workflows/g21-r9e-corner-focal.yml']
+    paths:
+      - '.github/workflows/g21-r9e-corner-focal.yml'
+      - 'scripts/g21-r9e-corner/**'
 permissions:
   contents: read
   actions: read
