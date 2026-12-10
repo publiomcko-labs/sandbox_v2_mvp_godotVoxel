@@ -1,0 +1,111 @@
+name: G21 R9-A spatial terrain focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r9-a-spatial-focal.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  focal-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: r9-focal-${{ github.run_id }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5
+          path: r9-runtime-${{ github.run_id }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpl2-windows-native
+          run-id: 48407479453
+          github-token: ${{ github.token }}
+          path: r9-runtime-${{ github.run_id }}/verified-native
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Extract verified R8 spatial witnesses and compile focal
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Wrong host'}
+          New-Item -ItemType Directory -Force r9-runtime-${{ github.run_id }}/evidence | Out-Null
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16341134472/zip" -OutFile raw.zip
+          uv run --no-project --python 3.12 python r9-focal-${{ github.run_id }}/scripts/g21-r9-spatial/extract.py raw.zip r9-runtime-${{ github.run_id }}/evidence
+          if($LASTEXITCODE -ne 0){throw 'Extract failed'}
+          Set-Location r9-runtime-${{ github.run_id }}
+          Copy-Item ../r9-focal-${{ github.run_id }}/scripts/g21-r9-spatial/terrain.gd godot/tests/g21_r9_spatial_terrain.gd
+          @{runtime='0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5';orchestration=$env:GITHUB_SHA;runner=$env:RUNNER_NAME;raw_artifact=16341134472;native_artifact=16342473138} | ConvertTo-Json | Set-Content evidence/identity.json
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src /I evidence ../r9-focal-${{ github.run_id }}/scripts/g21-r9-spatial/focal.cpp /Fe:evidence/focal.exe
+          if($LASTEXITCODE -ne 0){throw 'Focal compile failed'}
+      - name: Rebuild local authoritative SDF headless (no hydraulic ticks)
+        shell: pwsh
+        working-directory: r9-runtime-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $pin=Get-Content verified-native/native-build-manifest.json -Raw | ConvertFrom-Json
+          if($pin.source_sha -ne '0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5' -or $pin.dll_sha256 -ne '3912EBBFD368D72D253826C27AA0598306EC9EA3FCDFA6B8F5F169B2A93EFF49'){throw 'Native identity mismatch'}
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Force godot/bin,godot/.godot | Out-Null
+          Copy-Item (Join-Path verified-native $dll) $dll
+          Copy-Item verified-native/extension_api.json extension_api.json
+          if((Get-FileHash $dll -Algorithm SHA256).Hash -ne $pin.dll_sha256){throw 'Native hash mismatch'}
+          $prior=Join-Path $env:GITHUB_WORKSPACE '.tools/godot.exe'
+          if((Test-Path $prior) -and (Get-FileHash $prior -Algorithm SHA256).Hash -eq $pin.godot_sha256){
+            New-Item -ItemType Directory -Force .tools | Out-Null
+            Copy-Item $prior .tools/godot.exe
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload
+          }else{./scripts/bootstrap-windows.ps1 -RuntimeOnly}
+          if($pin.godot_sha256 -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3' -or (Get-FileHash .tools/godot.exe -Algorithm SHA256).Hash -ne $pin.godot_sha256){throw 'Engine hash mismatch'}
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          if((git hash-object docs/fixtures/rpl3_human_20261204_rev37_edits.json).Trim() -ne 'b2c72692da9df0f9263993838c07d1080e977727'){throw 'Fixture mismatch'}
+          $env:R9_EVIDENCE=(Resolve-Path evidence).Path
+          $env:V3_WORLD_ROOT=Join-Path $env:R9_EVIDENCE 'worlds'
+          $env:V3_MOD_ROOT=(Resolve-Path examples/v3/mods).Path
+          $env:V3_WORLD_ID='g21_r9_spatial_terrain'
+          $env:V3_WORLD_SEED='20261119'
+          $env:V3_GEOLOGY_PROFILE='earth:temperate'
+          $env:V3_CAVE_PROFILE='karst:natural'
+          $env:V3_CAVE_SPAWN='90,22,20'
+          $env:G20_HALO_DISABLED='0'
+          $env:RPL3_STRESS_SCALE='10'
+          $env:G21_COMPARE_MODE='candidate'
+          $p=Start-Process .tools/godot.exe -ArgumentList @('--headless','--path',('"' +(Resolve-Path godot).Path+'"'),'--script','res://tests/g21_r9_spatial_terrain.gd') -PassThru -RedirectStandardOutput evidence/terrain-stdout.txt -RedirectStandardError evidence/terrain-stderr.txt
+          if(!$p.WaitForExit(420000)){$p.Kill();$p.WaitForExit();$code='TIMEOUT'}else{$code=$p.ExitCode}
+          "headless_exit=$code" | Set-Content evidence/terrain-exit.txt
+          Get-Content evidence/terrain-stdout.txt | Select-Object -Last 15
+          Get-Content evidence/terrain-stderr.txt | Select-Object -Last 15
+          # Preserve nonzero teardown exit; validated complete SDF receipts are evaluated independently.
+      - name: Run production witnesses and bounded 3D sublevel diagnostic
+        if: always()
+        shell: pwsh
+        working-directory: r9-runtime-${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!(Test-Path evidence/focal.exe)){throw 'Focal compile missing'}
+          uv run --no-project --python 3.12 python ../r9-focal-${{ github.run_id }}/scripts/g21-r9-spatial/grid.py evidence
+          if($LASTEXITCODE -ne 0){throw 'Grid conversion failed'}
+          & ./evidence/focal.exe evidence/grid.txt | Tee-Object evidence/trace.txt
+          if($LASTEXITCODE -ne 0){throw 'Focal failed'}
+          Get-ChildItem evidence -File | Get-FileHash -Algorithm SHA256 | Select-Object Hash,Path | ConvertTo-Json | Set-Content evidence/hashes.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9-a-spatial-evidence
+          if-no-files-found: error
+          path: |
+            r9-runtime-${{ github.run_id }}/evidence/*
+            !r9-runtime-${{ github.run_id }}/evidence/worlds/**
+            !r9-runtime-${{ github.run_id }}/evidence/focal.exe

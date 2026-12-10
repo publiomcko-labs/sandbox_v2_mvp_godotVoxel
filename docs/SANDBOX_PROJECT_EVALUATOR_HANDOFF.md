@@ -1,3 +1,9 @@
+## G21.1-R9-A — focal espacial rev37 (candidato)
+
+- Baseline HEAD c6464bb8072f76070f9a55076bb5790023baee50; 11/11 jobs da instrumentação aprovados. Novo focal reutiliza runtime R8 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5, Native 16342473138, raw 16341134472 e fixture rev37. Nenhum header/runtime alterado. [Plano e limites](diagnostics/G21_R9_A_SPATIAL_FOCAL.md).
+- Terreno headless com 37 edits sem ticks, testemunhas de piso das duas rotas, nascimento isolado, grafo regional 3D por bandas/alturas. Não representa owners históricos; atribuição da caverna/AABB permanece aberta. Workflow `.github/workflows/g21-r9-a-spatial-focal.yml` acionado por push. Resultado pendente.
+- Próxima ação: conferir Action/artefato, analisar guardas e recibos espaciais; completar R9-A antes de alterar R9-B/C. Sem Native novo, replay prolongado, promoção do pin ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-A — reconstrução e instrumentação inicial
 
 - Baseline remota confirmada e20535f5a732d22b715653c09edcbe200a77bbd5, runtime 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5; 13/13 jobs R8 verificados. Artefato 16341134472 SHA/CRC verificados, F10 inicial/final inspecionados, 295 linhas rev37.
