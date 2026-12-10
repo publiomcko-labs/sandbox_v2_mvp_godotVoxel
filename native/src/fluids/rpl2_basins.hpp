@@ -6672,14 +6672,21 @@ private:
                             candidate.outward=normalized_or(exit-throat);
                             candidate.emission_witness.adaptive=true;
                             candidate.target_parcel_litres=1;
-                            const auto a=certify_line(upstream,throat,rev,sample);
-                            const auto z=certify_line(throat,exit,rev,sample);
+                            // The short wet approach is an entrance
+                            // segment, not a full parcel transit. Use the
+                            // same Lipschitz clearance bound as Core's
+                            // check_entrance (10mm + half sample spacing).
+                            const double inset=(throat-upstream).norm();
+                            const auto a=known_clear(upstream,.01+inset*.5,rev,sample);
+                            const auto z=known_clear(throat,.01+inset*.5,rev,sample);
                             if(a==GeometryState::Unknown||z==GeometryState::Unknown){
                                 ++guards[6];unknown=true;continue;
                             }
                             if(a!=GeometryState::Free||z!=GeometryState::Free){
                                 ++guards[5];continue;
                             }
+                            // Core separately proves the complete sloped
+                            // entrance and swept full one-litre body.
                             const auto geometry=core_.probe_minimum_birth(candidate,rev,sample);
                             if(geometry==GeometryState::Unknown){++guards[8];unknown=true;continue;}
                             if(geometry!=GeometryState::Free){++guards[7];continue;}

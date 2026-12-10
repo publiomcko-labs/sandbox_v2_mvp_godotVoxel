@@ -1,3 +1,9 @@
+## G21.1-R9-C2 — R2 correção de guarda da garganta
+
+- Baseline 2524a6888605f5910465e078fa217354c9425454; candidato 96d43617ec8236dd6a192e2a6ff5fd2b397cea5f. Actions 48524517049/48524516971 FAIL nos três jobs (149075599515, 149076439458, 149076440067), compilação OK, B2/C1 PASS onde executados; falha idêntica no primeiro assert low pose, boca permaneceu .60, head .53, sem pose adaptativa. Não chegou ao teste de alimentação. Core/estrutural skipped.
+- Causa analítica: certify_line genérico exige .07m + meia amostragem, incompatível com clearance da garganta do cenário (máximo .0583m no ponto x=.44,y=.52). Avaliação numérica independente das fórmulas Core encontra candidato x=.64, throat y=.52, exit y=.27, grade 1.25, margem entrada .00826m, margem corpo .01233m, centro x=.70374,y=.19032 fora da propriedade molhada e veto interior. Não constitui resultado executado do runtime. R2 prova o inset curto com bound Core 10mm+meio segmento; probe_minimum_birth mantém integralmente entrada inclinada e sweep do corpo. Sem alterar SDF, geometria do teste ou asserts. Contadores de guardas adicionados ao focal.
+- Reexecutar somente focais, verificar logs de pose e alimentação, corrigir automaticamente falhas. R9-C2 em andamento. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-C2 — candidato: recuperação inclinada sob baixa carga
 
 - Baseline 2f425d1cbfcae2f01035a4012f9bdd3b58a44a64; C1 focal aprovado. [Relatório](diagnostics/G21_R9_C2_INCLINED_LOW_HEAD.md). Nova pose inclinada local anônima, garganta molhada acima da crista, saída descendente no corredor histórico, SDF/1L/energia/domínio; crédito fracionário preservado; retry no limite da garganta adaptativa. Sem alterar crista ou propriedade.

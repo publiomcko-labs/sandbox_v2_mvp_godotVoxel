@@ -67,6 +67,9 @@ struct G21RuntimeFixture {
         std::cout<<"G21_R9_C2_LOW_POSE old_y="<<o.exit.y<<" head="<<head
             <<" throat="<<pose.throat.x<<","<<pose.throat.y<<" exit="<<pose.exit.x<<","<<pose.exit.y
             <<" outward_y="<<pose.outward.y<<" adaptive="<<pose.emission_witness.adaptive<<"\n";
+        for(const auto& [key,count]:w.survey_reasons())
+            if(key.find("g21_r9_pose_guard_")==0)
+                std::cout<<"G21_R9_C2_GUARD "<<key<<"="<<count<<"\n";
         assert(pose.emission_witness.adaptive&&pose.outward.y<-.1&&pose.target_parcel_litres==1);
         assert(pose.throat.y>pose.sill_m&&pose.throat.y<head&&pose.sill_m==o.sill_m);
         assert(w.core_.probe_minimum_birth(pose,7,sdf)==GeometryState::Free);
