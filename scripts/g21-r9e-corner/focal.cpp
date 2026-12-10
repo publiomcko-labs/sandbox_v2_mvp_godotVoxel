@@ -17,8 +17,8 @@ int main(int argc,char** argv){
     if(argc!=2)return 2;
     std::cout<<std::setprecision(12)<<std::unitbuf;
     std::map<std::tuple<int,int,int>,double> grid;
-    std::ifstream in(argv[1]);int x,y,z;double value;
-    while(in>>x>>y>>z>>value)grid[{x,y,z}]=value;
+    std::ifstream in(argv[1]);int grid_x,grid_y,grid_z;double value;
+    while(in>>grid_x>>grid_y>>grid_z>>value)grid[{grid_x,grid_y,grid_z}]=value;
     if(grid.empty())return 3;
     auto sdf=[&](Vec3 p,std::uint64_t rev)->std::optional<double>{
         if(rev!=37)return std::nullopt;
