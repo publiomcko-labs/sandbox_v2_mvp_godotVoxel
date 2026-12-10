@@ -1330,6 +1330,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             row["confirmed_litres"]=static_cast<int64_t>(receipt.confirmed);
             row["terminal_crossed_litres"]=static_cast<int64_t>(receipt.terminal_crossed);
             row["first_s"]=receipt.first_s;row["last_s"]=receipt.last_s;
+            if(detailed)row["current_domains_disjoint"]=simulation.r9f_disjoint_now(source,destination,revision);
             row["first_position"]=Vector3(receipt.first_position.x,receipt.first_position.y,receipt.first_position.z);
             row["last_position"]=Vector3(receipt.last_position.x,receipt.last_position.y,receipt.last_position.z);
             r9f_retention.push_back(row);
