@@ -126,6 +126,17 @@ static bool mixed_guard(){
     trial.owner_frontier.push_back({{{4,0,0},{5,0,0}},right,true});
     work.prepare(trial,closed,true);
     assert(work.mixed&&!work.guard_limited&&work.edges.empty()&&work.rejected_peer_branches>0);
+    assert(work.retention_ambiguous());
+    // A veto never changes the installed bounds. A smaller cut is a
+    // scheduling action, not a false physical sill or closed verdict.
+    G20Geometry geometry;
+    geometry.search.closed_cm=20;geometry.search.local_cm=20;
+    geometry.search.target_cm=50;geometry.active_cm=50;
+    assert(geometry.refine_ambiguous_retention());
+    assert(geometry.search.target_cm==35&&geometry.search.retained_cm()==20&&geometry.search.open_cm<0);
+    geometry.search.target_cm=21;
+    assert(!geometry.refine_ambiguous_retention()&&geometry.retention_ambiguous);
+    assert(geometry.search.retained_cm()==20&&geometry.search.open_cm<0);
     // UNKNOWN/stale physical contact still prevents anonymous relabeling.
     trial.owner_frontier.back().known_connection=false;
     trial.owner_frontier.back().receipt.usable=false;
@@ -141,8 +152,27 @@ static bool mixed_guard(){
     std::cout<<"G21_R8_MIXED_DROP_BRANCH_GUARD_PASS\n";
     return true;
 }
+static void existing_column_lower_band(){
+    G20Flood closed;closed.levels={10,20,30};
+    closed.insert_cell({0,0,0});
+    closed.insert_cell({0,1,0});closed.set_parent({0,1,0},{0,0,0});
+    closed.insert_cell({0,2,0});closed.set_parent({0,2,0},{0,1,0});
+    closed.insert_cell({1,2,0});closed.set_parent({1,2,0},{0,2,0});
+    G20Flood trial=closed;trial.levels.push_back(50);trial.done=true;
+    trial.insert_cell({1,3,0});trial.set_parent({1,3,0},{1,2,0});
+    // Lower cell in the same XZ column as the retained upper passage.
+    // Graph scaffold tests candidate selection only; the terrain cases
+    // below independently test physical crest and body certification.
+    trial.insert_cell({1,0,0});trial.set_parent({1,0,0},{1,3,0});
+    G21InternalDropWork work;work.prepare(trial,closed,true);
+    assert(work.newly_lower_existing_columns==1&&work.edges.size()==1);
+    assert(g20_same_cell(work.edges.front().second,{1,0,0}));
+    assert(!work.retention_ambiguous());
+    std::cout<<"G21_R9_EXISTING_XZ_LOWER_BAND_PASS\n";
+}
 int main(){
     std::cout<<std::unitbuf;
+    existing_column_lower_band();
     for(int mode:{0,1,2,3})if(!run(mode))return 1;
     if(!run(0,true))return 1;
     std::cout<<"G21_R8_LOGICAL_FRONTIER_DROP_PASS\n";

@@ -1091,6 +1091,11 @@ struct G21InternalDropWork {
     G20Exterior profile;
     std::set<Column> peer_columns;
     std::size_t nodes=0,prefix=0,contacts=0,rejected_peer_branches=0;
+    std::size_t newly_lower_existing_columns=0;
+    // An excluded candidate is not a proof of closed retention.
+    bool retention_ambiguous()const{
+        return allow_mixed&&mixed&&(guard_limited||rejected_peer_branches>0||profile.reject_peer_route>0);
+    }
     bool prepared=false,mixed=false,guard_limited=false,allow_mixed=false;
     void prepare(const G20Flood& trial,const G20Flood& closed,bool installed_independent=false){
         // Only a completed non-joint installed-owner cut may distinguish
@@ -1112,10 +1117,20 @@ struct G21InternalDropWork {
         std::set<Column> old_columns,low_new;
         for(const auto& c:closed.all_cells())old_columns.emplace(c.x,c.z);
         const auto cells=trial.all_cells();
-        std::map<Column,DomainCell> upper;
+        std::map<Column,DomainCell> upper,lower_existing;
         for(const auto& c:cells){
             const Column key{c.x,c.z};
-            if(old_columns.contains(key))continue;
+            // XZ membership is not 3D retention: an upper passage can
+            // reach a previously dry lower band in an old column.
+            if(old_columns.contains(key)){
+                if(!closed.contains_cell(c)&&static_cast<std::size_t>(c.y)<prefix&&
+                   trial.world(c).y<=prior_top-.05){
+                    const auto it=lower_existing.find(key);
+                    if(it==lower_existing.end()||c.y<it->second.y)
+                        lower_existing.insert_or_assign(key,c);
+                }
+                continue;
+            }
             if(static_cast<std::size_t>(c.y)<prefix&&trial.world(c).y<=prior_top-.05)
                 low_new.insert(key);
             auto it=upper.find(key);
@@ -1180,6 +1195,16 @@ struct G21InternalDropWork {
         for(const auto& key:low_new){
             if(mixed&&peer_columns.contains(key)){++rejected_peer_branches;continue;}
             const auto cell=upper.at(key);
+            const auto parent=trial.parent_of(cell);
+            if(parent)edges.emplace_back(*parent,cell);
+        }
+        // Preserve legacy new-column candidates; add a true descending
+        // witness for newly reached lower cells in existing XZ columns.
+        // The parent chain is the actual 3D flood path. Profile SDF and
+        // peer exclusion remain mandatory; no ownership is granted here.
+        for(const auto& [key,cell]:lower_existing){
+            ++newly_lower_existing_columns;
+            if(mixed&&peer_columns.contains(key)){++rejected_peer_branches;continue;}
             const auto parent=trial.parent_of(cell);
             if(parent)edges.emplace_back(*parent,cell);
         }
@@ -1261,6 +1286,22 @@ struct G20Geometry {
     // exterior frontier, or infer a closed basin from an excluded peer.
     std::set<Id> continuation_peers;
     bool continuation_search=false;
+    // Investigation-only ambiguity: never an open/closed hydraulic bound.
+    bool retention_ambiguous=false;
+    std::size_t retention_ambiguity_refinements=0;
+    bool refine_ambiguous_retention(){
+        retention_ambiguous=true;
+        const int gap=search.target_cm-search.retained_cm();
+        if(gap<=1)return false;
+        // Measure the smaller cut from the already proved lower prefix.
+        // Do not update closed/local/open bounds on this rejection.
+        search.target_cm=search.retained_cm()+gap/2;
+        search.frontier_hint_cm=-1;
+        parked_frontier.reset();parked_cm=0;
+        active_cm=0;
+        ++retention_ambiguity_refinements;
+        return true;
+    }
     CutVerdict last=CutVerdict::CpuDebt;
     void initialize(Vec3 anchor,double floor,std::uint64_t rev,double spacing=g20_horizontal_spacing){
         *this=G20Geometry{};initialized=true;revision=rev;
@@ -1301,6 +1342,7 @@ struct G20Geometry {
             retained.state="r14_retained_pending";
         }
         active_cm=0;trial=G20Flood{};search.open_cm=-1;search.owner_cm=-1;
+        retention_ambiguous=false;
         parked_frontier.reset();parked_cm=0;search.frontier_hint_cm=-1;
         search.target_cm=search.retained_cm()+std::max(1,search.increment_cm);
         unresolved_owner.reset();unresolved_witnesses.clear();discard_open_proof();
@@ -1397,6 +1439,7 @@ struct G20Geometry {
         if(search.owner_refined())return CutVerdict::OwnerContact;
         exclusive_checkpoint.reset();
         if(active_cm!=search.target_cm){
+            retention_ambiguous=false;
             active_cm=search.target_cm;volume=G20VolumeCursor{};++trial_starts;
             internal_drop=G21InternalDropWork{};
             if(can_resume_parked()){
@@ -1515,6 +1558,16 @@ struct G20Geometry {
             // distinct from an exterior sill, and UNKNOWN still suspends.
         }
         if(!flooded)return pause(g20_debt(cache));
+        // All alternative exterior probes above have run. A projected
+        // peer veto, profile peer veto, or exhausted mixed proof is not
+        // a closed cut. Keep the old C(h)/footprint; first investigate a
+        // smaller height, then hold the exact 1cm ambiguity until new
+        // revision/peer evidence invalidates this trial. No false sill.
+        if(independent_owner_growth&&internal_drop.retention_ambiguous()){
+            const auto result=pause(CutVerdict::CpuDebt);
+            refine_ambiguous_retention();
+            return result;
+        }
         if(!trial.owner_frontier.empty()){
             if(owner_exterior.index<trial.owner_frontier.size())return pause(g20_debt(cache));
             if(!volume.prepared){

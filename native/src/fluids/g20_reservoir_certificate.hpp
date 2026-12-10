@@ -821,6 +821,7 @@ struct G20RuntimeCertificate {
         }
         if(verdict==CutVerdict::PhysicalOpen)return finish("PENDING_G20_BRACKET");
         if(verdict==CutVerdict::OwnerContact)return finish("PENDING_G21_OWNER_CONTACT");
+        if(geometry.retention_ambiguous)return finish("PENDING_G21_RETENTION_AMBIGUOUS");
         if(geometry.trial.structural_limit)return finish("PENDING_G20_STRUCTURAL_LIMIT");
         if(geometry.trial.migrating)return finish("PENDING_G20_PARTITION_MIGRATION");
         if(cache.pending_budget())return finish("PENDING_BUDGET");

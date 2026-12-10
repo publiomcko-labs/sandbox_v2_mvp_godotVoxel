@@ -1,3 +1,10 @@
+## G21.1-R9-B1 — candidato de isolamento conservativo
+
+- Baseline 8482728a77d9e3c46fb2e5f457a212a9eb749d77, R9-A focal aprovado com limitações. [Relatório R9-B1](diagnostics/G21_R9_B1_RETENTION_ISOLATION.md).
+- Célula inferior nova em coluna XZ antiga entra na investigação de queda. Veto de peer/limite em corte misto independente sem saída positiva não autoriza Closed/LocalPartition; preserva prefixo, refina altura ou mantém PENDING_G21_RETENTION_AMBIGUOUS. Sem relaxar fronteira R8, SDF ou ledger.
+- Focal GCC/MSVC `.github/workflows/g21-r9-b-retention-focal.yml` disparado por push. Marcador [g21-local-campaign] previsto para evitar Core/estrutural longo nesta unidade, não dispensa gates finais.
+- R9-B IN_PROGRESS, ainda não prova separação positiva de ramo 3D nem emissão real. Próxima ação conferir focal e continuar correção B2/C; campanha integrada apenas depois. Pin, demais branches, DFL5 preservados. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-A — focal espacial concluído; R9-B pronta para correção estrutural
 
 - [Action 48442761106](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48442761106), job 148798478426 SUCCESS, SHA 1d0b1660484f23b963566eb0b912a559e1dc7f01, artefato 16352981146 verificado. [Relatório espacial e parecer](diagnostics/G21_R9_A_SPATIAL_FOCAL.md). 37 edits, zero ticks, 8448 cantos SDF conhecidos, 179/179 pisos correspondentes, headless exit 0 (8 erros LOD1/2 registrados). Nenhum runtime novo.
