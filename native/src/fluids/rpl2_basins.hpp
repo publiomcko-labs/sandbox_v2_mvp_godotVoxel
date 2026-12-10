@@ -6756,6 +6756,147 @@ private:
         return finish(unknown?GeometryState::Unknown:GeometryState::Solid);
     }
 
+    // R9-E3: the old mouth may be outside the installed wet lattice.
+    // Re-anchor on the SAME certified path, not on an arbitrary free point.
+    // Build a bounded list of local chords once per stamped search. The
+    // cursor advances even if the admission cap holds the head constant.
+    template<class Sampler,class Retry>
+    GeometryState g21_try_upstream_pose(const Basin& b,const Opening& old,
+            const std::vector<std::array<double,3>>& chain,std::uint64_t rev,
+            Sampler&& sdf,Opening& repaired,Retry& work){
+        const double head=core_.reservoir(b.id).head();
+        auto point=[&](std::size_t i){return Vec3{chain[i][0],0,chain[i][2]};};
+        auto finish=[&](GeometryState state){
+            work.upstream_pending=false;
+            ++survey_reasons_[std::string(state==GeometryState::Free?
+                "g21_r9e_upstream_proved:":state==GeometryState::Unknown?
+                "g21_r9e_upstream_unknown:":"g21_r9e_upstream_exhausted:")+old.id];
+            return state;
+        };
+        if(chain.size()<2||chain.size()>8192||!b.g21_full_storage_reserved||
+           b.revision!=rev||old.terrain_revision!=rev||!old.downstream_owner.empty()||
+           !old.wet_connection_certified||!old.particle_route_certified||
+           !std::isfinite(head)||head<=old.sill_m+.035)
+            return finish(GeometryState::Solid);
+        if(!work.upstream_initialized){
+            work.upstream_initialized=true;
+            const Vec3 exit{old.exit.x,0,old.exit.z};
+            std::size_t center=0;double nearest=std::numeric_limits<double>::infinity();
+            for(std::size_t k=0;k<chain.size();++k){
+                const double distance=(point(k)-exit).norm();
+                if(distance<nearest){nearest=distance;center=k;}
+            }
+            if(nearest>.15||center==0)return finish(GeometryState::Solid);
+            std::size_t first=center,last=center;
+            double arc=0;
+            while(first>0&&center-first<96){
+                const double edge=(point(first)-point(first-1)).norm();
+                if(!std::isfinite(edge)||edge>.15||arc+edge>1.25)break;
+                arc+=edge;--first;
+            }
+            arc=0;
+            while(last+1<chain.size()&&last-center<32){
+                const double edge=(point(last+1)-point(last)).norm();
+                if(!std::isfinite(edge)||edge>.15||arc+edge>.40)break;
+                arc+=edge;++last;
+            }
+            // Prefer the near exterior first, then work upstream.
+            // Every chord stays within 25mm of the contiguous path.
+            for(std::size_t j=last;j>first;--j){
+                double along_path=0;
+                for(std::size_t i=j;i>first;){
+                    --i;
+                    along_path+=(point(i+1)-point(i)).norm();
+                    if(along_path>.425)break;
+                    if(i>=center)continue;
+                    const Vec3 a=point(i),delta=point(j)-a;
+                    const double length=delta.norm();
+                    if(length<.074||length>.401)continue;
+                    const Vec3 dir=delta*(1./length);
+                    double previous=0;bool straight=true;
+                    for(std::size_t k=i+1;k<j;++k){
+                        const Vec3 q=point(k)-a;
+                        const double projected=dot(q,dir);
+                        if(projected<previous-.001||projected>length+.001||
+                           (q-dir*std::clamp(projected,0.,length)).norm()>.0251){
+                            straight=false;break;
+                        }
+                        previous=projected;
+                    }
+                    if(straight)work.upstream_pairs.emplace_back(i,j);
+                }
+            }
+        }
+        const std::array<double,6> levels={head-.005,head-.015,head-.035,
+            head-.06,head-.10,old.sill_m+.035};
+        constexpr std::array<double,9> drops={0.,.025,.05,.075,.10,.15,.20,.25,.30};
+        constexpr std::size_t variants=6*9;
+        const std::size_t total=work.upstream_pairs.size()*variants;
+        r14::RevisionCache cache(rev);cache.next_frame(1800);
+        auto sample=[&](Vec3 p,std::uint64_t r){return cache.at(p,r,sdf);};
+        // The spatial index is only a broadphase: actual local owner
+        // bands/negotiated planes are checked, not AABB occupancy.
+        auto peer_clear=[&](Vec3 p,double extent){
+            const auto hits=g21_owner_hits(b.id,p,p.y-extent,p.y+extent,
+                2*extent,rev,{},true);
+            return std::none_of(hits.begin(),hits.end(),[](const auto& hit){
+                return hit.prism_overlap;
+            });
+        };
+        for(std::size_t n=0;n<64&&work.upstream_cursor<total;++n){
+            const auto cursor=work.upstream_cursor++;
+            const auto [i,j]=work.upstream_pairs[cursor/variants];
+            const auto variant=cursor%variants;
+            const double y=levels[variant/drops.size()],drop=drops[variant%drops.size()];
+            if(y<=old.sill_m+.025||y>=head||y-drop<old.sill_m-.30||
+               std::abs(y-old.throat.y)>.40||std::abs(y-drop-old.exit.y)>.40)continue;
+            const Vec3 a=point(i),z=point(j),dir=normalized_or(z-a);
+            Opening candidate=old;
+            candidate.throat={a.x,y,a.z};candidate.exit={z.x,y-drop,z.z};
+            const Vec3 delta=candidate.exit-candidate.throat;
+            const double length=delta.norm();
+            if(length>.50)continue;
+            candidate.outward=normalized_or(delta);
+            candidate.emission_witness.adaptive=true;
+            candidate.target_parcel_litres=1;
+            const Vec3 upstream=candidate.throat-dir*.025;
+            if(!g21_section_band(b,candidate.throat,head)||
+               !g21_section_band(b,upstream,head))continue;
+            const auto a_clear=known_clear(upstream,.0225,rev,sample);
+            const auto z_clear=known_clear(candidate.throat,.0225,rev,sample);
+            auto geometry=GeometryState::Solid;
+            if(a_clear==GeometryState::Free&&z_clear==GeometryState::Free)
+                geometry=core_.probe_minimum_birth(candidate,rev,sample);
+            if(cache.pending_budget()){
+                // Retry this candidate with a fresh frame budget.
+                --work.upstream_cursor;return GeometryState::Unknown;
+            }
+            if(a_clear==GeometryState::Unknown||z_clear==GeometryState::Unknown||
+               geometry==GeometryState::Unknown){work.upstream_unknown=true;continue;}
+            if(geometry!=GeometryState::Free)continue;
+            const auto p=Core::preview_birth(candidate,1,head,rev);
+            if(p.position_m.y>head+1e-9||p.energy_head_m>head+1e-9||
+               g21_birth_overlaps_wet(b,p,head)||inside_connected(b,p.position_m,.8))continue;
+            // Check other owners along the actual inlet and swept body.
+            // Full SDF proof above remains mandatory, independently of ownership.
+            const double extent=std::max({p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z})+.01;
+            const auto tip=p.position_m+p.forward*p.half_axes_m.x;
+            const auto sweep=tip-upstream;
+            const int steps=std::max(1,static_cast<int>(std::ceil(sweep.norm()/.025)));
+            bool clear=true;
+            for(int k=0;k<=steps;++k){
+                const Vec3 at=upstream+sweep*(static_cast<double>(k)/steps);
+                if(!peer_clear(at,extent)){clear=false;break;}
+            }
+            if(!clear)continue;
+            repaired=std::move(candidate);
+            return finish(GeometryState::Free);
+        }
+        ++survey_reasons_["g21_r9e_upstream_turn:"+old.id];
+        if(work.upstream_cursor<total)return GeometryState::Unknown;
+        return finish(work.upstream_unknown?GeometryState::Unknown:GeometryState::Solid);
+    }
+
     // A failed ellipsoid birth is not evidence that the submerged
     // hydraulic passage is sealed. Re-prove BOTH actual wet owners and
     // the original approach/path at a common submerged elevation before
@@ -6853,14 +6994,33 @@ private:
                 const auto path=spill_outlet_paths_.find(mouth_id);
                 if(path==spill_outlet_paths_.end())continue;
                 auto& stamp=g21_adaptive_retry_[mouth_id];
-                if(stamp.observed&&stamp.revision==rev&&stamp.generation==b.surface_generation&&
+                const bool same=stamp.observed&&stamp.revision==rev&&stamp.generation==b.surface_generation&&
                    stamp.pose==old.emission_witness.version&&
-                   std::abs(stamp.head-head)<((birth_seal||high_mouth)?.01:.05)&&
-                   !(stamp.unknown&&tick_%20==0))continue;
-                stamp={rev,b.surface_generation,old.emission_witness.version,head,true,false};
+                   std::abs(stamp.head-head)<((birth_seal||high_mouth)?.01:.05);
                 Opening pose=old;
-                const auto proof=g21_try_adaptive_pose(b,old,path->second,rev,sdf,pose,birth_seal||high_mouth);
-                stamp.unknown=proof==GeometryState::Unknown;
+                GeometryState proof=GeometryState::Solid;
+                if(same&&stamp.upstream_pending){
+                    proof=g21_try_upstream_pose(b,old,path->second,rev,sdf,pose,stamp);
+                    if(stamp.upstream_pending)return;
+                    stamp.unknown=stamp.unknown||proof==GeometryState::Unknown;
+                }else{
+                    if(same&&!(stamp.unknown&&tick_%20==0))continue;
+                    stamp=G21AdaptiveRetry{};
+                    stamp.revision=rev;stamp.generation=b.surface_generation;
+                    stamp.pose=old.emission_witness.version;stamp.head=head;stamp.observed=true;
+                    proof=g21_try_adaptive_pose(b,old,path->second,rev,sdf,pose,birth_seal||high_mouth);
+                    stamp.unknown=proof==GeometryState::Unknown;
+                    // Preserve every previous successful recovery. Only
+                    // a sealed anonymous mouth without a wet throat may
+                    // start this new upstream search.
+                    Vec3 wet_throat=old.throat;wet_throat.y=std::min(head-.005,old.throat.y);
+                    if(proof!=GeometryState::Free&&birth_seal&&!internal&&old.downstream_owner.empty()&&
+                       !g21_section_band(b,wet_throat,head)){
+                        stamp.upstream_pending=true;
+                        ++survey_reasons_["g21_r9e_upstream_started:"+mouth_id];
+                        return;
+                    }
+                }
                 if(proof==GeometryState::Free){
                     g21_set_published_particle_direction(pose,path->second);
                     pose.emission_witness.adaptive=true;
@@ -7295,6 +7455,10 @@ private:
         std::uint64_t revision=0,generation=0,pose=0;
         double head=0;
         bool observed=false,unknown=false;
+        // R9-E3: a finite local chord sweep, persistent at constant head.
+        bool upstream_pending=false,upstream_unknown=false,upstream_initialized=false;
+        std::size_t upstream_cursor=0;
+        std::vector<std::pair<std::size_t,std::size_t>> upstream_pairs;
     };
     std::map<Id,G21AdaptiveRetry> g21_adaptive_retry_;
     std::map<Id,std::uint64_t> g21_wet_birth_retry_tick_;
