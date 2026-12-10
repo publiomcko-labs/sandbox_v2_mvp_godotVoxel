@@ -33,15 +33,24 @@ jobs:
           cygpath -w "$(dirname "$git_exe")" >> "$GITHUB_PATH"
           echo "$version"
       - uses: actions/checkout@v4
+        id: checkout
         with:
           ref: ${{ github.sha }}
           path: r9gpilot
-      - name: Cold warm cache and paired motion profile
+      - name: G0 cold warm cache and invalidation
+        if: ${{ !contains(github.event.head_commit.message, '[r9g-g1-only]') }}
         shell: msys2 {0}
         working-directory: r9gpilot
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g/pilot.sh
+      - name: G1 paired motion profile
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && !contains(github.event.head_commit.message, '[r9g-g0-only]') }}
+        shell: msys2 {0}
+        working-directory: r9gpilot
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g/profile.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

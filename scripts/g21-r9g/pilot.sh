@@ -12,7 +12,10 @@ cache="$runner_root/sandbox-r9g-gcc-ccache"
 mkdir -p "$cache"
 export CCACHE_DIR="$(cygpath -m "$cache")"
 export CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=content CCACHE_SLOPPINESS=
-unset CCACHE_DISABLE CCACHE_RECACHE CCACHE_READONLY CCACHE_REMOTE_STORAGE || true
+unset CCACHE_DISABLE CCACHE_RECACHE CCACHE_READONLY || true
+export CCACHE_REMOTE_STORAGE=
+printf 'max_size = 2G\ncompiler_check = content\nsloppiness =\nremote_storage =\n' > "$cache/r9g.conf"
+export CCACHE_CONFIGPATH="$(cygpath -m "$cache/r9g.conf")"
 ccache --version | tee "$evidence/ccache-version.txt"
 ccache --print-stats > "$evidence/stats-initial.txt"
 flags=(-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src)
@@ -89,19 +92,12 @@ printf '#define VALUE 9\n' > probe.hpp
 expect_miss header
 printf 'fixture-B run=%s\n' "$GITHUB_RUN_ID" > extra.txt
 expect_miss fixture
-expect_miss flags -DKEY_CONTROL=1
+expect_miss flags -O1
 # Simulates changing external toolchain identity; not a second installed compiler.
 printf 'fixture-B run=%s\ntoolchain-identity-B\n' "$GITHUB_RUN_ID" > extra.txt
-expect_miss toolchain_identity -DKEY_CONTROL=1
+expect_miss toolchain_identity -O1
 popd >/dev/null
 export CCACHE_EXTRAFILES="$(cygpath -m "$identity")"
 ccache --print-stats > "$evidence/stats-final.txt"
 ccache -s | tee "$evidence/cache-summary.txt"
 echo R9G0_CACHE_PILOT_PASS | tee "$evidence/g0-status.txt"
-# G1 preliminary, same toolchain/flags, independent of existing official gates.
-timed profile_compile ccache g++ "${flags[@]}" -c scripts/g21-r9g/motion_profile.cpp -o r9g-evidence/profile.o
-timed profile_link g++ r9g-evidence/profile.o -o r9g-evidence/profile.exe
-sha256sum r9g-evidence/profile.o r9g-evidence/profile.exe > "$evidence/profile.sha256"
-timed profile_execute bash -c 'r9g-evidence/profile.exe > r9g-evidence/profile.csv 2> r9g-evidence/profile-status.txt'
-cat "$evidence/profile-status.txt"
-grep -q '^R9G1_MOTION_FOCAL_PASS' "$evidence/profile-status.txt"

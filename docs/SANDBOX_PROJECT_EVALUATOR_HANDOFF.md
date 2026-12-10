@@ -1,3 +1,8 @@
+## G21.1-R9-G0/G1 — R1 correção preventiva de harness
+
+- Candidato inicial 631193d9f3b45f3c632c6c2e7cab1e8c679662d3; Action [48667127480](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667127480), job 149583131288 em setup na última consulta. Nenhum resultado novo comprovado. R1 neste commit corrige cap de emissão por workload, rampa abaixo do head, controle de flags e configuração local de cache; separa steps G0/G1 e permite campanhas focais futuras por marcador. Runtime, testes oficiais, critérios, pin e DFL5 inalterados. Nova Action disparada por push, serializada no grupo existente.
+- [Relatório vivo](diagnostics/G21_R9G_G0_G1_PILOT.md). Próxima ação: conferir ambos os runs; atribuir cada recibo ao SHA e inputs correspondentes, corrigir somente falhas relevantes e aproveitar gates comprovados sem repetir campanha longa. G0/G1 IN_PROGRESS, perfil por fase/relay/retention/Native ainda pendente. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — piloto CI e perfil focal (2026-12-10)
 
 - Estado IN_PROGRESS / HOLD_ORCHESTRATOR_REVIEW; proprietário autorizou G0/G1. HEAD inicial a7e69fa3a2b9e1b13aa2dd2e532d80bea0efd990, runtime 31f9c29ee7d364015e3baadf583bdc22ecad2033, diff exclusivamente documental. R9-F 48608249352 FAIL preservado. Sem mudança funcional.

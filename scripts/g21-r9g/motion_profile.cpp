@@ -31,7 +31,7 @@ static double quantile(std::vector<double> values,double q){
 }
 static void xyz(std::ostream& out,Vec3 v){out<<v.x<<','<<v.y<<','<<v.z<<';';}
 static Result run(const std::string& scenario,std::size_t count,bool profile){
-    Core core(512,512);
+    Core core(512,count);
     core.add_material({"hydro:water"});
     Reservoir lake;lake.id="source";lake.material="hydro:water";
     lake.capacity=Capacity({{0,0},{3,1000000}});lake.litres=1000000;lake.terrain_revision=7;
@@ -48,7 +48,7 @@ static Result run(const std::string& scenario,std::size_t count,bool profile){
         const double x=std::remainder(p.x,4.0),z=std::remainder(p.z,4.0);
         if(scenario=="wide_cave")return std::min({p.y+30.,5.-p.y,1.9-std::abs(x),1.9-std::abs(z)});
         if(scenario=="contact")return p.y;
-        if(scenario=="slope")return (p.y-.02*p.x)/std::sqrt(1.0004);
+        if(scenario=="slope")return (p.y-.02*p.z)/std::sqrt(1.0004);
         if(scenario=="tunnel")return std::min({p.y,1.3-p.y,.29-std::abs(z)});
         if(scenario=="thin_wall"){
             const double wall=x<.9?.9-x:(x>.93?x-.93:-std::min(x-.9,.93-x));
@@ -60,7 +60,7 @@ static Result run(const std::string& scenario,std::size_t count,bool profile){
     for(std::size_t i=0;i<count;++i){
         Opening o;o.id="mouth"+std::to_string(i);o.source=lake.id;
         const double x=4.*static_cast<double>(i%32),z=4.*static_cast<double>(i/32);
-        const double y=scenario=="slope"?.75+.02*x:((floor||horizontal)? .75:2.);
+        const double y=scenario=="slope"?.75+.02*z:((floor||horizontal)? .75:2.);
         o.throat={x,y,z};o.exit=o.throat;o.outward=horizontal?Vec3{1,0,0}:Vec3{0,-1,0};
         o.terrain_revision=7;o.sill_m=.1;o.area_m2=.5;o.coefficient=.65;
         o.max_lps=5000;o.target_parcel_litres=std::array<Litres,4>{1,5,10,30}[i%4];
