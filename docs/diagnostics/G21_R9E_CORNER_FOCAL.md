@@ -1,0 +1,9 @@
+# G21.1-R9-E1 — diagnóstico focal do canto real
+
+Autorizado pelo proprietário após R9-D FAIL. Baseline bd6a93763fd1690e938d05e8a463d7d23dccdcea; [parecer R9-D](G21_R9D_48536626032_PHYSICAL_FAIL.md). Nenhuma alteração funcional antes de identificar pose geométrica possível. Reusar runtime 1d3cd00c2d1d55a264ae44be2cefb3232cc17965 / Native 16408366535 / raw 16410715487; fixture original 37 edições, zero ticks, SDF do terreno local via VoxelTool; reaproveitar harness R9-A. Sem recompilar Native nem repetir GPU prolongada.
+
+Extractor valida SHA/CRC, 293 amostras, identidade B/C, boca selada, canto índice 390 de 421 pontos, último recibo de superfície B geração 10 (1446 células), C geração 19 (603). B centro de célula superficial mais próximo da garganta na linha z=48.63719 é x=121.2299; garganta x=121.4799 fica .25m além do centro, maior que meia largura .1875m. Isto é proxy XZ, não prova da guarda 3D.
+
+Focal C++ usa a mesma função Core probe_minimum_birth, SDF trilinear de cantos conhecidos, comparação de 21 testemunhas de piso ±10 pontos do canto (3mm), pose original e varredura local por segmentos contíguos com chord deviation <=.0251m; garganta acima da crista, corpo 1L, energia <=head, controles sólido/UNKNOWN/revisão, proxy de superfície da fonte e peer. Nenhuma água emitida neste diagnóstico. Não confundir geometria isolada com ownership histórico; nenhum candidato positivo autoriza débito automaticamente. Se nenhuma pose passar, investigar garganta e banda 3D em vez de remover guardas. Identidade da caverna visível ainda não demonstrada: câmera histórica/ownership completo ausentes.
+
+Próxima ação: verificar workflow .github/workflows/g21-r9e-corner-focal.yml e seus recibos. Se confirmado, implementar recuperação por segmentos/posicionamento da garganta e cursor incremental, adicionar focal sintético curva/controles e só depois requalificar. HOLD_ORCHESTRATOR_REVIEW; pin, outras branches e DFL5 preservados.
