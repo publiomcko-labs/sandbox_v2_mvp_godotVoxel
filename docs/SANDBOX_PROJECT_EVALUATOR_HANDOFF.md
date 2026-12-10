@@ -1,3 +1,9 @@
+## G21.1-R9-B2 — PASS focal GCC/MSVC; revisão do sufixo pendente
+
+- HEAD observado 3b19984936b3e0680a2bbed4fb30973277f632cb; candidato funcional/testes ed00b063d8122ecbd151ce7a195eeddfad9e5b56. [Action R3 48516103488](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48516103488) SUCCESS, GCC 149046459188 PASS, Git MSYS2 2.56.1, SHA exato confirmado. MSVC R3 149046461872 SKIPPED intencional; MSVC R2 148828436460 PASS no mesmo candidato. Quatro executáveis aprovados nos dois compiladores. Nenhuma Action ativa.
+- [Relatório B2](diagnostics/G21_R9_B2_VERTICAL_BRANCH.md): 129 nós, 6 contatos, 26 colunas projetadas, 15 candidatos recuperados, zero rejeitados no caso positivo; fallback indisponível e negativo de rota alternativa aprovados. Fronteiras R8, C2 aberto 196/196 L e túnel 115/111 L, micro e ledger preservados. Correção de infraestrutura sem PowerShell funcionou.
+- R9-B2 PASS focal, R9-B integral ainda aberta: revisar proteção do sufixo completo de descarga recuperada (inclusive fora das colunas projetadas), preservar crista física antes da boca; R9-C prioridade de descarga/limite operacional/pose segura; R9-D campanha integrada única. Nenhuma prova da caverna real. Sem alteração funcional, novo teste ou promoção de pin nesta verificação; aguardar autorização para próxima etapa. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B2 — MSVC PASS; recuperação GCC R3
 
 - HEAD observado a7e4063b649535a90ed0291e230b72f47dc9296c, candidato ed00b063d8122ecbd151ce7a195eeddfad9e5b56. [Action R2 48450124552](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48450124552): MSVC 148828436460 SUCCESS nos quatro executáveis. G21_R9_B2_VERTICAL_PEER_ISOLATION_PASS, 129 nós, 6 contatos, 26 colunas projetadas, 15 recuperados, zero rejeitados. Controle negativo corrigido aprovado; R8, C2 e micro/ledger preservados.
