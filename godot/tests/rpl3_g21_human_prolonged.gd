@@ -420,8 +420,10 @@ func _r9f_trace(s:Dictionary,owner:Dictionary,force:bool=false)->void:
         if bid.is_empty() or String(o.get("source",""))!=bid:
             continue
         var oid:String=String(o.get("id",""))
-        mouths[oid]=o
-        if bool(o.get("r9f_adaptive_pose",false)) and int(s.get("survey_reasons",{}).get("g21_r9e_upstream_proved:"+oid,0))>0:
+        var observed:Dictionary=o.duplicate()
+        observed["r9f_upstream_proved"]=int(s.get("survey_reasons",{}).get("g21_r9e_upstream_proved:"+oid,0))
+        mouths[oid]=observed
+        if bool(o.get("r9f_adaptive_pose",false)) and int(observed["r9f_upstream_proved"])>0:
             active=true
     if not force and sim<r9f_next_sim and (not active or r9f_first_recovery):
         return
