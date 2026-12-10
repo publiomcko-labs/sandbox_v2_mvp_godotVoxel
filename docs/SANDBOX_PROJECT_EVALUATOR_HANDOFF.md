@@ -1,3 +1,10 @@
+## G21.1-R9-D — campanha integrada autorizada / preparação
+
+- HEAD observado na retomada 4d30bb98aeb547558e9520284e443fea6f4fe258; runtime focal aprovado 2a076a481b15fbc1f422c1e0ed766081191a6e0f; focais 48525990234/48525990179 3/3 PASS. Core/estrutural anteriormente adiados. Proprietário autorizou próxima etapa.
+- Instrumentação exclusivamente diagnóstica: f4e2fee4582509a68981b22cd56d488e5e5d3190 (série prolongada: C(sill), limite/admissão, crista, formação, geração, superfície XZ amostrada e flag de truncamento) e 861558202793db74b6d419937229c023e6ef2816 (relatório suplementar R9-D por origem B/boca/recibo/owner). Não muda runtime, fixture, script oficial nem gates de aceitação. A API de superfície é limitada a 4096 células e não prova domínio 3-D; caverna não identificada ainda.
+- Próxima ação: publicar novo workflow .github/workflows/g21-r9d-integrated-human37.yml derivado do R8, com 7 Core + 2 estruturais + verificação SHA + Native + GPU Human37 10x + relatório. Reutilizar R9-C2 focal por identidade de inputs. O workflow deve distinguir PASS técnico e resultado físico; preservar gate original, coletar F9/F10, série, recibos de débito/chegada/armazenamento e comparar R8. Se houver falha corrigível, corrigir apenas gate afetado automaticamente. Nenhum pin promovido, nenhuma DFL5, nenhuma alteração nas demais branches.
+- Estado PREPARING_R9_D; não declarar execução/aceite antes de confirmação remota. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-C2 — PASS focal; R9-D integrada pendente
 
 - HEAD observado f5ca664b0247e097e6502ed3c461168882ad6119, candidato 2a076a481b15fbc1f422c1e0ed766081191a6e0f. [Focal 48525990234](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48525990234) SUCCESS GCC 149080723499 / MSVC 149080723814, cinco executáveis cada. [Adaptive 48525990179](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48525990179) SUCCESS MSVC 149090930405. Três jobs PASS. Core/estrutural skipped deliberadamente, nenhuma Action ativa.
