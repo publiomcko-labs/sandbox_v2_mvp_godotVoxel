@@ -1,3 +1,9 @@
+## G21.1-R9-G0/G1 — checkpoint R2 aguardando evidências
+
+- Candidato 99263f59e6ebbe0878fb8b9e2a73c25bd8900927, [Action R2 48667792769](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667792769). Estado observado: [{"id":48667792769,"head":"99263f59e6ebbe0878fb8b9e2a73c25bd8900927","status":"pending","conclusion":null},{"id":48667608413,"head":"d231a5f0d64dc050e24d3b34ebc1cf6d7a12065d","status":"in_progress","conclusion":null},{"id":48667127480,"head":"631193d9f3b45f3c632c6c2e7cab1e8c679662d3","status":"completed","conclusion":"failure"}]. R0 FAIL Git/ProgramFiles; R2 usa fallback qualificado E4. R1 obsoleta, sem resultado reutilizável verificado. Não declarar PASS antes dos recibos.
+- [Relatório vivo](diagnostics/G21_R9G_G0_G1_PILOT.md) e [manifesto histórico](diagnostics/G21_R9G_HISTORICAL_EVIDENCE.json): diferença desde R9-F exclusivamente documentação, scripts e workflow novos; 12/13 jobs históricos preservados, FAIL original e causal preservados. Sem importação de PASS novo.
+- Próxima ação: verificar R2, corrigir falhas focais isoladas e registrar tempos/hits, invalidação, hash, CSV e estado observado ON/OFF. Depois completar G0/G1 (MSVC/reuso por identidade, fases, relay/retention, Native ON/OFF) antes de qualquer G2. Não repetir campanha integrada, promover pin ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — R2 infraestrutura Git/MSYS2
 
 - Action inicial [48667127480](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667127480), job 149583131288: FAIL antes de checkout por ProgramFiles unbound; setup MSYS2 SUCCESS, sem build/teste/artefato. R1 d231a5f0d64dc050e24d3b34ebc1cf6d7a12065d, [Action 48667608413](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667608413) observada pending, mesma causa potencial. R2 neste commit reaproveita a linha de fallback já aprovada no E4 e protege raiz de cache quando RUNNER_TEMP ausente.

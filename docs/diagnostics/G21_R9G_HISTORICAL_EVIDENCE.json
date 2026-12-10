@@ -1,0 +1,132 @@
+{
+  "schema": "sandbox.r9g.historical-evidence.v1",
+  "branch": "exp/v3-reservoir-parcels",
+  "baseline": "31f9c29ee7d364015e3baadf583bdc22ecad2033",
+  "compared_candidate": "99263f59e6ebbe0878fb8b9e2a73c25bd8900927",
+  "comparison": {
+    "status": "ahead",
+    "ahead_by": 9,
+    "behind_by": 0,
+    "changed_paths": [
+      ".github/workflows/g21-r9g-profile-pilot.yml",
+      "docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md",
+      "docs/SANDBOX_PROJECT_ORCHESTRATOR.md",
+      "docs/diagnostics/G21_R9F_48608249352_DISCHARGE_PERFORMANCE.md",
+      "docs/diagnostics/G21_R9G_DISCHARGE_OPTIMIZATION_PLAN.md",
+      "docs/diagnostics/G21_R9G_G0_G1_PILOT.md",
+      "scripts/g21-r9g/motion_profile.cpp",
+      "scripts/g21-r9g/pilot.sh",
+      "scripts/g21-r9g/profile.sh"
+    ]
+  },
+  "historical_run": 48608249352,
+  "conclusion": "failure",
+  "qualification": "HISTORICAL_ONLY_NO_GATE_PROMOTION",
+  "jobs": [
+    {
+      "id": 149373101860,
+      "name": "cpu-structural / real-limit-gcc",
+      "conclusion": "success",
+      "runner": "DESKTOP-T0U6S55",
+      "started_at": "2026-12-10T18:38:52Z",
+      "completed_at": "2026-12-10T18:42:23Z"
+    },
+    {
+      "id": 149373102321,
+      "name": "cpu-core / causal-gcc",
+      "conclusion": "success",
+      "runner": "DESKTOP-T0U6S55",
+      "started_at": "2026-12-10T18:42:25Z",
+      "completed_at": "2026-12-10T19:00:14Z"
+    },
+    {
+      "id": 149373102594,
+      "name": "cpu-core / causal-msvc",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T19:08:38Z",
+      "completed_at": "2026-12-10T19:15:38Z"
+    },
+    {
+      "id": 149373102627,
+      "name": "cpu-structural / real-limit-msvc",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T18:39:32Z",
+      "completed_at": "2026-12-10T18:41:03Z"
+    },
+    {
+      "id": 149436723571,
+      "name": "cpu-core / msvc",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:06:18Z",
+      "completed_at": "2026-12-10T21:15:03Z"
+    },
+    {
+      "id": 149436723584,
+      "name": "cpu-core / previous-support",
+      "conclusion": "success",
+      "runner": "DESKTOP-T0U6S55",
+      "started_at": "2026-12-10T21:00:53Z",
+      "completed_at": "2026-12-10T21:04:54Z"
+    },
+    {
+      "id": 149436723674,
+      "name": "cpu-core / gcc",
+      "conclusion": "success",
+      "runner": "DESKTOP-T0U6S55",
+      "started_at": "2026-12-10T21:04:56Z",
+      "completed_at": "2026-12-10T21:25:26Z"
+    },
+    {
+      "id": 149436723786,
+      "name": "cpu-core / capacity-differential",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:25:08Z",
+      "completed_at": "2026-12-10T21:29:24Z"
+    },
+    {
+      "id": 149436723808,
+      "name": "cpu-core / integrated-differential",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:15:05Z",
+      "completed_at": "2026-12-10T21:24:00Z"
+    },
+    {
+      "id": 149529268581,
+      "name": "core-verified",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:29:27Z",
+      "completed_at": "2026-12-10T21:29:54Z"
+    },
+    {
+      "id": 149529586906,
+      "name": "native-windows",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:29:56Z",
+      "completed_at": "2026-12-10T21:40:47Z"
+    },
+    {
+      "id": 149536899231,
+      "name": "diagnostic",
+      "conclusion": "success",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T21:40:50Z",
+      "completed_at": "2026-12-10T22:07:22Z"
+    },
+    {
+      "id": 149554256421,
+      "name": "report",
+      "conclusion": "failure",
+      "runner": "DESKTOP-SAFGO15",
+      "started_at": "2026-12-10T22:07:25Z",
+      "completed_at": "2026-12-10T22:08:15Z"
+    }
+  ],
+  "reuse_policy": "Preserve historical proof for exact baseline inputs; current diff shows no changes to existing runtime, test, fixture, or campaign workflow. No fresh gate pass inferred. Reuse at a future gate requires toolchain/flags/SDK/ABI/engine and artifact identities as applicable; no historical executable imported by this manifest."
+}
