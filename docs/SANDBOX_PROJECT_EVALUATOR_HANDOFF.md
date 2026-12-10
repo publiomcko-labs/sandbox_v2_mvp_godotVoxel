@@ -1,3 +1,9 @@
+## G21.1-R9-A — focal espacial concluído; R9-B pronta para correção estrutural
+
+- [Action 48442761106](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48442761106), job 148798478426 SUCCESS, SHA 1d0b1660484f23b963566eb0b912a559e1dc7f01, artefato 16352981146 verificado. [Relatório espacial e parecer](diagnostics/G21_R9_A_SPATIAL_FOCAL.md). 37 edits, zero ticks, 8448 cantos SDF conhecidos, 179/179 pisos correspondentes, headless exit 0 (8 erros LOD1/2 registrados). Nenhum runtime novo.
+- Ambas rotas têm corpo 1L original FREE acima do head; abaixar para head-.015 ou head-.05 no mesmo XZ resulta SOLID. Grafo diagnóstico conecta 6898 nós baixos adicionais e terminais 623/463 ao cruzar a faixa de crista de -0.671309 a -0.596309 m. Grafo regional com UNKNOWN/bordas, não C(h) ou ownership real. Rejeições peer=244 correlacionadas ao salto histórico 163297→288835 L; sem atribuição de causalidade específica AABB.
+- R9-A diagnóstico focal PASS com limitações históricas explícitas; falha funcional ainda aberta. Próximo: R9-B separar retenção de descarga em corte misto; preservar controle físico antes da boca, não publicar domínio suspeito após veto/UNKNOWN; focal representativo com baixa depressão + vizinho lateral e caso sobreposto em Y. Manter R8, SDF, ledger e fixture; R9-C pose segura, R9-D campanha integrada única. Não alterar pin, outras branches ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-A — focal espacial rev37 (candidato)
 
 - Baseline HEAD c6464bb8072f76070f9a55076bb5790023baee50; 11/11 jobs da instrumentação aprovados. Novo focal reutiliza runtime R8 0dcebc9a96887aaab9d8e9ef98ed71d42c3649e5, Native 16342473138, raw 16341134472 e fixture rev37. Nenhum header/runtime alterado. [Plano e limites](diagnostics/G21_R9_A_SPATIAL_FOCAL.md).
