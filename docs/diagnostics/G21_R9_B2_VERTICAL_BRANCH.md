@@ -7,3 +7,7 @@ Focal novo: SDF analítico com corredor inferior e superior separados por rocha,
 ## R2 — ajuste do controle negativo
 
 Action 48449903092 MSVC 148823144581: cenário SDF positivo chegou a nodes=129 contacts=6 projected=26 recovered=15 ready=1 rejected=0; assert da crista e fallback de contato indisponível precederam o único assert que falhou, bridge sintético em x3,z0. Esse bridge partia de células antigas no prefixo comum e, portanto, não representava uma rota alternativa inteiramente fora do prefixo. R2 usa x3,z2 com asserts de ausência no prefixo e exige bloqueio propagado até o ramo x3,z0. Mantém teste negativo, runtime intocado e critérios positivos. Revalidar ambos os compiladores.
+
+## R3 — recuperação de infraestrutura GCC
+
+Action R2 48450124552: job MSVC 148828436460 PASS integral (quatro executáveis), G21_R9_B2_VERTICAL_PEER_ISOLATION_PASS e métricas nodes=129 contacts=6 projected=26 recovered=15 ready=1 rejected=0; C2 aberto 196/196 L, túnel 115/111 L, ledger=1. GCC 148828436081 não compilou: setup MSYS2 e exposição Git passaram, etapa Verify native checkout Git falhou com PSSecurityException (running scripts is disabled). R1 GCC 148823144975 também não compilou, por falha de recuperação de pacotes nos mirrors MSYS2. Não alterar segurança do host; consolidar preparação/verificação Git em bash MSYS2, caminho curto, Git >=2.18, SHA exato ed00b063d8122ecbd151ce7a195eeddfad9e5b56; recuperação exclusiva GCC por marcador [g21-r9-b2-gcc-recovery], preservar MSVC válido. Sem alteração em runtime/testes. Resultado pendente.

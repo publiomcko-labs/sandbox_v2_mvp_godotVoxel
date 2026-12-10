@@ -1,3 +1,8 @@
+## G21.1-R9-B2 — MSVC PASS; recuperação GCC R3
+
+- HEAD observado a7e4063b649535a90ed0291e230b72f47dc9296c, candidato ed00b063d8122ecbd151ce7a195eeddfad9e5b56. [Action R2 48450124552](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48450124552): MSVC 148828436460 SUCCESS nos quatro executáveis. G21_R9_B2_VERTICAL_PEER_ISOLATION_PASS, 129 nós, 6 contatos, 26 colunas projetadas, 15 recuperados, zero rejeitados. Controle negativo corrigido aprovado; R8, C2 e micro/ledger preservados.
+- GCC 148828436081 FAIL antes de checkout: PSSecurityException, execução de .ps1 proibida no runner. Anterior GCC 148823144975 FAIL por timeout de mirrors MSYS2, também antes de compilar. R3 substitui etapa PowerShell por MSYS2 bash, preserva validação Git >=2.18, não modifica política do Windows. Checkout pinado no candidato R2, MSVC skipped apenas nesta recuperação. Sem mudança runtime/testes. Novo focal GCC por push, resultado pendente. R9-B2 ainda não encerrada; proteção do sufixo completo/controle pré-boca e validação integrada pendentes. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-B2 — R2 correção do negativo de grafo
 
 - Candidato 5ae7c0f43f18c785f8c6757f7fdbcadbf8a543b6, [Action 48449903092](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48449903092), MSVC 148823144581 FAIL no assert final de bridge, após SDF positivo e fallback indisponível passarem: 129 nós, 6 contatos, 26 colunas projetadas, 15 candidatos recuperados, zero rejeitados, guard ready=1. GCC ainda em curso no momento.
