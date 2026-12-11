@@ -31,6 +31,7 @@ jobs:
           [[ "$version" =~ git\ version\ ([0-9]+)\.([0-9]+) ]]
           (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 18) ))
           cygpath -w "$(dirname "$git_exe")" >> "$GITHUB_PATH"
+          printf 'R9G_CHECKOUT_GIT=%s\n' "$(cygpath -m "$git_exe")" >> "$GITHUB_ENV"
           echo "$version"
       - uses: actions/checkout@v4
         id: historical
@@ -42,19 +43,20 @@ jobs:
         id: current
         with:
           ref: ${{ github.sha }}
-          path: r9gnext
+          path: r9gnext-r3
+          clean: true
       - name: G0 cross-run object reuse and exact historical regression
         if: ${{ !contains(github.event.head_commit.message, '[r9g-g1-only]') }}
         shell: msys2 {0}
         working-directory: r9gpilot
         env:
           EXPECTED_SHA: 99263f59e6ebbe0878fb8b9e2a73c25bd8900927
-        run: bash ../r9gnext/scripts/g21-r9g-next/cross_run.sh
+        run: bash ../r9gnext-r3/scripts/g21-r9g-next/cross_run.sh
       - name: G1 prepare pinned diagnostic overlay
         id: prepare
         if: ${{ !cancelled() && steps.current.outcome == 'success' && !contains(github.event.head_commit.message, '[r9g-g0-only]') }}
         shell: msys2 {0}
-        working-directory: r9gnext
+        working-directory: r9gnext-r3
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g-next/prepare.sh
@@ -62,7 +64,7 @@ jobs:
         id: r14
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: msys2 {0}
-        working-directory: r9gnext
+        working-directory: r9gnext-r3
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g-next/fixture.sh test_rpl3_r14_channel_motion
@@ -70,7 +72,7 @@ jobs:
         id: e4
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: msys2 {0}
-        working-directory: r9gnext
+        working-directory: r9gnext-r3
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g-next/fixture.sh test_g21_r9e_recovered_downstream
@@ -78,7 +80,7 @@ jobs:
         id: relay
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: msys2 {0}
-        working-directory: r9gnext
+        working-directory: r9gnext-r3
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g-next/fixture.sh test_g21_relay
@@ -86,7 +88,7 @@ jobs:
         id: gate
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.r14.outcome == 'success' && steps.e4.outcome == 'success' && steps.relay.outcome == 'success' }}
         shell: msys2 {0}
-        working-directory: r9gnext
+        working-directory: r9gnext-r3
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: echo R9G1_INTERNAL_PHASE_FOCAL_PASS
@@ -94,14 +96,14 @@ jobs:
         if: always()
         with:
           name: g21-r9g-next-evidence
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
           path: |
             r9gpilot/r9g-evidence/*.txt
             r9gpilot/r9g-evidence/*.csv
             r9gpilot/r9g-evidence/*.sha256
             r9gpilot/r9g-evidence/*.log
-            r9gnext/r9g-next-evidence/*.txt
-            r9gnext/r9g-next-evidence/*.csv
-            r9gnext/r9g-next-evidence/*.sha256
-            r9gnext/r9g-next-evidence/*.log
+            r9gnext-r3/r9g-next-evidence/*.txt
+            r9gnext-r3/r9g-next-evidence/*.csv
+            r9gnext-r3/r9g-next-evidence/*.sha256
+            r9gnext-r3/r9g-next-evidence/*.log
