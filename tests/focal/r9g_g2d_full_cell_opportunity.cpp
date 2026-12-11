@@ -54,7 +54,7 @@ static void adversarial(){
     };
     req(!Witness::prove(box,0,nan),"nonfinite raw SDF certified Free");
     auto seam=[](int x,int,int)->std::optional<double>{
-        return x>=1?std::nullopt:2.;
+        return x>=1?std::optional<double>{}:std::optional<double>{2.};
     };
     req(!Witness::prove(box,.01,seam),"missing tile/seam certified Free");
     req(!Witness::prove(box,-.001,free),"invalid margin certified Free");
