@@ -1,3 +1,9 @@
+## G21.1-R9-G0/G1 — segunda rodada focal (persistência e fases internas)
+
+- HEAD inicial fcfd5be0ab4400ea3be65aa12ca90f684bdefdaf, runtime R9-F 31f9c29ee7d364015e3baadf583bdc22ecad2033. R2 48667792769 piloto PASS, nenhuma Action ativa. Proprietário autorizou continuidade G0/G1. [Plano e recibos da rodada](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md).
+- Neste candidato, workflow g21-r9g-next-focal.yml e scripts/g21-r9g-next/**: G0 hit entre runs no exato checkout R2 e hash de objeto, relink/reexecução; G1 overlay diagnóstico descartável pinado, fases exclusivas e classes, 512 slots com impacto, R14/E4/relay existentes em pares ON/OFF. Sem alterações nos headers versionados, testes oficiais ou critérios; sem Native/GPU longa. G0/G1 IN_PROGRESS, MSVC e Native ON/OFF ainda pendentes.
+- Próxima ação: identificar Action, conferir cada step e logs/artefato; corrigir automaticamente falhas isoladas sem repetir R2, preservar gate original e causal R9-F, não iniciar G2/pin/DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — R2 piloto PASS, etapas ainda abertas
 
 - Action [48667792769](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48667792769), SHA 99263f59e6ebbe0878fb8b9e2a73c25bd8900927, job 149587127501 GCC DESKTOP-T0U6S55 SUCCESS; R0/R1 FAIL infraestrutura, sem jobs ativos. HEAD observado 82cbbfafe347d56cb53229adb003b1c53b18fc30, delta candidato→HEAD exclusivamente documental. Artefato 16465677702 digest anunciado e log de upload sha256:abd30461973c676f4da264ca826371d287e5a5b739cd0e976595f9b58a013dd9; ZIP não baixado nesta avaliação. R9-F original FAIL preservado.

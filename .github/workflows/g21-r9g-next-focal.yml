@@ -1,0 +1,73 @@
+name: G21 R9-G0 cross-run cache and G1 internal phase focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-next-focal.yml'
+      - 'scripts/g21-r9g-next/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  gcc-focal:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 35
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ccache git python
+          update: false
+      - name: Provision Git before checkout
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          windows_git="$(cygpath -u "${ProgramFiles:-C:\\Program Files}")/Git/cmd/git.exe"
+          if [[ -x "$windows_git" ]]; then git_exe="$windows_git"; else git_exe="$(command -v git)"; fi
+          version="$("$git_exe" --version)"
+          [[ "$version" =~ git\ version\ ([0-9]+)\.([0-9]+) ]]
+          (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 18) ))
+          cygpath -w "$(dirname "$git_exe")" >> "$GITHUB_PATH"
+          echo "$version"
+      - uses: actions/checkout@v4
+        id: historical
+        with:
+          ref: 99263f59e6ebbe0878fb8b9e2a73c25bd8900927
+          path: r9gpilot
+      - uses: actions/checkout@v4
+        id: current
+        with:
+          ref: ${{ github.sha }}
+          path: r9gnext
+      - name: G0 cross-run object reuse and exact historical regression
+        if: ${{ !contains(github.event.head_commit.message, '[r9g-g1-only]') }}
+        shell: msys2 {0}
+        working-directory: r9gpilot
+        env:
+          EXPECTED_SHA: 99263f59e6ebbe0878fb8b9e2a73c25bd8900927
+        run: bash ../r9gnext/scripts/g21-r9g-next/cross_run.sh
+      - name: G1 phase profile and existing hydraulic fixtures
+        if: ${{ !cancelled() && steps.current.outcome == 'success' && !contains(github.event.head_commit.message, '[r9g-g0-only]') }}
+        shell: msys2 {0}
+        working-directory: r9gnext
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-next/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-next-evidence
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            r9gpilot/r9g-evidence/*.txt
+            r9gpilot/r9g-evidence/*.csv
+            r9gpilot/r9g-evidence/*.sha256
+            r9gpilot/r9g-evidence/*.log
+            r9gnext/r9g-next-evidence/*.txt
+            r9gnext/r9g-next-evidence/*.csv
+            r9gnext/r9g-next-evidence/*.sha256
+            r9gnext/r9g-next-evidence/*.log
