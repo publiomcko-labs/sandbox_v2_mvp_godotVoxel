@@ -1,0 +1,110 @@
+name: G21 R9-G1 R7 512-slot causal completion
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-r7-final-g1.yml'
+      - 'scripts/g21-r9g-r7/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  g1-512-cpu-and-history:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact G1 harness
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          path: r9g-r7
+          clean: true
+      - name: Verify unchanged Core inputs and historically pinned R9-F evidence
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location r9g-r7
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $sha=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($sha -ne $env:GITHUB_SHA){throw 'Checkout HEAD mismatch'}
+          & $git -c "safe.directory=$safe" diff --exit-code HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Original tracked tree changed'}
+          $pins=@{'native/src/fluids/rpl0_core.hpp'='79187d11eb8cb953dff859b3aa2c774ab4ae5f0b';'native/src/fluids/rpl1_motion.hpp'='10673be68970c01f50b11a7663e353ddfe81bb2a'}
+          foreach($p in $pins.Keys){
+            $blob=(& $git -c "safe.directory=$safe" rev-parse "HEAD:$p").Trim()
+            if($LASTEXITCODE -ne 0 -or $blob -ne $pins[$p]){throw "Unreviewed Core blob change $p"}
+          }
+          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/16462147664"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $a=Invoke-RestMethod -Uri $api -Headers $headers
+          if($a.expired -or $a.name -ne 'g21-human-prolonged-evidence' -or $a.workflow_run.id -ne 48608249352 -or $a.workflow_run.head_sha -ne '31f9c29ee7d364015e3baadf583bdc22ecad2033' -or $a.digest -ne 'sha256:e4b7dd03f7440ca10d6b9ca00a3d2bdf3f525b9d4e10261e6b049e476b3969d1'){throw 'R9-F historical evidence identity mismatch'}
+          New-Item -ItemType Directory -Force r9g-r7-evidence | Out-Null
+          Invoke-WebRequest -Uri "$api/zip" -Headers $headers -OutFile 'r9g-r7-evidence/r9f-original.zip'
+          $hash=(Get-FileHash 'r9g-r7-evidence/r9f-original.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($hash -ne 'e4b7dd03f7440ca10d6b9ca00a3d2bdf3f525b9d4e10261e6b049e476b3969d1'){throw "Archive integrity mismatch $hash"}
+          "R9G_R7_INPUT_PIN_PASS source=$sha zip_sha256=$hash" | Write-Host
+      - name: Recalculate actual R9-F 512-slot contact/owner census
+        shell: pwsh
+        working-directory: r9g-r7
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/g21-r9g-r7/analyze_r9f.py r9g-r7-evidence/r9f-original.zip r9g-r7-evidence
+          if($LASTEXITCODE -ne 0){throw 'Historical evidence analyzer failed'}
+      - name: Provision pinned MSYS2 UCRT64 C++20 only; no cache G0 experiment
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - name: 512 Core births, pressure/contact, certified support and exact age to atomic debit
+        shell: msys2 {0}
+        working-directory: r9g-r7
+        run: |
+          set -euo pipefail
+          printf '%s\n' "compiler=$(g++ --version | head -1)" > r9g-r7-evidence/toolchain.txt
+          begin="$(date +%s%3N)"
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            scripts/g21-r9g-r7/lifecycle.cpp -o r9g-r7-evidence/lifecycle.exe
+          after_compile="$(date +%s%3N)"
+          r9g-r7-evidence/lifecycle.exe > r9g-r7-evidence/lifecycle.csv \
+            2> r9g-r7-evidence/lifecycle-events.log
+          after_execute="$(date +%s%3N)"
+          printf 'stage,elapsed_ms\ncompile,%s\nexecute,%s\n' \
+            "$((after_compile-begin))" "$((after_execute-after_compile))" \
+            > r9g-r7-evidence/timings.csv
+          sha256sum r9g-r7-evidence/lifecycle.exe scripts/g21-r9g-r7/lifecycle.cpp \
+            > r9g-r7-evidence/compiler-inputs.sha256
+          grep -Fq 'R9G_G1_512_LIFECYCLE_FOCAL_PASS' r9g-r7-evidence/lifecycle-events.log
+          echo 'R9G_R7_512_CPU_LIFECYCLE_PASS'
+      - name: Verify three strict ON/OFF pairs, all births and terminal outcomes
+        shell: pwsh
+        working-directory: r9g-r7
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/g21-r9g-r7/check.py r9g-r7-evidence
+          if($LASTEXITCODE -ne 0){throw 'G1 final 512-slot verification failed'}
+          Write-Host 'R9G_G1_FINAL_FOCAL_CLOSED_WITH_EXPLICIT_LIMITS'
+      - name: Preserve compact authenticated G1 receipts; do not upload historical 14MB ZIP
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-r7-g1-final
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            r9g-r7/r9g-r7-evidence/*.json
+            r9g-r7/r9g-r7-evidence/*.csv
+            r9g-r7/r9g-r7-evidence/*.txt
+            r9g-r7/r9g-r7-evidence/*.log
+            r9g-r7/r9g-r7-evidence/*.sha256
