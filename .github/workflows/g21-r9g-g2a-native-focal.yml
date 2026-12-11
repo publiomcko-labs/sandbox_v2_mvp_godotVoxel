@@ -1,4 +1,4 @@
-name: G21 R9-G2a Native bounded VoxelTool proof focal
+name: G21 R9-G2d2 Native revisioned corridor proof triplet focal
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -6,6 +6,8 @@ on:
       - '.github/workflows/g21-r9g-g2a-native-focal.yml'
       - 'native/src/v3_world_session.cpp'
       - 'native/src/fluids/rpl2_basins.hpp'
+      - 'native/src/fluids/r9g_g2d_corridor_cache.hpp'
+      - 'scripts/g21-r9g-g2d/**'
       - 'scripts/g21-r9g-g2a/native_short.gd'
       - 'scripts/g21-r9g-g2a/run_gpu.ps1'
       - 'scripts/g21-r9g-g2a/check_gpu.py'
@@ -102,7 +104,7 @@ jobs:
           if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Engine changed'}
           $api=Get-Content extension_api.json -Raw | ConvertFrom-Json
           if(!($api.classes | Where-Object {$_.name -eq 'VoxelLodTerrain'})){throw 'Voxel custom API absent'}
-          [ordered]@{schema='rpl2_native_artifact_pin_v1';source_sha=$env:GITHUB_SHA;dll_sha256=$hash;godot_sha256=$engine;g2a_flag_default='OFF';certificate='voxel_editable_single_cached_tile_all_trilinear_corners_positive'} | ConvertTo-Json | Set-Content native-build-manifest.json -Encoding utf8
+          [ordered]@{schema='rpl2_native_artifact_pin_v1';source_sha=$env:GITHUB_SHA;dll_sha256=$hash;godot_sha256=$engine;g2a_flag_default='OFF';g2d_flag_default='OFF';certificate='voxel_editable_single_cached_tile_all_trilinear_corners_positive_g2d_tick_local'} | ConvertTo-Json | Set-Content native-build-manifest.json -Encoding utf8
           Write-Host "G2A_NATIVE_BUILD_PASS sha=$env:GITHUB_SHA dll=$hash engine=$engine"
       - name: Candidate Godot scene and extension parse
         shell: pwsh
@@ -120,7 +122,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: g21-r9g-g2a-native-pinned
+          name: g21-r9g-g2d2-native-pinned
           retention-days: 21
           if-no-files-found: error
           path: |
@@ -146,7 +148,7 @@ jobs:
           clean: true
       - uses: actions/download-artifact@v4
         with:
-          name: g21-r9g-g2a-native-pinned
+          name: g21-r9g-g2d2-native-pinned
           path: verified-native
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
@@ -177,24 +179,24 @@ jobs:
           if($m.source_sha -ne $env:GITHUB_SHA -or (Get-FileHash $dll -Algorithm SHA256).Hash -ne $m.dll_sha256){throw 'Native candidate artifact not pinned'}
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $m.godot_sha256){throw 'Editor pin mismatch'}
-          Write-Host "G2A_GPU_RUNTIME_PIN_PASS $env:GITHUB_SHA $($m.dll_sha256)"
-      - name: Physical 19-brush ON OFF real VoxelTool certificate focal
+          Write-Host "G2D_GPU_RUNTIME_PIN_PASS $env:GITHUB_SHA $($m.dll_sha256)"
+      - name: Physical 19-brush OFF G2A G2D real VoxelTool certificate triplet
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $env:PATH=(Resolve-Path '.g2a-venv/Scripts').Path + [IO.Path]::PathSeparator + $env:PATH
-          ./scripts/g21-r9g-g2a/run_gpu.ps1 -BaseDir . -ToolsDir . -Pairs 1
+          ./scripts/g21-r9g-g2d/run_gpu.ps1 -BaseDir . -ToolsDir . -Pairs 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: g21-r9g-g2a-short-gpu-receipts
+          name: g21-r9g-g2d2-short-gpu-triplet
           retention-days: 21
           if-no-files-found: error
           path: |
-            r9g-g2a-native-evidence/identity.json
-            r9g-g2a-native-evidence/gpu_summary.json
-            r9g-g2a-native-evidence/p*-*/metadata.json
-            r9g-g2a-native-evidence/p*-*/process.json
-            r9g-g2a-native-evidence/p*-*/stdout.txt
-            r9g-g2a-native-evidence/p*-*/stderr.txt
-            !r9g-g2a-native-evidence/**/worlds/**
+            r9g-g2d-native-evidence/identity.json
+            r9g-g2d-native-evidence/gpu_summary.json
+            r9g-g2d-native-evidence/p*-*/metadata.json
+            r9g-g2d-native-evidence/p*-*/process.json
+            r9g-g2d-native-evidence/p*-*/stdout.txt
+            r9g-g2d-native-evidence/p*-*/stderr.txt
+            !r9g-g2d-native-evidence/**/worlds/**

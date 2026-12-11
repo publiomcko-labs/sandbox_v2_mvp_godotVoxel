@@ -63,6 +63,10 @@ static void direct_adversarial_tests(){
     must(cache.certify(p,a,b,.01,7,no_proof,resident)==GeometryState::Unknown,
          "larger shape reuses partial certificate");
     p.half_axes_m.x=.10;
+    // The old Free witness had clearance .01, but the larger .02 margin
+    // is still fully inside its padded box: the margin guard MUST refuse.
+    must(cache.certify(p,a,b,.02,7,no_proof,resident)==GeometryState::Unknown,
+         "larger clearance reuses lower-margin positive certificate");
     must(cache.certify(p,a,b,.7,7,no_proof,resident)==GeometryState::Unknown,
          "larger clearance reuses partial certificate");
     must(cache.certify(p,a,{2,2.8,0},.01,7,no_proof,resident)==GeometryState::Unknown,

@@ -127,7 +127,10 @@ public:
         }
         for(std::size_t i=0;i<capacity_;++i){
             auto& entry=entries_[i];
-            if(!entry.live||!contains(entry.box,*request))continue;
+            // A larger later sweep margin is not covered solely because
+            // its spatial AABB is inside a box proved at lower clearance.
+            if(!entry.live||entry.certified_margin<margin||
+               !contains(entry.box,*request))continue;
             if(check_residency(resident,entry.box)){
                 ++totals_.hits;
                 return GeometryState::Free;
@@ -153,7 +156,7 @@ public:
         ++totals_.proved;
         auto& place=entries_[next_];
         if(place.live){--active_;++totals_.evictions;}
-        place={true,result.certified};
+        place={true,result.certified,margin};
         ++active_;
         next_=(next_+1)%capacity_;
         return GeometryState::Free;
@@ -162,7 +165,7 @@ public:
     std::size_t active_entries()const{return active_;}
     std::size_t capacity()const{return capacity_;}
 private:
-    struct Entry {bool live=false;Box box{};};
+    struct Entry {bool live=false;Box box{};double certified_margin=0;};
     bool check_residency(const Residency& resident,Box box){
         const auto start=std::chrono::steady_clock::now();
         const bool ok=resident(box,current_);

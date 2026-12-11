@@ -14,6 +14,7 @@
 #include "content_registry/dfl_materials.hpp"
 #include "fluids/dfl3_flow.hpp"
 #include "fluids/rpl2_basins.hpp"
+#include "fluids/r9g_g2d_corridor_cache.hpp"
 #include "fluids/g20_halo_demand.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -115,6 +116,11 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::size_t count_=0, resident_hits_=0, unavailable_=0;
     sandbox::rpl::HaloDemandCollector* demand_=nullptr;
     std::array<std::size_t,7> g2a_proof_outcomes_{}; // invalid,size,tile,seam,residency,clearance,Free
+    std::size_t g2a_proof_interpolations_=0;
+    // The VoxelTool API has no exposed strong streaming epoch. The bounded
+    // corridor cache is cleared on EVERY Motion tick, not only every edit.
+    sandbox::rpl::R9G2dFreeCorridorCache g2d_cache_{64};
+    std::uint64_t g2d_local_tick_=0;
     static constexpr int kTile=8, kSize=10, kMaxTiles=128;
     std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
     static int tile_axis(int v) {
@@ -236,6 +242,7 @@ public:
                     for(const double fx:{fx0,fx1})
                         for(const double fy:{fy0,fy1})
                             for(const double fz:{fz0,fz1}){
+                                ++g2a_proof_interpolations_;
                                 const double v=interpolated(tile,x,y,z,fx,fy,fz);
                                 if(!std::isfinite(v)||v<=required)
                                     return reject(5);
@@ -243,6 +250,115 @@ public:
                 }
         ++g2a_proof_outcomes_[6];
         return GeometryState::Free;
+    }
+    // G2d-2: invalidate even if no edit was observed; a new physics tick may
+    // see new LOD0 data with the same terrain revision. This is a tick-only
+    // certificate cache, never a cross-frame world/streaming data copy.
+    void begin_g2d_tick(std::uint64_t rev){
+        g2d_cache_.invalidate_all();
+        ++g2d_local_tick_;
+        if(!world_||!world_->is_voxel_ready()||rev!=revision_||
+           world_->get_successful_edits()<0){
+            g2d_cache_.bind({});
+            return;
+        }
+        g2d_cache_.bind({
+            static_cast<std::uint64_t>(world_->get_instance_id()),
+            rev,
+            static_cast<std::uint64_t>(world_->get_successful_edits())+1,
+            g2d_local_tick_,2
+        });
+    }
+    // On a hit, independently re-check the WHOLE interpolation halo's LOD0
+    // residency, current tool and edit counter. In this synchronous Motion
+    // step, the main thread cannot commit scene edits or streamer updates.
+    bool g2d_resident(const sandbox::rpl::R9G2dFreeCorridorCache::Box& b,
+                      const sandbox::rpl::R9G2dFreeCorridorCache::Context& ctx)
+            const {
+        if(!world_||tool_.is_null()||!world_->is_voxel_ready()||
+           ctx.world!=static_cast<std::uint64_t>(world_->get_instance_id())||
+           ctx.revision!=revision_||
+           world_->get_successful_edits()<0||
+           ctx.edit_epoch!=static_cast<std::uint64_t>(
+               world_->get_successful_edits())+1||
+           !sandbox::rpl::R9G2dFreeCorridorCache::valid(b))return false;
+        const auto finite=[](double v){
+            return std::isfinite(v)&&std::abs(v)<1000000.0;
+        };
+        if(!finite(b.lower.x)||!finite(b.lower.y)||!finite(b.lower.z)||
+           !finite(b.upper.x)||!finite(b.upper.y)||!finite(b.upper.z))
+            return false;
+        const Vector3i lo(static_cast<int>(std::floor(b.lower.x)),
+                          static_cast<int>(std::floor(b.lower.y)),
+                          static_cast<int>(std::floor(b.lower.z)));
+        const Vector3i hi(static_cast<int>(std::floor(b.upper.x))+1,
+                          static_cast<int>(std::floor(b.upper.y))+1,
+                          static_cast<int>(std::floor(b.upper.z))+1);
+        const Vector3i dims=hi-lo+Vector3i(1,1,1);
+        if(dims.x<=0||dims.y<=0||dims.z<=0||
+           dims.x>kSize||dims.y>kSize||dims.z>kSize)return false;
+        const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
+                                       tile_axis(lo.z));
+        const auto it=tiles_.find(key);
+        if(it==tiles_.end()||it->second.is_null())return false;
+        const auto [tx,ty,tz]=key;
+        const Vector3i origin(tx*kTile-1,ty*kTile-1,tz*kTile-1);
+        const Vector3i offset=lo-origin;
+        if(offset.x<0||offset.y<0||offset.z<0||
+           offset.x+dims.x>kSize||offset.y+dims.y>kSize||
+           offset.z+dims.z>kSize)return false;
+        return tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims)));
+    }
+    // Reuse the qualified G2a clipped trilinear proof for a FULL spatial
+    // box, not for a single body, centre, path hash or nearest voxel.
+    sandbox::rpl::GeometryState g2d_prove_box(
+             const sandbox::rpl::R9G2dFreeCorridorCache::Box& box,
+             double margin,std::uint64_t rev){
+        using sandbox::rpl::GeometryState;
+        if(!sandbox::rpl::R9G2dFreeCorridorCache::valid(box))
+            return GeometryState::Unknown;
+        sandbox::rpl::Parcel witness;
+        const auto extent=box.upper-box.lower;
+        witness.half_axes_m=extent*0.5;
+        if(witness.half_axes_m.x<=0||witness.half_axes_m.y<=0||
+           witness.half_axes_m.z<=0)return GeometryState::Unknown;
+        const auto center=(box.lower+box.upper)*0.5;
+        return prove_free_sweep(witness,center,center,margin,rev);
+    }
+    sandbox::rpl::GeometryState cached_free_sweep(
+             const sandbox::rpl::Parcel& parcel,sandbox::rpl::Vec3 from,
+             sandbox::rpl::Vec3 to,double margin,std::uint64_t rev){
+        using Cache=sandbox::rpl::R9G2dFreeCorridorCache;
+        using sandbox::rpl::GeometryState;
+        const auto proof=[&](const Cache::Box& requested,
+                             const Cache::Context& ctx)->Cache::Proof{
+            if(!g2d_resident(requested,ctx))return {};
+            // A small fully proved halo allows adjacent, differently
+            // positioned particles to reuse this Free certificate.
+            const auto expanded=Cache::expand(requested,0.075);
+            if(expanded&&g2d_resident(*expanded,ctx)&&
+               g2d_prove_box(*expanded,margin,rev)==GeometryState::Free)
+                return {GeometryState::Free,*expanded};
+            if(g2d_prove_box(requested,margin,rev)==GeometryState::Free)
+                return {GeometryState::Free,requested};
+            return {};
+        };
+        const auto resident=[&](const Cache::Box& box,
+                                const Cache::Context& ctx){
+            return g2d_resident(box,ctx);
+        };
+        const auto cached=g2d_cache_.certify(parcel,from,to,margin,rev,
+                                             proof,resident);
+        if(cached==GeometryState::Free)return cached;
+        // A narrow-body G2a certificate can still pass when a padded
+        // corridor box cannot. Preserve G2a's original decisions exactly.
+        return prove_free_sweep(parcel,from,to,margin,rev);
+    }
+    sandbox::rpl::R9G2dFreeCorridorCache::Counters g2d_counters()const{
+        return g2d_cache_.counters();
+    }
+    std::size_t g2a_proof_interpolations()const{
+        return g2a_proof_interpolations_;
     }
     const std::array<std::size_t,7>& g2a_proof_outcomes()const{
         return g2a_proof_outcomes_;
@@ -552,8 +668,19 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         // players until the exact Native ON/OFF physical focal qualifies.
         const char* g2a_flag=std::getenv("R9G_G2A_FAST_SWEEP");
         const bool g2a_on=g2a_flag && g2a_flag[0]=='1' && g2a_flag[1]==0;
+        // Both optimizations are experimental, independently opt-in.
+        // G2d can never run without the G2a full-body certificate path.
+        const char* g2d_flag=std::getenv("R9G_G2D_CORRIDOR_CACHE");
+        const bool g2d_on=g2a_on&&g2d_flag &&
+                          g2d_flag[0]=='1'&&g2d_flag[1]==0;
         sandbox::rpl::MotionCore::FreeSweepCertificate swept;
-        if(g2a_on) swept=[&probe](
+        if(g2d_on) swept=[&probe](
+                const sandbox::rpl::Parcel& parcel,
+                sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
+                double margin,std::uint64_t revision){
+            return probe.cached_free_sweep(parcel,from,to,margin,revision);
+        };
+        else if(g2a_on) swept=[&probe](
                 const sandbox::rpl::Parcel& parcel,
                 sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
                 double margin,std::uint64_t revision){
@@ -561,6 +688,7 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         };
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
+            if(g2d_on)probe.begin_g2d_tick(rev);
             state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
             state_->rpl_pending_ns-=tick_ns;
             ++ticks;
@@ -610,6 +738,20 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["g2a_proof_residency_missing"]=static_cast<int64_t>(g2a_outcomes[4]);
         d["g2a_proof_clearance_rejected"]=static_cast<int64_t>(g2a_outcomes[5]);
         d["g2a_proof_free"]=static_cast<int64_t>(g2a_outcomes[6]);
+        d["g2a_proof_interpolations"]=static_cast<int64_t>(
+            probe.g2a_proof_interpolations());
+        const auto g2d=probe.g2d_counters();
+        d["g2d_cache_enabled"]=g2d_on;
+        d["g2d_cache_lookups"]=static_cast<int64_t>(g2d.lookups);
+        d["g2d_cache_hits"]=static_cast<int64_t>(g2d.hits);
+        d["g2d_cache_misses"]=static_cast<int64_t>(g2d.misses);
+        d["g2d_cache_proofs"]=static_cast<int64_t>(g2d.proofs);
+        d["g2d_cache_fallbacks"]=static_cast<int64_t>(g2d.fallbacks);
+        d["g2d_cache_stale"]=static_cast<int64_t>(g2d.stale_rejections);
+        d["g2d_cache_invalidations"]=static_cast<int64_t>(g2d.invalidations);
+        d["g2d_cache_evictions"]=static_cast<int64_t>(g2d.evictions);
+        d["g2d_residency_checks"]=static_cast<int64_t>(g2d.residency_checks);
+        d["g2d_residency_ns"]=static_cast<int64_t>(g2d.residency_check_ns);
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();

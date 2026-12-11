@@ -1,3 +1,11 @@
+## G21.1-R9-G2d-2 — candidato Native/GPU três modos em validação (2026-12-11)
+
+branch: `exp/v3-reservoir-parcels`; base_documental: `a9034a4a951c79669ecb0d5e4ec4178431f96855`.
+status: `G2D2_NATIVE_IMPLEMENTED_CANDIDATE / MSVC_GPU_FOCAL_PENDING / G2D1_CORE_COMPLETE_WITH_LIMITATIONS`.
+implemented: adaptador em `native/src/v3_world_session.cpp`; reutiliza prova Free G2a para caixa espacial inteira, ring 64, epoch de autoridade/edições/tick, revalidação a cada hit e fallback integral. `R9G_G2D_CORRIDOR_CACHE=1` só tem efeito com `R9G_G2A_FAST_SWEEP=1`; ambas OFF padrão. Sem alteração de fluxo, física, solver ou pin.
+CI: workflow Native G2a existente evoluído para G2d-2, reaproveitando um build do mesmo DLL com comparação real tripla OFF/G2A/G2D (19 edições, GPU curto, hashes pinados). Evidência Core G2d-1 renovada pelo guard de margem. Sem GPU Human37 longa.
+gates: MSVC DLL/parser PASS + três sessões GPU reais com revisão/ledger, zero stale, nenhum bypass OFF e redução NORMALIZADA de consultas de prova se houver hits; se não houver ganho, classificação FAIL de desempenho. Streaming entre ticks zera cache; unload/reload durante step ainda não exercitado diretamente.
+next: consultar Actions do commit de publicação, corrigir falha focal sem relaxar segurança, registrar ZIP SHA e resultados. G2d-3 Native 512 ainda não autorizada. R9-F/47L/5L/FPS seguem FAIL, pin/DFL5 inalterados.
 ## G21.1-R9-G2d-1 — FECHAMENTO FOCAL CORE COM LIMITAÇÕES (2026-12-11)
 
 branch: `exp/v3-reservoir-parcels`; tested_HEAD: `c0798fde3a58ed650121d07e2f516cd35efb947e`; código hidráulico RPL0/RPL1/RPL2 permanece nos blobs `79187d11eb8cb953dff859b3aa2c774ab4ae5f0b` / `c32b149b7d95f98d9a3800d149751cfb4c3c27c2` / `ce39c3030dd45322d7327077f64ffa9ae6fca718`.
