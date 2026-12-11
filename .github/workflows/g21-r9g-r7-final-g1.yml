@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   g1-512-cpu-and-history:
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
     timeout-minutes: 40
     steps:
       - name: Checkout exact G1 harness
