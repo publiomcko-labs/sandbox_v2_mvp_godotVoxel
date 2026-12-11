@@ -15,6 +15,7 @@
 #include "fluids/dfl3_flow.hpp"
 #include "fluids/rpl2_basins.hpp"
 #include "fluids/r9g_g2d_corridor_cache.hpp"
+#include "fluids/r9g_g2d_activation_policy.hpp"
 #include "fluids/g20_halo_demand.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -659,22 +660,32 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         const char* g2d_flag=std::getenv("R9G_G2D_CORRIDOR_CACHE");
         const bool g2d_on=g2a_on&&g2d_flag &&
                           g2d_flag[0]=='1'&&g2d_flag[1]==0;
-        sandbox::rpl::MotionCore::FreeSweepCertificate swept;
-        if(g2d_on) swept=[&probe](
-                const sandbox::rpl::Parcel& parcel,
-                sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
-                double margin,std::uint64_t revision){
-            return probe.cached_free_sweep(parcel,from,to,margin,revision);
-        };
-        else if(g2a_on) swept=[&probe](
-                const sandbox::rpl::Parcel& parcel,
-                sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
-                double margin,std::uint64_t revision){
-            return probe.prove_free_sweep(parcel,from,to,margin,revision);
-        };
+        // Low-load protection: <128 active parcels did not share any
+        // positive cache region in the prior real 49-parcel Native focal.
+        // This policy prevents extra cache checks; it does NOT prove a
+        // speedup for 128+ real parcels or relax the Native speed gate.
+        bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
-            if(g2d_on)probe.begin_g2d_tick(rev);
+            const bool g2d_active=
+                sandbox::rpl::R9G2dActivationPolicy::enabled(
+                    g2a_on,g2d_on,state_->rpl->core().parcels().size());
+            sandbox::rpl::MotionCore::FreeSweepCertificate swept;
+            if(g2d_active){
+                probe.begin_g2d_tick(rev);
+                g2d_active_any=true;
+                swept=[&probe](
+                        const sandbox::rpl::Parcel& parcel,
+                        sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
+                        double margin,std::uint64_t revision){
+                    return probe.cached_free_sweep(parcel,from,to,margin,revision);
+                };
+            }else if(g2a_on) swept=[&probe](
+                    const sandbox::rpl::Parcel& parcel,
+                    sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
+                    double margin,std::uint64_t revision){
+                return probe.prove_free_sweep(parcel,from,to,margin,revision);
+            };
             state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
             state_->rpl_pending_ns-=tick_ns;
             ++ticks;
@@ -727,7 +738,9 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["g2a_proof_interpolations"]=static_cast<int64_t>(
             probe.g2a_proof_interpolations());
         const auto g2d=probe.g2d_counters();
-        d["g2d_cache_enabled"]=g2d_on;
+        d["g2d_cache_requested"]=g2d_on;
+        d["g2d_cache_enabled"]=g2d_active_any;
+        d["g2d_screening_min_parcels"]=static_cast<int64_t>(sandbox::rpl::R9G2dActivationPolicy::kMinParcels);
         d["g2d_cache_lookups"]=static_cast<int64_t>(g2d.lookups);
         d["g2d_cache_hits"]=static_cast<int64_t>(g2d.hits);
         d["g2d_cache_misses"]=static_cast<int64_t>(g2d.misses);

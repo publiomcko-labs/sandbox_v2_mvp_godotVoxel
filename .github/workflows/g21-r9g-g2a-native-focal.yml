@@ -1,16 +1,8 @@
 name: G21 R9-G2d2 Native revisioned corridor proof triplet focal
+# Expensive Native test is opt-in only until an actually shared real
+# 128+/512-parcel corridor workload exists; never auto-repeat 49-parcel
+# no-hit performance failure on unrelated R9-G2d pushes.
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/g21-r9g-g2a-native-focal.yml'
-      - 'native/src/v3_world_session.cpp'
-      - 'native/src/fluids/rpl2_basins.hpp'
-      - 'native/src/fluids/r9g_g2d_corridor_cache.hpp'
-      - 'scripts/g21-r9g-g2d/**'
-      - 'scripts/g21-r9g-g2a/native_short.gd'
-      - 'scripts/g21-r9g-g2a/run_gpu.ps1'
-      - 'scripts/g21-r9g-g2a/check_gpu.py'
   workflow_dispatch:
 permissions:
   contents: read

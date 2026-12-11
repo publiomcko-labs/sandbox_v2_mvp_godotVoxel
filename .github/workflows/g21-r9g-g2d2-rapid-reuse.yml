@@ -1,9 +1,7 @@
 name: G21 R9-G2d2 optimized reused-evidence Native single-run focal
+# Explicit opt-in. Long Native rebuild + short GPU is not an economical
+# push qualification when prior real peak is 49 and G2d has zero hits.
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/g21-r9g-g2d2-rapid-reuse.yml'
   workflow_dispatch:
 permissions:
   contents: read

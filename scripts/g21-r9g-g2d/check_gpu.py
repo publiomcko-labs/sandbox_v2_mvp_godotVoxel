@@ -50,8 +50,17 @@ for triplet in range(n):
                 "g2d_stale_per_frame_sum", 0)) != 0:
             raise SystemExit("Stale cache candidate observed in Native mode")
         for o in observations:
-            if bool(o.get("g2d_cache_enabled")) != (mode == "G2D"):
-                raise SystemExit(f"Native G2d enable mismatch in {mode}")
+            if bool(o.get("g2d_cache_requested", mode == "G2D")) != (mode == "G2D"):
+                raise SystemExit(f"Native G2d request mismatch in {mode}")
+            active = bool(o.get("g2d_cache_enabled"))
+            if active and mode != "G2D":
+                raise SystemExit(f"G2d active outside opt-in in {mode}")
+            if int(metrics.get("peak_parcels", 0)) < 128 and active:
+                raise SystemExit(f"G2d active below screening floor in {mode}")
+            if not active and (
+                int(o.get("g2d_cache_hits", 0)) or
+                int(o.get("g2d_cache_lookups", 0))):
+                raise SystemExit(f"G2d consulted while screened OFF in {mode}")
             if int(o.get("g2d_cache_stale", 0)):
                 raise SystemExit(f"Stale cached certificate reported in {mode}")
             if int(o.get("g2d_cache_hits", 0)) > int(o.get(
@@ -119,6 +128,10 @@ report = {
     "g2a_proof_interpolations_per_fast_trial": normalized_proof_reads_g2a,
     "g2d_proof_interpolations_per_fast_trial": normalized_proof_reads_g2d,
     "normalized_proof_cost_reduction_observed": positive_reduction,
+    "native_qualification": (
+        "PERFORMANCE_QUALIFIED" if positive_reduction
+        else "LOW_DENSITY_INCONCLUSIVE" if int(g2d["peak_parcels"]) < 128
+        else "NO_VERIFIED_REAL_GAIN"),
     "limitations": [
         "Observed-frame sums and GPU medians are descriptive, not controlled 512-real statistical speedup.",
         "No strong VoxelTool tile-generation API; cache cannot persist across Motion ticks and checks current LOD0 residency on every hit.",
@@ -132,5 +145,10 @@ print("R9G_G2D_NATIVE_TRIPLET_PHYSICAL_PASS",
       "hits=", hits, "norm_g2a=", normalized_proof_reads_g2a,
       "norm_g2d=", normalized_proof_reads_g2d)
 if not positive_reduction:
+    if int(g2d["peak_parcels"]) < 128:
+        raise SystemExit(
+            "G2D2_LOW_DENSITY_NOT_PERFORMANCE_QUALIFIED: "
+            "real peak below 128-parcel screening floor; "
+            "do not claim Native cache speedup")
     raise SystemExit("Real Native G2d cache saved no verified normalized SDF proof cost")
 print("R9G_G2D_NATIVE_POSITIVE_REUSE_PASS")

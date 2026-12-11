@@ -1,0 +1,27 @@
+name: G21 R9-G2d2 quick low-load activation policy preflight
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d2-fast-screen.yml'
+      - 'native/src/fluids/r9g_g2d_activation_policy.hpp'
+      - 'tests/v3/test_g21_r9g_g2d_activation_policy.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  activation-policy-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Strict fast Core-only screening, NOT a Native GPU qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 -I native/src tests/v3/test_g21_r9g_g2d_activation_policy.cpp -o /tmp/r9g-g2d-screening
+          /tmp/r9g-g2d-screening
+          echo 'R9G_G2D2_PRECHECK_ONLY_PASS Native_performance=NOT_QUALIFIED'
