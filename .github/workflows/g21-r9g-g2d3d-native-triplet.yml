@@ -1,0 +1,147 @@
+name: G21 R9-G2d3d 143-edit Native triplet DLL reuse
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d3d-native-triplet.yml'
+      - 'scripts/g21-r9g-g2d3d/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-g2d3d-native-triplet
+  cancel-in-progress: false
+jobs:
+  native-triplet:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          fetch-depth: 0
+          clean: false
+      - name: Verify original successful build, exact runtime source and ZIP/DLL manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong runner or branch'}
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          $src='722b12c5f9874ba87f19ec15a1e12eef0cfb8464'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'Harness SHA mismatch'}
+          $changed=@(git diff --name-only $src HEAD)
+          if($LASTEXITCODE -ne 0){throw 'Source comparison failed'}
+          foreach($path in $changed){
+            if($path -notlike 'docs/*' -and $path -notlike 'scripts/g21-r9g-g2d3d/*' -and $path -ne '.github/workflows/g21-r9g-g2d3d-native-triplet.yml'){throw "Native/runtime dependency drift: $path"}
+          }
+          git diff --quiet HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Tracked worktree drift'}
+          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod "$api/actions/runs/48880442513" -Headers $headers
+          if($run.head_sha -ne $src -or $run.conclusion -ne 'success'){throw 'Build evidence mismatch'}
+          $a=Invoke-RestMethod "$api/actions/artifacts/16571764001" -Headers $headers
+          $ziphash='a11b1f1dede6b5d36c9520aaabd6917995afb002a6727342ca6d447732ca70a8'
+          if($a.expired -or $a.workflow_run.id -ne 48880442513 -or $a.name -ne 'g21-r9g-g2d3c-current-native-build-unqualified' -or $a.digest -ne "sha256:$ziphash"){throw 'Archive identity mismatch'}
+          $root=Join-Path $env:RUNNER_TEMP "g2d3d-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $zip=Join-Path $root 'native.zip'
+          Invoke-WebRequest "$api/actions/artifacts/16571764001/zip" -Headers $headers -OutFile $zip
+          if((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ziphash){throw 'ZIP bytes mismatch'}
+          $unpacked=Join-Path $root 'unpacked'
+          Expand-Archive $zip -DestinationPath $unpacked -Force
+          $manifest=Get-Content (Join-Path $unpacked 'g2d3b-native-candidate.json') -Raw | ConvertFrom-Json
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dllhash='20633FBB363D078ABBD699F5D374ACBC6D9A12810C6EB38931B45767CC950A2F'
+          $enginehash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          if($manifest.schema -ne 'g2d3b_native_unqualified_v1' -or $manifest.source_sha -ne $src -or $manifest.dll_sha256 -ne $dllhash -or $manifest.godot_sha256 -ne $enginehash -or $manifest.native_gpu_performance -ne 'NOT_TESTED'){throw 'Manifest mismatch'}
+          if((Get-FileHash (Join-Path $unpacked $dll) -Algorithm SHA256).Hash -ne $dllhash){throw 'DLL bytes mismatch'}
+          New-Item -ItemType Directory -Force godot/bin | Out-Null
+          Copy-Item (Join-Path $unpacked $dll) $dll -Force
+          Copy-Item (Join-Path $unpacked 'extension_api.json') extension_api.json -Force
+          Write-Host "G2D3D_REUSED_DLL_AUTHENTICATED sha=$src dll=$dllhash no_rebuild=TRUE"
+      - name: Download locked custom Godot editor without recompiling Native
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $engine='.tools/godot.exe'
+          $hash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          if((Test-Path $engine) -and ((Get-FileHash $engine -Algorithm SHA256).Hash -eq $hash)){
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload
+          }else{
+            ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          }
+          if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $hash){throw 'Custom engine changed'}
+          Write-Host 'G2D3B_ENGINE_PIN_PASS'
+      - name: Run three isolated physical sessions with identical edits
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:V3_MOD_ROOT=(Resolve-Path 'examples/v3/mods').Path
+          $env:V3_WORLD_SEED='20261119'
+          $env:V3_GEOLOGY_PROFILE='earth:temperate'
+          $env:V3_CAVE_PROFILE='karst:natural'
+          $env:V3_CAVE_SPAWN='90,22,20'
+          $env:RPL3_STRESS_SCALE='10'
+          $env:G20_HALO_DISABLED='0'
+          $env:G21_COMPARE_MODE='baseline'
+          $env:R9G_R6_TRACE='OFF'
+          $env:G20_RUNTIME_SHA=$env:GITHUB_SHA
+          $env:RPL2_RUNTIME_SHA='722b12c5f9874ba87f19ec15a1e12eef0cfb8464'
+          $env:RPL2_NATIVE_SHA256=(Get-FileHash 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll' -Algorithm SHA256).Hash
+          $env:RPL2_GODOT_SHA256=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($env:RPL2_NATIVE_SHA256 -ne '20633FBB363D078ABBD699F5D374ACBC6D9A12810C6EB38931B45767CC950A2F'){throw 'Runtime bootstrap changed DLL'}
+          $root=(Get-Location).Path
+          $e=Join-Path $root "g2d3d-evidence-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Force $e | Out-Null
+          Add-Content $env:GITHUB_ENV "G2D3D_EVIDENCE=$e"
+          Copy-Item 'scripts/g21-r9g-g2d3d/native_triplet.gd' 'godot/tests/g21_r9g_native_trace.gd' -Force
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path $root 'godot/.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          foreach($mode in @('OFF','G2A','G2D')){
+            $env:R9G_G2A_FAST_SWEEP=if($mode -eq 'OFF'){'0'}else{'1'}
+            $env:R9G_G2D_CORRIDOR_CACHE=if($mode -eq 'G2D'){'1'}else{'0'}
+            $dir=Join-Path $e $mode
+            New-Item -ItemType Directory -Force (Join-Path $dir 'worlds') | Out-Null
+            $env:V3_WORLD_ROOT=Join-Path $dir 'worlds'
+            $env:V3_WORLD_ID='g21_r9g_g2d3d'
+            $env:RPL2_DIAGNOSTIC_ROOT=$dir
+            $env:RPL2_GPU_JSON=Join-Path $dir 'metadata.json'
+            $out=Join-Path $dir 'stdout.txt'
+            $err=Join-Path $dir 'stderr.txt'
+            $p=Start-Process (Resolve-Path '.tools/godot.exe').Path -ArgumentList @('--path',('"' +(Resolve-Path 'godot').Path+'"'),'--rendering-method','gl_compatibility','--script','res://tests/g21_r9g_native_trace.gd') -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            try{
+              if(!$p.WaitForExit(300000)){throw "GPU timeout $mode"}
+              $p.WaitForExit()
+              if($p.ExitCode -ne 0 -or (Select-String $err -Pattern 'SCRIPT ERROR:|Parser Error:') -or !(Test-Path $env:RPL2_GPU_JSON)){throw "GPU physical failure $mode"}
+            }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit()}}
+            Write-Host "G2D3D_MODE_COMPLETED $mode"
+          }
+      - name: Independent Python checker, no rebuild
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $py=Get-Command python -ErrorAction SilentlyContinue
+          if($py){ & python scripts/g21-r9g-g2d3d/check.py $env:G2D3D_EVIDENCE }
+          elseif(Test-Path '.venv/Scripts/python.exe'){ & .venv/Scripts/python.exe scripts/g21-r9g-g2d3d/check.py $env:G2D3D_EVIDENCE }
+          else{throw 'Python unavailable'}
+          if($LASTEXITCODE -ne 0){throw 'G2d-3d qualification gate failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d3d-native-triplet
+          retention-days: 21
+          if-no-files-found: warn
+          path: |
+            g2d3d-evidence-*/gpu_summary.json
+            g2d3d-evidence-*/*/metadata.json
+            g2d3d-evidence-*/*/stdout.txt
+            g2d3d-evidence-*/*/stderr.txt
