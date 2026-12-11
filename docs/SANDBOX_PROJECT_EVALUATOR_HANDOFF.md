@@ -1,3 +1,19 @@
+## G21.1-R9-G2a — R2 certificado por subcélula em teste (2026-12-11)
+
+objective: continuar G2a; provar otimização em VoxelTool Native com fallback e igualdade ON/OFF antes de G2b/c/d/e/f.
+branch: `exp/v3-reservoir-parcels`
+baseline_approved: `31f9c29ee7d364015e3baadf583bdc22ecad2033` (runtime histórico **R9-F integrado FAIL**).
+candidate: `7582a1f13f5486c29169697b725132598ffddb41` (implementação + diagnóstico), flag `R9G_G2A_FAST_SWEEP` OFF por padrão.
+status: IN_PROGRESS / G2A_NATIVE_R2_QUEUED / NOT_QUALIFIED.
+implemented: `RevisionedVoxelProbe::prove_free_sweep` com AABB de cada semieixo e prova trilinear por 8 vértices da interseção com cada célula do voxel; mantém erro, revisão, tile cached, cobertura `is_area_editable`, limites de ROI, fallback original em toda incerteza. Native exporta `g2a_proof_invalid/large_roi/tile_missing/tile_seam/residency_missing/clearance_rejected/free`; GDScript coleta razões observadas. Nenhuma mudança de pressão, solver de movimento, energia, armazenamento ou ledger nesta correção.
+verified: Action [48792488633](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48792488633) **FAIL** porque ON rejeitou **1714/1714** provas do envelope anterior. Nesse Action, preflight CPU SHA pinado/54 pares/4 regressões PASS, build Native MSVC+parser PASS, OFF GPU real PASS (19 edits, pico49, 5220L, ledger exato). ON executou água real/ledger exato, mas `R9G_G2A_NO_REAL_FREE_SWEEP_CERTIFICATE` exit12. GPU artifact 16529518370 ZIP SHA256 `8417695780a260ee8e823b6e361a5f17c75c9fbdb3710008dae0ab2056c581aa`, Native artifact 16530172112 ZIP SHA256 `f98c4806234533a7f11ccd8d0744d75a99d42d79108a9a3a17b43a7af27c3d05`. R1 física não foi declarada PASS.
+pending_runs: **Native R2 [48806257113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257113) `queued` no SHA 7582a1f13f5486c29169697b725132598ffddb41**; estrutural [48806257152](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257152) `in_progress`; CPU focal amplo automático [48806257323](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257323) `pending` (seus inputs Core já foram validados previamente por hash, não substituir validação quando finalmente rodar). Registros observados, não aprovação.
+last_failure: Native R1 `NO_REAL_FREE_SWEEP_CERTIFICATE` (nenhuma prova positiva), motivo de recusa não exposto no R1; R2 instrumenta causa e reduz certificado excessivamente amplo sem relaxar clearance e residência.
+next_action: verificar run 48806257113, jobs e artefatos; se não houver hit, examinar distribuição de razões para corrigir apenas G2a. Se houver, validar identidade do DLL e estado hidráulico OFF/ON (observações físicas/posições/propriedade/volume, sem confundir tempos não determinísticos), medição de custo real e continuidade. Consolidar decisão baseada em evidências.
+remaining_gates: Native/GPU R2 com prova real positiva, diferencial físico, eficiência, eventual 512 real em checkpoint G3/G4. R9-F 47L/5L e lag original NÃO resolvidos.
+human_dependency: NONE; runner ocupado até a vez da Action.
+launcher: pin UNCHANGED, DFL5 NOT_STARTED.
+
 ## G21.1-R9-G2a — segunda tentativa Native após prova vazia (2026-12-11)
 
 - **Última Action verificada:** [48792488633](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48792488633) **FAIL no GPU ON**, commit `bb341b27af35b8881f6c081ab09639a98f8e3595`; job Native `150008946665` **SUCCESS**: preflight CPU SHA/CRC/54 pares/4 regressões independentes PASS, DLL MSVC e parser Godot PASS, artifact `16530172112`, SHA256 ZIP `f98c4806234533a7f11ccd8d0744d75a99d42d79108a9a3a17b43a7af27c3d05`. Job GPU `150040169257` **FAIL**, artifact `16529518370`, ZIP SHA256 `8417695780a260ee8e823b6e361a5f17c75c9fbdb3710008dae0ab2056c581aa` verificado e inspecionado.
