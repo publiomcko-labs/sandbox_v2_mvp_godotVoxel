@@ -1,0 +1,36 @@
+name: G21 R9-G2d3 bounded full-cell Core opportunity focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d3-full-cell-core.yml'
+      - 'native/src/experimental/r9g_g2d_full_cell_witness.hpp'
+      - 'tests/focal/r9g_g2d_full_cell_opportunity.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-full-cell-512:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Compile and test 512 distinct real-axes trajectories with -Werror
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 -I native/src tests/focal/r9g_g2d_full_cell_opportunity.cpp -o /tmp/g2d3-cell
+          /tmp/g2d3-cell | tee g2d3-analytical-receipt.txt
+          grep -Fq 'R9G_G2D_FULL_CELL_ADVERSARIAL_PASS' g2d3-analytical-receipt.txt
+          grep -Fq 'R9G_G2D_FULL_CELL_512_ANALYTIC_OPPORTUNITY_PASS' g2d3-analytical-receipt.txt
+          grep -Fq 'native_status=NOT_TESTED' g2d3-analytical-receipt.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d3-full-cell-512-analytic-only
+          retention-days: 21
+          if-no-files-found: warn
+          path: g2d3-analytical-receipt.txt
