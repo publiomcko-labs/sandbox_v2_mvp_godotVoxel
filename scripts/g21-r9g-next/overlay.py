@@ -49,6 +49,8 @@ ins("            ++report.sdf_queries;\n            auto value=sampler(p,revisio
 ins("                                    double* flank_clearance=nullptr){\n        const Vec3 axes","                                    double* flank_clearance=nullptr){\n        r9g_profile::body();\n        const Vec3 axes")
 ins("                                          Sampler&& query){\n        constexpr double e=0.04;","                                          Sampler&& query){\n        r9g_profile::normal();\n        constexpr double e=0.04;")
 ins("                            std::uint64_t revision,Sampler&& sdf){\n        // Stable cumulative counters","                            std::uint64_t revision,Sampler&& sdf){\n        r9g_profile::Scope merge(r9g_profile::Coalesce);\n        // Stable cumulative counters")
+ins("            G21RelayGeometryCache* geometry_cache=nullptr){\n        if(receipt)*receipt={};","            G21RelayGeometryCache* geometry_cache=nullptr){\n        r9g_profile::Scope relay(r9g_profile::Relay);\n        if(receipt)*receipt={};")
+ins("            bool* geometric_obstruction=nullptr,G21RelayGeometryCache* geometry_cache=nullptr){\n        if(geometric_obstruction)","            bool* geometric_obstruction=nullptr,G21RelayGeometryCache* geometry_cache=nullptr){\n        r9g_profile::Scope relay(r9g_profile::Relay);\n        if(geometric_obstruction)")
 write(p,s)
 p=OUT/"fluids/rpl2_basins.hpp"
 s=read(p)

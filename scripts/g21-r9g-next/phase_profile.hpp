@@ -60,15 +60,22 @@ template<class Parcel,class State,class Report> struct ParcelScope{
 template<class R> inline void motion(const R& r){if(enabled){++steps;collisions+=r.collisions;blocked+=r.blocked_contacts;substeps+=r.substeps;}}
 template<class R> inline void world(const R& r){if(enabled){++world_steps;world_ms+=r.total_ms;motion_ms+=r.motion_ms;absorb_ms+=r.absorber_ms;consolidate_ms+=r.consolidate_ms;relay_ms+=r.relay_ms;intake_ms+=r.intake_contact_ms;relay_attempts+=r.relay_attempts;relayed+=r.relayed_litres;absorbed+=r.absorbed_litres;formed+=r.formed;merges+=r.coalesced;merge_attempts+=r.coalesce_attempts;}}
 inline void reset(){data={};classes={};steps=collisions=blocked=substeps=world_steps=relay_attempts=relayed=absorbed=formed=merges=merge_attempts=0;motion_ms=absorb_ms=consolidate_ms=relay_ms=intake_ms=world_ms=0;active=Other;depth=0;}
-inline void dump(const char* tag){
+inline void dump(const char* tag,std::FILE* out=stderr){
     if(!enabled)return;
-    std::fprintf(stderr,"R9G_PHASE_TOTAL %s steps=%llu collisions=%llu blocked=%llu substeps=%llu world_steps=%llu relay_attempts=%llu relayed_l=%llu absorbed_l=%llu formed=%llu merges=%llu merge_attempts=%llu world_ms=%.6f motion_ms=%.6f absorber_ms=%.6f consolidate_ms=%.6f relay_ms=%.6f intake_ms=%.6f\n",tag,(unsigned long long)steps,(unsigned long long)collisions,(unsigned long long)blocked,(unsigned long long)substeps,(unsigned long long)world_steps,(unsigned long long)relay_attempts,(unsigned long long)relayed,(unsigned long long)absorbed,(unsigned long long)formed,(unsigned long long)merges,(unsigned long long)merge_attempts,world_ms,motion_ms,absorb_ms,consolidate_ms,relay_ms,intake_ms);
+    std::fprintf(out,"R9G_PHASE_TOTAL %s steps=%llu collisions=%llu blocked=%llu substeps=%llu world_steps=%llu relay_attempts=%llu relayed_l=%llu absorbed_l=%llu formed=%llu merges=%llu merge_attempts=%llu world_ms=%.6f motion_ms=%.6f absorber_ms=%.6f consolidate_ms=%.6f relay_ms=%.6f intake_ms=%.6f\n",tag,(unsigned long long)steps,(unsigned long long)collisions,(unsigned long long)blocked,(unsigned long long)substeps,(unsigned long long)world_steps,(unsigned long long)relay_attempts,(unsigned long long)relayed,(unsigned long long)absorbed,(unsigned long long)formed,(unsigned long long)merges,(unsigned long long)merge_attempts,world_ms,motion_ms,absorb_ms,consolidate_ms,relay_ms,intake_ms);
     for(unsigned i=0;i<PhaseCount;++i){const auto& v=data[i];if(!v.entries&&!v.body&&!v.normal&&!v.hit&&!v.miss)continue;
-        std::fprintf(stderr,"R9G_PHASE %s %s ns=%llu entries=%llu body=%llu normal=%llu hit=%llu miss=%llu\n",tag,names[i],(unsigned long long)v.ns,(unsigned long long)v.entries,(unsigned long long)v.body,(unsigned long long)v.normal,(unsigned long long)v.hit,(unsigned long long)v.miss);}
+        std::fprintf(out,"R9G_PHASE %s %s ns=%llu entries=%llu body=%llu normal=%llu hit=%llu miss=%llu\n",tag,names[i],(unsigned long long)v.ns,(unsigned long long)v.entries,(unsigned long long)v.body,(unsigned long long)v.normal,(unsigned long long)v.hit,(unsigned long long)v.miss);}
     for(unsigned i=0;i<classes.size();++i){const auto& c=classes[i];if(!c.count)continue;
-        std::fprintf(stderr,"R9G_CLASS %s kind=%u volume_bin=%u relay=%u count=%llu ns=%llu hit=%llu miss=%llu distance_m=%.9f retention_age_sum_s=%.9f\n",tag,i/6,(i/2)%3,i%2,(unsigned long long)c.count,(unsigned long long)c.ns,(unsigned long long)c.hit,(unsigned long long)c.miss,c.distance,c.retention_age);}
+        std::fprintf(out,"R9G_CLASS %s kind=%u volume_bin=%u relay=%u count=%llu ns=%llu hit=%llu miss=%llu distance_m=%.9f retention_age_sum_s=%.9f\n",tag,i/6,(i/2)%3,i%2,(unsigned long long)c.count,(unsigned long long)c.ns,(unsigned long long)c.hit,(unsigned long long)c.miss,c.distance,c.retention_age);}
 }
-inline void finish(){dump("fixture");}
+inline void finish(){
+    if(!enabled)return;
+    const char* path=std::getenv("R9G_PROFILE_OUT");
+    if(!path){dump("fixture");return;}
+    auto* out=std::fopen(path,"w");
+    if(!out){std::fputs("R9G_PROFILE_OUT_FAILED\n",stderr);return;}
+    dump("fixture",out);std::fclose(out);
+}
 struct Driver{Driver(){const char* e=std::getenv("R9G_PROFILE");enabled=e&&e[0]=='1';std::atexit(finish);}};
 inline Driver driver;
 }

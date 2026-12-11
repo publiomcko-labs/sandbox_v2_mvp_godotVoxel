@@ -1,3 +1,8 @@
+## G21.1-R9-G0/G1 — R1 revisão preventiva de perfil
+
+- R0 [48682000059](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48682000059) SHA 9c07d6c93525c85b7b491263ccf51d94b90a6901, job 149635017888 em andamento. Revisão estática: separar stderr original dos perfis (R14 tem quebras literais) e instrumentar chamadas reais de relay. Nova R1 apenas G1 para evitar repetir G0; conferir resultado G0 no R0 e corrigir se necessário.
+- [Relatório](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md). Nenhuma evidência nova aprovada. Sem alterações runtime, testes oficiais, pin ou DFL5. Próximo: verificar ambas Actions e preservar evidências de inputs correspondentes. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — segunda rodada focal (persistência e fases internas)
 
 - HEAD inicial fcfd5be0ab4400ea3be65aa12ca90f684bdefdaf, runtime R9-F 31f9c29ee7d364015e3baadf583bdc22ecad2033. R2 48667792769 piloto PASS, nenhuma Action ativa. Proprietário autorizou continuidade G0/G1. [Plano e recibos da rodada](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md).

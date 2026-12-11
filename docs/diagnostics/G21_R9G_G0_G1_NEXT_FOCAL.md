@@ -12,3 +12,6 @@ Amostra 512 slots: queda, impacto de parede fina (warmup zero, exige colisão), 
 
 ## Retomada
 Workflow g21-r9g-next-focal.yml, SHA deste commit, job GCC com steps G0/G1 independentes; marcadores [r9g-g0-only]/[r9g-g1-only] para recuperação focal. Se algum gate falhar corrigir causalmente e repetir somente o afetado; preservar R2 e R9-F. Próxima ação: avaliar logs, hashes, artefato e dados; completar pendências G0/G1. Pin/DFL5 intactos.
+
+## Revisão estática preventiva da R1
+R0 48682000059, SHA 9c07d6c93525c85b7b491263ccf51d94b90a6901, job 149635017888 iniciou. Detectado que R14 emite sequências literais de barra invertida+n no stderr; misturar linhas de diagnóstico no mesmo stream pode invalidar a comparação ON/OFF. R1 separa o diagnóstico em arquivo próprio e exige comparação byte a byte do stdout/stderr originais. Adiciona escopo exclusivo às chamadas reais relay_at e prepare_relay (contagem de entradas/timing, não queries totais fora do sampler cacheado). Não reduz assert de bloqueio, passa a exigir contador do profiler. O novo run é apenas G1; G0 de R0 é independente e ainda não verificado. Correção preventiva, não afirmar falha observada antes dos logs.
