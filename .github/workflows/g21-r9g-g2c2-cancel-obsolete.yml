@@ -1,0 +1,30 @@
+name: G21 R9-G2c2 cancel obsolete G2d staged run
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r9g-g2c2-cancel-obsolete.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cancel-only-obsolete-g2d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify exact obsolete run and cancel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=48893449780
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")"
+          test "$(jq -r .head_sha <<< "$run")" = 9bda7cdcc10d0ae9125cc9febb42941fb3a6cf23
+          test "$(jq -r .head_branch <<< "$run")" = exp/v3-reservoir-parcels
+          test "$(jq -r .path <<< "$run")" = .github/workflows/g21-r9g-g2d3b-native-staged.yml
+          if [ "$(jq -r .status <<< "$run")" != completed ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel"
+            echo "G2D_OBSOLETE_CANCEL_REQUESTED $id"
+          else
+            echo "G2D_OBSOLETE_ALREADY_COMPLETED $id"
+          fi
