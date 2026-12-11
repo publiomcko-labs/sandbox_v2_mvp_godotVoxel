@@ -1,3 +1,15 @@
+## G21.1-R9-G2a — validação Native R2 concluída, saneamento CPU focal (2026-12-11)
+
+objective: encerrar somente o focal G2a e preparar a especificação G2d sem implementá-la.
+source_candidate: `7582a1f13f5486c29169697b725132598ffddb41` (runtime/testes); HEAD documental inicial `34ee7863bd8ffe05b762352c89c5faf944a26a9c`.
+status: `G2A_NATIVE_FOCAL_PASS / G2A_CPU_WORKFLOW_REVALIDATION_PENDING / G2A_INTEGRATED_NOT_QUALIFIED`.
+verified: Native R2 [48806257113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257113) SUCCESS, jobs MSVC/parse/preflight e GPU curto SUCCESS; artifact Native 16536990025, GPU 16536284331. GPU real: 1 par OFF/ON, 19 edits aceitos, 5220L emitidos, pico49 parcels, 39 snapshots por modo, ledger exato; G2a accepts observados 0 OFF vs 800 ON (soma de frames amostrados); median motion 5.6475ms OFF / 5.5029ms ON; median SDF step 7417 OFF / 7197 ON. Não alegar ganho estatístico com uma sessão por modo. Core estrutural [48806257152](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257152) SUCCESS 7/7 jobs.
+cpu_failure: [48806257323](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257323) FAIL no script após quatro regressões originais PASS por `python: comando não encontrado`, exit127; não é regressão hidráulica demonstrada. O preflight CPU SHA/CRC e 54 pares históricos foi independentemente aprovado dentro do Native R2, mas não transmuta o workflow CPU FAIL em SUCCESS.
+fix_in_this_checkpoint: provisionar Python UCRT64 no workflow CPU e adicionar preflight antes das compilações; aguardar execução CI própria para fechar esse recibo.
+g2d_plan: [G21_R9G_G2D_REVISIONED_CORRIDOR_CACHE_PLAN.md](diagnostics/G21_R9G_G2D_REVISIONED_CORRIDOR_CACHE_PLAN.md), especificação apenas. NÃO implementar G2d nesta autorização.
+next_action: conferir resultado do workflow CPU acionado pela correção e seus hashes/54 pares/4 regressões. Se PASS, fechar focal com restrição explícita (não 512 Native real); se FAIL, corrigir somente falha instrumental sem mudar critérios. Atualizar este topo com run real.
+remaining: R9-F 47L/5L e lag de 512 NÃO resolvidos; G2b/c/d/e/f não implementadas, G3/G4 não iniciadas, pin/DFL5 inalterados. `R9G_G2A_FAST_SWEEP` OFF por padrão.
+
 ## G21.1-R9-G2a — R2 certificado por subcélula em teste (2026-12-11)
 
 objective: continuar G2a; provar otimização em VoxelTool Native com fallback e igualdade ON/OFF antes de G2b/c/d/e/f.

@@ -47,8 +47,15 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc git
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-python git
           update: false
+      - name: Fail fast if UCRT64 Python or standard-library validator is unavailable
+        shell: msys2 {0}
+        working-directory: r9g-g2a
+        run: |
+          set -euo pipefail
+          command -v python
+          python -c 'import sys, csv, json, hashlib, statistics; assert sys.version_info >= (3, 10); print("R9G_G2A_PYTHON_PREFLIGHT_PASS", sys.version.split()[0])'
       - name: Differential 512/128/64/1 CPU plus four unchanged Core regressions
         shell: msys2 {0}
         working-directory: r9g-g2a
