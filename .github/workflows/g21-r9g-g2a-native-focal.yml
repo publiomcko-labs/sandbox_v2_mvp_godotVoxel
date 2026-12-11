@@ -43,21 +43,28 @@ jobs:
           & $git -c "safe.directory=$safe" diff --quiet --no-ext-diff HEAD --
           if($LASTEXITCODE -ne 0){throw 'Native tracked tree dirty'}
           Write-Host "G2A_NATIVE_CHECKOUT_PIN_PASS $sha"
-      - name: Require prior exact G2a Core CPU differential before native build
+      - name: Pin original CPU artifact and Core SHA, not original failed job status
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
           $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
           $safe=(Get-Location).Path.Replace('\','/')
           $blob=(& $git -c "safe.directory=$safe" rev-parse 'HEAD:native/src/fluids/rpl1_motion.hpp').Trim()
-          if($LASTEXITCODE -ne 0 -or $blob -ne 'c32b149b7d95f98d9a3800d149751cfb4c3c27c2'){throw 'Core header changed after CPU profile'}
-          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/48787078025"
+          if($LASTEXITCODE -ne 0 -or $blob -ne 'c32b149b7d95f98d9a3800d149751cfb4c3c27c2'){throw 'Core changed since the C++ 54-pair focal'}
+          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
           $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
-          $run=Invoke-RestMethod -Uri $api -Headers $headers
-          if($run.head_sha -ne '3c6adb9c7be7d44ea36ea8374517fb6b552740ba' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success'){throw 'Prior differential CPU evidence not PASS for same Core'}
-          Write-Host "G2A_CORE_CPU_EVIDENCE_REUSED_PASS run=48787078025 header=$blob"
+          $original=Invoke-RestMethod -Uri "$api/actions/runs/48787078025" -Headers $headers
+          if($original.head_sha -ne '3c6adb9c7be7d44ea36ea8374517fb6b552740ba' -or $original.status -ne 'completed' -or $original.conclusion -ne 'failure'){throw 'Original source or audit outcome changed'}
+          $artifact=Invoke-RestMethod -Uri "$api/actions/artifacts/16524694715" -Headers $headers
+          if($artifact.expired -or $artifact.workflow_run.id -ne 48787078025 -or $artifact.name -ne 'g21-r9g-g2a-certified-sweep-focal' -or $artifact.digest -ne 'sha256:d41b1f9ff267336a5fb8b41c291a4a91799a91f53bc582a6ce07cab26bbd9aab'){throw 'Original CPU artifact provenance/hash mismatch'}
+          New-Item -ItemType Directory -Force g2a-reuse-evidence | Out-Null
+          Invoke-WebRequest -Uri "$api/actions/artifacts/16524694715/zip" -Headers $headers -OutFile 'g2a-reuse-evidence/original.zip'
+          $hash=(Get-FileHash 'g2a-reuse-evidence/original.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($hash -ne 'd41b1f9ff267336a5fb8b41c291a4a91799a91f53bc582a6ce07cab26bbd9aab'){throw 'CPU ZIP bytes changed'}
+          Write-Host "G2A_CPU_ORIGINAL_EVIDENCE_PIN_PASS sha=$blob archive=$hash run=48787078025"
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
@@ -74,6 +81,15 @@ jobs:
           uv pip install --python .venv/Scripts/python.exe scons==4.10.0
           if($LASTEXITCODE -ne 0){throw 'SCons pin failed'}
           Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+      - name: Revalidate original 54 pairs and four Core regression receipts independently
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          & .venv/Scripts/python.exe scripts/g21-r9g-reuse/check_original_focal.py g2a-reuse-evidence/original.zip g2a-reuse-evidence
+          if($LASTEXITCODE -ne 0){throw 'Immutable CPU C++ evidence does not pass strict independent verifier'}
+          $summary=Get-Content g2a-reuse-evidence/verified_cpu.json -Raw | ConvertFrom-Json
+          if($summary.verification -ne 'PASS' -or !$summary.exact_54_pairs){throw 'Unexpected CPU verification summary'}
+          Write-Host "G2A_CPU_INDEPENDENT_ARCHIVAL_PASS original_run=48787078025 original_workflow_conclusion=FAIL_VERIFIER_PYTHON_MISSING"
       - name: Build candidate from exact source and pinned Godot
         shell: pwsh
         run: |
@@ -111,6 +127,7 @@ jobs:
             godot/bin/sandbox_native.windows.template_debug.x86_64.dll
             extension_api.json
             native-build-manifest.json
+            g2a-reuse-evidence/verified_cpu.json
             g2a-parser-stdout.txt
             g2a-parser-stderr.txt
   short-physical-gpu:
@@ -131,6 +148,19 @@ jobs:
         with:
           name: g21-r9g-g2a-native-pinned
           path: verified-native
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Provision Python for short GPU receipt validator
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'GPU Python install failed'}
+          uv venv .g2a-venv --python 3.12
+          if($LASTEXITCODE -ne 0){throw 'GPU receipt Python venv failed'}
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.g2a-venv/Scripts').Path
       - name: Bind candidate DLL, engine, manifest and parse receipts
         shell: pwsh
         run: |
@@ -152,6 +182,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          $env:PATH=(Resolve-Path '.g2a-venv/Scripts').Path + [IO.Path]::PathSeparator + $env:PATH
           ./scripts/g21-r9g-g2a/run_gpu.ps1 -BaseDir . -ToolsDir . -Pairs 1
       - uses: actions/upload-artifact@v4
         if: always()
