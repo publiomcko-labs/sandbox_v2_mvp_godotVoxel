@@ -178,7 +178,9 @@ static Result simulate(const std::string& scenario,std::size_t count,bool on){
     core.add_reservoir(lake);
     for(std::size_t i=0;i<count;++i){
         Opening o;o.id="mouth"+std::to_string(i);o.source=lake.id;
-        const double x=4.0*double(i%32),z=4.0*double(i/32);
+        // Distinct non-overlapping births in neighbouring lanes; the
+        // positive .9m geometric witness can cover the next lane.
+        const double x=.85*double(i%32),z=.85*double(i/32);
         o.throat={x,scenario=="floor"?.75:2.5,z};
         o.exit=o.throat;o.outward={0,-1,0};
         o.terrain_revision=7;o.sill_m=.1;o.area_m2=.5;
