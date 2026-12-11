@@ -1,0 +1,58 @@
+name: G21 R9-G2c1 lazy merge bridge Core focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2c1-core.yml'
+      - 'tests/focal/r9g_g2c1_lazy_bridge.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual MotionCore differential and supported-sheet regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/focal/r9g_g2c1_lazy_bridge.cpp -o /tmp/g2c1
+          /tmp/g2c1 | tee g2c1-gcc.txt
+          grep -Fq R9G_G2C1_LAZY_BRIDGE_CORE_PASS g2c1-gcc.txt
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_rpl3_r14_coalesce.cpp -o /tmp/r14
+          /tmp/r14 | tee r14-gcc.txt
+          grep -Fq RPL3_R14_SUPPORTED_COALESCE_PASS r14-gcc.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2c1-core-gcc
+          path: |
+            g2c1-gcc.txt
+            r14-gcc.txt
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Actual MotionCore differential and supported-sheet regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\focal\r9g_g2c1_lazy_bridge.cpp /Fe:g2c1.exe
+          if($LASTEXITCODE -ne 0){throw 'G2c1 compile failed'}
+          & .\g2c1.exe | Tee-Object g2c1-msvc.txt
+          if($LASTEXITCODE -ne 0 -or !(Select-String g2c1-msvc.txt -SimpleMatch -Quiet R9G_G2C1_LAZY_BRIDGE_CORE_PASS)){throw 'G2c1 focal failed'}
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_rpl3_r14_coalesce.cpp /Fe:r14.exe
+          if($LASTEXITCODE -ne 0){throw 'R14 compile failed'}
+          & .\r14.exe | Tee-Object r14-msvc.txt
+          if($LASTEXITCODE -ne 0 -or !(Select-String r14-msvc.txt -SimpleMatch -Quiet RPL3_R14_SUPPORTED_COALESCE_PASS)){throw 'R14 regression failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2c1-core-msvc
+          path: |
+            g2c1-msvc.txt
+            r14-msvc.txt

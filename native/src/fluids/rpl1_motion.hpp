@@ -356,6 +356,11 @@ public:
     void enable_stream_growth(bool enabled=true){
         stream_growth_enabled_=enabled;
     }
+    // R9-G2c-1: opt-in, call-local rejection ordering. No cached SDF
+    // verdict survives a call; runtime integration is a separate gate.
+    void enable_g2c_lazy_merge_bridge(bool enabled=true){
+        g2c_lazy_merge_bridge_=enabled;
+    }
     void configure_retention(RetentionConfig config){
         require(std::isfinite(config.seconds)&&config.seconds>0&&
                 std::isfinite(config.tolerance_m)&&config.tolerance_m>0,
@@ -1840,13 +1845,23 @@ public:
         auto query=[&](Vec3 p,std::uint64_t rev){return sdf(p,rev);};
         const int checks=std::max(2,static_cast<int>(
             std::ceil(distance/0.08)));
-        for(int k=0;k<=checks;++k){
-            const Vec3 from=ia->position_m+
-                (ib->position_m-ia->position_m)*(double(k)/checks);
-            if(known_clear(from,0.005+distance/(2.0*checks),
-                           revision,query)!=GeometryState::Free)
-                return reject("parent_bridge_sdf");
-        }
+        bool bridge_checked=false;
+        const auto bridge_free=[&](){
+            bridge_checked=true;
+            for(int k=0;k<=checks;++k){
+                const Vec3 from=ia->position_m+
+                    (ib->position_m-ia->position_m)*(double(k)/checks);
+                if(known_clear(from,0.005+distance/(2.0*checks),
+                               revision,query)!=GeometryState::Free)
+                    return false;
+            }
+            return true;
+        };
+        // The legacy path is retained exactly when disabled. In the
+        // experimental path, only a width/energy-eligible shape needs
+        // the parent bridge; all successful merges still require it.
+        if(!g2c_lazy_merge_bridge_&&!bridge_free())
+            return reject("parent_bridge_sdf");
         const Vec3 centroid=combined.position_m;
         const std::array<double,7> heights={
             base_height,
@@ -1903,6 +1918,8 @@ public:
                 if(trial.position_m.y+mixed_kinetic>coupled_head+1e-8){
                     ++rejected_energy;continue;
                 }
+                if(g2c_lazy_merge_bridge_&&!bridge_checked&&!bridge_free())
+                    return reject("parent_bridge_sdf");
                 if(body_state(trial,trial.position_m,revision,query,0.004)!=
                    GeometryState::Free){
                     ++rejected_body;continue;
@@ -1955,6 +1972,8 @@ public:
         if(!geometrically_clear){
             // Each rejection is a physical diagnosis, not permission to
             // merge. The mix can fail energy even in SDF-open space.
+            if(g2c_lazy_merge_bridge_&&!bridge_checked)
+                ++merge_rejects_["g2c_bridge_skipped_no_eligible_shape"];
             ++merge_rejects_["no_certified_shape"];
             merge_rejects_["trial_width"]+=rejected_width;
             merge_rejects_["trial_energy"]+=rejected_energy;
@@ -2007,6 +2026,7 @@ public:
 private:
     std::map<std::string,std::uint64_t> merge_rejects_;
     bool stream_growth_enabled_=false;
+    bool g2c_lazy_merge_bridge_=false;
     RetentionConfig retention_config_;
     template<class Sampler>
     void update_retention(MotionState& state,const Parcel& p,
