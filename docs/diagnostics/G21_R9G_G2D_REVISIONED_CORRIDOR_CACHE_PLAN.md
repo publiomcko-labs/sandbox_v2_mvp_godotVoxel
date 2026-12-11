@@ -168,3 +168,24 @@ Implementação autorizada, **em validação, não qualificada**. `native/src/v3
 
 Action [48880442513](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48880442513) SUCCESS nos três jobs; build atual e parser PASS. SHA fonte `722b12c5f9874ba87f19ec15a1e12eef0cfb8464`, artefato 16571764001 ZIP SHA256 `a11b1f1dede6b5d36c9520aaabd6917995afb002a6727342ca6d447732ca70a8`, DLL SHA256 `20633FBB363D078ABBD699F5D374ACBC6D9A12810C6EB38931B45767CC950A2F` (logs). Autorizada G2d-3d; workflow verifica bytes ZIP, manifesto, DLL, engine e diff de dependências antes de três sessões OFF/G2a/G2d independentes, mesmas 143 escavações. Overlay registra último step amostrado em cada edição e pós-corte; checker compara índices de fases com >=128 parcelas nos três modos, exige ledger, flags, zero stale, hits com residência, redução de proxy de trabalho (interpolações + vértices extras + checks) por tentativa e de Motion por parcela. Reporta tempo de residência, SDF, medianas/p95 e volumes; não confundir proxy com tempo medido ou prova estatística de FPS. Sem recompilar DLL, sem Core redundante, sem alterar solver. Status G2D3D_TRIPLET_PENDING; se FAIL analisar causa antes de qualquer fechamento; se PASS qualificação focal limitada, nunca integrada. Pin/launcher/DFL5 intocados; R9-F 47L/5L/512 FAIL. G2b/c/e/f pendentes.
 
+
+## G21.1-R9-G2d-3d — encerramento focal da frente SDF, desempenho G2d NÃO QUALIFICADO (2026-12-11)
+
+[Action 48884953796](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48884953796) **FAIL** no gate de performance, SHA de harness `3c3e956b2c88a3ddc07f1fb9d80203dfba2eb3a8`, runtime `722b12c5f9874ba87f19ec15a1e12eef0cfb8464`. ZIP/manifesto/DLL/engine autenticados em CI, nenhuma recompilação. Três processos GPU completados, 140/143 alterações efetivas e revisão 140 em cada, 4 bocas naturais, ledger exato em todos os 512 registros de benchmark (170/171/171), zero stale observado inclusive nas amostras fora da janela densa. Água inicial idêntica 26.383.346 L. Artefato [16573802118](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48884953796/artifacts/16573802118), SHA256 `da0a08da5b1a8624a33068475c4de46845bcbc54944d9ce46574722b059a3417` recalculado independentemente no ZIP, CRC PASS, 10 membros, dados brutos reavaliados e 25 amostras densas correspondentes reproduzidas.
+
+| Métrica amostrada (25 posições correspondentes) | OFF | G2a | G2a+G2d |
+|---|---:|---:|---:|
+| Pico parcelas reais | 160 | 159 | 159 |
+| SDF consultas | 2225236 | 1829347 | 1851845 |
+| Motion mediana ms | 34.2251 | 36.3636 | 36.0162 |
+| Motion p95 ms | 46.4135 | 50.6843 | 49.942 |
+| Step mediana ms | 36.6762 | 40.829 | 39.9423 |
+| Step p95 ms | 48.3171 | 50.7764 | 51.1244 |
+| Motion ms/parcela | 0.241093 | 0.261200 | 0.257863 |
+| Prova geométrica proxy/tentativa | N/A | 28.9064 | 34.5049 |
+| Hits / misses G2d | 0/0 | 0/0 | 1/1180 |
+
+G2a reduziu 17,79% de consultas observadas, sem demonstrar ganho de tempo vs OFF. G2d: 709 trials, 20240 interpolações, 4019 vértices extras, 205 revalidações (86300 ns), 396 provas ampliadas (204 positivas, 192 recusadas); só 1 hit em todas as amostras (post índice 1), taxa observada 0,085% dos hits+misses densos. Proxy de trabalho por trial +19,37% vs G2a. Motion/parcela -1,28% vs G2a, insuficiente para alegar aceleração, especialmente com custo de prova aumentado e GPU scheduling diferente. Estados finais diferem (6/5/5 basins), volumes de reservatórios e parcelas somam 26.383.346 L nos três; invariantes de massa/revisão passam, não é equivalência física exata nem qualificação hidráulica integrada. Uma tripla, amostras do último step, proxy não equivale a CPU real, sem teste de 512 parcelas reais nem unload/reload no mesmo tick.
+
+**Decisão de continuidade:** `G2A_FOCAL_COMPLETE_WITH_LIMITATIONS / G2D3D_REAL_PHYSICAL_PASS_PERFORMANCE_FAIL / G2D_SUSPENDED_NOT_QUALIFIED / SDF_FOCAL_FRONT_CLOSED_WITH_LIMITATIONS`. Aplicar regra do plano §6: várias intervenções Native não produziram benefício líquido, mesmo com carga densa e células inteiras; suspender novas rodadas G2d desta estratégia, sem promover flags, sem redefinir FAIL como PASS, manter implementação experimental OFF por padrão e preservar evidências. Não executar novamente a tripla sem hipótese material nova (ex.: autoridade segura para reuso entre ticks, validade regional forte e diagnóstico de corredores). G2a permanece experimental e focalmente aprovada, sem ganho temporal comprovado. **Próxima frente G2c/G2b: reduzir tentativas de coalescência inviáveis e quantidade de pequenas parcelas por regras físicas conservadoras; só depois G2e/G2f e G3/G4.** Não iniciar G2c/G2b neste fechamento. R9-F 47L/5L/512 lag FAIL, pin, launcher e DFL5 inalterados. Nenhuma nova Action necessária para o fechamento documental.
+
