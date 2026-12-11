@@ -36,3 +36,13 @@ Física, substeps, integração de posição/velocidade/energia, colisão/suport
 - R9-F integrada continua FAIL (47L, reentrada 5L e lag), pin/launcher inalterado, DFL5 NOT_STARTED. Nenhuma campanha Human37 longa antes da etapa integrada autorizada.
 
 **Ponto de partida proposto:** `native/src/fluids/rpl1_motion.hpp`, `native/src/v3_world_session.cpp` (`RevisionedVoxelProbe::prove_free_sweep`), `native/src/fluids/rpl2_basins.hpp`, `scripts/g21-r9g-g2a/`. O código G2d ainda não existe; esta é uma especificação para a próxima autorização.
+
+## G2d-1 — primeiro candidato Core publicado (2026-12-11)
+
+Autorização do proprietário: implementar G2d-1 no Core, mantendo G2a focal concluída e os demais gates inalterados. O primeiro incremento fica isolado em `native/src/fluids/r9g_g2d_corridor_cache.hpp`, sem alterar `rpl0_core.hpp`, `rpl1_motion.hpp`, `rpl2_basins.hpp` ou `v3_world_session.cpp`. É um adaptador opt-in usado somente no teste Core; **não existe ativação Native, mudança de flag de jogo ou aprovação integrada nesta rodada**.
+
+Implementação: ring limitado a 64 certificados Free positivos com caixa varrida integral, margem solicitada, revisão, edit_epoch, stream_epoch, ID do mundo e versão do contrato geométrico; revalidação de residência do volume completo em todo hit; invalidação por epoch e edit ROI+halo, com fallback Unknown em ausência ou dúvida. Não se pode alimentar o wrapper com callback que prova apenas elipsoide/centro: o produtor G2d tem de comprovar a caixa inteira. Medições: lookups, hits, misses, provas, evictions, invalidações, rejeições stale e custo de revalidação. Nenhuma trajetória/energia/posição armazenada.
+
+Teste `tests/v3/test_g21_r9g_g2d_corridor_cache.cpp`: 24 pares de execução em 8 cenários×slots×3 repetições, incluindo open/floor/edit/UNKNOWN, 1/64/128/512, prova positiva por vértices em SDF analítico afim/constante, conservação de massa, igualdade exata de estados físicos Core ON/OFF, reprovações de margem/semieixo/endpoint/epoch/stream/schema/world/partial/UNKNOWN e ring limitado. Verificador independente `scripts/g21-r9g-g2d/check.py`; CI focal dedicado `.github/workflows/g21-r9g-g2d-core-focal.yml` com GCC e MSVC, não recompila restante do Core nem dispara GPU. Critérios de aceite permanecem os da §6.
+
+**Status deste commit:** CANDIDATE / ACTIONS_PENDING; não considerar PASS até ambos jobs e artefatos inspecionados. 512 é carga CPU sintética, não a caverna real R9-F. 47L/5L e lag original continuam FAIL. G2d-2 Native exige autorização posterior.

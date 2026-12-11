@@ -1,3 +1,13 @@
+## G21.1-R9-G2d-1 — primeiro incremento Core em qualificação (2026-12-11)
+
+objective: implementar apenas wrapper opt-in Core de cache de caixas Free certificadas, sem integração Native; executar focal GCC/MSVC com igualdade ON/OFF e adversariais.
+branch: `exp/v3-reservoir-parcels`; start_HEAD: `3fd68105f36167a1d439069ae91e5082a1179537`.
+status: `G2D1_IMPLEMENTED_CANDIDATE / FOCAL_GCC_MSVC_PENDING / NATIVE_NOT_STARTED`.
+implemented: `native/src/fluids/r9g_g2d_corridor_cache.hpp`, `tests/v3/test_g21_r9g_g2d_corridor_cache.cpp`, `scripts/g21-r9g-g2d/check.py`, `.github/workflows/g21-r9g-g2d-core-focal.yml`. Ring limitado a 64, prova de AABB varrida integral, epochs de mundo/revisão/edição/stream/proof_schema, residência obrigatoriamente revalidada em todo hit e invalidação regional com halo. Não guarda posição/velocidade/fluxo de partículas, NÃO integra no runtime Native.
+verified_existing: G2a CPU [48822059714](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48822059714) SUCCESS, Native [48806257113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257113) SUCCESS, Core estrutural [48806257152](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48806257152) SUCCESS; fontes hidráulicas RPL0/RPL1/RPL2 byte-identical.
+pending: consultar Actions do SHA de publicação G2d-1 (GCC/MSVC) e artefatos. Esta etapa exige 24 pares em 8 workloads/slots×3 repetições e não repete os 54 pares G2a já qualificados. Inspecionar erros de compilador/testes e corrigir apenas G2d-1 sem relaxar gates.
+next_action: validar os 2 jobs; documentar consultas de SDF analítico dedicadas à prova separadamente do custo Motion/Native real. Se PASS, classificar somente G2d-1 Core focal; G2d-2 Native continua não iniciada.
+restrictions: R9-F integrado 47L/5L e FPS3 com 512 continuam FAIL; flag G2a OFF default, pin não promovido, DFL5 bloqueada, sem Human37 longo.
 ## G21.1-R9-G2a — ENCERRAMENTO FOCAL APROVADO; G2d PRONTA PARA EXECUÇÃO FUTURA (2026-12-11)
 
 objective: encerrar G2a focal (CPU analítica + Native/VoxelTool curto) e preparar, apenas documentalmente, G2d.

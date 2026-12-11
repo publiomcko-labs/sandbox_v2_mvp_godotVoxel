@@ -1,0 +1,154 @@
+name: G21 R9-G2d-1 Core revisioned corridor certificate focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d-core-focal.yml'
+      - 'native/src/fluids/r9g_g2d_corridor_cache.hpp'
+      - 'tests/v3/test_g21_r9g_g2d_corridor_cache.cpp'
+      - 'scripts/g21-r9g-g2d/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  core-gcc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 35
+    steps:
+      - name: Exact candidate checkout
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          path: r9g-g2d
+          clean: true
+      - name: Verify unchanged RPL0/RPL1/RPL2 and exact checkout
+        shell: pwsh
+        working-directory: r9g-g2d
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $sha=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Candidate SHA mismatch'}
+          & $git -c "safe.directory=$safe" diff --quiet HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Original tracked source modified'}
+          $pins=@{'native/src/fluids/rpl0_core.hpp'='79187d11eb8cb953dff859b3aa2c774ab4ae5f0b';'native/src/fluids/rpl1_motion.hpp'='c32b149b7d95f98d9a3800d149751cfb4c3c27c2';'native/src/fluids/rpl2_basins.hpp'='ce39c3030dd45322d7327077f64ffa9ae6fca718'}
+          foreach($p in $pins.Keys){
+            $blob=(& $git -c "safe.directory=$safe" rev-parse "HEAD:$p").Trim()
+            if($LASTEXITCODE -ne 0 -or $blob -ne $pins[$p]){throw "Changed hydraulic source $p"}
+          }
+          Write-Host "R9G_G2D_EXACT_SOURCE_PASS sha=$sha"
+      - name: Provision UCRT64 GCC and Python
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-python git
+          update: false
+      - name: Compile and execute 24 strict ON OFF pairs with adversarial cases
+        shell: msys2 {0}
+        working-directory: r9g-g2d
+        run: |
+          set -euo pipefail
+          mkdir -p g2d-evidence
+          g++ --version | head -1 > g2d-evidence/gcc-toolchain.txt
+          g++ -Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_g21_r9g_g2d_corridor_cache.cpp -o g2d-evidence/gcc.exe
+          g2d-evidence/gcc.exe > g2d-evidence/gcc.csv 2> g2d-evidence/gcc-status.log
+          grep -Fq 'R9G_G2D_CORE_DIFFERENTIAL_PASS pairs=24' g2d-evidence/gcc-status.log
+          python scripts/g21-r9g-g2d/check.py g2d-evidence gcc
+          sha256sum native/src/fluids/r9g_g2d_corridor_cache.hpp \
+            tests/v3/test_g21_r9g_g2d_corridor_cache.cpp g2d-evidence/gcc.exe \
+            > g2d-evidence/gcc-inputs.sha256
+          echo 'R9G_G2D_GCC_STRICT_PASS'
+      - name: Preserve GCC causal evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d1-core-gcc
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            r9g-g2d/g2d-evidence/*.csv
+            r9g-g2d/g2d-evidence/*.json
+            r9g-g2d/g2d-evidence/*.txt
+            r9g-g2d/g2d-evidence/*.log
+            r9g-g2d/g2d-evidence/*.sha256
+
+  core-msvc:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 35
+    steps:
+      - name: Exact candidate checkout
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          path: r9g-g2d-msvc
+          clean: true
+      - name: Require unchanged RPL0/RPL1/RPL2 source and exact candidate SHA
+        shell: pwsh
+        working-directory: r9g-g2d-msvc
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $sha=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Candidate SHA mismatch'}
+          & $git -c "safe.directory=$safe" diff --quiet HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Tracked tree modified'}
+          $pins=@{'native/src/fluids/rpl0_core.hpp'='79187d11eb8cb953dff859b3aa2c774ab4ae5f0b';'native/src/fluids/rpl1_motion.hpp'='c32b149b7d95f98d9a3800d149751cfb4c3c27c2';'native/src/fluids/rpl2_basins.hpp'='ce39c3030dd45322d7327077f64ffa9ae6fca718'}
+          foreach($p in $pins.Keys){
+            $blob=(& $git -c "safe.directory=$safe" rev-parse "HEAD:$p").Trim()
+            if($LASTEXITCODE -ne 0 -or $blob -ne $pins[$p]){throw "Changed hydraulic source $p"}
+          }
+          Write-Host "R9G_G2D_EXACT_SOURCE_PASS sha=$sha"
+      - name: Configure MSVC C++20 from qualified Windows environment
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile and execute same Core differential with MSVC W4 WX
+        shell: pwsh
+        working-directory: r9g-g2d-msvc
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force g2d-evidence | Out-Null
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_r9g_g2d_corridor_cache.cpp /Fe:g2d-evidence\msvc.exe
+          if($LASTEXITCODE -ne 0){throw 'MSVC G2d Core compile failed'}
+          & .\g2d-evidence\msvc.exe 1> g2d-evidence\msvc.csv 2> g2d-evidence\msvc-status.log
+          if($LASTEXITCODE -ne 0){throw 'MSVC G2d Core differential failed'}
+          if(-not (Select-String -LiteralPath 'g2d-evidence\msvc-status.log' -Pattern 'R9G_G2D_CORE_DIFFERENTIAL_PASS pairs=24' -SimpleMatch -Quiet)){throw 'Missing G2d strict marker'}
+          (Get-FileHash 'g2d-evidence\msvc.exe' -Algorithm SHA256).Hash | Set-Content 'g2d-evidence\msvc-executable.sha256'
+          Write-Host 'R9G_G2D_MSVC_CORE_EXECUTION_PASS'
+      - name: Provision pinned Python for independent receipt validation
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - name: Independently check all MSVC paired observations
+        shell: pwsh
+        working-directory: r9g-g2d-msvc
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Unable to provision verifier Python'}
+          uv run --no-project --python 3.12 python scripts/g21-r9g-g2d/check.py g2d-evidence msvc
+          if($LASTEXITCODE -ne 0){throw 'MSVC receipt validator failed'}
+          Write-Host 'R9G_G2D_MSVC_STRICT_PASS'
+      - name: Preserve MSVC causal evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d1-core-msvc
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            r9g-g2d-msvc/g2d-evidence/*.csv
+            r9g-g2d-msvc/g2d-evidence/*.json
+            r9g-g2d-msvc/g2d-evidence/*.txt
+            r9g-g2d-msvc/g2d-evidence/*.log
+            r9g-g2d-msvc/g2d-evidence/*.sha256
