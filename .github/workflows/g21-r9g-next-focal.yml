@@ -34,6 +34,7 @@ jobs:
           echo "$version"
       - uses: actions/checkout@v4
         id: historical
+        if: ${{ !contains(github.event.head_commit.message, '[r9g-g1-only]') }}
         with:
           ref: 99263f59e6ebbe0878fb8b9e2a73c25bd8900927
           path: r9gpilot
@@ -49,13 +50,46 @@ jobs:
         env:
           EXPECTED_SHA: 99263f59e6ebbe0878fb8b9e2a73c25bd8900927
         run: bash ../r9gnext/scripts/g21-r9g-next/cross_run.sh
-      - name: G1 phase profile and existing hydraulic fixtures
+      - name: G1 prepare pinned diagnostic overlay
+        id: prepare
         if: ${{ !cancelled() && steps.current.outcome == 'success' && !contains(github.event.head_commit.message, '[r9g-g0-only]') }}
         shell: msys2 {0}
         working-directory: r9gnext
         env:
           EXPECTED_SHA: ${{ github.sha }}
-        run: bash scripts/g21-r9g-next/run.sh
+        run: bash scripts/g21-r9g-next/prepare.sh
+      - name: G1 R14 narrow flow ON/OFF
+        id: r14
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: msys2 {0}
+        working-directory: r9gnext
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-next/fixture.sh test_rpl3_r14_channel_motion
+      - name: G1 E4 recovered downstream ON/OFF
+        id: e4
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: msys2 {0}
+        working-directory: r9gnext
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-next/fixture.sh test_g21_r9e_recovered_downstream
+      - name: G1 relay ON/OFF
+        id: relay
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: msys2 {0}
+        working-directory: r9gnext
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-next/fixture.sh test_g21_relay
+      - name: G1 fixture gate
+        id: gate
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.r14.outcome == 'success' && steps.e4.outcome == 'success' && steps.relay.outcome == 'success' }}
+        shell: msys2 {0}
+        working-directory: r9gnext
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: echo R9G1_INTERNAL_PHASE_FOCAL_PASS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

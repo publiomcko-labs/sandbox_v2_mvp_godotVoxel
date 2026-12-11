@@ -1,3 +1,9 @@
+## G21.1-R9-G0/G1 — R2 recuperação focal das fixtures
+
+- R0 48682000059, job 149635017888: G0 cross-run PASS 149ms, hit+1, hash objeto e regressão exatos. G1 movimento PASS, 512 colisões/128 bloqueios na parede fina por repetição, 95.17% dos misses em queda livre no sweep. Falha de comparação R14: cmp ausente, exit 127, ambos processos executaram. E4/relay não executados.
+- R1 48682213492 FAIL G1; logs excedem limite conector (143MB), artefato ausente na API, causa não confirmada. Não confundir com falha física. [Relatório](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md).
+- R2 G1-only: Python byte a byte em vez de cmp, overlay compartilhado, steps R14/E4/relay independentes, logs limitados, sem repetir G0/motion aprovados e sem checkout histórico. Exigir todos os asserts originais, 3 pares e receipts. Próximo: checar cada step, corrigir falhas reais individualmente. G0/G1 incompletos; HOLD_ORCHESTRATOR_REVIEW, sem G2/pin/DFL5.
+
 ## G21.1-R9-G0/G1 — checkpoint de segunda rodada focal
 
 - R0 [48682000059](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48682000059), SHA 9c07d6c93525c85b7b491263ccf51d94b90a6901, job 149635017888, G0/G1. R1 [48682213492](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48682213492), SHA fff8af75c516a1211ea6b41b3523598b086de788, G1-only: stderr diagnóstico separado e escopos relay_at/prepare_relay. Estado observado [{"id":48682213492,"sha":"fff8af75c516a1211ea6b41b3523598b086de788","status":"pending","conclusion":null},{"id":48682000059,"sha":"9c07d6c93525c85b7b491263ccf51d94b90a6901","status":"in_progress","conclusion":null},{"id":48667792769,"sha":"99263f59e6ebbe0878fb8b9e2a73c25bd8900927","status":"completed","conclusion":"success"}]. Sem PASS novo. Usar R0 para G0 e R1 para G1, sem substituir evidência de SHA distinto. Correções de infraestrutura/gates autorizadas no escopo.
