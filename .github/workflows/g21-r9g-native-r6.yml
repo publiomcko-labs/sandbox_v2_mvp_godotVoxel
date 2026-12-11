@@ -77,7 +77,9 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           ./scripts/bootstrap-windows.ps1 -RuntimeOnly
-          if($LASTEXITCODE -ne 0){throw 'Runtime bootstrap failed'}
+          # PowerShell scripts do not assign LASTEXITCODE on normal return; an inherited
+          # external command code is stale here. Use terminating errors + exact hashes.
+          if(!(Test-Path -LiteralPath '.tools/godot.exe')){throw 'Godot editor absent after runtime bootstrap'}
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Pinned Godot editor mismatch'}
           Write-Host 'R9G_R6_GODOT_BINARY_PIN_PASS'
       - name: Two matched Native terrain scenarios with trace ON/OFF
