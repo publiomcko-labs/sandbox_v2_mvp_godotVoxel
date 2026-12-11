@@ -161,6 +161,52 @@ public:
         next_=(next_+1)%capacity_;
         return GeometryState::Free;
     }
+
+    // G2d-2 Native adapter: zero speculative SDF proofs. The trusted
+    // producer first calls try_reuse_positive() and, on miss, runs the
+    // QUALIFIED original G2a proof exactly once. Only after that original
+    // proof says Free may the adapter call remember_positive() with the
+    // precise original proven swept AABB and clearance margin.
+    bool try_reuse_positive(Box requested,double clearance,
+                            std::uint64_t revision,const Residency& resident){
+        ++totals_.lookups;
+        if(!bound_||revision!=current_.revision||!valid(requested)||
+           !std::isfinite(clearance)||clearance<0||!resident){
+            ++totals_.fallbacks;
+            return false;
+        }
+        for(std::size_t i=0;i<capacity_;++i){
+            auto& entry=entries_[i];
+            if(!entry.live||entry.certified_margin<clearance||
+               !contains(entry.box,requested))continue;
+            if(check_residency(resident,entry.box)){
+                ++totals_.hits;
+                return true;
+            }
+            entry.live=false;--active_;
+            ++totals_.stale_rejections;++totals_.invalidations;
+        }
+        ++totals_.misses;
+        return false;
+    }
+    // CRITICAL contract: only call after an authoritative, positive FULL
+    // BOX proof for exactly 'certified' and this clearance/epoch. This
+    // method never invents/extends the proof and never changes physics.
+    void remember_positive(Box certified,double clearance,
+                           std::uint64_t revision,const Residency& resident){
+        if(!bound_||revision!=current_.revision||!valid(certified)||
+           !std::isfinite(clearance)||clearance<0||!resident||
+           !check_residency(resident,certified)){
+            ++totals_.fallbacks;
+            return;
+        }
+        ++totals_.proved;
+        auto& place=entries_[next_];
+        if(place.live){--active_;++totals_.evictions;}
+        place={true,certified,clearance};
+        ++active_;
+        next_=(next_+1)%capacity_;
+    }
     Counters counters()const{return totals_;}
     std::size_t active_entries()const{return active_;}
     std::size_t capacity()const{return capacity_;}

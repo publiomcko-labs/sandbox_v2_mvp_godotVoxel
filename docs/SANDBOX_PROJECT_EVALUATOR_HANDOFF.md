@@ -1,3 +1,10 @@
+## G21.1-R9-G2d-2 — correção após GPU zero hits (2026-12-11)
+
+base: `f2a27abbe39d1732c5b596f2f1ed6419138399d8` / Actions 48845137109 Core SUCCESS, 48845137291 estrutural SUCCESS, [48845137196](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48845137196) Native MSVC SUCCESS / GPU FAIL custo de prova.
+cause: 19 edições/5220 L/pico49/ledger PASS em OFF G2A G2D; G2d zero hits, prova interpolada normalizada 5.115 G2a vs 7.367 G2d SDF/trial (12.627 vs 8.798 amostras), causada por prova adicional especulativa de caixa antes do G2a real. SHA ZIP GPU 06088e7f5388ee51c600f90a7705dce641aedc2f50435a87de860b953b50cbe9.
+fix: nunca duplicar prova SDF na ausência de cache hit; candidate Free G2a deve ser obtido por `prove_free_sweep` original e só então pode ser inserido em `r9g_g2d_corridor_cache.hpp` com margem/epoch/residência, com testes negativos de zero prova em miss. No cache hit, revalidar toda área e conservar margem. No próximo tick invalidar por completo.
+status: `G2D2_NATIVE_SECOND_CANDIDATE_PENDING_CI / PERFORMANCE_GATE_UNCHANGED / DFL5_BLOCKED`.
+next: consultar Actions do segundo candidato; se sem hits em cenário real de 49 partículas, não ampliar automaticamente o cache; revisão de hipótese antes de campanhas longas. Pin inalterado, R9-F 47L/5L e FPS3 512 FAIL.
 ## G21.1-R9-G2d-2 — candidato Native/GPU três modos em validação (2026-12-11)
 
 branch: `exp/v3-reservoir-parcels`; base_documental: `a9034a4a951c79669ecb0d5e4ec4178431f96855`.

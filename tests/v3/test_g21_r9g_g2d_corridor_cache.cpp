@@ -158,6 +158,39 @@ static void direct_adversarial_tests(){
     }
     must(bounded.counters().evictions>=6,"bounded ring did not evict");
     must(cache.counters().fallbacks>=6,"negative-path accounting missing");
+    // Native G2a bridge: reuse ONLY after a trusted positive swept-box
+    // proof. Miss must not run a second SDF proof; margin remains distinct
+    // from axis extent. Every hit rechecks current tile residency.
+    Cache bridge(2);bridge.bind(ctx);
+    const auto exact=Cache::swept_box(p,a,b,0.);
+    must(exact.has_value(),"bridge swept box invalid");
+    std::size_t bridge_rechecks=0;
+    Cache::Residency bridge_resident=[&](const Cache::Box& area,
+                                         const Cache::Context& c){
+        ++bridge_rechecks;
+        return live&&c==ctx&&Cache::contains(area,*exact);
+    };
+    must(!bridge.try_reuse_positive(*exact,.01,7,bridge_resident),
+         "unproved bridge returned Free");
+    must(bridge.counters().proofs==0,
+         "bridge miss created speculative SDF proof");
+    bridge.remember_positive(*exact,.01,7,bridge_resident);
+    must(bridge.try_reuse_positive(*exact,.01,7,bridge_resident),
+         "trusted original G2a Free cannot be reused");
+    must(bridge_rechecks>=2,"bridge did not revalidate current residency");
+    must(!bridge.try_reuse_positive(*exact,.02,7,bridge_resident),
+         "bridge reused smaller clearance");
+    must(!bridge.try_reuse_positive(*exact,.01,8,bridge_resident),
+         "bridge reused different geometry revision");
+    live=false;
+    must(!bridge.try_reuse_positive(*exact,.01,7,bridge_resident),
+         "bridge reused unloaded tile/UNKNOWN");
+    must(bridge.counters().stale_rejections==1,
+         "bridge did not invalidate stale Native certificate");
+    live=true;
+    bridge.bind(context(7,1,2));
+    must(bridge.active_entries()==0,"bridge persisted across stream epoch");
+    std::cerr<<"R9G_G2D_NATIVE_BRIDGE_ADVERSARIAL_PASS\n";
     std::cerr<<"R9G_G2D_DIRECT_ADVERSARIAL_PASS"
              <<" revokes="<<cache.counters().stale_rejections
              <<" evictions="<<bounded.counters().evictions<<"\n";

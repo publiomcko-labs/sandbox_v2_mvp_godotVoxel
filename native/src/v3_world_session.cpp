@@ -309,50 +309,36 @@ public:
            offset.z+dims.z>kSize)return false;
         return tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims)));
     }
-    // Reuse the qualified G2a clipped trilinear proof for a FULL spatial
-    // box, not for a single body, centre, path hash or nearest voxel.
-    sandbox::rpl::GeometryState g2d_prove_box(
-             const sandbox::rpl::R9G2dFreeCorridorCache::Box& box,
-             double margin,std::uint64_t rev){
-        using sandbox::rpl::GeometryState;
-        if(!sandbox::rpl::R9G2dFreeCorridorCache::valid(box))
-            return GeometryState::Unknown;
-        sandbox::rpl::Parcel witness;
-        const auto extent=box.upper-box.lower;
-        witness.half_axes_m=extent*0.5;
-        if(witness.half_axes_m.x<=0||witness.half_axes_m.y<=0||
-           witness.half_axes_m.z<=0)return GeometryState::Unknown;
-        const auto center=(box.lower+box.upper)*0.5;
-        return prove_free_sweep(witness,center,center,margin,rev);
-    }
+    // Positive sweep proofs must use the same exact ±axis envelope as
+    // the validated G2a interpolated test (1e-6 rounding). Clearance is
+    // tracked SEPARATELY by the certificate, never padded into the box.
+    // This avoids overinflation and a duplicate full SDF proof on misses.
     sandbox::rpl::GeometryState cached_free_sweep(
              const sandbox::rpl::Parcel& parcel,sandbox::rpl::Vec3 from,
              sandbox::rpl::Vec3 to,double margin,std::uint64_t rev){
         using Cache=sandbox::rpl::R9G2dFreeCorridorCache;
         using sandbox::rpl::GeometryState;
-        const auto proof=[&](const Cache::Box& requested,
-                             const Cache::Context& ctx)->Cache::Proof{
-            if(!g2d_resident(requested,ctx))return {};
-            // A small fully proved halo allows adjacent, differently
-            // positioned particles to reuse this Free certificate.
-            const auto expanded=Cache::expand(requested,0.075);
-            if(expanded&&g2d_resident(*expanded,ctx)&&
-               g2d_prove_box(*expanded,margin,rev)==GeometryState::Free)
-                return {GeometryState::Free,*expanded};
-            if(g2d_prove_box(requested,margin,rev)==GeometryState::Free)
-                return {GeometryState::Free,requested};
-            return {};
+        constexpr double outward=1e-6; // exactly G2a's conservative pad
+        const auto& a=parcel.half_axes_m;
+        const Cache::Box footprint{
+            {std::min(from.x,to.x)-a.x-outward,
+             std::min(from.y,to.y)-a.y-outward,
+             std::min(from.z,to.z)-a.z-outward},
+            {std::max(from.x,to.x)+a.x+outward,
+             std::max(from.y,to.y)+a.y+outward,
+             std::max(from.z,to.z)+a.z+outward}
         };
         const auto resident=[&](const Cache::Box& box,
                                 const Cache::Context& ctx){
             return g2d_resident(box,ctx);
         };
-        const auto cached=g2d_cache_.certify(parcel,from,to,margin,rev,
-                                             proof,resident);
-        if(cached==GeometryState::Free)return cached;
-        // A narrow-body G2a certificate can still pass when a padded
-        // corridor box cannot. Preserve G2a's original decisions exactly.
-        return prove_free_sweep(parcel,from,to,margin,rev);
+        if(g2d_cache_.try_reuse_positive(footprint,margin,rev,resident))
+            return GeometryState::Free;
+        // Original G2a path, once. On negative/UNKNOWN we NEVER cache.
+        const auto verdict=prove_free_sweep(parcel,from,to,margin,rev);
+        if(verdict==GeometryState::Free)
+            g2d_cache_.remember_positive(footprint,margin,rev,resident);
+        return verdict;
     }
     sandbox::rpl::R9G2dFreeCorridorCache::Counters g2d_counters()const{
         return g2d_cache_.counters();
