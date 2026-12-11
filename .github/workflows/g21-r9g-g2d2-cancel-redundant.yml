@@ -1,0 +1,37 @@
+name: G21 G2d2 cancel redundant automatic Core runs after low-load preflight
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d2-cancel-redundant.yml'
+permissions:
+  contents: read
+  actions: write
+jobs:
+  cancel-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful exact previous low-load preflight before cancelling
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          expected_sha=446f79cbfab1d8ae5c57b017ce5b7050428f8961
+          check="$(gh api "$api/actions/runs/48868419695" --jq '[.head_sha,.status,.conclusion] | join(" ")')"
+          test "$check" = "$expected_sha completed success"
+          for id in 48868419375 48868419711; do
+            row="$(gh api "$api/actions/runs/$id" --jq '[.head_sha,.status,.event] | join(" ")')"
+            read -r sha state event <<< "$row"
+            test "$sha" = "$expected_sha"
+            test "$event" = push
+            if [ "$state" = completed ]; then
+              echo "G2D2_REDUNDANT_RUN_ALREADY_COMPLETED id=$id"
+            else
+              gh api -X POST "$api/actions/runs/$id/cancel" >/dev/null
+              echo "G2D2_REDUNDANT_CANCEL_REQUEST_PASS id=$id"
+            fi
+          done
+          echo 'G2D2_OLD_CORE_EVIDENCE_REUSED_WITHOUT_RECLASSIFICATION'
