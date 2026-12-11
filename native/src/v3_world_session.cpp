@@ -22,6 +22,7 @@
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <map>
@@ -136,6 +137,83 @@ public:
     std::size_t unavailable_count() const {return unavailable_;}
     std::size_t tile_hits() const {return resident_hits_;}
     std::size_t tile_count() const {return tiles_.size();}
+    // G2a: conservative FULL swept-body certificate using the SAME
+    // authoritative trilinearly interpolated VoxelTool SDF as sample().
+    // A multilinear interpolation is a convex combination of its 8
+    // voxel corners. If every corner of the enclosing integer-voxel
+    // ROI is above margin, every interpolated point in the swept
+    // bounding envelope is free. NO global 1-Lipschitz assumption.
+    // A fresh editable-area check is essential: a cached tile alone
+    // never proves current LOD0 residency.
+    sandbox::rpl::GeometryState prove_free_sweep(
+            const sandbox::rpl::Parcel& p,sandbox::rpl::Vec3 from,
+            sandbox::rpl::Vec3 to,double margin,std::uint64_t revision){
+        using sandbox::rpl::GeometryState;
+        if(!world_||revision!=revision_||tool_.is_null()||
+           !world_->is_voxel_ready()||!from.finite()||!to.finite()||
+           !p.half_axes_m.finite()||!std::isfinite(margin)||
+           margin<0.0)return GeometryState::Unknown;
+        // Sphere enclosing any ellipsoid orientation; the AABB then
+        // encloses the continuous swept volume, including every body probe.
+        const double r=std::max({p.half_axes_m.x,p.half_axes_m.y,
+                                 p.half_axes_m.z});
+        if(!(r>0.0) || !std::isfinite(r))return GeometryState::Unknown;
+        const double extent=r+margin;
+        const auto valid=[](double x){return std::isfinite(x)&&std::abs(x)<1000000.;};
+        const double lx=std::min(from.x,to.x)-extent;
+        const double ly=std::min(from.y,to.y)-extent;
+        const double lz=std::min(from.z,to.z)-extent;
+        const double hx=std::max(from.x,to.x)+extent;
+        const double hy=std::max(from.y,to.y)+extent;
+        const double hz=std::max(from.z,to.z)+extent;
+        if(!valid(lx)||!valid(ly)||!valid(lz)||
+           !valid(hx)||!valid(hy)||!valid(hz))return GeometryState::Unknown;
+        // Include the +1 interpolation corner even if an endpoint is
+        // exactly on a grid boundary. This over-proves, never under-proves.
+        const Vector3i lo(static_cast<int>(std::floor(lx)),
+                          static_cast<int>(std::floor(ly)),
+                          static_cast<int>(std::floor(lz)));
+        const Vector3i hi(static_cast<int>(std::floor(hx))+1,
+                          static_cast<int>(std::floor(hy))+1,
+                          static_cast<int>(std::floor(hz))+1);
+        const Vector3i dims=hi-lo+Vector3i(1,1,1);
+        if(dims.x<=0||dims.y<=0||dims.z<=0||
+           dims.x>kSize||dims.y>kSize||dims.z>kSize)
+            return GeometryState::Unknown;
+        // First increment deliberately stays within ONE existing
+        // resident tile; across seams, fallback to original 20mm sweep.
+        const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
+                                       tile_axis(lo.z));
+        const auto it=tiles_.find(key);
+        if(it==tiles_.end())return GeometryState::Unknown;
+        const auto [tx,ty,tz]=key;
+        const Vector3i tile_origin(tx*kTile-1,ty*kTile-1,tz*kTile-1);
+        const Vector3i offset=lo-tile_origin;
+        if(offset.x<0||offset.y<0||offset.z<0||
+           offset.x+dims.x>kSize||offset.y+dims.y>kSize||
+           offset.z+dims.z>kSize)
+            return GeometryState::Unknown;
+        // This checks the FULL necessary set of VoxelTool corner voxels
+        // is currently resident. The cached tile is revision-pinned and
+        // no terrain edit/streaming mutation can interleave within this
+        // main-thread rpl2_step() call; probe is destroyed on return.
+        if(!tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims))))
+            return GeometryState::Unknown;
+        const auto& tile=it->second;
+        constexpr int channel=VoxelBuffer::CHANNEL_SDF;
+        // Positive safety margin for float quantization of voxel values,
+        // above the original per-substep collision margin.
+        const double required=margin+0.002;
+        for(int z=0;z<dims.z;++z)
+            for(int x=0;x<dims.x;++x)
+                for(int y=0;y<dims.y;++y){
+                    const double v=tile->get_voxel_f(
+                        offset.x+x,offset.y+y,offset.z+z,channel);
+                    if(!std::isfinite(v)||v<=required)
+                        return GeometryState::Unknown;
+                }
+        return GeometryState::Free;
+    }
     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev,
             sandbox::rpl::HaloDemandCollector* demand=nullptr)
         :world_(world),revision_(rev),demand_(demand){
@@ -437,9 +515,20 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             if(!probe.sample({p.x,p.y,p.z},revision,val))return std::nullopt;
             return val;
         };
+        // OFF by default. Do not expose a G2a candidate to ordinary
+        // players until the exact Native ON/OFF physical focal qualifies.
+        const char* g2a_flag=std::getenv("R9G_G2A_FAST_SWEEP");
+        const bool g2a_on=g2a_flag && g2a_flag[0]=='1' && g2a_flag[1]==0;
+        sandbox::rpl::MotionCore::FreeSweepCertificate swept;
+        if(g2a_on) swept=[&probe](
+                const sandbox::rpl::Parcel& parcel,
+                sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
+                double margin,std::uint64_t revision){
+            return probe.prove_free_sweep(parcel,from,to,margin,revision);
+        };
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
-            state_->rpl_report=state_->rpl->step(0.05,rev,sample);
+            state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
             state_->rpl_pending_ns-=tick_ns;
             ++ticks;
         }
@@ -471,6 +560,15 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.suspended);
         d["terrain_conflicts"]=static_cast<int64_t>(
             state_->rpl_report.motion.terrain_conflicts);
+        d["g2a_fast_sweep_enabled"]=g2a_on;
+        d["g2a_fast_sweep_trials"]=static_cast<int64_t>(
+            state_->rpl_report.motion.fast_sweep_trials);
+        d["g2a_fast_sweep_accepted"]=static_cast<int64_t>(
+            state_->rpl_report.motion.fast_sweep_accepted);
+        d["g2a_fast_sweep_fallbacks"]=static_cast<int64_t>(
+            state_->rpl_report.motion.fast_sweep_fallbacks);
+        d["g2a_fast_sweep_saved_checks"]=static_cast<int64_t>(
+            state_->rpl_report.motion.fast_sweep_saved_body_probes);
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();

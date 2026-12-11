@@ -1709,7 +1709,8 @@ public:
         return opened;
     }
     template<class Sampler>
-    Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample){
+    Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample,
+            const MotionCore::FreeSweepCertificate& free_sweep={}){
         using Clock=std::chrono::steady_clock;
         const auto started=Clock::now();
         revision_=revision;
@@ -1736,7 +1737,7 @@ public:
             const double head=core_.reservoir(owner->first).head();
             return p.position_m.y<=head+1e-9&&
                 !g21_birth_overlaps_wet(owner->second,p,head);
-        });
+        },free_sweep);
         // A different outlet may have lowered a receiving head this tick.
         g21_refresh_conditional_sills(revision,sample);
         const auto motion_done=Clock::now();

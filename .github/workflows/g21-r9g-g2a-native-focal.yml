@@ -1,0 +1,169 @@
+name: G21 R9-G2a Native bounded VoxelTool proof focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2a-native-focal.yml'
+      - 'native/src/v3_world_session.cpp'
+      - 'native/src/fluids/rpl2_basins.hpp'
+      - 'scripts/g21-r9g-g2a/native_short.gd'
+      - 'scripts/g21-r9g-g2a/run_gpu.ps1'
+      - 'scripts/g21-r9g-g2a/check_gpu.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  native-candidate:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 75
+    steps:
+      - name: Exact candidate checkout, never alter tracked source
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          clean: true
+      - name: Verify branch, host, Git SHA and clean source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong branch'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw "Native host unqualified: $env:RUNNER_NAME"}
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $sha=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Native input SHA mismatch'}
+          & $git -c "safe.directory=$safe" diff --quiet --no-ext-diff HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Native tracked tree dirty'}
+          Write-Host "G2A_NATIVE_CHECKOUT_PIN_PASS $sha"
+      - name: Require prior exact G2a Core CPU differential before native build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $blob=(& $git -c "safe.directory=$safe" rev-parse 'HEAD:native/src/fluids/rpl1_motion.hpp').Trim()
+          if($LASTEXITCODE -ne 0 -or $blob -ne 'c32b149b7d95f98d9a3800d149751cfb4c3c27c2'){throw 'Core header changed after CPU profile'}
+          $api="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/48787078025"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $run=Invoke-RestMethod -Uri $api -Headers $headers
+          if($run.head_sha -ne '3c6adb9c7be7d44ea36ea8374517fb6b552740ba' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success'){throw 'Prior differential CPU evidence not PASS for same Core'}
+          Write-Host "G2A_CORE_CPU_EVIDENCE_REUSED_PASS run=48787078025 header=$blob"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Minimal pin of SCons 4.10 on qualified MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python setup failed'}
+          uv venv .venv --python 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python venv failed'}
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if($LASTEXITCODE -ne 0){throw 'SCons pin failed'}
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path '.venv/Scripts').Path
+      - name: Build candidate from exact source and pinned Godot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/bootstrap-windows.ps1
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if(!(Test-Path -LiteralPath $dll)){throw 'No native candidate DLL'}
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          $engine=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          if($engine -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Engine changed'}
+          $api=Get-Content extension_api.json -Raw | ConvertFrom-Json
+          if(!($api.classes | Where-Object {$_.name -eq 'VoxelLodTerrain'})){throw 'Voxel custom API absent'}
+          [ordered]@{schema='rpl2_native_artifact_pin_v1';source_sha=$env:GITHUB_SHA;dll_sha256=$hash;godot_sha256=$engine;g2a_flag_default='OFF';certificate='voxel_editable_single_cached_tile_all_trilinear_corners_positive'} | ConvertTo-Json | Set-Content native-build-manifest.json -Encoding utf8
+          Write-Host "G2A_NATIVE_BUILD_PASS sha=$env:GITHUB_SHA dll=$hash engine=$engine"
+      - name: Candidate Godot scene and extension parse
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $out=Join-Path (Get-Location) 'g2a-parser-stdout.txt'
+          $err=Join-Path (Get-Location) 'g2a-parser-stderr.txt'
+          $godot=(Resolve-Path '.tools/godot.exe').Path
+          $path=(Resolve-Path 'godot').Path
+          $p=Start-Process $godot -ArgumentList @('--headless','--editor','--path',('"' + $path + '"'),'--quit') -PassThru -Wait -RedirectStandardOutput $out -RedirectStandardError $err
+          if($p.ExitCode -ne 0 -or (Select-String $err -Pattern 'SCRIPT ERROR:|Parser Error:')){throw 'Godot candidate parser failed'}
+          Write-Host 'G2A_NATIVE_GODOT_PARSE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: g21-r9g-g2a-native-pinned
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            godot/bin/sandbox_native.windows.template_debug.x86_64.dll
+            extension_api.json
+            native-build-manifest.json
+            g2a-parser-stdout.txt
+            g2a-parser-stderr.txt
+  short-physical-gpu:
+    needs: native-candidate
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          clean: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: g21-r9g-g2a-native-pinned
+          path: verified-native
+      - name: Bind candidate DLL, engine, manifest and parse receipts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive desktop GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot'}
+          $source='verified-native/godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          New-Item -ItemType Directory -Path (Split-Path $dll -Parent) -Force | Out-Null
+          Copy-Item $source $dll -Force
+          Copy-Item 'verified-native/extension_api.json' 'extension_api.json' -Force
+          Copy-Item 'verified-native/native-build-manifest.json' 'native-build-manifest.json' -Force
+          $m=Get-Content native-build-manifest.json -Raw | ConvertFrom-Json
+          if($m.source_sha -ne $env:GITHUB_SHA -or (Get-FileHash $dll -Algorithm SHA256).Hash -ne $m.dll_sha256){throw 'Native candidate artifact not pinned'}
+          ./scripts/bootstrap-windows.ps1 -RuntimeOnly
+          if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne $m.godot_sha256){throw 'Editor pin mismatch'}
+          Write-Host "G2A_GPU_RUNTIME_PIN_PASS $env:GITHUB_SHA $($m.dll_sha256)"
+      - name: Physical 19-brush ON OFF real VoxelTool certificate focal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/g21-r9g-g2a/run_gpu.ps1 -BaseDir . -ToolsDir . -Pairs 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2a-short-gpu-receipts
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            r9g-g2a-native-evidence/identity.json
+            r9g-g2a-native-evidence/gpu_summary.json
+            r9g-g2a-native-evidence/p*-*/metadata.json
+            r9g-g2a-native-evidence/p*-*/process.json
+            r9g-g2a-native-evidence/p*-*/stdout.txt
+            r9g-g2a-native-evidence/p*-*/stderr.txt
+            !r9g-g2a-native-evidence/**/worlds/**
