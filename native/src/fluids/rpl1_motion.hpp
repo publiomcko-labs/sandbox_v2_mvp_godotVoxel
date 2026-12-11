@@ -361,6 +361,14 @@ public:
     void enable_g2c_lazy_merge_bridge(bool enabled=true){
         g2c_lazy_merge_bridge_=enabled;
     }
+    struct G2cMergeProfile {
+        std::uint64_t attempts=0,accepted=0,bridge_attempts=0,bridge_reads=0;
+        std::uint64_t sdf_reads=0,skips=0,skipped_bridge_reads_upper=0;
+    };
+    void enable_g2c_merge_profile(bool enabled){
+        g2c_merge_profile_enabled_=enabled;
+    }
+    const G2cMergeProfile& g2c_merge_profile()const{return g2c_merge_profile_;}
     void configure_retention(RetentionConfig config){
         require(std::isfinite(config.seconds)&&config.seconds>0&&
                 std::isfinite(config.tolerance_m)&&config.tolerance_m>0,
@@ -1721,6 +1729,7 @@ public:
     template<class Sampler>
     bool coalesce_supported(std::uint64_t first,std::uint64_t second,
                             std::uint64_t revision,Sampler&& sdf){
+        if(g2c_merge_profile_enabled_)++g2c_merge_profile_.attempts;
         // Stable cumulative counters are exposed by F9; they never change
         // geometry or permit a failed merge. Count the earliest gate, then
         // rank all attempted trial causes when no candidate fits.
@@ -1842,13 +1851,18 @@ public:
             (ia->half_axes_m.x*w+ib->half_axes_m.x*v)/
             std::max(0.01,ia->half_axes_m.z*w+ib->half_axes_m.z*v),
             0.4,2.5);
-        auto query=[&](Vec3 p,std::uint64_t rev){return sdf(p,rev);};
+        auto query=[&](Vec3 p,std::uint64_t rev){
+            if(g2c_merge_profile_enabled_)++g2c_merge_profile_.sdf_reads;
+            return sdf(p,rev);
+        };
         const int checks=std::max(2,static_cast<int>(
             std::ceil(distance/0.08)));
         bool bridge_checked=false;
         const auto bridge_free=[&](){
             bridge_checked=true;
+            if(g2c_merge_profile_enabled_)++g2c_merge_profile_.bridge_attempts;
             for(int k=0;k<=checks;++k){
+                if(g2c_merge_profile_enabled_)++g2c_merge_profile_.bridge_reads;
                 const Vec3 from=ia->position_m+
                     (ib->position_m-ia->position_m)*(double(k)/checks);
                 if(known_clear(from,0.005+distance/(2.0*checks),
@@ -1972,8 +1986,16 @@ public:
         if(!geometrically_clear){
             // Each rejection is a physical diagnosis, not permission to
             // merge. The mix can fail energy even in SDF-open space.
-            if(g2c_lazy_merge_bridge_&&!bridge_checked)
+            if(g2c_lazy_merge_bridge_&&!bridge_checked){
                 ++merge_rejects_["g2c_bridge_skipped_no_eligible_shape"];
+                if(g2c_merge_profile_enabled_){
+                    ++g2c_merge_profile_.skips;
+                    // Old bridge may short-circuit at the first query.
+                    // Only one read per skip is a guaranteed lower bound.
+                    g2c_merge_profile_.skipped_bridge_reads_upper+=
+                        static_cast<std::uint64_t>(checks)+1u;
+                }
+            }
             ++merge_rejects_["no_certified_shape"];
             merge_rejects_["trial_width"]+=rejected_width;
             merge_rejects_["trial_energy"]+=rejected_energy;
@@ -2021,12 +2043,15 @@ public:
         states_.erase(second);
         states_[first]=joined;
         core_.wake_budget();
+        if(g2c_merge_profile_enabled_)++g2c_merge_profile_.accepted;
         return true;
     }
 private:
     std::map<std::string,std::uint64_t> merge_rejects_;
     bool stream_growth_enabled_=false;
     bool g2c_lazy_merge_bridge_=false;
+    bool g2c_merge_profile_enabled_=false;
+    G2cMergeProfile g2c_merge_profile_{};
     RetentionConfig retention_config_;
     template<class Sampler>
     void update_retention(MotionState& state,const Parcel& p,

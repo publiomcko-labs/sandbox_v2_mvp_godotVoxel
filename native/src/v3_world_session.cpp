@@ -753,6 +753,12 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         // positive cache region in the prior real 49-parcel Native focal.
         // This policy prevents extra cache checks; it does NOT prove a
         // speedup for 128+ real parcels or relax the Native speed gate.
+        const char* g2c_flag=std::getenv("R9G_G2C_LAZY_MERGE_BRIDGE");
+        const char* g2c_profile=std::getenv("R9G_G2C_MERGE_PROFILE");
+        const bool g2c_on=g2c_flag && g2c_flag[0]=='1' && g2c_flag[1]==0;
+        const bool g2c_profile_on=g2c_profile && g2c_profile[0]=='1' &&
+            g2c_profile[1]==0;
+        state_->rpl->configure_g2c(g2c_on,g2c_profile_on);
         bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
@@ -887,6 +893,25 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
         d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
+        d["g2c_enabled"]=g2c_on;
+        d["g2c_profile_enabled"]=g2c_profile_on;
+        if(g2c_profile_on){
+            const auto& m=state_->rpl->motion().g2c_merge_profile();
+            const auto& c=state_->rpl->g2c_consolidate_profile();
+            d["g2c_attempts_total"]=static_cast<int64_t>(m.attempts);
+            d["g2c_merges_total"]=static_cast<int64_t>(m.accepted);
+            d["g2c_bridge_attempts_total"]=static_cast<int64_t>(m.bridge_attempts);
+            d["g2c_bridge_reads_total"]=static_cast<int64_t>(m.bridge_reads);
+            d["g2c_sdf_reads_total"]=static_cast<int64_t>(m.sdf_reads);
+            d["g2c_skips_total"]=static_cast<int64_t>(m.skips);
+            d["g2c_skipped_bridge_reads_upper_total"]=static_cast<int64_t>(m.skipped_bridge_reads_upper);
+            d["g2c_ticks_total"]=static_cast<int64_t>(c.ticks);
+            d["g2c_scheduled_total"]=static_cast<int64_t>(c.scheduled);
+            d["g2c_scheduler_attempts_total"]=static_cast<int64_t>(c.attempts);
+            d["g2c_scheduler_merges_total"]=static_cast<int64_t>(c.accepted);
+            d["g2c_splits_total"]=static_cast<int64_t>(c.splits);
+            d["g2c_consolidate_ms_total"]=c.elapsed_ms;
+        }
         d["rpl3_dirty_basins"]=static_cast<int64_t>(
             state_->rpl->pending_basins());
         d["rpl3_remapped_basins"]=static_cast<int64_t>(

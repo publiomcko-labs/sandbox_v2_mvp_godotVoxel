@@ -1339,6 +1339,18 @@ public:
     Core& core(){return core_;}
     const Core& core()const{return core_;}
     const MotionCore& motion()const{return motion_;}
+    struct G2cConsolidateProfile {
+        std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;
+        double elapsed_ms=0;
+    };
+    void configure_g2c(bool optimize,bool profile){
+        motion_.enable_g2c_lazy_merge_bridge(optimize);
+        motion_.enable_g2c_merge_profile(profile);
+        g2c_profile_enabled_=profile;
+    }
+    const G2cConsolidateProfile& g2c_consolidate_profile()const{
+        return g2c_consolidate_profile_;
+    }
     void configure_retention(RetentionConfig config){motion_.configure_retention(config);}
     const std::map<Id,Basin>& basins()const{return basins_;}
     const std::deque<G21RelayBirth>& relay_births()const{return relay_births_;}
@@ -3296,8 +3308,9 @@ public:
         // when there are no mobile parcels.
         const auto absorbed_at=Clock::now();
         mark_absorber_phase(result.owner_turn_ms);
-        if(core_.parcels().size()>1 &&
-           (core_.parcels().size()>=160 || tick_%2==0))
+        const bool schedule_consolidate=core_.parcels().size()>1 &&
+           (core_.parcels().size()>=160 || tick_%2==0);
+        if(schedule_consolidate)
             consolidate_local(revision,sample,result);
         const auto consolidated_at=Clock::now();
         result.motion_ms=std::chrono::duration<double,std::milli>(
@@ -3306,6 +3319,14 @@ public:
             absorbed_at-motion_done).count();
         result.consolidate_ms=std::chrono::duration<double,std::milli>(
             consolidated_at-absorbed_at).count();
+        if(g2c_profile_enabled_){
+            ++g2c_consolidate_profile_.ticks;
+            if(schedule_consolidate)++g2c_consolidate_profile_.scheduled;
+            g2c_consolidate_profile_.attempts+=result.coalesce_attempts;
+            g2c_consolidate_profile_.accepted+=result.coalesced;
+            g2c_consolidate_profile_.splits+=result.subdivided;
+            g2c_consolidate_profile_.elapsed_ms+=result.consolidate_ms;
+        }
         ++tick_;
         simulated_seconds_+=dt;
         result.basin_count=basins_.size();
@@ -7573,6 +7594,8 @@ private:
     std::uint64_t last_temporal_parcel_=0;
     Vec3 last_temporal_velocity_{};
     r14::BedProof last_temporal_bed_;
+    bool g2c_profile_enabled_=false;
+    G2cConsolidateProfile g2c_consolidate_profile_{};
     std::uint64_t coalesce_round_robin_=0;
     std::uint64_t last_edit_tick_=0;
     std::uint64_t last_openings_checked_revision_=

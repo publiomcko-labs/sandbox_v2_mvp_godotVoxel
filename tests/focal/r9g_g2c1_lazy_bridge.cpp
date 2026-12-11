@@ -56,6 +56,7 @@ static void setup(Core& c,std::size_t count){
 static void run(std::size_t n){
     Core a(n,1),b(n,1);setup(a,n);setup(b,n);
     MotionCore off(a),on(b);on.enable_g2c_lazy_merge_bridge();
+    off.enable_g2c_merge_profile(true);on.enable_g2c_merge_profile(true);
     std::uint64_t off_reads=0,on_reads=0;
     int geometry=0;
     auto sa=[&](Vec3,std::uint64_t)->std::optional<double>{
@@ -75,6 +76,14 @@ static void run(std::size_t n){
         same(a,b);
     }
     must(off_reads>0&&on_reads==0,"no redundant bridge saving");
+    const auto& op=off.g2c_merge_profile();
+    const auto& np=on.g2c_merge_profile();
+    must(op.attempts==3*n/2&&np.attempts==op.attempts,"profile attempts");
+    must(op.sdf_reads==off_reads&&op.bridge_reads==off_reads&&
+         np.sdf_reads==0&&np.bridge_reads==0,"profile read counts");
+    must(np.skips==np.attempts&&np.skipped_bridge_reads_upper==off_reads&&
+         op.skips==0&&op.bridge_attempts==op.attempts&&
+         np.bridge_attempts==0,"profile bridge counts");
     must(on.merge_rejects().at("g2c_bridge_skipped_no_eligible_shape")==3*n/2,"skip count");
     std::cout<<"G2C_WIDTH_ENERGY_BLOCK parcels="<<n<<" attempts="<<3*n/2
              <<" sdf_off="<<off_reads<<" sdf_on="<<on_reads<<'\n';
@@ -96,6 +105,8 @@ static void run(std::size_t n){
     }
     must(off.coalesce_supported(first,second,8,sa)&&on.coalesce_supported(first,second,8,sb),"valid retry refused");same(a,b);
     must(a.parcels().size()==n-1,"merge did not release owner");
+    must(op.accepted==1&&np.accepted==1&&op.sdf_reads==off_reads&&
+         np.sdf_reads==on_reads,"profile retry counters");
     must(a.parcels()[0].litres==200,"merge volume");
     std::cout<<"G2C_RETRY_PASS parcels="<<n<<'\n';
 }
