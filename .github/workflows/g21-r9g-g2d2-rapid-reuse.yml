@@ -1,0 +1,178 @@
+name: G21 R9-G2d2 optimized reused-evidence Native single-run focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d2-rapid-reuse.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: true
+jobs:
+  cancel-superseded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel three superseded expensive runs (not the historical completed gates)
+        shell: bash
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 48863778640 48863778656 48863778664; do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.status')"
+            if [[ "$status" == completed ]]; then
+              echo "G2D2_OLD_RUN_ALREADY_COMPLETED id=$id"
+            else
+              if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" >/dev/null; then
+                echo "G2D2_OLD_RUN_CANCEL_REQUEST_ACCEPTED id=$id"
+              else
+                echo "::warning::G2D2_OLD_RUN_CANNOT_CANCEL id=$id (token or state)"
+              fi
+            fi
+          done
+  native-single-job:
+    needs: cancel-superseded
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact SHA keeping reusable ignored SCons dependencies
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          clean: false
+      - name: Lock unchanged hydraulic sources and reuse exact approved baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong branch'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15'){throw 'Unqualified GPU runner'}
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $head=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA){throw 'Candidate SHA mismatch'}
+          & $git -c "safe.directory=$safe" diff --quiet --no-ext-diff HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Tracked source changed'}
+          $pins=@{'native/src/fluids/rpl0_core.hpp'='79187d11eb8cb953dff859b3aa2c774ab4ae5f0b';'native/src/fluids/rpl1_motion.hpp'='c32b149b7d95f98d9a3800d149751cfb4c3c27c2';'native/src/fluids/rpl2_basins.hpp'='ce39c3030dd45322d7327077f64ffa9ae6fca718'}
+          foreach($p in $pins.Keys){
+            $blob=(& $git -c "safe.directory=$safe" rev-parse "HEAD:$p").Trim()
+            if($LASTEXITCODE -ne 0 -or $blob -ne $pins[$p]){throw "RPL hydraulic source drift: $p"}
+          }
+          $url="$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          foreach($item in @(@(48845137109,'f2a27abbe39d1732c5b596f2f1ed6419138399d8'),@(48845137291,'f2a27abbe39d1732c5b596f2f1ed6419138399d8'))){
+            $run=Invoke-RestMethod -Uri "$url/actions/runs/$($item[0])" -Headers $headers
+            if($run.head_sha -ne $item[1] -or $run.conclusion -ne 'success'){throw "Previous qualified unchanged Core evidence not reusable: $($item[0])"}
+          }
+          $artifact=Invoke-RestMethod -Uri "$url/actions/artifacts/16557931074" -Headers $headers
+          $digest='sha256:320489e5221c0908bebb189ab7c95e03595d5deb0fe140f50b14280fc21c522d'
+          if($artifact.expired -or $artifact.name -ne 'g21-r9g-g2d2-native-pinned' -or $artifact.workflow_run.id -ne 48845137196 -or $artifact.digest -ne $digest){throw 'Former pinned Native DLL / API archive is not authentic'}
+          New-Item -ItemType Directory -Force reused-native | Out-Null
+          Invoke-WebRequest -Uri "$url/actions/artifacts/16557931074/zip" -Headers $headers -OutFile 'reused-native/old-native.zip'
+          $archiveHash=(Get-FileHash 'reused-native/old-native.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($archiveHash -ne '320489e5221c0908bebb189ab7c95e03595d5deb0fe140f50b14280fc21c522d'){throw 'Old Native archive SHA mismatch'}
+          Expand-Archive 'reused-native/old-native.zip' -DestinationPath reused-native/pinned -Force
+          if(!(Test-Path 'reused-native/pinned/extension_api.json')){throw 'Missing prior API lock'}
+          Write-Host "G2D2_REUSE_STRICT_PASS old_core=48845137109 old_struct=48845137291 old_native_api=16557931074 current=$head"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Prepare pinned MSVC SCons and Python (one job only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python install failed'}
+          uv venv .venv --python 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python environment failed'}
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if($LASTEXITCODE -ne 0){throw 'SCons pin failed'}
+          Add-Content $env:GITHUB_PATH (Resolve-Path '.venv/Scripts').Path
+      - name: Fast exact-header MSVC Core bridge test before expensive DLL build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force g2d-fast-evidence | Out-Null
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g21_r9g_g2d_corridor_cache.cpp /Fe:g2d-fast-evidence\msvc.exe
+          if($LASTEXITCODE -ne 0){throw 'Native bridge MSVC compilation FAILED'}
+          & .\g2d-fast-evidence\msvc.exe 1> g2d-fast-evidence\msvc.csv 2> g2d-fast-evidence\msvc-status.log
+          if($LASTEXITCODE -ne 0){throw 'G2d bridge adversarial FAIL'}
+          if(-not (Select-String -LiteralPath 'g2d-fast-evidence\msvc-status.log' -SimpleMatch -Quiet -Pattern 'R9G_G2D_NATIVE_BRIDGE_ADVERSARIAL_PASS')){throw 'Missing native bridge marker'}
+          if(-not (Select-String -LiteralPath 'g2d-fast-evidence\msvc-status.log' -SimpleMatch -Quiet -Pattern 'R9G_G2D_CORE_DIFFERENTIAL_PASS pairs=24')){throw 'Missing exact 24 pair marker'}
+          & .venv/Scripts/python.exe scripts/g21-r9g-g2d/check.py g2d-fast-evidence msvc
+          if($LASTEXITCODE -ne 0){throw 'Independent MSVC receipt FAIL'}
+          Write-Host 'G2D2_FOCAL_MSVC_BRIDGE_PASS'
+      - name: Build Native DLL from CURRENT source, reuse pinned editor when present
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $engine='.tools/godot.exe'
+          $engineHash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          $reuse=(Test-Path $engine) -and ((Get-FileHash $engine -Algorithm SHA256).Hash -eq $engineHash)
+          if($reuse){
+            Write-Host 'G2D2_PINNED_EDITOR_REUSE_PASS'
+            ./scripts/bootstrap-windows.ps1 -SkipDownload
+          }else{
+            Write-Host 'G2D2_EDITOR_PIN_REDOWNLOAD_REQUIRED'
+            ./scripts/bootstrap-windows.ps1
+          }
+          $dll='godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+          if(!(Test-Path $dll)){throw 'Candidate DLL missing'}
+          if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $engineHash){throw 'Editor SHA changed'}
+          $api=Get-Content extension_api.json -Raw | ConvertFrom-Json
+          if(!($api.classes | Where-Object {$_.name -eq 'VoxelLodTerrain'})){throw 'Invalid authoritative Voxel API'}
+          $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+          [ordered]@{schema='rpl2_native_artifact_pin_v1';source_sha=$env:GITHUB_SHA;dll_sha256=$hash;godot_sha256=$engineHash;g2a_flag_default='OFF';g2d_flag_default='OFF';certificate='g2a_single_proof_after_native_cache_miss'} | ConvertTo-Json | Set-Content native-build-manifest.json -Encoding utf8
+          Write-Host "G2D2_CURRENT_NATIVE_COMPILED_PASS $env:GITHUB_SHA dll=$hash"
+      - name: Check current candidate Godot editor parse without requeue
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $engine=(Resolve-Path '.tools/godot.exe').Path
+          $project=(Resolve-Path 'godot').Path
+          $p=Start-Process $engine -ArgumentList @('--headless','--editor','--path',('"'+$project+'"'),'--quit') -PassThru -Wait -RedirectStandardOutput 'g2d-parser-out.txt' -RedirectStandardError 'g2d-parser-err.txt'
+          if($p.ExitCode -ne 0 -or (Select-String 'g2d-parser-err.txt' -Pattern 'SCRIPT ERROR:|Parser Error:')){throw 'Godot parser FAIL'}
+          Write-Host 'G2D2_CURRENT_NATIVE_GODOT_PARSE_PASS'
+      - name: Three-mode real interactive GPU short focal in SAME runner reservation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PATH=(Resolve-Path '.venv/Scripts').Path+[IO.Path]::PathSeparator+$env:PATH
+          ./scripts/g21-r9g-g2d/run_gpu.ps1 -BaseDir . -ToolsDir . -Pairs 1
+          if($LASTEXITCODE -ne 0){throw 'G2d strict Native physical or positive-reuse gate FAIL'}
+          Write-Host 'G2D2_OPTIMIZED_SINGLE_RUN_GPU_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d2-rapid-reuse-receipts
+          retention-days: 21
+          if-no-files-found: warn
+          path: |
+            g2d-fast-evidence/*.csv
+            g2d-fast-evidence/*.json
+            g2d-fast-evidence/*.log
+            g2d-parser-out.txt
+            g2d-parser-err.txt
+            native-build-manifest.json
+            r9g-g2d-native-evidence/identity.json
+            r9g-g2d-native-evidence/gpu_summary.json
+            r9g-g2d-native-evidence/p*-*/metadata.json
+            r9g-g2d-native-evidence/p*-*/process.json
+            r9g-g2d-native-evidence/p*-*/stdout.txt
+            r9g-g2d-native-evidence/p*-*/stderr.txt
+            !r9g-g2d-native-evidence/**/worlds/**
