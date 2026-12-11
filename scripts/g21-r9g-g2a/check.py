@@ -15,10 +15,14 @@ summary=[]
 for (name,slots,rep),data in sorted(by_case.items()):
     assert set(data)=={0,1}
     a,b=data[0],data[1]
+    # Only compare counters that are sampled identically in both modes.
+    # Observational volume census is deliberately OFF=0 and ON=slots*12.
     for col in ("substeps","collisions","blocked","suspended","conflicts",
-                "deferred","narrowing","vol_1_5_ticks","vol_6_20_ticks",
-                "vol_gt20_ticks"):
+                "deferred","narrowing"):
         assert a[col]==b[col],(name,slots,rep,col)
+    volume_cols=("vol_1_5_ticks","vol_6_20_ticks","vol_gt20_ticks")
+    assert all(int(a[col])==0 for col in volume_cols),(name,slots,rep,"off_census")
+    assert sum(int(b[col]) for col in volume_cols)==slots*12,(name,slots,rep,"on_census")
     assert int(a["fast_trials"])==int(a["fast_accepted"])==0
     assert int(b["fast_trials"])==int(b["fast_accepted"])+int(b["fast_fallbacks"])
     assert int(b["fast_saved_body_checks"])>=int(b["fast_accepted"])
@@ -67,9 +71,9 @@ out={
     "default_runtime_mode":"OFF, because Voxel Tools adapter has no verified conservative tile residency/Lipschitz bound",
     "limitations":[
         "This test does not prove a Voxel Tools interpolated SDF is globally 1-Lipschitz.",
-        "No production FreeSweepCertificate is provided, so the game uses exact baseline sweep.",
-        "Only one physical SDF revision per analytic run, with explicit UNKNOWN/edit fallback; actual tile-loading certificate remains unimplemented.",
-        "Motion timings on a shared self-hosted runner are descriptive, not normative speed gates.",
+        "Native VoxelTool has a separate opt-in certificate; this CPU analytic run alone cannot qualify that integration.",
+        "Analytic edit/UNKNOWN transitions are tested; Native tile residence and revisions require separate real VoxelTool evidence.",
+        "OFF observational census disabled, ON enabled; volume tick counters are asymmetrical and only physical counters are comparable. Timings remain descriptive, not normative gates.",
         "Core test not an integrated R9-F Human37 replay; integrated hydraulic gates stay FAIL."
     ],
     "groups":groups

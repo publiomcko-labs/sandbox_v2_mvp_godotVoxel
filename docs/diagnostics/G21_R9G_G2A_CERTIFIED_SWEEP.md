@@ -60,3 +60,10 @@ A Action CPU nova [48806257323](https://github.com/publiomcko-labs/sandbox_v2_mv
 
 Próxima frente apenas preparada, não implementada: [plano G2d](G21_R9G_G2D_REVISIONED_CORRIDOR_CACHE_PLAN.md). G2a OFF por padrão, R9-F original 47L/5L/lag FAIL, pin/DFL5 inalterados.
 
+## G21.1-R9-G2a — verificador diferencial corrigido sem alteração física (2026-12-11)
+
+- Action [48819152491](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48819152491) FAIL: Python UCRT64 3.14.10 preflight PASS, quatro testes originais PASS, executável diferencial 54 pares/108 linhas + marcador de igualdade física PASS; `check.py` falhou no par contact/128/0 coluna `vol_1_5_ticks` porque OFF não exporta censo detalhado, ON exporta slots×12. Artifact 16542287069, zip SHA256 `5cdbefd2d4a2d0cee4bc80f4a3e5d3ed3e13037e54ae0b3e91ca9f395d33f63a`.
+- Correção focal do `check.py`: manter igualdade byte-exata dos sete contadores físicos comparáveis em 54 pares; exigir volume OFF zero (sem observações instrumentadas) e soma das coortes ON `slots*12`; preservar assertions de SDF misses, certificações positivas e fallback UNKNOWN. Conferência independente do artifact 16542287069 com esses critérios passou 54/54; nenhum teste ou código hidráulico foi modificado.
+- O CI do check corrigido é obrigatório antes de declarar seu próprio workflow PASS. Não rotular as duas Actions CPU históricas FAIL como SUCCESS. Evidências Native R2 48806257113 PASS e Core 48806257152 7/7 PASS preservadas pelo source SHA do código hidráulico, sem repetir GPU.
+- G2d continua somente especificação [G2d](diagnostics/G21_R9G_G2D_REVISIONED_CORRIDOR_CACHE_PLAN.md); 512 real R9-F, 47L/5L, pin e DFL5 inalterados.
+

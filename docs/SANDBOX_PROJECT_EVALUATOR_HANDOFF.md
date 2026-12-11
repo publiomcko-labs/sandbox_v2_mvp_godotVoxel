@@ -1,3 +1,12 @@
+## G21.1-R9-G2a — CI CPU: instrumentação ON/OFF diferenciada, correção focal (2026-12-11)
+
+objective: concluir recibo CPU G2a sem modificar física, documentação G2d já pronta.
+candidate_ci: posterior a `cd377a4ca0745fe7815013107655dd1da22a9d53`, mesma fonte `rpl1_motion.hpp` e implementação Native R2 `7582a1f13f5486c29169697b725132598ffddb41`.
+verified: [48819152491](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48819152491) **FAIL** especificamente no checker Python (não no executável C++): Python3.14 UCRT64 preflight PASS, 4 regressões originais PASS, artifact 16542287069 SHA256 `5cdbefd2d4a2d0cee4bc80f4a3e5d3ed3e13037e54ae0b3e91ca9f395d33f63a`. 54 pares físicos PASS; OFF censo de volume desligado (zeros), ON captura `slots*12`, logo comparação OFF==ON de `vol_*_ticks` é inválida. A correção exige os dois formatos corretos e preserva igualdade dos 7 contadores físicos, hits/fallback/UNKNOWN; validação independente do ZIP 54/54 PASS.
+status: `G2A_NATIVE_FOCAL_PASS / CPU_CHECKER_FIX_PENDING_CI / INTEGRATED_NOT_QUALIFIED`.
+next_action: conferir novo workflow CPU provocado pela alteração de `check.py`; se PASS, publicar fecho G2a focal e não repetir Native real já SUCCESS; se FAIL, identificar primeira falha sem relaxar asserções. Plano G2d apenas PREPARED.
+remaining: R9-F 47L/5L e lag 512 FAIL; pin e DFL5 intocados, flag G2a OFF default.
+
 ## G21.1-R9-G2a — validação Native R2 concluída, saneamento CPU focal (2026-12-11)
 
 objective: encerrar somente o focal G2a e preparar a especificação G2d sem implementá-la.
