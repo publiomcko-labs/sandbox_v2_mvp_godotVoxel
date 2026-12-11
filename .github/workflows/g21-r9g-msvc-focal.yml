@@ -1,0 +1,37 @@
+name: G21 R9-G0 MSVC SDK and G1 capacity focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-msvc-focal.yml'
+      - 'scripts/g21-r9g-msvc/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  msvc-sdk-focal:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          clean: true
+          path: r9gmsvc
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: G0 MSVC SDK identity and G1 original capacity gates
+        shell: pwsh
+        working-directory: r9gmsvc
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: ./scripts/g21-r9g-msvc/focal.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-msvc-focal
+          retention-days: 14
+          if-no-files-found: error
+          path: r9gmsvc/r9g-msvc-evidence/*

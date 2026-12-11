@@ -40,3 +40,11 @@ R2 publicado em be4eeb6586bfa83c549bc7ececd7e9fe523fea6d, [Action 48692482005](h
 - Candidato 18a117dd31b69f814d12d5c08a76c524553a9a1a, [Action 48765205410](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48765205410), estado observado [{"id":149915028715,"status":"in_progress","conclusion":null,"step":"Run msys2/setup-msys2@v2"}]. Apenas G1 fixtures; G0 cross-run e perfil motion R0 preservados. R2 falhou na preparação; causa exata indisponível, hipótese diff ilimitado. R3 checkout isolado + Git consistente + diagnósticos limitados, sem afrouxar gate de árvore limpa. Diff R3: workflow, prepare.sh e dois documentos, nenhum runtime/teste oficial/pin. [Relatório](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md).
 - Próximo: avaliar R3 por steps/recibos, corrigir falhas focais sem repetir gates aprovados; ainda faltam MSVC/SDK/expiração e perfil Native/idade/capacidade. Sem G2/DFL5, HOLD_ORCHESTRATOR_REVIEW.
 
+
+## R3 — verificação final 11/12/2026
+
+- Run 48765205410 / candidato 18a117dd31b69f814d12d5c08a76c524553a9a1a / job 149915028715 SUCCESS. Artefato 16511858566 baixado/inspecionado: 63 arquivos, SHA256 ZIP ffa6cfeb3beec602a626cf7ff602f02302cc770d43983b790746f2feeb4d99f1 (igual log). Prepare completo; R14/E4/relay originais PASS em 3 pares ON/OFF com stdout/stderr idênticos. R14 colisões 429, bloqueios 290; E4 78L e ledger; relay fixture ainda tem relay_attempts=0/relayed_l=0. Não inferir Native ou G1 integral PASS.
+
+## R4 — candidato MSVC/SDK focal
+
+- Workflow .github/workflows/g21-r9g-msvc-focal.yml e script scripts/g21-r9g-msvc/focal.ps1. SHA e árvore limpa exigidos; inclui hash CL/link, versões SDK e toolchain, fonte Git e flags oficiais /O2 /W4 /WX; compilação nova e execução de test_rpl1_motion e test_g20_capacity_runtime, tempos separados, artefato. Um único objeto MSVC armazenado localmente para observação por hash/chave/idade, sem importar como gate e sem alegar cache seguro antes de hashes transitivos MSVC/SDK. R4 não executa Native nem GPU longa. Estado IN_PROGRESS até Actions e artefatos. G0/G1 ainda parciais; G2 não autorizado.
