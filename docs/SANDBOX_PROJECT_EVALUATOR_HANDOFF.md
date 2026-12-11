@@ -1,3 +1,9 @@
+## G21.1-R9-G2d-3c — correção de fixture após pico 156 transitório (2026-12-11)
+
+Base `b408fac27319ec27a9f2944f261c4bf586fcfbc1`, [Actions 48879539246](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48879539246) **FAIL** da fixture; artefato `16571851317` SHA256 `d4ea570a2884a611c6189a7bb286aeeec55662889f76c32b9cfe0bab67a29b4f`: houve pico de **156 parcelas físicas durante cortes**, quatro bocas naturais (+-setores), 43 pares na mesma célula, mas pico pós-edição observado só 93; original 93/95, norte 14/24 (10 últimos NO_EFFECT em ar), sul 24/24. Dados NÃO qualificam Native nem gatilho estável.
+
+Fix: dez últimos cortes norte substituídos por alargamento lateral +2,1m para alcançar terra virgem, sem alterar mínimos 80/16/16; novo `density_window_eligible` exige >=6 escavações consecutivas com >=128 parcelas, duração simulada >=2s e >=3 bocas, compartilhamento espacial observado, OU >=3 observações pós-corte consecutivas >=128. Recibo inclui amostras de pico durante edits, status do Core não alterado. Só após essa janela compilar Native no CI; qualificação física/GPU triplet não realizada. R9-F 47L/5L/FPS FAIL, pin/launcher/DFL5 intocados.
+
 ## G21.1-R9-G2d-3c — candidato a carga real multi-emissário (2026-12-11)
 
 Base `dc92fcc8be482b597106929775eec58f1d80e27a`. Após Action 48877595883, pico físico 104 < 128, duas bocas reais, terceiro/quarto emissário ainda não medidos. Novo fixture mantém 95 escavações anteriores + 48 cortes radiais físicos em setores norte/sul do lago (centro 45,20, raio45m): `scripts/g21-r9g-g2d4/native_dense_multimouth.gd`; TOTAL 143 edits. Não injeta água/partículas/rotas. Exige ledger, >=80 dos 95 edits, >=16 de cada nova linha, >=10 amostras e 30 s simulados. Mede picos de parcelas e bocas, e pares de centros no mesmo voxel como indicador **descritivo**, não speedup.

@@ -72,10 +72,17 @@ func _run()->void:
     # ±24 degrees from the +X axis. At radius 53 m they intersect
     # (94,42) and (94,-2). Fixed 1m brush spacing overlaps the actual
     # radial shoreline segment, with a mild downward excavation slope.
+    # Last 10 points were in proven-open space on first run, so they
+    # performed no physical edits. Replace those by an adjacent north
+    # bank-widening strip, 2.1m lateral offset (still normal brushes).
     for i in range(24):
         var x:float=84.0+float(i)
+        var side_shift:float=0.0
+        if i>=14:
+            x=88.0+float(i-14)
+            side_shift=2.1
         edits.append(Vector3(x,4.20-0.055*(x-84.0),
-            20.0+0.435*(x-45.0)))
+            20.0+0.435*(x-45.0)+side_shift))
     for i in range(24):
         var x:float=84.0+float(i)
         edits.append(Vector3(x,4.20-0.055*(x-84.0),
@@ -92,7 +99,18 @@ func _run()->void:
     var north_accepted:int=0
     var south_accepted:int=0
     var peak:int=0
+    var peak_post_edit:int=0
     var source_outlets_peak:int=0
+    var dense_edit_samples:int=0
+    var dense_edit_first_s:float=-1.0
+    var dense_edit_last_s:float=-1.0
+    var dense_current_run:int=0
+    var dense_best_run:int=0
+    var dense_current_start_s:float=-1.0
+    var dense_longest_run_s:float=0.0
+    var dense_edit_shared_pairs_peak:int=0
+    var dense_edit_sources_peak:int=0
+    report["dense_edit_witnesses"]=[]
     for i in range(edits.size()):
         if not await _edit(edits[i],i):
             _finish("R9G_G2D3B_EDIT_FAILED",7)
@@ -110,13 +128,45 @@ func _run()->void:
         if not bool(s.get("ledger_exact",false)):
             _finish("R9G_G2D3C_EDIT_LEDGER_FAILED",8)
             return
-        peak=maxi(peak,s.get("parcels",[]).size())
+        var edit_parcels:int=s.get("parcels",[]).size()
+        peak=maxi(peak,edit_parcels)
         var n_openings:int=0
         for o:Dictionary in s.get("openings",[]):
             if String(o.get("id","")).begins_with("rpl:lake-opening:") and (
                     int(o.get("emitted_litres",0))>0):
                 n_openings+=1
         source_outlets_peak=maxi(source_outlets_peak,n_openings)
+        if edit_parcels>=128:
+            var edit_sim:float=float(s.get("g20_simulated_seconds",0.0))
+            var bins:Dictionary={}
+            for p:Dictionary in s.get("parcels",[]):
+                var v:Vector3=p.get("position",Vector3.ZERO)
+                var cell:=Vector3i(floori(v.x),floori(v.y),floori(v.z))
+                bins[cell]=int(bins.get(cell,0))+1
+            var edit_pairs:int=0
+            for raw in bins.values():
+                var n:int=int(raw)
+                edit_pairs+=n*(n-1)/2
+            dense_edit_shared_pairs_peak=maxi(
+                dense_edit_shared_pairs_peak,edit_pairs)
+            dense_edit_sources_peak=maxi(dense_edit_sources_peak,n_openings)
+            dense_edit_samples+=1
+            if dense_current_run==0:
+                dense_current_start_s=edit_sim
+            dense_current_run+=1
+            dense_best_run=maxi(dense_best_run,dense_current_run)
+            dense_longest_run_s=maxf(dense_longest_run_s,
+                edit_sim-dense_current_start_s)
+            if dense_edit_first_s<0.0:
+                dense_edit_first_s=edit_sim
+            dense_edit_last_s=edit_sim
+            report["dense_edit_witnesses"].append({"edit":i,
+                "sim_s":edit_sim,"parcels":edit_parcels,
+                "source_openings":n_openings,
+                "shared_center_cell_pairs_heuristic":edit_pairs,
+                "revision":runtime.last_revision,"ledger_exact":true})
+        else:
+            dense_current_run=0
     await _move(Vector3(107,18,35),45)
     var start:Dictionary=_snap()
     var sim0:float=float(start.get("g20_simulated_seconds",0.0))
@@ -125,6 +175,9 @@ func _run()->void:
     var next:float=sim0
     var final_sim:float=sim0
     var observations:int=0
+    var dense_post_edit_samples:int=0
+    var dense_post_current_run:int=0
+    var dense_post_best_run:int=0
     var shared_cell_pair_peak:int=0
     var source_openings_seen:Dictionary={}
     while Time.get_ticks_msec()<deadline:
@@ -134,7 +187,9 @@ func _run()->void:
             return
         var sim:float=float(s.get("g20_simulated_seconds",0.0))
         final_sim=sim
-        peak=maxi(peak,s.get("parcels",[]).size())
+        var live_parcels:int=s.get("parcels",[]).size()
+        peak=maxi(peak,live_parcels)
+        peak_post_edit=maxi(peak_post_edit,live_parcels)
         if sim>=next:
             observations+=1
             # A purely descriptive clustering indicator: same integer
@@ -149,6 +204,13 @@ func _run()->void:
                 var n:int=int(count)
                 shared_pairs+=n*(n-1)/2
             shared_cell_pair_peak=maxi(shared_cell_pair_peak,shared_pairs)
+            if live_parcels>=128:
+                dense_post_edit_samples+=1
+                dense_post_current_run+=1
+                dense_post_best_run=maxi(
+                    dense_post_best_run,dense_post_current_run)
+            else:
+                dense_post_current_run=0
             var sources:int=0
             for o:Dictionary in s.get("openings",[]):
                 if String(o.get("id","")).begins_with("rpl:lake-opening:") and (
@@ -166,8 +228,31 @@ func _run()->void:
         if sim>=end_sim:
             break
         await create_timer(.12).timeout
+    # A transient 156-particle edit-time spike alone is not evidence
+    # for a useful Native runtime benchmark. Require a real contiguous
+    # physics time window OR a sustained post-edit density sample window.
+    var dense_span_s:float=0.0
+    if dense_edit_first_s>=0.0:
+        dense_span_s=dense_edit_last_s-dense_edit_first_s
+    var during_edits_eligible:bool=dense_best_run>=6 and (
+        dense_longest_run_s>=2.0 and dense_edit_shared_pairs_peak>0 and (
+        dense_edit_sources_peak>=3))
+    var after_edits_eligible:bool=dense_post_best_run>=3 and (
+        shared_cell_pair_peak>0)
+    var density_window_eligible:bool=(
+        during_edits_eligible or after_edits_eligible)
     report["density"]={"peak_parcels":peak,
+        "peak_post_edit_parcels":peak_post_edit,
         "minimum_for_native":128,
+        "dense_edit_samples":dense_edit_samples,
+        "dense_edit_window_s":dense_span_s,
+        "dense_edit_consecutive_samples_peak":dense_best_run,
+        "dense_edit_consecutive_window_s":dense_longest_run_s,
+        "dense_edit_shared_center_cell_pairs":dense_edit_shared_pairs_peak,
+        "dense_edit_source_outlets_peak":dense_edit_sources_peak,
+        "dense_post_edit_samples":dense_post_edit_samples,
+        "dense_post_consecutive_samples_peak":dense_post_best_run,
+        "density_window_eligible":density_window_eligible,
         "accepted_edits":accepted,
         "original_accepted_edits":original_accepted,
         "north_accepted_edits":north_accepted,
@@ -184,11 +269,19 @@ func _run()->void:
             observations<10 or final_sim<end_sim-.1):
         _finish("R9G_G2D3C_DENSITY_INSTRUMENT_INCOMPLETE",10)
         return
-    if peak<128:
+    if not density_window_eligible:
         print("R9G_G2D3C_REAL_DENSITY_INSUFFICIENT peak=",peak,
-            " outlets=",source_outlets_peak," shared_pairs=",shared_cell_pair_peak)
+            " post_edit_peak=",peak_post_edit,
+            " dense_edits=",dense_edit_samples,
+            " dense_window_s=",dense_span_s,
+            " dense_post=",dense_post_edit_samples,
+            " outlets=",source_outlets_peak)
         _finish("R9G_G2D3C_REAL_DENSITY_INSUFFICIENT",0)
         return
     print("R9G_G2D3C_REAL_DENSITY_REACHED peak=",peak,
-        " outlets=",source_outlets_peak," shared_pairs=",shared_cell_pair_peak)
+        " post_edit_peak=",peak_post_edit,
+        " dense_edits=",dense_edit_samples,
+        " dense_window_s=",dense_span_s,
+        " dense_post=",dense_post_edit_samples,
+        " outlets=",source_outlets_peak)
     _finish("R9G_G2D3C_REAL_DENSITY_REACHED",0)

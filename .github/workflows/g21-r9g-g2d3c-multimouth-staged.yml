@@ -91,7 +91,7 @@ jobs:
           }
           if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $hash){throw 'Custom engine changed'}
           Write-Host 'G2D3B_ENGINE_PIN_PASS'
-      - name: Run extended normal-brush 95-edit physical density screen, G2a/G2d both OFF
+      - name: Screen 143 real normal brush edits for consecutive 128+ particle window (G2a/G2d OFF)
         id: density
         shell: pwsh
         run: |
@@ -131,12 +131,15 @@ jobs:
           if($receipt.density.original_accepted_edits -lt 80 -or $receipt.density.north_accepted_edits -lt 16 -or $receipt.density.south_accepted_edits -lt 16){throw 'Missing certified brush edits'}
           $peak=[int]$receipt.density.peak_parcels
           $sources=[int]$receipt.density.physical_source_outlets_peak
-          $pairs=[int]$receipt.density.shared_center_cell_pair_peak_heuristic
-          # A high count without source diversity and co-located parcels
-          # does not justify a new expensive Native build either.
-          $dense=if($peak -ge 128 -and $sources -ge 3 -and $pairs -gt 0){'true'}else{'false'}
+          $pairs=[math]::Max([int]$receipt.density.shared_center_cell_pair_peak_heuristic,[int]$receipt.density.dense_edit_shared_center_cell_pairs)
+          $window=[bool]$receipt.density.density_window_eligible
+          $editRun=[int]$receipt.density.dense_edit_consecutive_samples_peak
+          $postRun=[int]$receipt.density.dense_post_consecutive_samples_peak
+          # Require a witnessed time window, not just an edit-time spike.
+          $dense=if($peak -ge 128 -and $sources -ge 3 -and $pairs -gt 0 -and $window){'true'}else{'false'}
+          if(($receipt.reason -eq 'R9G_G2D3C_REAL_DENSITY_REACHED') -ne ($dense -eq 'true')){throw 'Native density status disagrees with strict window gate'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "dense=$dense"
-          Write-Host "G2D3C_MULTIMOUTH_REAL_DENSITY peak=$peak threshold=128 sources=$sources pairs=$pairs build_authorized=$dense performance_qualified=FALSE"
+          Write-Host "G2D3C_MULTIMOUTH_REAL_DENSITY peak=$peak threshold=128 sources=$sources pairs=$pairs dense_edit_run=$editRun dense_post_run=$postRun window=$window build_authorized=$dense performance_qualified=FALSE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
