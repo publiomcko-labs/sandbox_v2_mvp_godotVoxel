@@ -29,7 +29,12 @@ jobs:
           "$git_exe" --version
           cygpath -w "$(dirname "$git_exe")" >> "$GITHUB_PATH"
           printf 'R9G_CHECKOUT_GIT=%s\n' "$(cygpath -m "$git_exe")" >> "$GITHUB_ENV"
+      # Force exact Git blob bytes; runner global autocrlf must not rewrite tracked mixed-ending inputs.
       - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
         with:
           ref: ${{ github.sha }}
           path: r9gr5
@@ -38,6 +43,9 @@ jobs:
         shell: msys2 {0}
         working-directory: r9gr5
         env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/g21-r9g-next/prepare.sh
       - name: Measure accepted direct relay across three ON/OFF pairs
