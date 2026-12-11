@@ -1,0 +1,194 @@
+extends "res://tests/rpl2_gpu_smoke.gd"
+# G2d-3c real-density R9-G screen: only ordinary SDF brush edits.
+# Reproduce exactly the 95-edit G21 A/B/C baseline, then add 48 radial
+# 1.5 m brush excavation points through two NEW independent sectors of
+# the actual static lake shoreline (center=45,20; radius=45, rim=8).
+# No extra water source, fake mouths, injected parcels, or physics changes.
+# Historical PINNED Native DLL is used with G2a/G2d both OFF.
+# This fixture is a DENSITY diagnostic only, never an FPS/Native pass.
+func _run()->void:
+    if DisplayServer.get_name()=="headless":
+        _finish("R9G_G2D3C_INTERACTIVE_GPU_REQUIRED",2)
+        return
+    DisplayServer.window_set_size(Vector2i(1280,720))
+    root.size=Vector2i(1280,720)
+    var scene:PackedScene=load("res://scenes/v3_rpl2_main.tscn")
+    if scene==null:
+        _finish("R9G_G2D3B_SCENE_MISSING",3)
+        return
+    runtime=scene.instantiate()
+    root.add_child(runtime)
+    if not runtime.running or not runtime.session.rpl2_enabled():
+        _finish("R9G_G2D3B_NATIVE_DISABLED",4)
+        return
+    player=runtime.world.get_node("Player")
+    controller=runtime.world.get_node("EditController")
+    player.set_process(false)
+    player.set_physics_process(false)
+    player.set_process_input(false)
+    player.set_process_unhandled_input(false)
+    controller.set_process(false)
+    controller.set_process_unhandled_input(false)
+    baseline=int(_snap().get("primary_litres",0))
+    if baseline<=0:
+        _finish("R9G_G2D3B_SOURCE_ABSENT",5)
+        return
+    report["schema"]="r9g-g2d3c-multioutlet-real-density-v1"
+    report["source_sha"]=OS.get_environment("RPL2_RUNTIME_SHA")
+    report["candidate_sha"]=OS.get_environment("G20_RUNTIME_SHA")
+    report["dll_sha256"]=OS.get_environment("RPL2_NATIVE_SHA256")
+    report["engine_sha256"]=OS.get_environment("RPL2_GODOT_SHA256")
+    report["evidence_class"]="REAL_NORMAL_EDITS_DENSITY_ONLY_NOT_PERFORMANCE"
+    report["trials"]=[]
+    # Historical, normal G21 shoreline/saddle/cavern edits; 95 brushes.
+    var edits:Array[Vector3]=[]
+    for n in range(20):
+        var x:float=108.0-float(n)
+        edits.append(Vector3(x,4.15-0.039*(x-90.0),27))
+    for n in range(13):
+        var x:float=109.0+float(n)
+        edits.append(Vector3(x,4.15-0.039*(x-90.0),27))
+    edits.append_array([Vector3(90.8,3.55,27),Vector3(89.9,3.85,27),
+        Vector3(89.0,4.30,27),Vector3(88.7,4.35,26.5)])
+    for i in range(18):
+        edits.append(Vector3(85.0+float(i),4.10,33))
+    edits.append_array([Vector3(100,3.25,33),Vector3(101,3.20,32),
+        Vector3(102,3.20,31),Vector3(103,3.25,30),
+        Vector3(104,3.30,29),Vector3(105,3.35,28),Vector3(106,3.40,27)])
+    edits.append_array([Vector3(121,1.6,27),Vector3(122,1.3,27),
+        Vector3(123,1.3,27),Vector3(124,1.6,27),
+        Vector3(123,0.3,27),Vector3(123,0.3,28)])
+    for i in range(21):
+        var x:float=125.0+float(i)
+        edits.append(Vector3(x,3.05-0.035*(x-125.0),27))
+    edits.append_array([Vector3(145,1.5,27),Vector3(146,1.3,27),
+        Vector3(147,1.3,27),Vector3(148,1.5,27),
+        Vector3(147,0.3,27),Vector3(147,0.3,28)])
+    if edits.size()!=95:
+        _finish("R9G_G2D3C_ORIGINAL_95_EDIT_SCHEDULE_WRONG",6)
+        return
+    var original_edits:int=edits.size()
+    # Two physically independent radial lake-rim sectors roughly at
+    # ±24 degrees from the +X axis. At radius 53 m they intersect
+    # (94,42) and (94,-2). Fixed 1m brush spacing overlaps the actual
+    # radial shoreline segment, with a mild downward excavation slope.
+    for i in range(24):
+        var x:float=84.0+float(i)
+        edits.append(Vector3(x,4.20-0.055*(x-84.0),
+            20.0+0.435*(x-45.0)))
+    for i in range(24):
+        var x:float=84.0+float(i)
+        edits.append(Vector3(x,4.20-0.055*(x-84.0),
+            20.0-0.435*(x-45.0)))
+    if edits.size()!=143:
+        _finish("R9G_G2D3C_EXTENDED_143_EDIT_SCHEDULE_WRONG",6)
+        return
+    report["edit_plan_count"]=edits.size()
+    report["original_edit_plan_count"]=original_edits
+    report["extra_radial_edits"]=48
+    report["physical_sectors"]=["north_24_degrees","south_24_degrees"]
+    var accepted:int=0
+    var original_accepted:int=0
+    var north_accepted:int=0
+    var south_accepted:int=0
+    var peak:int=0
+    var source_outlets_peak:int=0
+    for i in range(edits.size()):
+        if not await _edit(edits[i],i):
+            _finish("R9G_G2D3B_EDIT_FAILED",7)
+            return
+        var last:Dictionary=report["edits"].back()
+        if last.has("revision"):
+            accepted+=1
+            if i<95:
+                original_accepted+=1
+            elif i<119:
+                north_accepted+=1
+            else:
+                south_accepted+=1
+        var s:Dictionary=_snap()
+        if not bool(s.get("ledger_exact",false)):
+            _finish("R9G_G2D3C_EDIT_LEDGER_FAILED",8)
+            return
+        peak=maxi(peak,s.get("parcels",[]).size())
+        var n_openings:int=0
+        for o:Dictionary in s.get("openings",[]):
+            if String(o.get("id","")).begins_with("rpl:lake-opening:") and (
+                    int(o.get("emitted_litres",0))>0):
+                n_openings+=1
+        source_outlets_peak=maxi(source_outlets_peak,n_openings)
+    await _move(Vector3(107,18,35),45)
+    var start:Dictionary=_snap()
+    var sim0:float=float(start.get("g20_simulated_seconds",0.0))
+    var end_sim:float=sim0+30.0
+    var deadline:int=Time.get_ticks_msec()+120000
+    var next:float=sim0
+    var final_sim:float=sim0
+    var observations:int=0
+    var shared_cell_pair_peak:int=0
+    var source_openings_seen:Dictionary={}
+    while Time.get_ticks_msec()<deadline:
+        var s:Dictionary=_snap()
+        if not bool(s.get("ledger_exact",false)):
+            _finish("R9G_G2D3B_FEED_LEDGER_FAILED",9)
+            return
+        var sim:float=float(s.get("g20_simulated_seconds",0.0))
+        final_sim=sim
+        peak=maxi(peak,s.get("parcels",[]).size())
+        if sim>=next:
+            observations+=1
+            # A purely descriptive clustering indicator: same integer
+            # position cell is NOT a G2a/G2d swept-volume Free proof.
+            var center_bins:Dictionary={}
+            for p:Dictionary in s.get("parcels",[]):
+                var pos:Vector3=p.get("position",Vector3.ZERO)
+                var cell:=Vector3i(floori(pos.x),floori(pos.y),floori(pos.z))
+                center_bins[cell]=int(center_bins.get(cell,0))+1
+            var shared_pairs:int=0
+            for count in center_bins.values():
+                var n:int=int(count)
+                shared_pairs+=n*(n-1)/2
+            shared_cell_pair_peak=maxi(shared_cell_pair_peak,shared_pairs)
+            var sources:int=0
+            for o:Dictionary in s.get("openings",[]):
+                if String(o.get("id","")).begins_with("rpl:lake-opening:") and (
+                        int(o.get("emitted_litres",0))>0):
+                    sources+=1
+                    source_openings_seen[String(o.get("id",""))]=true
+            source_outlets_peak=maxi(source_outlets_peak,sources)
+            report["trials"].append({"sim_s":sim,
+                "parcels":s.get("parcels",[]).size(),
+                "source_openings":sources,
+                "shared_center_cell_pairs_heuristic":shared_pairs,
+                "ledger_exact":true,
+                "revision":runtime.last_revision})
+            next=sim+1.0
+        if sim>=end_sim:
+            break
+        await create_timer(.12).timeout
+    report["density"]={"peak_parcels":peak,
+        "minimum_for_native":128,
+        "accepted_edits":accepted,
+        "original_accepted_edits":original_accepted,
+        "north_accepted_edits":north_accepted,
+        "south_accepted_edits":south_accepted,
+        "planned_edits":edits.size(),
+        "observations":observations,
+        "start_sim_s":sim0,"end_sim_s":final_sim,
+        "physical_source_outlets_peak":source_outlets_peak,
+        "physical_source_opening_ids":source_openings_seen.keys(),
+        "shared_center_cell_pair_peak_heuristic":shared_cell_pair_peak,
+        "native_candidate_built":false,
+        "performance_qualified":false}
+    if original_accepted<80 or north_accepted<16 or south_accepted<16 or (
+            observations<10 or final_sim<end_sim-.1):
+        _finish("R9G_G2D3C_DENSITY_INSTRUMENT_INCOMPLETE",10)
+        return
+    if peak<128:
+        print("R9G_G2D3C_REAL_DENSITY_INSUFFICIENT peak=",peak,
+            " outlets=",source_outlets_peak," shared_pairs=",shared_cell_pair_peak)
+        _finish("R9G_G2D3C_REAL_DENSITY_INSUFFICIENT",0)
+        return
+    print("R9G_G2D3C_REAL_DENSITY_REACHED peak=",peak,
+        " outlets=",source_outlets_peak," shared_pairs=",shared_cell_pair_peak)
+    _finish("R9G_G2D3C_REAL_DENSITY_REACHED",0)
