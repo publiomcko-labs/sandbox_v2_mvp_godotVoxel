@@ -1,6 +1,6 @@
 # G21.1-R9-G1 R7 — fecho causal focal e decisão de prioridades G2
 
-**Estado:** AWAITING_R7_ACTIONS / COMPLETION_CANDIDATE. Último HEAD verificado b4ce52a1b0c5117079a24020ea6dc3a54c37a795 antes de publicar o candidato. Escopo autorizado: encerrar G1 e dispensar G0 remanescente.
+**Estado:** G1 COMPLETE_WITH_LIMITATIONS / HOLD_ORCHESTRATOR_REVIEW para gates integrados R9-F; G0 CLOSED_BY_OWNER_SCOPE_REDUCTION (não aprovada tecnicamente). Candidato R7 SHA 3ba8d68b75eaf1224570927c18ab9351fd281061, Action 48782866565 SUCCESS.
 
 ## Contratos e evidências obrigatórias
 
@@ -20,6 +20,21 @@ G1 R7 verificação: 3 pares alternados de trace OFF/ON, estados físicos exatam
 - R5 relay físico direto 302 L/7 aceites, R6 Native positivo (pico 49 parcelas) e R6b medição same-tick: snapshot básico 612us, detalhado 789us, mediana da diferença 120us em 39 amostras; isso mede só exportação, não a instrumentação por fase do replay completo.
 - G1 pré-qualificação 512 em scripts/g21-r9g/motion_profile.cpp cobriu free flight, cave, contact, slope, tunnel, thin_wall e unknown/edit, com comparações ON/OFF determinísticas e três repetições por workload. A R7 reafirma 512 sob carga e complementa nascimento/debito controlado e as razões reais históricas.
 
-## Resultado da R7, decisão e limites
+## R7 — execução auditada de encerramento
 
-A preencher após Actions e análise de artefatos. Estado G1 só poderá ser `COMPLETE_WITH_LIMITATIONS` se R7 passar e os limites de proveniência permanecerem expressos. A conclusão precisa oferecer ordem para G2 sem iniciar G2.
+- Action [48782866565](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48782866565) SUCCESS, SHA exato 3ba8d68b75eaf1224570927c18ab9351fd281061, job 149975584557 SUCCESS, **todos os steps SUCCESS**: identidade fonte e blob, SHA histórico, parser de 291 samples e 1.562 linhas de trajetória, compilação Core C++20 com -O2/-Werror/-pedantic, 3 pares ON/OFF, checker, artefato.
+- Artefato 16521508777, g21-r9g-r7-g1-final, ZIP 5.506 bytes, 7 entradas CRC PASS, SHA256 d66cb732acf2ba4cdeeb742f69ea6d77f79997da8806ac873f0fb66ef192e79d confirmado por API, log e download. Compilação executável 9.698ms; execução 2.085ms no runner GCC UCRT64; não incluir tempo de provisionamento na medição de solver.
+- Histórico R9-F medido por script: 63.466.287 tentativas de admissão agregadas em owners (incluindo 471.803 'accepted', 1.901.964 'footprint', 61.092.518 'height', 2 'solid'), **96,26% height** e ~3% footprint por contagem, não por CPU. Survey cumulativo g20_intake_contact_rejected = 62.994.484, contagem diferente do agrupamento por owner; não assumir mesmo denominador. Headroom nominal somado de 21 owners = 67.186 L; **6 owners numericamente cheios**, mas folga nominal de outros owners não implica acesso SDF local.
+- Janela R9-F de 650–883s: 112 snapshots, 88 com >=500 parcelas, mediana **511** parcelas, 21 owners, FPS 3, motion **75,053ms** num step mediano **87,030ms**, SDF step 287.770,5 consultas amostradas, intake_contact **0,964ms**, consolidate **4,084ms**, relay **0,812ms**. Portanto alto número de recusas de admissão não significa maior fase de CPU. A medição de SDF do frame usa contador diferente e não pode ser somada à do step.
+- Final R9-F: 512 parcelas / 25.094L; 214 até 5L (626L), 133 de 6–20L (1.753L), 165 >20L (22.715L). Mediana de blocked_contact_ticks 3.552,5 (p95 7.415), tempo de retenção-history mediano 190,15s (não idade desde nascimento). Fim 462 contatos bloqueados/464 colisões no último step; 89 coalesce_attempts e 0 accepted. Merge reject histogram, volume cohorts, spans observados e payload de 512 IDs em historical_512.json dentro do artefato.
+- R7 Core sintético analítico: os 512 nascimentos em **mesmo tick** foram comprovados e mantidos exatamente por **12 ticks completos de 50ms** em 3 pares ON/OFF. Após prova de suporte e SDF conhecido ao plano, ocorreram exatamente **512 débitos completos** num sink de fixture, **5.888L aceitos**, zero censurados, zero capacidade recusada e ledger exato; nenhum litro duplicado. Idade mediana/p95 birth→sink 0,65s **nesta fixture controlada**, não extrapolada à R9-F. Cada par teve trajetória/counters/resultado hidráulico byte a byte idênticos; mediana de motion nos 12 passos saturados ~11,656ms OFF vs 11,866ms ON, grande p95 ~69–87ms por ruído de host/estado inicial. Só 2,085s no executável, sem alterar um byte da física.
+- Falhas instrumentais resolvidas sem relaxamento: R7 R0 Action 48782122346 FAIL compile de CapacityPoint argumento (height/litres trocados), corrigido no SHA 089c7cb822bd0ff2950d3b785066d3b3ede890c2; R1 48782670909 FAIL por runner Windows diferente DESKTOP-T0U6S55 sem pwsh/Git, corrigido no workflow 3ba8d68b75eaf1224570927c18ab9351fd281061 fixando `interactive-gpu` já qualificado. Nenhuma implementação do solver, SDK cache ou fixture oficial mudou. R2 PASS.
+ 
+## Decisão G1 e limites conservados
+
+**G1 COMPLETE_WITH_LIMITATIONS:** dados suficientes para ordenar a intervenção G2 sem repetir Human37. A data real de nascimento, absorção e motivo por ID **não foi exportada no replay Native R9-F** e não pode ser reconstruída retroativamente; quando indispensável à validação G2, incluir recibos Native birth/intake/merge de baixa frequência na rodada curta de validação. Esta limitação não é apagada pelo teste sintético. G0 **CLOSED_BY_OWNER_SCOPE_REDUCTION**, não declarar cache MSVC PASS nem habilitar reuso.
+
+Ordem de G2 baseada em custo e efeito: **G2a+G2d** prova/SDF sweep no movimento e reuso seguro revisionado; **G2c** reduzir custos de coalescência recusada (avaliar inclusive filtros por material/pose/estado); **G2b** controlar 214 pequenas parcelas reais sem estreitar o escoamento; **G2e+G2f fase1** agendamento de capacidade e recibos de admissão sem água fictícia. A ordem exata das frentes após G2a depende dos focais com conservação. G2f fase2 buffer físico só com compartimento certificado e mass ledger. R9-F original FAIL (47L de gate e 5L reentrada) e marcação de partida/identidade de caverna permanecem **não qualificados**; pin/DFL5 intocados.
+
+**Próximo passo:** autorização distinta para G2, se desejada. Não iniciar automaticamente.
+
