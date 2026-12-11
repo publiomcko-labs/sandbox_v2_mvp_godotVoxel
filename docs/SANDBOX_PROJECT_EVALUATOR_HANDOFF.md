@@ -1,3 +1,8 @@
+## G21.1-R9-G0/G1 — checkpoint R2 em execução
+
+- R2 [48692482005](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48692482005), SHA be4eeb6586bfa83c549bc7ececd7e9fe523fea6d, estado observado em execução, jobs [{"id":149671157686,"status":"in_progress"}]. G1-only, sem repetir G0 cross-run ou motion profile aprovados. G0 R0 48682000059 PASS, G1 motion R0 PASS, fixtures R0 interrompidas por cmp ausente; R1 FAIL sem log acessível/artefato na API, causa não estabelecida.
+- R2 compara streams originais byte a byte via Python e executa R14/E4/relay independentemente, preserva 3 pares e asserts. [Relatório](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md). Próximo agente inspecionar cada step; não declarar PASS antes de recibos. Nenhuma mudança hidráulica, pin, G2 ou DFL5. HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — R2 recuperação focal das fixtures
 
 - R0 48682000059, job 149635017888: G0 cross-run PASS 149ms, hit+1, hash objeto e regressão exatos. G1 movimento PASS, 512 colisões/128 bloqueios na parede fina por repetição, 95.17% dos misses em queda livre no sweep. Falha de comparação R14: cmp ausente, exit 127, ambos processos executaram. E4/relay não executados.
