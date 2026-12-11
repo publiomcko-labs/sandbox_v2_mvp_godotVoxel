@@ -1,0 +1,70 @@
+name: G21 R9-G2a certified free-sweep CPU focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2a-certified-sweep.yml'
+      - 'scripts/g21-r9g-g2a/**'
+      - 'native/src/fluids/rpl1_motion.hpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  certified-sweep-differential:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact candidate with stable line endings
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          path: r9g-g2a
+          clean: true
+      - name: Verify candidate HEAD and original tracked tree
+        shell: pwsh
+        working-directory: r9g-g2a
+        run: |
+          $ErrorActionPreference='Stop'
+          $git=Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+          $safe=(Get-Location).Path.Replace('\','/')
+          $sha=(& $git -c "safe.directory=$safe" rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA){throw 'Candidate HEAD mismatch'}
+          & $git -c "safe.directory=$safe" diff --quiet --no-ext-diff HEAD --
+          if($LASTEXITCODE -ne 0){throw 'Tracked original code is dirty'}
+          foreach($p in @('native/src/fluids/rpl0_core.hpp','native/src/fluids/rpl2_basins.hpp')){
+            $hash=(& $git -c "safe.directory=$safe" rev-parse "HEAD:$p").Trim()
+            if($LASTEXITCODE -ne 0 -or !$hash){throw "Missing original Core header $p"}
+          }
+          Write-Host "R9G_G2A_EXACT_CHECKOUT_PASS sha=$sha"
+      - name: Provision existing MSYS2 UCRT64 compiler only
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+      - name: Differential 512/128/64/1 CPU plus four unchanged Core regressions
+        shell: msys2 {0}
+        working-directory: r9g-g2a
+        run: |
+          set -euo pipefail
+          bash scripts/g21-r9g-g2a/run.sh
+      - name: Preserve 54 paired 3-repetition probes and regression receipts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2a-certified-sweep-focal
+          retention-days: 21
+          if-no-files-found: error
+          path: |
+            r9g-g2a/g2a-evidence/*.csv
+            r9g-g2a/g2a-evidence/*.json
+            r9g-g2a/g2a-evidence/*.txt
+            r9g-g2a/g2a-evidence/*.log
+            r9g-g2a/g2a-evidence/*.sha256

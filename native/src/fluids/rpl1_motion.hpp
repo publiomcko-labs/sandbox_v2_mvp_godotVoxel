@@ -188,6 +188,11 @@ struct MotionReport {
     std::size_t narrowing_morphs=0,offcentre_supports=0;
     std::size_t stalled_velocity_reconciled=0;
     std::size_t reservoir_ticks=0;
+    // G2a opt-in: a trusted proof of the complete resident swept envelope
+    // may skip only intermediate body_state probes. The physical substep
+    // count remains unchanged and unknown/absent proof falls back exactly.
+    std::size_t fast_sweep_trials=0,fast_sweep_accepted=0,
+                fast_sweep_fallbacks=0,fast_sweep_saved_body_probes=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
@@ -337,6 +342,14 @@ private:
 struct TopologyRelease {Id debit;Opening mouth;Parcel parcel;};
 class MotionCore {
 public:
+    // Free means a conservative proof covering the COMPLETE moving ellipsoid
+    // at every position between endpoints, not merely a center SDF sample:
+    // current terrain revision, full chunk/tile residency, interpolation
+    // error/seams and margin must all be certified. Unknown is fallback.
+    // No live Voxel Tools adapter currently supplies this proof. Its default
+    // absence means the original sweep is always used in production.
+    using FreeSweepCertificate=std::function<GeometryState(
+        const Parcel&,Vec3,Vec3,double,std::uint64_t)>;
     explicit MotionCore(Core& owner):core_(owner){}
     // Only the integrated RPL3 world enables physical same-outlet jet
     // consolidation. Standalone RPL1 retains strict non-overlap births.
@@ -386,7 +399,8 @@ public:
     // Caller must provide current revision + positive-inside-air signed distance.
     template<class Sampler>
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf,
-            const std::function<bool(const Parcel&)>& owner_birth_guard={}){
+            const std::function<bool(const Parcel&)>& owner_birth_guard={},
+            const FreeSweepCertificate& certified_free_sweep={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         MotionReport report;
         // RPL0 tick is emission-event-only: after the source closes it
@@ -706,7 +720,27 @@ public:
             bool hit=false,unknown=false;
             bool tried_packed_reshape=false;
             std::size_t accepted_narrowings=0;
-            for(int i=1;i<=pieces;++i){
+            // G2a: no new timestep, no speculative SDF Lipschitz bound.
+            // A caller-provided authoritative envelope proof must include
+            // residency/epoch, full axes, swept path and the SAME clearance
+            // margin as the original per-substep tests. A missing, negative
+            // or unknown proof takes the exact original fallback.
+            bool fast_free=false;
+            if(certified_free_sweep && !supported &&
+               !state.channel_shape_locked && dist>0.025 && pieces>1){
+                ++report.fast_sweep_trials;
+                const double margin=0.004+dist/(2.0*pieces);
+                if(certified_free_sweep(p,start,start+movement,margin,
+                                        revision)==GeometryState::Free){
+                    fast_free=true;
+                    safe=start+movement;
+                    report.substeps+=static_cast<std::size_t>(pieces);
+                    ++report.fast_sweep_accepted;
+                    report.fast_sweep_saved_body_probes+=
+                        static_cast<std::size_t>(pieces);
+                }else ++report.fast_sweep_fallbacks;
+            }
+            for(int i=1;i<=pieces && !fast_free;++i){
                 ++report.substeps;
                 const Vec3 at=start+movement*(static_cast<double>(i)/pieces)+
                               Vec3{0,vertical_reseat,0};
