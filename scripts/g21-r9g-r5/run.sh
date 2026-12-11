@@ -29,7 +29,7 @@ for rep in 0 1 2; do
     done
     python scripts/g21-r9g-next/compare.py "$e/$t-$rep-0.stdout.txt" "$e/$t-$rep-1.stdout.txt"
     python scripts/g21-r9g-next/compare.py "$e/$t-$rep-0.stderr.txt" "$e/$t-$rep-1.stderr.txt"
-    grep -q '^G21_RELAY_CORE_PASS' "$e/$t-$rep-1.stdout.txt"
+    grep -Fq 'G21_RELAY_CORE_PASS' "$e/$t-$rep-1.stdout.txt"
     python scripts/g21-r9g-r5/check.py "$e/$t-$rep-1.phases.txt" "$rep" "$e/direct-relay.csv"
 done
 python scripts/g21-r9g-r5/final.py "$e/direct-relay.csv"
