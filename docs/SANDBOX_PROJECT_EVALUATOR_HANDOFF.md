@@ -1,3 +1,8 @@
+## G21.1-R9-G0/G1 — checkpoint R3 publicado
+
+- Candidato 18a117dd31b69f814d12d5c08a76c524553a9a1a, [Action 48765205410](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48765205410), estado observado [{"id":149915028715,"status":"in_progress","conclusion":null,"step":"Run msys2/setup-msys2@v2"}]. Apenas G1 fixtures; G0 cross-run e perfil motion R0 preservados. R2 falhou na preparação; causa exata indisponível, hipótese diff ilimitado. R3 checkout isolado + Git consistente + diagnósticos limitados, sem afrouxar gate de árvore limpa. Diff R3: workflow, prepare.sh e dois documentos, nenhum runtime/teste oficial/pin. [Relatório](diagnostics/G21_R9G_G0_G1_NEXT_FOCAL.md).
+- Próximo: avaliar R3 por steps/recibos, corrigir falhas focais sem repetir gates aprovados; ainda faltam MSVC/SDK/expiração e perfil Native/idade/capacidade. Sem G2/DFL5, HOLD_ORCHESTRATOR_REVIEW.
+
 ## G21.1-R9-G0/G1 — R3 recuperação de preparação (2026-12-11)
 
 - HEAD observado 144ef9c725b047a76e478bc9230102f3e3584b07; [R2 48692482005](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48692482005), candidato be4eeb6586bfa83c549bc7ececd7e9fe523fea6d, job 149671157686: FAIL no step 7 G1 prepare, setup/checkout PASS; G0 skipped deliberadamente, R14/E4/relay/gate skipped. Logs recusados pelo conector (143271520 bytes, limite 67108864); API artifacts total_count=0 apesar do upload step SUCCESS. Causa raiz não confirmada. R1 apresentou tamanho quase idêntico. Hipótese principal: `git diff --exit-code HEAD --` sem limite, possivelmente Git/configuração distinta ou checkout persistente. Não atribuir falha física.
