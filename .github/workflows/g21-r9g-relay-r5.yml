@@ -1,0 +1,59 @@
+name: G21 R9-G1 R5 direct relay paired focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-relay-r5.yml'
+      - 'scripts/g21-r9g-r5/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: g21-relay-rev7
+  cancel-in-progress: false
+jobs:
+  relay-gcc-focal:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 35
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git python
+          update: false
+      - name: Provision Git before checkout
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          git_exe="$(command -v git)"
+          "$git_exe" --version
+          cygpath -w "$(dirname "$git_exe")" >> "$GITHUB_PATH"
+          printf 'R9G_CHECKOUT_GIT=%s\n' "$(cygpath -m "$git_exe")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: r9gr5
+          clean: true
+      - name: Prepare exact pinned diagnostic overlay
+        shell: msys2 {0}
+        working-directory: r9gr5
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-next/prepare.sh
+      - name: Measure accepted direct relay across three ON/OFF pairs
+        shell: msys2 {0}
+        working-directory: r9gr5
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/g21-r9g-r5/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-r5-effective-relay
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            r9gr5/r9g-r5-evidence/*
+            r9gr5/r9g-next-evidence/overlay-manifest.txt
+            r9gr5/r9g-next-evidence/checkout.txt
+            r9gr5/r9g-next-evidence/prepare-status.txt
