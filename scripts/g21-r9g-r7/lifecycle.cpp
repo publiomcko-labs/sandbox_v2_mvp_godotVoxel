@@ -40,7 +40,7 @@ static Result run(bool diagnostic){
     source.capacity=Capacity({{0,0},{3,1000000}});
     source.litres=1000000;source.terrain_revision=7;core.add_reservoir(source);
     Reservoir receiver;receiver.id="receiver";receiver.material="hydro:water";
-    receiver.capacity=Capacity({{0,.60},{3,1000000}});
+    receiver.capacity=Capacity({{.60,0},{3,1000000}});
     receiver.terrain_revision=7;core.add_reservoir(receiver);
     auto sdf=[](Vec3 p,std::uint64_t rev)->std::optional<double>{
         if(rev!=7)return std::nullopt;
