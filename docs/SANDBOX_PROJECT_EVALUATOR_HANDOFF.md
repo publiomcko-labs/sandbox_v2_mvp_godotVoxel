@@ -1,3 +1,20 @@
+## G21.1-R9-G2a — ponto de retomada após publicação da prova VoxelTool (2026-12-11)
+
+objective: G2a somente — prova de envelope swept da parcela e medição focal CPU/Native real.
+branch: exp/v3-reservoir-parcels
+baseline_approved: 31f9c29ee7d364015e3baadf583bdc22ecad2033 (runtime histórico R9-F, **falhou os gates integrados**)
+candidate: 31eca057dbab5fef172a1153a2e6f78b1eef563e
+status: IN_PROGRESS / NATIVE_UNQUALIFIED / FLAG_OFF_BY_DEFAULT
+implemented: `MotionCore::FreeSweepCertificate` no RPL1 com fallback original (commit 3c6adb9c7be7d44ea36ea8374517fb6b552740ba); prova trilinear de todos os cantos da região coberta por tile residente em VoxelTools, repasse em RPL2 e contadores Native de G2a; ferramentas `scripts/g21-r9g-g2a/*`; workflow de CPU e Native.
+verified: Action RPL1 [48787077938](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787077938) SUCCESS GCC/MSVC; R14 [48787078047](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078047) SUCCESS GCC/MSVC; limite estrutural [48787077871](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787077871) SUCCESS. Ainda não comprovar ganho G2a, 54 pares CPU ou Native real ON/OFF.
+pending_runs: diferencial Core [48787078025](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078025) `in_progress` no SHA 3c6adb9c...; Core geometry [48787077845](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787077845) `in_progress`; Native G2a [48789338153](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48789338153) `pending` SHA 31eca057dbab5fef172a1153a2e6f78b1eef563e; estrutural [48789338041](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48789338041) e [48789338042](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48789338042) `queued`. Status observado e sujeito a atualização.
+last_failure: NONE no código G2a verificado até aqui; ainda não há recibos do novo focal diferencial e Native. Cancelamento de segundo workflow CPU no SHA 31eca057dbab5fef172a1153a2e6f78b1eef563e por concorrência não substitui nem invalida o run original 48787078025.
+next_action: verificar conclusão de 48787078025, obter log e artifact e corrigir automaticamente falhas instrumentais/físicas de G2a sem alterar critérios. Native 48789338153 só compila se esse run for SUCCESS e o blob RPL1 for c32b149b7d95f98d9a3800d149751cfb4c3c27c2; depois avaliar build/short GPU ON/OFF e prova positiva `g2a_fast_sweep_accepted>0` no VoxelTools. Consolidar relatório no repositório antes de classificar.
+remaining_gates: 54 pares CPU e 4 regressões originais, C++ Native MSVC e parser do Godot, teste físico GPU 19 brushes OFF/ON, ledger, prova positiva e melhoria de consultas/custo; cenário saturado 512 real segue pendente para G3/G4. Não afirmar G2a integrado PASS a partir de prova analítica CPU ou da própria compilação.
+human_dependency: NONE. Não fazer G2b/c/d/e/f, G3/G4, pin ou DFL5.
+launcher: PIN_UNCHANGED, flag `R9G_G2A_FAST_SWEEP` OFF por padrão; DLL novo candidato não é o pin aprovado.
+---
+ 
 ## G21.1-R9-G2a — certificado positivo VoxelTools opt-in + candidato Native focal (2026-12-11)
 
 - Estado `G2A_IN_PROGRESS/UNQUALIFIED_PRODUCTION`; HEAD de partida 3c6adb9c7be7d44ea36ea8374517fb6b552740ba; execução Core diferencial [48787078025](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078025) em andamento e pendente de verificação final. RPL1 GCC/MSVC [48787077938](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787077938) PASS; R14 GCC/MSVC [48787078047](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078047) PASS. Outros Core estruturais do header ainda em processamento. G0 dispensado, G1 COMPLETE_WITH_LIMITATIONS. G2b/c/d/e/f, G3/G4, pin e DFL5 não iniciados.
