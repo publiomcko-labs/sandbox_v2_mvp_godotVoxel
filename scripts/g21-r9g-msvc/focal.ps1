@@ -5,7 +5,7 @@ New-Item -ItemType Directory -Force -Path $e | Out-Null
 function Need([bool]$condition,[string]$why){if(-not $condition){throw $why}}
 function ExitOK([string]$stage){Need ($LASTEXITCODE -eq 0) "$stage exit $LASTEXITCODE"}
 function Emit([string]$m){Write-Host $m;Add-Content -LiteralPath (Join-Path $e 'status.txt') -Value $m}
-function Measure([string]$stage,[scriptblock]$block){
+function Measure-R9G([string]$stage,[scriptblock]$block){
   $watch=[Diagnostics.Stopwatch]::StartNew(); & $block; $watch.Stop()
   Add-Content -LiteralPath (Join-Path $e 'timings.csv') -Value "$stage,$([math]::Round($watch.Elapsed.TotalMilliseconds,2))"
 }
@@ -28,7 +28,7 @@ $flags=@('/nologo','/bigobj','/O2','/std:c++20','/EHsc','/W4','/WX','/I','native
 $tree=@(& $git -c "safe.directory=$root" -C $root ls-tree -r HEAD native/src tests/v3/test_rpl1_motion.cpp tests/v3/test_g20_capacity_runtime.cpp)
 ExitOK 'Git source tree'
 $identity=@(
- "source=$sha","flags=$($flags -join ' ')",
+ "flags=$($flags -join ' ')",
  "cl=$cl","cl_sha256=$clHash","link=$link","link_sha256=$linkHash",
  "VCToolsVersion=$env:VCToolsVersion","VCToolsInstallDir=$env:VCToolsInstallDir",
  "WindowsSDKVersion=$env:WindowsSDKVersion","WindowsSdkDir=$env:WindowsSdkDir",
@@ -60,17 +60,17 @@ Emit "R9G_R4_CACHE_OBSERVATION $cacheStatus"
 'stage,elapsed_ms' | Set-Content (Join-Path $e 'timings.csv')
 foreach($t in @('test_rpl1_motion','test_g20_capacity_runtime')){
  $src="tests\v3\$t.cpp";$obj="r9g-msvc-evidence\$t.obj";$exe="r9g-msvc-evidence\$t.exe"
- Measure "$t-compile" {
+ Measure-R9G "$t-compile" {
   & $cl @flags /c $src ("/Fo:$obj") > (Join-Path $e "$t-compile.txt") 2>&1
   ExitOK "$t compile"
  }
  $objHash=(Get-FileHash $obj -Algorithm SHA256).Hash
  "$t $objHash" | Add-Content (Join-Path $e 'objects.sha256')
- Measure "$t-link" {
+ Measure-R9G "$t-link" {
   & $link /nologo ("/OUT:$exe") $obj > (Join-Path $e "$t-link.txt") 2>&1
   ExitOK "$t link"
  }
- Measure "$t-run" {
+ Measure-R9G "$t-run" {
   & ".\$exe" > (Join-Path $e "$t-stdout.txt") 2> (Join-Path $e "$t-stderr.txt")
   ExitOK "$t run"
  }
