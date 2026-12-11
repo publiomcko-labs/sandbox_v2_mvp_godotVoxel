@@ -44,11 +44,11 @@ jobs:
           cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\focal\r9g_g2c1_lazy_bridge.cpp /Fe:g2c1.exe
           if($LASTEXITCODE -ne 0){throw 'G2c1 compile failed'}
           & .\g2c1.exe | Tee-Object g2c1-msvc.txt
-          if($LASTEXITCODE -ne 0 -or !(Select-String g2c1-msvc.txt -SimpleMatch -Quiet R9G_G2C1_LAZY_BRIDGE_CORE_PASS)){throw 'G2c1 focal failed'}
+          if($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath g2c1-msvc.txt -SimpleMatch -Quiet -Pattern 'R9G_G2C1_LAZY_BRIDGE_CORE_PASS')){throw 'G2c1 focal failed'}
           cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_rpl3_r14_coalesce.cpp /Fe:r14.exe
           if($LASTEXITCODE -ne 0){throw 'R14 compile failed'}
           & .\r14.exe | Tee-Object r14-msvc.txt
-          if($LASTEXITCODE -ne 0 -or !(Select-String r14-msvc.txt -SimpleMatch -Quiet RPL3_R14_SUPPORTED_COALESCE_PASS)){throw 'R14 regression failed'}
+          if($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath r14-msvc.txt -SimpleMatch -Quiet -Pattern 'RPL3_R14_SUPPORTED_COALESCE_PASS')){throw 'R14 regression failed'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
