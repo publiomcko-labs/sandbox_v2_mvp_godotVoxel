@@ -33,6 +33,18 @@ static void adversarial(){
     req(proof.has_value(),"fully free 3D cell could not be certified");
     req(Cache::contains(proof->box,box),"certificate does not contain request");
     req(proof->corners_read>=8&&proof->corners_read<=64,"unbounded vertex reads");
+    const auto domain=Witness::enclosing_cells(box);
+    req(domain.has_value()&&Cache::contains(*domain,box),
+        "Native domain cannot contain original certified request");
+    req(domain->lower.x==proof->box.lower.x&&
+        domain->lower.y==proof->box.lower.y&&
+        domain->lower.z==proof->box.lower.z&&
+        domain->upper.x==proof->box.upper.x&&
+        domain->upper.y==proof->box.upper.y&&
+        domain->upper.z==proof->box.upper.z,
+        "Native residency domain differs from full-cell proof");
+    req(!Witness::enclosing_cells({{0,0,0},{4,1,1}}),
+        "oversized Native residency domain created");
     auto floor=[](int,int y,int)->std::optional<double>{
         return static_cast<double>(y);
     };

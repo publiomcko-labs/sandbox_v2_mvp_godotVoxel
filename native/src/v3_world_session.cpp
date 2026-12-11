@@ -16,6 +16,7 @@
 #include "fluids/rpl2_basins.hpp"
 #include "fluids/r9g_g2d_corridor_cache.hpp"
 #include "fluids/r9g_g2d_activation_policy.hpp"
+#include "experimental/r9g_g2d_full_cell_witness.hpp"
 #include "fluids/g20_halo_demand.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -122,6 +123,13 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     // corridor cache is cleared on EVERY Motion tick, not only every edit.
     sandbox::rpl::R9G2dFreeCorridorCache g2d_cache_{64};
     std::uint64_t g2d_local_tick_=0;
+    // The full-cell producer is bounded to 32 attempts per physics tick;
+    // Core and Native opt-in are unchanged on G2a/UNKNOWN/SOLID fallback.
+    static constexpr std::size_t kG2dMaxFullCellProofsPerTick=32;
+    std::size_t g2d_cell_attempts_this_tick_=0;
+    std::size_t g2d_cell_attempts_=0,g2d_cell_proved_=0;
+    std::size_t g2d_cell_rejected_=0,g2d_cell_tile_rejected_=0;
+    std::size_t g2d_cell_raw_corners_=0,g2d_cell_budget_skips_=0;
     static constexpr int kTile=8, kSize=10, kMaxTiles=128;
     std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
     static int tile_axis(int v) {
@@ -258,6 +266,7 @@ public:
     void begin_g2d_tick(std::uint64_t rev){
         g2d_cache_.invalidate_all();
         ++g2d_local_tick_;
+        g2d_cell_attempts_this_tick_=0;
         if(!world_||!world_->is_voxel_ready()||rev!=revision_||
            world_->get_successful_edits()<0){
             g2d_cache_.bind({});
@@ -267,7 +276,7 @@ public:
             static_cast<std::uint64_t>(world_->get_instance_id()),
             rev,
             static_cast<std::uint64_t>(world_->get_successful_edits())+1,
-            g2d_local_tick_,2
+            g2d_local_tick_,3
         });
     }
     // On a hit, independently re-check the WHOLE interpolation halo's LOD0
@@ -310,6 +319,72 @@ public:
            offset.z+dims.z>kSize)return false;
         return tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims)));
     }
+    // Native G2d-3b: after ORIGINAL G2a already certified this precise
+    // sweep Free, try a stronger whole-cell witness using ONLY the SAME
+    // cached, revision-pinned VoxelTool tile. In the synchronous Motion tick,
+    // no brush/LOD streamer update can be committed on the main thread.
+    // The authority still must revalidate the entire enlarged ROI, halo,
+    // revision, edit count, and one-tile containment BEFORE any corner read.
+    std::optional<sandbox::rpl::R9G2dFreeCorridorCache::Box>
+    prove_current_full_cells(
+            sandbox::rpl::R9G2dFreeCorridorCache::Box request,
+            double margin,std::uint64_t rev){
+        using Cache=sandbox::rpl::R9G2dFreeCorridorCache;
+        using Cells=sandbox::rpl::R9G2dFullCellWitness;
+        ++g2d_cell_attempts_;
+        ++g2d_cell_attempts_this_tick_;
+        const auto domain=Cells::enclosing_cells(request);
+        if(!domain||!world_||tool_.is_null()||!world_->is_voxel_ready()||
+           rev!=revision_||world_->get_successful_edits()<0){
+            ++g2d_cell_rejected_;
+            return std::nullopt;
+        }
+        const Cache::Context ctx{
+            static_cast<std::uint64_t>(world_->get_instance_id()),rev,
+            static_cast<std::uint64_t>(world_->get_successful_edits())+1,
+            g2d_local_tick_,3
+        };
+        // Includes current LOD0 is_area_editable and the entire
+        // enclosing integer-cell interpolation halo; no cross-tile proof.
+        if(!g2d_resident(*domain,ctx)){
+            ++g2d_cell_rejected_;
+            ++g2d_cell_tile_rejected_;
+            return std::nullopt;
+        }
+        const Vector3i lower(
+            static_cast<int>(domain->lower.x),
+            static_cast<int>(domain->lower.y),
+            static_cast<int>(domain->lower.z));
+        const auto key=std::make_tuple(tile_axis(lower.x),
+                                       tile_axis(lower.y),
+                                       tile_axis(lower.z));
+        const auto it=tiles_.find(key);
+        if(it==tiles_.end()||it->second.is_null()){
+            ++g2d_cell_rejected_;
+            ++g2d_cell_tile_rejected_;
+            return std::nullopt;
+        }
+        const auto [tx,ty,tz]=key;
+        const Vector3i origin(tx*kTile-1,ty*kTile-1,tz*kTile-1);
+        const auto& tile=it->second;
+        const Cells::Read read=[&](int x,int y,int z)->std::optional<double>{
+            ++g2d_cell_raw_corners_;
+            const int ix=x-origin.x,iy=y-origin.y,iz=z-origin.z;
+            // Fail closed even if earlier area preflight somehow changes.
+            if(ix<0||iy<0||iz<0||
+               ix>=kSize||iy>=kSize||iz>=kSize)
+                return std::nullopt;
+            return static_cast<double>(tile->get_voxel_f(
+                ix,iy,iz,VoxelBuffer::CHANNEL_SDF));
+        };
+        const auto result=Cells::prove(request,margin,read);
+        if(!result||!Cache::contains(result->box,request)){
+            ++g2d_cell_rejected_;
+            return std::nullopt;
+        }
+        ++g2d_cell_proved_;
+        return result->box;
+    }
     // Positive sweep proofs must use the same exact ±axis envelope as
     // the validated G2a interpolated test (1e-6 rounding). Clearance is
     // tracked SEPARATELY by the certificate, never padded into the box.
@@ -335,15 +410,29 @@ public:
         };
         if(g2d_cache_.try_reuse_positive(footprint,margin,rev,resident))
             return GeometryState::Free;
-        // Original G2a path, once. On negative/UNKNOWN we NEVER cache.
+        // Original G2a path exactly ONCE on miss. Even if a stronger
+        // cell witness fails, preserve the original Free/UNKNOWN verdict.
         const auto verdict=prove_free_sweep(parcel,from,to,margin,rev);
-        if(verdict==GeometryState::Free)
-            g2d_cache_.remember_positive(footprint,margin,rev,resident);
+        if(verdict==GeometryState::Free){
+            if(g2d_cell_attempts_this_tick_<kG2dMaxFullCellProofsPerTick){
+                const auto proved=prove_current_full_cells(footprint,margin,rev);
+                if(proved)
+                    g2d_cache_.remember_positive(*proved,margin,rev,resident);
+            }else{
+                ++g2d_cell_budget_skips_;
+            }
+        }
         return verdict;
     }
     sandbox::rpl::R9G2dFreeCorridorCache::Counters g2d_counters()const{
         return g2d_cache_.counters();
     }
+    std::size_t g2d_cell_attempts()const{return g2d_cell_attempts_;}
+    std::size_t g2d_cell_proved()const{return g2d_cell_proved_;}
+    std::size_t g2d_cell_rejected()const{return g2d_cell_rejected_;}
+    std::size_t g2d_cell_tile_rejected()const{return g2d_cell_tile_rejected_;}
+    std::size_t g2d_cell_raw_corners()const{return g2d_cell_raw_corners_;}
+    std::size_t g2d_cell_budget_skips()const{return g2d_cell_budget_skips_;}
     std::size_t g2a_proof_interpolations()const{
         return g2a_proof_interpolations_;
     }
@@ -751,6 +840,15 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["g2d_cache_evictions"]=static_cast<int64_t>(g2d.evictions);
         d["g2d_residency_checks"]=static_cast<int64_t>(g2d.residency_checks);
         d["g2d_residency_ns"]=static_cast<int64_t>(g2d.residency_check_ns);
+        d["g2d_cell_attempts"]=static_cast<int64_t>(probe.g2d_cell_attempts());
+        d["g2d_cell_proved"]=static_cast<int64_t>(probe.g2d_cell_proved());
+        d["g2d_cell_rejected"]=static_cast<int64_t>(probe.g2d_cell_rejected());
+        d["g2d_cell_tile_rejected"]=static_cast<int64_t>(
+            probe.g2d_cell_tile_rejected());
+        d["g2d_cell_raw_corners"]=static_cast<int64_t>(
+            probe.g2d_cell_raw_corners());
+        d["g2d_cell_budget_skips"]=static_cast<int64_t>(
+            probe.g2d_cell_budget_skips());
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();

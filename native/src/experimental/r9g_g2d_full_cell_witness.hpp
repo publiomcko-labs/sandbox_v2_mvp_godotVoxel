@@ -27,43 +27,55 @@ struct R9G2dFullCellWitness {
     static constexpr int kMaxCellsPerAxis=3;
     static constexpr std::size_t kMaxCornerReads=64;
     struct Result { Box box{}; std::size_t corners_read=0; };
-    static std::optional<Result> prove(Box requested,double clearance,
-                                       const Read& read) {
-        if(!R9G2dFreeCorridorCache::valid(requested) || !read ||
-           !std::isfinite(clearance) || clearance<0) return std::nullopt;
-        const auto bounded=[](double x){
-            return std::isfinite(x)&&std::abs(x)<100000.0;
-        };
-        const std::array<double,3> l={requested.lower.x,requested.lower.y,requested.lower.z};
-        const std::array<double,3> h={requested.upper.x,requested.upper.y,requested.upper.z};
+    // Exact integer enclosure of the G2a-certified swept AABB. This
+    // conversion MUST be shared with Native before residency is checked.
+    static std::optional<Box> enclosing_cells(Box requested) {
+        if(!R9G2dFreeCorridorCache::valid(requested))
+            return std::nullopt;
+        const std::array<double,3> l={requested.lower.x,requested.lower.y,
+                                      requested.lower.z};
+        const std::array<double,3> h={requested.upper.x,requested.upper.y,
+                                      requested.upper.z};
         std::array<int,3> lo{},hi{};
-        for(int d=0;d<3;++d){
-            if(!bounded(l[d])||!bounded(h[d]))return std::nullopt;
+        for(int d=0;d<3;++d) {
+            if(!std::isfinite(l[d])||!std::isfinite(h[d])||
+               std::abs(l[d])>=100000.||std::abs(h[d])>=100000.)
+                return std::nullopt;
             lo[d]=static_cast<int>(std::floor(l[d]));
             hi[d]=static_cast<int>(std::ceil(h[d]));
             if(hi[d]==lo[d])++hi[d];
-            if(hi[d]-lo[d]<1||hi[d]-lo[d]>kMaxCellsPerAxis)
+            if(hi[d]-lo[d]<1 || hi[d]-lo[d]>kMaxCellsPerAxis)
                 return std::nullopt;
         }
+        const Box b{{static_cast<double>(lo[0]),static_cast<double>(lo[1]),
+                     static_cast<double>(lo[2])},
+                    {static_cast<double>(hi[0]),static_cast<double>(hi[1]),
+                     static_cast<double>(hi[2])}};
+        return R9G2dFreeCorridorCache::contains(b,requested)
+            ? std::optional<Box>{b} : std::nullopt;
+    }
+    static std::optional<Result> prove(Box requested,double clearance,
+                                       const Read& read) {
+        if(!read||!std::isfinite(clearance)||clearance<0)
+            return std::nullopt;
+        const auto whole=enclosing_cells(requested);
+        if(!whole)return std::nullopt;
         const double limit=clearance+0.002;
         if(!std::isfinite(limit))return std::nullopt;
-        Result r{{{static_cast<double>(lo[0]),static_cast<double>(lo[1]),
-                   static_cast<double>(lo[2])},
-                  {static_cast<double>(hi[0]),static_cast<double>(hi[1]),
-                   static_cast<double>(hi[2])}},0};
-        // Iterate every integer CORNER, not just AABB centers or a random
-        // sample. kMaxCellsPerAxis=3 bounds the work at 4^3=64 reads.
-        for(int z=lo[2];z<=hi[2];++z)
-            for(int y=lo[1];y<=hi[1];++y)
-                for(int x=lo[0];x<=hi[0];++x){
+        Result r{*whole,0};
+        const auto lo=r.box.lower,hi=r.box.upper;
+        // Every integer corner of every covered cell. A missing/negative
+        // corner fails closed, including streaming gaps and tile seams.
+        for(int z=static_cast<int>(lo.z);z<=static_cast<int>(hi.z);++z)
+            for(int y=static_cast<int>(lo.y);y<=static_cast<int>(hi.y);++y)
+                for(int x=static_cast<int>(lo.x);x<=static_cast<int>(hi.x);++x){
                     ++r.corners_read;
                     if(r.corners_read>kMaxCornerReads)return std::nullopt;
                     const auto v=read(x,y,z);
                     if(!v||!std::isfinite(*v)||*v<=limit)
                         return std::nullopt;
                 }
-        return R9G2dFreeCorridorCache::contains(r.box,requested)
-            ? std::optional<Result>{r} : std::nullopt;
+        return r;
     }
 };
 } // namespace sandbox::rpl

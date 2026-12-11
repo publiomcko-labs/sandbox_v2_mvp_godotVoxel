@@ -1,0 +1,53 @@
+name: G21 R9-G2d3b Native whole-cell bridge Core preflight
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2d3b-core-bridge.yml'
+      - 'native/src/experimental/r9g_g2d_full_cell_witness.hpp'
+      - 'tests/focal/r9g_g2d3_native_bridge_contract.cpp'
+      - 'tests/focal/r9g_g2d_full_cell_opportunity.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Strict C++20 GCC Native bridge contract, analytic SDF only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 -I native/src tests/focal/r9g_g2d3_native_bridge_contract.cpp -o /tmp/g2d3b
+          /tmp/g2d3b | tee g2d3b-gcc.txt
+          grep -Fq R9G_G2D3B_NATIVE_BRIDGE_CONTRACT_PASS g2d3b-gcc.txt
+          grep -Fq native_runtime=NOT_TESTED g2d3b-gcc.txt
+  msvc-bridge:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Strict C++20 MSVC Native bridge contract, analytic SDF only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\focal\r9g_g2d3_native_bridge_contract.cpp /Fe:g2d3b-bridge.exe
+          if($LASTEXITCODE -ne 0){throw 'G2d3b C++20 MSVC compile failed'}
+          & .\g2d3b-bridge.exe | Tee-Object g2d3b-msvc.txt
+          if($LASTEXITCODE -ne 0){throw 'G2d3b C++20 MSVC bridge failed'}
+          if(-not (Select-String -Path 'g2d3b-msvc.txt' -SimpleMatch -Quiet -Pattern 'R9G_G2D3B_NATIVE_BRIDGE_CONTRACT_PASS')){throw 'Missing strict marker'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g21-r9g-g2d3b-native-bridge-core-only
+          retention-days: 21
+          if-no-files-found: warn
+          path: g2d3b-msvc.txt
