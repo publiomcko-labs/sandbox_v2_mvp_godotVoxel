@@ -1,3 +1,19 @@
+## G21.1-R9-G2a — continuidade do saneamento e Action Native focal (2026-12-11)
+
+objective: validar primeira frente G2a sem Human37 longo, sem iniciar G2b/c/d/e/f.
+branch: exp/v3-reservoir-parcels
+baseline_approved: 31f9c29ee7d364015e3baadf583bdc22ecad2033 (R9-F histórico — gates integrados ainda FAIL)
+candidate: bb341b27af35b8881f6c081ab09639a98f8e3595 (implementação + verificador), documentação HEAD posterior.
+status: IN_PROGRESS / CPU_ORIGINAL_ACTION_FAILURE_INSTRUMENTAL / NATIVE_QUEUED / FLAG_OFF_BY_DEFAULT.
+implemented: verificador independente SHA+CRC `scripts/g21-r9g-reuse/check_original_focal.py` e preflight na Action Native; herança de Core C++/Voxel Tools inalterada; instrumentação ON/OFF assimétrica explicitamente diferenciada.
+verified: artefato CPU 16524694715 zip SHA256 d41b1f9ff267336a5fb8b41c291a4a91799a91f53bc582a6ce07cab26bbd9aab, 108 registros, 54 pares (3 repetições), 4 regressões originais PASS, igualdade de estados físicos declarada pelo executável, conferência independente local dos contadores físicos e de fallback; free_fall/512 2615997→215040 queries (~91,78% analítico). Action CPU [48787078025](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078025) **FAIL devido a Python ausente na etapa do verificador**, nunca reclassificar como SUCCESS. RPL1/R14 [48787077938](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787077938)/[48787078047](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48787078047) SUCCESS GCC/MSVC. Core structural limits 48789338041 SUCCESS.
+pending_runs: **Action Native [48792488633](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48792488633) QUEUED no candidato bb341b27af35b8881f6c081ab09639a98f8e3595** — primeiro valida CPU com Python pinado e arquivo original, depois compila DLL e roda dois processos GPU curtos OFF/ON se o preflight PASS; Core structural 48789338042 IN_PROGRESS, outros jobs antigos 48787077845 em progresso/queued.
+last_failure: Action Native antiga 48789338153 FAILED corretamente porque preflight exigia SUCCESS da Action CPU 48787078025, cujo erro `python: comando não encontrado` ocorreu depois dos quatro testes Core; nova prova usa artifact imutável e não flexibiliza gate físico.
+next_action: verificar logs/steps de 48792488633; se falhar, corrigir erro da mesma G2a e executar somente focal afetado. Se passar, conferir artifact, hashes, contagem real de certificado VoxelTool ON>0 e zero OFF, ledger/edits; registrar qualificação focal e limites. Nunca afirmar FPS da Human37 real com benchmark analítico.
+remaining_gates: CPU verificador independente CI ainda NÃO PASS, MSVC DLL nova, Godot parser, GPU ON/OFF real, compatibilidade energética e de volume, performance real sobre 512 em etapa integrada posterior; R9-F continua 47L/5L FAIL.
+human_dependency: NONE por enquanto; runners ocupados em CI estrutural pré-existente.
+launcher: sem promoção do pin, G2a OFF por padrão `R9G_G2A_FAST_SWEEP`, DFL5 inalterada.
+
 ## G21.1-R9-G2a — correção verificável do focal CPU e Native (2026-12-11)
 
 - **Escopo:** continuar somente G2a, reparar validação instrumental e concluir prova focal Native, sem avançar outras G2, G3/G4, DFL5 ou pin. Branch `exp/v3-reservoir-parcels`, HEAD de origem `b9f59d4730979968c2f144f5ccf1071136e87b9d`.
