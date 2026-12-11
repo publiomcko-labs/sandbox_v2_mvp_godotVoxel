@@ -1,7 +1,8 @@
 param(
  [Parameter(Mandatory=$true)][string]$BaseDir,
  [Parameter(Mandatory=$true)][string]$ToolsDir,
- [int]$Pairs=2
+ [int]$Pairs=2,
+ [switch]$SameTickOnly
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -39,8 +40,9 @@ if($env:RPL2_NATIVE_SHA256 -ne $expectedDll -or $env:RPL2_GODOT_SHA256 -ne $expe
 Write-Host "R9G_R6_PIN_PASS runtime=$env:RPL2_RUNTIME_SHA dll=$env:RPL2_NATIVE_SHA256 engine=$env:RPL2_GODOT_SHA256"
 $proof=[ordered]@{schema='r9g-r6-native-pin-v1';source_sha=$env:RPL2_RUNTIME_SHA;dll_sha256=$env:RPL2_NATIVE_SHA256;engine_sha256=$env:RPL2_GODOT_SHA256;overlay_sha256=(Get-FileHash $destScript -Algorithm SHA256).Hash;runner=$env:RUNNER_NAME;pairs=$Pairs}
 $proof | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $e 'identity.json') -Encoding utf8
-for($pair=0;$pair -lt $Pairs;$pair++){
-  $order=if(($pair % 2) -eq 0){@('OFF','ON')}else{@('ON','OFF')}
+$runs=if($SameTickOnly){1}else{$Pairs}
+for($pair=0;$pair -lt $runs;$pair++){
+  $order=if($SameTickOnly){@('PAIR')}elseif(($pair % 2) -eq 0){@('OFF','ON')}else{@('ON','OFF')}
   foreach($mode in $order){
     $name="p$pair-$mode"
     $dir=Join-Path $e $name
@@ -77,6 +79,12 @@ for($pair=0;$pair -lt $Pairs;$pair++){
     if($result.status -ne 'PASS' -or $result.reason -ne 'R9G_R6_REAL_NATIVE_TRACE_PASS' -or !$result.final.ledger_exact){throw "Native gate failure $name reason=$($result.reason)"}
   }
 }
-& python (Join-Path $tools 'scripts/g21-r9g-r6/check.py') $e $Pairs
-if($LASTEXITCODE -ne 0){throw 'R9G R6 paired verifier failed'}
-Write-Host 'R9G_R6_REAL_NATIVE_PAIRED_PASS'
+if($SameTickOnly){
+  & python (Join-Path $tools 'scripts/g21-r9g-r6/check_same_tick.py') $e
+  if($LASTEXITCODE -ne 0){throw 'R9G R6b same-tick verifier failed'}
+  Write-Host 'R9G_R6B_SAME_TICK_NATIVE_PASS'
+}else{
+  & python (Join-Path $tools 'scripts/g21-r9g-r6/check.py') $e $Pairs
+  if($LASTEXITCODE -ne 0){throw 'R9G R6 paired verifier failed'}
+  Write-Host 'R9G_R6_REAL_NATIVE_PAIRED_PASS'
+}

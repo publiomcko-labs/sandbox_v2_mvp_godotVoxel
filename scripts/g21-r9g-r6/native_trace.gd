@@ -9,7 +9,7 @@ func _run()->void:
         _finish("R9G_R6_INTERACTIVE_GPU_REQUIRED",2)
         return
     var mode:String=OS.get_environment("R9G_R6_TRACE")
-    if mode!="ON" and mode!="OFF":
+    if mode!="ON" and mode!="OFF" and mode!="PAIR":
         _finish("R9G_R6_MODE_INVALID",2)
         return
     DisplayServer.window_set_size(Vector2i(1280,720))
@@ -41,6 +41,7 @@ func _run()->void:
     report["dll_sha256"]=OS.get_environment("RPL2_NATIVE_SHA256")
     report["engine_sha256"]=OS.get_environment("RPL2_GODOT_SHA256")
     report["observations"]=[]
+    report["paired_snapshots"]=[]
     report["trace_limit"]="native snapshot(true) + per-parcel aggregation ON, snapshot(false) OFF. The observed first-seen ID is not exact birth time."
     # Keep all brushes physical. Identical seed, positions, radius and order.
     var edits:Array[Vector3]=[]
@@ -83,7 +84,44 @@ func _run()->void:
         var now_sim:float=float(runtime.session.rpl2_snapshot().get("g20_simulated_seconds",0))
         if now_sim>=next or now_sim>=stop_sim:
             var fetch_start:int=Time.get_ticks_usec()
-            var s:Dictionary=runtime.session.rpl2_snapshot(mode=="ON")
+            var s:Dictionary={}
+            if mode=="PAIR":
+                # No frame yield between snapshots; compare identical actual Native state.
+                # Alternate read order to reduce first-reader cache bias.
+                var standard:Dictionary={}
+                var detailed:Dictionary={}
+                var off_us:int=0
+                var on_us:int=0
+                var t0:int=Time.get_ticks_usec()
+                if sample_count%2==0:
+                    standard=runtime.session.rpl2_snapshot(false)
+                    off_us=Time.get_ticks_usec()-t0
+                    t0=Time.get_ticks_usec()
+                    detailed=runtime.session.rpl2_snapshot(true)
+                    on_us=Time.get_ticks_usec()-t0
+                else:
+                    detailed=runtime.session.rpl2_snapshot(true)
+                    on_us=Time.get_ticks_usec()-t0
+                    t0=Time.get_ticks_usec()
+                    standard=runtime.session.rpl2_snapshot(false)
+                    off_us=Time.get_ticks_usec()-t0
+                var same:bool=true
+                for key:String in ["revision","g20_simulated_seconds","primary_litres",
+                    "reservoir_litres","parcel_litres","ledger_exact"]:
+                    same=same and standard.get(key)!=null and standard.get(key)==detailed.get(key)
+                same=same and standard.get("parcels",[]).size()==detailed.get("parcels",[]).size()
+                same=same and standard.get("basins",[]).size()==detailed.get("basins",[]).size()
+                report["paired_snapshots"].append({"sim_s":detailed.get("g20_simulated_seconds",0),
+                    "order":"OFF_ON" if sample_count%2==0 else "ON_OFF",
+                    "off_snapshot_us":off_us,"on_snapshot_us":on_us,
+                    "same_tick_state":same,
+                    "parcel_count":detailed.get("parcels",[]).size()})
+                if not same:
+                    _finish("R9G_R6_SAME_TICK_MISMATCH",12)
+                    return
+                s=detailed
+            else:
+                s=runtime.session.rpl2_snapshot(mode=="ON")
             total_fetch_usec+=Time.get_ticks_usec()-fetch_start
             var capture_start:int=Time.get_ticks_usec()
             if not bool(s.get("ledger_exact",false)):
@@ -101,7 +139,7 @@ func _run()->void:
             var volume_bins:Dictionary={"1-5":0,"6-20":0,">20":0}
             var age_upper:float=0.0
             var age_repeat:int=0
-            if mode=="ON":
+            if mode=="ON" or mode=="PAIR":
                 for parcel:Dictionary in parcels:
                     var id:int=int(parcel.get("id",-1))
                     var volume:int=int(parcel.get("litres",0))
@@ -152,7 +190,7 @@ func _run()->void:
                 "sdf_queries":int(step.get("sdf_queries",0)),
                 "relay_litres_tick":int(step.get("relay_litres",0)),
                 "fps":Engine.get_frames_per_second()}
-            if mode=="ON":
+            if mode=="ON" or mode=="PAIR":
                 row["classes"]=class_counts
                 row["litre_bins"]=volume_bins
                 row["repeat_observed_ids"]=age_repeat
@@ -172,7 +210,8 @@ func _run()->void:
         "total_snapshot_fetch_usec":total_fetch_usec,
         "total_trace_analysis_usec":total_trace_usec,
         "sampled_sdf_queries_sum_not_total":measured_sdf,
-        "first_seen_ids":seen.size(),"observed_repeat_ids":spans.size()}
+        "first_seen_ids":seen.size(),"observed_repeat_ids":spans.size(),
+        "paired_same_tick_samples":report["paired_snapshots"].size()}
     if final_sim<stop_sim-0.01:
         _finish("R9G_R6_SHORT_HORIZON_NOT_REACHED",10)
         return

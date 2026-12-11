@@ -12,3 +12,13 @@ Fixture `scripts/g21-r9g-r6/native_trace.gd`: semente 20261119, karst natural, m
 
 ## Evidência
 A preencher após execução e análise de artefato por SHA exato.
+
+## R6 — evidência auditada da execução curta
+
+Action 48779271979 no SHA b872abcbd74d116ccf7ad9b68558fb12cdc71734 / job 149963106011 SUCCESS. Artefato 16520680056, SHA256 ZIP f186e967f21c467e774a729a2073f26ceec2249f0bfcd4f5abb0b35bad469f0e, 19 arquivos, CRC PASS. Quatro sessões no mesmo GPU com 19 brushes normais e Native original; 39 observações por sessão, 10 s simulados de amostra pós-edições, todos ledger exato e fonte emitindo 5220–5800 L. Perfis OFF/ON se distribuem entre dois finais: no final drenado 0 parcelas, 2 owners, 5800 L, mediana motion 2.8385ms OFF e 2.6419ms ON; ainda móvel 47 parcelas, 1 owner, 5220 L, mediana motion 6.0097ms OFF e 5.7167ms ON. Pico 38–49 parcelas, FPS 60 mediana. As diferenças são bifurcações reais dos passos de streaming/tempo, não um efeito demonstrado da instrumentação. A resolução do replay R9-F 512 continua fora deste escopo.
+
+Telemetria detalhada ON: 81/111 IDs vistos, não nascimento nativo; último snapshot com água móvel 47 ACTIVE, faixas de volume 7 de 1-5 L, 9 de 6-20 L, 31 acima 20 L. Motivos acumulados g20_intake_contact_rejected=51 no ramo móvel e 383 no drenado; r14_retained_capacity_saturated_ticks=20/71. Não são rejeições únicas por parcela. Relay positivo em 6–9 amostras por cenário. Mediana amostrada de queries SDF-step 7417 no ramo móvel, 3371 no drenado. O teste possui 60 FPS, não representa saturação profunda da R9-F. A preparação R6 R0 48778971922 falhou exclusivamente ao consultar LASTEXITCODE antigo depois de bootstrap efetivamente bem-sucedido; R1 PASS.
+
+## R6b — diferencial Native no mesmo tick
+
+Adição diagnostica PAIR: mesmo processo e instante simulado executam rpl2_snapshot(false) e rpl2_snapshot(true), alternando ordem ON/OFF, sem yield, medindo microsegundos. Exigir estados idênticos em revisão, tempo simulado, massa, source, owner count, parcel count e ledger; sem alteração Native. Limita conclusão à sobrecarga de exportação/snapshot detalhado, não overhead completo da série R9-F nem idade real desde emissão. Um cenário físico reutiliza mesmo runtime/engine/DLL, sem campanha longa. Relatório de R6b pendente.

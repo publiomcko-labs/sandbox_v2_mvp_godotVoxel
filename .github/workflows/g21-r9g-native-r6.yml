@@ -1,4 +1,4 @@
-name: G21 R9-G1 R6 Native real terrain trace ON OFF focal
+name: G21 R9-G1 R6b same-tick Native trace cost focal
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -82,22 +82,22 @@ jobs:
           if(!(Test-Path -LiteralPath '.tools/godot.exe')){throw 'Godot editor absent after runtime bootstrap'}
           if((Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash -ne '4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'){throw 'Pinned Godot editor mismatch'}
           Write-Host 'R9G_R6_GODOT_BINARY_PIN_PASS'
-      - name: Two matched Native terrain scenarios with trace ON/OFF
+      - name: Same-tick Native detailed versus basic snapshot paired cost
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          ./r9g-r6-tools/scripts/g21-r9g-r6/run.ps1 -BaseDir ./r9g-r6-base -ToolsDir ./r9g-r6-tools -Pairs 2
+          ./r9g-r6-tools/scripts/g21-r9g-r6/run.ps1 -BaseDir ./r9g-r6-base -ToolsDir ./r9g-r6-tools -Pairs 1 -SameTickOnly
           if($LASTEXITCODE -ne 0){throw 'Native ON/OFF focal failed'}
       - name: Preserve bounded Native receipts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: g21-r9g-r6-native-trace
+          name: g21-r9g-r6b-native-same-tick
           if-no-files-found: error
           retention-days: 21
           path: |
             r9g-r6-base/r9g-r6-evidence/identity.json
-            r9g-r6-base/r9g-r6-evidence/summary.*
+            r9g-r6-base/r9g-r6-evidence/same_tick_result.json
             r9g-r6-base/r9g-r6-evidence/p*-*/metadata.json
             r9g-r6-base/r9g-r6-evidence/p*-*/process.json
             r9g-r6-base/r9g-r6-evidence/p*-*/stdout.txt
