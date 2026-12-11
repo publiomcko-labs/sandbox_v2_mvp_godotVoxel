@@ -23,6 +23,7 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <optional>
 #include <map>
@@ -113,6 +114,7 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::int64_t elapsed_us_=0;
     std::size_t count_=0, resident_hits_=0, unavailable_=0;
     sandbox::rpl::HaloDemandCollector* demand_=nullptr;
+    std::array<std::size_t,7> g2a_proof_outcomes_{}; // invalid,size,tile,seam,residency,clearance,Free
     static constexpr int kTile=8, kSize=10, kMaxTiles=128;
     std::map<std::tuple<int,int,int>,Ref<VoxelBuffer>> tiles_;
     static int tile_axis(int v) {
@@ -145,74 +147,105 @@ public:
     // bounding envelope is free. NO global 1-Lipschitz assumption.
     // A fresh editable-area check is essential: a cached tile alone
     // never proves current LOD0 residency.
+    // G2a: only certify a known, revision-pinned, fully resident swept
+    // envelope. The body_state() probe cloud is axis aligned and lies
+    // inside the +/- half_axes bounding box. Over this conservative
+    // swept AABB, the SDF uses trilinear interpolation of VoxelTool
+    // lattice values: restricted to any sub-box inside one cell its
+    // minimum occurs at one of that sub-box's eight corners. This
+    // avoids rejecting an above-floor envelope because an OUTSIDE
+    // full lattice corner happens to intersect rock.
     sandbox::rpl::GeometryState prove_free_sweep(
             const sandbox::rpl::Parcel& p,sandbox::rpl::Vec3 from,
             sandbox::rpl::Vec3 to,double margin,std::uint64_t revision){
         using sandbox::rpl::GeometryState;
+        const auto reject=[&](std::size_t reason){
+            ++g2a_proof_outcomes_[reason];
+            return GeometryState::Unknown; // no speculative Free or Solid
+        };
         if(!world_||revision!=revision_||tool_.is_null()||
            !world_->is_voxel_ready()||!from.finite()||!to.finite()||
            !p.half_axes_m.finite()||!std::isfinite(margin)||
-           margin<0.0)return GeometryState::Unknown;
-        // Sphere enclosing any ellipsoid orientation; the AABB then
-        // encloses the continuous swept volume, including every body probe.
-        const double r=std::max({p.half_axes_m.x,p.half_axes_m.y,
-                                 p.half_axes_m.z});
-        if(!(r>0.0) || !std::isfinite(r))return GeometryState::Unknown;
-        const double extent=r+margin;
-        const auto valid=[](double x){return std::isfinite(x)&&std::abs(x)<1000000.;};
-        const double lx=std::min(from.x,to.x)-extent;
-        const double ly=std::min(from.y,to.y)-extent;
-        const double lz=std::min(from.z,to.z)-extent;
-        const double hx=std::max(from.x,to.x)+extent;
-        const double hy=std::max(from.y,to.y)+extent;
-        const double hz=std::max(from.z,to.z)+extent;
+           margin<0.0||p.half_axes_m.x<=0.0||
+           p.half_axes_m.y<=0.0||p.half_axes_m.z<=0.0)
+            return reject(0);
+        // body_state() does not rotate its 17 ellipsoid probe offsets.
+        // Each axis-specific extent suffices. Small outward rounding
+        // protects the envelope without assuming isotropic radius.
+        constexpr double outward=1e-6;
+        const double lx=std::min(from.x,to.x)-p.half_axes_m.x-outward;
+        const double ly=std::min(from.y,to.y)-p.half_axes_m.y-outward;
+        const double lz=std::min(from.z,to.z)-p.half_axes_m.z-outward;
+        const double hx=std::max(from.x,to.x)+p.half_axes_m.x+outward;
+        const double hy=std::max(from.y,to.y)+p.half_axes_m.y+outward;
+        const double hz=std::max(from.z,to.z)+p.half_axes_m.z+outward;
+        const auto valid=[](double x){
+            return std::isfinite(x)&&std::abs(x)<1000000.0;
+        };
         if(!valid(lx)||!valid(ly)||!valid(lz)||
-           !valid(hx)||!valid(hy)||!valid(hz))return GeometryState::Unknown;
-        // Include the +1 interpolation corner even if an endpoint is
-        // exactly on a grid boundary. This over-proves, never under-proves.
+           !valid(hx)||!valid(hy)||!valid(hz))return reject(0);
         const Vector3i lo(static_cast<int>(std::floor(lx)),
                           static_cast<int>(std::floor(ly)),
                           static_cast<int>(std::floor(lz)));
+        // +1 lattice point required for interpolation in the final cell.
         const Vector3i hi(static_cast<int>(std::floor(hx))+1,
                           static_cast<int>(std::floor(hy))+1,
                           static_cast<int>(std::floor(hz))+1);
         const Vector3i dims=hi-lo+Vector3i(1,1,1);
         if(dims.x<=0||dims.y<=0||dims.z<=0||
            dims.x>kSize||dims.y>kSize||dims.z>kSize)
-            return GeometryState::Unknown;
-        // First increment deliberately stays within ONE existing
-        // resident tile; across seams, fallback to original 20mm sweep.
+            return reject(1);
+        // First G2a Native increment only reuses ONE existing cached
+        // VoxelTool tile. Do not promote a missing tile to known air.
         const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
                                        tile_axis(lo.z));
         const auto it=tiles_.find(key);
-        if(it==tiles_.end())return GeometryState::Unknown;
+        if(it==tiles_.end())return reject(2);
         const auto [tx,ty,tz]=key;
         const Vector3i tile_origin(tx*kTile-1,ty*kTile-1,tz*kTile-1);
         const Vector3i offset=lo-tile_origin;
         if(offset.x<0||offset.y<0||offset.z<0||
            offset.x+dims.x>kSize||offset.y+dims.y>kSize||
            offset.z+dims.z>kSize)
-            return GeometryState::Unknown;
-        // This checks the FULL necessary set of VoxelTool corner voxels
-        // is currently resident. The cached tile is revision-pinned and
-        // no terrain edit/streaming mutation can interleave within this
-        // main-thread rpl2_step() call; probe is destroyed on return.
+            return reject(3);
+        // The entire interpolation lattice is STILL resident at this
+        // very same synchronous tick and terrain revision. Never rely
+        // merely on tile cache contents after a possible unload.
         if(!tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims))))
-            return GeometryState::Unknown;
+            return reject(4);
         const auto& tile=it->second;
-        constexpr int channel=VoxelBuffer::CHANNEL_SDF;
-        // Positive safety margin for float quantization of voxel values,
-        // above the original per-substep collision margin.
+        // Positive error budget beyond the exact original sweep margin.
         const double required=margin+0.002;
-        for(int z=0;z<dims.z;++z)
-            for(int x=0;x<dims.x;++x)
-                for(int y=0;y<dims.y;++y){
-                    const double v=tile->get_voxel_f(
-                        offset.x+x,offset.y+y,offset.z+z,channel);
-                    if(!std::isfinite(v)||v<=required)
-                        return GeometryState::Unknown;
+        const auto clip=[](double v,int cell){
+            return std::clamp(v-static_cast<double>(cell),0.0,1.0);
+        };
+        // For each intersected unit voxel, inspect all corners of
+        // the INTERSECTION, not all corners of the larger whole voxel.
+        // Trilinear SDF extrema on a box occur at its vertices.
+        // If all these values are >required, every point in the
+        // swept AABB is Free at the same original collision margin.
+        for(int iz=lo.z;iz<hi.z;++iz)
+            for(int ix=lo.x;ix<hi.x;++ix)
+                for(int iy=lo.y;iy<hi.y;++iy){
+                    const double fz0=clip(lz,iz),fz1=clip(hz,iz);
+                    const double fx0=clip(lx,ix),fx1=clip(hx,ix);
+                    const double fy0=clip(ly,iy),fy1=clip(hy,iy);
+                    const int x=ix-tile_origin.x;
+                    const int y=iy-tile_origin.y;
+                    const int z=iz-tile_origin.z;
+                    for(const double fx:{fx0,fx1})
+                        for(const double fy:{fy0,fy1})
+                            for(const double fz:{fz0,fz1}){
+                                const double v=interpolated(tile,x,y,z,fx,fy,fz);
+                                if(!std::isfinite(v)||v<=required)
+                                    return reject(5);
+                            }
                 }
+        ++g2a_proof_outcomes_[6];
         return GeometryState::Free;
+    }
+    const std::array<std::size_t,7>& g2a_proof_outcomes()const{
+        return g2a_proof_outcomes_;
     }
     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev,
             sandbox::rpl::HaloDemandCollector* demand=nullptr)
@@ -569,6 +602,14 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.fast_sweep_fallbacks);
         d["g2a_fast_sweep_saved_checks"]=static_cast<int64_t>(
             state_->rpl_report.motion.fast_sweep_saved_body_probes);
+        const auto& g2a_outcomes=probe.g2a_proof_outcomes();
+        d["g2a_proof_invalid"]=static_cast<int64_t>(g2a_outcomes[0]);
+        d["g2a_proof_large_roi"]=static_cast<int64_t>(g2a_outcomes[1]);
+        d["g2a_proof_tile_missing"]=static_cast<int64_t>(g2a_outcomes[2]);
+        d["g2a_proof_tile_seam"]=static_cast<int64_t>(g2a_outcomes[3]);
+        d["g2a_proof_residency_missing"]=static_cast<int64_t>(g2a_outcomes[4]);
+        d["g2a_proof_clearance_rejected"]=static_cast<int64_t>(g2a_outcomes[5]);
+        d["g2a_proof_free"]=static_cast<int64_t>(g2a_outcomes[6]);
         d["unknown"]=static_cast<int64_t>(state_->rpl_report.unknown);
         d["sdf_queries"]=static_cast<int64_t>(probe.sample_count());
         d["sdf_ms"]=probe.acquisition_ms();

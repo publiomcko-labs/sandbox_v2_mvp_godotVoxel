@@ -81,6 +81,11 @@ func _run()->void:
     var g2a_total_accepted_observed:int=0
     var g2a_total_trials_observed:int=0
     var g2a_max_accepted_in_frame:int=0
+    var g2a_rejected_causes:Dictionary={
+        "invalid":0,"large_roi":0,"tile_missing":0,
+        "tile_seam":0,"residency_missing":0,"clearance_rejected":0,
+        "free":0
+    }
     var max_emitted:int=0
     var measured_sdf:int=0
     var final_sim:float=initial_sim
@@ -91,6 +96,9 @@ func _run()->void:
         g2a_total_trials_observed+=int(observed_step.get("g2a_fast_sweep_trials",0))
         g2a_total_accepted_observed+=accepted
         g2a_max_accepted_in_frame=maxi(g2a_max_accepted_in_frame,accepted)
+        for reason in g2a_rejected_causes.keys():
+            g2a_rejected_causes[reason]+=int(
+                observed_step.get("g2a_proof_"+reason,0))
         if accepted>0:
             g2a_positive_frames+=1
         var now_sim:float=float(runtime.session.rpl2_snapshot().get("g20_simulated_seconds",0))
@@ -204,6 +212,11 @@ func _run()->void:
                 "g2a_fast_sweep_trials":int(step.get("g2a_fast_sweep_trials",0)),
                 "g2a_fast_sweep_accepted":int(step.get("g2a_fast_sweep_accepted",0)),
                 "g2a_fast_sweep_fallbacks":int(step.get("g2a_fast_sweep_fallbacks",0)),
+                "g2a_proof_tile_missing":int(step.get("g2a_proof_tile_missing",0)),
+                "g2a_proof_tile_seam":int(step.get("g2a_proof_tile_seam",0)),
+                "g2a_proof_residency_missing":int(step.get("g2a_proof_residency_missing",0)),
+                "g2a_proof_clearance_rejected":int(step.get("g2a_proof_clearance_rejected",0)),
+                "g2a_proof_free":int(step.get("g2a_proof_free",0)),
                 "fps":Engine.get_frames_per_second()}
             if mode=="ON" or mode=="PAIR":
                 row["classes"]=class_counts
@@ -225,6 +238,7 @@ func _run()->void:
         "g2a_trials_observed_frames_sum":g2a_total_trials_observed,
         "g2a_accepted_observed_frames_sum":g2a_total_accepted_observed,
         "g2a_max_accepted_in_frame":g2a_max_accepted_in_frame,
+        "g2a_proof_reason_counts_per_observed_frame":g2a_rejected_causes,
         "source_emitted_litres":max_emitted,
         "total_snapshot_fetch_usec":total_fetch_usec,
         "total_trace_analysis_usec":total_trace_usec,
