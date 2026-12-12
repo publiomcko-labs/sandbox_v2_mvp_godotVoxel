@@ -28,6 +28,7 @@ struct G21RuntimeFixture {
         o.emission_witness.throat=o.throat;o.emission_witness.outward=o.outward;
         o.emission_witness.end={1,2,0};o.emission_witness.direction=o.outward;
         o.emission_witness.tangent=o.outward;
+        w.core_.add_opening(o);
         for(std::size_t i=0;i<n;++i){
             const auto q=w.core_.step(.05,7,air);
             must(q.parcels_spawned==1&&q.emitted_litres==litres,"fixture real debit");
