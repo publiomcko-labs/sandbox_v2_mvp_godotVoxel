@@ -8,6 +8,7 @@
 #include "rpl3_adaptive_certificate.hpp"
 #include "g20_reservoir_certificate.hpp"
 #include "g20_virtual_flow.hpp"
+#include "r9g_g2e_demand.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -1394,6 +1395,10 @@ public:
             motion_ms+=report.motion_ms;consolidate_ms+=report.consolidate_ms;
         }
     };
+    void configure_g2e(bool enabled){
+        g2e_enabled_=enabled;
+        if(!enabled){g2e_windows_.clear();g2e_last_owner_.reset();}
+    }
     void configure_g2b(bool enabled,bool profile=false){
         g2b_enabled_=enabled;g2b_profile_enabled_=profile;
     }
@@ -2625,11 +2630,17 @@ public:
                 g21_spill_resume_ready(it->first,g21_spill_resume_.at(it->first),revision);
             if(!resumed&&owner.litres<g21_admission_limit(basins_.at(it->first),owner))it=demanded_owners.erase(it);else ++it;
         }
-        // G20.2: no speculative C(h) growth. An unsaturated cold owner
-        // retains its proof with ZERO periodic survey or head changes.
+        // G2e1 only borrows an existing idle geometry turn. Never take
+        // a turn from saturated owners, resume work or a mobile region.
+        const bool predictive_turn=g2e_enabled_&&!pending_capacity_full&&
+            demanded_owners.empty()&&!selected_region&&tick_%4==0&&
+            g2e_select_predictive(demanded_owners,revision);
+        // G20.2 remains the publication authority: an unsaturated cold
+        // owner retains its proof with ZERO periodic SDF work.
         if(!demanded_owners.empty() && r14_owner_region_turn(tick_,pending_capacity_full)){
             if(tick_%4!=0)++survey_reasons_["r14_capacity_pressure_owner_turns"];
-            const auto turn=r14_fair_pending_turn(demanded_owners,r14_last_pending_owner_);
+            auto& fair_cursor=predictive_turn?g2e_last_owner_:r14_last_pending_owner_;
+            const auto turn=r14_fair_pending_turn(demanded_owners,fair_cursor);
             const Id bid=turn->first;
             ++survey_reasons_["r14_pending_owner_fair_turns"];
             if(g21_spill_resume_.contains(bid)){
@@ -2795,6 +2806,26 @@ public:
             basin.r14_sdf_queries=survey.queries;
             basin.r14_cache_hits=survey.cache_hits;
             ++survey_reasons_["r14_retained_owner_resumes"];
+            if(predictive_turn){
+                // Keep only the private incremental cursor. The sole
+                // operative update permitted here is a newly witnessed
+                // external crest, which limits admission, never raises it.
+                // Stop at the first newly measured band or any ambiguity;
+                // the original demand path must revalidate before publishing.
+                const bool band=survey.domain.capacity.size()>basin.geometry.capacity.size();
+                const bool stop=band||survey.certified()||r14_shared_cache_.pending_unknown()||
+                    geom.unresolved_owner.has_value()||
+                    std::isfinite(basin.g21_pending_external_sill_m)||
+                    survey.status=="PENDING_G20_STRUCTURAL_LIMIT"||
+                    survey.status=="PENDING_G21_RETENTION_AMBIGUOUS"||
+                    survey.status=="PENDING_G20_PARTITION_MIGRATION";
+                g2e_windows_.at(bid).spent(stop);
+                ++survey_reasons_["g2e_predictive_turn"];
+                if(band)++survey_reasons_["g2e_private_band_ready"];
+                if(stop)++survey_reasons_["g2e_predictive_stop"];
+                if(r14_shared_cache_.pending_unknown())
+                    ++survey_reasons_["g2e_predictive_unknown"];
+            }else{
             const auto& cert=survey.domain;
             const bool strict_extension=r14_same_retained_prefix(basin.geometry,cert);
             bool same_prefix=cert.capacity.size()==basin.geometry.capacity.size() &&
@@ -3335,6 +3366,7 @@ public:
                 basin.g20.capacity_litres=receiver.capacity.maximum();
             }
             }
+            }
         }
         mark_absorber_phase(result.owner_turn_ms);
         const auto remap_started=Clock::now();
@@ -3393,6 +3425,7 @@ public:
         result.relay_geometry_proof_ms=relay_geometry_cache_.proof_ms();
         result.relay_external_lookup_ms=relay_geometry_cache_.external_lookup_ms();
         result.relay_external_proof_ms=relay_geometry_cache_.external_proof_ms();
+        if(g2e_enabled_)g2e_observe_capacity(revision,dt);
         if(g2b_profile_enabled_)
             g2b_profile_.observe(result,core_.parcels(),motion_,
                                  confirmed_departure_,revision,schedule_consolidate);
@@ -3402,6 +3435,48 @@ public:
         return result;
     }
 private:
+    // Only ordinary independent retained prefixes; no joint recovery,
+    // virtual partitions, known controls, pending crest or dirty owners.
+    bool g2e_owner_eligible(const Id& id,std::uint64_t rev)const{
+        const auto b=basins_.find(id);
+        const auto p=g20_owner_progress_.find(id);
+        if(b==basins_.end()||p==g20_owner_progress_.end()||
+           dirty_basins_.contains(id)||g20_merged_patches_.contains(id)||
+           g21_spill_resume_.contains(id))return false;
+        const auto& basin=b->second;const auto& progress=p->second;
+        const auto& owner=core_.reservoir(id);
+        return basin.revision==rev&&progress.revision==rev&&owner.terrain_revision==rev&&
+            owner.kind==ReservoirKind::Finite&&owner.litres>0&&basin.geometry.certified()&&
+            !basin.geometry.virtual_partition&&!basin.publication_block&&
+            basin.outlets.empty()&&!g21_has_retention_sill(basin)&&
+            !std::isfinite(g21_external_admission_top(basin))&&
+            !progress.owner_recovery&&!progress.owner_union_target&&!progress.finite_ceiling&&
+            progress.geometry.independent_owner_growth&&!progress.geometry.unresolved_owner&&
+            progress.geometry.retained.capacity.size()<=basin.geometry.capacity.size();
+    }
+    void g2e_observe_capacity(std::uint64_t rev,double dt){
+        for(auto it=g2e_windows_.begin();it!=g2e_windows_.end();){
+            if(!g2e_owner_eligible(it->first,rev))it=g2e_windows_.erase(it);
+            else ++it;
+        }
+        for(const auto& [id,progress]:g20_owner_progress_){
+            (void)progress;
+            if(!g2e_owner_eligible(id,rev))continue;
+            const auto& basin=basins_.at(id);const auto& owner=core_.reservoir(id);
+            g2e_windows_[id].observe(rev,basin.surface_generation,
+                g21_admission_limit(basin,owner),owner.litres,dt);
+        }
+    }
+    bool g2e_select_predictive(std::map<Id,int>& candidates,std::uint64_t rev)const{
+        // Selection is permission to spend bounded work, never capacity.
+        for(const auto& [id,window]:g2e_windows_){
+            if(!g2e_owner_eligible(id,rev))continue;
+            const auto& b=basins_.at(id);const auto& o=core_.reservoir(id);
+            if(window.ready(rev,b.surface_generation,g21_admission_limit(b,o),o.litres))
+                candidates.emplace(id,0);
+        }
+        return !candidates.empty();
+    }
     template<class Sampler>
     static double certified_source_aperture(Vec3 inside,Vec3 outside,
                   Vec3 normal,std::uint64_t rev,Sampler&& sample){
@@ -5242,6 +5317,7 @@ private:
         g21_remap_queue_.set(owner,false);
         g21_spill_resume_.erase(owner);
         g21_capacity_pressure_.erase(owner);
+        g2e_windows_.erase(owner);
         for(auto it=g21_physical_links_.begin();it!=g21_physical_links_.end();){
             if(it->first.first==owner||it->first.second==owner)it=g21_physical_links_.erase(it);
             else ++it;
@@ -7655,6 +7731,9 @@ private:
     std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
+    bool g2e_enabled_=false;
+    std::map<Id,G2eDemandWindow> g2e_windows_;
+    std::optional<Id> g2e_last_owner_;
     std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
     std::map<Id,G21SpillResume> g21_spill_resume_;
     std::map<Id,std::uint64_t> g21_capacity_pressure_;
