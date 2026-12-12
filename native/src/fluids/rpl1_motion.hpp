@@ -1723,6 +1723,12 @@ public:
         core_.wake_budget();
         return true;
     }
+    // Same physical bound used by the integrated scheduler's opt-in G2b
+    // broadphase and by the authoritative supported-merge contract.
+    static bool supported_merge_volume_representable(Litres total){
+        constexpr double geometric_limit_m3=4.0*pi*0.90*0.65*0.90/3.0;
+        return static_cast<double>(total)/1000.0<=geometric_limit_m3;
+    }
     // RPL3 ONLY: fold two physically adjacent parcels into a conservative
     // supported sheet, not into a larger sphere embedded in its rock floor.
     // Existing RPL1 coalesce() remains unchanged for isolated contracts.
@@ -1773,10 +1779,8 @@ public:
         // 650L cap excluded 299 of the 339 blocked>=100 GPU parcels
         // before ANY geometry probe, even in wide SDF-known air.
         // Keep this a physical representability bound, not a budget bump.
-        const double geometric_limit_m3=
-            4.0*pi*0.90*0.65*0.90/3.0;
-        if(static_cast<double>(total)/1000.0>
-           geometric_limit_m3)return reject("volume_unrepresentable");
+        if(!supported_merge_volume_representable(total))
+            return reject("volume_unrepresentable");
         const double w=static_cast<double>(ia->litres)/total;
         const double v=1.0-w;
         Parcel combined=*ia;

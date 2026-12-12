@@ -1309,6 +1309,9 @@ struct Rpl2Report {
     std::size_t relay_index_builds=0,topology_index_builds=0,remap_visits=0,remap_pending=0;
     std::size_t basin_count=0,parcel_count=0;
     std::size_t coalesced=0,subdivided=0,coalesce_attempts=0;
+    std::size_t g2b_volume_rejected=0,g2b_provenance_rejected=0;
+    std::size_t g2b_small_pair_merges=0;
+    bool g2b_priority_turn=false;
     double total_ms=0,motion_ms=0,absorber_ms=0,consolidate_ms=0;
     double absorber_prepare_ms=0,absorber_parcels_ms=0,interface_ms=0;
     double owner_turn_ms=0,remap_ms=0,intake_contact_ms=0,relay_ms=0;
@@ -1343,6 +1346,7 @@ public:
         std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;
         double elapsed_ms=0;
     };
+    void configure_g2b(bool enabled){g2b_enabled_=enabled;}
     void configure_g2c(bool optimize,bool profile){
         motion_.enable_g2c_lazy_merge_bridge(optimize);
         motion_.enable_g2c_merge_profile(profile);
@@ -4123,6 +4127,25 @@ private:
         g20_queue_interfaces(id);
         ++survey_reasons_["basin_remapped"];
     }
+    // Preserve all immutable departure fields, relay leg provenance and
+    // independently established departure history. A merged owner must
+    // never inherit an affirmative receipt from only one parent.
+    bool g2b_merge_provenance(const Parcel& p,const Parcel& q,
+                              std::uint64_t rev)const{
+        const auto& a=p.emission_witness;const auto& b=q.emission_witness;
+        const auto equal=[](Vec3 x,Vec3 y){
+            return x.x==y.x&&x.y==y.y&&x.z==y.z;
+        };
+        return p.material==q.material&&p.source_opening==q.source_opening&&
+            p.terrain_revision==rev&&q.terrain_revision==rev&&
+            p.relay_origin_opening==q.relay_origin_opening&&
+            p.relay_origin_owner==q.relay_origin_owner&&p.relay_hops==q.relay_hops&&
+            a.version==b.version&&a.revision==b.revision&&
+            a.adaptive==b.adaptive&&equal(a.throat,b.throat)&&
+            equal(a.outward,b.outward)&&equal(a.end,b.end)&&
+            equal(a.direction,b.direction)&&equal(a.tangent,b.tangent)&&
+            confirmed_departure_.contains(p.id)==confirmed_departure_.contains(q.id);
+    }
     template<class Sampler>
     void consolidate_local(std::uint64_t rev,Sampler&& sample,
                            Rpl2Report& report){
@@ -4149,8 +4172,35 @@ private:
         for(const auto& [cell,ids]:neighbors)
             for(const auto id:ids)ordered.emplace_back(cell,id);
         std::set<std::uint64_t> consumed;
-        const std::size_t start=ordered.empty()?0:
-            static_cast<std::size_t>(coalesce_round_robin_%ordered.size());
+        // Alternate entire scheduling turns, not physics ticks (sparse
+        // consolidation is already scheduled only on even ticks).
+        // The ordinary lane retains its own rotating cursor. Small-first
+        // turns rotate independently and keep a single visit per pair.
+        const bool priority=g2b_enabled_&&g2b_next_small_turn_;
+        if(g2b_enabled_)g2b_next_small_turn_=!g2b_next_small_turn_;
+        report.g2b_priority_turn=priority;
+        auto& cursor=priority?g2b_small_round_robin_:coalesce_round_robin_;
+        std::size_t start=ordered.empty()?0:
+            static_cast<std::size_t>(cursor%ordered.size());
+        const auto small_eligible=[&](std::uint64_t id){
+            const auto& p=candidates.at(id);
+            const auto it=motion_.states().find(id);
+            return p.litres<=5&&p.terrain_revision==rev&&
+                confirmed_departure_.contains(id)&&it!=motion_.states().end()&&
+                it->second.supported;
+        };
+        if(priority&&!ordered.empty()){
+            std::rotate(ordered.begin(),ordered.begin()+static_cast<std::ptrdiff_t>(start),ordered.end());
+            std::stable_partition(ordered.begin(),ordered.end(),
+                [&](const auto& entry){return small_eligible(entry.second);});
+            // Favor compatible small partners within each occupied cell.
+            // No new spatial search or negative cache.
+            for(auto& [cell,ids]:neighbors){
+                (void)cell;
+                std::stable_partition(ids.begin(),ids.end(),small_eligible);
+            }
+            start=0;
+        }
         std::size_t processed=0;
         for(;processed<ordered.size();++processed) {
             if(report.coalesced>=max_merges ||
@@ -4165,9 +4215,12 @@ private:
                    (!dense && state!=motion_.states().end() &&
                     state->second.blocked_contact_ticks>=8))continue;
                 bool merged=false;
-                for(int x=-2;x<=2&&!merged;++x)
-                    for(int y=-2;y<=2&&!merged;++y)
-                        for(int z=-2;z<=2&&!merged;++z){
+                const auto budget_open=[&](){
+                    return !g2b_enabled_||report.coalesce_attempts<max_attempts;
+                };
+                for(int x=-2;x<=2&&!merged&&budget_open();++x)
+                    for(int y=-2;y<=2&&!merged&&budget_open();++y)
+                        for(int z=-2;z<=2&&!merged&&budget_open();++z){
                             const auto found=neighbors.find({
                                 cell.x+x,cell.y+y,cell.z+z});
                             if(found==neighbors.end())continue;
@@ -4189,6 +4242,15 @@ private:
                                        (equivalent_radius(p.litres)+
                                         equivalent_radius(q.litres)))
                                     continue;
+                                if(g2b_enabled_){
+                                    if(!MotionCore::supported_merge_volume_representable(
+                                           add_exact(p.litres,q.litres))){
+                                        ++report.g2b_volume_rejected;continue;
+                                    }
+                                    if(!g2b_merge_provenance(p,q,rev)){
+                                        ++report.g2b_provenance_rejected;continue;
+                                    }
+                                }
                                 // Preserve the provenance per physical
                                 // emitter. A valid coalescence must have
                                 // free SDF and no collision with bystanders.
@@ -4205,6 +4267,14 @@ private:
                                     consumed.insert(first);
                                     consumed.insert(second);
                                     ++report.coalesced;
+                                    if(g2b_enabled_){
+                                        if(p.litres<=5&&q.litres<=5)
+                                            ++report.g2b_small_pair_merges;
+                                        // Both parents either had independently
+                                        // confirmed departure or neither did.
+                                        // Retain the surviving owner's status.
+                                        confirmed_departure_.erase(second);
+                                    }
                                     merged=true;break;
                                 }
                                 if(report.coalesce_attempts>=max_attempts)break;
@@ -4215,7 +4285,7 @@ private:
         // Advance even if no candidate was geometrically mergeable.
         // This prevents a single obstructed section exhausting the same
         // 88 SDF attempts forever while another physical channel starves.
-        coalesce_round_robin_+=processed+11;
+        cursor+=processed+11;
         // Subdivide only an actually blocked moving owner in known geometry;
         // failed probes do not debit water or fragment anything.
         // Deterministic fair rotation: the previous two oldest IDs could
@@ -7596,6 +7666,8 @@ private:
     r14::BedProof last_temporal_bed_;
     bool g2c_profile_enabled_=false;
     G2cConsolidateProfile g2c_consolidate_profile_{};
+    bool g2b_enabled_=false,g2b_next_small_turn_=true;
+    std::uint64_t g2b_small_round_robin_=0;
     std::uint64_t coalesce_round_robin_=0;
     std::uint64_t last_edit_tick_=0;
     std::uint64_t last_openings_checked_revision_=
