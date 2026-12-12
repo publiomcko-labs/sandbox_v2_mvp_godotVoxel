@@ -20,3 +20,23 @@ Base `440d980e6413c961b0029e6f8088f3549db4f45d`, G2e1 Core e regressões PASS. `
 
 Focal triplo OFF/dry/early na mesma bacia analítica, prefixo real SDF, débitos Core conservativos de demanda fixa, medir primeiro tick de extensão, massa, capacidade, litros pedidos não admitidos (permanecem na fonte), recebidos, SDF, turnos. Gate estrito early antes de ambos, mesma capacidade primeira extensão, menor recusa e maior admissão, zero SDF frio, massa/head preservados, prefixo idêntico. Teste guardas usa extensão realmente medida, perturba witness/revisão/geração/crest/UNKNOWN/budget/interrupção/conflito; não certifica terrain Native nem fluxo de parcelas real. G2e1 e G20.2 regressões originais no mesmo hosted focal GCC/MSVC. G2E2_CORE_CANDIDATE_PENDING. Próximo G2e-3 apenas após aprovação: perfil de pressão real, rejeições por capacidade/latência, integração Native e teste alvo representativo de reservatório saturado, sem relaxar gates. G2a/b/c/d OFF, pin/launcher/DFL5 intocados, R9-F integrado FAIL.
 
+
+## G21.1-R9-G2e-2 — publicação antecipada Core PASS; Native pendente (2026-12-12)
+
+Runtime/harness `6793deb6c3bbf8ed206936b78ac2e74c7339dc41`. [Action 48994725914](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48994725914) SUCCESS GCC 150697140394 e MSVC 150697140174, resultados idênticos. Regressões estruturais 48994725830 e geometria/relay 48994725788 SUCCESS. Artefatos GCC 16625148174 digest API `da5793f5e9131dadf60687d2a92d5f2f934cc233e0e41931a76921eb5ca2930e`, MSVC 16625067536 `327bac789def10065c70059c3df308e6c4dc0a3b41406f3aad30a90c9673ed43`; logs/metadados conferidos, ZIP não baixados.
+
+| Métrica focal | OFF | G2e1 dry | G2e2 early |
+|---|---:|---:|---:|
+| Capacidade inicial/final L |665/1983|665/1983|665/1983|
+| Primeiro índice de tick de expansão (0-based) |21|20|8|
+| Massa na expansão L |665|665|476|
+| Demanda recusada L |19|3|0|
+| Recebido L |461|477|480|
+| SDF lógico |2060|3860|2060|
+| Turnos preditivos |0|2|2|
+| Publicações antecipadas |0|0|1|
+
+G2E_DEMAND_WINDOW_PASS, G2E2_PUBLICATION_GATES_PASS, R9G_G2E2_CORE_EARLY_PUBLICATION_PASS; G2e1 regression PASS (665→1983L, um turno antecipado, zero SDF frio, ledger exato); G20.2 regression PASS (88→826L, duas extensões, 589L recebidos, 21L emitidos, saída confirmada, SPILL_CERTIFIED, móvel 63L). Antecipação de 13 ticks (0,65s simulados) frente OFF e 12 ticks (0,60s) frente dry; 189L de folga no momento da publicação. Todos os 480L solicitados na fixture early admitidos, sem recusa; os litros recusados nas outras configurações permaneceram na fonte, não constituem partículas reais. Mesmo número de SDF lógico OFF/early no focal, não prova ganho CPU/FPS nem ausência de custo de indexação. Preservação de head, prefixo e massa e zero SDF frio testados. Caso analítico com transferências Core explícitas, não replay de água móvel. Não inferir redução real de parcelas ou qualificação hidráulica integrada. Antecedência 1s, cap 4 turnos/stamp e 0,25m por publicação ainda experimentais.
+
+**Disposição:** `G2E2_CORE_EARLY_PUBLICATION_PASS / G2E3_NATIVE_PENDING`. Próxima etapa G2e-3: integrar flags opt-in separadas de previsão/publicação e perfil cumulativo (turnos oportunos, recusados, publicados, litros de folga, pressão real por capacidade, SDF/tempo de certificação, água móvel, emissão/absorção). Selecionar workload que de fato contenha reservatório ativo aproximando/saturando capacidade, não repetir o par 143 edits sem confirmar oportunidade; testar com mesmo DLL e identidades, comparar OFF/early em mesma agenda de edição e horizonte simulado, ledger e controles hidráulicos intactos, exigir evidência de redução de pressão/acúmulo sem regressão de vazão ou tempo total. Registrar ausência de oportunidade como limitação, nunca relaxar guardas. Reusar build somente por SHA/hash exatos. G2e OFF default, G2a/b/c/d suspensas OFF, R9-F 47L/5L/512 FAIL; pin/launcher/DFL5 intocados.
+
