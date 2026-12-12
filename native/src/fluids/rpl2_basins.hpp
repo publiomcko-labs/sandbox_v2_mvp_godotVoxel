@@ -1424,10 +1424,13 @@ public:
         double owner_turn_ms=0;
         double intake_ms=0;
     };
-    void configure_g2e(bool enabled,bool early_publication=false,bool profile=false){
+    void configure_g2e(bool enabled,bool early_publication=false,bool profile=false,
+                       bool fair_loan=false){
         g2e_enabled_=enabled;
         g2e_early_publication_=enabled&&early_publication;
         g2e_profile_enabled_=profile;
+        g2e_fair_loan_=enabled&&fair_loan;
+        if(!g2e_fair_loan_&&!profile)g2e_turn_credit_.reset();
         if(!enabled&&!profile){g2e_windows_.clear();g2e_last_owner_.reset();}
     }
     const G2eProfile& g2e_profile()const{return g2e_profile_;}
@@ -1824,6 +1827,10 @@ public:
         relay_geometry_cache_.reset_if_revision(revision);
         relay_geometry_cache_.reset_step_metrics();
         Rpl2Report result;
+        if((g2e_fair_loan_||g2e_profile_enabled_)&&g2e_credit_revision_!=revision){
+            g2e_credit_revision_=revision;
+            g2e_turn_credit_.reset();
+        }
         if(g2e_profile_enabled_&&g2e_profile_revision_!=revision){
             g2e_profile_revision_=revision;
             g2e_profile_owner_bits_.clear();
@@ -2683,16 +2690,58 @@ public:
                 g21_spill_resume_ready(it->first,g21_spill_resume_.at(it->first),revision);
             if(!resumed&&owner.litres<g21_admission_limit(basins_.at(it->first),owner))it=demanded_owners.erase(it);else ++it;
         }
-        // G2e1 only borrows an existing idle geometry turn. Never take
-        // a turn from saturated owners, resume work or a mobile region.
+        // Preserve the original mobile-region scheduling decision above.
+        // G2e4 may replace ONE already scheduled ordinary owner turn,
+        // never add another survey or touch the protected fourth tick.
         const bool idle_slot=!pending_capacity_full&&demanded_owners.empty()&&
             !selected_region&&tick_%4==0;
+        const bool ordinary_demand=pending_capacity_full&&!demanded_owners.empty();
+        const bool mobile_turn=tick_%4==0||selected_region.has_value();
+        bool protected_work=false;
+        if(g2e_fair_loan_||g2e_profile_enabled_){
+            if(!ordinary_demand)g2e_turn_credit_.reset();
+            for(const auto& [id,weight]:demanded_owners){
+                (void)weight;
+                const auto p=g20_owner_progress_.find(id);
+                const auto& owner=basins_.at(id);
+                // A physical control or recovery must never wait for a
+                // forecast. Protect even a single exceptional demand.
+                if(g21_spill_resume_.contains(id)||g20_merged_patches_.contains(id)||
+                   p==g20_owner_progress_.end()||owner.publication_block||
+                   g21_has_retention_sill(owner)||!owner.outlets.empty()||
+                   std::isfinite(g21_external_admission_top(owner))||
+                   p->second.owner_recovery||p->second.owner_union_target||
+                   p->second.geometry.unresolved_owner||
+                   p->second.geometry.independent_contact_seen){
+                    protected_work=true;break;
+                }
+            }
+        }
         // OFF profiling shadows selection without changing the scheduler.
         // Match real capacity pressure and idle/current-arrival opportunity
         // by owner ID and terrain revision, not unrelated global totals.
-        if(g2e_profile_enabled_){
-            std::map<Id,int> ready;
+        std::map<Id,int> ready,loan_ready;
+        if(g2e_profile_enabled_||g2e_fair_loan_){
             g2e_select_predictive(ready,revision);
+            for(const auto& [id,weight]:ready)
+                if(core_.reservoir(id).litres>g2e_windows_.at(id).last_litres)
+                    loan_ready.emplace(id,weight);
+        }
+        const bool loan_possible=g2e_turn_credit_.can_loan(ordinary_demand,
+            mobile_turn,protected_work,!loan_ready.empty());
+        if(g2e_profile_enabled_){
+            // Independent veto exposures overlap; they are not an additive
+            // partition. Current-arrival subset has a separate denominator.
+            survey_reasons_["g2e4_ready_current_arrival_ticks"]+=loan_ready.size();
+            if(tick_%4!=0)survey_reasons_["g2e4_veto_idle_cadence"]+=ready.size();
+            if(pending_capacity_full)survey_reasons_["g2e4_veto_idle_full"]+=ready.size();
+            if(!demanded_owners.empty())survey_reasons_["g2e4_veto_idle_demand"]+=ready.size();
+            if(selected_region)survey_reasons_["g2e4_veto_idle_region"]+=ready.size();
+            if(mobile_turn)survey_reasons_["g2e4_veto_loan_mobile"]+=loan_ready.size();
+            if(protected_work)survey_reasons_["g2e4_veto_loan_protected"]+=loan_ready.size();
+            if(g2e_turn_credit_.credit<G2eOwnerTurnCredit::required)
+                survey_reasons_["g2e4_veto_loan_credit"]+=loan_ready.size();
+            if(loan_possible)++survey_reasons_["g2e4_loan_possible_ticks"];
             g2e_profile_.ready_owner_ticks+=ready.size();
             if(idle_slot){
                 g2e_profile_.idle_owner_ticks+=ready.size();
@@ -2705,8 +2754,16 @@ public:
                 }
             }
         }
-        const bool predictive_turn=g2e_enabled_&&idle_slot&&
-            g2e_select_predictive(demanded_owners,revision);
+        const bool loan_turn=g2e_fair_loan_&&loan_possible;
+        if(loan_turn){
+            // Keep the demand cursor untouched during a borrowed turn.
+            // The next ordinary turn resumes exactly its round robin.
+            demanded_owners.swap(loan_ready);
+            g2e_turn_credit_.loan();
+            ++survey_reasons_["g2e4_loan_turns"];
+        }
+        const bool predictive_turn=loan_turn||(g2e_enabled_&&idle_slot&&
+            g2e_select_predictive(demanded_owners,revision));
         // G20.2 remains the publication authority: an unsaturated cold
         // owner retains its proof with ZERO periodic SDF work.
         if(!demanded_owners.empty() && r14_owner_region_turn(tick_,pending_capacity_full)){
@@ -2714,6 +2771,10 @@ public:
             auto& fair_cursor=predictive_turn?g2e_last_owner_:r14_last_pending_owner_;
             const auto turn=r14_fair_pending_turn(demanded_owners,fair_cursor);
             const Id bid=turn->first;
+            if((g2e_fair_loan_||g2e_profile_enabled_)&&!predictive_turn&&ordinary_demand){
+                g2e_turn_credit_.ordinary();
+                ++survey_reasons_["g2e4_ordinary_demand_turns"];
+            }
             ++survey_reasons_["r14_pending_owner_fair_turns"];
             if(g21_spill_resume_.contains(bid)){
                 g21_advance_spill_resume(bid,revision,sample);
@@ -7932,6 +7993,9 @@ private:
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
     bool g2e_enabled_=false,g2e_early_publication_=false,g2e_profile_enabled_=false;
+    bool g2e_fair_loan_=false;
+    G2eOwnerTurnCredit g2e_turn_credit_{};
+    std::uint64_t g2e_credit_revision_=0;
     G2eProfile g2e_profile_{};
     std::uint64_t g2e_profile_revision_=0;
     std::map<Id,unsigned> g2e_profile_owner_bits_;

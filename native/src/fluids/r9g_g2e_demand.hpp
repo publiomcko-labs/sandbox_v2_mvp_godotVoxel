@@ -8,6 +8,19 @@
 #include "rpl0_core.hpp"
 
 namespace sandbox::rpl {
+// Loan one existing ordinary owner turn after seven actual ordinary
+// demand turns. No extra owner work, no credit from idle ticks.
+// A mobile-region turn or protected recovery is never borrowed.
+struct G2eOwnerTurnCredit {
+    static constexpr unsigned required=7;
+    unsigned credit=0;
+    void reset(){credit=0;}
+    void ordinary(){if(credit<required)++credit;}
+    bool can_loan(bool demand,bool mobile_turn,bool protected_work,bool arrival)const{
+        return demand&&!mobile_turn&&!protected_work&&arrival&&credit==required;
+    }
+    void loan(){credit=0;}
+};
 struct G2eDemandWindow {
     static constexpr std::size_t window=4;
     static constexpr std::size_t max_turns=4;

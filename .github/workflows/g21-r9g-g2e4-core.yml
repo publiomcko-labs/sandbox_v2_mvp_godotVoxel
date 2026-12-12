@@ -1,0 +1,68 @@
+name: G21 R9-G2e4 bounded fair capacity scheduling Core focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2e4-core.yml'
+      - 'tests/focal/r9g_g2e4_fair_turns.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Concurrent owner turns and existing publication regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/focal/r9g_g2e4_fair_turns.cpp -o /tmp/g2e4
+          /tmp/g2e4 | tee g2e4-gcc.txt
+          grep -Fq R9G_G2E4_CORE_FAIR_LOAN_PASS g2e4-gcc.txt
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/focal/r9g_g2e2_early_capacity.cpp -o /tmp/g2e2
+          /tmp/g2e2 | tee g2e2-gcc.txt
+          grep -Fq R9G_G2E2_CORE_EARLY_PUBLICATION_PASS g2e2-gcc.txt
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/test_g20_capacity_runtime.cpp -o /tmp/capacity
+          /tmp/capacity | tee capacity-gcc.txt
+          grep -Fq G20_2_REAL_RUNTIME_DEMAND_OVERFLOW_PASS capacity-gcc.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2e4-core-gcc
+          path: |
+            g2e4-gcc.txt
+            g2e2-gcc.txt
+            capacity-gcc.txt
+  msvc:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Concurrent owner turns and existing publication regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\focal\r9g_g2e4_fair_turns.cpp /Fe:g2e4.exe
+          if($LASTEXITCODE -ne 0){throw 'G2e4 compile failed'}
+          & .\g2e4.exe | Tee-Object g2e4-msvc.txt
+          if($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath g2e4-msvc.txt -SimpleMatch -Quiet -Pattern 'R9G_G2E4_CORE_FAIR_LOAN_PASS')){throw 'G2e4 focal failed'}
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\focal\r9g_g2e2_early_capacity.cpp /Fe:g2e2.exe
+          if($LASTEXITCODE -ne 0){throw 'G2e2 compile failed'}
+          & .\g2e2.exe | Tee-Object g2e2-msvc.txt
+          if($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath g2e2-msvc.txt -SimpleMatch -Quiet -Pattern 'R9G_G2E2_CORE_EARLY_PUBLICATION_PASS')){throw 'G2e2 regression failed'}
+          cl /nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native\src tests\v3\test_g20_capacity_runtime.cpp /Fe:capacity.exe
+          if($LASTEXITCODE -ne 0){throw 'Capacity compile failed'}
+          & .\capacity.exe | Tee-Object capacity-msvc.txt
+          if($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath capacity-msvc.txt -SimpleMatch -Quiet -Pattern 'G20_2_REAL_RUNTIME_DEMAND_OVERFLOW_PASS')){throw 'Capacity regression failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2e4-core-msvc
+          path: |
+            g2e4-msvc.txt
+            g2e2-msvc.txt
+            capacity-msvc.txt
