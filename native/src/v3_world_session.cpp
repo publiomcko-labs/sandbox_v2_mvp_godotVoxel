@@ -764,6 +764,13 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         const bool g2b_on=g2b_flag&&g2b_flag[0]=='1'&&g2b_flag[1]==0;
         const bool g2b_profile_on=g2b_profile&&g2b_profile[0]=='1'&&g2b_profile[1]==0;
         state_->rpl->configure_g2b(g2b_on,g2b_profile_on);
+        const char* g2e_flag=std::getenv("R9G_G2E_PREFETCH");
+        const char* g2e_early_flag=std::getenv("R9G_G2E_EARLY_PUBLICATION");
+        const char* g2e_profile_flag=std::getenv("R9G_G2E_PROFILE");
+        const bool g2e_on=g2e_flag&&g2e_flag[0]=='1'&&g2e_flag[1]==0;
+        const bool g2e_early_on=g2e_on&&g2e_early_flag&&g2e_early_flag[0]=='1'&&g2e_early_flag[1]==0;
+        const bool g2e_profile_on=g2e_profile_flag&&g2e_profile_flag[0]=='1'&&g2e_profile_flag[1]==0;
+        state_->rpl->configure_g2e(g2e_on,g2e_early_on,g2e_profile_on);
         bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
@@ -786,7 +793,10 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                     double margin,std::uint64_t revision){
                 return probe.prove_free_sweep(parcel,from,to,margin,revision);
             };
+            const auto g2e_samples_before=probe.sample_count();
             state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
+            if(g2e_profile_on)
+                state_->rpl->g2e_record_native_sdf(probe.sample_count()-g2e_samples_before);
             state_->rpl_pending_ns-=tick_ns;
             ++ticks;
         }
@@ -898,6 +908,39 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
         d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
+        d["g2e_enabled"]=g2e_on;
+        d["g2e_early_enabled"]=g2e_early_on;
+        d["g2e_profile_enabled"]=g2e_profile_on;
+        if(g2e_profile_on){
+            const auto& p=state_->rpl->g2e_profile();
+            d["g2e_ticks_total"]=static_cast<int64_t>(p.ticks);
+            d["g2e_parcel_ticks_total"]=static_cast<int64_t>(p.parcel_ticks);
+            d["g2e_mobile_litre_ticks_total"]=static_cast<int64_t>(p.mobile_litre_ticks);
+            d["g2e_emitted_litres_total"]=static_cast<int64_t>(p.emitted_litres);
+            d["g2e_absorbed_litres_total"]=static_cast<int64_t>(p.absorbed_litres);
+            d["g2e_relay_litres_total"]=static_cast<int64_t>(p.relay_litres);
+            d["g2e_contact_limited_events_total"]=static_cast<int64_t>(p.contact_limited_events);
+            d["g2e_contact_residual_litres_total"]=static_cast<int64_t>(p.contact_residual_litres);
+            d["g2e_target_limited_events_total"]=static_cast<int64_t>(p.target_limited_events);
+            d["g2e_target_residual_litres_total"]=static_cast<int64_t>(p.target_residual_litres);
+            d["g2e_ready_owner_ticks_total"]=static_cast<int64_t>(p.ready_owner_ticks);
+            d["g2e_idle_owner_ticks_total"]=static_cast<int64_t>(p.idle_owner_ticks);
+            d["g2e_idle_arrival_owner_ticks_total"]=static_cast<int64_t>(p.idle_arrival_owner_ticks);
+            d["g2e_matched_owner_revisions_total"]=static_cast<int64_t>(p.matched_owner_revisions);
+            d["g2e_predictive_turns_total"]=static_cast<int64_t>(p.predictive_turns);
+            d["g2e_private_bands_total"]=static_cast<int64_t>(p.private_bands);
+            d["g2e_early_eligible_total"]=static_cast<int64_t>(p.early_eligible);
+            d["g2e_early_deferred_total"]=static_cast<int64_t>(p.early_deferred);
+            d["g2e_early_publications_total"]=static_cast<int64_t>(p.early_publications);
+            d["g2e_added_capacity_litres_total"]=static_cast<int64_t>(p.added_capacity_litres);
+            d["g2e_prior_headroom_litres_total"]=static_cast<int64_t>(p.prior_headroom_litres);
+            d["g2e_owner_sdf_calls_total"]=static_cast<int64_t>(p.owner_sdf_calls);
+            d["g2e_native_sdf_calls_total"]=static_cast<int64_t>(p.native_sdf_calls);
+            d["g2e_motion_ms_total"]=p.motion_ms;
+            d["g2e_step_ms_total"]=p.step_ms;
+            d["g2e_owner_turn_ms_total"]=p.owner_turn_ms;
+            d["g2e_intake_ms_total"]=p.intake_ms;
+        }
         d["g2b_enabled"]=g2b_on;
         d["g2b_profile_enabled"]=g2b_profile_on;
         if(g2b_profile_on){

@@ -1395,10 +1395,44 @@ public:
             motion_ms+=report.motion_ms;consolidate_ms+=report.consolidate_ms;
         }
     };
-    void configure_g2e(bool enabled,bool early_publication=false){
+    struct G2eProfile {
+        std::uint64_t ticks=0;
+        std::uint64_t parcel_ticks=0;
+        std::uint64_t mobile_litre_ticks=0;
+        std::uint64_t emitted_litres=0;
+        std::uint64_t absorbed_litres=0;
+        std::uint64_t relay_litres=0;
+        std::uint64_t contact_limited_events=0;
+        std::uint64_t contact_residual_litres=0;
+        std::uint64_t target_limited_events=0;
+        std::uint64_t target_residual_litres=0;
+        std::uint64_t ready_owner_ticks=0;
+        std::uint64_t idle_owner_ticks=0;
+        std::uint64_t idle_arrival_owner_ticks=0;
+        std::uint64_t matched_owner_revisions=0;
+        std::uint64_t predictive_turns=0;
+        std::uint64_t private_bands=0;
+        std::uint64_t early_eligible=0;
+        std::uint64_t early_deferred=0;
+        std::uint64_t early_publications=0;
+        std::uint64_t added_capacity_litres=0;
+        std::uint64_t prior_headroom_litres=0;
+        std::uint64_t owner_sdf_calls=0;
+        std::uint64_t native_sdf_calls=0;
+        double motion_ms=0;
+        double step_ms=0;
+        double owner_turn_ms=0;
+        double intake_ms=0;
+    };
+    void configure_g2e(bool enabled,bool early_publication=false,bool profile=false){
         g2e_enabled_=enabled;
         g2e_early_publication_=enabled&&early_publication;
-        if(!enabled){g2e_windows_.clear();g2e_last_owner_.reset();}
+        g2e_profile_enabled_=profile;
+        if(!enabled&&!profile){g2e_windows_.clear();g2e_last_owner_.reset();}
+    }
+    const G2eProfile& g2e_profile()const{return g2e_profile_;}
+    void g2e_record_native_sdf(std::uint64_t calls){
+        if(g2e_profile_enabled_)g2e_profile_.native_sdf_calls+=calls;
     }
     void configure_g2b(bool enabled,bool profile=false){
         g2b_enabled_=enabled;g2b_profile_enabled_=profile;
@@ -1790,6 +1824,10 @@ public:
         relay_geometry_cache_.reset_if_revision(revision);
         relay_geometry_cache_.reset_step_metrics();
         Rpl2Report result;
+        if(g2e_profile_enabled_&&g2e_profile_revision_!=revision){
+            g2e_profile_revision_=revision;
+            g2e_profile_owner_bits_.clear();
+        }
         refresh_openings(revision,sample);
         remap_one_dirty_basin(revision,sample,result);
         g21_refresh_downstream(revision,sample);
@@ -2146,8 +2184,22 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07))
                     continue;
-                const Litres intake=core_.absorb_at(parcel_index,bid,
-                    std::max<Litres>(0,limit-receiver.litres));
+                const Litres available=std::max<Litres>(0,limit-receiver.litres);
+                // This point is AFTER actual 3D contact proof. Count a
+                // capacity-limited owner/parcel attempt, not a unique ID,
+                // final rejected volume or litres lost. Relay or another
+                // receiver may accept the remainder later in this tick.
+                if(g2e_profile_enabled_&&!internal&&!topology_internal&&parcel.litres>available){
+                    ++g2e_profile_.contact_limited_events;
+                    const auto residual=static_cast<std::uint64_t>(parcel.litres-available);
+                    g2e_profile_.contact_residual_litres+=residual;
+                    if(g2e_owner_eligible(bid,revision)){
+                        ++g2e_profile_.target_limited_events;
+                        g2e_profile_.target_residual_litres+=residual;
+                        g2e_profile_mark(bid,1);
+                    }
+                }
+                const Litres intake=core_.absorb_at(parcel_index,bid,available);
                 update_relay_index(parcel,parcel_index,intake);
                 if(intake>0){
                     ++result.absorbed;
@@ -2633,8 +2685,27 @@ public:
         }
         // G2e1 only borrows an existing idle geometry turn. Never take
         // a turn from saturated owners, resume work or a mobile region.
-        const bool predictive_turn=g2e_enabled_&&!pending_capacity_full&&
-            demanded_owners.empty()&&!selected_region&&tick_%4==0&&
+        const bool idle_slot=!pending_capacity_full&&demanded_owners.empty()&&
+            !selected_region&&tick_%4==0;
+        // OFF profiling shadows selection without changing the scheduler.
+        // Match real capacity pressure and idle/current-arrival opportunity
+        // by owner ID and terrain revision, not unrelated global totals.
+        if(g2e_profile_enabled_){
+            std::map<Id,int> ready;
+            g2e_select_predictive(ready,revision);
+            g2e_profile_.ready_owner_ticks+=ready.size();
+            if(idle_slot){
+                g2e_profile_.idle_owner_ticks+=ready.size();
+                for(const auto& [id,weight]:ready){
+                    (void)weight;
+                    if(core_.reservoir(id).litres>g2e_windows_.at(id).last_litres){
+                        ++g2e_profile_.idle_arrival_owner_ticks;
+                        g2e_profile_mark(id,2);
+                    }
+                }
+            }
+        }
+        const bool predictive_turn=g2e_enabled_&&idle_slot&&
             g2e_select_predictive(demanded_owners,revision);
         // G20.2 remains the publication authority: an unsaturated cold
         // owner retains its proof with ZERO periodic SDF work.
@@ -2791,8 +2862,11 @@ public:
                     progress.owner_union_target?progress.owner_union_target->owner:Id{},
                     geom.independent_owner_growth);
             };
+            const auto queries_before=r14_shared_cache_.queries();
             auto survey=progress.tracked(basin.anchor+Vec3{0,.008,0},nullptr,revision,sample,r14_shared_cache_,
                 std::numeric_limits<double>::quiet_NaN(),&owners);
+            if(g2e_profile_enabled_)
+                g2e_profile_.owner_sdf_calls+=r14_shared_cache_.queries()-queries_before;
             // The accepted crest limits incoming water while its mouth
             // is still being proved. The geometry cursor remains live.
             // A terminal but not yet published proof must also hold the
@@ -3452,16 +3526,45 @@ public:
         result.relay_geometry_proof_ms=relay_geometry_cache_.proof_ms();
         result.relay_external_lookup_ms=relay_geometry_cache_.external_lookup_ms();
         result.relay_external_proof_ms=relay_geometry_cache_.external_proof_ms();
-        if(g2e_enabled_)g2e_observe_capacity(revision,dt);
+        if(g2e_enabled_||g2e_profile_enabled_)g2e_observe_capacity(revision,dt);
+        if(g2e_profile_enabled_){
+            auto& p=g2e_profile_;
+            ++p.ticks;p.parcel_ticks+=core_.parcels().size();
+            for(const auto& parcel:core_.parcels())
+                p.mobile_litre_ticks+=static_cast<std::uint64_t>(parcel.litres);
+            p.emitted_litres+=static_cast<std::uint64_t>(result.motion.emission.emitted_litres);
+            p.absorbed_litres+=static_cast<std::uint64_t>(result.absorbed_litres);
+            p.relay_litres+=static_cast<std::uint64_t>(result.relayed_litres);
+            p.motion_ms+=result.motion_ms;p.owner_turn_ms+=result.owner_turn_ms;
+            p.intake_ms+=result.intake_contact_ms;
+            auto total=[&](const char* key){
+                const auto it=survey_reasons_.find(key);
+                return it==survey_reasons_.end()?std::uint64_t{0}:it->second;
+            };
+            p.predictive_turns=total("g2e_predictive_turn");
+            p.private_bands=total("g2e_private_band_ready");
+            p.early_eligible=total("g2e_early_publication_eligible");
+            p.early_deferred=total("g2e_early_publication_deferred");
+            p.early_publications=total("g2e_early_publication_committed");
+            p.added_capacity_litres=total("g2e_early_capacity_added_litres");
+            p.prior_headroom_litres=total("g2e_early_headroom_litres");
+        }
         if(g2b_profile_enabled_)
             g2b_profile_.observe(result,core_.parcels(),motion_,
                                  confirmed_departure_,revision,schedule_consolidate);
         result.total_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-started).count();
         if(g2b_profile_enabled_)g2b_profile_.step_ms+=result.total_ms;
+        if(g2e_profile_enabled_)g2e_profile_.step_ms+=result.total_ms;
         return result;
     }
 private:
+    void g2e_profile_mark(const Id& id,unsigned bit){
+        auto& bits=g2e_profile_owner_bits_[id];
+        const unsigned before=bits;
+        bits|=bit;
+        if(before!=3u&&bits==3u)++g2e_profile_.matched_owner_revisions;
+    }
     // Only ordinary independent retained prefixes; no joint recovery,
     // virtual partitions, known controls, pending crest or dirty owners.
     bool g2e_owner_eligible(const Id& id,std::uint64_t rev)const{
@@ -7828,7 +7931,10 @@ private:
     std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
-    bool g2e_enabled_=false,g2e_early_publication_=false;
+    bool g2e_enabled_=false,g2e_early_publication_=false,g2e_profile_enabled_=false;
+    G2eProfile g2e_profile_{};
+    std::uint64_t g2e_profile_revision_=0;
+    std::map<Id,unsigned> g2e_profile_owner_bits_;
     std::map<Id,G2eDemandWindow> g2e_windows_;
     std::optional<Id> g2e_last_owner_;
     std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
