@@ -39,3 +39,9 @@ Documentar resultados no handoff e neste plano. G2e-5 só após disposição do 
 - Qualificação: build frio, quente, incremento first-party por comentário temporário, contagem de compilações/bindings/links, logs e tempos; contratos de identidade e checker-only. Sem resultados medidos até Actions concluírem. Ainda é necessária revisão de cobertura de invalidadores, persistência em runs distintos e integração da coleta física, sem repetir Human37. Nenhuma alteração de serviço Windows necessária prevista.
 
 Disposição: CI_OPT1_IMPLEMENTATION_CANDIDATE_PENDING_VALIDATION. G2e-5 bloqueada até aprovação do orquestrador.
+
+### Rodadas e interface de estágios
+
+- Action 49028406362 checker archival SUCCESS, job 150806330880, artefato 16639539150, digest API SHA256 `fcb0413448059b3c91571542a52277a190474ca8620b4d20e736bc41d7050120`; checker exato preservou INSUFFICIENT_BASELINE_OPPORTUNITY em ambos os modos, build/simulação NOT_RUN. Contratos Python e impacto SUCCESS no job 150806331031.
+- Action 49028406415 Native job 150806368796 FAIL instrumental antes de build por Git dubious ownership (rev-parse HEAD exit 128). Corrigido no commit `28ce7a82d754d0fb23b4ceeab06fbc2a09d2bc3d` com safe.directory restrito ao comando e caminho exatos; sem config global. Nova Action Native 49028607446, checker histórico não repetido. Parser da primeira rodada NOT_RUN.
+- Interface de referência `g21-ci-opt1-g2e3-stages.yml` (somente dispatch/workflow_call, nunca push): collect consome artefato Native autenticado, exige parser PASS e SHA exato, executa agenda G2e3 original e sela metadata/logs; evaluate consome ZIP e reexecuta checker exato em host Ubuntu, preservando exit 2/FAIL e sem compilar/simular. Não executar coleta G2e3 nesta intervenção. Interface de coleta nova não qualificada fisicamente; G2e-5 continua bloqueada e não deve ser implementada como parte desta intervenção.
