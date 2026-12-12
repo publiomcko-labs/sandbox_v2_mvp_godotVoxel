@@ -6,3 +6,20 @@ Base `05a7004434ef3b85dfd9a792db8b7188cb2c0e07`. G1 R9-F: 214 de 512 parcelas <=
 
 Fixture analítica chama scheduler real via friend, nascimentos com débitos RPL0 reais e poses/estado/departure controlados somente no teste: 64/128/512, pares grandes inviáveis competindo com pares 5L e 20L, exige baseline sem merges, ON libera slots limitados, diminui coorte <=5L, turno normal serve par 20L, ledger e volume intactos. Adversariais origem/hops/witness/departure/revisão/split lineage, UNKNOWN/SOLID e retry positivo sem transferir status, cabeça e momento conservados. Não representa saída/departure real, ganho de CPU/FPS ou prova de fairness para todos os mundos. Hosted GCC/MSVC focal + R14; sem compilação Native/Human37 nesta etapa. Status G2B1_CORE_CANDIDATE_PENDING. Próximo G2b-2 só após testes: integração opt-in e perfil de nascimentos diretos/relay/split/merge, volume de coortes e tempo de residência com métricas auditáveis; avaliar vazão e equivalência de recibos nos 143 edits. G2c/d suspensas; pin/launcher/DFL5 intactos, R9-F 47L/5L/512 FAIL.
 
+
+## G21.1-R9-G2b-1 — focal Core scheduler PASS, integração Native pendente (2026-12-11)
+
+Implementação `278814fa10cde65f15dd6bf7025264f7a30d2c5a`, fixture corrigida `aaf9199509f6ca257f42469141733473f672517d`. Primeiro Action 48905796685 FAIL por erro instrumental (fixture não registrava abertura antes do débito); corrigido com add_opening, sem alterar solver ou critérios. [Action 48905829921](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/48905829921) **SUCCESS** GCC 150408367961 e MSVC 150408367515, ambos produziram resultados idênticos e R14 original PASS 200L. Artefatos GCC 16585707509 digest API `ddc9befa0797fe925647cae3f5ca46331ff3b9e66035ed3af7d6e64dfc1ff8a0`, MSVC 16586910792 `96b4d0bf864238e962108a7466f145fd22bcee43931fcef2559400ad971a2e73`; conferidos logs/metadados, não bytes ZIP.
+
+| Parcelas iniciais | Tentativas OFF | Merges OFF | Merges ON (1º turno) | Pequenas <=5L antes→depois | Filtro volume no 2º turno ON |
+|---:|---:|---:|---:|---:|---:|
+|64|24|0|6|12→0|25|
+|128|24|0|6|76→64|25|
+|512|88|0|20|330→290|90|
+
+1º turno libera 6/6/20 slots, exatamente duas parcelas 5L tornam-se uma 10L por merge; não confundir redução da coorte com redução total. Ex.: 512→492 total (-3,91%), 330→290 <=5L (-12,12%). Turno normal independente também fundiu par 20L, sem exceder orçamento, ledger exato. Nove adversariais (hops, origem relay/opening/owner, witness, departure misto, revisão e split lineage), UNKNOWN/SOLID recusados sem perda, retry Free positivo, volume 10L, cabeça/momento e recibo do sobrevivente preservados. Fixture usa débitos reais Core, mas poses/apoio/recibos sintéticos, pressão deliberadamente adversa ao baseline, SDF analítico, não demonstra frequência real nem aceleração. Prioridade é por primeiro proprietário/ordem na célula, não garantia de sempre escolher dois pequenos entre todos os vizinhos; turno normal alternado, sem prova universal de ausência de starvation. Nenhum aumento de quantum, limite global, criação de buffer ou mudança de absorção. Flag Core OFF por padrão, sem Native.
+
+Regressões automáticas do runtime 278814f: R14 48905796564 SUCCESS; RPL1 48905796590 em execução; G2a 48905796573, estrutural 48905796593 e consolidada 48905796679 queued na consulta. Rerun integrado do G2c2 48893449734/150405373671 ainda IN_PROGRESS, outros seis jobs SUCCESS. Não afirmar regressão completa. Sem recompilação Native nesta rodada.
+
+**Estado:** `G2B1_CORE_FOCAL_PASS_WITH_LIMITATIONS / G2B_NATIVE_NOT_INTEGRATED`. Próximo G2b-2: verificar regressões pendentes; integrar flag independente e perfil cumulativo de coortes <=5/6–20/>20L, emissões/growth/relay/splits/merges, filtro volume/proveniência e recibos; comparar carga móvel, throughput, massa, tempo Motion/Step e consolidação nos 143 edits, uma compilação candidata e par OFF/ON, sem reabrir G2c/d nem repetir Human37. Se redução de partículas reais não demonstrada, não promover. G2a/d/c OFF, R9-F 47L/5L/512 FAIL, pin/launcher/DFL5 intocados.
+
