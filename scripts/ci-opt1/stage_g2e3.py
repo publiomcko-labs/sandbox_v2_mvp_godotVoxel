@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from native import ENGINE, DLL, SCHEMA, digest, file_map, git, require, sha, source_files, write_json
-from evidence import archive, read_one
+from evidence import archive, read_one, gh
 
 CHECKER = "scripts/g21-r9g-g2e3/check.py"
 HARNESS = "scripts/g21-r9g-g2e3/native_pair.gd"
@@ -33,6 +33,9 @@ def seal(root):
 
 def evaluate(args):
     z = archive(args.artifact, args.run, args.publisher, args.digest)
+    jobs = json.loads(gh("/repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + str(args.run) + "/jobs"))["jobs"]
+    for required in ("core-preflight", "collect"):
+        require(any(j["name"].split(" / ")[-1] == required and j["conclusion"] == "success" for j in jobs), "missing successful " + required)
     rec = json.loads(read_one(z, "collection-receipt.json"))
     require(rec["schema"] == "ci-opt1-g2e3-collection-v1" and rec["source_sha"] == args.publisher,
             "collection source mismatch")
