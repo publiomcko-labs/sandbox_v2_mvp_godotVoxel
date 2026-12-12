@@ -1,3 +1,5 @@
 {
-  "mode": "initialize"
+  "mode": "verify",
+  "previous_run": 49031057972,
+  "previous_sha": "7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc"
 }
