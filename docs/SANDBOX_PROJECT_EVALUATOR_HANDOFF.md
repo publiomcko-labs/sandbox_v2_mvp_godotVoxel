@@ -1,3 +1,30 @@
+## G21.1-R9-G2e-3 — Native OFF físico PASS; ausência de oportunidade, ON não executado (2026-12-12)
+
+Runtime/harness `376990e93f67b3db49f525d21582ca6b19198f1a`. [Action 49003086886](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49003086886) FAIL `INSUFFICIENT_BASELINE_OPPORTUNITY`, preflight 150724222870 SUCCESS, Native 150724864220 build/parser/execução OFF/artefatos SUCCESS, screen não encontrou oportunidade e emitiu G2E3_NO_BASELINE_OPPORTUNITY_SKIP_ON. Exit 1 PowerShell encerra step após skip previsto, não crash/erro de compilação nem FAIL comparativo de desempenho. Regressões no momento da inspeção: 49003086844 queued/pending; 49003086852 queued/pending; 49003086886 completed/failure. Artefato DLL candidata não qualificada 16630223058 digest API `0a6817c3a7478674ef9c8d1ab3ec82f7efde27abf02b9a01d347005edfab6789` (bytes ZIP build não verificados); DLL `CEC91BDF32B5AB4081B34F250A564F9C55EA290073E55FBCA3673FB82410339D`, engine `4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3`. OFF artifact 16630004993, ZIP SHA256 `8f0d4a9b0c71647c04b207fa73debc753b8965d37a31eaa423da5c84c71f92eb` recalculado, CRC PASS, 4 membros. Metadata/screen reconciliados: 143 edits,140 efetivos, 4 bocas naturais, 90s simulados pós-edits, 84 observações pós-edits, 227/227 ledger exato, massa 26.383.346L, final 47.948L móvel, 7 basins, pico 215 parcelas. Somente OFF; nenhum resultado ON.
+
+| Métrica cumulativa | Global (3107 ticks) | Pós-edits amostrado (1785 ticks) |
+|---|---:|---:|
+| Contato limitado por admissão (eventos) |120311|115797|
+| Residual de contato (litros-tentativas) |33035197|30528234|
+| Subconjunto target elegível (eventos) |68107|64018|
+| Residual target (litros-tentativas) |16108758|13837292|
+| Ready owner-ticks |15|15|
+| Idle owner-ticks |0|0|
+| Idle/current-arrival owner-ticks |0|0|
+| Match owner/revision |0|0|
+| Parcelas médias |124,56|136,80|
+| Litros móveis médios |27721,35|27687,02|
+| Emissão L/tick |69,57|79,72|
+| Absorção L/tick |54,53|82,74|
+| Motion ms/tick |35,99|38,31|
+| Step ms/tick |41,57|47,19|
+| Owner turn ms/tick |1,03|1,72|
+| Intake ms/tick |0,44|0,73|
+
+Contadores de pressão são tentativas após contato positivo, antes de relay; residual não é estoque nem perda, IDs podem repetir. Ready é exposição de owner-ticks, não 15 owners distintos. 100% das 15 exposições ready não coincidiram com o slot ocioso exigido; não se sabe qual cláusula bloqueou cada uma (tick%4, pending_capacity_full, região móvel, demandada). A previsão também foi rara; não atribuir toda pressão à falta de slot nem supor que todas as 68.107 tentativas seriam evitáveis. Final basin:1 119540/119540L PENDING_G20_BRACKET, basin:3 18589/20099L PENDING_G20_DEMAND e basin:6 160/224L PENDING_G20_DEMAND, demais quatro SPILL_CERTIFIED. Sem prova de trajetória comparativa, publicação antecipada real ou ganho FPS. Guardas Core G2e1/2 não rebaixadas.
+
+**Disposição:** `G2E1_CORE_PASS / G2E2_CORE_PASS / G2E3_NATIVE_OFF_PHYSICAL_PASS / INSUFFICIENT_BASELINE_OPPORTUNITY / G2E_NATIVE_NOT_QUALIFIED`. Manter OFF. Nova hipótese material G2e-4: decompor os vetos do scheduler e duração de previsão/pressão por owner; testar antecipação usando fração limitada de turnos ordinários (não acrescentar orçamento, preservar turno mínimo de região móvel e prioridade/fairness dos saturados), com critérios pré-declarados, incluindo fluxo interrompido, múltiplos owners, UNKNOWN e edição, sem alterar publicação estrita G2e2. Primeiro focal Core com saturação concorrente; avaliar ajuste de janela somente após evidência de latência, não simplesmente relaxar guardas. Se não houver oportunidade/benefício seguro, encerrar frente sem promoção e avançar G2f. Não repetir OFF/ON idêntico nem recompilar para revisar artefato. G2a/b/c/d/e OFF, R9-F 47L/5L/512 FAIL, pin/launcher/DFL5 intactos.
+
 ## G21.1-R9-G2e-3 — integração Native e triagem de oportunidade real (2026-12-12)
 
 Base `2ed486a20639939218f0bcbf042fe660cb44c4be`; G2e2 Core PASS. Flags `R9G_G2E_PREFETCH`, `R9G_G2E_EARLY_PUBLICATION`, `R9G_G2E_PROFILE` independentes, default OFF; early depende de prefetch. Perfil cumulativo independente em OFF/ON; shadow windows e seleção OFF não alteram física. Pressão por capacidade contada APÓS contato 3D positivo, residual antes do relay, por tentativa owner/parcel (não IDs únicos nem perda de água). Subconjunto target elegível G2e1, oportunidade preditiva idle com chegada no tick, interseção por ID+revisão (não prova faixa publicável). Exposição parcel-ticks e litre-ticks, emissão/absorção/relay, consultas tracked owner e Native sample calls, tempos motion/step/owner/intake, commits e capacidade/folga. Sem alteração das guardas G2e2. Uma compilação candidata, DLL/engine hash; OFF primeiro, mesma agenda 143 edits já usada mas extensão pós-edits 90s para detectar pressão persistente. Somente roda ON se OFF tiver pressão target pós-edits e match de owner/revisão com oportunidade idle/current arrival. Se ausente, FAIL INSUFFICIENT_BASELINE_OPPORTUNITY com evidência OFF, não desperdiçar par nem relaxar guardas. Se oportunidade positiva, mesma DLL e agenda ON, gate físico/identidade/ledger, redução estrita pressão target, residual, carga móvel por tick e step global e pós-edits, emissão/absorção sem redução, publicação real. Uma dupla observacional; não alegar ganho estatístico nem substituição Human37. Profile OFF default, G2a/b/c/d OFF. Relatório consolidado: docs/diagnostics/G21_R9G_PROGRESS_20261212.md. G2E3_NATIVE_PENDING. Pin/launcher/DFL5 intactos.
