@@ -1346,7 +1346,58 @@ public:
         std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;
         double elapsed_ms=0;
     };
-    void configure_g2b(bool enabled){g2b_enabled_=enabled;}
+    struct G2bProfile {
+        std::uint64_t ticks=0,scheduled=0,priority_turns=0,normal_turns=0;
+        std::uint64_t parcel_ticks=0,small_ticks=0,medium_ticks=0,large_ticks=0;
+        std::uint64_t small_litre_ticks=0,medium_litre_ticks=0,large_litre_ticks=0;
+        std::uint64_t relay_parcel_ticks=0,relay_small_ticks=0,eligible_small_ticks=0;
+        std::uint64_t direct_births=0,emitted_litres=0,grown_litres=0;
+        std::uint64_t relay_events=0,relay_litres=0,remap_litres=0,absorbed_litres=0;
+        std::uint64_t attempts=0,merges=0,splits=0,small_pair_merges=0;
+        std::uint64_t volume_rejected=0,provenance_rejected=0;
+        double motion_ms=0,consolidate_ms=0,step_ms=0;
+        void observe(const Rpl2Report& report,const std::vector<Parcel>& parcels,
+                     const MotionCore& motion,const std::set<std::uint64_t>& departed,
+                     std::uint64_t rev,bool scheduled_now){
+            ++ticks;
+            if(scheduled_now){
+                ++scheduled;
+                if(report.g2b_priority_turn)++priority_turns;else ++normal_turns;
+            }
+            parcel_ticks+=parcels.size();
+            for(const auto& p:parcels){
+                const auto v=static_cast<std::uint64_t>(p.litres);
+                if(p.litres<=5){
+                    ++small_ticks;small_litre_ticks+=v;
+                    if(p.relay_hops>0)++relay_small_ticks;
+                    const auto st=motion.states().find(p.id);
+                    if(p.terrain_revision==rev&&departed.contains(p.id)&&
+                       st!=motion.states().end()&&st->second.supported&&
+                       (st->second.phase==MotionPhase::Active||
+                        st->second.phase==MotionPhase::SettlingCandidate))
+                        ++eligible_small_ticks;
+                }else if(p.litres<=20){++medium_ticks;medium_litre_ticks+=v;}
+                else{++large_ticks;large_litre_ticks+=v;}
+                if(p.relay_hops>0)++relay_parcel_ticks;
+            }
+            direct_births+=report.motion.emission.parcels_spawned;
+            emitted_litres+=static_cast<std::uint64_t>(report.motion.emission.emitted_litres);
+            grown_litres+=static_cast<std::uint64_t>(report.motion.emission.stream_grown_litres);
+            relay_events+=report.relayed;
+            relay_litres+=static_cast<std::uint64_t>(report.relayed_litres);
+            remap_litres+=static_cast<std::uint64_t>(report.topology_remap_litres);
+            absorbed_litres+=static_cast<std::uint64_t>(report.absorbed_litres);
+            attempts+=report.coalesce_attempts;merges+=report.coalesced;
+            splits+=report.subdivided;small_pair_merges+=report.g2b_small_pair_merges;
+            volume_rejected+=report.g2b_volume_rejected;
+            provenance_rejected+=report.g2b_provenance_rejected;
+            motion_ms+=report.motion_ms;consolidate_ms+=report.consolidate_ms;
+        }
+    };
+    void configure_g2b(bool enabled,bool profile=false){
+        g2b_enabled_=enabled;g2b_profile_enabled_=profile;
+    }
+    const G2bProfile& g2b_profile()const{return g2b_profile_;}
     void configure_g2c(bool optimize,bool profile){
         motion_.enable_g2c_lazy_merge_bridge(optimize);
         motion_.enable_g2c_merge_profile(profile);
@@ -3342,8 +3393,12 @@ public:
         result.relay_geometry_proof_ms=relay_geometry_cache_.proof_ms();
         result.relay_external_lookup_ms=relay_geometry_cache_.external_lookup_ms();
         result.relay_external_proof_ms=relay_geometry_cache_.external_proof_ms();
+        if(g2b_profile_enabled_)
+            g2b_profile_.observe(result,core_.parcels(),motion_,
+                                 confirmed_departure_,revision,schedule_consolidate);
         result.total_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-started).count();
+        if(g2b_profile_enabled_)g2b_profile_.step_ms+=result.total_ms;
         return result;
     }
 private:
@@ -4267,9 +4322,10 @@ private:
                                     consumed.insert(first);
                                     consumed.insert(second);
                                     ++report.coalesced;
+                                    if((g2b_enabled_||g2b_profile_enabled_)&&
+                                       p.litres<=5&&q.litres<=5)
+                                        ++report.g2b_small_pair_merges;
                                     if(g2b_enabled_){
-                                        if(p.litres<=5&&q.litres<=5)
-                                            ++report.g2b_small_pair_merges;
                                         // Both parents either had independently
                                         // confirmed departure or neither did.
                                         // Retain the surviving owner's status.
@@ -7666,6 +7722,8 @@ private:
     r14::BedProof last_temporal_bed_;
     bool g2c_profile_enabled_=false;
     G2cConsolidateProfile g2c_consolidate_profile_{};
+    bool g2b_profile_enabled_=false;
+    G2bProfile g2b_profile_{};
     bool g2b_enabled_=false,g2b_next_small_turn_=true;
     std::uint64_t g2b_small_round_robin_=0;
     std::uint64_t coalesce_round_robin_=0;

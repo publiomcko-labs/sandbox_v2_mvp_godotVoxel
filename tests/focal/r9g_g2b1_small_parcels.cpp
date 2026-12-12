@@ -133,6 +133,15 @@ struct G21RuntimeFixture {
         must(!a.coalesced&&!b.coalesced&&parcels(w).size()==2,"unknown/solid authorized merge");
         w.consolidate_local(7,air,c);
         must(c.coalesced==1&&parcels(w).size()==1,"retry starved");
+        w.configure_g2b(true,true);
+        // Unit-check the same profile accumulator used at the end of
+        // every real integrated step, including its exact cohort units.
+        ReservoirSystem::G2bProfile profile;
+        profile.observe(c,w.core_.parcels(),w.motion_,w.confirmed_departure_,7,true);
+        must(profile.ticks==1&&profile.scheduled==1&&profile.priority_turns==1&&
+             profile.parcel_ticks==1&&profile.small_ticks==0&&profile.medium_ticks==1&&
+             profile.medium_litre_ticks==10&&profile.merges==1&&profile.small_pair_merges==1&&
+             profile.attempts==1&&profile.direct_births==0,"G2b profile accounting");
         const auto& p=parcels(w).front();
         const auto v=4*pi*p.half_axes_m.x*p.half_axes_m.y*p.half_axes_m.z/3;
         must(p.id==first&&p.litres==10&&std::abs(v-.01)<1e-12&&

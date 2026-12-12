@@ -759,6 +759,11 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         const bool g2c_profile_on=g2c_profile && g2c_profile[0]=='1' &&
             g2c_profile[1]==0;
         state_->rpl->configure_g2c(g2c_on,g2c_profile_on);
+        const char* g2b_flag=std::getenv("R9G_G2B_SMALL_PARCELS");
+        const char* g2b_profile=std::getenv("R9G_G2B_PROFILE");
+        const bool g2b_on=g2b_flag&&g2b_flag[0]=='1'&&g2b_flag[1]==0;
+        const bool g2b_profile_on=g2b_profile&&g2b_profile[0]=='1'&&g2b_profile[1]==0;
+        state_->rpl->configure_g2b(g2b_on,g2b_profile_on);
         bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
@@ -893,6 +898,41 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
         d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
+        d["g2b_enabled"]=g2b_on;
+        d["g2b_profile_enabled"]=g2b_profile_on;
+        if(g2b_profile_on){
+            const auto& p=state_->rpl->g2b_profile();
+            d["g2b_ticks_total"]=static_cast<int64_t>(p.ticks);
+            d["g2b_scheduled_total"]=static_cast<int64_t>(p.scheduled);
+            d["g2b_priority_turns_total"]=static_cast<int64_t>(p.priority_turns);
+            d["g2b_normal_turns_total"]=static_cast<int64_t>(p.normal_turns);
+            d["g2b_parcel_ticks_total"]=static_cast<int64_t>(p.parcel_ticks);
+            d["g2b_small_ticks_total"]=static_cast<int64_t>(p.small_ticks);
+            d["g2b_medium_ticks_total"]=static_cast<int64_t>(p.medium_ticks);
+            d["g2b_large_ticks_total"]=static_cast<int64_t>(p.large_ticks);
+            d["g2b_small_litre_ticks_total"]=static_cast<int64_t>(p.small_litre_ticks);
+            d["g2b_medium_litre_ticks_total"]=static_cast<int64_t>(p.medium_litre_ticks);
+            d["g2b_large_litre_ticks_total"]=static_cast<int64_t>(p.large_litre_ticks);
+            d["g2b_relay_parcel_ticks_total"]=static_cast<int64_t>(p.relay_parcel_ticks);
+            d["g2b_relay_small_ticks_total"]=static_cast<int64_t>(p.relay_small_ticks);
+            d["g2b_eligible_small_ticks_total"]=static_cast<int64_t>(p.eligible_small_ticks);
+            d["g2b_direct_births_total"]=static_cast<int64_t>(p.direct_births);
+            d["g2b_emitted_litres_total"]=static_cast<int64_t>(p.emitted_litres);
+            d["g2b_grown_litres_total"]=static_cast<int64_t>(p.grown_litres);
+            d["g2b_relay_events_total"]=static_cast<int64_t>(p.relay_events);
+            d["g2b_relay_litres_total"]=static_cast<int64_t>(p.relay_litres);
+            d["g2b_remap_litres_total"]=static_cast<int64_t>(p.remap_litres);
+            d["g2b_absorbed_litres_total"]=static_cast<int64_t>(p.absorbed_litres);
+            d["g2b_attempts_total"]=static_cast<int64_t>(p.attempts);
+            d["g2b_merges_total"]=static_cast<int64_t>(p.merges);
+            d["g2b_splits_total"]=static_cast<int64_t>(p.splits);
+            d["g2b_small_pair_merges_total"]=static_cast<int64_t>(p.small_pair_merges);
+            d["g2b_volume_rejected_total"]=static_cast<int64_t>(p.volume_rejected);
+            d["g2b_provenance_rejected_total"]=static_cast<int64_t>(p.provenance_rejected);
+            d["g2b_motion_ms_total"]=p.motion_ms;
+            d["g2b_consolidate_ms_total"]=p.consolidate_ms;
+            d["g2b_step_ms_total"]=p.step_ms;
+        }
         d["g2c_enabled"]=g2c_on;
         d["g2c_profile_enabled"]=g2c_profile_on;
         if(g2c_profile_on){
