@@ -45,7 +45,7 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args])
+    return subprocess.check_output(["git", "-c", "safe.directory=" + Path(root).resolve().as_posix(), "-C", str(root), *args])
 
 def source_files(root, revision):
     raw = git(root, "archive", "--format=zip", revision, *INPUTS)
