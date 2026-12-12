@@ -1,10 +1,5 @@
 name: G21 R9-G2c2 Native coalescence pair
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/g21-r9g-g2c2-native.yml'
-      - 'scripts/g21-r9g-g2c2/**'
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,33 @@
+name: G21 CI-OPT-1 checker-only archival evidence
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-ci-opt1-evidence.yml'
+      - 'scripts/ci-opt1/evidence.py'
+      - 'scripts/ci-opt1/impact.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify immutable artifacts and re-evaluate only the historical checker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci-opt1/impact.py --selftest
+          python3 scripts/ci-opt1/evidence.py historical
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt1-archival-checker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1-archival/
+          if-no-files-found: warn

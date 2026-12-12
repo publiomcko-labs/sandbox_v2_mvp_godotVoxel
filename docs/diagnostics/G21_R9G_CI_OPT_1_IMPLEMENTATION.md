@@ -1,0 +1,18 @@
+# CI-OPT-1 — handoff do implementador
+
+## Execução CI-OPT-1 — candidato de infraestrutura (2026-12-12)
+
+- Base documental verificada `6686d2598c6aff901eccb74457e299928eda0777`; últimas Actions consultadas concluídas. Nenhuma alteração física.
+- Causa comprovada de perda de cache compartilhado: Action [49003086852](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49003086852), job 150724222871, DESKTOP-SAFGO15, 19:09 UTC: checkout executa `git clean -ffdx`, removendo .tools, .venv, extension_api.json, godot/bin, native/.sconsign.dblite e third_party. G2e3 job 150724864220 usa clean:false, ainda regenera bindings e recompila 1162 unidades. Não demonstra isoladamente cada invalidador SCons; outras causas serão visíveis em --debug=explain.
+- Implementação candidata: scripts/ci-opt1/native.py, evidence.py e impact.py; workflows g21-ci-opt1-native.yml e g21-ci-opt1-evidence.yml. Cache local exclusivo do runner em LOCALAPPDATA/SandboxV3CI/native-v1, fora de _work; chave de toolchain e insumos de build, engine/API e árvore godot-cpp verificados, inventário SHA-256 integral, lock exclusivo e recibo publicado atomicamente. Cache incompleto/corrompido não usado; namespace rejeitado preservado para diagnóstico. Confiança limitada à conta Windows do runner; não é assinatura contra comprometimento dessa conta. Primeira qualificação em namespace isolado, não promove seu DLL sinteticamente alterado.
+- Manifesto de DLL distingue SHA produtor, publicador e consumidor, exige mesmos insumos Native por bytes e fingerprint, ZIP digest GitHub + bytes + CRC + origem. Reuso somente candidato, nunca pin. Parser em job separado, artefato imutável e modo smoke manual. Checker archival usa os artefatos 16630223058/16630004993 e o checker exato de G2e3; preserva FAIL INSUFFICIENT_BASELINE_OPPORTUNITY, não executa replay. Coleta física futura deve consumir o verificador de DLL e publicar metadata/logs por cenário em artefato próprio; nenhuma nova coleta física autorizada nesta qualificação, integração da próxima coleta permanece pendente.
+- Focais históricos G2e3/G2b2/G2c2/G2d3d passam a dispatch explícito quando seus workflows foram atualizados; regressões Core e estruturais automáticas existentes preservadas. Mapa de impacto conservador: docs-only, checker-only, infraestrutura, ou todos afetados; não produz PASS para skip. Regressão G3/G4 continua obrigatória. Não altera launcher, pin ou DFL5. Não roda Human37.
+- Qualificação: build frio, quente, incremento first-party por comentário temporário, contagem de compilações/bindings/links, logs e tempos; contratos de identidade e checker-only. Sem resultados medidos até Actions concluírem. Ainda é necessária revisão de cobertura de invalidadores, persistência em runs distintos e integração da coleta física, sem repetir Human37. Nenhuma alteração de serviço Windows necessária prevista.
+
+Disposição: CI_OPT1_IMPLEMENTATION_CANDIDATE_PENDING_VALIDATION. G2e-5 bloqueada até aprovação do orquestrador.
+
+## Operação
+
+O push deste candidato dispara somente a qualificação de infraestrutura e a avaliação archival. Para rodadas futuras, use o workflow reutilizável com mode=build; mode=smoke exige artifact/run/publisher/digest explícitos e não compila. Se dispatch via branch não estiver disponível no GitHub, use o workflow_call de um workflow focal aprovado. Não alterar o default branch.
+
+A limpeza padrão dos demais workflows é mantida, pois não alcança o novo store. Não apagar o cache antigo. Não compartilhar o store com forks ou PRs não confiáveis. Para rollback, reverta os commits CI-OPT-1 na branch; namespaces externos podem permanecer inativos, sem necessidade de apagar arquivos ou reiniciar serviços. Não execute G2e-5.

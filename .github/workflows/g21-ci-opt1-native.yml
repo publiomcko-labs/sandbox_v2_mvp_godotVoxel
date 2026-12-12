@@ -1,0 +1,161 @@
+name: G21 CI-OPT-1 Native cache and isolated parser
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-ci-opt1-native.yml'
+      - 'scripts/ci-opt1/native.py'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [qualify, build, smoke]
+        default: build
+      artifact:
+        description: Existing build artifact ID (smoke only)
+        type: string
+      run:
+        description: Existing build run ID (smoke only)
+        type: string
+      publisher:
+        description: Existing build workflow SHA (smoke only)
+        type: string
+      digest:
+        description: Existing artifact SHA256 without prefix (smoke only)
+        type: string
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: build
+      artifact:
+        type: string
+        default: ''
+      run:
+        type: string
+        default: ''
+      publisher:
+        type: string
+        default: ''
+      digest:
+        type: string
+        default: ''
+    outputs:
+      artifact:
+        value: ${{ jobs.build.outputs.artifact }}
+      digest:
+        value: ${{ jobs.build.outputs.digest }}
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sandbox-v3-native-ci-opt1
+  cancel-in-progress: false
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/ci-opt1/*.py
+          python3 scripts/ci-opt1/native.py selftest
+          python3 scripts/ci-opt1/impact.py --selftest
+  build:
+    needs: contracts
+    if: ${{ github.event_name == 'push' || inputs.mode != 'smoke' }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 50
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          clean: false
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Prepare pinned toolchain and run isolated build
+        shell: pwsh
+        env:
+          MODE: ${{ github.event_name == 'push' && 'qualify' || inputs.mode }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong host/branch'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          uv python install 3.12
+          if($LASTEXITCODE -ne 0){throw 'Python install failed'}
+          uv venv .venv --python 3.12
+          if($LASTEXITCODE -ne 0){throw 'venv failed'}
+          uv pip install --python .venv/Scripts/python.exe scons==4.10.0
+          if($LASTEXITCODE -ne 0){throw 'SCons install failed'}
+          $env:PATH=(Resolve-Path '.venv/Scripts').Path+';'+$env:PATH
+          & .venv/Scripts/python.exe scripts/ci-opt1/native.py $env:MODE
+          if($LASTEXITCODE -ne 0){throw 'CI-OPT-1 build gate failed'}
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: ci-opt1-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 21
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ci-opt1-build-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+  smoke:
+    needs: [contracts, build]
+    if: ${{ always() && needs.contracts.result == 'success' && (needs.build.result == 'success' || (inputs.mode == 'smoke' && needs.build.result == 'skipped')) }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+      - name: Authenticate exact artifact and parse extension only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.mode == 'smoke' && inputs.artifact || needs.build.outputs.artifact }}
+          RUN: ${{ inputs.mode == 'smoke' && inputs.run || github.run_id }}
+          PUBLISHER: ${{ inputs.mode == 'smoke' && inputs.publisher || github.sha }}
+          DIGEST: ${{ inputs.mode == 'smoke' && inputs.digest || needs.build.outputs.digest }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong runner/branch'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          python scripts/ci-opt1/evidence.py candidate --artifact $env:ARTIFACT --run $env:RUN --publisher $env:PUBLISHER --digest $env:DIGEST
+          if($LASTEXITCODE -ne 0){throw 'Artifact verification failed'}
+          $engine='.tools/godot.exe'
+          $hash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          if((Test-Path $engine) -and ((Get-FileHash $engine -Algorithm SHA256).Hash -eq $hash)){./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload}
+          else{./scripts/bootstrap-windows.ps1 -RuntimeOnly}
+          if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $hash){throw 'Engine identity changed'}
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process (Resolve-Path $engine).Path -ArgumentList @('--headless','--editor','--path',('"' +(Resolve-Path godot).Path+'"'),'--quit') -PassThru -Wait -RedirectStandardOutput 'ci-opt1-parse-out.txt' -RedirectStandardError 'ci-opt1-parse-err.txt'
+          if($p.ExitCode -ne 0 -or (Select-String 'ci-opt1-parse-err.txt' -Pattern 'SCRIPT ERROR:|Parser Error:|GDExtension.*(failed|error)|Failed loading resource')){throw 'Parser/extension failed'}
+          Write-Host 'CI_OPT1_PARSER_PASS_EXECUTED PHYSICS_NOT_RUN'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt1-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-opt1-reuse.json
+            ci-opt1-parse-out.txt
+            ci-opt1-parse-err.txt
+          if-no-files-found: warn

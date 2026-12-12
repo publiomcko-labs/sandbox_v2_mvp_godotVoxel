@@ -1,10 +1,5 @@
 name: G21 R9-G2b2 Native small-parcel pair
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/g21-r9g-g2b2-native.yml'
-      - 'scripts/g21-r9g-g2b2/**'
   workflow_dispatch:
 permissions:
   contents: read
