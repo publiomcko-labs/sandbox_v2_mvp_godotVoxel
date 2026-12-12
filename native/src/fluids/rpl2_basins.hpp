@@ -1395,8 +1395,9 @@ public:
             motion_ms+=report.motion_ms;consolidate_ms+=report.consolidate_ms;
         }
     };
-    void configure_g2e(bool enabled){
+    void configure_g2e(bool enabled,bool early_publication=false){
         g2e_enabled_=enabled;
+        g2e_early_publication_=enabled&&early_publication;
         if(!enabled){g2e_windows_.clear();g2e_last_owner_.reset();}
     }
     void configure_g2b(bool enabled,bool profile=false){
@@ -2806,8 +2807,18 @@ public:
             basin.r14_sdf_queries=survey.queries;
             basin.r14_cache_hits=survey.cache_hits;
             ++survey_reasons_["r14_retained_owner_resumes"];
+            bool early_publication=false;
             if(predictive_turn){
-                // Keep only the private incremental cursor. The sole
+                // G2e2 may use the ordinary publication transaction only
+                // for a strictly extended, isolated, closed lower prefix.
+                // All other results stay private as in G2e1.
+                if(g2e_early_publication_){
+                    early_publication=g2e_can_publish(bid,survey,revision,stale,
+                        r14_shared_cache_.pending_unknown(),r14_shared_cache_.pending_budget());
+                    if(early_publication)++survey_reasons_["g2e_early_publication_eligible"];
+                }
+                // Keep only the private incremental cursor unless the
+                // independent early publication gate also passes. The sole
                 // operative update permitted here is a newly witnessed
                 // external crest, which limits admission, never raises it.
                 // Stop at the first newly measured band or any ambiguity;
@@ -2825,7 +2836,10 @@ public:
                 if(stop)++survey_reasons_["g2e_predictive_stop"];
                 if(r14_shared_cache_.pending_unknown())
                     ++survey_reasons_["g2e_predictive_unknown"];
-            }else{
+                if(g2e_early_publication_&&band&&!early_publication)
+                    ++survey_reasons_["g2e_early_publication_deferred"];
+            }
+            if(!predictive_turn||early_publication){
             const auto& cert=survey.domain;
             const bool strict_extension=r14_same_retained_prefix(basin.geometry,cert);
             bool same_prefix=cert.capacity.size()==basin.geometry.capacity.size() &&
@@ -3196,6 +3210,19 @@ public:
                     progress.geometry.closed.joint_seeds.reset();
                     progress.joint_coverage.clear();
                 }
+                // The same authoritative transaction publishes early or
+                // on saturation. No speculative mass, transfer or head.
+                if(early_publication){
+                    require(strict_extension&&!joint&&!replacement&&joined.empty()&&
+                        joint_releases.empty()&&!survey.certified()&&!cert.physical_sill&&
+                        capacity.head(receiver.litres)==receiver.head(),
+                        "G2e early publication must preserve prefix and wet head");
+                    ++survey_reasons_["g2e_early_publication_committed"];
+                    survey_reasons_["g2e_early_headroom_litres"]+=
+                        static_cast<std::uint64_t>(receiver.capacity.maximum()-receiver.litres);
+                    survey_reasons_["g2e_early_capacity_added_litres"]+=
+                        static_cast<std::uint64_t>(capacity.maximum()-receiver.capacity.maximum());
+                }
                 core_.revise_capacity(bid,capacity,revision);
                 for(const auto& donor:joined){
                     const auto& old=basins_.at(donor);
@@ -3453,6 +3480,76 @@ private:
             !progress.owner_recovery&&!progress.owner_union_target&&!progress.finite_ceiling&&
             progress.geometry.independent_owner_growth&&!progress.geometry.unresolved_owner&&
             progress.geometry.retained.capacity.size()<=basin.geometry.capacity.size();
+    }
+    // A deliberately narrow first early-publication gate. No work from
+    // this predicate: no SDF reads, peer negotiation, or topology mutation.
+    // A measured lower band is not permission to publish a terminal sill.
+    bool g2e_can_publish(const Id& id,const r14::SurveyResult& survey,
+                        std::uint64_t rev,bool stale,bool unknown,bool budget)const{
+        const auto b=basins_.find(id);
+        const auto p=g20_owner_progress_.find(id);
+        const auto w=g2e_windows_.find(id);
+        if(stale||unknown||budget||b==basins_.end()||p==g20_owner_progress_.end()||
+           w==g2e_windows_.end()||dirty_basins_.contains(id)||
+           g20_merged_patches_.contains(id)||g21_spill_resume_.contains(id))return false;
+        const auto& basin=b->second;const auto& progress=p->second;
+        const auto& geom=progress.geometry;const auto& owner=core_.reservoir(id);
+        const auto& cert=survey.domain;
+        if(!w->second.ready(rev,basin.surface_generation,g21_admission_limit(basin,owner),owner.litres)||
+           owner.litres<=w->second.last_litres||
+           owner.kind!=ReservoirKind::Finite||owner.terrain_revision!=rev||
+           basin.revision!=rev||progress.revision!=rev||survey.revision!=rev||
+           geom.revision!=rev||!basin.geometry.certified()||
+           !basin.g21_full_storage_reserved||basin.geometry.virtual_partition||
+           basin.publication_block||!basin.outlets.empty()||g21_has_retention_sill(basin)||
+           std::isfinite(g21_external_admission_top(basin))||
+           progress.owner_recovery||progress.owner_union_target||progress.finite_ceiling||
+           !geom.independent_owner_growth||geom.independent_contact_seen||
+           geom.unresolved_owner||!geom.unresolved_witnesses.empty()||
+           geom.retention_ambiguous||geom.closed.tiled||geom.closed.joint_seeds||
+           !progress.spill.ownership_faces.empty()||
+           geom.closed.node_count()==0)return false;
+        if(survey.status!="PENDING_G20_DEMAND"||!survey.retained_certified()||
+           !cert.certified()||cert.virtual_partition||cert.physical_sill||cert.open_boundary||
+           !cert.virtual_faces.empty()||!survey.candidates.empty()||
+           !cert.spill_edges.empty()||!cert.spill_paths.empty()||
+           cert.bottom_m!=basin.geometry.bottom_m||
+           survey.spacing_m!=basin.spacing_m||
+           geom.closed.anchor.x!=basin.anchor.x||geom.closed.anchor.z!=basin.anchor.z||
+           !r14_same_retained_prefix(basin.geometry,cert)||
+           cert.top_m<=basin.geometry.top_m||
+           cert.top_m-basin.geometry.top_m>.25+1e-9||
+           cert.capacity.back().litres<=owner.capacity.maximum())return false;
+        // Exact (not tolerance-based) knots and footprint metadata for all
+        // formerly installed bands; new head must be exactly unchanged.
+        for(std::size_t i=0;i<basin.geometry.capacity.size();++i)
+            if(cert.capacity[i].head_m!=basin.geometry.capacity[i].head_m||
+               cert.capacity[i].litres!=basin.geometry.capacity[i].litres)return false;
+        for(std::size_t i=0;i<basin.geometry.slices.size();++i)
+            if(cert.slices[i].head!=basin.geometry.slices[i].head||
+               cert.slices[i].connected_volume!=basin.geometry.slices[i].connected_volume)
+                return false;
+        std::vector<CapacityPoint> knots;
+        for(const auto& k:cert.capacity)knots.push_back({k.head_m,k.litres});
+        const Capacity capacity(std::move(knots));
+        if(capacity.head(owner.litres)!=owner.head())return false;
+        const auto box=g21_prism_box(cert,survey.spacing_m);
+        if(!box)return false;
+        // Do not start negotiating a boundary solely because of forecast.
+        // The normal path remains responsible for all neighbour cases.
+        if(auto planes=g21_prism_planes_.find(id);
+           planes!=g21_prism_planes_.end()&&!planes->second.empty())return false;
+        for(const auto& peer:g21_prism_local(*box,2*survey.spacing_m))
+            if(peer!=id)return false;
+        for(const auto& [peer,other]:basins_){
+            if(peer==id)continue;
+            if(other.revision!=rev||dirty_basins_.contains(peer))return false;
+            const auto foreign=g21_prism_box(other);
+            if(!foreign||g21_prism_overlap(*box,*foreign)||
+               g20_domains_overlap(cert,survey.spacing_m,other.geometry,other.spacing_m))
+                return false;
+        }
+        return true;
     }
     void g2e_observe_capacity(std::uint64_t rev,double dt){
         for(auto it=g2e_windows_.begin();it!=g2e_windows_.end();){
@@ -7731,7 +7828,7 @@ private:
     std::optional<Id> r14_last_pending_owner_;
     std::set<R14Key> r14_pending_keys_;
     std::map<R14Key,r14::G20RuntimeCertificate> r14_incremental_;
-    bool g2e_enabled_=false;
+    bool g2e_enabled_=false,g2e_early_publication_=false;
     std::map<Id,G2eDemandWindow> g2e_windows_;
     std::optional<Id> g2e_last_owner_;
     std::map<Id,r14::G20RuntimeCertificate> g20_owner_progress_;
