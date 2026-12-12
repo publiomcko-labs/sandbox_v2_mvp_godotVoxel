@@ -1,0 +1,138 @@
+name: G21 CI-OPT-1 focal production persistence closure
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'scripts/ci-opt1/closure-request.json'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      mode: ${{ steps.request.outputs.mode }}
+      previous_run: ${{ steps.request.outputs.previous_run }}
+      previous_sha: ${{ steps.request.outputs.previous_sha }}
+      artifact: ${{ steps.request.outputs.artifact }}
+      digest: ${{ steps.request.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate focal request and await only its explicit dependency
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ci-opt1/*.py
+          python3 scripts/ci-opt1/native.py selftest
+          mode=$(jq -r .mode scripts/ci-opt1/closure-request.json)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [ "$mode" = initialize ]; then exit 0; fi
+          test "$mode" = verify
+          run=$(jq -r .previous_run scripts/ci-opt1/closure-request.json)
+          sha=$(jq -r .previous_sha scripts/ci-opt1/closure-request.json)
+          [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$sha" != "$GITHUB_SHA" ]]
+          # No runner-local work or compilation while waiting for the initialization.
+          for n in $(seq 1 70); do
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")
+            test "$(jq -r .head_sha <<< "$info")" = "$sha"
+            test "$(jq -r .path <<< "$info")" = ".github/workflows/g21-ci-opt1-closure.yml"
+            if [ "$(jq -r .status <<< "$info")" = completed ]; then
+              test "$(jq -r .conclusion <<< "$info")" = success
+              break
+            fi
+            sleep 30
+          done
+          test "$(jq -r .status <<< "$info")" = completed
+          a=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" | jq -ce '[.artifacts[] | select(.name | startswith("ci-opt1-production-")) | select(.expired == false)] | if length == 1 then .[0] else error("expected one production artifact") end')
+          echo "previous_run=$run" >> "$GITHUB_OUTPUT"
+          echo "previous_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "artifact=$(jq -r .id <<< "$a")" >> "$GITHUB_OUTPUT"
+          echo "digest=$(jq -r .digest <<< "$a" | sed 's/^sha256://')" >> "$GITHUB_OUTPUT"
+  production:
+    needs: request
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    concurrency:
+      group: sandbox-v3-native-ci-opt1
+      cancel-in-progress: false
+    timeout-minutes: 40
+    steps:
+      - name: Place ignored sentinel before destructive checkout
+        if: ${{ needs.request.outputs.mode == 'verify' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong host/branch'}
+          New-Item -ItemType Directory -Force .tools | Out-Null
+          Set-Content .tools/ci-opt1-closure-clean-sentinel 'must be removed by checkout clean'
+          if(!(Test-Path .tools/ci-opt1-closure-clean-sentinel)){throw 'sentinel missing before checkout'}
+          Write-Host 'CI_OPT1_SENTINEL_PRESENT_BEFORE_CHECKOUT'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: ${{ needs.request.outputs.mode == 'verify' }}
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Prove workspace cleanup
+        if: ${{ needs.request.outputs.mode == 'verify' }}
+        shell: pwsh
+        run: |
+          if(Test-Path .tools/ci-opt1-closure-clean-sentinel){throw 'checkout did not remove ignored sentinel'}
+          Write-Host 'CI_OPT1_SENTINEL_REMOVED_AFTER_CHECKOUT'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Run approved production build path and isolated closure fixtures
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.request.outputs.mode }}
+          PREVIOUS_RUN: ${{ needs.request.outputs.previous_run }}
+          PREVIOUS_SHA: ${{ needs.request.outputs.previous_sha }}
+          ARTIFACT: ${{ needs.request.outputs.artifact }}
+          DIGEST: ${{ needs.request.outputs.digest }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $timer=[Diagnostics.Stopwatch]::StartNew()
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong host/branch'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'
+          $python=Join-Path $venv 'Scripts/python.exe'
+          if(!(Test-Path $python)){throw 'Approved pinned persistent venv missing; no toolchain change authorized'}
+          & $python -c "import sys,SCons; sys.exit(0 if sys.version_info[:2] == (3,12) and SCons.__version__ == '4.10.0' else 1)"
+          if($LASTEXITCODE -ne 0){throw 'Approved Python/SCons mismatch'}
+          $env:PATH=(Join-Path $venv 'Scripts')+';'+$env:PATH
+          $setupSeconds=$timer.Elapsed.TotalSeconds
+          if($env:MODE -eq 'initialize'){
+            & $python scripts/ci-opt1/closure.py initialize
+          }else{
+            if($env:MODE -ne 'verify'){throw 'Unexpected mode'}
+            & $python scripts/ci-opt1/closure.py verify --previous-run $env:PREVIOUS_RUN --previous-sha $env:PREVIOUS_SHA --artifact $env:ARTIFACT --digest $env:DIGEST
+          }
+          if($LASTEXITCODE -ne 0){throw 'Focal closure failed'}
+          $timer.Stop()
+          $dest="reports/generated/ci-opt1/$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/step-timing.json"
+          [ordered]@{setup_seconds=$setupSeconds;total_step_seconds=$timer.Elapsed.TotalSeconds;mode=$env:MODE} | ConvertTo-Json | Set-Content $dest -Encoding utf8
+          Write-Host "CI_OPT1_CLOSURE_STEP_SECONDS $($timer.Elapsed.TotalSeconds)"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ci-opt1-production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 21
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ci-opt1-closure-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
