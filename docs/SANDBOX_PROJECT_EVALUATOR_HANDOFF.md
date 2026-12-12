@@ -1,3 +1,9 @@
+## CI-OPT-1 — fechamento focal em execução (2026-12-12)
+
+Base avaliada `b4beb2b93e37acf91c45bf77bd079e1882bc25bc`. Action 49028947081 SUCCESS integral: frio 610,026s, quente 23,867s, incremental 26,286s; zero recompilações godot-cpp/bindings em quente e incremental; parser e autenticação de DLL PASS. Fingerprint/setup 94,2s, ainda falta tempo total recorrente. Artefatos 16640840728/16641290284. Não repetir essa qualificação.
+
+Fechamento autorizado, sem mudança do driver Native aprovado: `7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc` Action [49031057972](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49031057972) initialize production somente se ausente; `f6ff98c4b4a92c2571bfb0de91c2017538c40007` Action [49031080073](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49031080073) verify aguarda sucesso da primeira, usa checkout clean:true, exige hit e zero compilações/links, mesmo recibo persistente, autentica ZIP/DLL entre commits e rejeita corrupção, chave e alterações Native em fixtures isoladas. Nenhum cold autorizado na segunda Action; nenhuma simulação/novo parser. Ambas em execução/pendentes na consulta, sem conclusão inventada. Consulte `docs/diagnostics/G21_R9G_CI_OPT_1_CLOSURE.md` para procedimento permanente, métricas e limites. Não aprovar CI-OPT-1 até revisão dos artefatos finais. G2e-5 BLOQUEADA até aceite do orquestrador. G2a/b/c/d/e OFF, R9-F 47L/5L/512 FAIL, pin/launcher/DFL5 intocados.
+
 ## CI-OPT-1 — entrega intermediária do implementador (2026-12-12)
 
 Disposição **CI_OPT1_IMPLEMENTED_PENDING_WINDOWS_QUALIFICATION / G2E5_BLOCKED**. Implementação `6cbb82423e148e54190ee3b97dd877edf77cabfe`; correção Git `28ce7a82d754d0fb23b4ceeab06fbc2a09d2bc3d`; estágios independentes `e760a2313677a72cf96219445faf9362c6f8da81`; setup persistente e preflight `6dad9750cf02190dc46e143e75579c05bc70a234`. Sem alterações em native/src, física, pin ou launcher.
