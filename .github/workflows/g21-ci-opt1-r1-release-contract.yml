@@ -1,0 +1,28 @@
+name: CI-OPT-1-R1 release contracts only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'scripts/ci-opt1/r1_release.py'
+      - '.github/workflows/g21-ci-opt1-r1-production.yml'
+      - '.github/workflows/g21-ci-opt1-r1-release-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/ci-opt1/r1_release.py
+          python3 scripts/ci-opt1/r1_release.py selftest
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('.github/workflows/g21-ci-opt1-r1-production.yml').read_text()
+          assert '  push:' not in s and 'inputs.approved' in s
+          assert s.count('runs-on: [self-hosted, Windows, X64, interactive-gpu]')==1
+          assert 'sandbox-v3-native-ci-opt1' in s
+          assert 'options: [build_and_parser, build, parser]' in s
+          print('R1_GROUPED_STAGE_CONTRACT_PASS')
+          PY

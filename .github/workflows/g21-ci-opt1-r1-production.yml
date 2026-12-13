@@ -1,0 +1,152 @@
+name: G21 CI-OPT-1-R1 approved production stages (explicit only)
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        options: [build_and_parser, build, parser]
+        default: build_and_parser
+      approved:
+        description: Orchestrator explicitly accepted R1 focal evidence
+        type: boolean
+        default: false
+      artifact:
+        description: Focal proof artifact (build) or prior build artifact (parser)
+        required: true
+        type: string
+      run:
+        required: true
+        type: string
+      publisher:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      stage:
+        type: string
+        default: build_and_parser
+      approved:
+        type: boolean
+        default: false
+      artifact:
+        required: true
+        type: string
+      run:
+        required: true
+        type: string
+      publisher:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.windows.outputs.artifact }}
+      digest:
+        value: ${{ jobs.windows.outputs.digest }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    if: ${{ inputs.approved }}
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    concurrency:
+      group: sandbox-v3-native-ci-opt1
+      cancel-in-progress: false
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.upload_build.outputs.artifact-id }}
+      digest: ${{ steps.upload_build.outputs.artifact-digest }}
+    env:
+      R1_APPROVED: 'true'
+      R1_OUT: reports/generated/ci-opt1-r1-release/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: ${{ inputs.stage != 'parser' }}
+        with:
+          arch: x64
+      - name: Check exclusive runner and approved stage
+        shell: pwsh
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:STAGE -notin @('build_and_parser','build','parser')){throw 'Invalid stage'}
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong runner/branch'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+      - name: Incremental production only
+        if: ${{ inputs.stage != 'parser' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.artifact }}
+          RUN: ${{ inputs.run }}
+          PUBLISHER: ${{ inputs.publisher }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'
+          $python=Join-Path $venv 'Scripts/python.exe'
+          if(!(Test-Path $python)){throw 'Pinned venv missing'}
+          $env:PATH=(Join-Path $venv 'Scripts')+';'+$env:PATH
+          & $python scripts/ci-opt1/r1_release.py build $env:R1_OUT --artifact $env:ARTIFACT --run $env:RUN --publisher $env:PUBLISHER --digest $env:DIGEST
+          if($LASTEXITCODE -ne 0){throw 'R1 production build failed; no cold fallback'}
+      - uses: actions/upload-artifact@v4
+        name: Publish authenticated R1 build
+        id: upload_build
+        if: ${{ inputs.stage != 'parser' }}
+        with:
+          name: ci-opt1-r1-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.R1_OUT }}/
+          if-no-files-found: error
+          retention-days: 21
+      - name: Authenticate local grouped build or prior build artifact
+        if: ${{ inputs.stage != 'build' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: ${{ inputs.stage }}
+          ARTIFACT: ${{ inputs.stage == 'parser' && inputs.artifact || steps.upload_build.outputs.artifact-id }}
+          RUN: ${{ inputs.stage == 'parser' && inputs.run || github.run_id }}
+          PUBLISHER: ${{ inputs.stage == 'parser' && inputs.publisher || github.sha }}
+          DIGEST: ${{ inputs.stage == 'parser' && inputs.digest || steps.upload_build.outputs.artifact-digest }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $argsList=@('scripts/ci-opt1/r1_release.py','install',$env:R1_OUT,'--artifact',$env:ARTIFACT,'--run',$env:RUN,'--publisher',$env:PUBLISHER,'--digest',$env:DIGEST)
+          if($env:STAGE -ne 'parser'){$argsList+='--local'}
+          & python @argsList
+          if($LASTEXITCODE -ne 0){throw 'R1 parser input authentication failed'}
+      - name: Isolated parser only
+        if: ${{ inputs.stage != 'build' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $engine='.tools/godot.exe'
+          $hash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          if((Test-Path $engine) -and ((Get-FileHash $engine -Algorithm SHA256).Hash -eq $hash)){./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload}
+          else{./scripts/bootstrap-windows.ps1 -RuntimeOnly}
+          if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $hash){throw 'Engine identity changed'}
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path godot).Path '.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          $p=Start-Process (Resolve-Path $engine).Path -ArgumentList @('--headless','--editor','--path',('"' +(Resolve-Path godot).Path+'"'),'--quit') -PassThru -Wait -RedirectStandardOutput 'ci-opt1-parse-out.txt' -RedirectStandardError 'ci-opt1-parse-err.txt'
+          if($p.ExitCode -ne 0 -or (Select-String 'ci-opt1-parse-err.txt' -Pattern 'SCRIPT ERROR:|Parser Error:|GDExtension.*(failed|error)|Failed loading resource')){throw 'Parser/extension failed'}
+          Write-Host 'CI_OPT1_R1_PARSER_PASS_EXECUTED PHYSICS_NOT_RUN'
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.stage != 'build' }}
+        with:
+          name: ci-opt1-r1-parser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-opt1-reuse.json
+            ci-opt1-parse-out.txt
+            ci-opt1-parse-err.txt
+          if-no-files-found: warn
