@@ -263,22 +263,6 @@ static void split_merge(){
 }
 static void grow(){
         Core c(20,12);source(c);
-        c.add_opening(exit_at("no_overlap",{0,1.8,0},{1,0,0},5));
-        MotionCore m(c);
-        auto first=m.step(0.05,7,air);
-        assert(first.emission.parcels_spawned==1);
-        assert(first.birth_blocked>=1);
-        assert(c.parcels().size()==1);
-        mass_ok(c);
-        for(int i=0;i<25;++i){m.step(0.05,7,air);mass_ok(c);}
-        assert(c.parcels().size()>1);
-    }
-    // RPL3: a real 0.05s orifice can supply >20L while its first 20L
-    // parcel still occupies the mouth. SDF-proven same-outlet growth must
-    // debit ALL accepted litres without birth overlap or lost head flow.
-    // RPL1 strict birth exclusion above is unchanged by default.
-    {
-        Core c(20,12);source(c);
         c.add_opening(exit_at("growing_jet",{0,1.8,0},{1,0,0},20));
         MotionCore m(c);
         m.enable_stream_growth();

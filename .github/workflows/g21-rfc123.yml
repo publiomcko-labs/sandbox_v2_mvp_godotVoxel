@@ -205,3 +205,5 @@ jobs:
           path: reports/generated/rfc123-evaluation/evaluation.json
           if-no-files-found: warn
           retention-days: 30
+
+# RF preflight revision 2: correct fixture extraction; no real session started in revision 1.
