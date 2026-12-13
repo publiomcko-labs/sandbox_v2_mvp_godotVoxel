@@ -6141,10 +6141,11 @@ private:
                 if(static_input){rf_prior.emplace();rf_prior->litres=static_litres;rf_prior->source_opening=id;rf_prior->relay_origin_owner=static_from;rf_prior->material=receiver.material;rf_prior->terrain_revision=rev;rf_prior->position_m=mouth.exit;rf_prior->emission_witness=mouth.emission_witness;}
                 else if(index<core_.parcels().size())rf_prior=core_.parcels()[index];
             }
-            rf::Scope rf_try(rf::RelayTry,rf_prior?*rf_prior:Parcel{});
+            std::optional<rf::Scope> rf_try;
+            if(rf_prior)rf_try.emplace(rf::RelayTry,*rf_prior);
             const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,
                 static_from,static_litres,&receipt,&relay_geometry_cache_);
-            rf_try.finish();
+            if(rf_try)rf_try->finish();
             if(rf_prior)rf::gate(*rf_prior,id,rf::RelayVerdict+1+static_cast<unsigned>(verdict),0,receipt.litres);
             basin.relay_occupancy_cache_hits+=occupied.relay_cache_hits()-hits_before;
             const auto geometry_hits=relay_geometry_cache_.hits()-geometry_hits_before;

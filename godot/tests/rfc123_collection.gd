@@ -805,7 +805,7 @@ func _run()->void:
             _sample(s,owner,"post_sill" if event_sim>=0 else "search")
             next_sample=sim+2.0
         # A complete representative window is necessary; observe at least 60s after named recovery.
-        if sim>=end_sim-EPS or (rf_representative and event_sim>=0 and sim-event_sim>=POST_SECONDS):
+        if sim>=end_sim-EPS:
             runtime.set_process(false)
             var conclusion:String="RF_REPRESENTATIVE_COLLECTION" if rf_representative else "RF_INSUFFICIENT_OPPORTUNITY"
             if owner.is_empty() or _select_peer(s,owner).is_empty():

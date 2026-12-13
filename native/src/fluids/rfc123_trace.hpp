@@ -196,6 +196,10 @@ public:
 private:
     std::ofstream out_;
 };
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable:4996)
+#endif
 inline Trace* trace()noexcept{
     // Only the simulation thread calls the instrument. A failed stream is
     // retained so the harness can report failure instead of treating it OFF.
@@ -208,6 +212,9 @@ inline Trace* trace()noexcept{
     }
     return instance?&*instance:nullptr;
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 inline bool active()noexcept{const auto* t=trace();return t&&t->live();}
 template<class P,class... A> inline void witness(const char* kind,const P& p,const A&... args)noexcept{
     if(auto* t=trace();t&&t->live()){
