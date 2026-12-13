@@ -1,0 +1,33 @@
+name: G21 CI-OPT-1 focal archival recovery (no Native)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'scripts/ci-opt1/recover_closure.py'
+      - '.github/workflows/g21-ci-opt1-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Authenticate each ZIP once and reconcile remaining isolated negatives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ci-opt1/*.py
+          python3 scripts/ci-opt1/recover_closure.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt1-focal-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/generated/ci-opt1-recovery/
+          if-no-files-found: warn
+          retention-days: 21

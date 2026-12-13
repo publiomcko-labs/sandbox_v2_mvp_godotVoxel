@@ -1,11 +1,5 @@
 name: G21 CI-OPT-1 checker-only archival evidence
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - '.github/workflows/g21-ci-opt1-evidence.yml'
-      - 'scripts/ci-opt1/evidence.py'
-      - 'scripts/ci-opt1/impact.py'
   workflow_dispatch:
 permissions:
   contents: read

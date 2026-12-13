@@ -152,7 +152,7 @@ def artifact_checks(output, c, previous_run, previous_sha, artifact_id, artifact
               "production DLL not reused across commits")
     args = types.SimpleNamespace(artifact=str(artifact_id), run=str(previous_run),
                                  publisher=previous_sha, digest=artifact_digest)
-    e.candidate(args)
+    e.candidate_from_archive(args, z)
     reuse = read(root / "ci-opt1-reuse.json")
     n.require(reuse["consumer_sha"] == revision and reuse["publisher_sha"] == previous_sha
               and reuse["producer_sha"] == c["producer_sha"]
@@ -174,7 +174,7 @@ def artifact_checks(output, c, previous_run, previous_sha, artifact_id, artifact
         os.environ["GITHUB_SHA"] = fake
         try:
             try:
-                e.candidate(args)
+                e.candidate_from_archive(args, z)
             except RuntimeError as error:
                 n.require(str(error) == "consumer Native inputs differ", "unexpected rejection: " + str(error))
             else:

@@ -4,14 +4,36 @@ import hashlib
 import io
 import json
 import os
+import re
+import time
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import zipfile
 from native import ENGINE, DLL, SCHEMA, digest, file_map, source_files, sha, require, write_json
 
+# Retry only transport failures. Never retry a SHA/CRC/schema/identity mismatch.
+# Do not expose gh stderr (redirects can contain short-lived signed URLs).
 def gh(path):
-    return subprocess.check_output(["gh", "api", path])
+    transient = re.compile(r"(?i)(?:\bHTTP (?:429|500|502|503|504)\b|rate limit|"
+                           r"timed? ?out|timeout|connection reset|connection refused|"
+                           r"temporary failure|unexpected EOF|TLS handshake|"
+                           r"network is unreachable|no such host|server misbehaving)")
+    for attempt in range(1, 4):
+        try:
+            p = subprocess.run(["gh", "api", path], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=90)
+            if p.returncode == 0:
+                return p.stdout
+            retry = bool(transient.search(p.stderr.decode("utf-8", errors="replace")))
+            reason = "transient network/API error" if retry else "non-retryable GitHub API error"
+        except subprocess.TimeoutExpired:
+            retry, reason = True, "client timeout"
+        if not retry or attempt == 3:
+            raise RuntimeError(f"GitHub API failed: {reason}; attempt {attempt}/3")
+        print(f"CI_OPT1_API_RETRY attempt={attempt} reason={reason}", flush=True)
+        time.sleep(2 ** attempt)
+    raise RuntimeError("unreachable retry state")
 
 def archive(artifact, run, revision, expected, conclusion=None):
     require(str(artifact).isdigit() and str(run).isdigit(), "invalid artifact/run ID")
@@ -43,10 +65,14 @@ def read_one(z, name):
     return z.read(matches[0])
 
 def candidate(args):
+    z = archive(args.artifact, args.run, args.publisher, args.digest)
+    return candidate_from_archive(args, z)
+
+def candidate_from_archive(args, z):
+    """Use an already authenticated archive from archive(); no network calls here."""
     root = Path.cwd()
     consumer = os.environ["GITHUB_SHA"]
     require(os.environ["GITHUB_REF"] == "refs/heads/exp/v3-reservoir-parcels", "wrong branch")
-    z = archive(args.artifact, args.run, args.publisher, args.digest)
     m = json.loads(read_one(z, "candidate.json"))
     require(m["schema"] == SCHEMA and m["publisher_sha"] == args.publisher
             and m["source_sha"] == m["producer_sha"] and m["consumer_sha"] == args.publisher
@@ -57,9 +83,12 @@ def candidate(args):
     require(m["build_base"]["build_driver"] == sha(Path(__file__).with_name("native.py")), "build driver drift")
     require(m["fingerprint"] == digest({"source": m["native_inputs"], "base": m["build_base"],
                                         "api_sha256": m["api_sha256"]}), "fingerprint mismatch")
+    members = {}
     for name, h in ((DLL, m["dll_sha256"]), ("extension_api.json", m["api_sha256"])):
         data = read_one(z, name)
         require(hashlib.sha256(data).hexdigest() == h, "candidate member mismatch: " + name)
+        members[name] = data
+    for name, data in members.items():
         p = root / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
