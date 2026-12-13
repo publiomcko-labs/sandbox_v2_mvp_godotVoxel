@@ -1,0 +1,23 @@
+name: CI-OPT-1-R1 historical dependency inventory (no build)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-ci-opt1-r1-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ci-opt1/r1_audit.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-opt1-r1-historical-inventory
+          path: reports/generated/ci-opt1-r1-audit/
+          retention-days: 21
