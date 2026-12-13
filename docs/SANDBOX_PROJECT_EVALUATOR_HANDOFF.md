@@ -1,3 +1,7 @@
+## Executor — RF-C123 contratos aprovados / coleta única pendente (2026-12-13)
+
+Runtime candidato `3aa830a58247a9605bf3e06786794b2f52025b9c`, [Action 49159431819](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49159431819), [relatório instrumental](diagnostics/G21_RFC123_INSTRUMENTAL.md). Pré-flight GCC/MSVC SUCCESS, 9 cenários cada, 17 classes de transações, ON/OFF dentro de cada compilador, truncamento e sequência rejeitados. ZIPs 16695620702/16695725060 autenticados SHA256/CRC (digests no relatório). Primeira Action 49159328138 bloqueada por sintaxe da fixture grow; Native e sessão SKIPPED. Native R1 151224931380 QUEUED na última consulta, coleta ainda não iniciada; workflow causal Core afetado 49159431716 QUEUED. Não repetir a sessão nem promover PASS físico por contratos. Avaliar artefato único, censura/representatividade, C1/C2/C3 e overhead; nenhuma correção antes de revisão. G2 OFF, R1/pin/launcher/DFL5 preservados. **RF_C123_CONTRACTS_PASS / NATIVE_PENDING / REAL_COLLECTION_NOT_STARTED**.
+
 ## Executor — RF-C123 instrumentação em preparação (2026-12-13)
 
 Base autorizada 0d907621b3ca3d32acfe15828536175f5edf5e70. [Relatório RF-C123](diagnostics/G21_RFC123_INSTRUMENTAL.md). Journal opt-in, perfis por coorte/ID e recibos hidráulicos adicionados; pré-flight obrigatório antes da sessão única. Não declarar PASS, não disparar sessão sem contratos. G2 OFF, CI-OPT-1-R1/pin/launcher/DFL5 preservados. Nenhuma correção física.
