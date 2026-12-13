@@ -2182,6 +2182,7 @@ public:
                         (witness.revision==revision&&g21_crossed_pose(witness,parcel.position_m,parcel.half_axes_m)):
                         (path!=spill_outlet_paths_.end()&&crossed_exterior_witness(path->second,
                             parcel.position_m,parcel.half_axes_m));
+                    if(exterior&&rf::active())rf::gate(parcel,origin_basin,rf::TerminalGeometry);
                     if(past>threshold && exterior &&
                        !inside_connected(parent,parcel.position_m,1.0)){
                         const Vec3 witnessed=immutable?
@@ -2243,7 +2244,7 @@ public:
                     parcel.position_m.y<basin.bottom_m-0.6 ||
                     !inside_connected(basin,parcel.position_m))){
                     count(&G2fIntakeProfile::legacy_rejected);
-                    rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
+                    if(rf::active())rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
                     count(&G2fIntakeProfile::limit_avoidable);continue;
                 }
                 // SDF-certified connected footprint AND known-free
@@ -2292,7 +2293,7 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07)){
                     count(&G2fIntakeProfile::legacy_rejected);
-                    rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
+                    if(rf::active())rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
                     count(&G2fIntakeProfile::limit_avoidable);continue;
                 }else count(&G2fIntakeProfile::legacy_accepted);
                 if(g2f_enabled_){
@@ -2323,7 +2324,7 @@ public:
                 }
                 const auto absorb_started=gp?Clock::now():Clock::time_point{};
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
-                rf::gate(parcel,bid,rf::Admission,available,intake,receiver.head(),basin.bottom_m);
+                if(rf::active())rf::gate(parcel,bid,rf::Admission,available,intake,receiver.head(),basin.bottom_m);
                 if(intake>0&&rf::active())rf::witness("INTAKE_CONTEXT",parcel,rf::token(bid),intake,available,internal,topology_internal,physical_return,confirmed_departure_.contains(parcel.id),basin.surface_generation,receiver.head(),basin.bottom_m);
                 update_relay_index(parcel,parcel_index,intake);
                 if(gp){
@@ -6135,8 +6136,16 @@ private:
             const auto geometry_hits_before=relay_geometry_cache_.hits();
             const auto external_hits_before=relay_geometry_cache_.external_hits();
             RelayReceipt receipt;
+            std::optional<Parcel> rf_prior;
+            if(rf::active()){
+                if(static_input){rf_prior.emplace();rf_prior->litres=static_litres;rf_prior->source_opening=id;rf_prior->relay_origin_owner=static_from;rf_prior->material=receiver.material;rf_prior->terrain_revision=rev;rf_prior->position_m=mouth.exit;rf_prior->emission_witness=mouth.emission_witness;}
+                else if(index<core_.parcels().size())rf_prior=core_.parcels()[index];
+            }
+            rf::Scope rf_try(rf::RelayTry,rf_prior?*rf_prior:Parcel{});
             const auto verdict=motion_.relay_at(index,id,from,to,rev,occupied,counted,external,
                 static_from,static_litres,&receipt,&relay_geometry_cache_);
+            rf_try.finish();
+            if(rf_prior)rf::gate(*rf_prior,id,rf::RelayVerdict+1+static_cast<unsigned>(verdict),0,receipt.litres);
             basin.relay_occupancy_cache_hits+=occupied.relay_cache_hits()-hits_before;
             const auto geometry_hits=relay_geometry_cache_.hits()-geometry_hits_before;
             basin.relay_geometry_cache_hits+=geometry_hits;
@@ -6160,6 +6169,7 @@ private:
                 const bool departed=crossed_exterior_witness(chain,receipt.birth,receipt.axes);
                 if(departed)confirmed_departure_.insert(receipt.departure_id);
                 else confirmed_departure_.erase(receipt.departure_id);
+                if(rf_prior)rf::witness("RELAY_CONTEXT",*rf_prior,rf::token(basin.id),rf::token(id),receipt.departure_id,receipt.litres,departed,static_input,remap,basin.surface_generation,rev,receipt.birth.x,receipt.birth.y,receipt.birth.z);
                 G21RelayBirth sample_birth;
                 sample_birth.owner=basin.id;sample_birth.mouth=id;sample_birth.revision=rev;
                 sample_birth.parcel=receipt.departure_id;sample_birth.litres=litres;
@@ -6331,7 +6341,7 @@ private:
         if(rf_outside)receipt.outside=add_exact(receipt.outside,p.litres);
         if(rf_confirmed)receipt.confirmed=add_exact(receipt.confirmed,p.litres);
         if(rf_terminal)receipt.terminal_crossed=add_exact(receipt.terminal_crossed,p.litres);
-        if(rf::active())rf::witness("DIRECT_RETENTION",p,rf::token(destination),rf_outside,rf_confirmed,rf_terminal);
+        if(rf::active())rf::witness("DIRECT_RETENTION",p,rf::token(destination),rf_outside,rf_confirmed,rf_terminal,r9f_disjoint_now(o->second.geometry.source,destination,p.terrain_revision));
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);

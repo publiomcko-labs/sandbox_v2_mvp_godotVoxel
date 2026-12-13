@@ -664,7 +664,7 @@ public:
                 if(birth_guard && !birth_guard(*proposed)){
                     if(stream_grow)grown=stream_grow(*proposed);
                     if(!grown){
-                        rf::gate(*proposed,o.id,rf::BirthRefused+8,available,0,source.head());
+                        if(rf::active())rf::gate(*proposed,o.id,rf::BirthRefused+8,available,0,source.head());
                         runtime.state=OutletState::Budget;
                         credit.remaining=0;
                         continue;
@@ -750,7 +750,7 @@ public:
         auto* t=rf::trace();if(!t||!t->live())return;
         const auto started=rf::Clock::now();
         try{
-            std::ostringstream s;s<<std::setprecision(17)<<parcels_.size()<<'|'<<next_parcel_id_;
+            std::ostringstream s;s<<std::setprecision(17)<<parcels_.size()<<'|'<<next_parcel_id_<<'|'<<detailed;
             for(const auto& [id,l]:ledger_){
                 (void)l;const auto a=audit(id);
                 s<<"|L,"<<rf::token(id)<<','<<a.initial<<','<<a.injected<<','<<a.drained<<','<<a.finite<<','<<a.parcels;

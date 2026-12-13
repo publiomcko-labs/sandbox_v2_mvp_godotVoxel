@@ -804,6 +804,12 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             };
             const auto g2e_samples_before=probe.sample_count();
             state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
+            if(auto* t=sandbox::rpl::rf::trace();t&&t->live()){
+                // Record effective native flags without changing the scheduler.
+                if(t->tick==1||t->tick%20==0){
+                    try{std::ostringstream f;f<<g2a_on<<'|'<<g2d_on<<'|'<<g2b_on<<'|'<<g2b_profile_on<<'|'<<g2c_on<<'|'<<g2c_profile_on<<'|'<<g2e_on<<'|'<<g2e_early_on<<'|'<<g2e_fair_on<<'|'<<g2e_profile_on<<'|'<<g2f_on<<'|'<<g2f_profile_on;t->emit("A",f.str());}catch(...){t->failed=true;}
+                }
+            }
             if(g2e_profile_on)
                 state_->rpl->g2e_record_native_sdf(probe.sample_count()-g2e_samples_before);
             state_->rpl_pending_ns-=tick_ns;

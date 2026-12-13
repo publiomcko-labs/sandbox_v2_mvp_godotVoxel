@@ -62,9 +62,9 @@ struct Profile {
 struct GateKey {
     std::uint64_t id=0;
     std::uint32_t owner=0;
-    unsigned reason=0;
+    unsigned reason=0,cohort=0;
     bool operator<(const GateKey& o)const{
-        return std::tie(id,owner,reason)<std::tie(o.id,o.owner,o.reason);
+        return std::tie(id,owner,reason,cohort)<std::tie(o.id,o.owner,o.reason,o.cohort);
     }
 };
 struct Gate {
@@ -75,11 +75,11 @@ struct Gate {
 };
 enum Operation : unsigned {MotionParcel=1,Pressure=2,MotionOther=3,Emission=4,
     IntakeParcel=5,Merge=6,Split=7,Relay=8,Survey=9,Step=10,Export=11,Visual=12,Interface=13,
-    Support=14,Force=15,Sweep=16,PostMotion=17,Retention=18};
+    Support=14,Force=15,Sweep=16,PostMotion=17,Retention=18,RelayTry=19};
 enum Reason : unsigned {Height=1,HeightHigh=2,HeightLow=3,Footprint=4,Solid=5,Unknown=6,
     ContactAccepted=7,OtherContact=8,DirtyMaterial=9,InternalExcluded=10,
     LegacyRejected=11,Admission=12,NoRetentionCandidate=13,DeferredRegion=14,
-    RecentEdit=15,SurveyBudget=16,RelayedThisTick=17,Suspended=18,
+    RecentEdit=15,SurveyBudget=16,RelayedThisTick=17,Suspended=18,TerminalGeometry=19,
     RelayVerdict=32,MergeVerdict=48,MergeAccepted=49,BirthRefused=64};
 class Trace {
 public:
@@ -123,12 +123,16 @@ public:
         if(!live())return;
         const auto start=Clock::now();
         try{
-            auto& g=gates[{p.id,intern(dest),why}];
+            const unsigned size=p.litres<=5?0u:(p.litres<=20?1u:2u);
+            const auto& v=p.velocity_mps;
+            const unsigned cohort=size+(p.relay_hops?3u:0u)+(v.x*v.x+v.y*v.y+v.z*v.z<=1.0e-6?6u:0u);
+            auto& g=gates[{p.id,intern(dest),why,cohort}];
             if(g.count==0){
                 g.revision=p.terrain_revision;g.pose=p.emission_witness.version;
                 g.x=p.position_m.x;g.y=p.position_m.y;g.z=p.position_m.z;
                 g.head=head;g.bottom=bottom;
             }
+            if(gates.size()>200000){failed=true;return;}
             ++g.count;g.cost+=cost;g.available+=available;g.requested+=p.litres;g.accepted+=accepted;
         }catch(...){failed=true;}
         overhead_ns+=ns(start);
@@ -139,7 +143,7 @@ public:
         if(!live())return;
         const auto start=Clock::now();
         try{
-            auto& p=profiles[key];++p.calls;p.inclusive+=elapsed;p.exclusive+=exclusive;
+            auto& p=profiles[key];if(profiles.size()>100000){failed=true;return;}++p.calls;p.inclusive+=elapsed;p.exclusive+=exclusive;
             p.queries+=queries;p.hits+=hits;p.substeps+=substeps;p.collisions+=collisions;p.litre_ticks+=litre_ticks;
             unsigned bin=0;for(auto v=elapsed;v>1&&bin+1<p.hist.size();v>>=1)++bin;
             ++p.hist[bin];
@@ -161,7 +165,7 @@ public:
                 std::ostringstream s;
                 s<<key.id<<'|'<<key.owner<<'|'<<key.reason<<'|'<<g.count<<'|'<<g.cost<<'|'
                  <<g.available<<'|'<<g.requested<<'|'<<g.accepted<<'|'<<g.revision<<'|'<<g.pose
-                 <<'|'<<std::setprecision(17)<<g.x<<'|'<<g.y<<'|'<<g.z<<'|'<<g.head<<'|'<<g.bottom<<'|'<<g.other;
+                 <<'|'<<std::setprecision(17)<<g.x<<'|'<<g.y<<'|'<<g.z<<'|'<<g.head<<'|'<<g.bottom<<'|'<<g.other<<'|'<<key.cohort;
                 emit("G",s.str());
             }
             for(const auto& [key,p]:profiles){
