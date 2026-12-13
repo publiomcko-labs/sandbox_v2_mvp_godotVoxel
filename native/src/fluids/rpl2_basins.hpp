@@ -1870,6 +1870,11 @@ public:
             const MotionCore::FreeSweepCertificate& free_sweep={}){
         using Clock=std::chrono::steady_clock;
         const auto started=Clock::now();
+        if(auto* t=rf::trace();t&&t->live()){
+            if(tick_==0)core_.rf_census(true);
+            t->tick=tick_+1;
+        }
+        rf::Scope rf_step(rf::Step);
         revision_=revision;
         relay_geometry_cache_.reset_if_revision(revision);
         relay_geometry_cache_.reset_step_metrics();
@@ -2124,9 +2129,10 @@ public:
         for(std::size_t parcel_index=0;
             parcel_index<core_.parcels().size();){
             const Parcel parcel=core_.parcels()[parcel_index];
+            rf::Scope rf_intake(rf::IntakeParcel,parcel);
             // A newly partitioned departure is appended during this loop.
             // Its next physical contact must follow a motion tick.
-            if(motion_.relayed_this_tick(parcel.id)){++parcel_index;continue;}
+            if(motion_.relayed_this_tick(parcel.id)){rf::gate(parcel,"",rf::RelayedThisTick);++parcel_index;continue;}
             bool erased=false;
             // Only a parcel that has physically departed its own connected
             // wet component can later count as a genuine self-return.
@@ -2183,8 +2189,10 @@ public:
                             Vec3{path->second.back()[0],parcel.position_m.y,path->second.back()[2]};
                         if(certify_line(witnessed,parcel.position_m,
                                         revision,sample)==
-                           GeometryState::Free)
+                           GeometryState::Free){
                             confirmed_departure_.insert(parcel.id);
+                            if(rf::active())rf::witness("CONFIRMED_DEPARTURE",parcel,rf::token(origin_basin),past,threshold);
+                        }
                     }
                 }
             }
@@ -2199,6 +2207,7 @@ public:
                (intake_state->second.phase==MotionPhase::SuspendedUnknown ||
                 intake_state->second.phase==MotionPhase::TerrainConflict)){
                 if(g2f_profile_enabled_)++g2f_profile_.suspended;
+                rf::gate(parcel,"",rf::Suspended);
                 ++parcel_index;continue;
             }
             for(auto& [bid,basin]:basins_){
@@ -2209,7 +2218,7 @@ public:
                 count(&G2fIntakeProfile::candidates);
                 if(dirty_basins_.contains(bid) ||
                    core_.reservoir(bid).material!=parcel.material){
-                    count(&G2fIntakeProfile::dirty_or_material);continue;
+                    count(&G2fIntakeProfile::dirty_or_material);rf::gate(parcel,bid,rf::DirtyMaterial);continue;
                 }
                 // Physically un-departed liquid may fall back into its
                 // own real wet component. Retain mass and mark the mouth
@@ -2219,7 +2228,7 @@ public:
                     outlet->second.state==OutletState::Sealed;
                 const bool internal=(bid==origin_basin && !physical_return&&!topology_internal);
                 if(internal && !strict_inside_parent){
-                    count(&G2fIntakeProfile::internal_excluded);continue;
+                    count(&G2fIntakeProfile::internal_excluded);rf::gate(parcel,bid,rf::InternalExcluded);continue;
                 }
                 const auto& receiver=core_.reservoir(bid);
                 // Pure limit computation: no intervening owner mutation in
@@ -2234,6 +2243,7 @@ public:
                     parcel.position_m.y<basin.bottom_m-0.6 ||
                     !inside_connected(basin,parcel.position_m))){
                     count(&G2fIntakeProfile::legacy_rejected);
+                    rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
                     count(&G2fIntakeProfile::limit_avoidable);continue;
                 }
                 // SDF-certified connected footprint AND known-free
@@ -2248,6 +2258,21 @@ public:
                     const double contact_ms=std::chrono::duration<double,std::milli>(
                         Clock::now()-contact_started).count();
                     result.intake_contact_ms+=contact_ms;
+                    if(rf::active()){
+                        unsigned why=rf::OtherContact;
+                        switch(evidence.reason){
+                            case G20ContactReason::Height:{
+                                const double lower=parcel.position_m.y-parcel.half_axes_m.y+std::min(0.025,parcel.half_axes_m.y*0.2);
+                                why=lower>receiver.head()+0.5?rf::HeightHigh:lower<basin.bottom_m-0.05?rf::HeightLow:rf::Height;break;
+                            }
+                            case G20ContactReason::Footprint:why=rf::Footprint;break;
+                            case G20ContactReason::Solid:why=rf::Solid;break;
+                            case G20ContactReason::Unknown:why=rf::Unknown;break;
+                            case G20ContactReason::Accepted:why=rf::ContactAccepted;break;
+                            case G20ContactReason::Invalid:break;
+                        }
+                        rf::gate(parcel,bid,why,0,0,receiver.head(),basin.bottom_m,static_cast<std::uint64_t>(contact_ms*1000000.0));
+                    }
                     if(gp){
                         ++gp->reasons[static_cast<std::size_t>(evidence.reason)];
                         ++g2f_profile_.intake.reasons[static_cast<std::size_t>(evidence.reason)];
@@ -2267,6 +2292,7 @@ public:
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
                                              0.015:0.07)){
                     count(&G2fIntakeProfile::legacy_rejected);
+                    rf::gate(parcel,bid,rf::LegacyRejected,0,0,receiver.head(),basin.bottom_m);
                     count(&G2fIntakeProfile::limit_avoidable);continue;
                 }else count(&G2fIntakeProfile::legacy_accepted);
                 if(g2f_enabled_){
@@ -2297,6 +2323,8 @@ public:
                 }
                 const auto absorb_started=gp?Clock::now():Clock::time_point{};
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
+                rf::gate(parcel,bid,rf::Admission,available,intake,receiver.head(),basin.bottom_m);
+                if(intake>0&&rf::active())rf::witness("INTAKE_CONTEXT",parcel,rf::token(bid),intake,available,internal,topology_internal,physical_return,confirmed_departure_.contains(parcel.id),basin.surface_generation,receiver.head(),basin.bottom_m);
                 update_relay_index(parcel,parcel_index,intake);
                 if(gp){
                     const double ms=std::chrono::duration<double,std::milli>(Clock::now()-absorb_started).count();
@@ -2350,11 +2378,14 @@ public:
                 if(!erased&&g21_has_retention_sill(basin)&&
                    core_.reservoir(bid).litres>=limit){
                     if(!internal){
+                        rf::Scope rf_relay(rf::Relay,parcel);
                         const auto relay_started=Clock::now();
                         const Litres relayed=g21_relay_route_ready(basin,revision)?
                             g21_relay_contact(basin,parcel_index,revision,sample,relay_occupied.get(core_),result):0;
                         result.relay_ms+=std::chrono::duration<double,std::milli>(
                             Clock::now()-relay_started).count();
+                        rf_relay.finish();
+                        rf::gate(parcel,bid,rf::RelayVerdict,0,relayed);
                         if(relayed>0){
                             Parcel receipt=parcel;receipt.litres=relayed;
                             if(!topology_internal)record_arrival(bid,receipt);
@@ -2389,18 +2420,21 @@ public:
             // SDF-known observation, regardless of lateral speed. This is
             // only a survey trigger; existing capacity proof remains mandatory.
             if(!motion_.retention_candidate(parcel.id)){
+                rf::gate(parcel,"",rf::NoRetentionCandidate);
                 ++parcel_index;continue;
             }
             // A partly excavated channel is not a stable SDF catchment.
             // Wait for 20 actual RPL physics ticks since the last accepted
             // edit before minting a permanent owner; motion/emission continue.
-            if(tick_-last_edit_tick_<20){++parcel_index;continue;}
-            if(result.surveyed>=1){++parcel_index;continue;}
+            if(tick_-last_edit_tick_<20){rf::gate(parcel,"",rf::RecentEdit);++parcel_index;continue;}
+            if(result.surveyed>=1){rf::gate(parcel,"",rf::SurveyBudget);++parcel_index;continue;}
             // Only the fair regional turn may spend this tick's bounded
             // geometric work; other parcels keep moving/absorbing normally.
             if(!selected_region || patch_key(parcel)!=*selected_region){
+                rf::gate(parcel,"",rf::DeferredRegion);
                 ++parcel_index;continue;
             }
+            rf::Scope rf_survey(rf::Survey,parcel);
             ++survey_reasons_["r14_component_turns"];
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
@@ -2488,6 +2522,7 @@ public:
             last_survey_probes_=survey.queries;
             last_survey_sill_m_=survey.domain.spill_head_m;
             ++survey_reasons_[survey.status];
+            if(rf::active())rf::gate(parcel,survey.status,rf::SurveyBudget);
             if(!survey.certified() && !survey.retained_certified()){
                 // Explicit work-debt is retried promptly to complete its
                 // incremental SDF proof. A physically OPEN channel is not
@@ -2569,6 +2604,7 @@ public:
                 break;
             }
             if(duplicate){
+                if(rf::active())rf::gate(parcel,g21_formation_conflicts_.at(key).owner,rf::OtherContact);
                 ++survey_reasons_["already_owned"];
                 // On broad flat beds the historical minimum can remain in
                 // an already-owned tile for minutes while the actual water
@@ -2657,6 +2693,7 @@ public:
                 ++parcel_index;continue;
             }
             if(prism_blocker){
+                rf::gate(parcel,*prism_blocker,rf::OtherContact);
                 // The owner-free certificate can be physically valid but
                 // cannot be installed as an interlocked rectangular owner.
                 // Keep the parcel mobile; never trim its curve, invent a
@@ -2745,6 +2782,7 @@ public:
             update_relay_index(parcel,parcel_index,first);
             placed->second.relay_retained_litres=first;
             require(first>0,"certified receiver must absorb physical litres");
+            if(rf::active())rf::witness("FORMATION_INTAKE",parcel,rf::token(bid),first,placed->second.surface_generation,core_.reservoir(bid).head(),placed->second.bottom_m);
             Parcel receipt=parcel;
             receipt.litres=first;
             record_arrival(bid,receipt);
@@ -3765,6 +3803,36 @@ public:
             p.relay_litres+=static_cast<std::uint64_t>(result.relayed_litres);
             p.step_ms+=result.total_ms;p.absorber_ms+=result.absorber_parcels_ms;p.contact_ms+=result.intake_contact_ms;
         }
+        if(auto* t=rf::trace();t&&t->live()){
+            const auto rf_started=rf::Clock::now();
+            try{
+                const bool detailed=tick_%20==0;
+                core_.rf_census(detailed);
+                std::ostringstream row;row<<std::setprecision(17)<<simulated_seconds_<<'|'<<revision<<'|'<<result.total_ms<<'|'<<result.motion_ms<<'|'<<result.absorber_ms<<'|'<<result.consolidate_ms<<'|'<<result.interface_ms<<'|'<<result.owner_turn_ms<<'|'<<result.intake_contact_ms<<'|'<<result.relay_ms<<'|'<<result.motion.sdf_queries<<'|'<<result.motion.sdf_cache_hits<<'|'<<result.motion.collisions<<'|'<<result.motion.blocked_contacts<<'|'<<result.motion.emission.emitted_litres<<'|'<<result.absorbed_litres<<'|'<<result.relayed_litres<<'|'<<result.coalesced<<'|'<<result.subdivided<<'|'<<result.ledger_exact;
+                t->emit("K",row.str());
+                if(detailed){
+                    for(const auto& p:core_.parcels()){
+                        const auto it=motion_.states().find(p.id);
+                        if(it==motion_.states().end())continue;
+                        const auto& st=it->second;const auto& h=st.retention;
+                        std::ostringstream a;a<<std::setprecision(17)<<p.id<<'|'<<static_cast<int>(st.phase)<<'|'<<st.supported<<'|'<<st.blocked_contact_ticks<<'|'<<st.quiet_contact_ticks<<'|'<<st.realized_transport_mps<<'|'<<h.current_known<<'|'<<h.current_floor<<'|'<<h.age_s<<'|'<<h.resets<<'|'<<h.revision<<'|'<<h.reason<<'|'<<h.last_reset_reason<<'|'<<h.minimum.x<<'|'<<h.minimum.y<<'|'<<h.minimum.z<<'|'<<h.current.x<<'|'<<h.current.y<<'|'<<h.current.z<<'|'<<st.split_lineage_id<<'|'<<confirmed_departure_.contains(p.id);
+                        t->emit("S",a.str());
+                    }
+                    for(const auto& [id,o]:core_.openings()){
+                        std::ostringstream a;a<<rf::token(id)<<'|'<<rf::token(o.geometry.source)<<'|'<<static_cast<int>(o.state)<<'|'<<o.emitted_litres<<'|'<<o.emitted_parcels<<'|'<<o.relay_litres<<'|'<<o.relayed_parcels<<'|'<<o.topology_remap_litres<<'|'<<o.geometry.target_parcel_litres<<'|'<<o.fraction_litres<<'|'<<o.geometry.emission_witness.version<<'|'<<rf::token(o.seal_reason);
+                        t->emit("O",a.str());
+                    }
+                    for(const auto& [id,basin]:basins_){
+                        const auto& own=core_.reservoir(id);
+                        std::ostringstream a;a<<std::setprecision(17)<<rf::token(id)<<'|'<<basin.revision<<'|'<<basin.surface_generation<<'|'<<own.litres<<'|'<<g21_admission_limit(basin,own)<<'|'<<own.head()<<'|'<<basin.bottom_m<<'|'<<basin.anchor.x<<'|'<<basin.anchor.y<<'|'<<basin.anchor.z<<'|'<<rf::token(basin.r14_status);
+                        t->emit("B",a.str());
+                    }
+                }
+            }catch(...){t->failed=true;}
+            t->overhead_ns+=rf::ns(rf_started);
+            if(tick_%200==0)t->flush_window();
+        }
+        rf_step.finish();
         return result;
     }
 private:
@@ -4802,6 +4870,7 @@ private:
                                 // split, manufacture a rock-embedded ball,
                                 // and create a density-dependent physical law.
                                 // Density controls ONLY bounded CPU budget.
+                                rf::Scope rf_merge(rf::Merge,p);
                                 if(motion_.coalesce_supported(
                                        first,second,rev,sample)){
                                     consumed.insert(first);
@@ -6256,9 +6325,13 @@ private:
         }
         receipt.last_s=simulated_seconds_;receipt.last_position=p.position_m;
         receipt.retained=add_exact(receipt.retained,p.litres);
-        if(r9f_source_outside(p))receipt.outside=add_exact(receipt.outside,p.litres);
-        if(r9f_confirmed_departure(p.id))receipt.confirmed=add_exact(receipt.confirmed,p.litres);
-        if(r9f_terminal_crossed(p))receipt.terminal_crossed=add_exact(receipt.terminal_crossed,p.litres);
+        const bool rf_outside=r9f_source_outside(p);
+        const bool rf_confirmed=r9f_confirmed_departure(p.id);
+        const bool rf_terminal=r9f_terminal_crossed(p);
+        if(rf_outside)receipt.outside=add_exact(receipt.outside,p.litres);
+        if(rf_confirmed)receipt.confirmed=add_exact(receipt.confirmed,p.litres);
+        if(rf_terminal)receipt.terminal_crossed=add_exact(receipt.terminal_crossed,p.litres);
+        if(rf::active())rf::witness("DIRECT_RETENTION",p,rf::token(destination),rf_outside,rf_confirmed,rf_terminal);
     }
     void record_arrival(const Id& basin,const Parcel& parcel){
         g20_wake_interfaces(basin);

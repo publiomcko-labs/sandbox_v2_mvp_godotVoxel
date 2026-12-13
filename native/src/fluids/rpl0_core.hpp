@@ -531,6 +531,7 @@ public:
                         const Parcel&)>& stream_grow={}){
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
+        rf::Scope rf_emission(rf::Emission);
         StepReport out;
         if(active_.empty()){
             out.outstanding_parcels=parcels_.size();return out;
@@ -642,6 +643,11 @@ public:
                     amount/=2;
                 }
                 if(!proposed){
+                    if(rf::active()){
+                        Parcel rejected;rejected.source_opening=o.id;rejected.material=source.material;
+                        rejected.litres=want;rejected.terrain_revision=terrain_revision;rejected.emission_witness=o.emission_witness;rejected.position_m=o.exit;
+                        rf::gate(rejected,o.id,rf::BirthRefused+static_cast<unsigned>(verdict),available,0,source.head());
+                    }
                     runtime.state=verdict==GeometryState::Unknown?
                         OutletState::Unknown:OutletState::Sealed;
                     if(runtime.state==OutletState::Sealed)runtime.seal_reason="CORE_BIRTH_SOLID";
@@ -658,6 +664,7 @@ public:
                 if(birth_guard && !birth_guard(*proposed)){
                     if(stream_grow)grown=stream_grow(*proposed);
                     if(!grown){
+                        rf::gate(*proposed,o.id,rf::BirthRefused+8,available,0,source.head());
                         runtime.state=OutletState::Budget;
                         credit.remaining=0;
                         continue;
@@ -743,7 +750,7 @@ public:
         auto* t=rf::trace();if(!t||!t->live())return;
         const auto started=rf::Clock::now();
         try{
-            std::ostringstream s;s<<parcels_.size()<<'|'<<next_parcel_id_;
+            std::ostringstream s;s<<std::setprecision(17)<<parcels_.size()<<'|'<<next_parcel_id_;
             for(const auto& [id,l]:ledger_){
                 (void)l;const auto a=audit(id);
                 s<<"|L,"<<rf::token(id)<<','<<a.initial<<','<<a.injected<<','<<a.drained<<','<<a.finite<<','<<a.parcels;

@@ -415,6 +415,7 @@ public:
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
             const FreeSweepCertificate& certified_free_sweep={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
+        rf::Scope rf_motion_total(rf::MotionOther);
         MotionReport report;
         // RPL0 tick is emission-event-only: after the source closes it
         // does not advance. Motion retries must instead rotate on a real
@@ -435,6 +436,7 @@ public:
         // distribute its *entire* physical volume across overlapping cells
         // with normalized ellipsoid thickness weights. This is ephemeral
         // acceleration sampling; Core continues to own exact integer litres.
+        rf::Scope rf_pressure(rf::Pressure);
         std::map<std::pair<SpatialCell,Id>,double> column;
         std::map<std::uint64_t,std::map<SpatialCell,double>> footprints;
         for(const auto& p:core_.parcels_){
@@ -480,9 +482,11 @@ public:
             }
         }
         report.pressure_cells=column.size();
+        rf_pressure.finish();
 
         for(auto& p:core_.parcels_){
             rf::MotionSample rf_motion(p,report);
+            rf::MotionSample rf_support(p,report,rf::Support);
             auto& state=states_.at(p.id);
             const Vec3 start=p.position_m,old_velocity=p.velocity_mps;
             const Vec3 old_axes=p.half_axes_m;
@@ -543,6 +547,8 @@ public:
                     ++report.offcentre_supports;
                 }
             }
+            rf_support.finish();
+            rf::MotionSample rf_force(p,report,rf::Force);
             const auto& material=core_.materials_.at(p.material);
             Vec3 acceleration{0,-gravity_mps2,0};
             double connected_depth_m=0.0;
@@ -712,6 +718,8 @@ public:
                     ++report.energy_limited;
                 }
             }
+            rf_force.finish();
+            rf::MotionSample rf_sweep(p,report,rf::Sweep);
             const Vec3 movement=velocity*dt;
             const double dist=movement.norm();
             // Moving support points; <=15mm certified swept bound. The
@@ -903,6 +911,8 @@ public:
                 }
                 safe=at;
             }
+            rf_sweep.finish();
+            rf::MotionSample rf_post(p,report,rf::PostMotion);
             if(unknown){
                 p.position_m=start;p.velocity_mps=old_velocity;
                 p.half_axes_m=old_axes; // UNKNOWN cannot commit deformation
@@ -1011,6 +1021,8 @@ public:
                     ++report.settling;
                 }
             }else state.quiet_contact_ticks=0;
+            rf_post.finish();
+            rf::MotionSample rf_retention(p,report,rf::Retention);
             if(stream_growth_enabled_)
                 update_retention(state,p,revision,dt,query);
             ++report.moved;
@@ -1494,6 +1506,7 @@ public:
             [&](const Parcel& p){return p.id==id;});
         if(it==all.end()||it->litres<2||all.size()>=core_.max_parcels_)
             return false;
+        rf::Scope rf_split(rf::Split,*it);
         const Litres a=it->litres/2,b=it->litres-a;
         // Decomposing a flattened sheet into full spheres wrongly embeds
         // both children in the supporting rock. Scale the actual ellipsoid:
@@ -1755,7 +1768,7 @@ public:
         // geometry or permit a failed merge. Count the earliest gate, then
         // rank all attempted trial causes when no candidate fits.
         const auto reject=[&](const char* why){
-            ++merge_rejects_[why];return false;
+            ++merge_rejects_[why];rf::pair(first,second,why);return false;
         };
         if(first==second)return reject("same_owner");
         auto& all=core_.parcels_;
@@ -2015,7 +2028,7 @@ public:
                         static_cast<std::uint64_t>(checks)+1u;
                 }
             }
-            ++merge_rejects_["no_certified_shape"];
+            ++merge_rejects_["no_certified_shape"];rf::pair(first,second,"no_certified_shape");
             merge_rejects_["trial_width"]+=rejected_width;
             merge_rejects_["trial_energy"]+=rejected_energy;
             merge_rejects_["trial_body_sdf"]+=rejected_body;
@@ -2064,6 +2077,7 @@ public:
         states_[first]=joined;
         core_.wake_budget();
         if(g2c_merge_profile_enabled_)++g2c_merge_profile_.accepted;
+        rf::pair(first,second,"accepted");
         return true;
     }
 private:

@@ -551,6 +551,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("enable_rpl2","world"), &V3WorldSession::enable_rpl2);
     ClassDB::bind_method(D_METHOD("rpl2_step","world","elapsed_ns"), &V3WorldSession::rpl2_step);
     ClassDB::bind_method(D_METHOD("rpl2_snapshot","detailed"), &V3WorldSession::rpl2_snapshot,DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("rfc123_status","seal"), &V3WorldSession::rfc123_status,DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("rfc123_frame","snapshot_us","visual_us","frame_us","ticks"), &V3WorldSession::rfc123_frame);
     ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
@@ -1352,7 +1354,29 @@ static Dictionary g20_cut_dictionary(const sandbox::rpl::r14::G20Diagnostic& cut
     d["cuts"]=history;
     return d;
 }
+Dictionary V3WorldSession::rfc123_status(bool seal) const {
+    Dictionary d;
+    auto* t=sandbox::rpl::rf::trace();
+    d["enabled"]=t!=nullptr;
+    if(t){
+        if(seal&&!t->finished){if(rpl2_enabled())state_->rpl->core().rf_census(true);t->finish();}
+        d["failed"]=t->failed;d["finished"]=t->finished;
+        d["tick"]=static_cast<int64_t>(t->tick);d["sequence"]=static_cast<int64_t>(t->sequence);
+        d["bytes"]=static_cast<int64_t>(t->bytes);d["overhead_ns"]=static_cast<int64_t>(t->overhead_ns);
+        d["step_ns"]=static_cast<int64_t>(t->step_ns);
+    }
+    return d;
+}
+void V3WorldSession::rfc123_frame(int64_t snapshot_us,int64_t visual_us,int64_t frame_us,int64_t ticks) const {
+    if(auto* t=sandbox::rpl::rf::trace();t&&t->live()){
+        const auto start=sandbox::rpl::rf::Clock::now();
+        try{t->emit("V",std::to_string(snapshot_us)+"|"+std::to_string(visual_us)+"|"+std::to_string(frame_us)+"|"+std::to_string(ticks));}
+        catch(...){t->failed=true;}
+        t->overhead_ns+=sandbox::rpl::rf::ns(start);
+    }
+}
 Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
+    sandbox::rpl::rf::Scope rf_export(sandbox::rpl::rf::Export);
     Dictionary d;
     if(!rpl2_enabled())return d;
     try {
@@ -1374,6 +1398,11 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["velocity"]=Vector3(p.velocity_mps.x,p.velocity_mps.y,p.velocity_mps.z);
             item["half_axes"]=Vector3(p.half_axes_m.x,p.half_axes_m.y,p.half_axes_m.z);
             item["revision"]=static_cast<int64_t>(p.terrain_revision);
+            if(sandbox::rpl::rf::active()){
+                item["rf_pose_version"]=static_cast<int64_t>(p.emission_witness.version);
+                item["rf_pose_revision"]=static_cast<int64_t>(p.emission_witness.revision);
+                item["rf_energy_head_m"]=p.energy_head_m;
+            }
             if(p.emission_witness.adaptive&&p.relay_hops==0){
                 item["r9f_pose_version"]=static_cast<int64_t>(p.emission_witness.version);
                 item["r9f_source_outside"]=simulation.r9f_source_outside(p);

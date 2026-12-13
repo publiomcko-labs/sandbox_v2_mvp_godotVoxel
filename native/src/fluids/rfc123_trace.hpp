@@ -56,7 +56,7 @@ struct OpKey {
     }
 };
 struct Profile {
-    std::uint64_t calls=0,inclusive=0,exclusive=0,queries=0,hits=0,substeps=0,collisions=0;
+    std::uint64_t calls=0,inclusive=0,exclusive=0,queries=0,hits=0,substeps=0,collisions=0,litre_ticks=0;
     std::array<std::uint64_t,32> hist{};
 };
 struct GateKey {
@@ -70,11 +70,12 @@ struct GateKey {
 struct Gate {
     std::uint64_t count=0,cost=0;
     std::int64_t available=0,requested=0,accepted=0;
-    std::uint64_t revision=0,pose=0;
+    std::uint64_t revision=0,pose=0,other=0;
     double x=0,y=0,z=0,head=0,bottom=0;
 };
 enum Operation : unsigned {MotionParcel=1,Pressure=2,MotionOther=3,Emission=4,
-    IntakeParcel=5,Merge=6,Split=7,Relay=8,Survey=9,Step=10,Export=11,Visual=12,Interface=13};
+    IntakeParcel=5,Merge=6,Split=7,Relay=8,Survey=9,Step=10,Export=11,Visual=12,Interface=13,
+    Support=14,Force=15,Sweep=16,PostMotion=17,Retention=18};
 enum Reason : unsigned {Height=1,HeightHigh=2,HeightLow=3,Footprint=4,Solid=5,Unknown=6,
     ContactAccepted=7,OtherContact=8,DirtyMaterial=9,InternalExcluded=10,
     LegacyRejected=11,Admission=12,NoRetentionCandidate=13,DeferredRegion=14,
@@ -134,15 +135,22 @@ public:
     }
     void profile(const OpKey& key,std::uint64_t elapsed,std::uint64_t exclusive,
                  std::uint64_t queries,std::uint64_t hits,std::uint64_t substeps,
-                 std::uint64_t collisions)noexcept{
+                 std::uint64_t collisions,std::uint64_t litre_ticks)noexcept{
         if(!live())return;
         const auto start=Clock::now();
         try{
             auto& p=profiles[key];++p.calls;p.inclusive+=elapsed;p.exclusive+=exclusive;
-            p.queries+=queries;p.hits+=hits;p.substeps+=substeps;p.collisions+=collisions;
+            p.queries+=queries;p.hits+=hits;p.substeps+=substeps;p.collisions+=collisions;p.litre_ticks+=litre_ticks;
             unsigned bin=0;for(auto v=elapsed;v>1&&bin+1<p.hist.size();v>>=1)++bin;
             ++p.hist[bin];
         }catch(...){failed=true;}
+        overhead_ns+=ns(start);
+    }
+    void pair(std::uint64_t first,std::uint64_t second,const std::string& reason)noexcept{
+        if(!live())return;
+        const auto start=Clock::now();
+        try{auto& g=gates[{first,intern(reason),MergeVerdict}];if(!g.count)g.other=second;++g.count;}
+        catch(...){failed=true;}
         overhead_ns+=ns(start);
     }
     void flush_window()noexcept{
@@ -153,14 +161,14 @@ public:
                 std::ostringstream s;
                 s<<key.id<<'|'<<key.owner<<'|'<<key.reason<<'|'<<g.count<<'|'<<g.cost<<'|'
                  <<g.available<<'|'<<g.requested<<'|'<<g.accepted<<'|'<<g.revision<<'|'<<g.pose
-                 <<'|'<<std::setprecision(17)<<g.x<<'|'<<g.y<<'|'<<g.z<<'|'<<g.head<<'|'<<g.bottom;
+                 <<'|'<<std::setprecision(17)<<g.x<<'|'<<g.y<<'|'<<g.z<<'|'<<g.head<<'|'<<g.bottom<<'|'<<g.other;
                 emit("G",s.str());
             }
             for(const auto& [key,p]:profiles){
                 std::ostringstream s;
                 s<<key.id<<'|'<<key.op<<'|'<<key.cohort<<'|'<<key.x<<'|'<<key.y<<'|'<<key.z
                  <<'|'<<p.calls<<'|'<<p.inclusive<<'|'<<p.exclusive<<'|'<<p.queries<<'|'<<p.hits<<'|'
-                 <<p.substeps<<'|'<<p.collisions;
+                 <<p.substeps<<'|'<<p.collisions<<'|'<<p.litre_ticks;
                 // Sparse log2(ns) histogram, exact count per occupied bin.
                 for(unsigned i=0;i<p.hist.size();++i)if(p.hist[i])s<<'|'<<i<<','<<p.hist[i];
                 emit("Q",s.str());
@@ -197,6 +205,16 @@ inline Trace* trace()noexcept{
     return instance?&*instance:nullptr;
 }
 inline bool active()noexcept{const auto* t=trace();return t&&t->live();}
+template<class P,class... A> inline void witness(const char* kind,const P& p,const A&... args)noexcept{
+    if(auto* t=trace();t&&t->live()){
+        const auto start=Clock::now();
+        try{std::ostringstream row;row<<std::setprecision(17)<<kind;((row<<'|'<<args),...);parcel(row,'W',p);t->emit("W",row.str());}
+        catch(...){t->failed=true;}t->overhead_ns+=ns(start);
+    }
+}
+inline void pair(std::uint64_t first,std::uint64_t second,const char* reason)noexcept{
+    if(auto* t=trace();t&&t->live())try{t->pair(first,second,reason);}catch(...){t->failed=true;}
+}
 class Tx {
 public:
     explicit Tx(const char* kind)noexcept:t_(trace()){
@@ -212,10 +230,12 @@ public:
         try{((*s_<<'|'<<a),...);}catch(...){t_->failed=true;}
     }
     template<class P> void p(char side,const P& v)noexcept{
-        if(!t_)return;try{parcel(*s_,side,v);}catch(...){t_->failed=true;}
+        if(!t_)return;
+        try{parcel(*s_,side,v);}catch(...){t_->failed=true;}
     }
     template<class R> void r(char side,const R& v)noexcept{
-        if(!t_)return;try{owner(*s_,side,v);}catch(...){t_->failed=true;}
+        if(!t_)return;
+        try{owner(*s_,side,v);}catch(...){t_->failed=true;}
     }
     void commit()noexcept{
         if(!t_)return;
@@ -240,12 +260,12 @@ public:
     Scope(const Scope&)=delete;Scope& operator=(const Scope&)=delete;
     ~Scope(){finish();}
     void finish(std::uint64_t queries=0,std::uint64_t hits=0,std::uint64_t substeps=0,
-                std::uint64_t collisions=0)noexcept{
+                std::uint64_t collisions=0,std::uint64_t litre_ticks=0)noexcept{
         if(!t_)return;
         const auto elapsed=ns(start_);
         current_=parent_;
         if(parent_)parent_->child_+=elapsed;
-        t_->profile(k_,elapsed,elapsed>=child_?elapsed-child_:0,queries,hits,substeps,collisions);
+        t_->profile(k_,elapsed,elapsed>=child_?elapsed-child_:0,queries,hits,substeps,collisions,litre_ticks);
         if(k_.op==Step)t_->step_ns+=elapsed;
         t_=nullptr;
     }
@@ -260,11 +280,13 @@ private:
 };
 template<class P,class Report> class MotionSample {
 public:
-    MotionSample(const P& p,const Report& r):scope_(MotionParcel,p),r_(r),
-        q_(r.sdf_queries),h_(r.sdf_cache_hits),s_(r.substeps),c_(r.collisions){}
-    ~MotionSample(){scope_.finish(r_.sdf_queries-q_,r_.sdf_cache_hits-h_,r_.substeps-s_,r_.collisions-c_);}
+    MotionSample(const P& p,const Report& r,unsigned op=MotionParcel):scope_(op,p),r_(r),
+        q_(r.sdf_queries),h_(r.sdf_cache_hits),s_(r.substeps),c_(r.collisions),
+        litres_(op==MotionParcel?static_cast<std::uint64_t>(p.litres):0){}
+    ~MotionSample(){finish();}
+    void finish(){scope_.finish(r_.sdf_queries-q_,r_.sdf_cache_hits-h_,r_.substeps-s_,r_.collisions-c_,litres_);}
 private:
-    Scope scope_;const Report& r_;std::uint64_t q_,h_,s_,c_;
+    Scope scope_;const Report& r_;std::uint64_t q_,h_,s_,c_,litres_;
 };
 template<class P> inline void gate(const P& p,const std::string& owner_id,unsigned reason,
         std::int64_t available=0,std::int64_t accepted=0,double head=0,double bottom=0,

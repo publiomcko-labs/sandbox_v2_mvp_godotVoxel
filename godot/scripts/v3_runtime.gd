@@ -25,6 +25,7 @@ var dynamic_layer: Node3D
 var rpl_diagnostic_layer: Node3D
 var g20_halo: Node3D
 var last_rpl2_step: Dictionary = {}
+var _rf_c123_enabled:bool=not OS.get_environment("RF_C123_TRACE_PATH").is_empty()
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
 var selected_material := 0
@@ -220,17 +221,31 @@ func _process(_delta: float) -> void:
             return
         # A no-tick frame cannot change RPL mass or its C(h); never rebuild
         # dictionaries, MultiMesh transforms or cold-reservoir meshes.
+        var rf_snapshot_us:int=0
+        var rf_visual_us:int=0
         if int(last_rpl2_step.get("ticks",0))>0:
             g20_halo.update_demands(last_rpl2_step)
+            var rf_start:int=Time.get_ticks_usec() if _rf_c123_enabled else 0
             var hydraulic:Dictionary=session.rpl2_snapshot(rpl_diagnostic_layer.g20_cuts_enabled())
+            if _rf_c123_enabled:
+                rf_snapshot_us=Time.get_ticks_usec()-rf_start
             if not bool(hydraulic.get("ledger_exact",false)):
                 _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
                 return
+            if _rf_c123_enabled:
+                rf_start=Time.get_ticks_usec()
             rpl_diagnostic_layer.update_snapshot(hydraulic,session,world,_delta)
             if fluid_layer!=null:
                 fluid_layer.apply_dynamic_heads(hydraulic.get("lake_heads",{}))
+            if _rf_c123_enabled:
+                rf_visual_us=Time.get_ticks_usec()-rf_start
         else:
+            var rf_start:int=Time.get_ticks_usec() if _rf_c123_enabled else 0
             rpl_diagnostic_layer.advance_visual(_delta)
+            if _rf_c123_enabled:
+                rf_visual_us=Time.get_ticks_usec()-rf_start
+        if _rf_c123_enabled:
+            session.rfc123_frame(rf_snapshot_us,rf_visual_us,elapsed,int(last_rpl2_step.get("ticks",0)))
     if dfl_flow_enabled:
         var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
         last_dfl3_step=flow
