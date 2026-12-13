@@ -318,6 +318,7 @@ FAILED=(16677342958,49116770790,"899e3e8a6172d603f9b82c0e5bbc0bfa3ab703cb","5b5e
 
 def resume_inputs(out):
     z=e.archive(*RESTORED)
+    (out/"restore-authenticated.zip").write_bytes(z.fp.getvalue())
     old=e.archive(*FAILED,authenticated_container_bytes=e.read_one(z,"previous-focal.zip"))
     receipt=json.loads(e.read_one(z,"restore.json"))
     fp=json.loads(e.read_one(old,"fingerprint-audit.json"))
@@ -327,7 +328,9 @@ def resume_inputs(out):
     for label,key in (("warm-dry-graph.txt","warm"),("incremental-dry-graph.txt","incremental")):
         # Restore workflow rewrote the graph using text mode; compare semantic lines
         # against original exact bytes, retain original bytes for re-evaluation.
-        checked(e.read_one(z,label).decode("utf-8").splitlines()==prior[key].decode("utf-8").splitlines(),"retained graph changed")
+        original_bytes=prior[key]
+        derived=e.read_one(z,label)
+        checked(derived in (original_bytes,original_bytes.replace(b"\n",b"\r\n")),"unexpected derivative graph transformation")
     audit=e.read_one(old,"audit-authenticated.zip")
     original=e.archive
     def cached(*a,**kw):

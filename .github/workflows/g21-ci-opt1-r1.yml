@@ -69,3 +69,5 @@ jobs:
           retention-days: 21
 
 # R1 focal contract correction: quoted flags are rejected.
+
+# Resume from exact original authenticated graph bytes; check deterministic text-mode derivative.
