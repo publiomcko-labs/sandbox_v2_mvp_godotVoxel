@@ -7,3 +7,49 @@ Fase native: 36 frames de sequência real, não duas trajetórias. Fase controll
 Residência: congela física, remove leases halo somente do mundo descartável e desloca VoxelViewer real; UNKNOWN/reload exige probe fresco, não forçado. Edição real via submit_brush, limpa ON imediatamente e verifica que no-tick não ressuscita; registra estado Native pós-edit. Nenhuma alteração em scripts de produção, flag default ou Native. Gates técnicos falham por mismatch de referência, erro/overshoot, stale proof, alteração input ou insuficiência mínima; cobertura natural de descida/cavidade e aceitação perceptiva são avaliadas separadamente, não inferidas de PASS_COLLECTION.
 
 Reuso autenticado de DLL 16680094850/engine; parser somente harness novo. Artefato inclui PNGs e real.json, com dados por amostra e custos CPU isolados (não GPU), stderr e receipt. Estado G2FV_REAL_PENDING; G2FV OFF, G2f intake e outras G2 OFF, fase2/G3/G4/DFL5/pin/launcher bloqueados.
+
+
+## Resultado da validação focal real — 2026-12-13
+
+**G2FV_REAL_COLLECTION_PASS / G2FV_REAL_GEOMETRY_SAMPLED_PASS / G2FV_REAL_NET_BENEFIT_FAIL / G2FV_CONTINUITY_NOT_QUALIFIED / G2FV_OFF / AWAITING_ORCHESTRATOR_REVIEW.**
+
+Runtime/harness 90cb05f42b7be8f3a1cd2cd816d37968b5c6d08e; [Action 49129930698](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49129930698) SUCCESS, job 151130396093 SUCCESS, [artefato 16682642113](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49129930698/artifacts/16682642113). ZIP 6.757.236 bytes, SHA256 recalculado 71e0510adaf544002d85aa50d2760c57b35c8261c25dfe879a01994067efbf2d igual ao digest API, CRC PASS, 34 membros (28 PNGs 960x540, real.json, reuse receipt, 4 logs). Parser harness novo PASS, stderr parser vazio; real stderr seis erros de bloco destino ausente em cascata LOD (posição temporal não comprovada pelo log sem timestamps); não são erros GDScript nem prova de invalidade SDF LOD0, mas limitam a interpretação de pixels/streaming. GPU GTX 1050 Ti, sem timing GPU medido. Run REST 15:47:54Z–15:49:02Z, 68s. Receipt PASS_REUSED do build 16680094850, Native input map idêntico, DLL 5524dad02a23097df5e21eb2291f60ac439dd1b46b0b3e668ae9fabeecbddf5b, engine 4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3, fingerprint 880c9d8642c712c010a9239260ebdc013e9bc306194c7a0f1ddfbcc3c8c149f1. Nenhum build, R1, regressão anterior, segunda simulação ou qualificação CI; produção sem mudanças.
+
+37/37 brushes iniciais aceitos, revisão 37; owner real rpl:basin:1. 96 verificações ledger pelo harness e nenhuma falha, 135 linhas de comparação, 36 snapshots Native e 32 snapshots controlados (96 apresentações ON), 2 residência, 1 edição. Campos herdados basin_seen/emission_seen da classe base não foram preenchidos pelo método _inspect (não executado), não são gates desta coleta; owner atestado por rpl3_surface_cells e snapshots, não inferir ausência de emissão. Teste controlado preservou snapshot Native byte-idêntico durante freeze; substituição de head somente no input visual, não prova de estados fisicamente atingíveis. Snapshot compartilhado byte-imutável, 14 pares PNG com índices, SHA do mesmo input e câmera; 28/28 referenciados. Nenhuma aceitação humana automática.
+
+| Métrica | OFF | ON | Variação |
+|---|---:|---:|---:|
+| Rebuilds acumulados |20|33|+65,0%|
+| Consultas SDF |6709|1532|-77,16%|
+| CPU update acumulado µs |97101|164007|+68,90%|
+| CPU probe µs |36434|14722|-59,59%|
+| CPU submit mesh µs |2588|3911|+51,12%|
+| Updates |71|136|+91,55%|
+| Pico update µs |6672|6568|-1,56%|
+| Native 36 updates: rebuilds |5|4|-20,0%|
+| Native 36 updates: SDF |1009|302|-70,07%|
+| Native 36 updates: CPU update µs |16540|22983|+38,95%|
+| Native 36 updates: CPU probe µs |7633|5323|-30,26%|
+| Native 36 updates: CPU submit µs |439|431|-1,82%|
+| Controlado: rebuilds |15|27|+80,0%|
+| Controlado: SDF |5700|680|-88,07%|
+| Controlado: CPU update µs |80422|132728|+65,04%|
+| Controlado: updates |32|96|+200%|
+
+136º update ON é advance após invalidação, fora das 135 linhas; preservado no total. As janelas de coleta CPU excluem referência/probes de auditoria/captura e Native step, mas incluem trabalho GDScript, chamadas Native de superfície e probes, construção/submit CPU (não GPU); alternância de ordem não remove todo efeito de cache. Sem inferência estatística de FPS. Na fase Native de igual número de chamadas, custo cresceu 6,443ms acumulados apesar de economizar 2,310ms de probe; restante aritmético update-probe aumentou 8,753ms, não atribuído exclusivamente a lattice, footprint ou clip sem perfil isolado. No controlado também houve 64 updates adicionais ON. Em ambos, ganho SDF não implica ganho líquido. Baseline OFF conserva malha obsoleta após unload por falta de gatilho; parte da diferença de custo final é necessária para corrigir invalidação, não penalizar segurança sem distinguir.
+
+## Cobertura, continuidade e residência
+
+133 amostras com superfície visível e comparação de área/triângulos/vértices XZ contra recorte Native fresco; erros máximos área 0m², vértices 0m, SDF 0 em 550 pares auditados; head error/overshoot 0m. Área ON Native 0,4063→17,0494m² (6→262 triângulos); controlado 12,9946–22,6876m² (208–338 triângulos). Todas 133 superfícies são parciais; zero prova full em 135 linhas. 124 hits/9 misses lattice, 100 mesh_reused, 1 mesh_revalidated, 26 rebuild_contour, 7 rebuild_shape. Zero erro de head não significa suavização: head apresentado acompanha exatamente o input, sem interpolação em contornos parciais. Native 36 observações, somente 4 heads distintos (1,545509–1,968666m), 3 subidas, zero descidas naturais. Controlado cobre subidas/descidas de 5mm, pausa, mudanças abruptas e slab, em footprint real congelado, não trajetória real.
+
+30 snaps: 13 descent_no_overshoot (5–200mm, mediana não registrada); 13 partial_contour (5–80mm); 4 identity_or_slab_change (5–200,115mm). Atribuição pela regra de prioridade observada no harness, não causa exclusiva (descida pode coincidir com troca de slab). 3 snaps Native (2 identidade/slab, 1 parcial), 27 controlados (13 descida,12 parcial,2 identidade/slab). Todos os 30 foram identificados em diferenças sucessivas de head visível. Não suavizar descida abrupta mantendo superfície acima do head; salto é necessário sob contrato de não overshoot. Não concluir que todo salto parcial/identidade seja inevitável: reclip em head interpolado seguro com footprint/cobertura provados e sem extrapolar slab pode ser hipótese futura. Não aumentar tolerância. A prova full é exigente e não ocorreu neste owner.
+
+Unloading por deslocamento real para (570,30,570) após remoção temporária leases halo em sessão descartável congelada, UNKNOWN fresco e retorno conhecido provados. Amostra 132: OFF manteve mesh 17,0494m²; ON limpou prova e superfície, referência fresca sem superfície. Amostra 133: ON readquiriu geometria e área idêntica à referência, sem edição. Edição real aceita revisão 37→38: invalidation imediata ON, advance sem snapshot não ressuscita, snapshot novo dirty/sem geometria limpa ambas (134). Não inferir que todos voxels/owners ficam residentes ou que terreno visual LOD foi recarregado no mesmo instante.
+
+### Revisão das imagens e limitações
+
+28 PNGs originais no artefato, 14 pares, frame index coincide com real.json; digest do input e pose/câmera registrados. Inspeção do comparativo: várias imagens com terreno em primeiro plano ocluem a superfície pequena; nas amostras 132/133 há fundo cinza/terrain mesh ainda não apresentado, superfície azul visível no OFF stale e reaparece em ambas após retorno SDF. Não certificar equivalência de pixels nem continuidade perceptual pela sequência. Captura ainda é útil para testemunho de invalidação, mas enquadramento e sincronização de mesh do terreno são insuficientes para aceite visual humano. Não houve cavidade hidráulica identificada nem descida natural, não promover cobertura de parede inclinada/contorno parcial a prova de cavidade. 550 probes e cobertura referem-se a recorte discreto e pontos amostrados, não todos os pixels ou todo volume contínuo. Erros LOD acima preservados. Não houve medição de duração perceptiva ou GPU. Resultado material FAIL de benefício e continuidade não qualificada apesar de SUCCESS da coleta e zero mismatches técnicos observados.
+
+## Próxima etapa recomendada (somente proposta)
+
+Manter G2FV OFF. Não repetir a mesma campanha nem promover com base no PASS sintético. Caso orquestrador autorize nova intervenção, separar custo de domínio/key/footprint/clipping: reusar identidade já verificada entre snapshots sem deep-copy/varredura repetida em no-tick quando a apresentação não muda, mantendo check de residência fresco e invalidação. Avaliar recorte parcial em head intermediário apenas com prova de footprint/conectividade, limites de erro e sem overshoot; não adiar head físico. Para descida ordinária, respeitar head físico como teto; descida abrupta não pode ser interpolada de um estado acima dele. Novos testes somente focais com câmera no nível da água/corte visível, confirmação da renderização de terreno, identificação de cavidade real e frames de transição, distinguir custo no-tick de updates equivalentes. Não presumir que essas hipóteses produzam ganho. G2f-V não qualificada; nenhuma alteração de produção nesta validação. G2a-f OFF, buffer fase2 suspenso, R1 PASS preservado, G3/G4/DFL5/pin/launcher intactos. Encerrar para decisão do orquestrador.
