@@ -26,6 +26,59 @@ def proof_contract(result,policy_hash):
               and result["physics"]==result["parser"]==result["full_qualification"]=="NOT_RUN",
               "R1 focal proof not compatible")
 
+# Exception scoped exclusively to the previously approved, immutable proof ZIP.
+APPROVED_PROOF=("16677288102","49117660606","f878828d3d50705c62068fe890cce45df3b4729b",
+                "e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1")
+APPROVED_AUDIT_PATH="49117660606-1/audit-authenticated.zip"
+
+def proof_audit_member(z,identity,expected=r.AUDIT[3]):
+    if tuple(map(str,identity))==APPROVED_PROOF:
+        names=[x for x in z.namelist() if x=="audit-authenticated.zip" or x.endswith("/audit-authenticated.zip")]
+        n.require(len(names)==2 and names.count(APPROVED_AUDIT_PATH)==1,
+                  "unexpected approved audit member layout")
+        data=z.read(APPROVED_AUDIT_PATH)
+        n.require(hashlib.sha256(data).hexdigest()==expected,"approved audit member SHA-256 mismatch")
+        # Historical duplicate is admitted only if the exact two members
+        # are byte-identical. No generic ambiguity fallback.
+        n.require(all(z.read(name)==data for name in names),"nonidentical approved audit duplicate")
+        return data
+    data=e.read_one(z,"audit-authenticated.zip")
+    n.require(hashlib.sha256(data).hexdigest()==expected,"audit member SHA-256 mismatch")
+    return data
+
+def audit_member_contract():
+    import io,zipfile,warnings
+    data=b"authenticated audit fixture"
+    h=hashlib.sha256(data).hexdigest()
+    exact=APPROVED_AUDIT_PATH
+    alias="previous/audit-authenticated.zip"
+    other=("999","999","other","other")
+    def fixture(entries):
+        f=io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore",UserWarning)
+            with zipfile.ZipFile(f,"w") as z:
+                for name,content in entries:z.writestr(name,content)
+        return zipfile.ZipFile(f)
+    def rejected(entries,identity=APPROVED_PROOF,expected=h):
+        with fixture(entries) as z:
+            try:proof_audit_member(z,identity,expected)
+            except RuntimeError:return
+        raise RuntimeError("invalid audit member layout/content accepted")
+    with fixture([(exact,data),(alias,data)]) as z:
+        n.require(proof_audit_member(z,APPROVED_PROOF,h)==data,"exact approved member")
+    with fixture([(alias,data)]) as z:
+        n.require(proof_audit_member(z,other,h)==data,"ordinary unique member")
+    rejected([(exact,data),(alias,data)],other)
+    rejected([(exact,data),(alias,b"changed")])
+    rejected([(exact,b"changed"),(alias,b"changed")])
+    rejected([(alias,data),("extra/audit-authenticated.zip",data)])
+    rejected([(exact,data),(exact,data)])
+    rejected([(exact,data),(alias,data),("extra/audit-authenticated.zip",data)])
+    rejected([(exact,data)])
+    rejected([(alias,data)],other,"0"*64)
+    print("R1_EXACT_AUDIT_MEMBER_CONTRACT_PASS",flush=True)
+
 def selftest():
     import copy
     good={"status":"R1_FOCAL_PASS","mode":"verify","original_production_restored":True,
@@ -41,6 +94,7 @@ def selftest():
     try: proof_contract(good,"different")
     except RuntimeError: pass
     else: raise RuntimeError("policy drift accepted")
+    audit_member_contract()
     print("R1_RELEASE_PROOF_CONTRACT_PASS")
 
 def checkout():
@@ -63,7 +117,9 @@ def build(args):
     z=e.archive(args.artifact,args.run,args.publisher,args.digest,"success")
     proof=json.loads(e.read_one(z,"r1-result.json"))
     proof_contract(proof,n.sha(Path(r.__file__)))
-    nested=e.read_one(z,"audit-authenticated.zip")
+    nested=proof_audit_member(z,(args.artifact,args.run,args.publisher,args.digest))
+    print("R1_AUDIT_MEMBER_AUTHENTICATED",json.dumps({"path":APPROVED_AUDIT_PATH if tuple(map(str,(args.artifact,args.run,args.publisher,args.digest)))==APPROVED_PROOF else "unique member",
+        "sha256":hashlib.sha256(nested).hexdigest()}),flush=True)
     original=e.archive
     def reuse_audit(*a,**kw):
         if a==r.AUDIT:
@@ -77,11 +133,14 @@ def build(args):
     store=Path(os.environ["LOCALAPPDATA"])/"SandboxV3CI"/"native-v1"
     work=store/("production-"+r.ANCHOR_KEY[:24]);receipt=work.with_suffix(".json")
     with r.locked(store):
+        validation_started=time.perf_counter()
         n.require(n.validate_cache(work,receipt,r.ANCHOR_KEY),"production anchor invalid; no cold")
+        validation_seconds=round(time.perf_counter()-validation_started,3)
+        graph_metrics={}
         original_scons=n.scons
         def guarded_scons(slot,log):
             # Preflight exact graph after source sync, before any actual compiler work.
-            r.graph(slot,out,"production-dry-graph")
+            graph_metrics.update(r.graph(slot,out,"production-dry-graph"))
             return original_scons(slot,log)
         with patch.object(n,"scons",side_effect=guarded_scons):
             result=r.production(work,receipt,out,base,source,files)
@@ -91,7 +150,7 @@ def build(args):
             shutil.copyfile(work/".tools/godot.exe",target)
     result.update(schema=n.SCHEMA,fingerprint_policy=r.POLICY,stable_key=audit["stable_key"],
                   proof_artifact=int(args.artifact),proof_digest=args.digest,wall_seconds=round(time.perf_counter()-t,3),
-                  fingerprint=audit)
+                  fingerprint=audit,cache_validation_seconds=validation_seconds,production_dry_graph=graph_metrics)
     n.write_json(out/"metrics.json",result)
     print("R1_PRODUCTION_BUILD_PASS",json.dumps(result),flush=True)
 

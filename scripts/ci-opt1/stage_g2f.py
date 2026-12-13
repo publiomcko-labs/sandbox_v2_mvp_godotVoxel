@@ -87,6 +87,29 @@ def evaluate(args):
     parser=e.archive(r["parser_artifact"],r["run"],r["publisher"],r["parser_digest"],authenticated_container_bytes=(out/"parser-authenticated.zip").read_bytes())
     m,metrics,timing=verify(build,parser,r["build_artifact"],r["run"],r["publisher"],r["build_digest"])
     n.require(m==read(out/"manifest.json") and metrics==r["metrics"] and timing==r["timing"],"receipt changed")
+    # REST step timestamps have second resolution; measured SCons and
+    # fingerprint timers retain their original finer granularity.
+    from datetime import datetime
+    def seconds(a,b):
+        return (datetime.fromisoformat(b.replace("Z","+00:00"))-datetime.fromisoformat(a.replace("Z","+00:00"))).total_seconds()
+    job=next(j for j in jobs if j["name"]=="collect" and j["conclusion"]=="success")
+    steps={x["name"]:x for x in timing["steps"]}
+    infra={"build":metrics["build"],"fingerprint_seconds":metrics["fingerprint"]["fingerprint_seconds"],
+           "cache_validation_seconds":metrics.get("cache_validation_seconds"),
+           "production_dry_graph":metrics.get("production_dry_graph"),
+           "release_wall_seconds":metrics["wall_seconds"],
+           "grouped_job_seconds":seconds(timing["started_at"],timing["completed_at"]),
+           "build_step_seconds":seconds(steps["Incremental production only"]["started_at"],steps["Incremental production only"]["completed_at"]),
+           "parser_step_seconds":seconds(steps["Isolated parser only"]["started_at"],steps["Isolated parser only"]["completed_at"]),
+           "between_build_and_parser_seconds":seconds(steps["Incremental production only"]["completed_at"],steps["Isolated parser only"]["started_at"]),
+           "between_native_and_collect_seconds":seconds(timing["completed_at"],job["started_at"]),
+           "collect_job_seconds":seconds(job["started_at"],job["completed_at"]),
+           "native_job":timing,"collect_job":{k:job.get(k) for k in ("id","started_at","completed_at","steps")},
+           "scope":"REST elapsed intervals, not all idle time; build/parser grouped; no separate Windows queue between them"}
+    prior=[j for j in jobs if j["name"]=="reuse-core-and-regressions" and j["conclusion"]=="success"]
+    if len(prior)==1:infra["reuse_gate_to_native_seconds"]=seconds(prior[0]["completed_at"],timing["started_at"])
+    n.write_json(out/"infrastructure-timing.json",infra)
+    print("G2F_R1_TIMING",json.dumps({k:v for k,v in infra.items() if k not in ("native_job","collect_job")}),flush=True)
     baseline=read(out/"baseline_screen.json")
     cmd=[sys.executable,"scripts/g21-r9g-g2f/check.py",str(out),str(out/"manifest.json")]
     p=subprocess.run(cmd+["--screen"])
