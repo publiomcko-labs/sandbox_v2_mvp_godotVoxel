@@ -1,0 +1,158 @@
+{
+  "run_id": 49117787641,
+  "artifact_id": 16677797237,
+  "artifact_digest": "c7cc421d63f8454190fe83053ca018bebc474a555c740baa41983ba176e71374",
+  "source": "authenticated original graphs, archival job log",
+  "results": {
+    "warm-dry-graph": {
+      "sha256": "194a024cc0aeeb623926adaa68b03d7699f51974eb47b974cada7cf84c866d3b",
+      "unique_nodes": 3593,
+      "analysis": {
+        "graph_lines": 475978,
+        "actual_command_count": 0,
+        "first_party_compile_commands": 0,
+        "cpp_compile_commands": 0,
+        "translation_units": [],
+        "managed_or_ngen_log_dependency": false
+      },
+      "groups": {
+        "msvc_headers": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "windows_sdk_headers": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "msvc_libraries": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "windows_sdk_libraries": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "godot_cpp_generated": {
+          "unique_nodes": 3408,
+          "examples": [
+            "gdextension_interface.h",
+            "a_star2d.hpp",
+            "a_star3d.hpp",
+            "a_star_grid2d.hpp",
+            "accept_dialog.hpp"
+          ]
+        },
+        "godot_cpp_other": {
+          "unique_nodes": 132,
+          "examples": [
+            "libgodot-cpp.windows.template_debug.x86_64.lib",
+            "binding_generator.py",
+            "gdextension_interface.json",
+            "editor_plugin_registration.hpp",
+            "ref.hpp"
+          ]
+        },
+        "nlohmann_json": {
+          "unique_nodes": 1,
+          "examples": [
+            "json.hpp"
+          ]
+        },
+        "first_party": {
+          "unique_nodes": 47,
+          "examples": [
+            "caves.hpp",
+            "dfl_materials.hpp",
+            "dfl_static.hpp",
+            "geology.hpp",
+            "loader.hpp"
+          ]
+        },
+        "framework64": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "ngen_logs": {
+          "unique_nodes": 0,
+          "examples": []
+        }
+      }
+    },
+    "incremental-dry-graph": {
+      "sha256": "409a50ecf1287e9ebf2ee859cf95909db8d5808b2504bd43844cd5f2efc64b7d",
+      "unique_nodes": 3593,
+      "analysis": {
+        "graph_lines": 475980,
+        "actual_command_count": 1,
+        "first_party_compile_commands": 1,
+        "cpp_compile_commands": 0,
+        "translation_units": [
+          "src/world_bootstrap.cpp"
+        ],
+        "managed_or_ngen_log_dependency": false
+      },
+      "groups": {
+        "msvc_headers": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "windows_sdk_headers": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "msvc_libraries": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "windows_sdk_libraries": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "godot_cpp_generated": {
+          "unique_nodes": 3408,
+          "examples": [
+            "gdextension_interface.h",
+            "a_star2d.hpp",
+            "a_star3d.hpp",
+            "a_star_grid2d.hpp",
+            "accept_dialog.hpp"
+          ]
+        },
+        "godot_cpp_other": {
+          "unique_nodes": 132,
+          "examples": [
+            "libgodot-cpp.windows.template_debug.x86_64.lib",
+            "binding_generator.py",
+            "gdextension_interface.json",
+            "editor_plugin_registration.hpp",
+            "ref.hpp"
+          ]
+        },
+        "nlohmann_json": {
+          "unique_nodes": 1,
+          "examples": [
+            "json.hpp"
+          ]
+        },
+        "first_party": {
+          "unique_nodes": 47,
+          "examples": [
+            "caves.hpp",
+            "dfl_materials.hpp",
+            "dfl_static.hpp",
+            "geology.hpp",
+            "loader.hpp"
+          ]
+        },
+        "framework64": {
+          "unique_nodes": 0,
+          "examples": []
+        },
+        "ngen_logs": {
+          "unique_nodes": 0,
+          "examples": []
+        }
+      }
+    }
+  }
+}
