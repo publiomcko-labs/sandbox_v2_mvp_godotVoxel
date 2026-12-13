@@ -1,0 +1,22 @@
+name: G2f phase 1 historical intake evidence only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-r9g-g2f-history.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ci-opt1/g2f_history.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2f-historical-intake
+          path: reports/generated/g2f-history/
+          retention-days: 21
