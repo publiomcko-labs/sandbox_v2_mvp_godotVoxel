@@ -71,6 +71,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
       - uses: ilammy/msvc-dev-cmd@v1
         if: ${{ inputs.stage != 'parser' }}
         with:
