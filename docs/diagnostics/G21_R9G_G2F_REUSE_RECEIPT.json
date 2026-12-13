@@ -1,0 +1,99 @@
+{
+  "run": 49125506707,
+  "job": 151116222869,
+  "artifact": 16681131327,
+  "digest": "b3b515eb46f13e527c118a3ccc987109920680d83f71a4a7260fe98593070ece",
+  "source": "job log and artifact metadata",
+  "result": {
+    "status": "PASS_REUSED",
+    "original_runtime": "84b60ca5ecbd3072167f2349f710e9b22a2bab7f",
+    "consumer": "50d3e0c811a4016499e6ed5f39cf4ea771101129",
+    "changed_paths": [
+      ".github/workflows/g21-r9g-g2f-history.yml",
+      ".github/workflows/g21-r9g-g2f-recovery.yml",
+      "docs/SANDBOX_PROJECT_EVALUATOR_HANDOFF.md",
+      "docs/diagnostics/G21_R9G_DISCHARGE_OPTIMIZATION_PLAN.md",
+      "docs/diagnostics/G21_R9G_G2F_HISTORICAL_INTAKE.json",
+      "docs/diagnostics/G21_R9G_G2F_PHASE1.md",
+      "scripts/ci-opt1/g2f_history.py",
+      "scripts/ci-opt1/g2f_reuse_gate.py",
+      "scripts/ci-opt1/r1_release.py",
+      "scripts/ci-opt1/stage_g2f.py"
+    ],
+    "jobs": [
+      {
+        "run": 49120586275,
+        "job": 151100753443,
+        "name": "core (ubuntu-latest)",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586275,
+        "job": 151100753716,
+        "name": "core (windows-2022)",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151100753286,
+        "name": "causal-gcc",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151100753611,
+        "name": "causal-msvc",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151106825468,
+        "name": "integrated-differential",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151106825482,
+        "name": "previous-support",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151106825483,
+        "name": "gcc",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151106825500,
+        "name": "msvc",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586154,
+        "job": 151106825564,
+        "name": "capacity-differential",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586130,
+        "job": 151100753353,
+        "name": "real-limit-msvc",
+        "status": "PASS_REUSED"
+      },
+      {
+        "run": 49120586130,
+        "job": 151100753647,
+        "name": "real-limit-gcc",
+        "status": "PASS_REUSED"
+      }
+    ],
+    "core_reexecuted": false,
+    "regressions_reexecuted": false
+  },
+  "timing": {
+    "gate_seconds": 19,
+    "gate_step_seconds": 5,
+    "gate_to_native_seconds": 3
+  }
+}
