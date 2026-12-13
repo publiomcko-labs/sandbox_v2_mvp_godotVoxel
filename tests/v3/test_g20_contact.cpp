@@ -50,5 +50,33 @@ int main(){
     p.position_m.y=2;
     assert(!g20_parcel_contact(b,p,0.08,7,floor,&evidence));
     assert(evidence.reason==G20ContactReason::Height&&evidence.probes==0);
+    // Exact positive adjacent sample reuse is equivalent for stable geometry.
+    std::uint64_t opportunities=0,saved=0;
+    for(int i=0;i<20;++i)for(int j=0;j<8;++j){
+        Parcel trial;trial.position_m={0.0125*i,0.20+0.025*j,0};
+        trial.half_axes_m={0.15,0.15,0.15};trial.litres=20;
+        for(int kind=0;kind<4;++kind){
+            auto probe=[kind](Vec3 at,std::uint64_t rev)->std::optional<double>{
+                if(rev!=7||(kind==1&&at.y<0.07))return std::nullopt;
+                if(kind==2&&at.y>0.13&&at.y<0.22)return -1.0;
+                return at.y;
+            };
+            G20ContactEvidence off,on;
+            const auto rev=static_cast<std::uint64_t>(kind==3?8:7);
+            const bool a=g20_parcel_contact(b,trial,0.12,rev,probe,&off,false,true);
+            const bool c=g20_parcel_contact(b,trial,0.12,rev,probe,&on,true,true);
+            assert(a==c&&off.reason==on.reason);
+            assert(off.probes==on.probes+on.reused_probes);
+            assert(off.repeat_opportunities==on.repeat_opportunities);
+            assert(off.reused_probes==0);
+            opportunities+=off.repeat_opportunities;saved+=on.reused_probes;
+        }
+    }
+    assert(opportunities>0&&saved==opportunities);
+    p.position_m={0,0.25,0};p.half_axes_m={0.15,0.15,0.15};
+    assert(g20_parcel_contact(b,p,0.12,7,floor,&evidence,true,true));
+    assert(!g20_parcel_contact(b,p,0.12,8,floor,&evidence,true,true));
+    assert(evidence.reason==G20ContactReason::Unknown);
+    std::cout<<"G2F_ADJACENT_PROOF_EQUIVALENCE_PASS opportunities="<<opportunities<<" saved="<<saved<<"\n";
     std::cout<<"G20_3_LOWER_SURFACE_INTAKE_PASS\\n";
 }

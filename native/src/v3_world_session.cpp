@@ -773,6 +773,11 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         const bool g2e_profile_on=g2e_profile_flag&&g2e_profile_flag[0]=='1'&&g2e_profile_flag[1]==0;
         const bool g2e_fair_on=g2e_on&&g2e_fair_flag&&g2e_fair_flag[0]=='1'&&g2e_fair_flag[1]==0;
         state_->rpl->configure_g2e(g2e_on,g2e_early_on,g2e_profile_on,g2e_fair_on);
+        const char* g2f_flag=std::getenv("R9G_G2F_INTAKE");
+        const char* g2f_profile=std::getenv("R9G_G2F_PROFILE");
+        const bool g2f_on=g2f_flag&&g2f_flag[0]=='1'&&g2f_flag[1]==0;
+        const bool g2f_profile_on=g2f_profile&&g2f_profile[0]=='1'&&g2f_profile[1]==0;
+        state_->rpl->configure_g2f(g2f_on,g2f_profile_on);
         bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
@@ -910,6 +915,47 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rpl3_consolidate_ms"]=state_->rpl_report.consolidate_ms;
         d["rpl3_coalesced"]=static_cast<int64_t>(state_->rpl_report.coalesced);
         d["rpl3_subdivided"]=static_cast<int64_t>(state_->rpl_report.subdivided);
+        d["g2f_enabled"]=g2f_on;
+        d["g2f_profile_enabled"]=g2f_profile_on;
+        if(g2f_profile_on){
+            const auto& p=state_->rpl->g2f_profile();
+            auto intake=[](const sandbox::rpl::ReservoirSystem::G2fIntakeProfile& a){
+                Dictionary row;
+                row["candidates"]=static_cast<int64_t>(a.candidates);
+                row["dirty_or_material"]=static_cast<int64_t>(a.dirty_or_material);
+                row["internal_excluded"]=static_cast<int64_t>(a.internal_excluded);
+                row["legacy_rejected"]=static_cast<int64_t>(a.legacy_rejected);
+                row["legacy_accepted"]=static_cast<int64_t>(a.legacy_accepted);
+                row["limit_evaluations"]=static_cast<int64_t>(a.limit_evaluations);
+                row["limit_avoidable"]=static_cast<int64_t>(a.limit_avoidable);
+                row["probes"]=static_cast<int64_t>(a.probes);
+                row["repeat_opportunities"]=static_cast<int64_t>(a.repeat_opportunities);
+                row["reused_probes"]=static_cast<int64_t>(a.reused_probes);
+                row["contact_limited"]=static_cast<int64_t>(a.contact_limited);
+                row["residual_litres"]=static_cast<int64_t>(a.residual_litres);
+                row["zero_headroom"]=static_cast<int64_t>(a.zero_headroom);
+                row["accepted_events"]=static_cast<int64_t>(a.accepted_events);
+                row["accepted_litres"]=static_cast<int64_t>(a.accepted_litres);
+                row["contact_ms"]=a.contact_ms;row["absorb_ms"]=a.absorb_ms;
+                for(std::size_t i=0;i<a.reasons.size();++i)
+                    row[sandbox::rpl::g20_contact_names[i]]=static_cast<int64_t>(a.reasons[i]);
+                return row;
+            };
+            Dictionary profile=intake(p.intake);
+            profile["ticks"]=static_cast<int64_t>(p.ticks);
+            profile["suspended"]=static_cast<int64_t>(p.suspended);
+            profile["parcel_ticks"]=static_cast<int64_t>(p.parcel_ticks);
+            profile["mobile_litre_ticks"]=static_cast<int64_t>(p.mobile_litre_ticks);
+            profile["emitted_litres"]=static_cast<int64_t>(p.emitted_litres);
+            profile["absorbed_litres"]=static_cast<int64_t>(p.absorbed_litres);
+            profile["relay_litres"]=static_cast<int64_t>(p.relay_litres);
+            profile["step_ms"]=p.step_ms;profile["absorber_ms"]=p.absorber_ms;
+            profile["total_contact_ms"]=p.contact_ms;
+            Dictionary owners;
+            for(const auto& [id,a]:p.owners)owners[String::utf8(id.c_str())]=intake(a);
+            profile["owners"]=owners;
+            d["g2f_profile"]=profile;
+        }
         d["g2e_enabled"]=g2e_on;
         d["g2e_early_enabled"]=g2e_early_on;
         d["g2e_profile_enabled"]=g2e_profile_on;

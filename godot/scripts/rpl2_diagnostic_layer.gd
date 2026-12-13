@@ -9,6 +9,8 @@ var _last_basins := 0
 var _rebuilds := 0
 var _sdf_queries := 0
 var _triangles := 0
+var _max_visual_head_error_m := 0.0
+var _visual_head_samples := 0
 var _show_g20_cuts := false
 var _g20_cut_mesh: MeshInstance3D
 var _g20_label: Label3D
@@ -169,6 +171,8 @@ func update_snapshot(data:Dictionary,session:Object=null,
                 maxf(axes.x,0.02),maxf(axes.y,0.02),maxf(axes.z,0.02))),
             p.get("position",Vector3.ZERO)))
     var basins:Array=data.get("basins",[])
+    # Native head is authoritative; presentation never writes it back.
+    # No cross-generation or unproved interpolated geometry is introduced.
     var existing:Dictionary={}
     for basin:Dictionary in basins:
         var id:String=String(basin.get("id",""))
@@ -200,6 +204,11 @@ func update_snapshot(data:Dictionary,session:Object=null,
         elif target.mesh!=null:
             # Exact current head, no mesh rebuild for sub-5cm rise.
             target.position.y=head-float(entry["head"])
+        var rendered:Dictionary=_meshes[id]
+        if target.mesh!=null:
+            var visual_head:float=float(rendered["head"])+target.position.y
+            _max_visual_head_error_m=maxf(_max_visual_head_error_m,absf(visual_head-head))
+            _visual_head_samples+=1
     for id:String in _meshes.keys():
         if not existing.has(id):
             var old:MeshInstance3D=_meshes[id]["node"]
@@ -411,5 +420,8 @@ func get_report() -> Dictionary:
         "surface_rebuilds":_rebuilds,
         "surface_sdf_queries":_sdf_queries,
         "surface_triangles":_triangles,
+        "visual_head_max_error_m":_max_visual_head_error_m,
+        "visual_head_samples":_visual_head_samples,
+        "physical_head_owner":"native_RPL",
         "g20_cut_overlay":_show_g20_cuts,
         "mass_owner":"native_RPL"}

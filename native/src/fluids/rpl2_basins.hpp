@@ -27,7 +27,7 @@ inline constexpr std::array<const char*,6> g20_contact_names={
     "height","footprint","solid","unknown","invalid","accepted"};
 struct G20ContactEvidence {
     G20ContactReason reason=G20ContactReason::Invalid;
-    std::uint64_t probes=0;
+    std::uint64_t probes=0,repeat_opportunities=0,reused_probes=0;
 };
 struct G20PublicationBlock {
     std::uint64_t revision=0,generation=0;
@@ -273,7 +273,8 @@ inline void index_certified_basin(Basin& basin){
 // absorption from a detached cave, UNKNOWN, or an unsupported higher pool.
 template<class Sampler>
 inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
-        double head,std::uint64_t rev,Sampler&& sdf,G20ContactEvidence* evidence=nullptr){
+        double head,std::uint64_t rev,Sampler&& sdf,G20ContactEvidence* evidence=nullptr,
+        bool reuse_adjacent=false,bool profile_adjacent=false){
     G20ContactEvidence result;
     auto finish=[&](G20ContactReason reason){
         result.reason=reason;
@@ -292,15 +293,28 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
     const double s=basin.spacing_m;
     const auto& slices=basin.geometry.slices;
     bool saw_solid=false,saw_unknown=false,saw_target=false;
+    // Only the immediately preceding successful sample in THIS contact.
+    // No rounding, persistent cache, UNKNOWN/solid reuse, or cross-owner,
+    // cross-pose, cross-head, cross-revision or cross-batch reuse.
+    std::optional<Vec3> last_free;
     auto known_path=[&](Vec3 from,Vec3 to){
         const double distance=(to-from).norm();
         if(!std::isfinite(distance)||distance>2.0){saw_solid=true;return false;}
         const int n=std::max(1,static_cast<int>(std::ceil(distance/0.04)));
         for(int j=0;j<=n;++j){
+            const Vec3 point=from+(to-from)*(static_cast<double>(j)/n);
+            if(reuse_adjacent||profile_adjacent){
+                if(last_free&&point.x==last_free->x&&point.y==last_free->y&&point.z==last_free->z){
+                    ++result.repeat_opportunities;
+                    if(reuse_adjacent){++result.reused_probes;continue;}
+                }
+                last_free.reset();
+            }
             ++result.probes;
-            const auto v=sdf(from+(to-from)*(static_cast<double>(j)/n),rev);
+            const auto v=sdf(point,rev);
             if(!v||!std::isfinite(*v)){saw_unknown=true;return false;}
             if(*v<=r14::g20_cut_margin){saw_solid=true;return false;}
+            if(reuse_adjacent||profile_adjacent)last_free=point;
         }
         return true;
     };
@@ -1450,6 +1464,26 @@ public:
     void g2e_record_native_sdf(std::uint64_t calls){
         if(g2e_profile_enabled_)g2e_profile_.native_sdf_calls+=calls;
     }
+    struct G2fIntakeProfile {
+        std::array<std::uint64_t,6> reasons{};
+        std::uint64_t candidates=0,dirty_or_material=0,internal_excluded=0;
+        std::uint64_t legacy_rejected=0,legacy_accepted=0,limit_evaluations=0;
+        std::uint64_t limit_avoidable=0,probes=0,repeat_opportunities=0,reused_probes=0;
+        std::uint64_t contact_limited=0,residual_litres=0,zero_headroom=0;
+        std::uint64_t accepted_events=0,accepted_litres=0;
+        double contact_ms=0,absorb_ms=0;
+    };
+    struct G2fProfile {
+        G2fIntakeProfile intake;
+        std::uint64_t ticks=0,suspended=0,parcel_ticks=0,mobile_litre_ticks=0;
+        std::uint64_t emitted_litres=0,absorbed_litres=0,relay_litres=0;
+        double step_ms=0,absorber_ms=0,contact_ms=0;
+        std::map<Id,G2fIntakeProfile> owners;
+    };
+    void configure_g2f(bool enabled,bool profile){
+        g2f_enabled_=enabled;g2f_profile_enabled_=profile;
+    }
+    const G2fProfile& g2f_profile()const{return g2f_profile_;}
     void configure_g2b(bool enabled,bool profile=false){
         g2b_enabled_=enabled;g2b_profile_enabled_=profile;
     }
@@ -2164,11 +2198,19 @@ public:
             if(intake_state!=motion_.states().end() &&
                (intake_state->second.phase==MotionPhase::SuspendedUnknown ||
                 intake_state->second.phase==MotionPhase::TerrainConflict)){
+                if(g2f_profile_enabled_)++g2f_profile_.suspended;
                 ++parcel_index;continue;
             }
             for(auto& [bid,basin]:basins_){
+                G2fIntakeProfile* gp=g2f_profile_enabled_?&g2f_profile_.owners[bid]:nullptr;
+                auto count=[&](std::uint64_t G2fIntakeProfile::*field,std::uint64_t n=1){
+                    if(gp){gp->*field+=n;g2f_profile_.intake.*field+=n;}
+                };
+                count(&G2fIntakeProfile::candidates);
                 if(dirty_basins_.contains(bid) ||
-                   core_.reservoir(bid).material!=parcel.material)continue;
+                   core_.reservoir(bid).material!=parcel.material){
+                    count(&G2fIntakeProfile::dirty_or_material);continue;
+                }
                 // Physically un-departed liquid may fall back into its
                 // own real wet component. Retain mass and mark the mouth
                 // invalid, not as a legitimate external return receipt.
@@ -2176,13 +2218,24 @@ public:
                     g21_joined_internal_mouths_.contains(parcel.source_opening)&&
                     outlet->second.state==OutletState::Sealed;
                 const bool internal=(bid==origin_basin && !physical_return&&!topology_internal);
-                if(internal && !strict_inside_parent)continue;
+                if(internal && !strict_inside_parent){
+                    count(&G2fIntakeProfile::internal_excluded);continue;
+                }
                 const auto& receiver=core_.reservoir(bid);
-                const Litres limit=g21_admission_limit(basin,receiver);
+                // Pure limit computation: no intervening owner mutation in
+                // contact. Preserve pressure, relay and actual debit order.
+                Litres limit=0;
+                if(!g2f_enabled_){
+                    limit=g21_admission_limit(basin,receiver);
+                    count(&G2fIntakeProfile::limit_evaluations);
+                }
                 if(!basin.g20.initialized &&
                    (parcel.position_m.y>receiver.head()+0.5 ||
                     parcel.position_m.y<basin.bottom_m-0.6 ||
-                    !inside_connected(basin,parcel.position_m)))continue;
+                    !inside_connected(basin,parcel.position_m))){
+                    count(&G2fIntakeProfile::legacy_rejected);
+                    count(&G2fIntakeProfile::limit_avoidable);continue;
+                }
                 // SDF-certified connected footprint AND known-free
                 // contact above the physical bottom. An empty 20L cold
                 // basin must not stay forever unable to absorb its own
@@ -2190,21 +2243,42 @@ public:
                 if(basin.g20.initialized){
                     G20ContactEvidence evidence;
                     const auto contact_started=Clock::now();
-                    const bool contact=g20_parcel_contact(basin,parcel,receiver.head(),revision,sample,&evidence);
-                    result.intake_contact_ms+=std::chrono::duration<double,std::milli>(
+                    const bool contact=g20_parcel_contact(basin,parcel,receiver.head(),revision,sample,&evidence,
+                        g2f_enabled_,g2f_profile_enabled_);
+                    const double contact_ms=std::chrono::duration<double,std::milli>(
                         Clock::now()-contact_started).count();
+                    result.intake_contact_ms+=contact_ms;
+                    if(gp){
+                        ++gp->reasons[static_cast<std::size_t>(evidence.reason)];
+                        ++g2f_profile_.intake.reasons[static_cast<std::size_t>(evidence.reason)];
+                        gp->contact_ms+=contact_ms;g2f_profile_.intake.contact_ms+=contact_ms;
+                    }
+                    count(&G2fIntakeProfile::probes,evidence.probes);
+                    count(&G2fIntakeProfile::repeat_opportunities,evidence.repeat_opportunities);
+                    count(&G2fIntakeProfile::reused_probes,evidence.reused_probes);
                     ++basin.g20_intake_attempts[static_cast<std::size_t>(evidence.reason)];
                     basin.g20_intake_queries+=evidence.probes;
                     if(!contact){
                         ++survey_reasons_["g20_intake_contact_rejected"];
-                        continue;
+                        count(&G2fIntakeProfile::limit_avoidable);continue;
                     }
                 }else if(!certify_basin_intake(parcel.position_m,
                                          receiver.head(),revision,sample,
                                          basin.r14_status=="PENDING_FINE_RETENTION"?
-                                             0.015:0.07))
-                    continue;
+                                             0.015:0.07)){
+                    count(&G2fIntakeProfile::legacy_rejected);
+                    count(&G2fIntakeProfile::limit_avoidable);continue;
+                }else count(&G2fIntakeProfile::legacy_accepted);
+                if(g2f_enabled_){
+                    limit=g21_admission_limit(basin,receiver);
+                    count(&G2fIntakeProfile::limit_evaluations);
+                }
                 const Litres available=std::max<Litres>(0,limit-receiver.litres);
+                if(available==0)count(&G2fIntakeProfile::zero_headroom);
+                if(parcel.litres>available){
+                    count(&G2fIntakeProfile::contact_limited);
+                    count(&G2fIntakeProfile::residual_litres,static_cast<std::uint64_t>(parcel.litres-available));
+                }
                 // This point is AFTER actual 3D contact proof. Count a
                 // capacity-limited owner/parcel attempt, not a unique ID,
                 // final rejected volume or litres lost. Relay or another
@@ -2221,8 +2295,17 @@ public:
                         ++op.pressure_events;op.residual_litres+=residual;
                     }
                 }
+                const auto absorb_started=gp?Clock::now():Clock::time_point{};
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
                 update_relay_index(parcel,parcel_index,intake);
+                if(gp){
+                    const double ms=std::chrono::duration<double,std::milli>(Clock::now()-absorb_started).count();
+                    gp->absorb_ms+=ms;g2f_profile_.intake.absorb_ms+=ms;
+                }
+                if(intake>0){
+                    count(&G2fIntakeProfile::accepted_events);
+                    count(&G2fIntakeProfile::accepted_litres,static_cast<std::uint64_t>(intake));
+                }
                 if(intake>0){
                     ++result.absorbed;
                     result.absorbed_litres=add_exact(
@@ -3673,6 +3756,15 @@ public:
             Clock::now()-started).count();
         if(g2b_profile_enabled_)g2b_profile_.step_ms+=result.total_ms;
         if(g2e_profile_enabled_)g2e_profile_.step_ms+=result.total_ms;
+        if(g2f_profile_enabled_){
+            auto& p=g2f_profile_;
+            ++p.ticks;p.parcel_ticks+=core_.parcels().size();
+            for(const auto& parcel:core_.parcels())p.mobile_litre_ticks+=static_cast<std::uint64_t>(parcel.litres);
+            p.emitted_litres+=static_cast<std::uint64_t>(result.motion.emission.emitted_litres);
+            p.absorbed_litres+=static_cast<std::uint64_t>(result.absorbed_litres);
+            p.relay_litres+=static_cast<std::uint64_t>(result.relayed_litres);
+            p.step_ms+=result.total_ms;p.absorber_ms+=result.absorber_parcels_ms;p.contact_ms+=result.intake_contact_ms;
+        }
         return result;
     }
 private:
@@ -8054,6 +8146,8 @@ private:
     G2eOwnerTurnCredit g2e_turn_credit_{};
     std::uint64_t g2e_credit_revision_=0;
     G2eProfile g2e_profile_{};
+    bool g2f_enabled_=false,g2f_profile_enabled_=false;
+    G2fProfile g2f_profile_{};
     std::map<std::pair<Id,std::uint64_t>,G2eOwnerProfile> g2e_owner_profiles_;
     std::uint64_t g2e_profile_revision_=0;
     std::map<Id,unsigned> g2e_profile_owner_bits_;
