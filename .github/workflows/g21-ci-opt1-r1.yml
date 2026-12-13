@@ -67,3 +67,5 @@ jobs:
           path: reports/generated/ci-opt1-r1/
           if-no-files-found: warn
           retention-days: 21
+
+# R1 focal contract correction: quoted flags are rejected.

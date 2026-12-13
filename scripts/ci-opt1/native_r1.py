@@ -30,7 +30,7 @@ FRAMEWORK=r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 LOGS=frozenset(("ngen.log","ngen.old.log"))
 ANCHOR_KEY="e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03"
 POLICY="ci-opt1-r1-ngen-diagnostic-logs-v1"
-FORBIDDEN=re.compile(r"(?im)^\s*#\s*(?:using|import)\b|(?<![\w/])/(?:clr|ZW|AI|FU)(?=[\s:\"/]|$)|ngen(?:\.old)?\.log")
+FORBIDDEN=re.compile(r"(?im)^\s*#\s*(?:using|import)\b|(?<![\w/])/(?:clr|ZW|AI|FU)(?=[\s:\"\x27/]|$)|ngen(?:\.old)?\.log")
 def checked(ok,message): n.require(ok,message)
 def project(inv):
     # No pattern or suffix-based exclusion. Only two exact root log names.
