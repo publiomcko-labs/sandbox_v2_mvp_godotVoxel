@@ -35,7 +35,7 @@ def gh(path):
         time.sleep(2 ** attempt)
     raise RuntimeError("unreachable retry state")
 
-def archive(artifact, run, revision, expected, conclusion=None):
+def archive(artifact, run, revision, expected, conclusion=None, *, authenticated_container_bytes=None):
     require(str(artifact).isdigit() and str(run).isdigit(), "invalid artifact/run ID")
     require(len(expected) == 64 and all(c in "0123456789abcdef" for c in expected), "invalid archive digest")
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -47,7 +47,8 @@ def archive(artifact, run, revision, expected, conclusion=None):
     require(w["head_sha"] == revision, "artifact producer workflow SHA")
     require(conclusion is None or w["conclusion"] == conclusion, "original run disposition mismatch")
     require(a["digest"] == "sha256:" + expected, "GitHub artifact digest mismatch")
-    raw = gh(prefix + "artifacts/" + str(artifact) + "/zip")
+    raw = (gh(prefix + "artifacts/" + str(artifact) + "/zip")
+           if authenticated_container_bytes is None else authenticated_container_bytes)
     require(hashlib.sha256(raw).hexdigest() == expected, "archive bytes mismatch")
     z = zipfile.ZipFile(io.BytesIO(raw))
     require(z.testzip() is None, "ZIP CRC mismatch")

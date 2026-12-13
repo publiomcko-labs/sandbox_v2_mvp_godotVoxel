@@ -18,6 +18,9 @@ FIRST = (16641407128, 49031057972, "7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc",
 PARTIAL = (16641606876, 49031080073, "f6ff98c4b4a92c2571bfb0de91c2017538c40007",
            "e0a0417fe2d06977a8d9e63df2f2c692df6303481b95edec64e555e4dd865f03", "failure")
 
+ENVELOPE = (16648209792, 49049506555, "73e9ca8fc5619d6f52e3d6932c8e69fd6f4a495c",
+            "f04b0a97bf508d4371c48f0102503c1a461e7565b45cbcf195bb68707ef710ca", "failure")
+
 def read(z, name):
     return json.loads(e.read_one(z, name).decode("utf-8-sig"))
 
@@ -75,6 +78,34 @@ def log_evidence():
                original_step_started_at=step["started_at"], original_step_completed_at=step["completed_at"])
     return log
 
+
+def exact_archive_policy(a, b):
+    # Git archive applies core.autocrlf to text files. Reproduce the exact producer
+    # bytes, never normalize or waive hashes. The same policy must match both
+    # original commits and the present consumer; raw Git inputs must also agree.
+    p, q = read(a, "candidate.json"), read(b, "candidate.json")
+    root = Path.cwd()
+    rev = os.environ["GITHUB_SHA"]
+    n.require(not n.git(root, "diff", "--name-only", FIRST[2], PARTIAL[2], "--", *n.INPUTS).strip()
+              and not n.git(root, "diff", "--name-only", PARTIAL[2], rev, "--", *n.INPUTS).strip(),
+              "raw tracked Native inputs changed")
+    matches, diagnostics = [], {}
+    for autocrlf, eol in (("false", "lf"), ("true", "crlf")):
+        os.environ.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="core.autocrlf",
+                          GIT_CONFIG_VALUE_0=autocrlf, GIT_CONFIG_KEY_1="core.eol",
+                          GIT_CONFIG_VALUE_1=eol)
+        maps = [n.file_map(n.source_files(root, x)) for x in (FIRST[2], PARTIAL[2], rev)]
+        expected = [p["native_inputs"], q["native_inputs"], q["native_inputs"]]
+        diffs = [sorted(k for k in set(m)|set(z) if m.get(k)!=z.get(k)) for m,z in zip(maps,expected)]
+        diagnostics[autocrlf] = {"mismatch_counts": [len(d) for d in diffs], "examples": [d[:4] for d in diffs]}
+        if not any(diffs):
+            matches.append((autocrlf,eol))
+    print("CI_OPT1_EXACT_ARCHIVE_POLICY", json.dumps(diagnostics), flush=True)
+    n.require(bool(matches), "no exact producer archive byte policy matches")
+    autocrlf,eol = matches[0]
+    os.environ.update(GIT_CONFIG_VALUE_0=autocrlf, GIT_CONFIG_VALUE_1=eol)
+    return {"core.autocrlf": autocrlf, "core.eol": eol, "exact_byte_match": True,
+            "raw_git_diff_empty": True, "diagnostics": diagnostics}
 
 def reconcile(a, b, log):
     first, partial = read(a, "closure.json"), read(b, "closure.json")
@@ -187,14 +218,16 @@ def main():
     n.require(os.environ["GITHUB_REF"] == "refs/heads/exp/v3-reservoir-parcels", "wrong branch")
     n.require(os.environ["RUNNER_OS"] == "Linux", "recovery must not run on production Windows host")
     retries = check_retry_contract()
-    # The only two real artifact downloads. Every later check consumes these ZIP objects.
+    # One envelope download, retaining both previously authenticated original ZIP byte streams.
     log = log_evidence()
     out = Path("reports/generated/ci-opt1-recovery")
     out.mkdir(parents=True, exist_ok=True)
-    a = e.archive(*FIRST)
+    envelope = e.archive(*ENVELOPE)
+    a = e.archive(*FIRST, authenticated_container_bytes=e.read_one(envelope, "authenticated-initial.zip"))
     (out/"authenticated-initial.zip").write_bytes(a.fp.getvalue())
-    b = e.archive(*PARTIAL)
+    b = e.archive(*PARTIAL, authenticated_container_bytes=e.read_one(envelope, "authenticated-partial.zip"))
     (out/"authenticated-partial.zip").write_bytes(b.fp.getvalue())
+    policy = exact_archive_policy(a, b)
     first, partial, m, reused = reconcile(a, b, log)
     n.write_json(out/"initialization.json", first)
     n.write_json(out/"persistence.json", partial)
@@ -204,7 +237,8 @@ def main():
     n.write_json(out/"recovery.json", {
         "schema": "ci-opt1-focal-recovery-v1", "status": "PASS_EXECUTED",
         "original_action_status": "FAIL_NETWORK_NOT_RELABELLED", "source_artifacts": [FIRST, PARTIAL],
-        "successful_zip_downloads": 2, "zip_downloads_per_artifact": 1, "retry_contract": retries,
+        "successful_zip_downloads": 1, "original_zip_downloads": 0, "reused_archive_envelope": ENVELOPE,
+        "archive_policy": policy, "retry_contract": retries,
         "persistence": "PASS_REUSED", "clean_checkout": "PASS_REUSED", "cross_commit_dll": "PASS_REUSED",
         "receipt_continuity": "PASS_EXECUTED", "negatives": result, "original_native_total_seconds": partial["native_total_seconds"],
         "original_toolchain_seconds": partial["toolchain_seconds"],
