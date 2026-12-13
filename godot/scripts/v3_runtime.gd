@@ -162,7 +162,8 @@ func _ready() -> void:
             return
         rpl_diagnostic_layer=RPL_DIAGNOSTIC.new()
         rpl_diagnostic_layer.configure(
-            fluid_layer.lake_material() if fluid_layer!=null else null)
+            fluid_layer.lake_material() if fluid_layer!=null else null,
+            OS.get_environment("R9G_G2FV_VISUAL")=="1")
         world.add_child(rpl_diagnostic_layer)
         g20_halo=G20_HALO.new()
         g20_halo.configure(terrain,OS.get_environment("G20_HALO_DISABLED")!="1")
@@ -225,9 +226,11 @@ func _process(_delta: float) -> void:
             if not bool(hydraulic.get("ledger_exact",false)):
                 _fatal("RPL2 ownership ledger not exact: "+str(hydraulic.get("error","unknown")))
                 return
-            rpl_diagnostic_layer.update_snapshot(hydraulic,session,world)
+            rpl_diagnostic_layer.update_snapshot(hydraulic,session,world,_delta)
             if fluid_layer!=null:
                 fluid_layer.apply_dynamic_heads(hydraulic.get("lake_heads",{}))
+        else:
+            rpl_diagnostic_layer.advance_visual(_delta)
     if dfl_flow_enabled:
         var flow: Dictionary = session.dfl3_step(world, elapsed * 1000)
         last_dfl3_step=flow
@@ -275,6 +278,8 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
         last_revision = int(e["revision"])
         # Synchronous notification contract for later engine-owned systems.
         # No fluid/tree simulation is claimed or invoked in V3.1.
+        if rpl_enabled and rpl_diagnostic_layer!=null:
+            rpl_diagnostic_layer.invalidate_visual_geometry()
         terrain_edited.emit(e["bounds"], last_revision, int(e["command"]))
         if not session.ack_terrain_event(last_revision):
             _fatal("terrain event acknowledgement failed")

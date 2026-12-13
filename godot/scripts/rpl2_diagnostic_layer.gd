@@ -11,6 +11,25 @@ var _sdf_queries := 0
 var _triangles := 0
 var _max_visual_head_error_m := 0.0
 var _visual_head_samples := 0
+# G2f-V is presentation-only; never writes a Native field.
+var _visual_enabled := false
+var _v_targets: Dictionary = {}
+var _v_session: Object
+var _v_world: Node
+var _v_revision := -1
+var _v_stats: Dictionary = {}
+var _v_probe_us := 0
+var _v_mesh_us := 0
+var _v_frame_us := 0
+var _v_frames := 0
+var _v_max_frame_us := 0
+var _v_residency_checks := 0
+var _v_lattice_hits := 0
+var _v_lattice_misses := 0
+const V_MAX_LAG := 0.02
+const V_RATE := 0.24
+const V_MAX_FRAME_DELTA := 0.004
+const V_MAX_LATTICE := 8192
 var _show_g20_cuts := false
 var _g20_cut_mesh: MeshInstance3D
 var _g20_label: Label3D
@@ -23,7 +42,8 @@ var _g21_mouth_signature := ""
 func g20_cuts_enabled() -> bool:
     return _show_g20_cuts
 
-func configure(shared_material: StandardMaterial3D = null) -> void:
+func configure(shared_material: StandardMaterial3D = null, visual_enabled: bool = false) -> void:
+    _visual_enabled=visual_enabled
     _water=shared_material
     if _water==null:
         _water=StandardMaterial3D.new()
@@ -70,7 +90,9 @@ func _gather_surface_sdf(session:Object,world:Node,
         var subset:=PackedVector3Array()
         for i in range(count):
             subset.append(positions[offset+i])
+        var probe_start:=Time.get_ticks_usec()
         var values:PackedFloat32Array=session.rpl3_batch_probe(world,subset)
+        _v_probe_us+=Time.get_ticks_usec()-probe_start
         if values.size()!=subset.size():
             return {}
         for i in range(count):
@@ -130,6 +152,7 @@ func _build(owner:String,node:MeshInstance3D,session:Object,
         node.mesh=null
         return {"revision":-1,"head":head}
     var triangles:=0
+    var area:=0.0
     # A physically shallow G20 waterline must not be clipped away by
     # the legacy 2cm visual clearance. Keep real SDF signs authoritative.
     var margin:float=0.0 if bool(g.get("g20_adaptive",false)) else 0.02
@@ -140,21 +163,25 @@ func _build(owner:String,node:MeshInstance3D,session:Object,
                 st.set_normal(Vector3.UP)
                 st.add_vertex(Vector3(vertex.x,head,vertex.y))
             triangles+=1
+            area+=absf((polygon[j]-polygon[0]).cross(polygon[j+1]-polygon[0]))*0.5
+    var mesh_start:=Time.get_ticks_usec()
     if triangles>0:
         var mesh:ArrayMesh=st.commit()
         mesh.surface_set_material(0,_water)
         node.mesh=mesh
     else:
         node.mesh=null
+    _v_mesh_us+=Time.get_ticks_usec()-mesh_start
     node.position.y=0.0
     _rebuilds+=1
     _triangles=triangles
-    return {"revision":int(g.get("revision",-1)),"head":head,
+    return {"revision":int(g.get("revision",-1)),"head":head,"area":area,"triangles":triangles,
         "knots":int(g.get("capacity_knots",0)),
         "generation":int(g.get("surface_generation",0))}
 
 func update_snapshot(data:Dictionary,session:Object=null,
-        world:Node=null) -> void:
+        world:Node=null, visual_dt:float=0.0) -> void:
+    var update_start:=Time.get_ticks_usec()
     if parcel_instances==null:
         return
     var parcels:Array=data.get("parcels",[])
@@ -171,55 +198,72 @@ func update_snapshot(data:Dictionary,session:Object=null,
                 maxf(axes.x,0.02),maxf(axes.y,0.02),maxf(axes.z,0.02))),
             p.get("position",Vector3.ZERO)))
     var basins:Array=data.get("basins",[])
-    # Native head is authoritative; presentation never writes it back.
-    # No cross-generation or unproved interpolated geometry is introduced.
-    var existing:Dictionary={}
-    for basin:Dictionary in basins:
-        var id:String=String(basin.get("id",""))
-        var head:float=float(basin.get("head_m",0.0))
-        var revision:int=int(basin.get("revision",-1))
-        var knots:int=int(basin.get("g20_capacity_knots",0))
-        var generation:int=int(basin.get("surface_generation",0))
-        var threshold:float=0.005 if bool(basin.get("g20_adaptive",false)) else 0.05
-        existing[id]=true
-        if not _meshes.has(id):
-            var node:=MeshInstance3D.new()
-            node.name="RPL3Surface_"+id.replace(":","_")
-            add_child(node)
-            _meshes[id]={"node":node,"revision":-1,"head":-1e10}
-        var entry:Dictionary=_meshes[id]
-        var target:MeshInstance3D=entry["node"]
-        if bool(basin.get("geometry_dirty",false)):
-            target.mesh=null
-            entry["revision"]=-1
-            continue
-        if session!=null and world!=null and (
-                int(entry.get("generation",-1))!=generation or
-                int(entry["revision"])!=revision or
-                int(entry.get("knots",0))!=knots or
-                absf(float(entry["head"])-head)>=threshold):
-            var new_entry:Dictionary=_build(id,target,session,world,head)
-            new_entry["node"]=target
-            _meshes[id]=new_entry
-        elif target.mesh!=null:
-            # Exact current head, no mesh rebuild for sub-5cm rise.
-            target.position.y=head-float(entry["head"])
-        var rendered:Dictionary=_meshes[id]
-        if target.mesh!=null:
-            var visual_head:float=float(rendered["head"])+target.position.y
-            _max_visual_head_error_m=maxf(_max_visual_head_error_m,absf(visual_head-head))
-            _visual_head_samples+=1
-    for id:String in _meshes.keys():
-        if not existing.has(id):
-            var old:MeshInstance3D=_meshes[id]["node"]
-            old.queue_free()
-            _meshes.erase(id)
+    if _visual_enabled:
+        _v_set_targets(data,session,world)
+        _v_present(visual_dt)
+    else:
+        # Native head is authoritative; presentation never writes it back.
+        # No cross-generation or unproved interpolated geometry is introduced.
+        var existing:Dictionary={}
+        for basin:Dictionary in basins:
+            var id:String=String(basin.get("id",""))
+            var head:float=float(basin.get("head_m",0.0))
+            var revision:int=int(basin.get("revision",-1))
+            var knots:int=int(basin.get("g20_capacity_knots",0))
+            var generation:int=int(basin.get("surface_generation",0))
+            var threshold:float=0.005 if bool(basin.get("g20_adaptive",false)) else 0.05
+            existing[id]=true
+            if not _meshes.has(id):
+                var node:=MeshInstance3D.new()
+                node.name="RPL3Surface_"+id.replace(":","_")
+                add_child(node)
+                _meshes[id]={"node":node,"revision":-1,"head":-1e10}
+            var entry:Dictionary=_meshes[id]
+            var target:MeshInstance3D=entry["node"]
+            if bool(basin.get("geometry_dirty",false)):
+                _v_event(id,"dirty")
+                target.mesh=null
+                entry["revision"]=-1
+                entry["area"]=0.0
+                entry["triangles"]=0
+                continue
+            if session!=null and world!=null and (
+                    int(entry.get("generation",-1))!=generation or
+                    int(entry["revision"])!=revision or
+                    int(entry.get("knots",0))!=knots or
+                    absf(float(entry["head"])-head)>=threshold):
+                var why:String="head"
+                if int(entry.get("generation",-1))!=generation:
+                    why="generation"
+                elif int(entry["revision"])!=revision:
+                    why="revision"
+                elif int(entry.get("knots",0))!=knots:
+                    why="knots"
+                _v_event(id,why)
+                var new_entry:Dictionary=_build(id,target,session,world,head)
+                new_entry["node"]=target
+                _meshes[id]=new_entry
+            elif target.mesh!=null:
+                # Exact current head, no mesh rebuild for sub-5cm rise.
+                target.position.y=head-float(entry["head"])
+            var rendered:Dictionary=_meshes[id]
+            if target.mesh!=null:
+                var visual_head:float=float(rendered["head"])+target.position.y
+                _max_visual_head_error_m=maxf(_max_visual_head_error_m,absf(visual_head-head))
+                _visual_head_samples+=1
+        for id:String in _meshes.keys():
+            if not existing.has(id):
+                var old:MeshInstance3D=_meshes[id]["node"]
+                old.visible=false
+                old.queue_free()
+                _meshes.erase(id)
     _last_parcels=parcels.size()
     _last_basins=basins.size()
     if _show_g20_cuts:
         _update_g20_cut(data.get("g20_last_cut",{}))
         _update_g20_interfaces(data.get("g20_virtual_interfaces",[]))
         _update_g21_mouths(data)
+    _v_record_frame(Time.get_ticks_usec()-update_start)
 
 func toggle_g20_cuts() -> bool:
     _show_g20_cuts=not _show_g20_cuts
@@ -413,6 +457,314 @@ func _append_cut_outline(mesh:ImmediateMesh,anchor:Vector3,h:float,
     mesh.surface_set_color(color)
     mesh.surface_add_vertex(Vector3(anchor.x,h,anchor.z+r))
 
+
+# Per-owner evidence; rebuild counts never stand for all active triangles.
+func _v_event(id:String,reason:String) -> void:
+    if not _v_stats.has(id):
+        _v_stats[id]={"reasons":{},"max_error_m":0.0,"max_delta_m":0.0,
+            "max_continuous_delta_m":0.0,"snaps":0,"samples":0}
+    var reasons:Dictionary=_v_stats[id]["reasons"]
+    reasons[reason]=int(reasons.get(reason,0))+1
+
+func _v_record_frame(us:int) -> void:
+    _v_frame_us+=us
+    _v_frames+=1
+    _v_max_frame_us=maxi(_v_max_frame_us,us)
+
+# Invalidate synchronously on the coordinator's accepted terrain edit.
+# No old snapshot can resurrect a mesh before a new Native snapshot.
+func invalidate_visual_geometry() -> void:
+    if not _visual_enabled:
+        return
+    _v_targets.clear()
+    for id:String in _meshes:
+        _v_clear(id,_meshes[id],"terrain_edit")
+
+func _v_clear(id:String,entry:Dictionary,reason:String) -> void:
+    var node:MeshInstance3D=entry["node"]
+    node.mesh=null
+    entry.erase("proof")
+    entry.erase("polygons")
+    entry.erase("present")
+    entry.erase("shape_key")
+    entry["area"]=0.0
+    entry["triangles"]=0
+    _v_event(id,reason)
+
+func _v_set_targets(data:Dictionary,session:Object,world:Node) -> void:
+    _v_session=session
+    _v_world=world
+    _v_revision=int(data.get("revision",-1))
+    var next:Dictionary={}
+    for basin:Dictionary in data.get("basins",[]):
+        var id:String=String(basin.get("id",""))
+        if not _meshes.has(id):
+            var node:=MeshInstance3D.new()
+            node.name="RPL3Surface_"+id.replace(":","_")
+            add_child(node)
+            _meshes[id]={"node":node,"head":0.0}
+        var g:Dictionary={}
+        if session!=null and world!=null and not bool(basin.get("geometry_dirty",false)):
+            g=session.rpl3_surface_cells(id)
+        next[id]={"basin":basin.duplicate(true),"geometry":g}
+    for id:String in _meshes.keys():
+        if not next.has(id):
+            var old:MeshInstance3D=_meshes[id]["node"]
+            old.visible=false
+            old.mesh=null
+            old.queue_free()
+            _meshes.erase(id)
+            _v_event(id,"removed")
+    _v_targets=next
+
+# The Native sampler is trilinear over integer voxel samples, not assumed
+# 1-Lipschitz. Enclose EVERY footprint cell, and validate the additional
+# +1 lattice neighbor needed by the Native integer-point sampling API.
+func _v_domain(cells:Array,size:float,head:float) -> Dictionary:
+    if cells.is_empty() or not is_finite(head) or not is_finite(size) or size<=0.0:
+        return {}
+    var low:Vector2=cells[0]
+    var high:Vector2=low
+    for center:Vector2 in cells:
+        if not center.is_finite():
+            return {}
+        low=low.min(center)
+        high=high.max(center)
+    var half:float=size*0.5
+    var y:int=floori(head)
+    var lo:=Vector3i(floori(low.x-half),y,floori(low.y-half))
+    var hi:=Vector3i(floori(high.x+half)+1,y+1,floori(high.y+half)+1)
+    var count:int=(hi.x-lo.x+1)*(hi.z-lo.z+1)*2
+    if count<=0 or count>V_MAX_LATTICE:
+        return {}
+    return {"lo":lo,"hi":hi,
+        "roi":AABB(Vector3(lo),Vector3(hi-lo+Vector3i(2,2,2)))}
+
+func _v_resident(domain:Dictionary) -> bool:
+    if domain.is_empty() or not is_instance_valid(_v_world):
+        return false
+    if not _v_world.has_method("is_voxel_ready") or not bool(_v_world.call("is_voxel_ready")):
+        return false
+    var terrain:Node=_v_world.get_node_or_null("Terrain")
+    if terrain==null or not terrain.has_method("get_voxel_tool"):
+        return false
+    var tool:Object=terrain.call("get_voxel_tool")
+    if tool==null or not tool.has_method("is_area_editable"):
+        return false
+    _v_residency_checks+=1
+    return bool(tool.call("is_area_editable",domain["roi"]))
+
+func _v_proof(id:String,entry:Dictionary,key:Array,domain:Dictionary,margin:float) -> Dictionary:
+    if not _v_resident(domain):
+        entry.erase("proof")
+        _v_event(id,"residency_or_budget_fallback")
+        return {}
+    var old:Dictionary=entry.get("proof",{})
+    if not old.is_empty() and old["key"]==key:
+        _v_lattice_hits+=1
+        return old
+    entry.erase("proof")
+    _v_lattice_misses+=1
+    var lo:Vector3i=domain["lo"]
+    var hi:Vector3i=domain["hi"]
+    var points:=PackedVector3Array()
+    for z in range(lo.z,hi.z+1):
+        for y in range(lo.y,hi.y+1):
+            for x in range(lo.x,hi.x+1):
+                points.append(Vector3(x,y,z))
+    var probe_start:=Time.get_ticks_usec()
+    var values:PackedFloat32Array=_v_session.rpl3_batch_probe(_v_world,points)
+    _v_probe_us+=Time.get_ticks_usec()-probe_start
+    _sdf_queries+=points.size()
+    if values.size()!=points.size():
+        _v_event(id,"probe_contract_fallback")
+        return {}
+    var lattice:Dictionary={}
+    var full:=true
+    for i in range(points.size()):
+        var value:float=values[i]
+        if not is_finite(value):
+            _v_event(id,"unknown_fallback")
+            return {}
+        full=full and value>margin+0.00001
+        lattice[Vector3i(points[i])]=value
+    var proof:Dictionary={"key":key.duplicate(true),"lattice":lattice,
+        "full":full,"lo":lo,"hi":hi}
+    entry["proof"]=proof
+    return proof
+
+func _v_interpolated(p:Vector3,lattice:Dictionary) -> float:
+    var i:=Vector3i(floori(p.x),floori(p.y),floori(p.z))
+    var fx:float=p.x-i.x
+    var fy:float=p.y-i.y
+    var fz:float=p.z-i.z
+    # At the upper endpoint use the preceding cell, without extrapolation.
+    if not lattice.has(i+Vector3i(0,1,0)) and fy==0.0:
+        i.y-=1
+        fy=1.0
+    var c00:float=lerpf(float(lattice[i]),float(lattice[i+Vector3i(1,0,0)]),fx)
+    var c10:float=lerpf(float(lattice[i+Vector3i(0,1,0)]),float(lattice[i+Vector3i(1,1,0)]),fx)
+    var c01:float=lerpf(float(lattice[i+Vector3i(0,0,1)]),float(lattice[i+Vector3i(1,0,1)]),fx)
+    var c11:float=lerpf(float(lattice[i+Vector3i(0,1,1)]),float(lattice[i+Vector3i(1,1,1)]),fx)
+    # Match the float32 result of rpl3_batch_probe.
+    var rounded:=PackedFloat32Array([lerpf(lerpf(c00,c10,fy),lerpf(c01,c11,fy),fz)])
+    return rounded[0]
+
+func _v_polygons(cells:Array,size:float,head:float,margin:float,proof:Dictionary) -> Array:
+    var cache:Dictionary={}
+    if proof.is_empty():
+        cache=_gather_surface_sdf(_v_session,_v_world,cells,head,size)
+    elif bool(proof["full"]):
+        var rectangles:Array=[]
+        var a:float=size*0.5
+        for c:Vector2 in cells:
+            rectangles.append([Vector2(c.x-a,c.y-a),Vector2(c.x+a,c.y-a),
+                Vector2(c.x+a,c.y+a),Vector2(c.x-a,c.y+a)])
+        return rectangles
+    else:
+        var half:float=size*0.5
+        var lattice:Dictionary=proof["lattice"]
+        for center:Vector2 in cells:
+            for q:Vector2 in [center,Vector2(center.x-half,center.y-half),
+                    Vector2(center.x+half,center.y-half),Vector2(center.x+half,center.y+half),
+                    Vector2(center.x-half,center.y+half)]:
+                var point:=Vector3(q.x,head,q.y)
+                if not cache.has(point):
+                    cache[point]={"known":true,"sdf":_v_interpolated(point,lattice)}
+    var polygons:Array=[]
+    for center:Vector2 in cells:
+        polygons.append(_clip_cell(center,head,size,cache,margin))
+    return polygons
+
+func _v_upload(entry:Dictionary,polygons:Array,head:float) -> void:
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var triangles:=0
+    var area:=0.0
+    for polygon:Array in polygons:
+        for j in range(1,polygon.size()-1):
+            for vertex:Vector2 in [polygon[0],polygon[j+1],polygon[j]]:
+                st.set_normal(Vector3.UP)
+                st.add_vertex(Vector3(vertex.x,head,vertex.y))
+            triangles+=1
+            area+=absf((polygon[j]-polygon[0]).cross(polygon[j+1]-polygon[0]))*0.5
+    var node:MeshInstance3D=entry["node"]
+    var started:=Time.get_ticks_usec()
+    if triangles>0:
+        var mesh:ArrayMesh=st.commit()
+        mesh.surface_set_material(0,_water)
+        node.mesh=mesh
+    else:
+        node.mesh=null
+    _v_mesh_us+=Time.get_ticks_usec()-started
+    node.position.y=0.0
+    entry["head"]=head
+    entry["polygons"]=polygons
+    entry["area"]=area
+    entry["triangles"]=triangles
+    _rebuilds+=1
+    _triangles=triangles
+
+func _v_present(dt:float) -> void:
+    for id:String in _v_targets:
+        var target:Dictionary=_v_targets[id]
+        var basin:Dictionary=target["basin"]
+        var g:Dictionary=target["geometry"]
+        var entry:Dictionary=_meshes[id]
+        var head:float=float(basin.get("head_m",NAN))
+        if _v_revision<0 or not is_finite(head) or not bool(g.get("known",false)) or bool(g.get("truncated",false)) or bool(basin.get("geometry_dirty",false)) or int(g.get("revision",-1))!=int(basin.get("revision",-2)) or int(g.get("surface_generation",-1))!=int(basin.get("surface_generation",-2)) or int(g.get("capacity_knots",-1))!=int(basin.get("g20_capacity_knots",-2)) or not is_finite(float(g.get("head_m",NAN))) or absf(float(g.get("head_m",NAN))-head)>0.000001:
+            _v_clear(id,entry,"invalid_geometry")
+            continue
+        var cells:Array=g.get("cells",[])
+        var size:float=float(g.get("spacing_m",0.75))
+        var margin:float=0.0 if bool(g.get("g20_adaptive",false)) else 0.02
+        if cells.is_empty() or not is_finite(size) or size<=0.0:
+            _v_clear(id,entry,"empty_or_invalid_footprint")
+            continue
+        if not is_instance_valid(_v_session) or not is_instance_valid(_v_world) or not _v_world.has_method("is_voxel_ready") or not bool(_v_world.call("is_voxel_ready")):
+            _v_clear(id,entry,"world_not_ready")
+            continue
+        var domain:Dictionary=_v_domain(cells,size,head)
+        var key:Array=[_v_revision,g["revision"],g["surface_generation"],g["capacity_knots"],
+            size,margin,cells,domain.get("lo"),domain.get("hi")]
+        var same_shape:bool=entry.get("shape_key",[])==key
+        var had_proof:bool=not entry.get("proof",{}).is_empty()
+        var proof:Dictionary=_v_proof(id,entry,key,domain,margin)
+        var full:bool=not proof.is_empty() and bool(proof["full"])
+        var had_present:bool=entry.has("present")
+        var previous:float=float(entry.get("present",head))
+        var presented:float=head
+        var snap:bool=true
+        if same_shape and had_proof and full and bool(entry.get("full",false)) and had_present and previous<=head and previous>=float(domain["lo"].y):
+            # A rise can lag only inside a completely free current footprint.
+            # Descents and invalidations snap rather than show water above head.
+            var limit:float=minf(V_MAX_FRAME_DELTA,V_RATE*maxf(0.0,dt))
+            presented=maxf(head-V_MAX_LAG,move_toward(previous,head,limit))
+            snap=absf(presented-previous)>limit+0.000001
+        var node:MeshInstance3D=entry["node"]
+        var reuse_full:bool=same_shape and had_proof and full and bool(entry.get("full",false)) and node.mesh!=null
+        var reuse_plane:bool=same_shape and had_proof and not proof.is_empty() and not full and node.mesh!=null and presented==previous and had_present
+        if reuse_full or reuse_plane:
+            node.position.y=presented-float(entry["head"])
+            _v_event(id,"mesh_reused")
+        else:
+            var polygons:Array=_v_polygons(cells,size,presented,margin,proof)
+            # After fresh proof/reclip only exactly identical XZ polygons can
+            # retain the old vertex buffer. No height tolerance is involved.
+            if entry.has("polygons") and entry["polygons"]==polygons and node.mesh!=null:
+                node.position.y=presented-float(entry["head"])
+                _v_event(id,"mesh_revalidated")
+            else:
+                _v_upload(entry,polygons,presented)
+                _v_event(id,"rebuild_shape" if not same_shape else "rebuild_contour")
+        entry["shape_key"]=key.duplicate(true)
+        entry["full"]=full
+        entry["present"]=presented
+        if node.mesh!=null:
+            _v_event(id,"presented")
+            var stats:Dictionary=_v_stats[id]
+            var visual_head:float=float(entry["head"])+node.position.y
+            var error:float=absf(head-visual_head)
+            _max_visual_head_error_m=maxf(_max_visual_head_error_m,error)
+            _visual_head_samples+=1
+            stats["samples"]=int(stats["samples"])+1
+            stats["max_error_m"]=maxf(float(stats["max_error_m"]),error)
+            if had_present:
+                var change:float=absf(visual_head-previous)
+                stats["max_delta_m"]=maxf(float(stats["max_delta_m"]),change)
+                if snap and change>0.000001:
+                    stats["snaps"]=int(stats["snaps"])+1
+                    _v_event(id,"safety_or_lag_snap")
+                elif not snap:
+                    stats["max_continuous_delta_m"]=maxf(float(stats["max_continuous_delta_m"]),change)
+
+func advance_visual(dt:float) -> void:
+    if not _visual_enabled:
+        return
+    var started:=Time.get_ticks_usec()
+    _v_present(dt)
+    _v_record_frame(Time.get_ticks_usec()-started)
+
+func _v_report() -> Dictionary:
+    var active:Dictionary={}
+    var total_triangles:=0
+    var total_area:=0.0
+    for id:String in _meshes:
+        var e:Dictionary=_meshes[id]
+        var node:MeshInstance3D=e["node"]
+        var triangles:int=int(e.get("triangles",0)) if node.mesh!=null else 0
+        var area:float=float(e.get("area",0.0)) if node.mesh!=null else 0.0
+        active[id]={"triangles":triangles,"area_m2":area,
+            "visible":node.mesh!=null,
+            "visual_head_m":float(e.get("head",0.0))+node.position.y}
+        total_triangles+=triangles
+        total_area+=area
+    return {"enabled":_visual_enabled,"frames":_v_frames,"cpu_update_us":_v_frame_us,
+        "max_frame_us":_v_max_frame_us,"probe_us":_v_probe_us,"mesh_submit_us":_v_mesh_us,
+        "residency_checks":_v_residency_checks,"lattice_hits":_v_lattice_hits,
+        "lattice_misses":_v_lattice_misses,"owners":_v_stats,"active":active,
+        "total_triangles":total_triangles,"total_area_m2":total_area}
+
 func get_report() -> Dictionary:
     return {"parcel_instances":_last_parcels,
         "basin_instances":_last_basins,
@@ -420,6 +772,7 @@ func get_report() -> Dictionary:
         "surface_rebuilds":_rebuilds,
         "surface_sdf_queries":_sdf_queries,
         "surface_triangles":_triangles,
+        "visual_g2fv":_v_report(),
         "visual_head_max_error_m":_max_visual_head_error_m,
         "visual_head_samples":_visual_head_samples,
         "physical_head_owner":"native_RPL",
