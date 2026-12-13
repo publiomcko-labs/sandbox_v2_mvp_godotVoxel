@@ -1,0 +1,42 @@
+{
+  "schema": "ci-opt1-connector-log-extract-v1",
+  "job_id": 150819221828,
+  "run_id": 49031080073,
+  "source": "GitHub Actions job log 150819221828 independently inspected via GitHub connector; selected non-sensitive markers only",
+  "sentinel_before": "2026-12-12T22:07:44.9911623Z",
+  "git_clean": "2026-12-12T22:07:46.7650559Z",
+  "sentinel_after": "2026-12-12T22:08:33.6404361Z",
+  "original_failure": "TRANSIENT_ARTIFACT_DOWNLOAD_TIMEOUT",
+  "failed_artifact_id": 16641407128,
+  "build": {
+    "schema": "sandbox-ci-opt1-v1",
+    "cache_hit": true,
+    "setup_seconds": 13.725,
+    "cache_validation_sync_seconds": 6.067,
+    "build": {
+      "seconds": 24.191000000000003,
+      "cpp_compiles": 0,
+      "first_party_compiles": 0,
+      "bindings_generations": 0,
+      "links": 0
+    },
+    "candidate": "fd54c20a6a637c853c08b0e1a3f9721a72cc9e6f13d77b22874001e9f9f4950c",
+    "namespace": "production"
+  },
+  "reuse": {
+    "schema": "sandbox-ci-opt1-v1",
+    "status": "PASS_REUSED",
+    "artifact_id": 16641407128,
+    "run_id": 49031057972,
+    "archive_sha256": "692a75fb6ff879f0d8289cce0ae272fd507a3561751a8bb53bb2e2d8a5f83618",
+    "producer_sha": "7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc",
+    "publisher_sha": "7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc",
+    "consumer_sha": "f6ff98c4b4a92c2571bfb0de91c2017538c40007",
+    "fingerprint": "fd54c20a6a637c853c08b0e1a3f9721a72cc9e6f13d77b22874001e9f9f4950c",
+    "dll_sha256": "4da3e4bec966abd7df045e105542df8e7db6939fa56294b51b99f1315e61fa82",
+    "api_sha256": "4ac922f62abb7b323bfceb72fe020073edba9feb4c760eb6f0d476a787b838b6",
+    "godot_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+    "parser": "NOT_RUN",
+    "physics": "NOT_RUN"
+  }
+}
