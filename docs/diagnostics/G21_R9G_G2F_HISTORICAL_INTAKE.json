@@ -1,0 +1,190 @@
+{
+  "run_id": 49120743646,
+  "artifact_id": 16678509597,
+  "digest": "965e4945929cba67fc47fc757ae4e3019c7ee46340a2c9eb34515292d518f213",
+  "result": {
+    "schema": "g2f-phase1-historical-intake-v1",
+    "source_run": 49112498310,
+    "artifact": 16675044612,
+    "digest": "f39a40a6d2b6581fd064d66003793e1c67427cf728660c0a2b38d509de65e31b",
+    "historical_result": "INSUFFICIENT_BASELINE_OPPORTUNITY",
+    "surviving_basin_counters": [
+      {
+        "id": "rpl:basin:1",
+        "attempts": {
+          "accepted": 103419,
+          "footprint": 15197,
+          "height": 230021,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 1726341,
+        "head_m": -1.44949495248119,
+        "litres": 165491,
+        "operational_capacity_litres": 165491,
+        "capacity_state": "SATURATED_PROVISIONAL"
+      },
+      {
+        "id": "rpl:basin:180",
+        "attempts": {
+          "accepted": 682,
+          "footprint": 68722,
+          "height": 157166,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 15455,
+        "head_m": 2.16567681638698,
+        "litres": 93,
+        "operational_capacity_litres": 137,
+        "capacity_state": "ABOVE_PHYSICAL_SILL_FLOW"
+      },
+      {
+        "id": "rpl:basin:183",
+        "attempts": {
+          "accepted": 7270,
+          "footprint": 2764,
+          "height": 35333,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 99804,
+        "head_m": 2.66375252571984,
+        "litres": 2114,
+        "operational_capacity_litres": 2114,
+        "capacity_state": "EDIT_REMAP_PENDING"
+      },
+      {
+        "id": "rpl:basin:184",
+        "attempts": {
+          "accepted": 4831,
+          "footprint": 2666,
+          "height": 31064,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 58025,
+        "head_m": 2.29671553367694,
+        "litres": 62,
+        "operational_capacity_litres": 62,
+        "capacity_state": "EDIT_REMAP_PENDING"
+      },
+      {
+        "id": "rpl:basin:2",
+        "attempts": {
+          "accepted": 238,
+          "footprint": 72492,
+          "height": 354779,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 4431,
+        "head_m": 1.34283152305047,
+        "litres": 19308,
+        "operational_capacity_litres": 20559,
+        "capacity_state": "PROVISIONAL_CAPACITY_AVAILABLE"
+      },
+      {
+        "id": "rpl:basin:223",
+        "attempts": {
+          "accepted": 489,
+          "footprint": 3955,
+          "height": 4605,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 8053,
+        "head_m": 1.8877266542495,
+        "litres": 13,
+        "operational_capacity_litres": 13,
+        "capacity_state": "EDIT_REMAP_PENDING"
+      },
+      {
+        "id": "rpl:basin:228",
+        "attempts": {
+          "accepted": 39,
+          "footprint": 197,
+          "height": 666,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 783,
+        "head_m": 1.87870736423682,
+        "litres": 652,
+        "operational_capacity_litres": 652,
+        "capacity_state": "EDIT_REMAP_PENDING"
+      },
+      {
+        "id": "rpl:basin:235",
+        "attempts": {
+          "accepted": 2051,
+          "footprint": 43256,
+          "height": 211464,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 27851,
+        "head_m": 2.02475662408214,
+        "litres": 10,
+        "operational_capacity_litres": 10,
+        "capacity_state": "SATURATED_PROVISIONAL"
+      },
+      {
+        "id": "rpl:basin:236",
+        "attempts": {
+          "accepted": 2,
+          "footprint": 46148,
+          "height": 209572,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 17,
+        "head_m": 2.35975115280837,
+        "litres": 80,
+        "operational_capacity_litres": 104,
+        "capacity_state": "PROVISIONAL_CAPACITY_AVAILABLE"
+      },
+      {
+        "id": "rpl:basin:237",
+        "attempts": {
+          "accepted": 9411,
+          "footprint": 37095,
+          "height": 207374,
+          "invalid": 0,
+          "solid": 0,
+          "unknown": 0
+        },
+        "queries": 247695,
+        "head_m": 1.57453330762423,
+        "litres": 7,
+        "operational_capacity_litres": 7,
+        "capacity_state": "SATURATED_PROVISIONAL"
+      }
+    ],
+    "total": {
+      "height": 1442044,
+      "footprint": 292492,
+      "solid": 0,
+      "unknown": 0,
+      "invalid": 0,
+      "accepted": 128432,
+      "queries": 2188455
+    },
+    "limitations": [
+      "Surviving basin cumulative counters; merged/remapped counters may be inherited; not necessarily complete session.",
+      "G2e5 profile was enabled with G2e2, not the G2f baseline. Rejected contact counts are attempts, not unique parcels.",
+      "No actual repeat opportunity counters or per-owner intake time in historical source."
+    ],
+    "build": "NOT_RUN",
+    "simulation": "NOT_RUN"
+  }
+}
