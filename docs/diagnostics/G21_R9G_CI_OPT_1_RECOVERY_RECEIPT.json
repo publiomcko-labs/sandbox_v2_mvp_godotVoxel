@@ -1,0 +1,135 @@
+{
+  "recovery_run_id": 49049647092,
+  "recovery_job_id": 150875355465,
+  "recovery_artifact_id": 16649165280,
+  "recovery_artifact_digest": "sha256:502b78f00ed171939f964ce993a1903e87a5cea5e0ad016ca45009b99c86529f",
+  "source": "completed recovery job log, result JSON reproduced verbatim as structured data",
+  "result": {
+    "archive_policy": {
+      "core.autocrlf": "true",
+      "core.eol": "crlf",
+      "diagnostics": {
+        "false": {
+          "examples": [
+            [
+              "native/SConstruct",
+              "native/src/content_registry/caves.hpp",
+              "native/src/content_registry/dfl_materials.hpp",
+              "native/src/content_registry/dfl_static.hpp"
+            ],
+            [
+              "native/SConstruct",
+              "native/src/content_registry/caves.hpp",
+              "native/src/content_registry/dfl_materials.hpp",
+              "native/src/content_registry/dfl_static.hpp"
+            ],
+            [
+              "native/SConstruct",
+              "native/src/content_registry/caves.hpp",
+              "native/src/content_registry/dfl_materials.hpp",
+              "native/src/content_registry/dfl_static.hpp"
+            ]
+          ],
+          "mismatch_counts": [
+            47,
+            47,
+            47
+          ]
+        },
+        "true": {
+          "examples": [
+            [],
+            [],
+            []
+          ],
+          "mismatch_counts": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "exact_byte_match": true,
+      "raw_git_diff_empty": true
+    },
+    "build": "NOT_RUN",
+    "clean_checkout": "PASS_REUSED",
+    "consumer_sha": "3c9d0e71e3b189836dde39e0655c7b752d3debbe",
+    "cross_commit_dll": "PASS_REUSED",
+    "negatives": {
+      "accepted_archive_unchanged": true,
+      "changed_inputs_rejected": {
+        "native/SConstruct": {
+          "fixture_sha": "28f65a1055db89359108a8e88e08f6202b6f2e4d",
+          "new_sha256": "a6da3bd79b53b819604d62d36cb23af150d6a3cea462ae857ba59d3e1eaae91d",
+          "old_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b",
+          "reason": "consumer Native inputs differ",
+          "status": "PASS_EXECUTED"
+        },
+        "native/src/content_registry/caves.hpp": {
+          "fixture_sha": "46beb29ae3f106fd6b9412a894e024061dae8179",
+          "new_sha256": "b51d26cbb7ec9eebe263d8f209aae4578585bff596554df128fe2752f88bb545",
+          "old_sha256": "5fdf7a534d756108e86a992d461e4449c297ee1b4f5355b0cc106eb4c9093b6c",
+          "reason": "consumer Native inputs differ",
+          "status": "PASS_EXECUTED"
+        }
+      },
+      "corrupt_binary": {
+        "corrupt_binary_sha256": "83932c491f868247167d5129f2edc47ac239315ea57eeaada4377a9742c948e5",
+        "member": "actual production DLL",
+        "original_binary_sha256": "4da3e4bec966abd7df045e105542df8e7db6939fa56294b51b99f1315e61fa82",
+        "reason": "cache content mismatch",
+        "scope": "partial cache fixture; pre-dependency inventory gate",
+        "status": "PASS_EXECUTED"
+      },
+      "key_incompatible": {
+        "reason": "cache key mismatch",
+        "status": "PASS_EXECUTED"
+      },
+      "production_cache_access": "NOT_RUN"
+    },
+    "original_action_status": "FAIL_NETWORK_NOT_RELABELLED",
+    "original_full_step_timing": "NOT_AVAILABLE_FAILED_BEFORE_STEP_TIMING_PUBLICATION",
+    "original_initial_native_total_seconds": 625.283,
+    "original_native_total_seconds": 56.596,
+    "original_production_inventory_seconds": 15.52,
+    "original_scons_seconds": 24.191000000000003,
+    "original_toolchain_seconds": [
+      13.721
+    ],
+    "original_zip_downloads": 0,
+    "parser": "NOT_RUN",
+    "persistence": "PASS_REUSED",
+    "receipt_continuity": "PASS_EXECUTED",
+    "recovery_seconds": 4.617,
+    "retry_contract": "PASS_EXECUTED",
+    "reused_archive_envelope": [
+      16648209792,
+      49049506555,
+      "73e9ca8fc5619d6f52e3d6932c8e69fd6f4a495c",
+      "f04b0a97bf508d4371c48f0102503c1a461e7565b45cbcf195bb68707ef710ca",
+      "failure"
+    ],
+    "schema": "ci-opt1-focal-recovery-v1",
+    "scons": "NOT_RUN",
+    "simulation": "NOT_RUN",
+    "source_artifacts": [
+      [
+        16641407128,
+        49031057972,
+        "7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc",
+        "692a75fb6ff879f0d8289cce0ae272fd507a3561751a8bb53bb2e2d8a5f83618",
+        "success"
+      ],
+      [
+        16641606876,
+        49031080073,
+        "f6ff98c4b4a92c2571bfb0de91c2017538c40007",
+        "e0a0417fe2d06977a8d9e63df2f2c692df6303481b95edec64e555e4dd865f03",
+        "failure"
+      ]
+    ],
+    "status": "PASS_EXECUTED",
+    "successful_zip_downloads": 1
+  }
+}

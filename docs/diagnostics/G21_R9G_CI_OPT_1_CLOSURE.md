@@ -32,3 +32,41 @@ Ação aprovada 49028947081: job build 150808105860 e smoke 150812586692 SUCCESS
 5. Mudança de chave por toolchain/engine/API/ABI legítima: revisar e autorizar novo namespace frio uma vez, preservar os anteriores. Corrupção real: quarentenar conforme driver e investigar, nunca promover binário duvidoso; fechamento focal não autoriza rebuild automático após inicialização. Sem alteração global no Git ou serviços Windows. Rollback: reverter commits de infraestrutura na branch sem apagar cache existente; não mexer em outros projetos. Não modificar pin/launcher/DFL5.
 
 Limites: hashing integral da toolchain/objetos pode dominar wall time; não otimizar via timestamp ou cache de hash sem novo contrato de invalidação. Artefatos têm retenção 21 dias; preservar IDs/digests/recibos para auditoria. O cache é confiável apenas dentro da conta Windows dedicada/confiável; não é assinatura contra comprometimento local. Nenhuma nova qualificação de física, parser ou performance nesta intervenção. Aceite depende dos resultados das duas Actions e revisão pelo orquestrador.
+
+## Fechamento focal concluído — recuperação archival (2026-12-12)
+
+| Action | Disposição | Evidência |
+|---|---|---|
+| 49028947081 | SUCCESS, qualificação aprovada, não repetida | Native 16640840728 / parser 16641290284 |
+| 49031057972 | SUCCESS, inicialização necessária e única | 16641407128, SHA256 692a75fb6ff879f0d8289cce0ae272fd507a3561751a8bb53bb2e2d8a5f83618 |
+| 49031080073 | FAIL_NETWORK_NOT_RELABELLED; resultados anteriores à falha recuperados | 16641606876, SHA256 e0a0417fe2d06977a8d9e63df2f2c692df6303481b95edec64e555e4dd865f03 |
+| 49049395602 | FAIL instrumental, token do workflow não acessou log histórico; contratos retry PASS | sem artefato |
+| 49049506555 | FAIL instrumental, representação LF de git archive não coincide com produtor Windows; ZIPs preservados | 16648209792, SHA256 f04b0a97bf508d4371c48f0102503c1a461e7565b45cbcf195bb68707ef710ca |
+| 49049647092 | SUCCESS, todos os gates focais restantes | 16649165280, SHA256 502b78f00ed171939f964ce993a1903e87a5cea5e0ad016ca45009b99c86529f |
+
+A primeira recuperação baixou os originais, mas não os publicou antes de falhar na leitura do log; a segunda precisou recuperá-los uma vez e publicou os bytes autenticados. A terceira reutilizou o envelope da segunda: uma transferência ZIP externa, zero downloads dos originais. Cada arquivo interno foi reautenticado pela API (origem, SHA produtor, conclusão original, validade, digest), bytes SHA-256, CRC e segurança dos nomes. O log histórico foi inspecionado pelo conector GitHub e marcadores não sensíveis registrados em scripts/ci-opt1/closure-original-log-receipt.json; reconciliados com metadados live do job e recibos de ambos os arquivos. O token Actions não conseguiu baixar o log histórico, portanto o extrato é evidência derivada, não uma segunda autenticação de bytes do log bruto. Nenhum erro de hash/CRC/identidade é elegível para retry. Três tentativas totais apenas para falhas transitórias, timeout cliente 90s, backoff 2/4s. Testes mocked: timeout seguido de sucesso, limite de três, 404 sem retry, digest incorreto sem retry. Nenhuma repetição de campanha archival G2e3; seu workflow agora somente dispatch explícito.
+
+### Gates
+
+- PASS_REUSED: checkout clean:true removeu sentinela, log git clean -ffdx, mesmo runner DESKTOP-SAFGO15, cache hit, zero recompilações godot-cpp/first-party, bindings e links. PASS_EXECUTED na reconciliação: receipt_sha256_after de inicialização igual a receipt_sha256_before da segunda Action, slot e chave iguais, ambos recibos positivos da segunda; DLL e API idênticas por bytes, fingerprint igual, publicador/produtor 7bc38bb3cb02d4ff3d6e410b3302d7d060ad8bcc e consumidor f6ff98c4b4a92c2571bfb0de91c2017538c40007 distintos.
+- PASS_EXECUTED: a mesma função real validate_cache rejeitou chave incompatível e alteração de bytes em DLL real de produção arquivada, em inventário parcial isolado. O cache Windows não foi lido nem alterado na recuperação. Limite: fixture de membro DLL, não objeto .obj específico nem teste de recuperação de desastre; gate de inventário é genérico e se aplica a ambos.
+- PASS_EXECUTED: verificador real candidate_from_archive recusou alteração isolada em native/src/content_registry/caves.hpp e native/SConstruct via commits locais não publicados; nenhuma substituição da DLL, API ou recibo anteriormente aceito. As duas mutações foram rejeitadas pela desigualdade de insumos antes de qualquer execução.
+- PASS_EXECUTED: git archive com core.autocrlf=false/core.eol=lf não coincidiu em 47 arquivos por revisão; core.autocrlf=true/core.eol=crlf reproduziu TODOS os hashes do produtor, publicador/consumidor e recuperação, com diff Git raw vazio. Política limitada ao processo de validação, não alteração global ou normalização de hash. Em futuros verificadores hosted, reproduzir política exata e exigir igualdade; se nenhuma política reproduzir os hashes, recusar o artefato.
+
+### Métricas efetivamente observadas
+
+| Métrica | Inicialização produção | Recorrente |
+|---|---:|---:|
+| SCons / etapa build registrada (s) | 596,949 | 24,191 |
+| Native total com fingerprint, inventários e publicação local (s) | 625,283 | 56,596 |
+| Fingerprint toolchain (s) | 13,646 | 13,721 |
+| Inventários de produção somados (s) | 10,970 | 15,520 |
+| godot-cpp / first-party / bindings / links | 1162 / 3 / 1 / 2 | 0 / 0 / 0 / 0 |
+
+Redução Native total 90,95% (11,05x); redução etapa build 95,95%. O total recorrente de 56,596s inclui os custos acima e outros overheads, não somá-los novamente. Tempo de ponta a ponta do step com as verificações extra e publicação GitHub não disponível porque 49031080073 falhou antes de escrever step-timing.json; a medição da execução Native foi concluída antes do timeout. A qualificação isolada anterior teve fingerprint de 94,2s; custo observado varia por estado do host. Recuperação hosted 4,617s (tempo medido do script; não wall do job). Sem novas medições físicas nem garantia estatística de performance.
+
+### Identidade e uso permanente
+
+Cache key adc18e344b51a7e15367eb35ac9c6cf6841101f4cf377d7bfed2e23a89487f7e; fingerprint fd54c20a6a637c853c08b0e1a3f9721a72cc9e6f13d77b22874001e9f9f4950c; DLL 4da3e4bec966abd7df045e105542df8e7db6939fa56294b51b99f1315e61fa82; API 4ac922f62abb7b323bfceb72fe020073edba9feb4c760eb6f0d476a787b838b6. O parser da qualificação anterior é de OUTRA DLL; não herdar PASS automaticamente. Próxima fase autorizada deve usar mode=build somente se Native mudou, reaproveitar ZIP autenticado se insumos iguais, e executar parser apenas se não houver prova compatível para o binário efetivo. Baixar cada ZIP uma única vez por processo; chamar candidate_from_archive somente com ZipFile já autenticado por archive; usar retries limitados para transporte; guardar os ZIPs já autenticados e recibos intermediários caso falhe gate posterior, sem reexecutar build/coleta. Para falhas puramente de checker, reexecutar só a avaliação. Não usar artefato expirado, não promover FAIL/NOT_RUN e não editar cache de produção manualmente.
+
+**Disposição: CI_OPT1_FOCAL_CLOSURE_PASS / AWAITING_ORCHESTRATOR_APPROVAL.** Gates de infraestrutura satisfeitos dentro dos limites acima. Não repetir as Actions de build ou qualificação. Nenhum SCons, build frio, parser, simulação, Human37, alteração física, pin, launcher, DFL5 ou G2e-5 na recuperação. G2e-5 aguarda aceite expresso.
