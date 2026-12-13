@@ -1,0 +1,90 @@
+{
+  "run_id": 49117660606,
+  "job_id": 151091595142,
+  "artifact_id": 16677288102,
+  "artifact_digest": "sha256:e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1",
+  "publisher_sha": "f878828d3d50705c62068fe890cce45df3b4729b",
+  "source": "completed Windows focal job log and artifact metadata",
+  "result": {
+    "clone_seconds": 7.611,
+    "warm_graph": {
+      "graph_lines": 475978,
+      "actual_command_count": 0,
+      "first_party_compile_commands": 0,
+      "cpp_compile_commands": 0,
+      "translation_units": [],
+      "managed_or_ngen_log_dependency": false,
+      "seconds": null,
+      "graph_sha256": "194a024cc0aeeb623926adaa68b03d7699f51974eb47b974cada7cf84c866d3b",
+      "reused": true
+    },
+    "incremental_graph": {
+      "graph_lines": 475980,
+      "actual_command_count": 1,
+      "first_party_compile_commands": 1,
+      "cpp_compile_commands": 0,
+      "translation_units": [
+        "src/world_bootstrap.cpp"
+      ],
+      "managed_or_ngen_log_dependency": false,
+      "seconds": null,
+      "graph_sha256": "409a50ecf1287e9ebf2ee859cf95909db8d5808b2504bd43844cd5f2efc64b7d",
+      "reused": true
+    },
+    "incremental_build": {
+      "seconds": 26.741,
+      "cpp_compiles": 0,
+      "first_party_compiles": 1,
+      "bindings_generations": 0,
+      "links": 1
+    },
+    "dependency_binary_members_unchanged": 1163,
+    "synthetic_probe_published": false,
+    "original_receipt_sha256": "56abc7bde9c0d7bbf106de95c00b3d2bf2bb66c7aa226339b169223a48cbbf43",
+    "original_production_restored": true,
+    "status": "R1_FOCAL_PASS",
+    "mode": "verify",
+    "cache_validation_seconds": 6.853,
+    "fingerprint": {
+      "stable_key": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+      "full_key_current": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+      "full_key_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+      "framework_file_count": 847,
+      "retained_framework_file_count": 845,
+      "framework_delta": {},
+      "log_classification": {
+        "ngen.log": {
+          "sha256": "0e47375c605a7424f955249e7f2a534f3b66ac83588c23bea8243391d3cf4c60",
+          "bytes": 96585,
+          "diagnostic_text": true
+        },
+        "ngen.old.log": {
+          "sha256": "4e743d55df01344d685f0b1d34fc7b7d409d577726546c74fec337bbdb5f09e4",
+          "bytes": 1048754,
+          "diagnostic_text": true
+        }
+      },
+      "framework_full_sha256": "45b493260f8ba821afd543a3f44c09ced5a4b98ac7d33d75797d69bce11e08c3",
+      "framework_projected_sha256": "7f92db578995d7a7bdd23621d5d30eb127b6b22edc9d431a5372ad52af34e854",
+      "fingerprint_seconds": 13.89,
+      "policy": {
+        "schema": "ci-opt1-r1-ngen-diagnostic-logs-v1",
+        "implementation_sha256": "8e668a8f124cf722208ad78a3dc03451627bde50e7a506ccdc407f630b6bbed5",
+        "excluded_exact_root_diagnostics": [
+          "ngen.log",
+          "ngen.old.log"
+        ],
+        "anchor_key": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03"
+      }
+    },
+    "wall_seconds": 115.753,
+    "physics": "NOT_RUN",
+    "parser": "NOT_RUN",
+    "full_qualification": "NOT_RUN"
+  },
+  "step_seconds": 116.2024773,
+  "job_log_wall_seconds": 159.3629669,
+  "release_contract_run": 49117064773,
+  "graph_audit_run": 49117787641,
+  "activation": "AWAITING_ORCHESTRATOR_APPROVAL"
+}
