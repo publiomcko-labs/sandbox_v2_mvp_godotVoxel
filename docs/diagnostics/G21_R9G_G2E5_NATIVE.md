@@ -41,3 +41,8 @@ GCC/MSVC focais hosted terminaram 11:46:52 e 11:47:30; parte consolidada executo
 ### Recuperação em execução
 
 Commit 1edb749d70355eccad0787257653c677b66f7fe7; Action 49112311457. Checkout real do SHA de runtime original, helper de recuperação por Git blob do SHA de orquestração, verificação de identidade original DLL/engine/API e parser ZIP/recibo, mesmos scripts de coleta e avaliação do runtime, apenas a exceção de eficiência explicitamente autorizada. Os três ZIPs (produção anterior, build, parser) são baixados uma vez e conservados para avaliação independente; retry de transporte aprovado, sem relaxar integridade. Nenhuma recompilação, simulação anterior repetida, parser standalone ou regressão repetida. ON somente se baseline original passar o screen. Sem Human37, G2f, DFL5, pin ou launcher. Resultado físico pendente, não declarar PASS antes de evidência.
+
+## G2e-5 — correção instrumental da recuperação (2026-12-13)
+
+Action 49112311457 falhou na leitura do helper Git por dubious ownership, antes de downloads, auditoria, parser ou simulação. Correção `26cc8e25c0d26d9b9cb9cf8afac1923345aebd99`: git -c safe.directory=<workspace exato> exclusivamente nessa leitura, sem configuração global. Nova [Action 49112498310](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49112498310) collect/evaluate, mesmo runtime/DLL e todos os gates, sem compilação/regressões/parser repetidos. Substitui a primeira tentativa, não altera a disposição original de eficiência FAIL. G2f bloqueada até avaliação.
+
