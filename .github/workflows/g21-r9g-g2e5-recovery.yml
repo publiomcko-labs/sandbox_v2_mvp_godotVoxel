@@ -1,0 +1,187 @@
+name: G21 R9-G2e5 focal recovery (approved DLL only)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - '.github/workflows/g21-r9g-g2e5-recovery.yml'
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Collect+evaluate, or evaluate existing sealed evidence only"
+        type: choice
+        options: [all, evaluate]
+        default: all
+      artifact:
+        type: string
+      run:
+        type: string
+      publisher:
+        type: string
+      digest:
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    if: ${{ inputs.stage != 'evaluate' }}
+    concurrency:
+      group: sandbox-v3-native-ci-opt1
+      cancel-in-progress: false
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6567cc1a5d049e29164ef2ad562f331b383f9bdb
+          fetch-depth: 0
+          clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Reuse authenticated DLL, parser and regression receipts; investigate cache read-only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or $env:GITHUB_REF -ne 'refs/heads/exp/v3-reservoir-parcels'){throw 'Wrong runner/branch'}
+          if((Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          $e=Join-Path (Get-Location).Path "reports/generated/g2e5-focal-recovery/$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Force $e | Out-Null
+          Add-Content $env:GITHUB_ENV "G2E5_EVIDENCE=$e"
+          python -c "import os,subprocess,pathlib; pathlib.Path('scripts/ci-opt1/recover_g2e5.py').write_bytes(subprocess.check_output(['git','show',os.environ['GITHUB_SHA']+':scripts/ci-opt1/recover_g2e5.py']))"
+          if($LASTEXITCODE -ne 0){throw 'Recovery helper extraction failed'}
+          python scripts/ci-opt1/recover_g2e5.py prepare $e
+          if($LASTEXITCODE -ne 0){throw 'Focal artifact authentication failed'}
+          $engine='.tools/godot.exe'
+          $hash='4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3'
+          if((Test-Path $engine) -and ((Get-FileHash $engine -Algorithm SHA256).Hash -eq $hash)){./scripts/bootstrap-windows.ps1 -RuntimeOnly -SkipDownload}
+          else{./scripts/bootstrap-windows.ps1 -RuntimeOnly}
+          if((Get-FileHash $engine -Algorithm SHA256).Hash -ne $hash){throw 'Engine identity changed'}
+          Write-Host 'G2E5_PRIOR_PARSER_REUSED_NO_PARSER_RERUN'
+      - name: Run isolated OFF/ON physical pair with identical edits
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:V3_MOD_ROOT=(Resolve-Path 'examples/v3/mods').Path
+          $env:V3_WORLD_SEED='20261119'
+          $env:V3_GEOLOGY_PROFILE='earth:temperate'
+          $env:V3_CAVE_PROFILE='karst:natural'
+          $env:V3_CAVE_SPAWN='90,22,20'
+          $env:RPL3_STRESS_SCALE='10'
+          $env:G20_HALO_DISABLED='0'
+          $env:G21_COMPARE_MODE='baseline'
+          $env:R9G_R6_TRACE='OFF'
+          $env:G20_RUNTIME_SHA='6567cc1a5d049e29164ef2ad562f331b383f9bdb'
+          $env:RPL2_RUNTIME_SHA=$env:G20_RUNTIME_SHA
+          $env:RPL2_NATIVE_SHA256=(Get-FileHash 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll' -Algorithm SHA256).Hash
+          $env:RPL2_GODOT_SHA256=(Get-FileHash '.tools/godot.exe' -Algorithm SHA256).Hash
+          $manifest=Get-Content (Join-Path $env:G2E5_EVIDENCE "g2e5-native-candidate.json") -Raw | ConvertFrom-Json
+          if($env:RPL2_NATIVE_SHA256 -ne $manifest.dll_sha256 -or $env:G20_RUNTIME_SHA -ne $manifest.source_sha -or $env:RPL2_GODOT_SHA256 -ne $manifest.godot_sha256){throw 'Native manifest changed'}
+          $root=(Get-Location).Path
+          $e=$env:G2E5_EVIDENCE
+          Copy-Item (Join-Path $e 'original_harness.gd') 'godot/tests/g21_r9g_native_trace.gd' -Force
+          New-Item -ItemType Directory -Force godot/.godot | Out-Null
+          [IO.File]::WriteAllText((Join-Path $root 'godot/.godot/extension_list.cfg'),"res://sandbox_native.gdextension"+[Environment]::NewLine)
+          foreach($mode in @('OFF','ON')){
+            $env:R9G_G2A_FAST_SWEEP='0'
+            $env:R9G_G2D_CORRIDOR_CACHE='0'
+            $env:R9G_G2C_MERGE_PROFILE='0'
+            $env:R9G_G2C_LAZY_MERGE_BRIDGE='0'
+            $env:R9G_G2B_PROFILE='0'
+            $env:R9G_G2B_SMALL_PARCELS='0'
+            $env:R9G_G2E_PROFILE='1'
+            $env:R9G_G2E_PREFETCH='1'
+            $env:R9G_G2E_FAIR_LOAN=if($mode -eq 'ON'){'1'}else{'0'}
+            $env:R9G_G2E_EARLY_PUBLICATION=$env:R9G_G2E_PREFETCH
+            $dir=Join-Path $e $mode
+            New-Item -ItemType Directory -Force (Join-Path $dir 'worlds') | Out-Null
+            $env:V3_WORLD_ROOT=Join-Path $dir 'worlds'
+            $env:V3_WORLD_ID='g21_r9g_g2e5'
+            $env:RPL2_DIAGNOSTIC_ROOT=$dir
+            $env:RPL2_GPU_JSON=Join-Path $dir 'metadata.json'
+            $out=Join-Path $dir 'stdout.txt'
+            $err=Join-Path $dir 'stderr.txt'
+            $p=Start-Process (Resolve-Path '.tools/godot.exe').Path -ArgumentList @('--path',('"' +(Resolve-Path 'godot').Path+'"'),'--rendering-method','gl_compatibility','--script','res://tests/g21_r9g_native_trace.gd') -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            try{
+              if(!$p.WaitForExit(900000)){throw "GPU timeout $mode"}
+              $p.WaitForExit()
+              if($p.ExitCode -ne 0 -or (Select-String $err -Pattern 'SCRIPT ERROR:|Parser Error:') -or !(Test-Path $env:RPL2_GPU_JSON)){throw "GPU physical failure $mode"}
+            }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit()}}
+            Write-Host "G2E5_MODE_COMPLETED $mode"
+            if($mode -eq 'OFF'){
+              & python (Join-Path $e "original_checker.py") $e (Join-Path $e "g2e5-native-candidate.json") --screen
+              if($LASTEXITCODE -eq 2){Write-Host 'G2E5_NO_BASELINE_OPPORTUNITY_SKIP_ON';break}
+              if($LASTEXITCODE -ne 0){throw 'G2e5 baseline integrity failed'}
+            }
+          }
+          exit 0
+      - name: Seal collection independently of physical qualification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/ci-opt1/recover_g2e5.py seal $env:G2E5_EVIDENCE
+          if($LASTEXITCODE -ne 0){throw 'Collection sealing failed'}
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: success()
+        with:
+          name: g2e5-focal-recovery-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.G2E5_EVIDENCE }}/*.zip
+            ${{ env.G2E5_EVIDENCE }}/*.json
+            ${{ env.G2E5_EVIDENCE }}/original_checker.py
+            ${{ env.G2E5_EVIDENCE }}/original_harness.gd
+            ${{ env.G2E5_EVIDENCE }}/*/metadata.json
+            ${{ env.G2E5_EVIDENCE }}/*/stdout.txt
+            ${{ env.G2E5_EVIDENCE }}/*/stderr.txt
+          if-no-files-found: error
+          retention-days: 21
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && env.G2E5_EVIDENCE != '' }}
+        with:
+          name: g2e5-focal-recovery-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.G2E5_EVIDENCE }}/*.zip
+            ${{ env.G2E5_EVIDENCE }}/*.json
+            ${{ env.G2E5_EVIDENCE }}/original_checker.py
+            ${{ env.G2E5_EVIDENCE }}/original_harness.gd
+            ${{ env.G2E5_EVIDENCE }}/*/metadata.json
+            ${{ env.G2E5_EVIDENCE }}/*/stdout.txt
+            ${{ env.G2E5_EVIDENCE }}/*/stderr.txt
+          if-no-files-found: warn
+  evaluate:
+    needs: collect
+    if: ${{ always() && ((inputs.stage == 'evaluate' && needs.collect.result == 'skipped') || needs.collect.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6567cc1a5d049e29164ef2ad562f331b383f9bdb
+          fetch-depth: 0
+      - name: Evaluate authenticated sealed collection only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.stage == 'evaluate' && inputs.artifact || needs.collect.outputs.artifact }}
+          RUN: ${{ inputs.stage == 'evaluate' && inputs.run || github.run_id }}
+          PUBLISHER: ${{ inputs.stage == 'evaluate' && inputs.publisher || github.sha }}
+          DIGEST: ${{ inputs.stage == 'evaluate' && inputs.digest || needs.collect.outputs.digest }}
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/ci-opt1/recover_g2e5.py" > scripts/ci-opt1/recover_g2e5.py
+          python3 scripts/ci-opt1/recover_g2e5.py evaluate --artifact "$ARTIFACT" --run "$RUN" --publisher "$PUBLISHER" --digest "$DIGEST"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2e5-focal-recovery-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            reports/generated/g2e5-focal-evaluation/*.json
+            reports/generated/g2e5-focal-evaluation/*/metadata.json
+          if-no-files-found: warn
