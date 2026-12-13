@@ -1,0 +1,36 @@
+name: CI-OPT-1-R1 restore original production (no build)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-ci-opt1-r1-restore.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  restore:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    concurrency:
+      group: sandbox-v3-native-ci-opt1
+      cancel-in-progress: false
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+          fetch-depth: 0
+      - name: Restore and verify the original receipt and inspect retained dry graph
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot'}
+          python scripts/ci-opt1/r1_restore.py
+          if($LASTEXITCODE -ne 0){throw 'Restore gate failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt1-r1-restored
+          path: reports/generated/ci-opt1-r1-restore/
+          if-no-files-found: warn
+          retention-days: 21
