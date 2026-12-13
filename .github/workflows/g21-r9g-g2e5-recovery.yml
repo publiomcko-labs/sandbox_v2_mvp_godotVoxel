@@ -55,7 +55,7 @@ jobs:
           $e=Join-Path (Get-Location).Path "reports/generated/g2e5-focal-recovery/$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           New-Item -ItemType Directory -Force $e | Out-Null
           Add-Content $env:GITHUB_ENV "G2E5_EVIDENCE=$e"
-          python -c "import os,subprocess,pathlib; pathlib.Path('scripts/ci-opt1/recover_g2e5.py').write_bytes(subprocess.check_output(['git','show',os.environ['GITHUB_SHA']+':scripts/ci-opt1/recover_g2e5.py']))"
+          python -c "import os,subprocess,pathlib; pathlib.Path('scripts/ci-opt1/recover_g2e5.py').write_bytes(subprocess.check_output(['git','-c','safe.directory='+pathlib.Path.cwd().resolve().as_posix(),'show',os.environ['GITHUB_SHA']+':scripts/ci-opt1/recover_g2e5.py']))"
           if($LASTEXITCODE -ne 0){throw 'Recovery helper extraction failed'}
           python scripts/ci-opt1/recover_g2e5.py prepare $e
           if($LASTEXITCODE -ne 0){throw 'Focal artifact authentication failed'}
