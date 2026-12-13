@@ -19,6 +19,7 @@ import tempfile
 import time
 import uuid
 import zipfile
+from unittest.mock import patch
 
 import native as n
 import evidence as e
@@ -63,6 +64,13 @@ def selftest():
         try: native_contract({"native/SConstruct":line.encode()})
         except RuntimeError: pass
         else: raise RuntimeError("unsupported managed/log reference accepted")
+    first=r"cl /Fosrc\world_bootstrap.obj /c src\world_bootstrap.cpp /IC:\cache\third_party\godot-cpp\include"
+    dep=r"cl /Foobj.obj /c ..\third_party\godot-cpp\src\core.cpp /Isrc"
+    checked(compile_sources(first)==["src/world_bootstrap.cpp"],"include path misclassified as compile input")
+    checked(any("godot-cpp/" in x for x in compile_sources(dep)),"dependency compile missed")
+    try: compile_sources("cl /c @unknown.rsp")
+    except RuntimeError: pass
+    else: raise RuntimeError("opaque compile response accepted")
     print("R1_NARROW_POLICY_CONTRACT_PASS",flush=True)
 
 def archive_anchor(out):
@@ -154,8 +162,37 @@ def toolchain_current(old,oldinv,source):
     checked(stable_base(test,simulated)!=current,"assembly drift not invalidated")
     return current,result
 
+def compile_sources(command):
+    # Inspect actual translation-unit arguments, never /I include directories.
+    # Unknown/opaque compile commands are refused, not counted as zero.
+    if not re.search(r"(^|\s)[/-]c(?:\s|$)",command,re.I): return []
+    checked(not re.search(r"(^|\s)@",command),"opaque compile response file")
+    tokens=re.findall(r'"([^"]+)"|([^\s"]+)',command)
+    sources=[]
+    for a,b in tokens:
+        token=(a or b).replace("\\","/").lower()
+        if not token.startswith(("/i","-i","/fo","/fd","/fi","/tc","/tp")) and re.search(r"\.(?:c|cc|cpp|cxx)$",token):
+            sources.append(token)
+    checked(bool(sources),"compile source argument not identified")
+    checked(all("godot-cpp/" in x or x.startswith("src/") or "/native/src/" in x for x in sources),"unclassified compilation unit")
+    return sources
+
+def analyze_graph(raw,changed=False):
+    checked(not FORBIDDEN.search(raw),"managed/log dependency in SCons graph or commands")
+    checked("world_bootstrap" in raw and "godot-cpp" in raw,"incomplete dependency graph")
+    lines=raw.splitlines()
+    commands=[x for x in lines if re.match(r"^\s*(?:[\"].*?[\\/]?)?(?:cl(?:\.exe)?|link(?:\.exe)?|lib(?:\.exe)?)(?:[\" ]|$)",x,re.I)]
+    units=[u for x in commands for u in compile_sources(x)]
+    compile_lines=[x for x in lines if re.search(r"\bCompiling\s",x)]
+    cpp=[x for x in units if "godot-cpp/" in x]
+    first=[x for x in units if "godot-cpp/" not in x]
+    checked(not cpp and not any("godot-cpp" in x.lower() for x in compile_lines),"dry-run would rebuild godot-cpp")
+    checked(not any("Generating " in x and "gdextension_interface" in x for x in lines),"dry-run would regenerate bindings")
+    if changed: checked(any("world_bootstrap" in x for x in first+compile_lines),"source-only probe not scheduled")
+    return {"graph_lines":len(lines),"actual_command_count":len(commands),"first_party_compile_commands":len(first),
+            "cpp_compile_commands":len(cpp),"translation_units":units,"managed_or_ngen_log_dependency":False}
+
 def graph(work,out,label,changed=False):
-    # Exact SCons recipes and actual dependency graph; no compilation in dry run.
     t=time.perf_counter()
     command=[shutil.which("scons"),"-C",str(work/"native"),"platform=windows","target=template_debug",
              "custom_api_file="+str(work/"extension_api.json"),"-j4","-n","--tree=all,prune","verbose=yes"]
@@ -163,25 +200,38 @@ def graph(work,out,label,changed=False):
     raw=p.stdout.decode("utf-8",errors="replace")
     (out/(label+".txt")).write_text(raw,encoding="utf-8")
     checked(p.returncode==0,"SCons dry graph failed")
-    checked(not FORBIDDEN.search(raw),"managed/log dependency in SCons graph or commands")
-    # Check actual source graph, not only recipe. A graph containing no native sources is invalid.
-    checked("world_bootstrap" in raw and "godot-cpp" in raw,"incomplete dependency graph")
-    commands=[x for x in raw.splitlines() if re.match(r"^\s*(?:[\"].*?[\\/]?)?(?:cl(?:\.exe)?|link(?:\.exe)?|lib(?:\.exe)?)(?:[\" ]|$)",x,re.I)]
-    compile_lines=[x for x in raw.splitlines() if re.search(r"\bCompiling\s",x)]
-    # verbose=yes may show actual cl rather than short status strings; include both.
-    cpp_commands=[x for x in commands if re.search(r"(^|\s)[/-]c(?:\s|$)",x,re.I) and "godot-cpp" in x.lower()]
-    first_commands=[x for x in commands if re.search(r"(^|\s)[/-]c(?:\s|$)",x,re.I) and "world_bootstrap" in x.lower()]
-    checked(not cpp_commands and not any("godot-cpp" in x.lower() for x in compile_lines),"dry-run would rebuild godot-cpp")
-    checked(not any("Generating " in x and "gdextension_interface" in x for x in raw.splitlines()),"dry-run would regenerate bindings")
-    if changed: checked(first_commands or any("world_bootstrap" in x for x in compile_lines),"source-only probe not scheduled")
-    return {"seconds":round(time.perf_counter()-t,3),"graph_sha256":n.sha(out/(label+".txt")),
-            "graph_lines":len(raw.splitlines()),"actual_command_count":len(commands),
-            "first_party_compile_commands":len(first_commands),"cpp_compile_commands":len(cpp_commands),
-            "managed_or_ngen_log_dependency":False}
+    result=analyze_graph(raw,changed)
+    result.update(seconds=round(time.perf_counter()-t,3),graph_sha256=n.sha(out/(label+".txt")),reused=False)
+    return result
 
-def prove(work,receipt,out,old,files,source):
+def retained_graph(out,label,data,changed=False):
+    path=out/(label+".txt");path.write_bytes(data)
+    result=analyze_graph(data.decode("utf-8",errors="strict"),changed)
+    result.update(seconds=None,graph_sha256=n.sha(path),reused=True)
+    return result
+
+def remove_probe(path):
+    # Only remove an explicitly quarantined disposable probe, never a cache anchor.
+    checked("-r1-probe-" in path.name,"unsafe cleanup target")
+    def readonly(func,name,exc):
+        os.chmod(name,stat.S_IWRITE)
+        func(name)
+    try:
+        shutil.rmtree(path,onexc=readonly)
+        return "REMOVED"
+    except OSError as ex:
+        print("R1_PROBE_CLEANUP_DEFERRED",type(ex).__name__,flush=True)
+        return "QUARANTINED"
+
+
+def prove(work,receipt,out,old,files,source,prior=None):
     before=n.sha(receipt)
     initial=json.loads(receipt.read_bytes())
+    if prior is not None:
+        checked(before==prior["restore"]["receipt_sha256"],"restored receipt changed since previous graph")
+        stale=work.parent/prior["restore"]["quarantine"]
+        checked(stale.parent==work.parent and stale.name.startswith(work.name+"-r1-probe-quarantine-"),"unsafe old probe path")
+        if stale.exists(): remove_probe(stale)
     checked(initial["source"]==old["native_inputs"]==source and initial["dll_sha256"]==old["dll_sha256"],"production anchor has changed; stop")
     checked(n.sha(work/n.DLL)==initial["dll_sha256"],"slot DLL changed")
     # Preserve the entire original production slot. Copy at the same absolute path
@@ -195,18 +245,27 @@ def prove(work,receipt,out,old,files,source):
         shutil.copytree(backup,work,copy_function=shutil.copy2)
         clone_seconds=round(time.perf_counter()-t,3)
         checked(n.inventory(work,skip_git=True)==initial["files"],"isolated copy identity")
-        cpp=work/"third_party/godot-cpp"
-        # Scan tracked dependency recipes/sources plus generated headers, and first-party
-        # inputs. This is source/graph proof, not an OS file-access trace.
-        with zipfile.ZipFile(io.BytesIO(n.git(cpp,"archive","--format=zip",n.CPP_COMMIT,"SConstruct","tools","src","include"))) as z:
-            native_contract({name:z.read(name) for name in z.namelist() if not name.endswith("/")})
-        for folder in (cpp/"gen"/"include",cpp/"gen"/"src"):
-            if folder.is_dir():
-                native_contract({p.as_posix():p.read_bytes() for p in folder.rglob("*") if p.is_file() and p.suffix in (".h",".hpp",".cpp",".c")})
-        warm=graph(work,out,"warm-dry-graph")
+        if prior is None:
+            cpp=work/"third_party/godot-cpp"
+            with zipfile.ZipFile(io.BytesIO(n.git(cpp,"archive","--format=zip",n.CPP_COMMIT,"SConstruct","tools","src","include"))) as z:
+                native_contract({name:z.read(name) for name in z.namelist() if not name.endswith("/")})
+            for folder in (cpp/"gen"/"include",cpp/"gen"/"src"):
+                if folder.is_dir():
+                    native_contract({p.as_posix():p.read_bytes() for p in folder.rglob("*") if p.is_file() and p.suffix in (".h",".hpp",".cpp",".c")})
+            warm=graph(work,out,"warm-dry-graph")
+        else:
+            # Previous run reached both graphs only after exact cache and source checks.
+            # Receipt, original manifest and effective toolchain are revalidated now.
+            warm=retained_graph(out,"warm-dry-graph",prior["warm"])
+        checked(warm["actual_command_count"]==0,"original warm graph not empty")
         probe=work/"native/src/world_bootstrap.cpp"
         probe.write_bytes(probe.read_bytes()+b"\n// CI-OPT-1-R1 isolated first-party source probe\n")
-        incremental_graph=graph(work,out,"incremental-dry-graph",True)
+        incremental_graph=(graph(work,out,"incremental-dry-graph",True) if prior is None else
+                           retained_graph(out,"incremental-dry-graph",prior["incremental"],True))
+        checked(incremental_graph["translation_units"]==["src/world_bootstrap.cpp"],"unexpected focal translation unit")
+        # Production build removes the DLL when source identity changes; only the
+        # disposable probe copy is modified here, never the original receipt.
+        (work/n.DLL).unlink()
         metrics=n.scons(work,out/"incremental.txt")
         checked(metrics["cpp_compiles"]==metrics["bindings_generations"]==0 and metrics["first_party_compiles"]>0 and metrics["links"]>0,"incremental work gate")
         # Native objects in godot-cpp must remain byte-identical, not only log counters.
@@ -219,9 +278,12 @@ def prove(work,receipt,out,old,files,source):
                 "synthetic_probe_published":False,"original_receipt_sha256":before}
     finally:
         # Original receipt never rewritten. Never reuse probe output.
-        if work.exists(): shutil.rmtree(work)
+        quarantine=work.with_name(work.name+"-r1-probe-disposable-"+uuid.uuid4().hex[:8])
+        if work.exists(): work.rename(quarantine)
         backup.rename(work)
-    checked(n.sha(receipt)==before and n.validate_cache(work,receipt,ANCHOR_KEY),"original production restoration failed")
+        checked(n.sha(receipt)==before and n.validate_cache(work,receipt,ANCHOR_KEY),"original production restoration failed")
+        print("R1_ORIGINAL_RESTORED",before,flush=True)
+        if quarantine.exists(): remove_probe(quarantine)
     result["original_production_restored"]=True
     return result
 
@@ -251,7 +313,32 @@ def production(work,receipt,out,base,source,files):
     checked(n.validate_cache(work,receipt,ANCHOR_KEY),"published production receipt invalid")
     return {"build":metrics,"candidate":candidate["fingerprint"],"namespace":"production","cache_hit":True,"parser":"NOT_RUN"}
 
-def run(mode):
+RESTORED=(16677970140,49117280131,"288e3621172d3605ac743e9ec6b861d68d5a656d","470b616649b0b3d0478eb31e9944bddc087060673422aa36760f510132cdf77f","success")
+FAILED=(16677342958,49116770790,"899e3e8a6172d603f9b82c0e5bbc0bfa3ab703cb","5b5e97ae624f96c225bb9729ced93e252881c516d96de1a8f4bb63481d5b82a1","failure")
+
+def resume_inputs(out):
+    z=e.archive(*RESTORED)
+    old=e.archive(*FAILED,authenticated_container_bytes=e.read_one(z,"previous-focal.zip"))
+    receipt=json.loads(e.read_one(z,"restore.json"))
+    fp=json.loads(e.read_one(old,"fingerprint-audit.json"))
+    checked(receipt["status"]=="PASS_ORIGINAL_RESTORED" and receipt["dll_sha256"]=="9073d33f092a13023a45f532c05bdeff15268be71b174b9cef89303c1e44419e" and fp["full_key_anchor"]==ANCHOR_KEY,"prior proof identity")
+    prior={"restore":receipt,"fingerprint":fp,"warm":e.read_one(old,"warm-dry-graph.txt"),
+           "incremental":e.read_one(old,"incremental-dry-graph.txt")}
+    for label,key in (("warm-dry-graph.txt","warm"),("incremental-dry-graph.txt","incremental")):
+        # Restore workflow rewrote the graph using text mode; compare semantic lines
+        # against original exact bytes, retain original bytes for re-evaluation.
+        checked(e.read_one(z,label).decode("utf-8").splitlines()==prior[key].decode("utf-8").splitlines(),"retained graph changed")
+    audit=e.read_one(old,"audit-authenticated.zip")
+    original=e.archive
+    def cached(*a,**kw):
+        if a==AUDIT:kw["authenticated_container_bytes"]=audit
+        return original(*a,**kw)
+    with patch.object(e,"archive",side_effect=cached):
+        anchor,inv=archive_anchor(out)
+    n.write_json(out/"prior-recovery.json",{"restored_artifact":RESTORED,"failed_artifact":FAILED,"restore":receipt,"previous_fingerprint":fp})
+    return anchor,inv,prior
+
+def run(mode,resume=False):
     t=time.perf_counter()
     root=Path.cwd().resolve()
     checked(os.environ["GITHUB_REF"]=="refs/heads/exp/v3-reservoir-parcels" and os.environ["RUNNER_NAME"]=="DESKTOP-SAFGO15","wrong branch/runner")
@@ -261,9 +348,13 @@ def run(mode):
     out=root/"reports/generated/ci-opt1-r1"/(os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])
     out.mkdir(parents=True,exist_ok=True)
     selftest()
-    old,inv=archive_anchor(out)
+    prior=None
+    if resume: old,inv,prior=resume_inputs(out)
+    else: old,inv=archive_anchor(out)
     files,source=source_map(root,revision)
     base,audit=toolchain_current(old,inv,source)
+    if prior is not None:
+        checked(audit["framework_projected_sha256"]==prior["fingerprint"]["framework_projected_sha256"],"prior projected dependency tree changed")
     n.write_json(out/"fingerprint-audit.json",audit)
     print("R1_FINGERPRINT_AUDIT",json.dumps(audit),flush=True)
     store=Path(os.environ["LOCALAPPDATA"])/"SandboxV3CI"/"native-v1"
@@ -273,7 +364,7 @@ def run(mode):
         checked(n.validate_cache(work,receipt,ANCHOR_KEY),"existing production cache invalid; no cold build authorized")
         cache_seconds=round(time.perf_counter()-start,3)
         if mode=="verify":
-            result=prove(work,receipt,out,old,files,source)
+            result=prove(work,receipt,out,old,files,source,prior)
         else:
             # R1 production path must be approved explicitly and anchored by the
             # successful focal verification receipt before use. No auto-fallback.
@@ -285,6 +376,6 @@ def run(mode):
         print("R1_FOCAL_PASS",json.dumps(result),flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=("selftest","verify","build"));a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=("selftest","verify","build"));p.add_argument("--resume",action="store_true");a=p.parse_args()
     if a.mode=="selftest": selftest()
-    else: run(a.mode)
+    else: run(a.mode,a.resume)

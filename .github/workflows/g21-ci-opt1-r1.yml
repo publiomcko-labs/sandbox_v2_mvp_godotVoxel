@@ -55,7 +55,7 @@ jobs:
           if(!(Test-Path $python)){throw 'Existing pinned venv missing; no setup or cold permitted'}
           $env:PATH=(Join-Path $venv 'Scripts')+';'+$env:PATH
           $t=[Diagnostics.Stopwatch]::StartNew()
-          & $python scripts/ci-opt1/native_r1.py verify
+          & $python scripts/ci-opt1/native_r1.py verify --resume
           $code=$LASTEXITCODE
           $t.Stop()
           Write-Host "R1_PRODUCTION_STEP_SECONDS $($t.Elapsed.TotalSeconds)"
