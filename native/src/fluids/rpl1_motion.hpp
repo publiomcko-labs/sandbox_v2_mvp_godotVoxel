@@ -482,6 +482,7 @@ public:
         report.pressure_cells=column.size();
 
         for(auto& p:core_.parcels_){
+            rf::MotionSample rf_motion(p,report);
             auto& state=states_.at(p.id);
             const Vec3 start=p.position_m,old_velocity=p.velocity_mps;
             const Vec3 old_axes=p.half_axes_m;
@@ -1219,6 +1220,8 @@ public:
                 return ref==GeometryState::Unknown?RelayState::Unknown:RelayState::Solid;
         }
         const auto total=add_exact(topology_remap?runtime.topology_remap_litres:runtime.relay_litres,candidate.litres);
+        rf::Tx rf_tx(topology_remap?"RELAY_REMAP":static_input?"RELAY_STATIC":partitioned?"RELAY_PARTITION":"RELAY_WHOLE");
+        if(static_input){rf_tx.r('B',*debit);}else rf_tx.p('B',original);
         if(static_input){
             const Litres owned=add_exact(core_.owned_parcels_.at(candidate.material),candidate.litres);
             // No moving input exists for a static interface or topology edit.
@@ -1243,6 +1246,9 @@ public:
                 state.last_relay_tick=motion_tick_;
             }else core_.parcels_[index]=candidate;
         }
+        if(static_input)rf_tx.r('A',*debit);
+        if(partitioned)rf_tx.p('A',remainder);
+        rf_tx.p('A',candidate);rf_tx.commit();
         occupied.insert(candidate);
         MotionState reset;reset.last_relay_tick=motion_tick_;
         states_.insert_or_assign(candidate.id,std::move(reset));
@@ -1454,6 +1460,8 @@ public:
         }
         for(const auto& [id,volume]:debit)
             require(core_.reservoirs_.at(id).litres>=volume,"topology release mass");
+        rf::Tx rf_tx("TOPOLOGY_RELEASE");
+        for(const auto& [id,volume]:debit){(void)volume;rf_tx.r('B',core_.reservoirs_.at(id));}
         for(const auto& p:plan){
             core_.add_opening(p.mouth);
             // Historical physical leg: active outlets are installed from
@@ -1463,6 +1471,7 @@ public:
             runtime.topology_remap_litres=p.parcel.litres;
             runtime.topology_remap_parcels=1;
             core_.parcels_.push_back(p.parcel);
+            rf_tx.p('A',p.parcel);
             core_.owned_parcels_.at(p.parcel.material)=add_exact(
                 core_.owned_parcels_.at(p.parcel.material),p.parcel.litres);
             MotionState state;state.last_relay_tick=motion_tick_;
@@ -1471,6 +1480,7 @@ public:
         }
         for(const auto& [id,volume]:debit){
             core_.reservoirs_.at(id).litres-=volume;
+            rf_tx.r('A',core_.reservoirs_.at(id));
             core_.wake_source(id);
         }
     }
@@ -1598,8 +1608,10 @@ public:
                 upper_state.retention.revalidate("split_revalidate");
                 lower_state.split_reference_position=lower.position_m;
                 upper_state.split_reference_position=upper.position_m;
+                rf::Tx rf_tx("SPLIT");rf_tx.p('B',*it);
                 *it=lower;
                 all.push_back(upper);
+                rf_tx.p('A',lower);rf_tx.p('A',upper);rf_tx.commit();
                 states_[id]=lower_state;
                 states_[upper.id]=upper_state;
                 ++core_.next_parcel_id_;
@@ -1642,7 +1654,9 @@ public:
         if(!certified)return false;
         const auto old=states_.find(id);
         const MotionState state=old==states_.end()?MotionState{}:old->second;
+        rf::Tx rf_tx("SPLIT");rf_tx.p('B',*it);
         *it=left;all.push_back(right);
+        rf_tx.p('A',left);rf_tx.p('A',right);rf_tx.commit();
         if(stream_growth_enabled_){
             const auto lineage=state.split_lineage_id?
                 state.split_lineage_id:id;
@@ -1712,7 +1726,8 @@ public:
             if(p.id!=first&&p.id!=second)occupied.insert(p);
         if(!occupied.clear_for(merged))return false;
         const std::uint64_t removed=second;
-        *ia=merged;
+        rf::Tx rf_tx("MERGE");rf_tx.p('B',*ia);rf_tx.p('B',*ib);
+        *ia=merged;rf_tx.p('A',merged);rf_tx.commit();
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==removed;}));
         states_.erase(removed);
@@ -2041,7 +2056,8 @@ public:
         joined.quiet_contact_ticks=static_cast<std::uint32_t>(
             std::llround(prior_a.quiet_contact_ticks*w+
                          prior_b.quiet_contact_ticks*v));
-        *ia=combined;
+        rf::Tx rf_tx("MERGE");rf_tx.p('B',*ia);rf_tx.p('B',*ib);
+        *ia=combined;rf_tx.p('A',combined);rf_tx.commit();
         all.erase(std::find_if(all.begin(),all.end(),
             [&](const Parcel& p){return p.id==second;}));
         states_.erase(second);

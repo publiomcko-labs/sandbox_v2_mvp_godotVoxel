@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "rfc123_trace.hpp"
 
 namespace sandbox::rpl {
 using Litres = std::int64_t;
@@ -201,6 +202,7 @@ public:
         const Litres initial=add_exact(ledger_.at(mat).initial,volume);
         require(reservoirs_.emplace(id,std::move(r)).second,"duplicate reservoir");
         ledger_.at(mat).initial=initial;
+        {rf::Tx tx("OWNER_ADD");tx.r('A',reservoirs_.at(id));}
     }
     void add_opening(Opening o){
         validate_opening(o);
@@ -310,6 +312,8 @@ public:
         const Litres remain=p.litres-accepted;
         const Litres owned=add_exact(owned_parcels_.at(p.material),-accepted);
         const Litres destination=add_exact(r.litres,accepted);
+        rf::Tx rf_tx(remain==0?"ABSORB_FULL":"ABSORB_PARTIAL");
+        rf_tx.args(max_litres,accepted);rf_tx.p('B',p);rf_tx.r('B',r);
         if(remain==0){
             // Ownership is ID-based, not vector-position-based. Swap-and-pop
             // makes repeated basin absorption O(P), not O(P^2) shifts.
@@ -327,6 +331,8 @@ public:
         }
         r.litres=destination;
         owned_parcels_.at(r.material)=owned;
+        if(remain!=0)rf_tx.p('A',parcels_[index]);
+        rf_tx.r('A',r);rf_tx.commit();
         wake_source(receiver);
         wake_budget();
         return accepted;
@@ -362,7 +368,9 @@ public:
             std::max<Litres>(0,std::min(b.capacity.maximum(),destination_limit)-b.litres)});
         if(moved<=0)return 0;
         const auto destination=add_exact(b.litres,moved);
+        rf::Tx rf_tx("DIRECT_TRANSFER");rf_tx.args(requested,moved);rf_tx.r('B',a);rf_tx.r('B',b);
         a.litres-=moved;b.litres=destination;
+        rf_tx.r('A',a);rf_tx.r('A',b);rf_tx.commit();
         wake_source(from);wake_source(to);
         return moved;
     }
@@ -400,11 +408,13 @@ public:
             reparented.source=survivor;
             validate_opening(reparented);
         }
+        rf::Tx rf_tx("OWNER_MERGE");rf_tx.r('B',a);rf_tx.r('B',b);
         a.capacity=std::move(joined_capacity);
         a.litres=combined;
         a.terrain_revision=revision;
         b.litres=0;
         b.terrain_revision=revision;
+        rf_tx.r('A',a);rf_tx.r('A',b);rf_tx.commit();
         retired_receivers_.insert(donor);
         wake_downstream(donor);
         for(auto& [outlet_id,outlet]:outlets_){
@@ -442,10 +452,12 @@ public:
         require(remaining<=source_capacity.maximum() &&
                 recipient_litres<=recipient_capacity.maximum(),
                 "repartitioned physical capacity insufficient");
+        rf::Tx rf_tx("OWNER_REPARTITION");rf_tx.r('B',a);rf_tx.r('B',b);
         a.capacity=std::move(source_capacity);
         a.litres=remaining;a.terrain_revision=revision;
         b.capacity=std::move(recipient_capacity);
         b.litres=recipient_litres;b.terrain_revision=revision;
+        rf_tx.r('A',a);rf_tx.r('A',b);rf_tx.commit();
         retired_receivers_.erase(recipient);
         wake_source(source);wake_downstream(recipient);
         // Recipient outlets remain sealed until SDF re-certification.
@@ -467,9 +479,12 @@ public:
             sum=add_exact(sum,volumes[i]);
         }
         require(unique.contains(source)&&sum==old.litres,"split does not conserve mass");
+        rf::Tx rf_tx("OWNER_COMPONENTS");
         for(std::size_t i=0;i<capacities.size();++i){
             const auto& [id,capacity]=capacities[i];auto& target=reservoirs_.at(id);
+            rf_tx.r('B',target);
             target.capacity=capacity;target.litres=volumes[i];target.terrain_revision=revision;
+            rf_tx.r('A',target);
             retired_receivers_.erase(id);
             wake_source(id);
         }
@@ -492,8 +507,10 @@ public:
         if(std::abs(a.head()-b.head())>1e-7||
            std::abs(first_capacity.head(first_litres)-a.head())>1e-7||
            std::abs(second_capacity.head(second_litres)-b.head())>1e-7)return false;
+        rf::Tx rf_tx("OWNER_PAIR");rf_tx.r('B',a);rf_tx.r('B',b);
         a.capacity=std::move(first_capacity);a.litres=first_litres;
         b.capacity=std::move(second_capacity);b.litres=second_litres;
+        rf_tx.r('A',a);rf_tx.r('A',b);rf_tx.commit();
         wake_source(first);wake_source(second);
         return true;
     }
@@ -654,6 +671,9 @@ public:
                 // Atomically either increase an SDF-certified same-source
                 // moving owner or insert a distinct new owner. The exact
                 // debit is identical in both cases.
+                rf::Tx rf_tx(grown?"EMIT_GROW":"EMIT_NEW");
+                rf_tx.args(credit.remaining,available,o.target_parcel_litres,want,amount);
+                rf_tx.r('B',source);
                 if(grown){
                     const auto index=grown->first;
                     require(index<parcels_.size(),
@@ -669,12 +689,15 @@ public:
                             new_owner.position_m.finite() &&
                             new_owner.velocity_mps.finite(),
                             "stream growth must preserve unique owner");
+                    rf_tx.p('B',old);
                     parcels_[index]=new_owner;
+                    rf_tx.p('A',parcels_[index]);
                     out.stream_grown_litres=add_exact(
                         out.stream_grown_litres,amount);
                 }else{
                     proposed->id=next_parcel_id_;
                     parcels_.push_back(std::move(*proposed));
+                    rf_tx.p('A',parcels_.back());
                     ++next_parcel_id_;
                     ++runtime.emitted_parcels;
                     ++out.parcels_spawned;
@@ -686,6 +709,7 @@ public:
                 }
                 else ledger_.at(source.material).injected=injection;
                 owned_parcels_.at(source.material)=owned;
+                rf_tx.r('A',source);rf_tx.commit();
                 out.emitted_litres=reported;
                 runtime.emitted_litres=add_exact(runtime.emitted_litres,amount);
                 progress=true;
@@ -714,6 +738,30 @@ public:
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
     const std::map<Id,OutletRuntime>& openings()const{return outlets_;}
     const std::vector<Parcel>& parcels()const{return parcels_;}
+    // Read-only independent census, not a new ownership API.
+    void rf_census(bool detailed)const noexcept {
+        auto* t=rf::trace();if(!t||!t->live())return;
+        const auto started=rf::Clock::now();
+        try{
+            std::ostringstream s;s<<parcels_.size()<<'|'<<next_parcel_id_;
+            for(const auto& [id,l]:ledger_){
+                (void)l;const auto a=audit(id);
+                s<<"|L,"<<rf::token(id)<<','<<a.initial<<','<<a.injected<<','<<a.drained<<','<<a.finite<<','<<a.parcels;
+            }
+            // Check every owner independently each tick; positions are sampled separately.
+            for(const auto& [id,r]:reservoirs_){(void)id;rf::owner(s,'C',r);}
+            std::uint64_t x=0,y=0;
+            for(const auto& p:parcels_){
+                const auto v=p.id*11400714819323198485ull^static_cast<std::uint64_t>(p.litres)*14029467366897019727ull;
+                x^=v;y+=v;
+            }
+            s<<"|X,"<<x<<','<<y;t->emit("T",s.str());
+            if(detailed){
+                for(const auto& p:parcels_){std::ostringstream row;row<<std::setprecision(17);rf::parcel(row,'C',p);t->emit("C",row.str());}
+            }
+        }catch(...){t->failed=true;}
+        t->overhead_ns+=rf::ns(started);
+    }
     std::size_t active_openings()const{return active_.size();}
     Ledger audit(const Id& material)const{
         Ledger result=ledger_.at(material);
