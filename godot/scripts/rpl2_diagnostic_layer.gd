@@ -26,6 +26,14 @@ var _v_max_frame_us := 0
 var _v_residency_checks := 0
 var _v_lattice_hits := 0
 var _v_lattice_misses := 0
+# R1: monotonic snapshot identity tokens, only compare full footprint at ingress.
+var _v_identity_serial:=0
+var _v_identity_us:=0
+var _v_resident_us:=0
+var _v_contour_us:=0
+var _v_idle_hits:=0
+var _v_stable_cells:=0
+var _v_dynamic_cells:=0
 const V_MAX_LAG := 0.02
 const V_RATE := 0.24
 const V_MAX_FRAME_DELTA := 0.004
@@ -485,6 +493,7 @@ func _v_clear(id:String,entry:Dictionary,reason:String) -> void:
     node.mesh=null
     entry.erase("proof")
     entry.erase("polygons")
+    entry.erase("cell_plan")
     entry.erase("present")
     entry.erase("shape_key")
     entry["area"]=0.0
@@ -506,7 +515,7 @@ func _v_set_targets(data:Dictionary,session:Object,world:Node) -> void:
         var g:Dictionary={}
         if session!=null and world!=null and not bool(basin.get("geometry_dirty",false)):
             g=session.rpl3_surface_cells(id)
-        next[id]={"basin":basin.duplicate(true),"geometry":g}
+        next[id]=_v_prepare_target(id,basin,g,_v_targets.get(id,{}))
     for id:String in _meshes.keys():
         if not next.has(id):
             var old:MeshInstance3D=_meshes[id]["node"]
@@ -516,6 +525,32 @@ func _v_set_targets(data:Dictionary,session:Object,world:Node) -> void:
             _meshes.erase(id)
             _v_event(id,"removed")
     _v_targets=next
+
+# Called only on snapshot ingress; no-tick presentation uses immutable target.
+# The geometry dictionary is a fresh Native value; take only scalar basin fields.
+func _v_prepare_target(id:String,basin:Dictionary,g:Dictionary,old:Dictionary)->Dictionary:
+    var started:=Time.get_ticks_usec()
+    var head:float=float(basin.get("head_m",NAN))
+    var size:float=float(g.get("spacing_m",0.75))
+    var margin:float=0.0 if bool(g.get("g20_adaptive",false)) else 0.02
+    var cells:Array=g.get("cells",[])
+    var valid:bool=_v_revision>=0 and is_finite(head) and bool(g.get("known",false)) and not bool(g.get("truncated",false)) and not bool(basin.get("geometry_dirty",false)) and int(g.get("revision",-1))==int(basin.get("revision",-2)) and int(g.get("surface_generation",-1))==int(basin.get("surface_generation",-2)) and int(g.get("capacity_knots",-1))==int(basin.get("g20_capacity_knots",-2)) and is_finite(float(g.get("head_m",NAN))) and absf(float(g.get("head_m",NAN))-head)<=0.000001 and not cells.is_empty() and is_finite(size) and size>0.0
+    var identity:Array=[]
+    var domain:Dictionary={}
+    var key:Array=[]
+    if valid:
+        identity=[_v_revision,g["revision"],g["surface_generation"],g["capacity_knots"],size,margin,floori(head),cells]
+        if old.get("valid",false) and old.get("identity",[])==identity:
+            domain=old["domain"]
+            key=old["key"]
+            identity=old["identity"]
+        else:
+            domain=_v_domain(cells,size,head)
+            _v_identity_serial+=1
+            key=[_v_identity_serial]
+    _v_identity_us+=Time.get_ticks_usec()-started
+    return {"valid":valid,"head":head,"size":size,"margin":margin,"cells":cells,
+        "identity":identity,"domain":domain,"key":key}
 
 # The Native sampler is trilinear over integer voxel samples, not assumed
 # 1-Lipschitz. Enclose EVERY footprint cell, and validate the additional
@@ -552,11 +587,15 @@ func _v_resident(domain:Dictionary) -> bool:
     if tool==null or not tool.has_method("is_area_editable"):
         return false
     _v_residency_checks+=1
-    return bool(tool.call("is_area_editable",domain["roi"]))
+    var started:=Time.get_ticks_usec()
+    var resident:bool=bool(tool.call("is_area_editable",domain["roi"]))
+    _v_resident_us+=Time.get_ticks_usec()-started
+    return resident
 
 func _v_proof(id:String,entry:Dictionary,key:Array,domain:Dictionary,margin:float) -> Dictionary:
     if not _v_resident(domain):
         entry.erase("proof")
+        entry.erase("cell_plan")
         _v_event(id,"residency_or_budget_fallback")
         return {}
     var old:Dictionary=entry.get("proof",{})
@@ -564,6 +603,7 @@ func _v_proof(id:String,entry:Dictionary,key:Array,domain:Dictionary,margin:floa
         _v_lattice_hits+=1
         return old
     entry.erase("proof")
+    entry.erase("cell_plan")
     _v_lattice_misses+=1
     var lo:Vector3i=domain["lo"]
     var hi:Vector3i=domain["hi"]
@@ -588,7 +628,7 @@ func _v_proof(id:String,entry:Dictionary,key:Array,domain:Dictionary,margin:floa
             return {}
         full=full and value>margin+0.00001
         lattice[Vector3i(points[i])]=value
-    var proof:Dictionary={"key":key.duplicate(true),"lattice":lattice,
+    var proof:Dictionary={"key":key,"lattice":lattice,
         "full":full,"lo":lo,"hi":hi}
     entry["proof"]=proof
     return proof
@@ -636,6 +676,70 @@ func _v_polygons(cells:Array,size:float,head:float,margin:float,proof:Dictionary
         polygons.append(_clip_cell(center,head,size,cache,margin))
     return polygons
 
+# Per slab cell plan: a vertical line in one voxel slab is affine.
+# Positive center/corners at both endpoints certify a constant rectangle
+# in the discrete reference; negative center or all negative corners
+# certify empty. Borderline/other cells use original exact clipping.
+func _v_cell_plan(cells:Array,size:float,margin:float,proof:Dictionary)->Array:
+    var result:Array=[]
+    var half:float=size*0.5
+    var lattice:Dictionary=proof["lattice"]
+    var lo:Vector3i=proof["lo"]
+    var hi:Vector3i=proof["hi"]
+    for center:Vector2 in cells:
+        var corners:Array=[Vector2(center.x-half,center.y-half),Vector2(center.x+half,center.y-half),
+            Vector2(center.x+half,center.y+half),Vector2(center.x-half,center.y+half)]
+        var points:Array=[center]
+        points.append_array(corners)
+        var mins:Array=[]
+        var maxs:Array=[]
+        for q:Vector2 in points:
+            var a:float=_v_interpolated(Vector3(q.x,lo.y,q.y),lattice)-margin
+            var b:float=_v_interpolated(Vector3(q.x,hi.y,q.y),lattice)-margin
+            mins.append(minf(a,b))
+            maxs.append(maxf(a,b))
+        var full:bool=true
+        var empty:bool=float(maxs[0])< -0.00001
+        var corners_empty:bool=true
+        for i in range(5):
+            full=full and float(mins[i])>0.00001
+            if i>0:
+                corners_empty=corners_empty and float(maxs[i])< -0.00001
+        if full:
+            result.append({"stable":true,"polygon":corners})
+        elif empty or corners_empty:
+            result.append({"stable":true,"polygon":[]})
+        else:
+            result.append({"stable":false,"points":points})
+    return result
+
+func _v_local_polygons(entry:Dictionary,cells:Array,size:float,head:float,margin:float,proof:Dictionary)->Array:
+    var started:=Time.get_ticks_usec()
+    if proof.is_empty() or bool(proof["full"]):
+        var ordinary:Array=_v_polygons(cells,size,head,margin,proof)
+        _v_contour_us+=Time.get_ticks_usec()-started
+        return ordinary
+    if not entry.has("cell_plan"):
+        entry["cell_plan"]=_v_cell_plan(cells,size,margin,proof)
+    var plan:Array=entry["cell_plan"]
+    var lattice:Dictionary=proof["lattice"]
+    var cache:Dictionary={}
+    var polygons:Array=[]
+    for i in range(cells.size()):
+        var cell:Dictionary=plan[i]
+        if bool(cell["stable"]):
+            polygons.append(cell["polygon"])
+            _v_stable_cells+=1
+        else:
+            for q:Vector2 in cell["points"]:
+                var p:=Vector3(q.x,head,q.y)
+                if not cache.has(p):
+                    cache[p]={"known":true,"sdf":_v_interpolated(p,lattice)}
+            polygons.append(_clip_cell(cells[i],head,size,cache,margin))
+            _v_dynamic_cells+=1
+    _v_contour_us+=Time.get_ticks_usec()-started
+    return polygons
+
 func _v_upload(entry:Dictionary,polygons:Array,head:float) -> void:
     var st:=SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -668,25 +772,27 @@ func _v_upload(entry:Dictionary,polygons:Array,head:float) -> void:
 func _v_present(dt:float) -> void:
     for id:String in _v_targets:
         var target:Dictionary=_v_targets[id]
-        var basin:Dictionary=target["basin"]
-        var g:Dictionary=target["geometry"]
         var entry:Dictionary=_meshes[id]
-        var head:float=float(basin.get("head_m",NAN))
-        if _v_revision<0 or not is_finite(head) or not bool(g.get("known",false)) or bool(g.get("truncated",false)) or bool(basin.get("geometry_dirty",false)) or int(g.get("revision",-1))!=int(basin.get("revision",-2)) or int(g.get("surface_generation",-1))!=int(basin.get("surface_generation",-2)) or int(g.get("capacity_knots",-1))!=int(basin.get("g20_capacity_knots",-2)) or not is_finite(float(g.get("head_m",NAN))) or absf(float(g.get("head_m",NAN))-head)>0.000001:
+        var head:float=float(target["head"])
+        if not bool(target["valid"]):
             _v_clear(id,entry,"invalid_geometry")
-            continue
-        var cells:Array=g.get("cells",[])
-        var size:float=float(g.get("spacing_m",0.75))
-        var margin:float=0.0 if bool(g.get("g20_adaptive",false)) else 0.02
-        if cells.is_empty() or not is_finite(size) or size<=0.0:
-            _v_clear(id,entry,"empty_or_invalid_footprint")
             continue
         if not is_instance_valid(_v_session) or not is_instance_valid(_v_world) or not _v_world.has_method("is_voxel_ready") or not bool(_v_world.call("is_voxel_ready")):
             _v_clear(id,entry,"world_not_ready")
             continue
-        var domain:Dictionary=_v_domain(cells,size,head)
-        var key:Array=[_v_revision,g["revision"],g["surface_generation"],g["capacity_knots"],
-            size,margin,cells,domain.get("lo"),domain.get("hi")]
+        var cells:Array=target["cells"]
+        var size:float=target["size"]
+        var margin:float=target["margin"]
+        var domain:Dictionary=target["domain"]
+        var key:Array=target["key"]
+        # A settled plane still needs a fresh residency witness on EVERY
+        # frame. No key/footprint scan, probe, clipping or mesh assignment.
+        var retained:Dictionary=entry.get("proof",{})
+        if not retained.is_empty() and retained["key"]==key and entry.get("shape_key",[])==key and entry.has("present") and float(entry["present"])==head and _v_resident(domain):
+            _v_idle_hits+=1
+            _v_lattice_hits+=1
+            _v_event(id,"stationary_resident_reuse")
+            continue
         var same_shape:bool=entry.get("shape_key",[])==key
         var had_proof:bool=not entry.get("proof",{}).is_empty()
         var proof:Dictionary=_v_proof(id,entry,key,domain,margin)
@@ -708,7 +814,7 @@ func _v_present(dt:float) -> void:
             node.position.y=presented-float(entry["head"])
             _v_event(id,"mesh_reused")
         else:
-            var polygons:Array=_v_polygons(cells,size,presented,margin,proof)
+            var polygons:Array=_v_local_polygons(entry,cells,size,presented,margin,proof)
             # After fresh proof/reclip only exactly identical XZ polygons can
             # retain the old vertex buffer. No height tolerance is involved.
             if entry.has("polygons") and entry["polygons"]==polygons and node.mesh!=null:
@@ -717,7 +823,7 @@ func _v_present(dt:float) -> void:
             else:
                 _v_upload(entry,polygons,presented)
                 _v_event(id,"rebuild_shape" if not same_shape else "rebuild_contour")
-        entry["shape_key"]=key.duplicate(true)
+        entry["shape_key"]=key
         entry["full"]=full
         entry["present"]=presented
         if node.mesh!=null:
@@ -763,6 +869,8 @@ func _v_report() -> Dictionary:
         "max_frame_us":_v_max_frame_us,"probe_us":_v_probe_us,"mesh_submit_us":_v_mesh_us,
         "residency_checks":_v_residency_checks,"lattice_hits":_v_lattice_hits,
         "lattice_misses":_v_lattice_misses,"owners":_v_stats,"active":active,
+        "r1_identity_us":_v_identity_us,"r1_resident_us":_v_resident_us,"r1_contour_us":_v_contour_us,
+        "r1_idle_hits":_v_idle_hits,"r1_stable_cells":_v_stable_cells,"r1_dynamic_cells":_v_dynamic_cells,
         "total_triangles":total_triangles,"total_area_m2":total_area}
 
 func get_report() -> Dictionary:
