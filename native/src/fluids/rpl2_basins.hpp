@@ -1395,6 +1395,14 @@ public:
             motion_ms+=report.motion_ms;consolidate_ms+=report.consolidate_ms;
         }
     };
+    // Observation only, keyed by owner and terrain revision.
+    // Wait is consecutive demanded ticks without ordinary service.
+    struct G2eOwnerProfile {
+        std::uint64_t ready_ticks=0,arrival_ticks=0,loan_possible_ticks=0;
+        std::uint64_t demand_ticks=0,ordinary_turns=0,loan_turns=0;
+        std::uint64_t wait_ticks=0,max_wait_ticks=0;
+        std::uint64_t pressure_events=0,residual_litres=0,publications=0;
+    };
     struct G2eProfile {
         std::uint64_t ticks=0;
         std::uint64_t parcel_ticks=0;
@@ -1407,6 +1415,8 @@ public:
         std::uint64_t target_limited_events=0;
         std::uint64_t target_residual_litres=0;
         std::uint64_t ready_owner_ticks=0;
+        std::uint64_t fair_matched_owner_revisions=0,loan_possible_ticks=0;
+        std::uint64_t loan_turns=0,ordinary_demand_turns=0,loan_credit_violations=0;
         std::uint64_t idle_owner_ticks=0;
         std::uint64_t idle_arrival_owner_ticks=0;
         std::uint64_t matched_owner_revisions=0;
@@ -1434,6 +1444,9 @@ public:
         if(!enabled&&!profile){g2e_windows_.clear();g2e_last_owner_.reset();}
     }
     const G2eProfile& g2e_profile()const{return g2e_profile_;}
+    const std::map<std::pair<Id,std::uint64_t>,G2eOwnerProfile>& g2e_owner_profiles()const{
+        return g2e_owner_profiles_;
+    }
     void g2e_record_native_sdf(std::uint64_t calls){
         if(g2e_profile_enabled_)g2e_profile_.native_sdf_calls+=calls;
     }
@@ -2204,6 +2217,8 @@ public:
                         ++g2e_profile_.target_limited_events;
                         g2e_profile_.target_residual_litres+=residual;
                         g2e_profile_mark(bid,1);
+                        auto& op=g2e_owner_profiles_[{bid,revision}];
+                        ++op.pressure_events;op.residual_litres+=residual;
                     }
                 }
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
@@ -2741,7 +2756,30 @@ public:
             if(protected_work)survey_reasons_["g2e4_veto_loan_protected"]+=loan_ready.size();
             if(g2e_turn_credit_.credit<G2eOwnerTurnCredit::required)
                 survey_reasons_["g2e4_veto_loan_credit"]+=loan_ready.size();
-            if(loan_possible)++survey_reasons_["g2e4_loan_possible_ticks"];
+            if(loan_possible){
+                ++survey_reasons_["g2e4_loan_possible_ticks"];
+                ++g2e_profile_.loan_possible_ticks;
+            }
+            for(auto& [key,op]:g2e_owner_profiles_)
+                if(op.wait_ticks&&(key.second!=revision||!demanded_owners.contains(key.first)))
+                    op.wait_ticks=0;
+            for(const auto& [id,weight]:demanded_owners){
+                (void)weight;
+                auto& op=g2e_owner_profiles_[{id,revision}];
+                ++op.demand_ticks;++op.wait_ticks;
+            }
+            for(const auto& [id,weight]:ready){
+                (void)weight;
+                auto& op=g2e_owner_profiles_[{id,revision}];
+                ++op.ready_ticks;
+                if(loan_ready.contains(id)){
+                    ++op.arrival_ticks;
+                    if(loan_possible){
+                        ++op.loan_possible_ticks;
+                        g2e_profile_mark(id,4);
+                    }
+                }
+            }
             g2e_profile_.ready_owner_ticks+=ready.size();
             if(idle_slot){
                 g2e_profile_.idle_owner_ticks+=ready.size();
@@ -2759,6 +2797,11 @@ public:
             // Keep the demand cursor untouched during a borrowed turn.
             // The next ordinary turn resumes exactly its round robin.
             demanded_owners.swap(loan_ready);
+            if(g2e_profile_enabled_){
+                if(g2e_turn_credit_.credit!=G2eOwnerTurnCredit::required||mobile_turn||
+                   protected_work||!ordinary_demand)++g2e_profile_.loan_credit_violations;
+                ++g2e_profile_.loan_turns;
+            }
             g2e_turn_credit_.loan();
             ++survey_reasons_["g2e4_loan_turns"];
         }
@@ -2774,7 +2817,14 @@ public:
             if((g2e_fair_loan_||g2e_profile_enabled_)&&!predictive_turn&&ordinary_demand){
                 g2e_turn_credit_.ordinary();
                 ++survey_reasons_["g2e4_ordinary_demand_turns"];
+                if(g2e_profile_enabled_){
+                    ++g2e_profile_.ordinary_demand_turns;
+                    auto& op=g2e_owner_profiles_[{bid,revision}];
+                    ++op.ordinary_turns;op.wait_ticks=0;
+                }
             }
+            if(g2e_profile_enabled_&&loan_turn)
+                ++g2e_owner_profiles_[{bid,revision}].loan_turns;
             ++survey_reasons_["r14_pending_owner_fair_turns"];
             if(g21_spill_resume_.contains(bid)){
                 g21_advance_spill_resume(bid,revision,sample);
@@ -3353,6 +3403,8 @@ public:
                         capacity.head(receiver.litres)==receiver.head(),
                         "G2e early publication must preserve prefix and wet head");
                     ++survey_reasons_["g2e_early_publication_committed"];
+                    if(g2e_profile_enabled_)
+                        ++g2e_owner_profiles_[{bid,revision}].publications;
                     survey_reasons_["g2e_early_headroom_litres"]+=
                         static_cast<std::uint64_t>(receiver.capacity.maximum()-receiver.litres);
                     survey_reasons_["g2e_early_capacity_added_litres"]+=
@@ -3590,6 +3642,10 @@ public:
         if(g2e_enabled_||g2e_profile_enabled_)g2e_observe_capacity(revision,dt);
         if(g2e_profile_enabled_){
             auto& p=g2e_profile_;
+            for(auto& [key,op]:g2e_owner_profiles_){
+                (void)key;
+                op.max_wait_ticks=std::max(op.max_wait_ticks,op.wait_ticks);
+            }
             ++p.ticks;p.parcel_ticks+=core_.parcels().size();
             for(const auto& parcel:core_.parcels())
                 p.mobile_litre_ticks+=static_cast<std::uint64_t>(parcel.litres);
@@ -3624,7 +3680,8 @@ private:
         auto& bits=g2e_profile_owner_bits_[id];
         const unsigned before=bits;
         bits|=bit;
-        if(before!=3u&&bits==3u)++g2e_profile_.matched_owner_revisions;
+        if((before&3u)!=3u&&(bits&3u)==3u)++g2e_profile_.matched_owner_revisions;
+        if((before&5u)!=5u&&(bits&5u)==5u)++g2e_profile_.fair_matched_owner_revisions;
     }
     // Only ordinary independent retained prefixes; no joint recovery,
     // virtual partitions, known controls, pending crest or dirty owners.
@@ -7997,6 +8054,7 @@ private:
     G2eOwnerTurnCredit g2e_turn_credit_{};
     std::uint64_t g2e_credit_revision_=0;
     G2eProfile g2e_profile_{};
+    std::map<std::pair<Id,std::uint64_t>,G2eOwnerProfile> g2e_owner_profiles_;
     std::uint64_t g2e_profile_revision_=0;
     std::map<Id,unsigned> g2e_profile_owner_bits_;
     std::map<Id,G2eDemandWindow> g2e_windows_;

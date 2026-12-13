@@ -767,10 +767,12 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         const char* g2e_flag=std::getenv("R9G_G2E_PREFETCH");
         const char* g2e_early_flag=std::getenv("R9G_G2E_EARLY_PUBLICATION");
         const char* g2e_profile_flag=std::getenv("R9G_G2E_PROFILE");
+        const char* g2e_fair_flag=std::getenv("R9G_G2E_FAIR_LOAN");
         const bool g2e_on=g2e_flag&&g2e_flag[0]=='1'&&g2e_flag[1]==0;
         const bool g2e_early_on=g2e_on&&g2e_early_flag&&g2e_early_flag[0]=='1'&&g2e_early_flag[1]==0;
         const bool g2e_profile_on=g2e_profile_flag&&g2e_profile_flag[0]=='1'&&g2e_profile_flag[1]==0;
-        state_->rpl->configure_g2e(g2e_on,g2e_early_on,g2e_profile_on);
+        const bool g2e_fair_on=g2e_on&&g2e_fair_flag&&g2e_fair_flag[0]=='1'&&g2e_fair_flag[1]==0;
+        state_->rpl->configure_g2e(g2e_on,g2e_early_on,g2e_profile_on,g2e_fair_on);
         bool g2d_active_any=false;
         std::size_t ticks=0;
         while(state_->rpl_pending_ns>=tick_ns && ticks<3) {
@@ -911,9 +913,43 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["g2e_enabled"]=g2e_on;
         d["g2e_early_enabled"]=g2e_early_on;
         d["g2e_profile_enabled"]=g2e_profile_on;
+        d["g2e_fair_enabled"]=g2e_fair_on;
         if(g2e_profile_on){
             const auto& p=state_->rpl->g2e_profile();
             d["g2e_ticks_total"]=static_cast<int64_t>(p.ticks);
+            d["g2e_fair_matched_owner_revisions_total"]=static_cast<int64_t>(p.fair_matched_owner_revisions);
+            d["g2e_loan_possible_ticks_total"]=static_cast<int64_t>(p.loan_possible_ticks);
+            d["g2e_loan_turns_total"]=static_cast<int64_t>(p.loan_turns);
+            d["g2e_ordinary_demand_turns_total"]=static_cast<int64_t>(p.ordinary_demand_turns);
+            d["g2e_loan_credit_violations_total"]=static_cast<int64_t>(p.loan_credit_violations);
+            const auto& reasons=state_->rpl->survey_reasons();
+            {const auto it=reasons.find("g2e4_ready_current_arrival_ticks");d["g2e_ready_current_arrival_ticks_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_idle_cadence");d["g2e_veto_idle_cadence_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_idle_full");d["g2e_veto_idle_full_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_idle_demand");d["g2e_veto_idle_demand_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_idle_region");d["g2e_veto_idle_region_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_loan_mobile");d["g2e_veto_loan_mobile_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_loan_protected");d["g2e_veto_loan_protected_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            {const auto it=reasons.find("g2e4_veto_loan_credit");d["g2e_veto_loan_credit_total"]=static_cast<int64_t>(it==reasons.end()?0:it->second);}
+            Array g2e_owners;
+            for(const auto& [key,op]:state_->rpl->g2e_owner_profiles()){
+                Dictionary row;
+                row["id"]=String::utf8(key.first.c_str());
+                row["revision"]=static_cast<int64_t>(key.second);
+                row["ready_ticks"]=static_cast<int64_t>(op.ready_ticks);
+                row["arrival_ticks"]=static_cast<int64_t>(op.arrival_ticks);
+                row["loan_possible_ticks"]=static_cast<int64_t>(op.loan_possible_ticks);
+                row["demand_ticks"]=static_cast<int64_t>(op.demand_ticks);
+                row["ordinary_turns"]=static_cast<int64_t>(op.ordinary_turns);
+                row["loan_turns"]=static_cast<int64_t>(op.loan_turns);
+                row["wait_ticks"]=static_cast<int64_t>(op.wait_ticks);
+                row["max_wait_ticks"]=static_cast<int64_t>(op.max_wait_ticks);
+                row["pressure_events"]=static_cast<int64_t>(op.pressure_events);
+                row["residual_litres"]=static_cast<int64_t>(op.residual_litres);
+                row["publications"]=static_cast<int64_t>(op.publications);
+                g2e_owners.append(row);
+            }
+            d["g2e_owners"]=g2e_owners;
             d["g2e_parcel_ticks_total"]=static_cast<int64_t>(p.parcel_ticks);
             d["g2e_mobile_litre_ticks_total"]=static_cast<int64_t>(p.mobile_litre_ticks);
             d["g2e_emitted_litres_total"]=static_cast<int64_t>(p.emitted_litres);
