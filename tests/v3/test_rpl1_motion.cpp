@@ -64,11 +64,11 @@ struct RF1Fixture {
         Litres second=0;
         std::size_t second_births=0,second_converted=0;
     };
-    template<bool Prefer,class M>
+    template<bool Prefer,class M,class C=Core,class O=Opening>
     static Result run(Litres credit,double coefficient,int mode=0){
-        Core c(mode==5?1:32,mode==5?1:8);
+        C c(mode==5?1:32,mode==5?1:8);
         ::source(c);
-        auto mouth=::exit_at("rf1-jet",{.1,1.8,0},{0,0,1},20);
+        O mouth=::exit_at("rf1-jet",{.1,1.8,0},{0,0,1},20);
         mouth.coefficient=coefficient;
         mouth.max_lps=static_cast<double>(credit)*20;
         mouth.emission_witness.version=5;

@@ -1132,9 +1132,11 @@ private:
                     std::cbrt(static_cast<double>(total)/
                               static_cast<double>(old.litres));
                 merged.terrain_revision=revision;
-                if(preferred&&merged.position_m.y+
-                   dot(merged.velocity_mps,merged.velocity_mps)/(2.0*gravity_mps2)>
-                       merged.energy_head_m+1e-9)continue;
+                if constexpr(PreferMicroGrowth){
+                    if(preferred&&merged.position_m.y+
+                       dot(merged.velocity_mps,merged.velocity_mps)/(2.0*gravity_mps2)>
+                           merged.energy_head_m+1e-9)continue;
+                }
                 if(body_state(merged,merged.position_m,revision,query,0.005)!=
                    GeometryState::Free)continue;
                 if((owner_birth_guard&&!owner_birth_guard(merged))||

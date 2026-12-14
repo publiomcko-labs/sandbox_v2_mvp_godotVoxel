@@ -8,7 +8,7 @@ SOURCE="068bb5d55dd29fe7489de0c6dfa09ffe4ada1714"
 REVIEW="914fe89da9229986440314e957c0651c4dd60cbd"
 ROOT=Path(__file__).resolve().parent
 ACTIVATED_POLICY = 'be7830d6c678761233915d7bfa18f8e4b25928db'
-RF1_EXTENSION = '80c4665a9953595ffbee043d660d164d3b9669dd'
+RF1_EXTENSION = None
 HISTORICAL={
   49262792503: {"workflow":".github/workflows/g21-relay-core.yml",
                 "jobs":{"causal-gcc":151560779466,"causal-msvc":151560780055,"gcc":151574147830,"msvc":151574147881,"capacity-differential":151574147918,"integrated-differential":151574147866,"previous-support":151574147944}},
@@ -28,7 +28,7 @@ def req(c,m):
 def api(p):return json.loads(gh(p))
 def ancestor(a,b):return subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"merge-base","--is-ancestor",a,b],capture_output=True).returncode==0
 RF1_SOURCE="ae87e7dcccd9db7ba50242e9d234e7f2f6affc6a"
-RF1_EXTENSION_PATHS=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml","scripts/ci-opt2/execute.py","scripts/ci-opt2/operational.py","scripts/ci-opt2/rf1_recovery.py","scripts/ci-opt2/ucrt64.py","scripts/ci-opt2/rest.py","scripts/ci-opt2/rf1_r3_contracts.py",".github/workflows/g21-ci-opt2-gate.yml"])
+RF1_EXTENSION_PATHS=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml","scripts/ci-opt2/execute.py","scripts/ci-opt2/operational.py","scripts/ci-opt2/rf1_recovery.py","scripts/ci-opt2/ucrt64.py","scripts/ci-opt2/rest.py","scripts/ci-opt2/rf1_r3_contracts.py","scripts/ci-opt2/rf1_r4_equivalence.py",".github/workflows/g21-ci-opt2-gate.yml"])
 RF1_LEGACY=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml"])
 def documentation(p):
     return p.startswith("docs/") and p.endswith((".md",".json"))
@@ -36,7 +36,9 @@ def verify_rf1_extension(head):
     req(RF1_EXTENSION is not None and ancestor(RF1_SOURCE,RF1_EXTENSION) and ancestor(RF1_EXTENSION,head),"RF1 extension ancestry")
     original,ext,current=Snapshot(RF1_SOURCE),Snapshot(RF1_EXTENSION),Snapshot(head)
     delta={p for p in original.files.keys()|ext.files.keys() if original.files.get(p)!=ext.files.get(p)}
-    req({p for p in delta if not documentation(p)}==RF1_EXTENSION_PATHS,"RF1 extension outside authorized infrastructure")
+    from rf1_r4_equivalence import TRANSFORMS,verify_compatibility
+    req({p for p in delta if not documentation(p)}==RF1_EXTENSION_PATHS|set(TRANSFORMS),"RF1 extension outside authorized infrastructure/compatibility")
+    verify_compatibility(original,ext)
     import re
     for p in RF1_LEGACY:
         expected=re.sub(r"(?m)^  push:\n(?:    [^\n]*\n|      [^\n]*\n)*","",original.read(p),count=1)
@@ -46,7 +48,9 @@ def verify_rf1_extension(head):
             expected=ext.read(p).replace("RF1_EXTENSION = None","RF1_EXTENSION = "+repr(RF1_EXTENSION),1)
             req(current.read(p)==expected,"RF1 extension activation mismatch")
         else:req(ext.files.get(p)==current.files.get(p),"RF1 extension modified: "+p)
-    return {p for p in original.files.keys()|current.files.keys() if original.files.get(p)!=current.files.get(p) and p not in RF1_EXTENSION_PATHS and not documentation(p)}
+    # Only these exact two compatibility transformations may carry prior evidence.
+    # A later modification of either file is a new source change, not reuse.
+    return {p for p in original.files.keys()|current.files.keys() if original.files.get(p)!=current.files.get(p) and p not in RF1_EXTENSION_PATHS and not documentation(p) and not (p in TRANSFORMS and ext.files.get(p)==current.files.get(p))}
 
 def verify_history():
     for run,pin in HISTORICAL.items():

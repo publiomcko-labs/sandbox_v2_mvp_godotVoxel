@@ -132,7 +132,9 @@ def run_case(row,compiler,log,work):
         elif g=="previous-support":
             old=compile_one("previous",baseline(a[0],"base"));data=cmd([old],negative=True).decode(errors="replace")
             require("G20_OFFCENTRE_SUPPORT_DIAG" in data and re.search(r"assertion.*after\.position_m\.x",data,re.I) and "G20_OFFCENTRE_SUPPORT_PASS" not in data,"wrong historical failure")
-            require(b"G20_OFFCENTRE_SUPPORT_PASS" in cmd([compile_one("current","native/src")]),"missing candidate marker")
+            candidate=cmd([compile_one("current","native/src")])
+            require(b"G20_OFFCENTRE_SUPPORT_PASS" in candidate,"missing candidate marker")
+            require(b"RF_FIX1_FOCAL_PASS" in candidate,"current RF1 fixture must execute")
         else:cmd([compile_one("candidate","native/src")])
     finally:
         for d in bases:subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"worktree","remove","--force",str(d)],check=True,timeout=120)
