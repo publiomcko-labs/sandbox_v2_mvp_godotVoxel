@@ -5,6 +5,7 @@ import hashlib,io,json,os,zipfile
 from pathlib import Path
 from rest import gh
 from reuse import unique_json
+from decision import find_prior
 def req(c,m):
     if not c:raise RuntimeError(m)
 def api(p):return json.loads(gh(p))
@@ -45,8 +46,12 @@ def main():
             all_receipts.append(authenticate_current(gh(f"actions/artifacts/{a[0]['id']}/zip"),a[0],j[0],run,entry,".github/workflows/g21-ci-opt2-gate.yml"))
     covered=sum(len(r["cases"]) for r in all_receipts)
     verdict={"run":run_id,"attempt":attempt,"head":run["head_sha"],"anchor":plan["anchor_policy"],"required":plan["required"],
-             "covered":covered,"blocked":plan["blocked"],"missing":missing,"receipts":all_receipts,
+             "decision_key":plan["decision_key"],"covered":covered,"blocked":plan["blocked"],"missing":missing,"receipts":all_receipts,
              "result":"COMPLETE" if covered==plan["required"] and not missing and not plan["blocked"] else "BLOCKED"}
+    prior=find_prior(plan,run) if verdict["result"]=="COMPLETE" else None
+    if prior:
+        verdict["authenticated_duplicate_decision"]=prior
+        print("CI_OPT2_DUPLICATE_DECISION_AUTHENTICATED",prior["producer_run"],flush=True)
     Path("ci-opt2-verdict").mkdir(exist_ok=True);Path("ci-opt2-verdict/receipt.json").write_text(json.dumps(verdict,indent=2))
     print("CI_OPT2_MATERIAL_COVERAGE",covered,plan["required"],verdict["result"],flush=True)
     req(verdict["result"]=="COMPLETE","required cases missing/blocked")

@@ -7,6 +7,7 @@ from rest import gh
 SOURCE="068bb5d55dd29fe7489de0c6dfa09ffe4ada1714"
 REVIEW="914fe89da9229986440314e957c0651c4dd60cbd"
 ROOT=Path(__file__).resolve().parent
+ACTIVATED_POLICY = None
 HISTORICAL={
   49262792503: {"workflow":".github/workflows/g21-relay-core.yml",
                 "jobs":{"causal-gcc":151560779466,"causal-msvc":151560780055,"gcc":151574147830,"msvc":151574147881,"capacity-differential":151574147918,"integrated-differential":151574147866,"previous-support":151574147944}},
@@ -16,7 +17,8 @@ HISTORICAL={
 POLICY_FILES=("inventory.json","plan.py","routing.py","execute.py","reuse.py","rest.py","bootstrap.ps1","contracts.py","operational.py","coverage.py")
 ALLOWED_POLICY={f"scripts/ci-opt2/{p}" for p in POLICY_FILES}|{
 "scripts/ci-opt2/recover_smoke.py","scripts/ci-opt2/historical.py","scripts/ci-opt2/smoke.py","scripts/ci-opt2/smoke_a.cpp","scripts/ci-opt2/smoke_b.cpp",
-"scripts/ci-opt2/anchor.json","scripts/ci-opt2/benchmark_window.ps1",
+"scripts/ci-opt2/anchor.json","scripts/ci-opt2/benchmark_window.ps1","scripts/ci-opt2/decision.py","scripts/ci-opt2/failure_contract.py","scripts/ci-opt2/smoke_fail.cpp",
+".github/workflows/g21-ci-opt2-failure-contract.yml",
 ".github/workflows/g21-ci-opt2-contract.yml",".github/workflows/g21-ci-opt2-execution.yml",
 ".github/workflows/g21-ci-opt2-smoke-recovery.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml"}
 LEGACY={".github/workflows/g21-relay-core.yml",".github/workflows/g21-existing-owner-diagnostic.yml"}
@@ -34,19 +36,22 @@ def verify_history():
 def make_operational(head,anchor,checkpoint=False,verify=True):
     req(set(anchor)=={"source","review","policy"} and anchor["source"]==SOURCE and anchor["review"]==REVIEW,"unapproved source anchor")
     policy=anchor["policy"]
+    req(ACTIVATED_POLICY is not None and policy==ACTIVATED_POLICY,"policy SHA not explicitly activated")
     req(ancestor(SOURCE,REVIEW) and ancestor(REVIEW,policy) and ancestor(policy,head),"nonancestor or invalid policy")
     if verify:verify_history()
     # Verify policy anchor did not change any old test's semantic inputs. Only
     # this exact reviewed policy tree can introduce CI scripts without rerunning tests.
     comparison=make_plan(SOURCE,policy,approved_changes=ALLOWED_POLICY)
     req(not comparison["unknown_changes"],"unreviewed anchor inputs")
-    req(not any(x["changed_dependencies"] or "workflow/flags/protocol changed" in x["reasons"] for x in comparison["cases"]),"source/gate semantics changed in anchor")
+    req(comparison["required"]==0,"historical anchor has unproved dependencies or changed gate semantics")
     a,b=Snapshot(policy),Snapshot(head)
     # Only the anchor record itself is allowed after the policy anchor. All
     # subsequent changes to CI implementation invalidate affected execution.
-    plan=make_plan(policy,head,checkpoint,approved_changes={"scripts/ci-opt2/anchor.json"})
-    if any(a.files.get(p)!=b.files.get(p) for p in ALLOWED_POLICY-{"scripts/ci-opt2/anchor.json"}):
-        raise RuntimeError("CI policy changed after reviewed anchor; explicit re-review required")
+    plan=make_plan(policy,head,checkpoint,approved_changes={"scripts/ci-opt2/anchor.json","scripts/ci-opt2/operational.py"})
+    for path in ALLOWED_POLICY-{"scripts/ci-opt2/anchor.json"}:
+        if a.files.get(path)==b.files.get(path):continue
+        if path=="scripts/ci-opt2/operational.py" and a.read(path).replace("ACTIVATED_POLICY = None","ACTIVATED_POLICY = "+repr(policy),1)==b.read(path):continue
+        raise RuntimeError("CI policy changed after reviewed anchor: "+path)
     # Source acceptance does not grant PASS for uncertain dependencies.
     plan["anchor_source"]=SOURCE;plan["anchor_policy"]=policy
     plan["historical_scope"]="previously evaluated legacy gates; NOT_AFFECTED is not a fresh PASS"
@@ -67,6 +72,7 @@ def route_compact(plan):
             entry["cases"]=compact
     req(len(seen)+len(blocked)==plan["required"],"incomplete routing")
     plan["routing"]=stages;plan["blocked"]=blocked
+    plan["decision_key"]=digest({"anchor":plan["anchor_policy"],"checkpoint":plan["checkpoint"],"cases":[(x["group"],x["test"],x["input_fingerprint"],x["disposition"]) for x in plan["cases"]],"policy":policy})
     return plan
 def main():
     p=argparse.ArgumentParser();p.add_argument("--out",required=True);p.add_argument("--checkpoint",action="store_true");p.add_argument("--shadow",action="store_true");a=p.parse_args()
@@ -76,6 +82,7 @@ def main():
         verify_history()
         plan=make_plan(SOURCE,head,approved_changes=ALLOWED_POLICY)
         print("CI_OPT2_OPERATIONAL_SHADOW",plan["required"],"not evaluated")
+        print("CI_OPT2_SHADOW_REASONS",json.dumps({r:sum(r in x["reasons"] for x in plan["cases"]) for r in sorted({r for x in plan["cases"] for r in x["reasons"]})}),flush=True)
         plan["routing"]={k:[] for k in ("causal","structural","long")};plan["blocked"]=[]
         plan["shadow"]=True
     else:

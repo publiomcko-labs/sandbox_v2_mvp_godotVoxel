@@ -80,6 +80,13 @@ def selector_tests():
             put("native/src/fluids/a.hpp",'#include DYNAMIC_HEADER\n')
             dynamic=commit();p=make_plan(wf,dynamic);check(p["required"]==len(p["cases"]),"dynamic include")
             check(len({(x["group"],x["test"]) for x in p["cases"]})==len(p["cases"]),"unique case")
+            put("native/src/fluids/a.hpp",'#include <fstream>\nstd::ifstream external("fixture.bin");\n')
+            runtime=commit();put("tests/v3/test_rfc123_trace.cpp","// unrelated")
+            after=commit();p=make_plan(runtime,after)
+            check(p["required"]==len(p["cases"]),"uncertain runtime file dependency")
+            put("native/src/fluids/a.hpp",'#include <fstream>\nstd::ofstream journal;\n')
+            output=commit();put("tests/v3/test_rfc123_trace.cpp","// independent")
+            after=commit();check(make_plan(output,after)["required"]==0,"output-only stream is not runtime input")
         finally:os.chdir(cwd)
 
 if __name__=="__main__":

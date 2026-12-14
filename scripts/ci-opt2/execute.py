@@ -7,7 +7,7 @@ from reuse import authenticate_group
 OUT=Path.cwd()/"ci-opt2-evidence"
 REPO=os.environ.get("GITHUB_REPOSITORY","")
 WORKFLOW=os.environ.get("GITHUB_WORKFLOW_REF","").split("@")[0].removeprefix(REPO+"/")
-if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml",".github/workflows/g21-ci-opt2-smoke-recovery.yml"):
+if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml",".github/workflows/g21-ci-opt2-smoke-recovery.yml",".github/workflows/g21-ci-opt2-failure-contract.yml"):
     raise RuntimeError("unapproved execution workflow")
 def require(c,m):
     if not c:raise RuntimeError(m)
@@ -87,6 +87,7 @@ def run_case(row,compiler,log,work):
     finally:
         for d in bases:subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"worktree","remove","--force",str(d)],check=True,timeout=120)
 def main():
+    os.environ.pop("RF_C123_TRACE_PATH",None)
     entry=json.loads(os.environ["CI_OPT2_ENTRY"]);pins=json.loads(os.environ.get("CI_OPT2_REUSE_PINS") or "[]")
     require(isinstance(pins,list),"pins must be array")
     require(os.environ.get("RUNNER_NAME")!="DESKTOP-SAFGO15" and os.environ.get("RUNNER_OS")=="Windows","GPU reserved or OS mismatch")

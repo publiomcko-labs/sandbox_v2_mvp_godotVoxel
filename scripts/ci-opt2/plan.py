@@ -86,7 +86,7 @@ def workflow_contract(snapshot, path):
         return None
     data = snapshot.read(path)
     data = re.sub(r'(?m)^  push:\n(?:    [^\n]*\n|      [^\n]*\n)*', '', data)
-    data = re.sub(r'(?m)^    if: .*contains\(github\.event\.head_commit\.message, .*g21-local-campaign.*\n', '', data)
+    data = data.replace("    if: ${{ inputs.g21_campaign || github.event_name != 'push' || !contains(github.event.head_commit.message, '[g21-local-campaign]') }}\n", "")
     return hashlib.sha256(data.encode()).hexdigest()
 
 def make_plan(base, head, checkpoint=False, approved_changes=()):
@@ -120,7 +120,7 @@ def make_plan(base, head, checkpoint=False, approved_changes=()):
             if delta: reasons.append("changed dependency")
             # Detect runtime file input conservatively, even when not represented by an include.
             # If any non-document/non-approved input changes, these cases cannot be excluded.
-            runtime = [k for k in db if re.search(r"\b(?:ifstream|fstream|fopen|freopen|_wfopen|CreateFile[AW]?|read_file|load_file|filesystem|dlopen|LoadLibrary[AW]?)\b", b.read(k))]
+            runtime = [k for k in db if re.search(r"\b(?:ifstream|fstream|fopen|freopen|_wfopen|CreateFile[AW]?|read_file|load_file|filesystem|dlopen|LoadLibrary[AW]?)\b", re.sub(r"(?m)^\s*#\s*include[^\n]*", "", b.read(k)))]
             relevant_changes = [k for k in changed if not k.startswith("docs/") and k not in approved_changes and not (k in own and workflow_contract(a,k)==workflow_contract(b,k))]
             if runtime and relevant_changes: reasons.append("uncertain runtime dependency")
             ub = ub + (["runtime-input:"+k for k in runtime] if relevant_changes else [])

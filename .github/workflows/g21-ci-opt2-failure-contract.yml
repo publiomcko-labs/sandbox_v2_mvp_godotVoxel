@@ -1,0 +1,32 @@
+name: CI-OPT-2 expected failure focal contract
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-ci-opt2-failure-contract.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  expected-failure:
+    name: CI-OPT-2 expected failure contract
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/failure_contract.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-expected-failure-original
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
