@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          python scripts/ci-opt2/rf2_gate.py plan
+          python scripts/ci-opt2/rf2_recovery.py plan
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -283,7 +283,7 @@ jobs:
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci-opt2/rf2_gate.py consume
+        run: python scripts/ci-opt2/rf2_recovery.py consume
       - uses: actions/upload-artifact@v4
         if: always() && needs.plan.outputs.shadow == 'false'
         with:
@@ -292,15 +292,3 @@ jobs:
           if-no-files-found: error
           retention-days: 21
 
-  rf1-native:
-    # Exact RF1 functional coverage only; two timing cases remain blocked.
-    needs: [plan, disposition]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.recovery == 'true' && needs.disposition.result == 'success' }}
-    uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
-    with:
-      approved: true
-      stage: build_and_parser
-      artifact: '16677288102'
-      run: '49117660606'
-      publisher: f878828d3d50705c62068fe890cce45df3b4729b
-      digest: e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1
