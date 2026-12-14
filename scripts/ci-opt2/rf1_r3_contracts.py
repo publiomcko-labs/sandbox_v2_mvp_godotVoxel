@@ -60,4 +60,9 @@ for wrong in (original+b'_FAIL',b'ERROR '+original,
     assert not partial_pass_marker(recorded_output(wrong),relay)
 assert not partial_pass_marker([relay]+recorded_output(b'no marker'),relay)
 assert not partial_pass_marker(recorded_output(original)[:-1],relay)
+# Error in any execution line vetoes even a later intact marker.
+for marker,data in ((relay,original),(relay,relay.encode()),(core,core.encode())):
+    for error in (b'ERROR',b'ERROR failed',b'ERROR: failed'):
+        assert not partial_pass_marker(recorded_output(error+b'\r\n'+data),marker)
+        assert not partial_pass_marker(recorded_output(data+b'\r\n'+error),marker)
 print("RF1_R4_PARTIAL_MARKER_CONTRACT_PASS literal_backslash_n_exact")

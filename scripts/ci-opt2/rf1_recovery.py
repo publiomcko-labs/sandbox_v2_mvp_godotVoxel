@@ -125,6 +125,7 @@ def partial_pass_marker(lines,marker):
     end=[i for i,l in enumerate(lines) if l.startswith('CI_OPT2_COMMAND_RESULT {"phase":"run",')]
     if len(start)!=1 or len(end)!=1 or start[0]>=end[0]:return False
     output=lines[start[0]+1:end[0]]
+    if any(l.startswith("ERROR") for l in output):return False
     # Exact original relay log: preceding test printed a literal backslash-n.
     # Do not normalize arbitrary escape sequences or alter hashed bytes.
     joined=r"G21_RUNTIME_MERGE_REDUCED_GEOMETRY_PASS displaced=2\nG21_RELAY_CORE_PASS"
