@@ -7,7 +7,7 @@ from rest import gh
 SOURCE="068bb5d55dd29fe7489de0c6dfa09ffe4ada1714"
 REVIEW="914fe89da9229986440314e957c0651c4dd60cbd"
 ROOT=Path(__file__).resolve().parent
-ACTIVATED_POLICY = None
+ACTIVATED_POLICY = 'be7830d6c678761233915d7bfa18f8e4b25928db'
 HISTORICAL={
   49262792503: {"workflow":".github/workflows/g21-relay-core.yml",
                 "jobs":{"causal-gcc":151560779466,"causal-msvc":151560780055,"gcc":151574147830,"msvc":151574147881,"capacity-differential":151574147918,"integrated-differential":151574147866,"previous-support":151574147944}},
