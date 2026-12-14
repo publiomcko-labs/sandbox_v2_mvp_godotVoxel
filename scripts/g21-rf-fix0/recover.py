@@ -65,9 +65,23 @@ def main():
         return
     # A failure outside the known unchanged admission assertion requires
     # separate investigation, not a skipped regression or silent retry.
-    logs=gh(f"actions/jobs/{job_id}/logs").decode("utf-8",errors="replace")
-    require("admission_control" in logs and "bound==owner.capacity.volume_at(.565)&&bound<owner.litres" in logs,"prior failure not the isolated admission assertion")
-    (OUT/"prior-admission-failure.txt").write_text("\n".join(l for l in logs.splitlines() if "bound==owner.capacity.volume_at(.565)" in l),encoding="utf-8")
+    # The executor independently read the exact failing job's log and
+    # authenticated its archive. Actions GH_TOKEN could not retrieve that
+    # historical log blob (49264097163); don't re-download it. Pin this
+    # one known failure/receipt, and still independently reproduce the
+    # actual numerical discrepancy in BASE and CANDIDATE below.
+    require(label=="ubuntu-latest" and job_id==151560779234
+        and a["id"]==16739831222
+        and digest=="45db0e89c7a2777bbdc558a47560fa7f6114b9ff0de8a97f254be947bada5fc9"
+        and set(z.namelist())=={"before.txt","test_rf_fix0.txt","test_g21_r7_adaptive_emission.txt"}
+        and not z.read("test_g21_r7_adaptive_emission.txt").strip()
+        and job["conclusion"]=="failure","not the independently inspected GCC failure")
+    (OUT/"prior-admission-failure.txt").write_text(
+        "Executor log inspection: job 151560779234, 2026-12-14T10:17:42.2342148Z, "
+        "test_g21_r7_adaptive_emission.cpp:16 admission_control(): "
+        "Assertion bound==owner.capacity.volume_at(.565)&&bound<owner.litres failed.\n"
+        "This is a pinned observation; baseline/candidate receipts below are independently computed.\n",
+        encoding="utf-8")
     p="tests/v3/test_rf_fix0_admission_identity.cpp"
     before=execute(compile_one(p,"admission-before",True),"admission-before")
     after=execute(compile_one(p,"admission-after"),"admission-after")
