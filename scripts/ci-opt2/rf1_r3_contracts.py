@@ -39,3 +39,25 @@ for failure in (http_error(401),http_error(403),http_error(404),http_error(422),
                 urllib.error.URLError(socket.gaierror(socket.EAI_NONAME,"not found"))):
     test([failure],False,1,[])
 print("RF1_R3_CONTRACTS_PASS exact_package_family transient_retry_only")
+
+# R4 exact byte-format contract from the authenticated relay run log.
+from rf1_recovery import partial_pass_marker
+relay="G21_RELAY_CORE_PASS"
+core="RPL0_CORE_GCC_MSVC_FOCAL_PASS"
+def recorded_output(data):
+    return (b'PHASE run TIMEOUT_S 600\n'+data+
+            b'\r\n\nCI_OPT2_COMMAND_RESULT {"phase":"run","elapsed_s":0.125,"exit_code":0,"timeout_s":600}\n').decode("utf-8").splitlines()
+original=(b'G21_RUNTIME_SPLIT_REDUCED_CAPACITY_PASS displaced=14\r\n'
+          b'G21_RUNTIME_MERGE_REDUCED_GEOMETRY_PASS displaced=2\\nG21_RELAY_CORE_PASS')
+assert partial_pass_marker(recorded_output(original),relay)
+assert partial_pass_marker(recorded_output(relay.encode()),relay)
+assert partial_pass_marker(recorded_output(core.encode()),core)
+assert not partial_pass_marker(recorded_output(original),core)
+for wrong in (original+b'_FAIL',b'ERROR '+original,
+              original.replace(b'displaced=2',b'displaced=3'),
+              original.replace(b'\\n',b'\\t'),b'prefix '+relay.encode(),
+              b'not_'+relay.encode()):
+    assert not partial_pass_marker(recorded_output(wrong),relay)
+assert not partial_pass_marker([relay]+recorded_output(b'no marker'),relay)
+assert not partial_pass_marker(recorded_output(original)[:-1],relay)
+print("RF1_R4_PARTIAL_MARKER_CONTRACT_PASS literal_backslash_n_exact")

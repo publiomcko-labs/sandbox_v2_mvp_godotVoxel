@@ -118,6 +118,18 @@ def r3_job(id,name,status,run):
     j=api(f"actions/jobs/{id}")
     req(j["id"]==id and j["name"]=="CI-OPT-2 "+name and j["run_id"]==R3_RUN and j["head_sha"]==R3_SHA and j["run_attempt"]==1 and j["status"]=="completed" and j["conclusion"]==status and run["head_sha"]==R3_SHA,"R3 job identity")
     return j
+def partial_pass_marker(lines,marker):
+    # Match only stdout/stderr in the recorded run phase, never a command,
+    # compiler output, metadata or a substring of a diagnostic.
+    start=[i for i,l in enumerate(lines) if l=="PHASE run TIMEOUT_S 600"]
+    end=[i for i,l in enumerate(lines) if l.startswith('CI_OPT2_COMMAND_RESULT {"phase":"run",')]
+    if len(start)!=1 or len(end)!=1 or start[0]>=end[0]:return False
+    output=lines[start[0]+1:end[0]]
+    # Exact original relay log: preceding test printed a literal backslash-n.
+    # Do not normalize arbitrary escape sequences or alter hashed bytes.
+    joined=r"G21_RUNTIME_MERGE_REDUCED_GEOMETRY_PASS displaced=2\nG21_RELAY_CORE_PASS"
+    return marker in output or (marker=="G21_RELAY_CORE_PASS" and joined in output)
+
 def partial_msvc(entry,run):
     # Exact failed producer only. Accept two original completed PASS cases,
     # not a successful group, and never treat the failing third as PASS.
@@ -140,7 +152,7 @@ def partial_msvc(entry,run):
         req(commands and commands[0][:len(prefix)]==prefix and len(commands[0])==len(prefix)+2 and commands[0][-2].startswith("/Fe:") and commands[0][-1].startswith("/Fo:"),"partial MSVC original flags")
         if i<2:
             marker=("G21_RELAY_CORE_PASS","RPL0_CORE_GCC_MSVC_FOCAL_PASS")[i]
-            req(c["result"]=="PASS" and c["exit_code"]==0 and len(commands)==2 and commands[1]==[commands[0][-2][4:]] and [(p["phase"],p["exit_code"],p["timeout_s"]) for p in phases]==[("compile",0,600),("run",0,600)] and all("error" not in p for p in phases) and marker in lines and not any(l.startswith("ERROR ") for l in lines),"partial original PASS execution")
+            req(c["result"]=="PASS" and c["exit_code"]==0 and len(commands)==2 and commands[1]==[commands[0][-2][4:]] and [(p["phase"],p["exit_code"],p["timeout_s"]) for p in phases]==[("compile",0,600),("run",0,600)] and all("error" not in p for p in phases) and partial_pass_marker(lines,marker) and not any(l.startswith("ERROR ") for l in lines),"partial original PASS execution")
         else:
             req(c["result"]=="FAIL" and c["exit_code"]==1 and len(commands)==1 and [(p["phase"],p["exit_code"]) for p in phases]==[("compile",2)] and b"C4127" in data and b"C2220" in data and b"rpl1_motion.hpp(1135)" in data,"preserve specific MSVC failure")
     req(set(z.namelist())==logs|{"receipt.json"},"partial unexpected ZIP members")
