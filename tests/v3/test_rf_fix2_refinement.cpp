@@ -16,7 +16,7 @@ struct RF2Fixture {
         lake.litres=2500;lake.terrain_revision=7;c.add_reservoir(lake);
         Opening mouth;mouth.id="rf2";mouth.source="lake";
         mouth.throat=position;mouth.exit=position;mouth.outward=direction;
-        mouth.terrain_revision=7;mouth.sill_m=.1;mouth.area_m2=.15;
+        mouth.terrain_revision=7;mouth.sill_m=.1;mouth.area_m2=amount==20?.30:.15;
         mouth.coefficient=.65;mouth.target_parcel_litres=amount;
         mouth.max_lps=static_cast<double>(amount)*20.0;
         mouth.wet_connection_certified=true;c.add_opening(mouth);

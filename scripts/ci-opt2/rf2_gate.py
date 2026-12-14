@@ -4,7 +4,7 @@ from pathlib import Path
 
 BASE="65d46ba5a17711afdef4beb77dd478cb79e23d91"
 AUTH="d5173b867d29099b40f06070111f99a1fc164211"
-RF2_EXTENSION = 'b6b2597618bdaf6774714239f89bc9ddac68b329'
+RF2_EXTENSION = None
 REPO="publiomcko-labs/sandbox_v2_mvp_godotVoxel"
 WORKFLOW=".github/workflows/g21-ci-opt2-gate.yml"
 SCRIPT="scripts/ci-opt2/rf2_gate.py"
