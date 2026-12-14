@@ -3,6 +3,7 @@
 // Authoritative signed distance is supplied by a revisioned Voxel Tools adapter.
 #include "rpl0_core.hpp"
 #include "rpl3_temporal_retention.hpp"
+#include "rf2_refinement.hpp"
 #include <array>
 #include <bit>
 #include <chrono>
@@ -193,6 +194,8 @@ struct MotionReport {
     // count remains unchanged and unknown/absent proof falls back exactly.
     std::size_t fast_sweep_trials=0,fast_sweep_accepted=0,
                 fast_sweep_fallbacks=0,fast_sweep_saved_body_probes=0;
+    // Actual redundant per-tick cached SDF lookups avoided; raw queries unchanged.
+    std::size_t rf2_refinement_saved_lookups=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
@@ -422,7 +425,8 @@ private:
     // The legacy-order instantiation is reachable only by the focal fixture.
     // There is no runtime switch, G2 flag, or new temporal credit policy.
     friend struct RF1Fixture;
-    template<bool PreferMicroGrowth,class Sampler>
+    friend struct RF2Fixture;
+    template<bool PreferMicroGrowth,bool ReuseMicroRefinement=true,class Sampler>
     MotionReport step_impl(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
             const FreeSweepCertificate& certified_free_sweep={}){
@@ -788,6 +792,16 @@ private:
                     // of waiving any SDF collision. All 17 body probes and
                     // each subsegment's 1-Lipschitz half-length margin
                     // must be known free. UNKNOWN never becomes rock.
+                    // Dyadic locations repeat between refinement levels.
+                    // Only a previously blocked micro-owner can use the
+                    // call-local observation cache. It is destroyed before
+                    // any accepted move, reshape or another swept piece.
+                    [[maybe_unused]] std::optional<std::array<
+                        RF2RefinementObservation<GeometryState>,9>> observations;
+                    if constexpr(ReuseMicroRefinement){
+                        if(stream_growth_enabled_&&p.litres<=5&&
+                           state.blocked_contact_ticks>0)observations.emplace();
+                    }
                     for(const int subdivisions:{2,4,8}){
                         const double refined=0.0025+
                             dist/(2.0*pieces*subdivisions);
@@ -795,8 +809,26 @@ private:
                         for(int sub=0;sub<=subdivisions;++sub){
                             const Vec3 loc=safe+(at-safe)*
                                 (static_cast<double>(sub)/subdivisions);
-                            const auto check=body_state(
-                                p,loc,revision,query,refined);
+                            auto check=GeometryState::Unknown;
+                            if constexpr(ReuseMicroRefinement){
+                                if(observations){
+                                    // 2,4,8 are exact binary fractions. At
+                                    // each repeated index the center, axes
+                                    // and revision are identical; the
+                                    // existing tick cache already fixes
+                                    // every individual sampled value.
+                                    auto& observation=(*observations)[
+                                        static_cast<std::size_t>(sub*(8/subdivisions))];
+                                    check=observation.evaluate(refined,[&](auto& proof){
+                                        auto capture=[&](Vec3 point,std::uint64_t sample_revision){
+                                            auto value=query(point,sample_revision);
+                                            proof.record(value);
+                                            return value;
+                                        };
+                                        return body_state(p,loc,revision,capture,refined);
+                                    },report.rf2_refinement_saved_lookups);
+                                }else check=body_state(p,loc,revision,query,refined);
+                            }else check=body_state(p,loc,revision,query,refined);
                             if(check==GeometryState::Unknown){
                                 has_unknown=true;all_free=false;break;
                             }

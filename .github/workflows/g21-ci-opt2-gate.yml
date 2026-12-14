@@ -17,6 +17,8 @@ jobs:
     runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 12
     outputs:
+      focal: ${{ steps.plan.outputs.focal }}
+      focal_count: ${{ steps.plan.outputs.focal_count }}
       causal: ${{ steps.plan.outputs.causal }}
       causal_count: ${{ steps.plan.outputs.causal_count }}
       structural: ${{ steps.plan.outputs.structural }}
@@ -39,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          python scripts/ci-opt2/rf1_native_only.py plan
+          python scripts/ci-opt2/rf2_gate.py plan
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -48,10 +50,82 @@ jobs:
           path: ci-opt2-plan/
           if-no-files-found: error
           retention-days: 21
-  causal:
+  focal:
     name: CI-OPT-2 ${{ matrix.entry.id }}
     needs: plan
-    if: ${{ needs.plan.outputs.shadow == 'false' && needs.plan.outputs.causal_count != '0' }}
+    if: ${{ needs.plan.outputs.shadow == 'false' && needs.plan.outputs.focal_count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.focal) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected persistent UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/ucrt64.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 21
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  rf2-focal-check:
+    needs: [plan, focal]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.focal.result == 'success' }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/rf2_gate.py focal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-rf2-focal-verdict-${{ github.run_attempt }}
+          path: ci-opt2-focal-verdict/
+          if-no-files-found: error
+          retention-days: 21
+
+  causal:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan, rf2-focal-check]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.rf2-focal-check.result == 'success' && needs.plan.outputs.shadow == 'false' && needs.plan.outputs.causal_count != '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -99,8 +173,8 @@ jobs:
           retention-days: 21
   structural:
     name: CI-OPT-2 ${{ matrix.entry.id }}
-    needs: plan
-    if: ${{ needs.plan.outputs.shadow == 'false' && needs.plan.outputs.structural_count != '0' }}
+    needs: [plan, rf2-focal-check]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.rf2-focal-check.result == 'success' && needs.plan.outputs.shadow == 'false' && needs.plan.outputs.structural_count != '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -197,7 +271,7 @@ jobs:
           if-no-files-found: error
           retention-days: 21
   disposition:
-    needs: [plan, causal, structural, long]
+    needs: [plan, focal, rf2-focal-check, causal, structural, long]
     if: always() && needs.plan.result == 'success'
     runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 12
@@ -209,7 +283,7 @@ jobs:
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci-opt2/rf1_native_only.py consume
+        run: python scripts/ci-opt2/rf2_gate.py consume
       - uses: actions/upload-artifact@v4
         if: always() && needs.plan.outputs.shadow == 'false'
         with:
