@@ -14,7 +14,7 @@ for name in ("gcc","binutils","crt","headers","libwinpthread","winpthreads"):
     expect_fail(lambda:validate_packages(wrong))
 wrong=dict(v);wrong.pop(PREFIX+"gcc");expect_fail(lambda:validate_packages(wrong))
 wrong=dict(v);wrong[PREFIX+"unknown"]="1";expect_fail(lambda:validate_packages(wrong))
-def http(code,headers=None):
+def http_error(code,headers=None):
     return urllib.error.HTTPError("https://api.github.com/example",code,"fixture",headers or {},io.BytesIO())
 def response():
     p=MagicMock();p.__enter__.return_value.read.return_value=b"authenticated bytes";return p
@@ -30,11 +30,11 @@ def test(sequence,success,calls,delays):
                 assert req.get_method()=="GET" and req.unredirected_hdrs["Authorization"]=="Bearer fixture-not-a-real-token"
                 assert "Authorization" not in req.headers
 test([http.client.RemoteDisconnected(),response()],True,2,[2])
-test([http(503),http(429,{"Retry-After":"5"}),response()],True,3,[2,5])
+test([http_error(503),http_error(429,{"Retry-After":"5"}),response()],True,3,[2,5])
 test([TimeoutError(),TimeoutError(),TimeoutError()],False,3,[2,4])
 test([urllib.error.URLError(socket.gaierror(socket.EAI_AGAIN,"temporary")),response()],True,2,[2])
 test([http.client.IncompleteRead(b"partial"),response()],True,2,[2])
-for failure in (http(401),http(403),http(404),http(422),http(429,{"Retry-After":"120"}),
+for failure in (http_error(401),http_error(403),http_error(404),http_error(422),http_error(429,{"Retry-After":"120"}),
                 urllib.error.URLError(ssl.SSLCertVerificationError("fixture cert")),
                 urllib.error.URLError(socket.gaierror(socket.EAI_NONAME,"not found"))):
     test([failure],False,1,[])
