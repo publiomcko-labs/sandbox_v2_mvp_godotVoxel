@@ -2,6 +2,9 @@ name: CI-OPT-2 canonical automatic regression gate
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'docs/**/*.json'
 permissions:
   contents: read
   actions: read
@@ -22,6 +25,7 @@ jobs:
       long_count: ${{ steps.plan.outputs.long_count }}
       shadow: ${{ steps.plan.outputs.shadow }}
       blocked: ${{ steps.plan.outputs.blocked }}
+      recovery: ${{ steps.plan.outputs.recovery }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,11 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          if (Test-Path scripts/ci-opt2/anchor.json) {
-            python scripts/ci-opt2/operational.py --out ci-opt2-plan/plan.json
-          } else {
-            python scripts/ci-opt2/operational.py --shadow --out ci-opt2-plan/plan.json
-          }
+          python scripts/ci-opt2/rf1_recovery.py plan
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -151,6 +151,7 @@ jobs:
     if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.shadow == 'false' && needs.plan.outputs.long_count != '0' && (needs.causal.result == 'success' || (needs.causal.result == 'skipped' && needs.plan.outputs.causal_count == '0')) }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         entry: ${{ fromJSON(needs.plan.outputs.long) }}
     runs-on: [sandbox-v3-cpu, cpu-only]
@@ -207,7 +208,7 @@ jobs:
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci-opt2/coverage.py
+        run: python scripts/ci-opt2/rf1_recovery.py consume
       - uses: actions/upload-artifact@v4
         if: always() && needs.plan.outputs.shadow == 'false'
         with:
@@ -215,3 +216,16 @@ jobs:
           path: ci-opt2-verdict/
           if-no-files-found: error
           retention-days: 21
+
+  rf1-native:
+    # Exact RF1 functional coverage only; two timing cases remain blocked.
+    needs: [plan, disposition]
+    if: ${{ needs.plan.outputs.recovery == 'true' && needs.disposition.result == 'success' }}
+    uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
+    with:
+      approved: true
+      stage: build_and_parser
+      artifact: '16677288102'
+      run: '49117660606'
+      publisher: f878828d3d50705c62068fe890cce45df3b4729b
+      digest: e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1

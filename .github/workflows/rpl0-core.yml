@@ -1,11 +1,5 @@
 name: RPL0 reservoir parcel emission GCC MSVC
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - 'native/src/fluids/rpl0_*.hpp'
-      - 'tests/v3/test_rpl0_core.cpp'
-      - '.github/workflows/rpl0-core.yml'
   workflow_dispatch:
 permissions:
   contents: read

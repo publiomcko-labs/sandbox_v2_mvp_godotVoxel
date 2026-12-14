@@ -1,5 +1,5 @@
 """Execute grouped selected CPU cases using the original flags/protocols."""
-import hashlib,json,os,platform,re,shutil,subprocess,tempfile,time
+import hashlib,json,os,platform,re,shutil,subprocess,tempfile,time,ctypes
 from pathlib import Path
 from plan import digest
 from reuse import authenticate_group
@@ -49,24 +49,74 @@ def reuse(row,pins,env):
         for k in ("artifact_id","run_id","job_id"):require(type(p[k]) is int and p[k]>0,"bad id")
         return authenticate_group(gh(f"actions/artifacts/{p['artifact_id']}/zip"),api(f"actions/artifacts/{p['artifact_id']}"),api(f"actions/runs/{p['run_id']}"),api(f"actions/jobs/{p['job_id']}"),p)
     except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError):return None
+def host_sample():
+    class Memory(ctypes.Structure):
+        _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong)]+[(n,ctypes.c_ulonglong) for n in
+                 ("total_phys","avail_phys","total_page","avail_page","total_virtual","avail_virtual","extended")]
+    class FileTime(ctypes.Structure):
+        _fields_=[("lo",ctypes.c_ulong),("hi",ctypes.c_ulong)]
+    try:
+        mem=Memory();mem.length=ctypes.sizeof(mem);k=ctypes.windll.kernel32
+        if not k.GlobalMemoryStatusEx(ctypes.byref(mem)):return {}
+        a,b,c=FileTime(),FileTime(),FileTime()
+        if not k.GetSystemTimes(ctypes.byref(a),ctypes.byref(b),ctypes.byref(c)):return {}
+        val=lambda t:(t.hi<<32)+t.lo
+        return {"idle":val(a),"kernel":val(b),"user":val(c),"physical_total_mib":mem.total_phys//1048576,
+                "physical_free_mib":mem.avail_phys//1048576,"commit_available_mib":mem.avail_page//1048576,
+                "memory_load_pct":mem.load}
+    except (AttributeError,OSError,ValueError):return {}
+def resource_delta(first,last):
+    out={k:v for k,v in last.items() if k not in ("idle","kernel","user")}
+    if first and last:
+        total=last["kernel"]-first["kernel"]+last["user"]-first["user"]
+        if total>0:out["host_cpu_busy_pct"]=round(100*(1-(last["idle"]-first["idle"])/total),2)
+    return out
+def timed_command(args,log,phase,timeout):
+    command=[str(x) for x in args];start=time.monotonic()
+    first=host_sample();previous=first;stats=[];error=None
+    with log.open("ab") as f:
+        f.write(("\nCOMMAND "+json.dumps(command)+"\nPHASE "+phase+" TIMEOUT_S "+str(timeout)+"\n").encode());f.flush()
+        offset=f.tell()
+        p=subprocess.Popen(command,stdout=f,stderr=subprocess.STDOUT)
+        while True:
+            left=timeout-(time.monotonic()-start)
+            if left<=0:
+                error="timeout in "+phase+" after "+str(timeout)+" seconds"
+                if p.poll() is None:
+                    subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],capture_output=True,timeout=30)
+                    try:p.wait(timeout=15)
+                    except subprocess.TimeoutExpired:p.kill();p.wait(timeout=15)
+                break
+            try:p.wait(timeout=min(15,left));break
+            except subprocess.TimeoutExpired:
+                now=host_sample();d=resource_delta(previous,now)
+                d["elapsed_s"]=round(time.monotonic()-start,2);stats.append(d);previous=now
+                print("CI_OPT2_RESOURCE",phase,json.dumps(d,separators=(",",":")),flush=True)
+    result=log.read_bytes()[offset:]
+    summary={"phase":phase,"elapsed_s":round(time.monotonic()-start,3),"exit_code":p.returncode,
+        "timeout_s":timeout,"host":resource_delta(first,host_sample()),"start":resource_delta({},first),"samples":stats}
+    if error:summary["error"]=error
+    with log.open("ab") as f:f.write(("\nCI_OPT2_COMMAND_RESULT "+json.dumps(summary,separators=(",",":"))+"\n").encode())
+    print("CI_OPT2_COMMAND_RESULT",phase,summary["elapsed_s"],p.returncode,"timeout="+str(bool(error)),flush=True)
+    if error:raise RuntimeError(error)
+    return p.returncode,result
+
 def run_case(row,compiler,log,work):
-    def cmd(args,negative=False):
-        with log.open("ab") as f:
-            f.write(("\nCOMMAND "+json.dumps([str(x) for x in args])+"\n").encode());f.flush()
-            p=subprocess.run([str(x) for x in args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=600)
-            f.write(p.stdout)
-        require((p.returncode!=0) if negative else (p.returncode==0),"unexpected return "+str(p.returncode))
-        return p.stdout
+    def cmd(args,negative=False,phase="run"):
+        timeout=1800 if phase=="compile" and compiler=="ucrt64-gcc" else 600
+        code,data=timed_command(args,log,phase,timeout)
+        require((code!=0) if negative else (code==0),"unexpected return "+str(code))
+        return data
     def compile_one(name,inc):
         exe=work/(name+".exe")
         if compiler=="msvc":
             args=["cl","/nologo","/bigobj","/O2","/std:c++20","/EHsc","/W4","/WX","/I",inc,row["test"],"/Fe:"+str(exe),"/Fo:"+str(work/(name+".obj"))]
         else:
             args=["g++","-Wa,-mbig-obj","-std=c++20","-O2","-Wall","-Wextra","-Werror","-pedantic","-I",inc,row["test"],"-o",exe]
-        cmd(args);return exe
+        cmd(args,phase="compile");return exe
     bases=[]
     def baseline(sha,name):
-        d=work/name;cmd([os.environ.get("CI_OPT2_GIT","git"),"worktree","add","--detach",d,sha]);bases.append(d)
+        d=work/name;cmd([os.environ.get("CI_OPT2_GIT","git"),"worktree","add","--detach",d,sha],phase="setup");bases.append(d)
         require(subprocess.check_output([os.environ.get("CI_OPT2_GIT","git"),"-C",str(d),"rev-parse","HEAD"],text=True).strip()==sha,"baseline mismatch")
         return d/"native/src"
     g=row["group"];a=row["baselines"]

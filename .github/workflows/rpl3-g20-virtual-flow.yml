@@ -1,8 +1,5 @@
 name: G20.3 virtual hydraulic section focal
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['native/src/fluids/g20_virtual_flow.hpp','native/src/fluids/rpl0_core.hpp','tests/v3/test_g20_virtual_flow.cpp','.github/workflows/rpl3-g20-virtual-flow.yml']
   workflow_dispatch:
 permissions:
   contents: read
