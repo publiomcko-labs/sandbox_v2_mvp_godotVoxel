@@ -1,0 +1,49 @@
+name: RF-FIX-0 remaining affected regressions and R1
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-rf-fix0-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  remaining:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 42f761a7c3f5a2a03ba3539f04dbd7e8ce05e809
+          path: rf-fix0-base
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Authenticate original passes and run only remaining affected cases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/g21-rf-fix0/recover.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rf-fix0-remaining-${{ matrix.os }}
+          path: evidence-recovery/
+          if-no-files-found: warn
+          retention-days: 21
+  native:
+    needs: remaining
+    uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
+    with:
+      approved: true
+      stage: build_and_parser
+      artifact: '16677288102'
+      run: '49117660606'
+      publisher: f878828d3d50705c62068fe890cce45df3b4729b
+      digest: e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1

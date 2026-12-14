@@ -1,3 +1,7 @@
+## Executor — RF-FIX-0 focal causal GCC PASS / regressões pendentes (2026-12-14)
+
+Runtime 068bb5d55dd29fe7489de0c6dfa09ffe4ada1714. Action [49262792324](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49262792324): baseline 80L/40 ciclos, corrigida zero retorno interno e54L após recertificação; GCC focal completo PASS, artefato 16739831222 SHA/CRC verificado. Regressão posterior de admissão literal .565 falhou antes dos casos afetados; verificar base/candidato e preservar a falha. MSVC original ainda pendente. Recuperação sem alteração Native, reaproveita recibos, somente testes restantes e R1 incremental/parser. [Relatório](diagnostics/G21_RF_FIX0_INTERNAL_BIRTH.md). Nenhum Human37/RF-C123/RF-FIX-1. Não declarar PASS de etapa até avaliação dos resultados.
+
 ## Executor — RF-FIX-0 candidato focal em validação (2026-12-14)
 
 [RF-FIX-0](diagnostics/G21_RF_FIX0_INTERNAL_BIRTH.md). Base 42f761a7c3f5a2a03ba3539f04dbd7e8ce05e809. Corrigido bypass não adaptativo de owner_birth_guard G20; guarda de corpo/contato/rota antes do débito para nascimento e grow, recertificação existente, sem modificar absorção ou critérios. Fixture derivada C pose5 rev37 compilada na base e candidata, GCC/MSVC + regressões afetadas/E4; R1 incremental/parser condicionado ao Core. Não declarar PASS antes dos recibos, não repetir RF-C123/Human37, RF-FIX-1 bloqueada. G2 OFF, pin/launcher/DFL5 preservados.
