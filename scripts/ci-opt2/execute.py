@@ -6,7 +6,9 @@ from reuse import authenticate_group
 
 OUT=Path.cwd()/"ci-opt2-evidence"
 REPO=os.environ.get("GITHUB_REPOSITORY","")
-WORKFLOW=".github/workflows/g21-ci-opt2-execution.yml"
+WORKFLOW=os.environ.get("GITHUB_WORKFLOW_REF","").split("@")[0].removeprefix(REPO+"/")
+if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml"):
+    raise RuntimeError("unapproved execution workflow")
 def require(c,m):
     if not c:raise RuntimeError(m)
 def gh(p):return subprocess.check_output(["gh","api","repos/"+REPO+"/"+p],timeout=90)
@@ -95,7 +97,7 @@ def main():
     jobs=[j for j in api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")["jobs"] if j["name"]==os.environ["CI_OPT2_JOB_NAME"]]
     require(len(jobs)==1,"job identity ambiguous")
     env=environment(entry);OUT.mkdir(exist_ok=False);(OUT/"logs").mkdir()
-    manifest={"run_id":run,"job_id":jobs[0]["id"],"producer_sha":os.environ["GITHUB_SHA"],"workflow":WORKFLOW,"repository":REPO,"runner":os.environ.get("RUNNER_NAME"),"cases":[]}
+    manifest={"run_id":run,"job_id":jobs[0]["id"],"producer_sha":os.environ["GITHUB_SHA"],"run_attempt":attempt,"workflow":WORKFLOW,"repository":REPO,"runner":os.environ.get("RUNNER_NAME"),"cases":[]}
     seen=set();failed=False
     for row in entry["cases"]:
         case=cid(row);require(case not in seen,"duplicate case");seen.add(case);start=time.monotonic()

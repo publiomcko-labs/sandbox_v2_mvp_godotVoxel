@@ -1,0 +1,74 @@
+name: CI-OPT-2 local three-runner operational smoke
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-ci-opt2-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    name: CI-OPT-2 smoke ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [gcc, msvc, contract]
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.lane != 'gcc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.lane == 'gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Local MSVC grouped smoke
+        if: matrix.lane != 'gcc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/smoke.py ${{ matrix.lane }}
+      - name: Local GCC grouped smoke
+        if: matrix.lane == 'gcc'
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/smoke.py gcc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-smoke-${{ matrix.lane }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  authenticate:
+    needs: smoke
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/smoke.py consume
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-opt2-smoke-verdict
+          path: smoke-verdict/
+          retention-days: 21
