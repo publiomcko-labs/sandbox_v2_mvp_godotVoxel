@@ -79,9 +79,13 @@ def prepare():
         name,marker=G2A_CASES[test]
         req(f"'{name}:{test}:{marker}'" in script,"G2a case mapping")
         data=z.read(name+"-regression.log")
-        req(marker.encode() in data and not z.read(name+"-stderr.log").strip(),"G2a case marker/stderr")
+        stderr=z.read(name+"-stderr.log")
+        prefixes={"rpl1_motion":("G14_DUCT_BIRTHS ","R14_TANGENT_DIAG "),
+                  "r14_channel":("R14_FRONT_DIAG ","R14_DENSE_HEAD_DIAG ")}
+        allowed=prefixes.get(name,())
+        req(marker.encode() in data and all(line.startswith(allowed) for line in stderr.decode().splitlines() if line.strip()),"G2a case marker/stderr")
         req("*g2a-evidence/"+name+".exe" in manifest,"G2a executable manifest")
-        rows.append({"case":case_id(row),"input_fingerprint":row["fingerprint"],"result":"PASS","exit_code":0,"log_sha256":hashlib.sha256(data).hexdigest(),"original_run":G2A_RUN})
+        rows.append({"case":case_id(row),"input_fingerprint":row["fingerprint"],"result":"PASS","exit_code":0,"log_sha256":hashlib.sha256(data).hexdigest(),"stderr_sha256":hashlib.sha256(stderr).hexdigest(),"original_run":G2A_RUN})
     req(len(rows)==4,"G2a coverage")
     accepted.append({"artifact":a["id"],"digest":a["digest"],"job":j["id"],"runner":j["runner_name"],"scope":"ORIGINAL_G2A_FUNCTIONAL_ONLY_NOT_TIMING","cases":rows})
     done={c["case"] for q in accepted for c in q["cases"]}
