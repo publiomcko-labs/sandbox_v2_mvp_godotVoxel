@@ -1,0 +1,55 @@
+name: CI-OPT-2 recover only GCC smoke and authenticate original groups
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-ci-opt2-smoke-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gcc:
+    name: CI-OPT-2 smoke gcc
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Recover only GCC group
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/smoke.py gcc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-smoke-gcc-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  authenticate:
+    needs: gcc
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/recover_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-opt2-smoke-recovery-verdict
+          path: smoke-verdict/
+          retention-days: 21

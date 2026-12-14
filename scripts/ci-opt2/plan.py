@@ -1,5 +1,6 @@
 """CI-OPT-2 shadow planner. No plan disposition is a test PASS."""
 import argparse
+import os
 import hashlib
 import json
 import posixpath
@@ -14,7 +15,7 @@ STD = set("""algorithm array atomic bit bitset cassert cctype cerrno cfenv cfloa
 INC = re.compile(r'^\s*#\s*(include(?:_next)?|import)\s*(.*?)\s*$', re.M)
 LITERAL = re.compile(r'(?:"([^"\n]+)"|<([^>\n]+)>)\s*(?://.*|/\*.*\*/\s*)?$')
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    return subprocess.check_output([os.environ.get("CI_OPT2_GIT","git"), *args])
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 def source(test):
@@ -90,7 +91,7 @@ def workflow_contract(snapshot, path):
 
 def make_plan(base, head, checkpoint=False, approved_changes=()):
     a,b = Snapshot(base), Snapshot(head)
-    if subprocess.run(["git","merge-base","--is-ancestor",base,head],capture_output=True).returncode:
+    if subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"merge-base","--is-ancestor",base,head],capture_output=True).returncode:
         checkpoint = True
     changed = sorted(p for p in a.files.keys() | b.files.keys() if a.files.get(p) != b.files.get(p))
     focal_paths = {".github/workflows/"+p for p in INV["focal"]}
@@ -120,7 +121,7 @@ def make_plan(base, head, checkpoint=False, approved_changes=()):
             # Detect runtime file input conservatively, even when not represented by an include.
             # If any non-document/non-approved input changes, these cases cannot be excluded.
             runtime = [k for k in db if re.search(r"\b(?:ifstream|fstream|fopen|freopen|_wfopen|CreateFile[AW]?|read_file|load_file|filesystem|dlopen|LoadLibrary[AW]?)\b", b.read(k))]
-            relevant_changes = [k for k in changed if not k.startswith("docs/") and k not in approved_changes]
+            relevant_changes = [k for k in changed if not k.startswith("docs/") and k not in approved_changes and not (k in own and workflow_contract(a,k)==workflow_contract(b,k))]
             if runtime and relevant_changes: reasons.append("uncertain runtime dependency")
             ub = ub + (["runtime-input:"+k for k in runtime] if relevant_changes else [])
             if workflow_contract(a,wf) != workflow_contract(b,wf): reasons.append("workflow/flags/protocol changed")

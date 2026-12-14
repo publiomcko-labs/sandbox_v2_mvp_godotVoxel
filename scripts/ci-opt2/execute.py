@@ -7,7 +7,7 @@ from reuse import authenticate_group
 OUT=Path.cwd()/"ci-opt2-evidence"
 REPO=os.environ.get("GITHUB_REPOSITORY","")
 WORKFLOW=os.environ.get("GITHUB_WORKFLOW_REF","").split("@")[0].removeprefix(REPO+"/")
-if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml"):
+if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml",".github/workflows/g21-ci-opt2-smoke-recovery.yml"):
     raise RuntimeError("unapproved execution workflow")
 def require(c,m):
     if not c:raise RuntimeError(m)
@@ -66,8 +66,8 @@ def run_case(row,compiler,log,work):
         cmd(args);return exe
     bases=[]
     def baseline(sha,name):
-        d=work/name;cmd(["git","worktree","add","--detach",d,sha]);bases.append(d)
-        require(subprocess.check_output(["git","-C",str(d),"rev-parse","HEAD"],text=True).strip()==sha,"baseline mismatch")
+        d=work/name;cmd([os.environ.get("CI_OPT2_GIT","git"),"worktree","add","--detach",d,sha]);bases.append(d)
+        require(subprocess.check_output([os.environ.get("CI_OPT2_GIT","git"),"-C",str(d),"rev-parse","HEAD"],text=True).strip()==sha,"baseline mismatch")
         return d/"native/src"
     g=row["group"];a=row["baselines"]
     try:
@@ -85,12 +85,12 @@ def run_case(row,compiler,log,work):
             require(b"G20_OFFCENTRE_SUPPORT_PASS" in cmd([compile_one("current","native/src")]),"missing candidate marker")
         else:cmd([compile_one("candidate","native/src")])
     finally:
-        for d in bases:subprocess.run(["git","worktree","remove","--force",str(d)],check=True,timeout=120)
+        for d in bases:subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"worktree","remove","--force",str(d)],check=True,timeout=120)
 def main():
     entry=json.loads(os.environ["CI_OPT2_ENTRY"]);pins=json.loads(os.environ.get("CI_OPT2_REUSE_PINS") or "[]")
     require(isinstance(pins,list),"pins must be array")
     require(os.environ.get("RUNNER_NAME")!="DESKTOP-SAFGO15" and os.environ.get("RUNNER_OS")=="Windows","GPU reserved or OS mismatch")
-    require(subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==os.environ["GITHUB_SHA"],"checkout identity")
+    require(subprocess.check_output([os.environ.get("CI_OPT2_GIT","git"),"rev-parse","HEAD"],text=True).strip()==os.environ["GITHUB_SHA"],"checkout identity")
     if entry["compiler"]=="msvc":require(shutil.which("cl") is not None,"MSVC missing")
     else:require(shutil.which("g++") is not None and os.environ.get("MSYSTEM")=="UCRT64","UCRT64 required")
     run=int(os.environ["GITHUB_RUN_ID"]);attempt=int(os.environ["GITHUB_RUN_ATTEMPT"])

@@ -42,3 +42,6 @@ if ($gh) {
     & $p --version
     Add-Content -LiteralPath $env:GITHUB_PATH -Value (Split-Path -Parent $p) -Encoding utf8
 } else { Write-Host 'GH_CLI_UNAVAILABLE: using authenticated Python REST transport' }
+
+$git = (Get-Command git.exe -ErrorAction Stop).Source
+Add-Content -LiteralPath $env:GITHUB_ENV -Value ('CI_OPT2_GIT='+$git) -Encoding utf8

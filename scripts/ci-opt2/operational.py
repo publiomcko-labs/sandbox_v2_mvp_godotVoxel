@@ -15,15 +15,15 @@ HISTORICAL={
 }
 POLICY_FILES=("inventory.json","plan.py","routing.py","execute.py","reuse.py","rest.py","bootstrap.ps1","contracts.py","operational.py","coverage.py")
 ALLOWED_POLICY={f"scripts/ci-opt2/{p}" for p in POLICY_FILES}|{
-"scripts/ci-opt2/historical.py","scripts/ci-opt2/smoke.py","scripts/ci-opt2/smoke_a.cpp","scripts/ci-opt2/smoke_b.cpp",
+"scripts/ci-opt2/recover_smoke.py","scripts/ci-opt2/historical.py","scripts/ci-opt2/smoke.py","scripts/ci-opt2/smoke_a.cpp","scripts/ci-opt2/smoke_b.cpp",
 "scripts/ci-opt2/anchor.json","scripts/ci-opt2/benchmark_window.ps1",
 ".github/workflows/g21-ci-opt2-contract.yml",".github/workflows/g21-ci-opt2-execution.yml",
-".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml"}
+".github/workflows/g21-ci-opt2-smoke-recovery.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml"}
 LEGACY={".github/workflows/g21-relay-core.yml",".github/workflows/g21-existing-owner-diagnostic.yml"}
 def req(c,m):
     if not c:raise RuntimeError(m)
 def api(p):return json.loads(gh(p))
-def ancestor(a,b):return subprocess.run(["git","merge-base","--is-ancestor",a,b],capture_output=True).returncode==0
+def ancestor(a,b):return subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"merge-base","--is-ancestor",a,b],capture_output=True).returncode==0
 def verify_history():
     for run,pin in HISTORICAL.items():
         r=api(f"actions/runs/{run}")

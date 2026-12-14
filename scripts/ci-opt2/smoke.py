@@ -7,8 +7,8 @@ def require(c,m):
     if not c:raise RuntimeError(m)
 from rest import gh
 def api(p):return json.loads(gh(p))
-def entries():
-    s=Snapshot(os.environ["GITHUB_SHA"])
+def entries(sha=None):
+    s=Snapshot(sha or os.environ["GITHUB_SHA"])
     cases={"gcc":["tests/v3/test_rpl0_core.cpp","scripts/ci-opt2/smoke_a.cpp"],
            "msvc":["tests/v3/test_g20_cut_geometry.cpp","scripts/ci-opt2/smoke_b.cpp"],
            "contract":["scripts/ci-opt2/smoke_a.cpp","scripts/ci-opt2/smoke_b.cpp"]}
