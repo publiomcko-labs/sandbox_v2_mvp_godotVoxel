@@ -33,6 +33,7 @@ jobs:
           fetch-depth: 0
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - run: python scripts/ci-opt2/contracts.py
+      - run: python scripts/ci-opt2/rf1_r3_contracts.py
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}

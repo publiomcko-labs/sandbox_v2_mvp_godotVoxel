@@ -6,12 +6,13 @@ from pathlib import Path
 
 ROOTS=(r"C:\ProgramData\SandboxV3CI\msys64",r"C:\msys64",r"C:\tools\msys64")
 PREFIX="mingw-w64-ucrt-x86_64-"
-# The exact GCC package family observed in the failed RF1 provisioning.
-# Do not silently accept a different toolchain release or MSVCRT compiler.
+# Exact R3 combination validated by the local Codex on all three services.
+# R2's r598 family was merely observed during failed provisioning, not qualified.
+# Reject mixed or arbitrary releases and MSVCRT compilers.
 PINS={"gcc":"16.2.0-7","cc-libs":"16.2.0-7","libgcc":"16.2.0-7",
       "libstdc++":"16.2.0-7","binutils":"2.47-5",
-      "crt":"14.0.0.r598.ge3d18511f-1","headers":"14.0.0.r598.ge3d18511f-1",
-      "libwinpthread":"14.0.0.r598.ge3d18511f-1","winpthreads":"14.0.0.r598.ge3d18511f-1"}
+      "crt":"14.0.0.r777.g38da246f8-2","headers":"14.0.0.r777.g38da246f8-2",
+      "libwinpthread":"14.0.0.r777.g38da246f8-2","winpthreads":"14.0.0.r777.g38da246f8-2"}
 REQUIRED=("gcc","cc-libs","libgcc","libstdc++","binutils","crt","headers",
           "libwinpthread","winpthreads","gmp","isl","mpc","mpfr","zlib","zstd",
           "libiconv","gettext-runtime","windows-default-manifest")
@@ -19,6 +20,10 @@ FLAGS=["-Wa,-mbig-obj","-std=c++20","-O2","-Wall","-Wextra","-Werror","-pedantic
 OUT=Path("ci-opt2-toolchain")
 def req(c,m):
     if not c:raise RuntimeError(m)
+def validate_packages(v):
+    req(set(v)=={PREFIX+x for x in REQUIRED},"incomplete or unexpected package inventory")
+    for name,expected in PINS.items():
+        req(v[PREFIX+name]==expected,"package version mismatch "+name+": "+v[PREFIX+name])
 def sha(p):
     h=hashlib.sha256()
     with p.open("rb") as f:
@@ -68,8 +73,8 @@ def admit(receipt):
     versions=cmd([pac,"-Q",*packages],pacenv,timeout=60)
     v=dict(line.split(None,1) for line in versions.splitlines() if line.strip())
     req(set(v)==set(packages),"incomplete package inventory")
-    for name,expected in PINS.items():req(v[PREFIX+name]==expected,"package version mismatch "+name+": "+v[PREFIX+name])
     receipt["packages"]=v
+    validate_packages(v)
     integrity=cmd([pac,"-Qkk",*packages],pacenv,timeout=360)
     (OUT/"package-integrity.txt").write_text(integrity,encoding="utf-8")
     for name in packages:

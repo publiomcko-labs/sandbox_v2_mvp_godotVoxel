@@ -115,8 +115,9 @@ def authenticate_toolchain(a,j,run,e):
         req(set(z.namelist())=={"receipt.json","package-integrity.txt"} and len(z.namelist())==2 and z.testzip() is None,"toolchain members")
         m=unique_json(z.read("receipt.json"))
         req(m["result"]=="PASS" and m["network_install"] is False and m["runner"]==j["runner_name"] and m["head"]==run["head_sha"] and m["run"]==str(run["id"]) and m["attempt"]==str(run["run_attempt"]) and m["job_name"]==j["name"],"toolchain receipt binding")
-        from ucrt64 import PINS,PREFIX,REQUIRED,FLAGS
-        req(m["gcc_version"]=="16.2.0" and m["target"]=="x86_64-w64-mingw32" and set(m["packages"])=={PREFIX+x for x in REQUIRED} and all(m["packages"][PREFIX+k]==v for k,v in PINS.items()),"toolchain version")
+        from ucrt64 import validate_packages,FLAGS
+        validate_packages(m["packages"])
+        req(m["gcc_version"]=="16.2.0" and m["target"]=="x86_64-w64-mingw32","toolchain version")
         req(m["probe"]["result"]=="PASS" and m["probe"]["flags"]==FLAGS and hashlib.sha256(z.read("package-integrity.txt")).hexdigest()==m["integrity_sha256"],"toolchain integrity/probe")
         req(any(s["name"]=="Selected persistent UCRT64" and s["conclusion"]=="success" for s in j["steps"]),"persistent compile step not successful")
     return {"artifact":a["id"],"digest":a["digest"],"root":m["root"],"runner":m["runner"],"version":m["gcc_version"],"duration_s":m["duration_s"],"files":m["files"],"packages":m["packages"]}
