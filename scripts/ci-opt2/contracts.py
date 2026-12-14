@@ -95,4 +95,5 @@ if __name__=="__main__":
     try:route({"cases":rows},"interactive-gpu")
     except ValueError:pass
     else:raise AssertionError("GPU label admitted")
+    check(all(not e["hosted"] for v in stages.values() for e in v),"local preferred")
     print("CI_OPT2_FOCAL_CONTRACTS_PASS")

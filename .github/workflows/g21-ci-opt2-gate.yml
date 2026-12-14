@@ -1,0 +1,217 @@
+name: CI-OPT-2 canonical automatic regression gate
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+permissions:
+  contents: read
+  actions: read
+# One automatic gate, serialized by target revision. No evidence cancellation.
+concurrency:
+  group: ci-opt2-canonical-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 12
+    outputs:
+      causal: ${{ steps.plan.outputs.causal }}
+      causal_count: ${{ steps.plan.outputs.causal_count }}
+      structural: ${{ steps.plan.outputs.structural }}
+      structural_count: ${{ steps.plan.outputs.structural_count }}
+      long: ${{ steps.plan.outputs.long }}
+      long_count: ${{ steps.plan.outputs.long_count }}
+      shadow: ${{ steps.plan.outputs.shadow }}
+      blocked: ${{ steps.plan.outputs.blocked }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - run: python scripts/ci-opt2/contracts.py
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if (Test-Path scripts/ci-opt2/anchor.json) {
+            python scripts/ci-opt2/operational.py --out ci-opt2-plan/plan.json
+          } else {
+            python scripts/ci-opt2/operational.py --shadow --out ci-opt2-plan/plan.json
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-plan-${{ github.run_attempt }}
+          path: ci-opt2-plan/
+          if-no-files-found: error
+          retention-days: 21
+  causal:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: plan
+    if: ${{ needs.plan.outputs.shadow == 'false' && needs.plan.outputs.causal_count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.causal) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  structural:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: plan
+    if: ${{ needs.plan.outputs.shadow == 'false' && needs.plan.outputs.structural_count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.structural) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  long:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan, causal]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.shadow == 'false' && needs.plan.outputs.long_count != '0' && (needs.causal.result == 'success' || (needs.causal.result == 'skipped' && needs.plan.outputs.causal_count == '0')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.long) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 21
+  disposition:
+    needs: [plan, causal, structural, long]
+    if: always() && needs.plan.result == 'success'
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/coverage.py
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.plan.outputs.shadow == 'false'
+        with:
+          name: ci-opt2-verdict-${{ github.run_attempt }}
+          path: ci-opt2-verdict/
+          if-no-files-found: error
+          retention-days: 21

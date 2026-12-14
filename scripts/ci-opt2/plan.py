@@ -62,7 +62,7 @@ class Snapshot:
             data = re.sub(r"\\\r?\n", "", data)
             data = re.sub(r'/\*[\s\S]*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                           lambda m: (" " + "\n" * m.group().count("\n")) if m.group().startswith(("//","/*")) else m.group(), data)
-            if re.search(r"__has_include|#\s*pragma\s+comment|%:\s*include|trigraph", data):
+            if re.search(r"__has_include|#\s*pragma\s+comment|%:\s*include|trigraph|#\s*embed\b|(?m:^[ \t]*(?:export\s+)?import\s)", data):
                 unknown.append("dynamic dependency:" + p)
             for m in INC.finditer(data):
                 match = LITERAL.fullmatch(m[2])
@@ -78,7 +78,17 @@ class Snapshot:
                     unknown.append("unresolved:" + p + ":" + name)
         return known, sorted(set(unknown))
 
-def make_plan(base, head, checkpoint=False):
+def workflow_contract(snapshot, path):
+    # Only the exact legacy push trigger and commit-message condition are
+    # orchestration metadata. All commands, flags, jobs and prerequisites remain bound.
+    if path not in snapshot.files:
+        return None
+    data = snapshot.read(path)
+    data = re.sub(r'(?m)^  push:\n(?:    [^\n]*\n|      [^\n]*\n)*', '', data)
+    data = re.sub(r'(?m)^    if: .*contains\(github\.event\.head_commit\.message, .*g21-local-campaign.*\n', '', data)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+def make_plan(base, head, checkpoint=False, approved_changes=()):
     a,b = Snapshot(base), Snapshot(head)
     if subprocess.run(["git","merge-base","--is-ancestor",base,head],capture_output=True).returncode:
         checkpoint = True
@@ -93,7 +103,7 @@ def make_plan(base, head, checkpoint=False):
         return (p.startswith("docs/") and p.endswith((".md",".json"))) or (
             p.startswith(("tests/v3/","tests/diagnostics/")) and p.endswith(".cpp")) or (
             p.startswith("native/src/") and p.endswith((".h",".hpp",".hh",".inl"))) or p in focal_paths or p in own
-    unknown_changes = [p for p in changed if not classified(p)]
+    unknown_changes = [p for p in changed if not classified(p) and p not in approved_changes]
     rows = []
     for g in INV["groups"]:
         for t in g["tests"]:
@@ -107,10 +117,16 @@ def make_plan(base, head, checkpoint=False):
             if unknown_changes: reasons.append("unclassified change")
             if ua or ub: reasons.append("uncertain transitive dependency")
             if delta: reasons.append("changed dependency")
-            if wf in changed: reasons.append("workflow/flags/protocol changed")
+            # Detect runtime file input conservatively, even when not represented by an include.
+            # If any non-document/non-approved input changes, these cases cannot be excluded.
+            runtime = [k for k in db if re.search(r"\b(?:ifstream|fstream|fopen|freopen|_wfopen|CreateFile[AW]?|read_file|load_file|filesystem|dlopen|LoadLibrary[AW]?)\b", b.read(k))]
+            relevant_changes = [k for k in changed if not k.startswith("docs/") and k not in approved_changes]
+            if runtime and relevant_changes: reasons.append("uncertain runtime dependency")
+            ub = ub + (["runtime-input:"+k for k in runtime] if relevant_changes else [])
+            if workflow_contract(a,wf) != workflow_contract(b,wf): reasons.append("workflow/flags/protocol changed")
             if wf not in a.files or wf not in b.files: reasons.append("workflow missing")
             identity = {"test":p,"compiler":g["compiler"],"flags":INV["flags"][g["compiler"]],
-                        "dependencies":db,"workflow":b.files.get(wf),"baselines":g.get("baselines",[]),
+                        "dependencies":db,"workflow":workflow_contract(b,wf),"baselines":g.get("baselines",[]),
                         "protocol":g.get("protocol","compile and run; exit zero"),"schema":INV["schema"]}
             rows.append({"group":g["id"],"test":p,"disposition":"REQUIRED_EXECUTION" if reasons else "NOT_AFFECTED",
                          "reasons":reasons,"changed_dependencies":delta,"uncertain":sorted(set(ua+ub)),

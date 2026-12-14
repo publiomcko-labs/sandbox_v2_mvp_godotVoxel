@@ -10,7 +10,7 @@ def route(plan,label=""):
     for row in plan["cases"]:
         if row["disposition"]!="REQUIRED_EXECUTION":continue
         group=row["group"];compiler=row["identity"]["compiler"]
-        hosted=compiler=="msvc" and Path(row["test"]).stem in INV["hosted_msvc_evidence"] and group in ("causal-msvc","msvc")
+        hosted=not label and compiler=="msvc" and Path(row["test"]).stem in INV["hosted_msvc_evidence"] and group in ("causal-msvc","msvc")
         if group in ("capacity-differential","integrated-differential"):
             blocked.append({"group":group,"test":row["test"],"reason":"HOST_WIDE_BENCHMARK_EXCLUSION_NOT_QUALIFIED"})
             continue
@@ -36,7 +36,7 @@ def main():
     import hashlib
     root=Path(__file__).resolve().parent
     policy={x:hashlib.sha256((root/x).read_bytes()).hexdigest() for x in
-            ("inventory.json","plan.py","routing.py","execute.py","reuse.py")}
+            ("inventory.json","plan.py","routing.py","execute.py","reuse.py","rest.py","bootstrap.ps1")}
     policy["workflow"]=hashlib.sha256((root.parent.parent/".github/workflows/g21-ci-opt2-execution.yml").read_bytes()).hexdigest()
     for v in stages.values():
         for entry in v:
