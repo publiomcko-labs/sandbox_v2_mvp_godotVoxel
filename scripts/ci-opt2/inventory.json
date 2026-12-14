@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "groups": [
+    {
+      "id": "causal-gcc",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "test_g21_micro_publication",
+        "test_g21_wet_route",
+        "test_g21_horizontal_frontier",
+        "test_g21_local_priority",
+        "test_g21_negotiated_boundary",
+        "test_g21_r7_adaptive_emission",
+        "test_g21_r7_internal_drop",
+        "test_g21_r7_c2_formation"
+      ]
+    },
+    {
+      "id": "causal-msvc",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "msvc",
+      "tests": [
+        "test_g21_micro_publication",
+        "test_g21_wet_route",
+        "test_g21_horizontal_frontier",
+        "test_g21_local_priority",
+        "test_g21_negotiated_boundary",
+        "test_g21_r7_adaptive_emission",
+        "test_g21_r7_internal_drop",
+        "test_g21_r7_c2_formation"
+      ]
+    },
+    {
+      "id": "gcc",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "test_g21_relay",
+        "test_rpl0_core",
+        "test_rpl1_motion",
+        "test_rpl2_basins",
+        "test_g20_capacity_runtime",
+        "test_g20_contact",
+        "test_g20_cut_geometry",
+        "test_g20_multiple_mouths",
+        "test_g20_partition_runtime",
+        "test_g20_vertical_search",
+        "test_g20_virtual_flow",
+        "test_g20_halo_demand",
+        "test_rpl3_g20_history_transfer",
+        "test_rpl3_merge_split",
+        "test_rpl3_r14_coalesce",
+        "test_rpl3_cold",
+        "test_rpl3_edit",
+        "test_rpl3_r14_channel_motion",
+        "test_rpl3_r14_incremental",
+        "test_rpl3_r14"
+      ]
+    },
+    {
+      "id": "msvc",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "msvc",
+      "tests": [
+        "test_g21_relay",
+        "test_rpl0_core",
+        "test_rpl1_motion",
+        "test_rpl2_basins",
+        "test_g20_capacity_runtime",
+        "test_g20_contact",
+        "test_g20_cut_geometry",
+        "test_g20_multiple_mouths",
+        "test_g20_partition_runtime",
+        "test_g20_vertical_search",
+        "test_g20_virtual_flow",
+        "test_g20_halo_demand",
+        "test_rpl3_g20_history_transfer",
+        "test_rpl3_merge_split",
+        "test_rpl3_r14_coalesce",
+        "test_rpl3_cold",
+        "test_rpl3_edit",
+        "test_rpl3_r14_channel_motion",
+        "test_rpl3_r14_incremental",
+        "test_rpl3_r14"
+      ]
+    },
+    {
+      "id": "capacity-differential",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "benchmark_g20_capacity"
+      ],
+      "baselines": [
+        "6e313ecfd5eac2963269d91a906c0f6db5d5f2b6"
+      ],
+      "protocol": "same host, candidate and baseline, 640 ticks"
+    },
+    {
+      "id": "integrated-differential",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "benchmark_g20_integrated"
+      ],
+      "baselines": [
+        "79f260bef39a2930ed168a50355e685c2cca0e37",
+        "b1a0b084806698b2322b35457fac900c8e97c922"
+      ],
+      "protocol": "three paired rounds, default and motion, same host"
+    },
+    {
+      "id": "previous-support",
+      "workflow": "g21-relay-core.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "test_rpl1_motion"
+      ],
+      "baselines": [
+        "2ca0704d1d5b95e4eb1db03227b28348e75b482a"
+      ],
+      "protocol": "specific historical assertion failure plus candidate PASS"
+    },
+    {
+      "id": "real-limit-gcc",
+      "workflow": "g21-existing-owner-diagnostic.yml",
+      "compiler": "ucrt64-gcc",
+      "tests": [
+        "tests/diagnostics/test_g21_existing_owner_progress.cpp"
+      ]
+    },
+    {
+      "id": "real-limit-msvc",
+      "workflow": "g21-existing-owner-diagnostic.yml",
+      "compiler": "msvc",
+      "tests": [
+        "tests/diagnostics/test_g21_existing_owner_progress.cpp"
+      ]
+    }
+  ],
+  "flags": {
+    "ucrt64-gcc": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+    "msvc": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src"
+  },
+  "focal": {
+    "g21-rfc123.yml": {
+      "tests": [
+        "test_rfc123_trace"
+      ],
+      "scripts": [
+        "scripts/g21-rfc123/check.py"
+      ],
+      "policy": "single collection; never replay automatically"
+    },
+    "g21-rf-fix0.yml": {
+      "tests": [
+        "test_rf_fix0",
+        "test_g21_r7_adaptive_emission",
+        "test_g21_r9e_recovered_downstream",
+        "test_rpl2_basins",
+        "test_g21_relay"
+      ],
+      "baseline": "42f761a7c3f5a2a03ba3539f04dbd7e8ce05e809",
+      "policy": "preserve hosted GCC failure, both compilers and Native gate"
+    },
+    "g21-rf-fix0-recovery.yml": {
+      "tests": [
+        "test_rf_fix0",
+        "test_rf_fix0_adaptive_affected",
+        "test_rf_fix0_admission_identity",
+        "test_g21_r7_adaptive_emission",
+        "test_g21_r9e_recovered_downstream",
+        "test_rpl2_basins",
+        "test_g21_relay"
+      ],
+      "scripts": [
+        "scripts/g21-rf-fix0/recover.py"
+      ],
+      "policy": "historical recovery only; do not rerun"
+    }
+  },
+  "hosted_msvc_evidence": {
+    "test_g21_r7_adaptive_emission": 49262792324,
+    "test_rpl2_basins": 49262792324,
+    "test_g21_relay": 49262792324
+  },
+  "known_failure": "GCC hosted admission_control: bound 1413 vs expected 1412; baseline and candidate fail; no PASS"
+}
