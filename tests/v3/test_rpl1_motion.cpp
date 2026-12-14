@@ -51,6 +51,129 @@ static void mass_ok(const Core& c){
         assert(std::abs(volume-p.litres/1000.0)<1.0e-10);
     }
 }
+
+// RF-FIX-1: paired same-engine policy contrast. The reference differs ONLY
+// in the free-birth versus micro-grow preference. All original solver and
+// RF0 authority paths are retained. No wall-clock benchmark in this fixture.
+namespace sandbox::rpl {
+struct RF1Fixture {
+    struct Result {
+        Litres emitted=0,grown=0,converted_l=0,litre_ticks=0;
+        std::size_t births=0,converted=0,parcel_ticks=0,sdf=0,substeps=0;
+        std::uint64_t last_id=0;
+        Litres second=0;
+        std::size_t second_births=0,second_converted=0;
+    };
+    template<bool Prefer,class M>
+    static Result run(Litres credit,double coefficient,int mode=0){
+        Core c(mode==5?1:32,mode==5?1:8);
+        ::source(c);
+        auto mouth=::exit_at("rf1-jet",{.1,1.8,0},{0,0,1},20);
+        mouth.coefficient=coefficient;
+        mouth.max_lps=static_cast<double>(credit)*20;
+        mouth.emission_witness.version=5;
+        mouth.emission_witness.revision=7;
+        c.add_opening(mouth);
+        M m(c);m.enable_stream_growth();
+        Result result;
+        auto sample=[](Vec3,std::uint64_t rev)->std::optional<double>{
+            return rev==7?std::optional<double>(100.0):std::nullopt;
+        };
+        auto tick=[&](std::uint64_t rev,const std::function<bool(const Parcel&)>& authority={}){
+            result.parcel_ticks+=c.parcels().size();
+            for(const auto& p:c.parcels())result.litre_ticks+=p.litres;
+            const auto q=m.template step_impl<Prefer>(.05,rev,sample,authority);
+            result.emitted+=q.emission.emitted_litres;
+            result.grown+=q.emission.stream_grown_litres;
+            result.births+=q.emission.parcels_spawned;
+            result.converted+=q.emission.preferred_growths;
+            result.converted_l+=q.emission.preferred_growth_litres;
+            result.sdf+=q.sdf_queries;result.substeps+=q.substeps;
+            ::mass_ok(c);
+            assert(c.reservoir("lake").litres==2500-result.emitted);
+            assert(c.opening("rf1-jet").emitted_litres==result.emitted);
+            for(const auto& p:c.parcels()){
+                assert(p.material=="hydro:water"&&p.source_opening=="rf1-jet");
+                assert(p.relay_hops==0&&p.relay_origin_opening.empty());
+                assert(std::isfinite(p.energy_head_m));
+                result.last_id=std::max(result.last_id,p.id);
+            }
+            return q;
+        };
+        const auto first=tick(7);
+        assert(first.emission.emitted_litres==credit&&first.emission.parcels_spawned==1);
+        if(mode==3){++mouth.emission_witness.version;c.recertify_opening(mouth);}
+        if(mode==4)c.close_opening(mouth.id);
+        std::function<bool(const Parcel&)> authority;
+        if(mode==1)authority=[](const Parcel& p){return p.id==0;}; // combined-body veto
+        if(mode==2)authority=[](const Parcel&){return false;}; // proposed-body veto
+        const auto second=tick(mode==6?8:7,authority);
+        result.second=second.emission.emitted_litres;
+        result.second_births=second.emission.parcels_spawned;
+        result.second_converted=second.emission.preferred_growths;
+        c.close_opening(mouth.id);
+        // Equal simulated horizon after a short demand; no carried integer credit.
+        for(int i=0;i<8;++i){
+            const auto q=tick(7);
+            assert(q.emission.emitted_litres==0);
+        }
+        assert(result.last_id==result.births);
+        return result;
+    }
+    template<class M>
+    static void check(){
+        // The older previous-support differential compiles this same test
+        // against an older MotionCore. It must keep its original protocol.
+        if constexpr(requires(M& m){m.template step_impl<false>(.05,7,::air);}){
+            std::size_t opportunities=0;
+            for(Litres credit:{1,2,3}){
+                bool found=false;
+                // Derive the test interval from the EXISTING 0.96-radius
+                // limit and fixed dt. This searches only fixture parameters,
+                // not a wider production spatial neighborhood.
+                const double reach=.96*2*equivalent_radius(credit);
+                const double v=reach/.05;
+                const double launch=std::sqrt(2*gravity_mps2*2.4);
+                for(int i=0;i<31&&!found;++i){
+                    const double coefficient=v/launch*(.85+.005*i);
+                    const auto base=run<false,M>(credit,coefficient);
+                    const auto next=run<true,M>(credit,coefficient);
+                    assert(base.converted==0);
+                    if(!next.second_converted)continue;
+                    assert(base.second_births==1&&next.second_births==0);
+                    assert(next.converted==1&&next.converted_l==credit);
+                    assert(base.second==credit&&next.second==credit);
+                    assert(base.emitted==next.emitted&&base.emitted==2*credit);
+                    assert(base.births==2&&next.births==1&&next.last_id==1);
+                    assert(base.litre_ticks==next.litre_ticks&&next.parcel_ticks<base.parcel_ticks);
+                    std::cout<<"RF_FIX1_PAIRED credit="<<credit<<" coefficient="<<coefficient
+                        <<" base_new="<<base.births<<" candidate_new="<<next.births
+                        <<" emitted_L="<<next.emitted<<" preferred_L="<<next.converted_l
+                        <<" base_parcel_ticks="<<base.parcel_ticks<<" candidate_parcel_ticks="<<next.parcel_ticks
+                        <<" litre_ticks="<<next.litre_ticks<<" base_sdf="<<base.sdf<<" candidate_sdf="<<next.sdf
+                        <<" base_substeps="<<base.substeps<<" candidate_substeps="<<next.substeps<<"\n";
+                    for(int mode:{1,2,3,4,5,6}){
+                        const auto a=run<false,M>(credit,coefficient,mode);
+                        const auto b=run<true,M>(credit,coefficient,mode);
+                        assert(b.converted==0&&a.emitted==b.emitted&&a.births==b.births);
+                        if(mode==1||mode==3)assert(b.second_births==1&&b.second==credit);
+                        else assert(b.second==0);
+                    }
+                    // A sufficiently fast separated jet is outside the
+                    // existing reach; the ordinary valid birth must remain.
+                    const auto far=run<true,M>(credit,.85);
+                    assert(far.converted==0&&far.second_births==1&&far.second==credit);
+                    ++opportunities;found=true;
+                }
+                std::cout<<"RF_FIX1_OPPORTUNITY credit="<<credit<<" found="<<found<<"\n";
+            }
+            assert(opportunities>0);
+            std::cout<<"RF_FIX1_FOCAL_PASS opportunities="<<opportunities<<std::endl;
+        }
+    }
+};
+}
+
 int main(){
     // Full ellipse geometry must determine RPL3 source backpressure.
     // A 100L flat sheet can sit above another without its enclosing
@@ -697,5 +820,6 @@ int main(){
         mass_ok(c);
         std::cout<<"G20_1_MOTION_RETENTION_PASS\n";
     }
+    RF1Fixture::check<MotionCore>();
     std::cout<<"RPL1_MOTION_GCC_MSVC_FOCAL_PASS\n";
 }

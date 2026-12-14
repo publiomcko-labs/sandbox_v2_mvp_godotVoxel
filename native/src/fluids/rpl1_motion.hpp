@@ -414,6 +414,18 @@ public:
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
             const FreeSweepCertificate& certified_free_sweep={}){
+        return step_impl<true>(dt,revision,std::forward<Sampler>(sdf),
+                              owner_birth_guard,certified_free_sweep);
+    }
+
+private:
+    // The legacy-order instantiation is reachable only by the focal fixture.
+    // There is no runtime switch, G2 flag, or new temporal credit policy.
+    friend struct RF1Fixture;
+    template<bool PreferMicroGrowth,class Sampler>
+    MotionReport step_impl(double dt,std::uint64_t revision,Sampler&& sdf,
+            const std::function<bool(const Parcel&)>& owner_birth_guard={},
+            const FreeSweepCertificate& certified_free_sweep={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         rf::Scope rf_motion_total(rf::MotionOther);
         MotionReport report;
@@ -1042,25 +1054,29 @@ public:
             births.insert(core_.parcels_[i]);
             locations.emplace(core_.parcels_[i].id,i);
         }
+        bool owner_allowed=false,birth_clear=false;
         auto guard=[&](const Parcel& candidate)->bool{
-            if((owner_birth_guard&&!owner_birth_guard(candidate))||
-               !births.clear_for_ellipsoid(candidate)){
-                ++report.birth_blocked;return false;
-            }
-            // A successfully reserved birth receives exactly this ID from
-            // Core. Never insert the proposed temporary ID zero in the
-            // spatial index (that would defeat same-source provenance).
+            owner_allowed=!owner_birth_guard||owner_birth_guard(candidate);
+            birth_clear=owner_allowed&&births.clear_for_ellipsoid(candidate);
+            if(!birth_clear)++report.birth_blocked;
+            return birth_clear;
+        };
+        auto reserve=[&](const Parcel& candidate){
+            // Core invokes this ONLY on the actual EMIT_NEW branch.
+            // No speculative insertion or consumption of the next ID.
             Parcel reserved=candidate;
             reserved.id=core_.next_parcel_id_;
-            locations.emplace(reserved.id,core_.parcels_.size());
+            require(locations.emplace(reserved.id,core_.parcels_.size()).second,
+                    "duplicate birth reservation");
             births.insert(reserved);
-            return true;
         };
         std::set<std::uint64_t> grown_owners;
         auto grow=[&](const Parcel& proposed)
             ->std::optional<std::pair<std::size_t,Parcel>>{
-            if(!stream_growth_enabled_||(owner_birth_guard&&!owner_birth_guard(proposed)))
+            if(!stream_growth_enabled_||!owner_allowed)
                 return std::nullopt;
+            const bool preferred=PreferMicroGrowth&&birth_clear&&proposed.litres<=5;
+            auto same_vec=[](Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;};
             for(const auto& occupant:births.occupants_at(proposed.position_m)){
                 const auto target=locations.find(occupant.id);
                 if(target==locations.end() ||
@@ -1079,6 +1095,24 @@ public:
                        0.96*(equivalent_radius(old.litres)+
                              equivalent_radius(proposed.litres)))
                     continue;
+                if(preferred){
+                    // A new choice must not join an unresolved, relayed or
+                    // differently witnessed body just because it is nearby.
+                    // Preserve the historical fallback's eligibility.
+                    const auto state=states_.find(old.id);
+                    const auto& a=old.emission_witness;
+                    const auto& b=proposed.emission_witness;
+                    if(state==states_.end()||
+                       (state->second.phase!=MotionPhase::Active&&
+                        state->second.phase!=MotionPhase::SettlingCandidate)||
+                       old.relay_hops!=proposed.relay_hops||
+                       a.revision!=b.revision||a.adaptive!=b.adaptive||
+                       !same_vec(a.throat,b.throat)||!same_vec(a.outward,b.outward)||
+                       !same_vec(a.end,b.end)||!same_vec(a.direction,b.direction)||
+                       !same_vec(a.tangent,b.tangent)||
+                       !std::isfinite(old.energy_head_m)||
+                       !std::isfinite(proposed.energy_head_m))continue;
+                }
                 const Litres total=add_exact(old.litres,proposed.litres);
                 if(total>500 || equivalent_radius(total)>0.75)continue;
                 const double old_share=static_cast<double>(old.litres)/
@@ -1098,6 +1132,9 @@ public:
                     std::cbrt(static_cast<double>(total)/
                               static_cast<double>(old.litres));
                 merged.terrain_revision=revision;
+                if(preferred&&merged.position_m.y+
+                   dot(merged.velocity_mps,merged.velocity_mps)/(2.0*gravity_mps2)>
+                       merged.energy_head_m+1e-9)continue;
                 if(body_state(merged,merged.position_m,revision,query,0.005)!=
                    GeometryState::Free)continue;
                 if((owner_birth_guard&&!owner_birth_guard(merged))||
@@ -1114,7 +1151,9 @@ public:
         report.emission=core_.step(dt,revision,query,
             std::function<bool(const Parcel&)>(guard),
             std::function<std::optional<std::pair<std::size_t,Parcel>>(
-                const Parcel&)>(grow));
+                const Parcel&)>(grow),
+            std::function<void(const Parcel&)>(reserve),
+            PreferMicroGrowth&&stream_growth_enabled_);
         for(const auto& p:core_.parcels_){
             auto& state=states_.try_emplace(p.id).first->second;
             // Same physical jet grew; validate its new bottom without
@@ -1130,6 +1169,7 @@ public:
         return report;
     }
 
+public:
     // G21.1-R: move an already owned parcel to a proved exterior crossing.
     // The caller certifies wet contact, physical sill and the exterior route.
     // There is no volume debit, Q limit, new ID or stress multiplier.

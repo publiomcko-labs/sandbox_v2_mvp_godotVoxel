@@ -2,6 +2,11 @@
 #include <cassert>
 #include <iostream>
 using namespace sandbox::rpl;
+// Run the affected RF-FIX-0 safety contract in the existing CI-OPT-2 group.
+// No new workflow or historical qualification campaign.
+#define RF_FIX0_EMBEDDED
+#include "test_rf_fix0.cpp"
+#undef RF_FIX0_EMBEDDED
 int main(){
     Basin b;b.anchor={0,0,0};b.bottom_m=0;b.spacing_m=0.375;b.g20.initialized=true;
     b.geometry.slices.push_back({0.05,7,{{0.0,0.0}}});
@@ -77,6 +82,7 @@ int main(){
     assert(g20_parcel_contact(b,p,0.12,7,floor,&evidence,true,true));
     assert(!g20_parcel_contact(b,p,0.12,8,floor,&evidence,true,true));
     assert(evidence.reason==G20ContactReason::Unknown);
+    rf_fix0_cases();
     std::cout<<"G2F_ADJACENT_PROOF_EQUIVALENCE_PASS opportunities="<<opportunities<<" saved="<<saved<<"\n";
     std::cout<<"G20_3_LOWER_SURFACE_INTAKE_PASS\\n";
 }

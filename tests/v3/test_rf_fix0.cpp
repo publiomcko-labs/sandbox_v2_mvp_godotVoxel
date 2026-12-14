@@ -164,7 +164,7 @@ struct G21RuntimeFixture {
 #endif
 };
 }
-int main(){
+static void rf_fix0_cases(){
     std::cout<<std::unitbuf;G21RuntimeFixture::pose5();
 #ifndef RF_FIX0_BASELINE
     for(bool adaptive:{false,true})for(int rate:{20,40,60})G21RuntimeFixture::exterior(rate,adaptive);
@@ -174,3 +174,7 @@ int main(){
     std::cout<<"RF_FIX0_FOCAL_PASS\n";
 #endif
 }
+
+#ifndef RF_FIX0_EMBEDDED
+int main(){rf_fix0_cases();}
+#endif

@@ -169,6 +169,10 @@ struct StepReport {
     std::size_t parcels_spawned=0,openings_checked=0;
     std::size_t reservoir_ticks=0;
     std::size_t outstanding_parcels=0;
+    // RF-FIX-1: a physically clear birth replaced by a certified micro-grow.
+    // These are actual committed conversions, not rejected birth attempts.
+    Litres preferred_growth_litres=0;
+    std::size_t preferred_growths=0;
 };
 class Core {
     friend class MotionCore; // RPL1 updates parcel kinematics/ownership without exposing mutable owners
@@ -528,7 +532,11 @@ public:
     StepReport step(double dt_s,std::uint64_t terrain_revision,Sampler&& sample,
                     const std::function<bool(const Parcel&)>& birth_guard={},
                     const std::function<std::optional<std::pair<std::size_t,Parcel>>(
-                        const Parcel&)>& stream_grow={}){
+                        const Parcel&)>& stream_grow={},
+                    const std::function<void(const Parcel&)>& birth_reserve={},
+                    bool prefer_micro_growth=false){
+        require(!prefer_micro_growth||(birth_guard&&birth_reserve),
+                "preferred growth requires a read-only birth guard and separate reservation");
         require(std::isfinite(dt_s)&&dt_s>0&&dt_s<=0.25,
                 "invalid RPL0 fixed step");
         rf::Scope rf_emission(rf::Emission);
@@ -655,20 +663,19 @@ public:
                     credit.viable=false;
                     continue;
                 }
-                // RPL3 continuous jet: if a new birth overlaps only a
-                // compatible parcel of the SAME outlet, the motion layer may
-                // certify a larger, SDF-free ellipsoid at their mass-weighted
-                // centroid. This adds the new litres to that EXISTING owner;
-                // no duplicate parcel, hidden debt or fictitious receiver.
+                // RF-FIX-1: Motion supplies a non-reserving admission probe.
+                // A physically clear <=5 L birth may instead grow an existing
+                // certified same-mouth jet. The old obstructed-birth growth
+                // path remains unchanged. Other callers keep the old contract.
+                const bool can_birth=!birth_guard||birth_guard(*proposed);
+                const bool prefer=prefer_micro_growth&&amount<=5&&can_birth;
                 std::optional<std::pair<std::size_t,Parcel>> grown;
-                if(birth_guard && !birth_guard(*proposed)){
-                    if(stream_grow)grown=stream_grow(*proposed);
-                    if(!grown){
-                        if(rf::active())rf::gate(*proposed,o.id,rf::BirthRefused+8,available,0,source.head());
-                        runtime.state=OutletState::Budget;
-                        credit.remaining=0;
-                        continue;
-                    }
+                if(stream_grow&&(!can_birth||prefer))grown=stream_grow(*proposed);
+                if(!can_birth&&!grown){
+                    if(rf::active())rf::gate(*proposed,o.id,rf::BirthRefused+8,available,0,source.head());
+                    runtime.state=OutletState::Budget;
+                    credit.remaining=0;
+                    continue;
                 }
                 const Litres injection=source.kind==ReservoirKind::FixedHead?
                     add_exact(ledger_.at(source.material).injected,amount):0;
@@ -701,7 +708,16 @@ public:
                     rf_tx.p('A',parcels_[index]);
                     out.stream_grown_litres=add_exact(
                         out.stream_grown_litres,amount);
+                    if(prefer){
+                        out.preferred_growth_litres=add_exact(out.preferred_growth_litres,amount);
+                        ++out.preferred_growths;
+                        // Charge the same per-step birth opportunity as before.
+                        // Do not increase the scheduling/spawn budget merely
+                        // because the committed operation used no new ID.
+                        ++spawned;
+                    }
                 }else{
+                    if(birth_reserve)birth_reserve(*proposed);
                     proposed->id=next_parcel_id_;
                     parcels_.push_back(std::move(*proposed));
                     rf_tx.p('A',parcels_.back());
