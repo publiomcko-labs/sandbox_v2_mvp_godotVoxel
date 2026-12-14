@@ -1,5 +1,7 @@
 # RF-FIX-2 — P2.1: custo de refinamento repetido em micro-owners
 
+**Execução publicada:** [Action 49395283071](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49395283071), SHA executado `8781e0aef91ade844ab00a5c72f391cb2dc1204f`, plan152030071931 CPU01 em andamento na última inspeção. Nenhuma aprovação focal/Core ainda. Manifesto local no commit executado; artefatos de Action devem ser verificados pelo digest da API e SHA256SUMS interno. Native/temporais pendentes. RF-FIX-3 bloqueada.
+
 Status: CANDIDATE_PREPARED / FOCAL_PENDING / REAL_TERRAIN_AND_NATIVE_TEMPORAL_PENDING. Autorização d5173b867d29099b40f06070111f99a1fc164211, base RF1 qualificada65d46ba5a17711afdef4beb77dd478cb79e23d91. Nenhuma campanha RF-C123/Human37, requalificação RF1, pin ou RF-FIX-3.
 
 ## Causa e escopo

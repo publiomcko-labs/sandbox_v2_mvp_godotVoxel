@@ -1,5 +1,7 @@
 # Sandbox V3 — retomada do orquestrador/avaliador independente
 
+**Execução publicada:** [Action 49395283071](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49395283071), SHA executado `8781e0aef91ade844ab00a5c72f391cb2dc1204f`, plan152030071931 CPU01 em andamento na última inspeção. Nenhuma aprovação focal/Core ainda. Manifesto local no commit executado; artefatos de Action devem ser verificados pelo digest da API e SHA256SUMS interno. Native/temporais pendentes. RF-FIX-3 bloqueada.
+
 ## Executor — RF-FIX-2/P2.1 candidato e validação focal (2026-12-14)
 
 Autorização d5173b867d29099b40f06070111f99a1fc164211 confirmada; base RF1 qualificada65d46ba5a17711afdef4beb77dd478cb79e23d91. Fonte candidata extensão b6b2597618bdaf6774714239f89bc9ddac68b329 / ativação177a69bc966166396413dd74afc92c92180e2944. [Relatório causal e escopo](diagnostics/G21_RF_FIX2_MICRO_PERSISTENCE.md). RF-C123 registra77 pequenos quietos,56 sem piso,39.35M consultas brutas da coorte. Diagnóstico localizado: refinamentos2/4/8 repetem os mesmos pontos diádicos de um corpo imutável dentro de uma peça. Nova observação local mínimo/UNKNOWN (não cache de veredito) evita apenas consultas redundantes ao cache do tick de micro-owner com contato bloqueado anterior. Nenhuma margem, dinâmica, retenção, absorção, parâmetro hidráulico ou flags alteradas. Não reduz residência/slots por si só; não afirmar que explica toda permanência real, nem economia de consultas SDF brutas.
