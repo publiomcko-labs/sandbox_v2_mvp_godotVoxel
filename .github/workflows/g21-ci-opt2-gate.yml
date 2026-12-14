@@ -67,13 +67,6 @@ jobs:
         if: matrix.entry.compiler == 'msvc'
         with:
           arch: x64
-      - uses: msys2/setup-msys2@v2
-        if: matrix.entry.compiler == 'ucrt64-gcc'
-        with:
-          msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc git
-          update: false
-          path-type: inherit
       - name: Selected MSVC
         if: matrix.entry.compiler == 'msvc'
         env:
@@ -81,14 +74,21 @@ jobs:
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
         run: python scripts/ci-opt2/execute.py
-      - name: Selected UCRT64
+      - name: Selected persistent UCRT64
         if: matrix.entry.compiler == 'ucrt64-gcc'
-        shell: msys2 {0}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
-        run: python scripts/ci-opt2/execute.py
+        run: python scripts/ci-opt2/ucrt64.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 21
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -116,13 +116,6 @@ jobs:
         if: matrix.entry.compiler == 'msvc'
         with:
           arch: x64
-      - uses: msys2/setup-msys2@v2
-        if: matrix.entry.compiler == 'ucrt64-gcc'
-        with:
-          msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc git
-          update: false
-          path-type: inherit
       - name: Selected MSVC
         if: matrix.entry.compiler == 'msvc'
         env:
@@ -130,14 +123,21 @@ jobs:
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
         run: python scripts/ci-opt2/execute.py
-      - name: Selected UCRT64
+      - name: Selected persistent UCRT64
         if: matrix.entry.compiler == 'ucrt64-gcc'
-        shell: msys2 {0}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
-        run: python scripts/ci-opt2/execute.py
+        run: python scripts/ci-opt2/ucrt64.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 21
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -166,13 +166,6 @@ jobs:
         if: matrix.entry.compiler == 'msvc'
         with:
           arch: x64
-      - uses: msys2/setup-msys2@v2
-        if: matrix.entry.compiler == 'ucrt64-gcc'
-        with:
-          msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc git
-          update: false
-          path-type: inherit
       - name: Selected MSVC
         if: matrix.entry.compiler == 'msvc'
         env:
@@ -180,14 +173,21 @@ jobs:
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
         run: python scripts/ci-opt2/execute.py
-      - name: Selected UCRT64
+      - name: Selected persistent UCRT64
         if: matrix.entry.compiler == 'ucrt64-gcc'
-        shell: msys2 {0}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
           CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
-        run: python scripts/ci-opt2/execute.py
+        run: python scripts/ci-opt2/ucrt64.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 21
       - uses: actions/upload-artifact@v4
         if: always()
         with:

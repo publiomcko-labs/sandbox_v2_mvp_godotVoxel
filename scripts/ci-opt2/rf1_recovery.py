@@ -107,6 +107,20 @@ def output_plan():
             f.write(k+"="+json.dumps(v,separators=(",",":"))+"\n"+k+"_count="+str(len(v))+"\n")
         f.write("required=59\nblocked=2\nshadow=false\nrecovery=true\n")
     print("RF1_RECOVERY_PLAN original_required=59 authenticated=14 execute=43 benchmark_blocked=2",flush=True)
+def authenticate_toolchain(a,j,run,e):
+    req(not a["expired"] and a["workflow_run"]["id"]==run["id"],"toolchain artifact origin")
+    raw=gh(f"actions/artifacts/{a['id']}/zip")
+    req(hashlib.sha256(raw).hexdigest()==a["digest"].removeprefix("sha256:"),"toolchain ZIP digest")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        req(set(z.namelist())=={"receipt.json","package-integrity.txt"} and len(z.namelist())==2 and z.testzip() is None,"toolchain members")
+        m=unique_json(z.read("receipt.json"))
+        req(m["result"]=="PASS" and m["network_install"] is False and m["runner"]==j["runner_name"] and m["head"]==run["head_sha"] and m["run"]==str(run["id"]) and m["attempt"]==str(run["run_attempt"]) and m["job_name"]==j["name"],"toolchain receipt binding")
+        from ucrt64 import PINS,PREFIX,REQUIRED,FLAGS
+        req(m["gcc_version"]=="16.2.0" and m["target"]=="x86_64-w64-mingw32" and set(m["packages"])=={PREFIX+x for x in REQUIRED} and all(m["packages"][PREFIX+k]==v for k,v in PINS.items()),"toolchain version")
+        req(m["probe"]["result"]=="PASS" and m["probe"]["flags"]==FLAGS and hashlib.sha256(z.read("package-integrity.txt")).hexdigest()==m["integrity_sha256"],"toolchain integrity/probe")
+        req(any(s["name"]=="Selected persistent UCRT64" and s["conclusion"]=="success" for s in j["steps"]),"persistent compile step not successful")
+    return {"artifact":a["id"],"digest":a["digest"],"root":m["root"],"runner":m["runner"],"version":m["gcc_version"],"duration_s":m["duration_s"],"files":m["files"],"packages":m["packages"]}
+
 def consume():
     plan,remaining,accepted=prepare()
     rid=int(os.environ["GITHUB_RUN_ID"]);attempt=int(os.environ["GITHUB_RUN_ATTEMPT"])
@@ -121,6 +135,10 @@ def consume():
             if len(j)!=1 or len(a)!=1 or j[0]["conclusion"]!="success":
                 missing.append(e["id"]);continue
             q=authenticate_current(gh(f"actions/artifacts/{a[0]['id']}/zip"),a[0],j[0],run,e,WORKFLOW)
+            if e["compiler"]=="ucrt64-gcc":
+                t=[x for x in arts if x["name"]==f"ci-opt2-toolchain-{e['id']}-{attempt}" and not x["expired"]]
+                req(len(t)==1,"missing/ambiguous persistent toolchain receipt")
+                q["toolchain"]=authenticate_toolchain(t[0],j[0],run,e)
             q["scope"]="RECOVERY_EXECUTION";new.append(q)
     cases=[c["case"] for q in accepted+new for c in q["cases"]]
     expected={case_id(x) for v in plan["routing"].values() for e in v for x in e["cases"]}
