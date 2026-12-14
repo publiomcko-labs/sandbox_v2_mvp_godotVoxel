@@ -1,25 +1,21 @@
 name: CI-OPT-2 focal contracts (shadow only)
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths:
-      - 'scripts/ci-opt2/**'
-      - '.github/workflows/g21-ci-opt2-contract.yml'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   contracts:
-    runs-on: ubuntu-latest
+    runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Focal selector and receipt contracts
-        run: python3 scripts/ci-opt2/contracts.py
+        run: python scripts/ci-opt2/contracts.py
       - name: Historical exact-SHA plans (no regression execution)
+        shell: bash
         run: |
           mkdir -p evidence-ci-opt2
           python3 scripts/ci-opt2/plan.py 3f631a09020f3cae1b0edd29cb64d50e390a18d4 3aa830a58247a9605bf3e06786794b2f52025b9c --out evidence-ci-opt2/rfc123.json
