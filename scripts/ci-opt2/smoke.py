@@ -5,7 +5,7 @@ from plan import digest,Snapshot
 from reuse import unique_json
 def require(c,m):
     if not c:raise RuntimeError(m)
-def gh(p):return subprocess.check_output(["gh","api","repos/"+os.environ["GITHUB_REPOSITORY"]+"/"+p],timeout=60)
+from rest import gh
 def api(p):return json.loads(gh(p))
 def entries():
     s=Snapshot(os.environ["GITHUB_SHA"])
@@ -28,7 +28,7 @@ def producer(lane):
     require(os.environ.get("COMPUTERNAME","").upper()=="DESKTOP-SAFGO15","unexpected host")
     info={"lane":lane,"runner":name,"host":os.environ["COMPUTERNAME"],"account":subprocess.check_output(["whoami"],text=True).strip(),
           "temp":os.environ["RUNNER_TEMP"],"workspace":os.environ["GITHUB_WORKSPACE"],"start":start}
-    for cmd in (["git","--version"],["gh","--version"],[sys.executable,"--version"],["g++","--version"] if lane=="gcc" else ["cl"]):
+    for cmd in (["git","--version"],[sys.executable,"--version"],["g++","--version"] if lane=="gcc" else ["cl"]):
         p=subprocess.run(cmd,capture_output=True,text=True,errors="replace",timeout=30)
         print("TOOL",cmd[0],(p.stdout+p.stderr).strip().splitlines()[:3],flush=True)
         if cmd[0]!="cl":require(p.returncode==0,"tool unavailable")

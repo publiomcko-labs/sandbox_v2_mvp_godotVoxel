@@ -20,10 +20,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Verify installed Python and GitHub CLI
-        run: |
-          python --version
-          gh --version
+      - name: Resolve Python without changing Windows policy
+        run: ./scripts/ci-opt2/bootstrap.ps1
       - uses: ilammy/msvc-dev-cmd@v1
         if: matrix.lane != 'gcc'
         with:
@@ -62,10 +60,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Verify installed Python and GitHub CLI
-        run: |
-          python --version
-          gh --version
+      - name: Resolve Python without changing Windows policy
+        run: ./scripts/ci-opt2/bootstrap.ps1
       - env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/ci-opt2/smoke.py consume

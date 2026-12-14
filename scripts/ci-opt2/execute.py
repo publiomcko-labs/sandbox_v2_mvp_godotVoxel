@@ -11,7 +11,7 @@ if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workf
     raise RuntimeError("unapproved execution workflow")
 def require(c,m):
     if not c:raise RuntimeError(m)
-def gh(p):return subprocess.check_output(["gh","api","repos/"+REPO+"/"+p],timeout=90)
+from rest import gh
 def api(p):return json.loads(gh(p))
 def hashfile(p):
     h=hashlib.sha256()
