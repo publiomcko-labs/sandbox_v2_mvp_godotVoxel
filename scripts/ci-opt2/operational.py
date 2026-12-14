@@ -8,7 +8,7 @@ SOURCE="068bb5d55dd29fe7489de0c6dfa09ffe4ada1714"
 REVIEW="914fe89da9229986440314e957c0651c4dd60cbd"
 ROOT=Path(__file__).resolve().parent
 ACTIVATED_POLICY = 'be7830d6c678761233915d7bfa18f8e4b25928db'
-RF1_EXTENSION = 'e72f37bf2968982526dfaccb759a63f3e6609f62'
+RF1_EXTENSION = None
 HISTORICAL={
   49262792503: {"workflow":".github/workflows/g21-relay-core.yml",
                 "jobs":{"causal-gcc":151560779466,"causal-msvc":151560780055,"gcc":151574147830,"msvc":151574147881,"capacity-differential":151574147918,"integrated-differential":151574147866,"previous-support":151574147944}},
@@ -28,7 +28,7 @@ def req(c,m):
 def api(p):return json.loads(gh(p))
 def ancestor(a,b):return subprocess.run([os.environ.get("CI_OPT2_GIT","git"),"merge-base","--is-ancestor",a,b],capture_output=True).returncode==0
 RF1_SOURCE="ae87e7dcccd9db7ba50242e9d234e7f2f6affc6a"
-RF1_EXTENSION_PATHS=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml","scripts/ci-opt2/execute.py","scripts/ci-opt2/operational.py","scripts/ci-opt2/rf1_recovery.py","scripts/ci-opt2/ucrt64.py","scripts/ci-opt2/rest.py","scripts/ci-opt2/rf1_r3_contracts.py","scripts/ci-opt2/rf1_r4_equivalence.py",".github/workflows/g21-ci-opt2-gate.yml"])
+RF1_EXTENSION_PATHS=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml","scripts/ci-opt2/execute.py","scripts/ci-opt2/operational.py","scripts/ci-opt2/rf1_recovery.py","scripts/ci-opt2/ucrt64.py","scripts/ci-opt2/rest.py","scripts/ci-opt2/rf1_r3_contracts.py","scripts/ci-opt2/rf1_r4_equivalence.py","scripts/ci-opt2/rf1_native_only.py",".github/workflows/g21-ci-opt2-gate.yml"])
 RF1_LEGACY=set([".github/workflows/rpl0-core.yml",".github/workflows/rpl1-core.yml",".github/workflows/rpl3-r14-channel-motion.yml",".github/workflows/rpl3-g20-virtual-flow.yml",".github/workflows/g21-r9g-g2a-certified-sweep.yml"])
 def documentation(p):
     return p.startswith("docs/") and p.endswith((".md",".json"))

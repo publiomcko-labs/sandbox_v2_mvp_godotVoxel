@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          python scripts/ci-opt2/rf1_recovery.py plan
+          python scripts/ci-opt2/rf1_native_only.py plan
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -209,7 +209,7 @@ jobs:
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci-opt2/rf1_recovery.py consume
+        run: python scripts/ci-opt2/rf1_native_only.py consume
       - uses: actions/upload-artifact@v4
         if: always() && needs.plan.outputs.shadow == 'false'
         with:
@@ -221,7 +221,7 @@ jobs:
   rf1-native:
     # Exact RF1 functional coverage only; two timing cases remain blocked.
     needs: [plan, disposition]
-    if: ${{ needs.plan.outputs.recovery == 'true' && needs.disposition.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.recovery == 'true' && needs.disposition.result == 'success' }}
     uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
     with:
       approved: true
