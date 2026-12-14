@@ -1,0 +1,260 @@
+name: CI-OPT-2 selective CPU execution candidate
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Exact previously evaluated base SHA
+        required: true
+        type: string
+      execute:
+        description: Explicit authorization (false = plan only)
+        type: boolean
+        default: false
+      checkpoint:
+        description: Require full inventory
+        type: boolean
+        default: false
+      cpu_runner_label:
+        description: Explicitly approved sandbox-v3-cpu pool (blank blocks local cases)
+        type: string
+        default: ''
+      reuse_pins:
+        description: Independently pinned prior receipts as JSON array
+        type: string
+        default: '[]'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ci-opt2-${{ github.sha }}-${{ inputs.base }}-${{ inputs.checkpoint }}-${{ inputs.execute }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/exp/v3-reservoir-parcels'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      causal: ${{ steps.route.outputs.causal }}
+      causal_count: ${{ steps.route.outputs.causal_count }}
+      long: ${{ steps.route.outputs.long }}
+      long_count: ${{ steps.route.outputs.long_count }}
+      structural: ${{ steps.route.outputs.structural }}
+      structural_count: ${{ steps.route.outputs.structural_count }}
+      blocked: ${{ steps.route.outputs.blocked }}
+      required: ${{ steps.route.outputs.required }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - run: python3 scripts/ci-opt2/contracts.py
+      - id: route
+        env:
+          BASE: ${{ inputs.base }}
+          CHECKPOINT: ${{ inputs.checkpoint }}
+          CPU_LABEL: ${{ inputs.cpu_runner_label }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-opt2-plan
+          extra=()
+          if [ "$CHECKPOINT" = true ]; then extra+=(--checkpoint); fi
+          python3 scripts/ci-opt2/routing.py "$BASE" "$GITHUB_SHA" --label "$CPU_LABEL" "${extra[@]}" --out ci-opt2-plan/plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-opt2-plan
+          path: ci-opt2-plan/
+          retention-days: 21
+  causal:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: plan
+    if: ${{ inputs.execute && needs.plan.outputs.causal_count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.causal) }}
+    runs-on: ${{ matrix.entry.runner }}
+    timeout-minutes: 70
+    steps:
+      - name: Refuse GPU assignment before checkout
+        shell: pwsh
+        run: if ($env:RUNNER_NAME -eq 'DESKTOP-SAFGO15') { throw 'GPU reserved for Native/collection' }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC cases
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64 GCC cases
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}
+          path: ci-opt2-evidence/
+          if-no-files-found: warn
+          retention-days: 21
+  structural:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: plan
+    if: ${{ inputs.execute && needs.plan.outputs.structural_count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.structural) }}
+    runs-on: ${{ matrix.entry.runner }}
+    timeout-minutes: 70
+    steps:
+      - name: Refuse GPU assignment before checkout
+        shell: pwsh
+        run: if ($env:RUNNER_NAME -eq 'DESKTOP-SAFGO15') { throw 'GPU reserved for Native/collection' }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC cases
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64 GCC cases
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}
+          path: ci-opt2-evidence/
+          if-no-files-found: warn
+          retention-days: 21
+  long:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan, causal]
+    if: ${{ always() && inputs.execute && needs.plan.result == 'success' && needs.plan.outputs.blocked == '0' && needs.plan.outputs.long_count != '0' && (needs.causal.result == 'success' || (needs.causal.result == 'skipped' && needs.plan.outputs.causal_count == '0')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.long) }}
+    runs-on: ${{ matrix.entry.runner }}
+    timeout-minutes: 70
+    steps:
+      - name: Refuse GPU assignment before checkout
+        shell: pwsh
+        run: if ($env:RUNNER_NAME -eq 'DESKTOP-SAFGO15') { throw 'GPU reserved for Native/collection' }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+        with:
+          arch: x64
+      - uses: msys2/setup-msys2@v2
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc git
+          update: false
+          path-type: inherit
+      - name: Selected MSVC cases
+        if: matrix.entry.compiler == 'msvc'
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - name: Selected UCRT64 GCC cases
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        shell: msys2 {0}
+        env:
+          CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+          CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+          CI_OPT2_REUSE_PINS: ${{ inputs.reuse_pins }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci-opt2/execute.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}
+          path: ci-opt2-evidence/
+          if-no-files-found: warn
+          retention-days: 21
+  disposition:
+    needs: [plan, causal, structural, long]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Preserve required or blocked state
+        env:
+          EXECUTE: ${{ inputs.execute }}
+          REQUIRED: ${{ needs.plan.outputs.required }}
+          BLOCKED: ${{ needs.plan.outputs.blocked }}
+          PLAN: ${{ needs.plan.result }}
+          CAUSAL: ${{ needs.causal.result }}
+          STRUCTURAL: ${{ needs.structural.result }}
+          LONG: ${{ needs.long.result }}
+          CAUSAL_COUNT: ${{ needs.plan.outputs.causal_count }}
+          STRUCTURAL_COUNT: ${{ needs.plan.outputs.structural_count }}
+          LONG_COUNT: ${{ needs.plan.outputs.long_count }}
+        run: |
+          set -euo pipefail
+          test "$PLAN" = success
+          if [ "$EXECUTE" != true ]; then echo CI_OPT2_PLAN_ONLY_NOT_EVALUATED; exit 0; fi
+          test "$BLOCKED" = 0
+          for pair in "$CAUSAL_COUNT:$CAUSAL" "$STRUCTURAL_COUNT:$STRUCTURAL" "$LONG_COUNT:$LONG"; do
+            case "$pair" in 0:skipped|0:success|*:success) ;; *) exit 1 ;; esac
+          done
+          if [ "$REQUIRED" = 0 ]; then echo CI_OPT2_NOT_AFFECTED_NOT_A_PASS; else echo CI_OPT2_SELECTED_CASES_EXECUTED_OR_AUTHENTICATED; fi

@@ -25,6 +25,10 @@ jobs:
           python3 scripts/ci-opt2/plan.py 3f631a09020f3cae1b0edd29cb64d50e390a18d4 3aa830a58247a9605bf3e06786794b2f52025b9c --out evidence-ci-opt2/rfc123.json
           python3 scripts/ci-opt2/plan.py 42f761a7c3f5a2a03ba3539f04dbd7e8ce05e809 068bb5d55dd29fe7489de0c6dfa09ffe4ada1714 --out evidence-ci-opt2/rf-fix0.json
           python3 scripts/ci-opt2/plan.py 21d5210fae92bd32e38b3db8fefa987f8ad0aa76 8c02fa62ecb46b6a9968b5225a2d4a1c1e88d512 --out evidence-ci-opt2/recovery.json
+      - name: Reauthenticate historical RF-FIX0 receipts (no replay)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-opt2/historical.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

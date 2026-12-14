@@ -83,4 +83,16 @@ def selector_tests():
         finally:os.chdir(cwd)
 
 if __name__=="__main__":
-    receipt_tests();selector_tests();print("CI_OPT2_FOCAL_CONTRACTS_PASS")
+    receipt_tests();selector_tests()
+    from routing import route
+    from plan import INV,source
+    rows=[{"group":g["id"],"test":source(t),"disposition":"REQUIRED_EXECUTION",
+           "identity":{"compiler":g["compiler"]}} for g in INV["groups"] for t in g["tests"]]
+    stages,blocked=route({"cases":rows})
+    check(len(blocked)==58 and sum(len(e["cases"]) for v in stages.values() for e in v)==3,"hosted route limited to observed portable cases")
+    stages,blocked=route({"cases":rows},"sandbox-v3-cpu")
+    check(len(blocked)==2 and sum(len(e["cases"]) for v in stages.values() for e in v)==59,"benchmarks require qualified host-wide exclusion")
+    try:route({"cases":rows},"interactive-gpu")
+    except ValueError:pass
+    else:raise AssertionError("GPU label admitted")
+    print("CI_OPT2_FOCAL_CONTRACTS_PASS")
