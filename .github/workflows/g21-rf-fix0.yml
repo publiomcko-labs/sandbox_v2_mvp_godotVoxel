@@ -1,0 +1,73 @@
+name: RF-FIX-0 causal pre-debit guard (R1)
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths: ['.github/workflows/g21-rf-fix0.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  focal:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 42f761a7c3f5a2a03ba3539f04dbd7e8ce05e809
+          path: rf-fix0-base
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RF_C123_TRACE_PATH
+          mkdir -p evidence
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -DRF_FIX0_BASELINE -I rf-fix0-base/native/src tests/v3/test_rf_fix0.cpp -o /tmp/rf0-before
+          /tmp/rf0-before | tee evidence/before.txt
+          for test in test_rf_fix0 test_g21_r7_adaptive_emission test_g21_r9e_recovered_downstream test_rpl2_basins test_g21_relay; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src tests/v3/$test.cpp -o /tmp/rf0-test
+            /tmp/rf0-test | tee evidence/$test.txt
+          done
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Remove-Item Env:RF_C123_TRACE_PATH -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /bigobj /DRF_FIX0_BASELINE /I rf-fix0-base/native/src tests/v3/test_rf_fix0.cpp /Fe:rf0-before.exe
+          if($LASTEXITCODE -ne 0){throw 'Baseline compile failed'}
+          & ./rf0-before.exe | Tee-Object evidence/before.txt
+          if($LASTEXITCODE -ne 0){throw 'Baseline repro failed'}
+          foreach($test in @('test_rf_fix0','test_g21_r7_adaptive_emission','test_g21_r9e_recovered_downstream','test_rpl2_basins','test_g21_relay')){
+            cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /bigobj /I native/src "tests/v3/$test.cpp" /Fe:rf0-test.exe
+            if($LASTEXITCODE -ne 0){throw "Compile failed: $test"}
+            & ./rf0-test.exe | Tee-Object "evidence/$test.txt"
+            if($LASTEXITCODE -ne 0){throw "Focal regression failed: $test"}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rf-fix0-core-${{ matrix.os }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 21
+  native:
+    needs: focal
+    uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
+    with:
+      approved: true
+      stage: build_and_parser
+      artifact: '16677288102'
+      run: '49117660606'
+      publisher: f878828d3d50705c62068fe890cce45df3b4729b
+      digest: e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1

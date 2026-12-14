@@ -1898,16 +1898,51 @@ public:
         const double physical_interface_ms=std::chrono::duration<double,std::milli>(
             Clock::now()-physical_interface_started).count();
         g21_refresh_adaptive_emission(revision,sample);
+        // RF-FIX-0: the same pre-debit authority is used for a new body
+        // and the proposed combined jet. Core/Motion retain their existing
+        // SDF, occupancy, energy and accounting guards and their order.
+        // Route residence is checked once per mouth in this emission turn,
+        // never persisted across ticks/revisions or owner generations.
+        std::map<Id,GeometryState> rf0_routes;
+        std::map<Id,RF0BirthVerdict> rf0_deferred;
         result.motion=motion_.step(dt,revision,sample,[&](const Parcel& p){
-            if(!p.emission_witness.adaptive)return true;
-            const auto& opening=core_.opening(p.source_opening).geometry;
-            const auto owner=basins_.find(opening.source);
-            if(owner==basins_.end()||dirty_basins_.contains(owner->first)||
-               owner->second.revision!=revision||!owner->second.g21_full_storage_reserved)return false;
-            const double head=core_.reservoir(owner->first).head();
-            return p.position_m.y<=head+1e-9&&
-                !g21_birth_overlaps_wet(owner->second,p,head);
+            const auto verdict=rf0_birth_verdict(p,revision,sample,rf0_routes);
+            if(verdict==RF0BirthVerdict::Allowed)return true;
+            // A failed enlargement must not close a mouth whose smaller
+            // exterior birth remains valid. Only a bad minimum proposed
+            // body justifies recertifying the pose; do not change quantum.
+            if(p.id==0){
+                const auto& o=core_.opening(p.source_opening).geometry;
+                if(verdict==RF0BirthVerdict::Internal){
+                    const auto found=basins_.find(o.source);
+                    if(found!=basins_.end()){
+                        const double head=core_.reservoir(o.source).head();
+                        const auto minimum=Core::preview_birth(o,1,head,revision);
+                        if(rf0_body_verdict(found->second,minimum,head,revision,sample)==
+                           RF0BirthVerdict::Internal)
+                            rf0_deferred[o.id]=verdict;
+                    }
+                }else if(verdict==RF0BirthVerdict::Pending||verdict==RF0BirthVerdict::RouteSolid)
+                    rf0_deferred[o.id]=verdict;
+            }
+            return false;
         },free_sweep);
+        // Core uses Budget for a denied birth/grow. Publish the specific
+        // physical refusal only AFTER its transaction loop has finished.
+        // No fictitious debit, return receipt, or discarded owned water.
+        for(const auto& [id,verdict]:rf0_deferred){
+            if(verdict==RF0BirthVerdict::Internal){
+                r14_uncrossed_invalid_.insert(id);
+                core_.close_opening(id,"RF_FIX0_INTERNAL_BIRTH");
+                ++survey_reasons_["rf_fix0_internal_birth_prevented:"+id];
+            }else if(verdict==RF0BirthVerdict::Pending){
+                core_.suspend_opening_unknown(id);
+                ++survey_reasons_["rf_fix0_birth_proof_pending:"+id];
+            }else{
+                core_.close_opening(id,"RF_FIX0_ROUTE_SOLID");
+                ++survey_reasons_["rf_fix0_birth_route_solid:"+id];
+            }
+        }
         // A different outlet may have lowered a receiving head this tick.
         g21_refresh_conditional_sills(revision,sample);
         const auto motion_done=Clock::now();
@@ -7338,6 +7373,100 @@ private:
         }
         return false;
     }
+    // RF-FIX-0: distinguish a currently internal body from an unavailable
+    // certificate or a solid exterior route. Never infer departure merely
+    // from a SDF-free centre, a crest direction or a bounding rectangle.
+    enum class RF0BirthVerdict {Allowed,Internal,Pending,RouteSolid,AboveHead};
+    template<class Sampler>
+    static RF0BirthVerdict rf0_body_verdict(const Basin& b,const Parcel& p,
+            double head,std::uint64_t rev,Sampler&& sample){
+        if(!std::isfinite(head)||!p.position_m.finite()||!p.half_axes_m.finite()||
+           p.half_axes_m.x<=0||p.half_axes_m.y<=0||p.half_axes_m.z<=0||
+           !b.geometry.certified()||b.connected_index.empty()||
+           !std::isfinite(b.spacing_m)||b.spacing_m<=0||b.revision!=rev)
+            return RF0BirthVerdict::Pending;
+        if(p.emission_witness.adaptive&&p.position_m.y>head+1e-9)
+            return RF0BirthVerdict::AboveHead;
+        // The existing conservative body-vs-wet-prism test reads the
+        // current indexed slices and the actual head, not a dry AABB.
+        if(g21_birth_overlaps_wet(b,p,head))return RF0BirthVerdict::Internal;
+        // The intake contract can accept a lower flank just outside the
+        // occupied prism. Reject precisely an immediately reabsorbable
+        // un-crossed birth, without forbidding valid upstream throats.
+        if(inside_connected(b,p.position_m,.8)){
+            G20ContactEvidence evidence;
+            if(g20_parcel_contact(b,p,head,rev,sample,&evidence))
+                return RF0BirthVerdict::Internal;
+            if(evidence.reason==G20ContactReason::Unknown)
+                return RF0BirthVerdict::Pending;
+        }
+        return RF0BirthVerdict::Allowed;
+    }
+    template<class Sampler>
+    RF0BirthVerdict rf0_birth_verdict(const Parcel& p,std::uint64_t rev,
+            Sampler&& sample,std::map<Id,GeometryState>& routes)const{
+        const auto& o=core_.opening(p.source_opening).geometry;
+        const auto owner=basins_.find(o.source);
+        // Primary shoreline and standalone finite/fixed-head sources
+        // retain their pre-existing Core certificates. This focal fixes
+        // installed G20 connected-domain mouths, not legacy RPL0 policies.
+        if(owner==basins_.end()||!owner->second.g20.initialized)
+            return p.emission_witness.adaptive?RF0BirthVerdict::Pending:RF0BirthVerdict::Allowed;
+        const auto& b=owner->second;
+        const auto& source=core_.reservoir(o.source);
+        if(dirty_basins_.contains(b.id)||b.revision!=rev||source.terrain_revision!=rev||
+           o.terrain_revision!=rev||p.terrain_revision!=rev||
+           !o.wet_connection_certified||!o.particle_route_certified||
+           source.material!=p.material||
+           (p.emission_witness.adaptive&&!b.g21_full_storage_reserved))
+            return RF0BirthVerdict::Pending;
+        const auto& w=p.emission_witness;
+        const auto& current=o.emission_witness;
+        const auto path=spill_outlet_paths_.find(o.id);
+        if(!w.version||w.version!=current.version||w.revision!=rev||
+           current.revision!=rev||w.adaptive!=current.adaptive||
+           path==spill_outlet_paths_.end()||path->second.size()<2||
+           path->second.size()>8192)return RF0BirthVerdict::Pending;
+        const auto direction=g21_exterior_direction(path->second);
+        const auto& end=path->second.back();
+        const Vec3 terminal{end[0],end[1],end[2]};
+        const auto equal=[](Vec3 a,Vec3 z){return a.finite()&&z.finite()&&(a-z).norm()<=1e-8;};
+        if(!direction||!equal(w.throat,o.throat)||!equal(w.outward,normalized_or(o.outward))||
+           !equal(w.end,terminal)||!equal(w.direction,direction->outward)||
+           !equal(w.tangent,direction->tangent))
+            return RF0BirthVerdict::Pending;
+        const double head=source.head();
+        const auto body=rf0_body_verdict(b,p,head,rev,sample);
+        if(body!=RF0BirthVerdict::Allowed)return body;
+        // The path was physically surveyed and the section certified on
+        // publication. Recheck its actual 3D witness for current residency
+        // and solid samples, not a flattened path at the new mouth height.
+        // This does not assert the parcel has crossed or reached a receiver.
+        // A path whose terminal is now in the same wet component is no
+        // exterior authority, even when the proposed birth itself is dry.
+        if(g21_section_band(b,terminal,head))return RF0BirthVerdict::RouteSolid;
+        auto [it,fresh]=routes.try_emplace(o.id,GeometryState::Free);
+        if(fresh){
+            const auto& chain=path->second;
+            for(std::size_t k=1;k<chain.size()&&it->second==GeometryState::Free;++k){
+                const Vec3 a{chain[k-1][0],chain[k-1][1],chain[k-1][2]};
+                const Vec3 z{chain[k][0],chain[k][1],chain[k][2]};
+                const double length=(z-a).norm();
+                if(!a.finite()||!z.finite()||!std::isfinite(length)||length>5.0){
+                    it->second=GeometryState::Solid;break;
+                }
+                const int count=std::max(1,static_cast<int>(std::ceil(length/.0625)));
+                for(int j=0;j<=count;++j){
+                    it->second=known_clear(a+(z-a)*(static_cast<double>(j)/count),
+                        r14::g20_cut_margin,rev,sample);
+                    if(it->second!=GeometryState::Free)break;
+                }
+            }
+        }
+        return it->second==GeometryState::Free?RF0BirthVerdict::Allowed:
+            it->second==GeometryState::Unknown?RF0BirthVerdict::Pending:RF0BirthVerdict::RouteSolid;
+    }
+
     // Only a bounded, contiguous suffix of the existing physical path is
     // searched. The upstream approach remains inside the current wet
     // certificate and SDF-known; no relocation to a remote path endpoint.
@@ -7786,7 +7915,8 @@ private:
                     core_.close_opening(mouth_id,"ADAPTIVE_POSE_INTERNALIZED");
                 }else if(internal&&stored.seal_reason!="INTERNAL_REABSORPTION"&&
                          stored.seal_reason!="INTERNAL_RELAY_RETURN"&&
-                         stored.seal_reason!="ADAPTIVE_POSE_INTERNALIZED")continue;
+                         stored.seal_reason!="ADAPTIVE_POSE_INTERNALIZED"&&
+                         stored.seal_reason!="RF_FIX0_INTERNAL_BIRTH")continue;
                 const auto path=spill_outlet_paths_.find(mouth_id);
                 if(path==spill_outlet_paths_.end())continue;
                 auto& stamp=g21_adaptive_retry_[mouth_id];
@@ -8108,6 +8238,13 @@ private:
                    stored.state!=OutletState::Sealed){
                     // Edit was geographically remote: local certificate
                     // remained unmodified. No full flood/reprobe required.
+                    // Remote edit already proved disjoint from this owner
+                    // AND all its routes. Rebind only the current published
+                    // pose; in-flight immutable witnesses stay unchanged.
+                    if(opening.emission_witness.version&&
+                       opening.emission_witness.revision==opening.terrain_revision&&
+                       basin.revision==revision&&opening.particle_route_certified)
+                        opening.emission_witness.revision=revision;
                     opening.terrain_revision=revision;
                     core_.recertify_opening(std::move(opening));
                     continue;
@@ -8121,6 +8258,10 @@ private:
                     proof=certify_line(opening.throat,opening.exit,
                                        revision,sample);
                 if(proof==GeometryState::Free){
+                    if(opening.emission_witness.version&&basin.revision==revision&&
+                       opening.particle_route_certified&&
+                       opening.emission_witness.revision==opening.terrain_revision)
+                        opening.emission_witness.revision=revision;
                     opening.terrain_revision=revision;
                     core_.recertify_opening(std::move(opening));
                 }else if(proof==GeometryState::Unknown){
