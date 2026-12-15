@@ -1,0 +1,11 @@
+{
+  "authorization": "4f0b615798536c2512704764414bf833d991b77b",
+  "prepared": "b7181fb40258742e232aa04591d55878fc56f112",
+  "build": 16901219122,
+  "parser": 16902761680,
+  "support": 16906507849,
+  "scope": "one isolated diagnostic TU compile/link; direct producer and actual rpl2_step; read-only production cache",
+  "production_builds": 0,
+  "regressions": 0,
+  "benchmarks": 0
+}
