@@ -1,0 +1,30 @@
+{
+  "status": "PENDING_VALIDATION",
+  "authorization": "ed0021f880406dc5dfb0bdb35f8089de0cc69c1c",
+  "contract": "27353b624e4ad1ec087281166cf1f40b8f2eddb7",
+  "candidate": "aca937b6a621e8a095f7c8a5bb53471c2d40375d",
+  "producer": "ccc8caa0cece350f23542722d54cfb31249f449a",
+  "run": 49610281665,
+  "plan_job": 152777388925,
+  "artifacts": [],
+  "historical_diagnostic": {
+    "run": 49601161304,
+    "artifact": 16910300108,
+    "sha256": "0bb0ee51d148fc05e46ca8425f74e48aa1e50beaf52e512b416c234befc052ae",
+    "manifest_sha256": "e58977145ee805ea61f5d77caec228b30a68cc357bd691fb34a9b9d82fa68744"
+  },
+  "legacy_unrequested": [
+    {
+      "run": 49610281619,
+      "status": "plan_in_progress"
+    },
+    {
+      "run": 49610281596,
+      "status": "failure_logs_unavailable"
+    }
+  ],
+  "regression_execution_authorized": false,
+  "native_authorized": false,
+  "benchmark_authorized": false,
+  "next_stage_authorized": false
+}
