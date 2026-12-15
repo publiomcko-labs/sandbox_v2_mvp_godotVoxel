@@ -1,0 +1,38 @@
+name: RF2.2-B MSVC-only fixture recovery
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22B_MSVC_RECOVERY_REQUEST.json'
+permissions:
+  contents: read
+concurrency:
+  group: rf22b-implementation-focals
+  cancel-in-progress: false
+jobs:
+  msvc:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Recover only MSVC
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22b_msvc_recovery.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22b-recovery-evidence/*/SHA256SUMS') != ''
+        with:
+          name: rf22b-msvc-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf22b-recovery-evidence/msvc-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 90
