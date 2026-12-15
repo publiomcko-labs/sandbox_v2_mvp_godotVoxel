@@ -1,6 +1,6 @@
 {
   "authorization": "4f0b615798536c2512704764414bf833d991b77b",
-  "prepared": "521b1eb9bf2946041fa638757b290e5ba39fc1a2",
+  "prepared": "90d2ea79008cab75aaefb0ff3641077f938f7477",
   "build_run": 49584005067,
   "build_head": "78d3e9372cd364ea33a599c19a96bf0d332c20b6",
   "build": {
@@ -11,5 +11,7 @@
     "artifact": 16902761680,
     "digest": "70a865bf9639ea834f91f4ade3168a6ee289854e514222e09806fe02d4719c23"
   },
-  "scope": "native_support_recovery_only"
+  "scope": "native_support_recovery_only",
+  "retry": 1,
+  "failed_infrastructure": 49596285267
 }
