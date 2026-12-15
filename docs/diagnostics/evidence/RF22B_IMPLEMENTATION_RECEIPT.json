@@ -1,22 +1,79 @@
 {
-  "status": "PENDING_VALIDATION",
+  "status": "RF22B_FOCAL_DIFFERENTIAL_PASS_AWAITING_INDEPENDENT_EVALUATION",
   "authorization": "ed0021f880406dc5dfb0bdb35f8089de0cc69c1c",
   "contract": "27353b624e4ad1ec087281166cf1f40b8f2eddb7",
   "candidate": "aca937b6a621e8a095f7c8a5bb53471c2d40375d",
   "producer": "ccc8caa0cece350f23542722d54cfb31249f449a",
   "run": 49610281665,
-  "plan_job": 152777388925,
-  "artifacts": [],
+  "artifacts": [
+    {
+      "id": 16914480666,
+      "job": 152777388925,
+      "status": "PASS",
+      "sha256": "7e868e32b8ba25f46f098a14a90ba86178afe646ea0fe1693ea52c22748f2b62",
+      "manifest_sha256": "52395c1fff1ac1d8fc882e840e7a3a2ce95657a9dd6cff3a12e68a49c8360908",
+      "members": 2
+    },
+    {
+      "id": 16914590844,
+      "job": 152778235747,
+      "status": "PASS",
+      "sha256": "4fe0910d470dad4a989d18cbbabc1cd6ff0ede0e42c90a090acd7b0a9f7d9010",
+      "manifest_sha256": "29c91b25e089f6c13b7810d0a9b65a7161f355ed7bdfd8bede496d9b76f815e4",
+      "members": 10
+    },
+    {
+      "id": 16913987482,
+      "job": 152778235631,
+      "status": "FAIL_BASELINE_COMPILE_C4459",
+      "sha256": "888ba1550b72fdaa07dd28c9c9ae97b02083b1eec0efdd81276d0d8546778007",
+      "manifest_sha256": "e477b5895d7e0330275672e4267316902590fe61c382aab39c7aded0cb768fa9",
+      "members": 6
+    },
+    {
+      "id": 16915010211,
+      "job": 152780163856,
+      "status": "PASS",
+      "sha256": "ee6c45a5748af0a980510c0fc50a178449ec6216754bb34c004d72d8864eb5d3",
+      "manifest_sha256": "a74181f96b26a0d2f5cb11f1fa234fbfe621801b8eddde6642a3661af6de1a75",
+      "members": 10
+    }
+  ],
+  "authentication": "ZIP_SHA256_CRC_UNIQUE_MEMBERS_FULL_MANIFEST_VERIFIED_BY_EXECUTOR",
+  "plan": {
+    "required": 53,
+    "not_affected": 8,
+    "extra_review": 4,
+    "sha256": "62f500d4c6030c115d941fcd020fab7ae776c0489e2d381935f4d50126192689"
+  },
+  "gcc": {
+    "physical_rows_equal": 47,
+    "first_baseline": -1,
+    "first_candidate": 40,
+    "proofs": 45,
+    "local_samples": 270,
+    "ledger": "exact"
+  },
+  "recovery": {
+    "preparation": "b7167b1437d0835bc5808fd7be5bff0f168cb6b6",
+    "producer": "7db14095309ccd11360649460b6223da736b1d73",
+    "run": 49611057992,
+    "job": 152780163856,
+    "status": "PASS",
+    "scope": "MSVC_ONLY_IDENTIFIER_RENAME",
+    "fixture_sha256": "fc35035956cc8c42d03e37105a7fe7cc57a192bfda100c2fbe869009855a3008",
+    "fixture_reversal": "EXACT_BYTES"
+  },
   "historical_diagnostic": {
     "run": 49601161304,
     "artifact": 16910300108,
-    "sha256": "0bb0ee51d148fc05e46ca8425f74e48aa1e50beaf52e512b416c234befc052ae",
-    "manifest_sha256": "e58977145ee805ea61f5d77caec228b30a68cc357bd691fb34a9b9d82fa68744"
+    "status": "REAUTHENTICATED_NOT_RERUN"
   },
   "legacy_unrequested": [
     {
       "run": 49610281619,
-      "status": "plan_in_progress"
+      "status": "failure_native_skipped",
+      "reason": "Native-only source drift"
     },
     {
       "run": 49610281596,
@@ -26,5 +83,25 @@
   "regression_execution_authorized": false,
   "native_authorized": false,
   "benchmark_authorized": false,
-  "next_stage_authorized": false
+  "next_stage_authorized": false,
+  "msvc": {
+    "physical_rows_equal": 47,
+    "first_baseline": -1,
+    "first_candidate": 40,
+    "proofs": 45,
+    "local_samples": 270,
+    "ledger": "exact"
+  },
+  "cross_compiler_logs": {
+    "baseline": "8ba106633e9b24321418471caf1dad8cf978f370fcea6a066ca7ac7f159dc5f7",
+    "candidate": "f9b51b46518a255c5b0d50da22f05c7b8f346b70bb5e34ed87caa2c7dae4ab20",
+    "identical": true
+  },
+  "monitor": {
+    "gcc_samples": 145,
+    "msvc_samples": 104,
+    "eligible_commands": 8,
+    "temporal_qualification": "NOT_RUN"
+  },
+  "verified_internal_hashes": 28
 }

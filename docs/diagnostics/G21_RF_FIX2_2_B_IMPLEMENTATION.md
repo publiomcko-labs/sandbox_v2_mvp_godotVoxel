@@ -19,3 +19,25 @@ Contrato 27353b624e4ad1ec087281166cf1f40b8f2eddb7, candidato aca937b6a621e8a095f
 
 ### Ocorrência de infraestrutura
 Push também acionou legado CI-OPT-2 RF2.1 Native-only 49610281619 (plan 152777388969 em execução) e G20.3 retention timer differential 49610281596 (jobs GCC/MSVC com falha; tentativa de ler logs retornou BlobNotFound). Não são evidência da focal B; verificar encerramento e ausência de Native. Nenhum rerun, benchmark, intervenção local ou mudança de runners foi solicitado pelo executor. A validação independente deve aguardar resultados reais e autenticação dos novos artefatos.
+
+## Resultados autenticados da execução inicial
+
+Action 49610281665, produtor ccc8caa0cece350f23542722d54cfb31249f449a. Plan job 152777388925 SUCCESS, GCC job 152778235747 SUCCESS, MSVC job 152778235631 FAILURE. ZIPs baixados pelo executor, SHA256 recalculado e comparado à API, CRC íntegro, membros únicos e manifesto completo:
+
+| Artefato | SHA-256 ZIP | SHA-256 manifesto | Membros autenticados |
+|---|---|---|---:|
+| 16914480666 plano | 7e868e32b8ba25f46f098a14a90ba86178afe646ea0fe1693ea52c22748f2b62 | 52395c1fff1ac1d8fc882e840e7a3a2ce95657a9dd6cff3a12e68a49c8360908 | 2 |
+| 16914590844 GCC | 4fe0910d470dad4a989d18cbbabc1cd6ff0ede0e42c90a090acd7b0a9f7d9010 | 29c91b25e089f6c13b7810d0a9b65a7161f355ed7bdfd8bede496d9b76f815e4 | 10 |
+| 16913987482 MSVC falho | 888ba1550b72fdaa07dd28c9c9ae97b02083b1eec0efdd81276d0d8546778007 | e477b5895d7e0330275672e4267316902590fe61c382aab39c7aded0cb768fa9 | 6 |
+
+Plano 53 REQUIRED_EXECUTION, 8 NOT_AFFECTED, quatro focais adicionais para revisão; arquivo affected-plan.json SHA256 62f500d4c6030c115d941fcd020fab7ae776c0489e2d381935f4d50126192689. Reautenticação do diagnóstico histórico concluída sem nova execução. Nenhuma regressão planejada executada pela Action B.
+
+GCC: baseline FIRST -1; candidato FIRST 40 após 40 intervalos de 50ms (2s), 45/45 testemunhos certificados e 270 amostras locais; 47 linhas físicas exatamente iguais. Conservação de 1L no vale, queda livre e transação parcial (2L absorvidos, 1L residual, recusa com capacidade cheia) iguais. Controles de relógio, UNKNOWN, revisão, merge, central, piso remoto, parede, corpo não provado e orçamento aprovados. Monitor: 145 amostras; quatro comandos elegíveis, pico CPU host 12,15%, memória 48%, cinco listeners observados e workers concorrentes registrados. Não inferir desempenho ou economia de tempo. Hash fixture bcb64497682cf48221de55d5698c78cf838e48b47928d58e5936fa89e6723ad2.
+
+MSVC falhou antes de executar a referência: C4459/C2220, global revision da fixture sombreada pelo parâmetro revision de cabeçalho histórico. Flags não reduzidas. Preparação b7167b1437d0835bc5808fd7be5bff0f168cb6b6; produtor de recuperação 7db14095309ccd11360649460b6223da736b1d73; Action 49611057992 job 152780163856, apenas MSVC. Renomeação reversível byte a byte na cópia local, runtime, fixture original, GCC e plano intactos. Resultado pendente na observação. Não declarar aprovação B completa.
+
+Legado 49610281619 concluído FAILURE (Native-only source drift), rf2-native job 152778683427 SKIPPED. G20.3 49610281596 FAILURE sem logs disponíveis (BlobNotFound); nenhuma conclusão causal, sem rerun. O disparo legado inicial foi indesejado; recuperação separada em preparação [skip ci] e marker documental disparou somente MSVC. A avaliação independente deve confirmar o resultado recuperado, as limitações e a ausência de promoção. Não avançar C/D/E/RF3.
+
+## Fechamento da recuperação MSVC e disposição
+
+Action 49611057992 / job 152780163856 SUCCESS, produtor 7db14095309ccd11360649460b6223da736b1d73, artefato 16915010211. SHA-256 ZIP ee6c45a5748af0a980510c0fc50a178449ec6216754bb34c004d72d8864eb5d3; manifesto a74181f96b26a0d2f5cb11f1fa234fbfe621801b8eddde6642a3661af6de1a75; 10/10 membros verificados pelo executor, CRC íntegro e sem duplicados. Total 28/28 hashes internos dos quatro ZIPs. Reversão lexical da fixture recuperada para a original conferida byte a byte, SHA256 fixture recuperada fc35035956cc8c42d03e37105a7fe7cc57a192bfda100c2fbe869009855a3008. Mesmas flags e runtime candidato aca937b6a621e8a095f7c8a5bb53471c2d40375d. MSVC: FIRST -1/40, LOCAL 45/45, 270 amostras, 47 registros físicos idênticos, ledger exato e todos controles PASS. Logs completos baseline GCC/MSVC SHA256 8ba106633e9b24321418471caf1dad8cf978f370fcea6a066ca7ac7f159dc5f7; candidato GCC/MSVC f9b51b46518a255c5b0d50da22f05c7b8f346b70bb5e34ed87caa2c7dae4ab20. Monitor MSVC 104 amostras, quatro comandos elegíveis, pico CPU host 30,51%, memória 47%. Nenhum runner desativado, nenhuma intervenção administrativa. Sem benchmark. A falha original fica preservada como evidência histórica de fixture, não apagada; não repetir GCC/plano. Status do executor: RF22B_FOCAL_DIFFERENTIAL_PASS_AWAITING_INDEPENDENT_EVALUATION. Não equivale a aprovação global hidráulica, Native ou regressão. Avaliar artefatos, geometria, fronteiras de escopo e decidir autorização seguinte; C/D/E/RF3 bloqueadas.
