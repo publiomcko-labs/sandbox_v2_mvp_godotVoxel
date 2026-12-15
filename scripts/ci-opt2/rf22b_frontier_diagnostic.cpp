@@ -166,9 +166,9 @@ static void contact(){
     std::cout<<"DOMAIN bed_apex="<<v.bed<<" owner="<<bid<<" litres="<<owner.litres<<" max="<<owner.capacity.maximum()<<" head="<<owner.head()<<" top="<<basin.geometry.top_m<<" bottom="<<basin.bottom_m<<" anchor="<<basin.anchor.x<<","<<basin.anchor.y<<","<<basin.anchor.z<<" spacing="<<basin.spacing_m<<" bounds="<<basin.connected_bounds[0]<<","<<basin.connected_bounds[1]<<","<<basin.connected_bounds[2]<<","<<basin.connected_bounds[3]<<" index="<<basin.connected_index.size()<<" layers="<<basin.geometry.slices.size()<<std::endl;
     for(std::size_t i=0;i<basin.geometry.slices.size();++i){
         const auto& layer=basin.geometry.slices[i];std::size_t indexed=0,below=0;
-        for(const auto& cell:basin.connected_index)if(std::get<1>(cell)==static_cast<int>(i)){
+        for(const auto& cell:basin.connected_index)if(cell.y==static_cast<int>(i)){
             ++indexed;if(layer.head-r14::g20_cut_margin<=owner.head())++below;
-            std::cout<<"CELL "<<i<<" "<<std::get<0>(cell)<<" "<<std::get<2>(cell)<<" target_y="<<layer.head-r14::g20_cut_margin<<std::endl;
+            std::cout<<"CELL "<<i<<" "<<cell.x<<" "<<cell.z<<" target_y="<<layer.head-r14::g20_cut_margin<<std::endl;
         }
         std::cout<<"LAYER "<<i<<" head="<<layer.head<<" centers="<<layer.centers_xz.size()<<" indexed="<<indexed<<" targets_below_water="<<below<<std::endl;
     }
