@@ -1,6 +1,6 @@
 # RF-FIX-2.1 — executor temporal exclusivo
 
-Status: **PREPARED / WINDOWS_CONTRACT_PENDING / BENCHMARKS_NOT_RUN**. Autorização 52d8c961a71de6276d5f342bbe889fce039e168c, base de trabalho 025347b572e11b6327b84ab99268cb6e16e952f9. Este relatório complementa G21_RF_FIX2_1_BENCHMARK_HANDOFF.md e corrige a explicitação do número de ticks: capacity 640; integrated 1400. Nenhuma alteração em produção, fixtures normativas, políticas hidráulicas, R1 ou Native.
+Status: **PREPARED / WINDOWS_CONTRACT_RUNNING / BENCHMARKS_NOT_RUN**. Autorização 52d8c961a71de6276d5f342bbe889fce039e168c, base de trabalho 025347b572e11b6327b84ab99268cb6e16e952f9. Este relatório complementa G21_RF_FIX2_1_BENCHMARK_HANDOFF.md e corrige a explicitação do número de ticks: capacity 640; integrated 1400. Nenhuma alteração em produção, fixtures normativas, políticas hidráulicas, R1 ou Native.
 
 ## Evidências autenticadas pelo executor
 Baixados do GitHub e recalculados no ambiente de análise, SHA256/CRC e membros externos únicos:
@@ -23,3 +23,10 @@ GCC 14.2.0, -std=c++20 -O2 -Wall -Wextra -Werror -pedantic, sem flag específica
 
 ## Operação (somente após receipt online)
 Em checkout isolado limpo da branch exclusiva atualizado ao HEAD aceito, no host correto e sessão administrativa: pwsh -File scripts/ci-opt2/rf2_bench_window.ps1 -Mode Action -Repositories <lista real completa de repos owner/name que usam este host> -DispatchSuspended -HostInventoryConfirmed. Switches somente após congelar efetivamente novos despachos/pushes e confirmar inventário e ausência de trabalho não autorizado. Script abre janela, dispara marker, aguarda a Action, revoga lease, restaura, publica provas; análise restante online. Se modo Action inviável antes de medir, modo Local mesmo script. Não executar ambos. Não avançar RF-FIX-2.2.
+
+## Contrato Windows acionado
+
+## Executor online — RF2.1 contrato Windows exclusivo acionado (2026-12-15)
+
+Scripts preparados em 532973827b94703842e540886a3382aa02b6ba2d, commit sem runs; marcador contract-only 77d6aeba983cdab15e7fcaa5f3a348fdbc68320e disparou exclusivamente [Action 49518938938](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49518938938), job152452972203. Última consulta: in_progress, Set up job em curso; nenhuma medição autorizada, não emitir receipt de aceitação até material. Próximo executor: conferir steps/conclusion, baixar ZIP da Action, recalcular SHA256/CRC, validar SHA256SUMS integral, result.json CONTRACT_PASS_NO_TIMING, 2 compilações/2 invocações contract, 320 estados por versão, ns=0, raw14917/saved8058/quiet207, controle20L zero, prova UCRT64 e contratos negativos. Se PASS, publicar docs/diagnostics/evidence/RF2_BENCH_CONTRACT_ACCEPTED.json com status CONTRACT_PASS_NO_TIMING, run_id, head, artifact_id, digest e hashes internos; só então liberar script administrativo único. Se FAIL, corrigir focalmente somente o novo executor e validar novo contrato por marker, não medir até PASS. Nenhuma alteração Native/produção, regressão ou RF-FIX-2.2. Modo Action preferencial, Local somente se via online inviável antes de medir. Responsabilidade por autenticação, interpretação, documentação e recuperação seletiva permanece online.
+
