@@ -1,5 +1,8 @@
 # Sandbox V3 — retomada do orquestrador/avaliador independente
 
+### Tentativa online 2 — focal causal em execução
+Action 49550406638 / job 152562824064, HEAD d6e765f2485f8bf4f4932884c009813d7ee970eb. Checkout, verificação de solicitação e bootstrap concluídos; etapa focal iniciada. Resultado material ainda não autenticado: não declarar PASS. O diff desde 0786f400 contém apenas workflow específico, scripts diagnósticos e documentação/evidência (nenhuma alteração native/tests/godot/third_party.lock). Após conclusão, verificar SHA256 externo, CRC, manifesto, recibos, logs e resultado do focal; entregar ao avaliador independente. RF-FIX-2.2 ainda não encerrada; nenhuma implementação hidráulica autorizada, nenhum RF3.
+
 ### Tentativa online 1 — falha de lançamento, sem compilação
 Action 49549696066 / job 152560282088 / artefato 16884011255, SHA256 b498e61046923e612d8562646e15a8a9936b92cd32627c4a6d9d26c66741ec2c, CRC e 7/7 hashes internos conferidos; manifesto 9ebf2fd728258dce5df54d7b8c9e2f86edcd312a41d3b90ce909cf7f5a91f49f. Toolchain aceita, compile.log vazio e sem exit code: Windows Popen não resolveu g++ via PATH do ambiente filho (WinError 2). Não ocorreu compilação nem execução focal. Correção exclusiva no executor novo: usar caminho absoluto do GCC admitido pelo recibo e verificar seu SHA256; flags e fixture intactos. Nova solicitação apenas do focal ainda não executado. Sem alteração hidráulica ou repetição de validação aprovada.
 
