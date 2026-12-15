@@ -1,5 +1,7 @@
 # RF-FIX-2.1 — autorização Native incremental R1-only
 
+**Execução R1-only:** [49428738218](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49428738218), SHA executado cddd8afef848c4545662e27cde71c004904277f6. Sem resultado de build/parser ainda.
+
 Autorização c14b9c572a8a14fe6188334c311025963e75ed12, fonte hidráulica qualificada5a617a2ce8a1b61919710be2fbbfc3e242c2bc03, recuperação Core b6b4239b406db72ef95107a562058bb77219bd26. Não alterar fonte, política, cache, fingerprint, scripts de build, prova R1 ou engine. Não executar regressões, benchmarks, P2.2, RF-FIX-3, física ou pin. Novo caminho específico, não promover âncora.
 
 ## Pré-publicação
