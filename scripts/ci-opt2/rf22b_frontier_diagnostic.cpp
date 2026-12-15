@@ -140,7 +140,8 @@ static void inspect_contact(const Basin& basin,const Parcel& p,double head,Sampl
             for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
                 if(!basin.connected_index.contains({x,static_cast<int>(i),z}))continue;
                 ++all_cols;min_local_head=std::min(min_local_head,layer.head);
-                if(!level)continue;++cols;
+                if(!level)continue;
+                ++cols;
                 const Vec3 target{basin.anchor.x+s*x,layer.head-r14::g20_cut_margin,basin.anchor.z+s*z};
                 const double d=(target-at).norm();nearest=std::min(nearest,d);if(d<=.5)++near;
             }
