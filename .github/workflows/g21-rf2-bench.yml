@@ -33,17 +33,31 @@ jobs:
           if ($request.mode -eq 'measure') {
             if ($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15-cpu-01') { throw 'exclusive executor must be CPU01' }
             if (-not (Test-Path 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json' -PathType Leaf)) { throw 'administrative lease missing' }
+            $a=Get-Content docs/diagnostics/evidence/RF2_BENCH_CONTRACT_ACCEPTED.json -Raw|ConvertFrom-Json
+            if ($a.status -ne 'CONTRACT_PASS_NO_TIMING' -or $a.zip_sha256 -notmatch '^[a-f0-9]{64}$' -or $a.head -notmatch '^[a-f0-9]{40}$') { throw 'contract acceptance missing' }
+            $changed=git diff --name-only $a.head HEAD -- scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_pair.cpp scripts/ci-opt2/rf2_bench_ucrt64.py scripts/ci-opt2/rf2_bench_window.ps1 scripts/ci-opt2/rf2_bench_restore.ps1 scripts/ci-opt2/rf2_bench_transport.py .github/workflows/g21-rf2-bench.yml native tests
+            if ($LASTEXITCODE -ne 0 -or $changed) { throw 'contracted inputs changed' }
           }
-          $tokens=$null; $errors=$null
-          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $pwd 'scripts/ci-opt2/rf2_bench_window.ps1'),[ref]$tokens,[ref]$errors)
-          if ($errors.Count) { throw ($errors|Out-String) }
+          foreach ($file in @('rf2_bench_window.ps1','rf2_bench_restore.ps1')) {
+            $tokens=$null; $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $pwd "scripts/ci-opt2/$file"),[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ($errors|Out-String) }
+          }
           Add-Content $env:GITHUB_OUTPUT ('mode='+$request.mode)
       - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: Restoration and read-only host observation contracts
+        if: steps.request.outputs.mode == 'contract'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./scripts/ci-opt2/rf2_bench_restore.ps1 -SelfTest
+          python -c "import sys,os; sys.path.insert(0,'scripts/ci-opt2'); import rf2_bench as b; s=b.process_snapshot(); assert s['memory']['total']>0 and len(s['processes'])>0 and any(p['pid']==os.getpid() and p['created_100ns'] for p in s['processes']); print('RF2_WINDOWS_HOST_OBSERVATION_PASS')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Contract-only or exclusive benchmark
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          python -m py_compile scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_ucrt64.py
+          python -m py_compile scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_ucrt64.py scripts/ci-opt2/rf2_bench_transport.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ('${{ steps.request.outputs.mode }}' -eq 'contract') {
             python scripts/ci-opt2/rf2_bench.py contract --out rf2-bench-evidence
@@ -51,10 +65,42 @@ jobs:
             python scripts/ci-opt2/rf2_bench.py measure --out rf2-bench-evidence --window 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json'
           }
           exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Seal contract and publish independent log transport
+        if: success() && steps.request.outputs.mode == 'contract'
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf2_bench_transport.py rf2-bench-evidence rf2-bench-transport/contract.zip
+          exit $LASTEXITCODE
+      - name: Publish sealed contract artifact
+        if: success() && steps.request.outputs.mode == 'contract'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: rf2-bench-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf2-bench-transport/contract.zip
+          if-no-files-found: error
+          retention-days: 90
+      - name: Anchor measurement manifest before upload
+        if: success() && steps.request.outputs.mode == 'measure'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Write-Host ('RF2_MEASUREMENT_MANIFEST_SHA256 '+(Get-FileHash rf2-bench-evidence/SHA256SUMS -Algorithm SHA256).Hash.ToLowerInvariant())
+      - name: Publish measurement artifact
+        id: measure_upload
+        if: always() && steps.request.outputs.mode == 'measure' && hashFiles('rf2-bench-evidence/SHA256SUMS') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: rf2-bench-${{ github.run_id }}-${{ github.run_attempt }}
           path: rf2-bench-evidence/
-          if-no-files-found: warn
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retry only measurement upload
+        if: always() && steps.request.outputs.mode == 'measure' && steps.measure_upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rf2-bench-${{ github.run_id }}-${{ github.run_attempt }}-recovery
+          path: rf2-bench-evidence/
+          if-no-files-found: error
           retention-days: 90
