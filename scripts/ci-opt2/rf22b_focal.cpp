@@ -119,7 +119,7 @@ static void offset_flank(){
     s.regions={{{-.50,.15,-.30},{.85,1.50,.30},{nx,ny,0},.0},
                {{.40,-.90,-.30},{.85,.65,.30}},
                {{.1875,-1.25,-.5625},{1.3125,-.50,.5625}}};
-    auto p=parcel({-.015,.60,0});
+    auto p=parcel({-.009,.60,0});
     const auto near=s(p.position_m-Vec3{p.half_axes_m.x,0,0},rev);
     assert(near&&*near>0.&&*near<.025&&ny>.15);
     const auto ob=retention_observe(p,rev,s);assert(ob&&!ob->floor);
