@@ -1,0 +1,90 @@
+name: RF2.2-B relay-only focal recovery
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22B_RELAY_RECOVERY_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22b-relay-only-recovery
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - run: python scripts/ci-opt2/rf22b_relay_recovery.py preflight
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rf22b-relay-preflight-${{ github.run_attempt }}
+          path: rf22b-relay-preflight/
+          if-no-files-found: error
+          retention-days: 90
+  recovery:
+    name: RF22B relay recovery ${{ matrix.compiler }}
+    needs: [preflight]
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        compiler: [gcc, msvc]
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.compiler == 'msvc'
+      - run: python scripts/ci-opt2/rf22b_relay_recovery.py ${{ matrix.compiler }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22b-relay-recovery/SHA256SUMS') != ''
+        with:
+          name: rf22b-relay-recovery-${{ matrix.compiler }}-${{ github.run_attempt }}
+          path: rf22b-relay-recovery/
+          if-no-files-found: error
+          retention-days: 90
+  disposition:
+    needs: [preflight, recovery]
+    if: ${{ !cancelled() && always() && needs.preflight.result == 'success' }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - run: python scripts/ci-opt2/rf22b_relay_recovery.py consume
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22b-relay-verdict/SHA256SUMS') != ''
+        with:
+          name: rf22b-relay-verdict-${{ github.run_attempt }}
+          path: rf22b-relay-verdict/
+          if-no-files-found: error
+          retention-days: 90
