@@ -1,6 +1,9 @@
 {
-  "mode": "baseline",
+  "mode": "candidate",
   "anchor": "c273ae83ea79c7099a393ac357cd28a9b6aae1c4",
-  "prepared": "7d276dd833899f8a1816afac46814d3fa3550a0e",
-  "policy": "RF2_MONITORED_V1"
+  "prepared": "f7960dc756b5e52b8342fe2d8f824fd1c30bef81",
+  "policy": "RF2_MONITORED_V1",
+  "baseline_run": 49552354303,
+  "baseline_artifact": 16884883402,
+  "baseline_digest": "dbd794a581f838a5afdf039db250b4a80ccb3127b8f768e02329e64e6d7ed884"
 }
