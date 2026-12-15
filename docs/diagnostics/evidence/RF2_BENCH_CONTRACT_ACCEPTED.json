@@ -1,0 +1,33 @@
+{
+  "schema": "rf2-bench-contract-acceptance-v1",
+  "status": "CONTRACT_PASS_NO_TIMING",
+  "run_id": 49523057362,
+  "job_id": 152467362274,
+  "attempt": 1,
+  "head": "57338ba039d4778c9a000b591120e86118f315c8",
+  "artifact_id": 16869627438,
+  "artifact_sha256": "3ab070b2a2258cee13fe5781a9dd4b12558c8c7804cabb3d090570b4733c13a5",
+  "zip_sha256": "bd35bd70711f6ec34f057399a19b20444459173c513a410416cd9af31e89788e",
+  "manifest_sha256": "6aa5df8ff082b392eaf42822c0d625f4efa39428d1707394c008b761a31a8777",
+  "result_sha256": "764d2d002cb3f3180e96567b7c837ed51a8338546627337c5bf13c7a26fae366",
+  "transport": "both",
+  "evidence": "docs/diagnostics/evidence/RF2_BENCH_CONTRACT_49523057362.json",
+  "runner": "DESKTOP-SAFGO15-cpu-01",
+  "validated": {
+    "unique_members": 9,
+    "crc": true,
+    "manifest_files": 8,
+    "physical_ticks_per_version": 320,
+    "raw_sdf_micro": 14917,
+    "saved_lookups": 8058,
+    "quiet_micro": 207,
+    "control_20l_saved": 0,
+    "compilations": 2,
+    "contract_invocations": 2,
+    "benchmarks": 0,
+    "restore_simulated_cases": 5,
+    "windows_host_observation": true,
+    "transport_negative_cases": 3,
+    "physical_exclusive_window": "NOT_OPENED"
+  }
+}
