@@ -7,7 +7,7 @@ from reuse import authenticate_group
 OUT=Path.cwd()/"ci-opt2-evidence"
 REPO=os.environ.get("GITHUB_REPOSITORY","")
 WORKFLOW=os.environ.get("GITHUB_WORKFLOW_REF","").split("@")[0].removeprefix(REPO+"/")
-if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml",".github/workflows/g21-ci-opt2-smoke-recovery.yml",".github/workflows/g21-ci-opt2-failure-contract.yml",'.github/workflows/g21-rf22a-closure-core.yml'):
+if WORKFLOW not in (".github/workflows/g21-ci-opt2-execution.yml",".github/workflows/g21-ci-opt2-smoke.yml",".github/workflows/g21-ci-opt2-gate.yml",".github/workflows/g21-ci-opt2-smoke-recovery.yml",".github/workflows/g21-ci-opt2-failure-contract.yml",'.github/workflows/g21-rf22a-closure-core.yml','.github/workflows/g21-rf22b-closure-core.yml'):
     raise RuntimeError("unapproved execution workflow")
 def require(c,m):
     if not c:raise RuntimeError(m)
