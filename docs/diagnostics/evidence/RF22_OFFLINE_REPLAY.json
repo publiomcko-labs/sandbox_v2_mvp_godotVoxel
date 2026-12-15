@@ -1,0 +1,275 @@
+{
+  "status": "OFFLINE_REPLAY_EXECUTED",
+  "anchor": "0786f400b2c132770cedd3262ad635d32650e4c6",
+  "original_run": 49159431819,
+  "collection": {
+    "id": 16699691479,
+    "sha256": "4c4c1f67cbbb2f989eb92a1c234ac84ecefc93a5bd5f48e293ce07ae358734f6"
+  },
+  "evaluation": {
+    "id": 16699842596,
+    "sha256": "c53826520ddb4dc2d0f71db195fd75d0f8f59494e71c80dbc6dd406708ccb216"
+  },
+  "archive_checks": "both exact SHA256, unique members, full CRC",
+  "replay_script_sha256": "92cd72c0f607979890f4a3acb658e6a1c99479d7dbb9f2e931255f30615ea7cb",
+  "full_replay_stdout_sha256": "405b320f4cd7123e38e5bb2ba88513fefa4ee326ef243d9304e9cbf3782a1bf2",
+  "trace_rows": 1586398,
+  "last_tick": 15200,
+  "footer": "INCOMPLETE",
+  "profile_max_tick": 15000,
+  "ids_with_G": 71,
+  "ids_with_gate": {
+    "7": 5,
+    "12": 5,
+    "13": 70,
+    "14": 19,
+    "16": 18
+  },
+  "groups": {
+    "floor": {
+      "ids": 21,
+      "litres": 75,
+      "candidate": 20,
+      "median_id_age_s": 137.05,
+      "motion": {
+        "calls": 41859,
+        "collisions": 40717,
+        "exclusive_ns": 109951000,
+        "hits": 4452308,
+        "litre_ticks": 161532,
+        "ns": 12141720600,
+        "queries": 6916307,
+        "substeps": 41872
+      },
+      "admission": {
+        "accepted_litres": 0,
+        "available_litre_attempts": 0,
+        "calls": 568,
+        "requested_litre_attempts": 1136,
+        "rows": 8,
+        "zero_available_rows": 8
+      }
+    },
+    "no_floor": {
+      "ids": 56,
+      "litres": 225,
+      "candidate": 0,
+      "median_id_age_s": 169.55,
+      "motion": {
+        "calls": 152253,
+        "collisions": 152165,
+        "exclusive_ns": 372906900,
+        "hits": 12011588,
+        "litre_ticks": 562134,
+        "ns": 32343932000,
+        "queries": 23060049,
+        "substeps": 152332
+      },
+      "admission": {
+        "accepted_litres": 0,
+        "available_litre_attempts": 0,
+        "calls": 1821,
+        "requested_litre_attempts": 9103,
+        "rows": 13,
+        "zero_available_rows": 13
+      }
+    }
+  },
+  "admission_by_id": {
+    "10753": {
+      "owners": {
+        "rpl:basin:148": 4
+      },
+      "windows": [
+        [
+          11000,
+          4,
+          0,
+          20,
+          0
+        ]
+      ]
+    },
+    "13242": {
+      "owners": {
+        "rpl:basin:148": 1
+      },
+      "windows": [
+        [
+          12200,
+          1,
+          0,
+          5,
+          0
+        ]
+      ]
+    },
+    "13974": {
+      "owners": {
+        "rpl:basin:151": 568
+      },
+      "windows": [
+        [
+          13400,
+          1,
+          0,
+          2,
+          0
+        ],
+        [
+          13600,
+          2,
+          0,
+          4,
+          0
+        ],
+        [
+          14000,
+          4,
+          0,
+          8,
+          0
+        ],
+        [
+          14200,
+          10,
+          0,
+          20,
+          0
+        ],
+        [
+          14400,
+          35,
+          0,
+          70,
+          0
+        ],
+        [
+          14600,
+          120,
+          0,
+          240,
+          0
+        ],
+        [
+          14800,
+          196,
+          0,
+          392,
+          0
+        ],
+        [
+          15000,
+          200,
+          0,
+          400,
+          0
+        ]
+      ]
+    },
+    "14711": {
+      "owners": {
+        "rpl:basin:148": 1814
+      },
+      "windows": [
+        [
+          13200,
+          14,
+          0,
+          70,
+          0
+        ],
+        [
+          13400,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          13600,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          13800,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          14000,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          14200,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          14400,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          14600,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          14800,
+          200,
+          0,
+          1000,
+          0
+        ],
+        [
+          15000,
+          200,
+          0,
+          1000,
+          0
+        ]
+      ]
+    },
+    "15108": {
+      "owners": {
+        "rpl:basin:148": 2
+      },
+      "windows": [
+        [
+          13400,
+          2,
+          0,
+          8,
+          0
+        ]
+      ]
+    }
+  },
+  "window_columns": [
+    "flush_tick",
+    "calls",
+    "available_litre_attempts",
+    "requested_litre_attempts",
+    "accepted_litres"
+  ],
+  "limitations": [
+    "endpoint selection; censoring and aggregated windows",
+    "not continuous quietness or evidence of exact terrain geometry",
+    "no historical Q/G after tick15000",
+    "not a benchmark or simulation"
+  ]
+}
