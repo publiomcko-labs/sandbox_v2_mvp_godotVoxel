@@ -5,6 +5,7 @@ from operational import ancestor,documentation,route_compact,ACTIVATED_POLICY
 from rf22a_closure_core import req,sha,cid,archive,manifest,api,get,run_job,verify_case_log,exact_dep,current_art,history_toolchain
 from rf2_gate import save
 from reuse import unique_json
+from source_auth import authenticate_source,blob_bytes
 import rf1_recovery as rf1
 from coverage import authenticate_current
 AUTH="8c6b0aa02c79a38988dd1a5a347fb9d4cb424ae6"
@@ -167,7 +168,7 @@ def consume():
             for row in expected:
                 hits=[c for c in q["cases"] if c["path"]==row["path"]];req(len(hits)==1,"extra individual")
                 c=hits[0];req(c["source_sha256"]==sha(z.read("sources/"+row["path"])),"extra source hash")
-                req(c["source_sha256"]==sha(Snapshot(head).read(row["path"]).encode()),"extra source drift")
+                c["source_identity"]=authenticate_source(z.read("sources/"+row["path"]),blob_bytes(head,row["path"]),c["source_sha256"],row["dependencies"][row["path"]])
                 for label,d in c["logs"].items():req(sha(z.read(label+".log"))==d,"extra log hash")
                 extras.append({**row,**c,"artifact":a["id"],"job":j[0]["id"]})
             if j[0]["conclusion"]!="success" or q["status"]!="PASS":missing.append({"extra":compiler,"error":"additional focal failed"})

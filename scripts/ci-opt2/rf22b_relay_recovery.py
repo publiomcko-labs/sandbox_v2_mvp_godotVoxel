@@ -21,30 +21,7 @@ PATH="tests/v3/test_g21_r7_retention_relay_focal.cpp"
 NEW="scripts/ci-opt2/rf22b_relay_recovery.cpp"
 REQUEST="docs/diagnostics/evidence/RF22B_RELAY_RECOVERY_REQUEST.json"
 PINS={"plan":(16927799186,"f6aa2449c61a958ff897c0b34c9075072e0ec4a3095546848ff74143a893c9fa"),"verdict":(16932202312,"093f98c99ce1a3465747ae86e37c357dcf1eb4c8af62187dfd8b2eefbee38117"),"gcc":(16928604565,"4e36634c528ca855e983ffa810e2437fc3fa886eea845a1f0c4819245f766115"),"msvc":(16928519803,"0fd34229a30f30520b9ac043c427f53db45c94ba38743ef82b9adebb3c54b8a4")}
-def blob_bytes(ref,path):
-    return subprocess.check_output(["git","cat-file","blob",ref+":"+path],cwd=ROOT)
-def blob_id(raw):
-    return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
-def canonical(raw):
-    x=raw.replace(b"\r\n",b"\n")
-    req(b"\r" not in x,"bare CR in source")
-    return x
-def authenticate_source(raw,original,expected_raw_sha,expected_blob):
-    req(sha(raw)==expected_raw_sha,"raw source SHA mismatch")
-    req(blob_id(original)==expected_blob,"Git blob mismatch")
-    req(canonical(raw)==canonical(original),"real source drift")
-    return {"raw_sha256":sha(raw),"git_blob":expected_blob,"canonical_sha256":sha(canonical(raw)),"crlf_count":raw.count(b"\r\n"),"raw_equal_git_blob":raw==original}
-def contracts():
-    x=b"line1\nline2\n";y=x.replace(b"\n",b"\r\n")
-    assert authenticate_source(y,x,sha(y),blob_id(x))["crlf_count"]==2
-    assert authenticate_source(x,x,sha(x),blob_id(x))["raw_equal_git_blob"]
-    for bad in (b"line1\rline2\n",b"line1 \nline2\n",b"\xef\xbb\xbf"+x,x+b"\n",x.replace(b"line1",b"line3")):
-        try:authenticate_source(bad,x,sha(bad),blob_id(x))
-        except RuntimeError:pass
-        else:raise RuntimeError("source change accepted")
-    try:authenticate_source(y,x,sha(x),blob_id(x))
-    except RuntimeError:pass
-    else:raise RuntimeError("raw hash substitution accepted")
+from source_auth import blob_bytes,blob_id,canonical,authenticate_source,contracts
 def source():
     head=os.environ["GITHUB_SHA"]
     req(base.git("rev-parse","HEAD")==head and os.environ["GITHUB_REF"]=="refs/heads/exp/v3-reservoir-parcels","checkout")
