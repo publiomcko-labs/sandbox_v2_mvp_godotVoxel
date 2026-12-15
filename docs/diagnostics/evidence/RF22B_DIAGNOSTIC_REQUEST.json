@@ -1,0 +1,24 @@
+{
+  "anchor": "8f531cb96786e1feb78b25c86ad8d5eba9838e27",
+  "prepared": "5efb3775c0d9782dba104b70f51c42afc134864d",
+  "mode": "causal-diagnostic-only",
+  "scope": "new analytic geometry witnesses and unchanged retention/capacity helpers; no hydraulic changes",
+  "preserved": {
+    "rf22a": "ACCEPTED_BOUNDED_SYNCHRONOUS",
+    "functional": 59
+  },
+  "historical": [
+    16699691479,
+    16699842596,
+    16884856424
+  ],
+  "blocked": [
+    "RF22C",
+    "RF22D",
+    "RF22E",
+    "RF3"
+  ],
+  "regressions": 0,
+  "native": 0,
+  "benchmarks": 0
+}
