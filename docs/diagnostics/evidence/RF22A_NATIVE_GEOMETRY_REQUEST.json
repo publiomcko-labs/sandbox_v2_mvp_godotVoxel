@@ -1,0 +1,9 @@
+{
+  "build_run": 49584005067,
+  "build_head": "78d3e9372cd364ea33a599c19a96bf0d332c20b6",
+  "prepared": "7754033703109df2207d9d767f87979fc6aed9c8",
+  "scope": "supporting_real_lattice_only",
+  "condition": "exact successful R1 build and parser; no direct producer PASS",
+  "regressions": 0,
+  "benchmarks": 0
+}
