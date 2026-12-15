@@ -1,0 +1,47 @@
+name: RF2.2-A tangential sweep focal only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22A_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22a-tangential-only
+  cancel-in-progress: false
+jobs:
+  focal:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: RF22A focal only
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22a_focal.py
+          exit $LASTEXITCODE
+      - name: Publish focal evidence
+        id: upload
+        if: always() && hashFiles('rf22a-evidence/SHA256SUMS') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: rf22a-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf22a-evidence/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recover only evidence on upload failure
+        if: always() && steps.upload.outcome == 'failure'
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf2_bench_evidence.py rf22a-evidence rf22a-transport/diagnostic.zip
+          exit $LASTEXITCODE
