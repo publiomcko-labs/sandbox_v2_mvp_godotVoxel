@@ -1,4 +1,4 @@
-name: RF2.1 exclusive benchmark and contract
+name: RF2.1 monitored benchmark and contract
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
@@ -11,7 +11,7 @@ concurrency:
   group: rf2-exclusive-benchmark
   cancel-in-progress: false
 jobs:
-  exclusive:
+  monitored:
     runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 240
     steps:
@@ -23,63 +23,55 @@ jobs:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.autocrlf
           GIT_CONFIG_VALUE_0: 'false'
-      - name: Validate request and PowerShell parser
+      - name: Validate monitored request and accepted contracts
         id: request
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $request=Get-Content docs/diagnostics/evidence/RF2_BENCH_REQUEST.json -Raw|ConvertFrom-Json
-          if ($request.mode -notin @('contract','measure')) { throw 'invalid request' }
+          if ($request.mode -notin @('monitor-contract','measure')) { throw 'invalid monitored request' }
+          if ($request.policy -ne 'RF2_MONITORED_V1') { throw 'invalid policy' }
+          $a=Get-Content docs/diagnostics/evidence/RF2_BENCH_CONTRACT_ACCEPTED.json -Raw|ConvertFrom-Json
+          if ($a.status -ne 'CONTRACT_PASS_NO_TIMING' -or $a.run_id -ne 49523057362 -or $a.zip_sha256 -ne 'bd35bd70711f6ec34f057399a19b20444459173c513a410416cd9af31e89788e') { throw 'original contract acceptance missing' }
+          $changed=git diff --name-only $a.head HEAD -- native tests godot third_party.lock scripts/ci-opt2/rf2_bench_pair.cpp scripts/ci-opt2/rf2_bench_ucrt64.py scripts/ci-opt2/ucrt64.py scripts/ci-opt2/rf2_bench_transport.py .github/workflows/g21-relay-core.yml
+          if ($LASTEXITCODE -ne 0 -or $changed) { throw 'accepted hydraulic/benchmark inputs changed' }
           if ($request.mode -eq 'measure') {
-            if ($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15-cpu-01') { throw 'exclusive executor must be CPU01' }
-            if (-not (Test-Path 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json' -PathType Leaf)) { throw 'administrative lease missing' }
-            $a=Get-Content docs/diagnostics/evidence/RF2_BENCH_CONTRACT_ACCEPTED.json -Raw|ConvertFrom-Json
-            if ($a.status -ne 'CONTRACT_PASS_NO_TIMING' -or $a.zip_sha256 -notmatch '^[a-f0-9]{64}$' -or $a.head -notmatch '^[a-f0-9]{40}$') { throw 'contract acceptance missing' }
-            $changed=git diff --name-only $a.head HEAD -- scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_pair.cpp scripts/ci-opt2/rf2_bench_ucrt64.py scripts/ci-opt2/rf2_bench_window.ps1 scripts/ci-opt2/rf2_bench_restore.ps1 scripts/ci-opt2/rf2_bench_transport.py .github/workflows/g21-rf2-bench.yml native tests
-            if ($LASTEXITCODE -ne 0 -or $changed) { throw 'contracted inputs changed' }
-          }
-          foreach ($file in @('rf2_bench_window.ps1','rf2_bench_restore.ps1')) {
-            $tokens=$null; $errors=$null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $pwd "scripts/ci-opt2/$file"),[ref]$tokens,[ref]$errors)
-            if ($errors.Count) { throw ($errors|Out-String) }
+            $m=Get-Content docs/diagnostics/evidence/RF2_BENCH_MONITOR_ACCEPTED.json -Raw|ConvertFrom-Json
+            if ($m.status -ne 'MONITOR_CONTRACT_PASS_NO_TIMING' -or $m.original_contract_run -ne $a.run_id -or $m.policy -ne $request.policy -or $m.head -notmatch '^[a-f0-9]{40}$') { throw 'monitor acceptance missing' }
+            $changed=git diff --name-only $m.head HEAD -- scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_monitor.py scripts/ci-opt2/rf2_bench_evidence.py scripts/ci-opt2/rf2_bench_pair.cpp scripts/ci-opt2/ucrt64.py .github/workflows/g21-rf2-bench.yml native tests godot
+            if ($LASTEXITCODE -ne 0 -or $changed) { throw 'monitor contracted inputs changed' }
           }
           Add-Content $env:GITHUB_OUTPUT ('mode='+$request.mode)
       - run: ./scripts/ci-opt2/bootstrap.ps1
-      - name: Restoration and read-only host observation contracts
-        if: steps.request.outputs.mode == 'contract'
+      - name: Changed monitoring contracts only
+        if: steps.request.outputs.mode == 'monitor-contract'
         shell: pwsh
         run: |
-          $ErrorActionPreference='Stop'
-          ./scripts/ci-opt2/rf2_bench_restore.ps1 -SelfTest
-          python -c "import sys,os; sys.path.insert(0,'scripts/ci-opt2'); import rf2_bench as b; s=b.process_snapshot(); assert s['memory']['total']>0 and len(s['processes'])>0 and any(p['pid']==os.getpid() and p['created_100ns'] for p in s['processes']); print('RF2_WINDOWS_HOST_OBSERVATION_PASS')"
+          python -m py_compile scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_monitor.py scripts/ci-opt2/rf2_bench_evidence.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Contract-only or exclusive benchmark
+          python scripts/ci-opt2/rf2_bench.py monitor-contract --out rf2-monitor-evidence
+          exit $LASTEXITCODE
+      - name: Seal monitor contract and independent log transport
+        if: success() && steps.request.outputs.mode == 'monitor-contract'
         shell: pwsh
         run: |
-          $ErrorActionPreference='Stop'
-          python -m py_compile scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_ucrt64.py scripts/ci-opt2/rf2_bench_transport.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ('${{ steps.request.outputs.mode }}' -eq 'contract') {
-            python scripts/ci-opt2/rf2_bench.py contract --out rf2-bench-evidence
-          } else {
-            python scripts/ci-opt2/rf2_bench.py measure --out rf2-bench-evidence --window 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json'
-          }
+          python scripts/ci-opt2/rf2_bench_evidence.py rf2-monitor-evidence rf2-monitor-transport/contract.zip
           exit $LASTEXITCODE
-      - name: Seal contract and publish independent log transport
-        if: success() && steps.request.outputs.mode == 'contract'
-        shell: pwsh
-        run: |
-          python scripts/ci-opt2/rf2_bench_transport.py rf2-bench-evidence rf2-bench-transport/contract.zip
-          exit $LASTEXITCODE
-      - name: Publish sealed contract artifact
-        if: success() && steps.request.outputs.mode == 'contract'
+      - name: Publish monitor contract artifact
+        if: success() && steps.request.outputs.mode == 'monitor-contract'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: rf2-bench-contract-${{ github.run_id }}-${{ github.run_attempt }}
-          path: rf2-bench-transport/contract.zip
+          name: rf2-monitor-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf2-monitor-transport/contract.zip
           if-no-files-found: error
           retention-days: 90
+      - name: Monitored benchmarks only
+        if: steps.request.outputs.mode == 'measure'
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf2_bench.py measure --out rf2-bench-evidence
+          exit $LASTEXITCODE
       - name: Anchor measurement manifest before upload
         if: success() && steps.request.outputs.mode == 'measure'
         shell: pwsh
@@ -97,6 +89,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Retry only measurement upload
+        id: measure_retry
+        continue-on-error: true
         if: always() && steps.request.outputs.mode == 'measure' && steps.measure_upload.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
@@ -104,3 +98,9 @@ jobs:
           path: rf2-bench-evidence/
           if-no-files-found: error
           retention-days: 90
+      - name: Recover measurement evidence through independent log
+        if: always() && steps.request.outputs.mode == 'measure' && steps.measure_retry.outcome == 'failure'
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf2_bench_evidence.py rf2-bench-evidence rf2-bench-transport/measurement.zip
+          exit $LASTEXITCODE

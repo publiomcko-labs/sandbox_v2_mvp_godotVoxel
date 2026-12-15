@@ -3,6 +3,7 @@ import argparse, ctypes, hashlib, json, math, os, re, shutil, statistics, subpro
 from pathlib import Path
 from contextlib import ExitStack
 from datetime import datetime, timezone
+import rf2_bench_monitor as monitored
 
 ROOT=Path(__file__).resolve().parents[2]
 SOURCE="5a617a2ce8a1b61919710be2fbbfc3e242c2bc03"
@@ -130,56 +131,28 @@ def inspect_processes(rows,allowed,child=None,worker=None):
     req(workers==({worker} if worker else set()),"unexpected Runner.Worker")
     blocked=re.compile(r"^(godot.*|g\+\+|gcc|cc1plus|cl|link|ld|collect2|as|scons|cmake|ninja|msbuild|llama.*|hermes.*|pair.*|capacity-.*|integrated-.*|rf1|rf2|pacman)$",re.I)
     req(not any(blocked.fullmatch(n) and pid not in own for pid,n in names.items()),"concurrent known workload")
-class Guard:
-    def __init__(self,window,out,lease):
-        self.allowed=window["allowed_listener_pids"];self.out=out;self.lease=lease;self.lease_sha=sha(lease)
-        self.controller=(window["controller_pid"],window["controller_created_100ns"])
-        self.deadline=datetime.fromisoformat(window["expires_utc"].replace("Z","+00:00"))
-        self.worker=None
-        req(window["host"]=="DESKTOP-SAFGO15" and window["mode"] in ("local","action") and window["dispatch_suspended"] is True and window["services_stopped"] is True,"exclusive window receipt")
-        req(window["operator_inventory_confirmed"] is True and os.environ.get("COMPUTERNAME")==window["host"],"operator host context")
-        req(all(type(p) is int and p>0 for p in self.allowed) and len(set(self.allowed))==len(self.allowed),"unexpected listener list")
-        if window["mode"]=="action":
-            req(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_NAME")=="DESKTOP-SAFGO15-cpu-01" and os.environ.get("GITHUB_REPOSITORY")=="publiomcko-labs/sandbox_v2_mvp_godotVoxel" and os.environ.get("GITHUB_REF")=="refs/heads/exp/v3-reservoir-parcels","online runner identity")
-            req(len(self.allowed) in (1,2),"online listener inventory")
-            marker=json.loads((ROOT/"docs/diagnostics/evidence/RF2_BENCH_REQUEST.json").read_text(encoding="utf-8-sig"))
-            req(marker=={"mode":"measure","nonce":window["nonce"],"prepared_head":window["head"]} and git("rev-parse","HEAD^")==window["head"] and git("rev-parse","HEAD")==os.environ.get("GITHUB_SHA"),"window/trigger binding")
-            req(git("diff","--name-only","HEAD^","HEAD")=="docs/diagnostics/evidence/RF2_BENCH_REQUEST.json","unexpected trigger commit delta")
-            rows=process_snapshot()["processes"];by={p["pid"]:p for p in rows}
-            pid=os.getpid();chain=set()
-            while pid in by and pid not in chain:
-                chain.add(pid);pid=by[pid]["ppid"]
-            workers=[p["pid"] for p in rows if p["name"].lower().removesuffix(".exe")=="runner.worker" and p["pid"] in chain]
-            req(len(workers)==1 and window["executor_listener_pid"] in chain and window["executor_listener_pid"] in self.allowed,"worker ancestry")
-            self.worker=workers[0]
-        else:
-            req(not os.environ.get("GITHUB_ACTIONS") and len(self.allowed)<=1 and git("rev-parse","HEAD")==window["head"],"local operator context")
-    def sample(self,label,child=None):
-        s=process_snapshot();s.update(label=label,child=child)
-        with (self.out/"host-samples.jsonl").open("a",encoding="utf-8") as f:f.write(json.dumps(s,separators=(",",":"))+"\n")
-        req(self.lease.is_file() and sha(self.lease)==self.lease_sha and datetime.now(timezone.utc)<self.deadline,"window revoked or expired")
-        req(any((p["pid"],p["created_100ns"])==self.controller for p in s["processes"]),"operator controller gone")
-        inspect_processes(s["processes"],self.allowed,child,self.worker)
-
 class Executor:
-    def __init__(self,out,env,guard=None):
-        self.out=out;self.env=env;self.guard=guard;self.rows=[]
+    def __init__(self,out,env,monitor=None):
+        self.out=out;self.env=env;self.monitor=monitor;self.rows=[]
     def run(self,label,args,phase,timeout):
         req(not any(r["label"]==label for r in self.rows),"duplicate command")
         log=self.out/(label+".log");t=time.monotonic();p=None
         row={"label":label,"phase":phase,"args":list(map(str,args)),"started_utc":now(),"status":"FAIL"}
         try:
-            if self.guard:self.guard.sample(label+":pre")
+            track=self.monitor is not None and phase in ("benchmark","paired","monitor-probe")
+            if track:pre,samples=self.monitor.begin(label)
             with log.open("xb") as f:
                 p=subprocess.Popen(list(map(str,args)),cwd=ROOT,env=self.env,stdout=f,stderr=subprocess.STDOUT)
-                if self.guard:self.guard.sample(label+":started",p.pid)
                 while p.poll() is None:
                     if time.monotonic()-t>=timeout:raise RuntimeError("command timeout")
-                    if self.guard:self.guard.sample(label+":during",p.pid)
-                    try:p.wait(timeout=1)
-                    except subprocess.TimeoutExpired:pass
+                    try:p.wait(timeout=monitored.POLICY["sample_interval_s"] if track else 1)
+                    except subprocess.TimeoutExpired:
+                        if track:samples.append(self.monitor.capture(label,"during"))
                 row["exit_code"]=p.returncode
-            if self.guard:self.guard.sample(label+":post")
+            if track:
+                row["monitor"]=self.monitor.finish(label,pre,samples,p)
+                row["monitor"].update(child_pid=p.pid,own_worker=self.monitor.worker)
+                print("RF2_SAMPLE",label,json.dumps(row["monitor"],sort_keys=True),flush=True)
             req(p.returncode==0,"nonzero exit "+label)
             row["status"]="PASS"
         except BaseException as exc:
@@ -206,10 +179,8 @@ def verify_source():
 def toolchain(out,mode):
     if os.name!="nt":
         req(mode=="contract","measurement requires Windows host");return dict(os.environ),["-std=c++20","-O2","-Wall","-Wextra","-Werror","-pedantic"]
-    if mode=="contract" or os.environ.get("GITHUB_ACTIONS")=="true":
-        import ucrt64 as u
-    else:
-        import rf2_bench_ucrt64 as u
+    req(os.environ.get("GITHUB_ACTIONS")=="true","Windows execution only via Actions")
+    import ucrt64 as u
     u.OUT=out/"toolchain";u.OUT.mkdir()
     receipt={"mode":mode,"host":os.environ.get("COMPUTERNAME"),"runner":os.environ.get("RUNNER_NAME"),"result":"FAIL","network_install":False}
     try:
@@ -238,22 +209,42 @@ def selftest():
         except RuntimeError:continue
         raise RuntimeError("negative metric accepted")
     print("RF2_BENCH_CONTRACTS_PASS schedule=23 guard_negative=4 metric_negative=4 online_worker_positive=1",flush=True)
+def monitor_contract(out):
+    head=verify_source();out=out.resolve();out.mkdir(parents=True,exist_ok=False)
+    receipt={"head":head,"policy":monitored.POLICY,"status":"FAIL","mode":"monitor-contract","run_id":os.environ.get("GITHUB_RUN_ID"),"attempt":os.environ.get("GITHUB_RUN_ATTEMPT"),"runner":os.environ.get("RUNNER_NAME"),"compilations":0,"benchmarks":0,"service_mutations":0}
+    try:
+        monitored.selftest()
+        m=monitored.Monitor(out,process_snapshot)
+        e=Executor(out,dict(os.environ),m)
+        e.run("monitor-probe",[sys.executable,"-c","import time; time.sleep(0.45); print('RF2_MONITOR_PROBE_PASS')"],"monitor-probe",30)
+        q=e.rows[-1]["monitor"]
+        req("TELEMETRY_INCOMPLETE" not in q["reasons"] and q["samples"]>=4 and q["child_cpu_100ns"]>=0,"live telemetry incomplete")
+        receipt.update(status="MONITOR_CONTRACT_PASS_NO_TIMING",synthetic_cases=14,live_probe=q)
+    except BaseException as exc:receipt["error"]=str(exc);raise
+    finally:write(out/"result.json",receipt);seal(out)
+    print("RF2_MONITOR_RECEIPT "+json.dumps(receipt,sort_keys=True),flush=True)
+    print("RF2_MONITOR_MANIFEST_SHA256 "+sha(out/"SHA256SUMS"),flush=True)
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("mode",choices=["contract","measure","selftest","seal"]);ap.add_argument("--out",type=Path);ap.add_argument("--window",type=Path);args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("mode",choices=["contract","measure","monitor-contract","selftest","seal"]);ap.add_argument("--out",type=Path);args=ap.parse_args()
     if args.mode=="selftest":selftest();return
     if args.mode=="seal":seal(args.out);return
-    selftest();head=verify_source();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    if args.mode=="monitor-contract":monitor_contract(args.out);return
+    head=verify_source();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
     receipt={"head":head,"source":SOURCE,"rf1":RF1,"mode":args.mode,"status":"FAIL","original_benchmarks":[],"pairs":[],"created_utc":now()}
     work=Path(tempfile.mkdtemp(prefix="rf2-bench-work-"));receipt["work_dir"]=str(work)
-    guard=None
+    monitor=None
     try:
         if args.mode=="measure":
-            req(os.name=="nt" and args.window is not None,"measurement restricted to verified physical window")
-            window=json.loads(args.window.read_text(encoding="utf-8-sig"));guard=Guard(window,out,args.window);write(out/"window-consumed.json",window);guard.sample("admission:pre")
+            monitor=monitored.Monitor(out,process_snapshot)
+            marker=json.loads((ROOT/"docs/diagnostics/evidence/RF2_BENCH_REQUEST.json").read_text(encoding="utf-8-sig"))
+            req(marker.get("mode")=="measure" and marker.get("policy")==monitored.POLICY["id"] and marker.get("prepared_head")==git("rev-parse","HEAD^") and head==os.environ.get("GITHUB_SHA") and git("diff","--name-only","HEAD^","HEAD")=="docs/diagnostics/evidence/RF2_BENCH_REQUEST.json","monitored trigger identity")
+            receipt["policy"]=monitored.POLICY;receipt["runner"]=os.environ.get("RUNNER_NAME");receipt["run_id"]=os.environ.get("GITHUB_RUN_ID");receipt["attempt"]=os.environ.get("GITHUB_RUN_ATTEMPT")
+            monitor.capture("admission","pre")
         env,flags=toolchain(out,args.mode)
         env.pop("RF_C123_TRACE_PATH",None)
-        if guard:guard.sample("admission:post")
-        exe=Executor(out,env,guard)
+        if monitor:monitor.capture("admission","post")
+        exe=Executor(out,env,monitor)
         gpp=shutil.which("g++",path=env.get("PATH"));req(gpp,"compiler absent")
         receipt["compiler"]=gpp;receipt["compiler_sha256"]=sha(Path(gpp));receipt["flags"]=flags
         receipt["fixture_sha256"]=sha(ROOT/"scripts/ci-opt2/rf2_bench_pair.cpp")
@@ -275,13 +266,17 @@ def main():
                 for n in ("g20-2","g20-3","rf2"):compile_one("integrated-"+n,n,f/"benchmark_g20_integrated.cpp")
                 for label,binary,argv in schedule():
                     data=exe.run(label,[binaries[binary],*argv],"benchmark",600)
-                    receipt["original_benchmarks"].append({"label":label,"metrics":metrics(data,label.split("-")[0],argv)})
+                    m=exe.rows[-1]["monitor"]
+                    receipt["original_benchmarks"].append({"label":label,"metrics":metrics(data,label.split("-")[0],argv),"eligible":m["eligible"],"monitor":m})
                     write(out/"result.json",receipt)
             for n in ("rf1","rf2"):compile_one("pair-"+n,n,ROOT/"scripts/ci-opt2/rf2_bench_pair.cpp")
             for i in range(1,PAIRS+1 if args.mode=="measure" else 2):
                 logs={}
                 for n in pair_order(i):logs[n]=exe.run(f"pair-{i}-{n}",[binaries["pair-"+n],args.mode],"paired" if args.mode=="measure" else "contract",600)
                 p=compare_pair(logs["rf1"],logs["rf2"],args.mode=="measure");p.update(round=i,order=pair_order(i))
+                if monitor:
+                    m={n:next(r["monitor"] for r in exe.rows if r["label"]==f"pair-{i}-{n}") for n in ("rf1","rf2")}
+                    p["monitor"]=m;p["eligible"],p["rejection_reasons"]=monitored.pair_quality(m)
                 receipt["pairs"].append(p);write(out/"result.json",receipt)
                 if i==1:
                     # Reject malformed real fixture output, without reexecuting it.
@@ -290,12 +285,11 @@ def main():
                         except RuntimeError:continue
                         raise RuntimeError("negative pair contract accepted")
             if args.mode=="measure":
-                receipt["paired_summary"]={}
-                for a in AMOUNTS:
-                    ratios=[p["rf1"][a]["ns"]/p["rf2"][a]["ns"] for p in receipt["pairs"]]
-                    receipt["paired_summary"][a]={"median_speed_ratio":statistics.median(ratios),"min":min(ratios),"max":max(ratios),"ratios":ratios,"rf1_median_ns":statistics.median(p["rf1"][a]["ns"] for p in receipt["pairs"]),"rf2_median_ns":statistics.median(p["rf2"][a]["ns"] for p in receipt["pairs"])}
-            receipt["status"]="MEASURED_AWAITING_INDEPENDENT_REVIEW" if args.mode=="measure" else "CONTRACT_PASS_NO_TIMING"
-        if guard:guard.sample("measurement:post")
+                receipt["paired_summary"]=monitored.pair_summary(receipt["pairs"],AMOUNTS)
+                receipt["original_summary"]=monitored.original_summary(receipt["original_benchmarks"])
+                receipt["adequate_temporal_coverage"]=receipt["paired_summary"]["adequate"] and receipt["original_summary"]["capacity"]["eligible"] and all(x["adequate"] for x in receipt["original_summary"]["integrated"].values()) and sum(x["eligible"] for x in receipt["original_summary"]["retention5"])>=monitored.POLICY["min_integrated_rounds"]
+            receipt["status"]=("MEASURED_AWAITING_INDEPENDENT_REVIEW" if receipt["adequate_temporal_coverage"] else "MEASURED_PARTIAL_COVERAGE_AWAITING_INDEPENDENT_REVIEW") if args.mode=="measure" else "CONTRACT_PASS_NO_TIMING"
+        if monitor:monitor.capture("measurement","post")
     except BaseException as exc:
         receipt["status"]="FAIL";receipt["error"]=str(exc);raise
     finally:
