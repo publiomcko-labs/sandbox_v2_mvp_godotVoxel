@@ -1,6 +1,8 @@
 {
   "anchor": "5dd4ee193ca9d97161dcc12245daaecfe5ae91c6",
-  "prepared": "010637810fcf706408702226a30bf7416eb54dff",
-  "scope": "MSVC 13 accepted pairs + new controls GCC/MSVC",
-  "policy": "RF2_MONITORED_V1"
+  "prepared": "05bc8ea727144771578b92168a1da2d95dc8b162",
+  "scope": "remaining pressure, energy and rest only GCC/MSVC; original 13 MSVC and incline preserved",
+  "policy": "RF2_MONITORED_V1",
+  "remaining": true,
+  "retry": 1
 }
