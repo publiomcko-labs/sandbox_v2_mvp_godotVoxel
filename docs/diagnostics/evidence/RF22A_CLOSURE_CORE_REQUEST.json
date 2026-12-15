@@ -1,0 +1,14 @@
+{
+  "anchor": "5dd4ee193ca9d97161dcc12245daaecfe5ae91c6",
+  "prepared": "fbdb5329b71e238e4eeadaf2a2c5ae14eebb336a",
+  "focal_runs": [
+    49556181830,
+    49556707073
+  ],
+  "functional_required": 59,
+  "directly_affected": 43,
+  "reuse_candidates": 16,
+  "temporal_blocked": 2,
+  "native": "BLOCKED",
+  "scope": "functional closure only"
+}
