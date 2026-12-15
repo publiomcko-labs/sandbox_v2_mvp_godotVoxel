@@ -20,12 +20,13 @@ def overlay(work,out):
         base.req(all(n.startswith("native/src/") or n in ("native/","native/src/") for n in z.namelist()),"archive scope")
         z.extractall(work)
     p=work/HEADER
-    original=p.read_bytes().decode("utf-8")
-    prior=base.git("show",PRE_B+":"+HEADER)
+    raw=p.read_bytes()
+    original=raw.decode("utf-8").replace("\r\n","\n")
+    prior=base.git("show",PRE_B+":"+HEADER).replace("\r\n","\n")
     contact=("inline bool g20_parcel_contact(","// Two sampled capacity domains")
     selector=("        using WorkKey=","        // SDF-proved retention has reached")
     guard=("            const auto state=motion_.states().find(parcel.id);\n            if(state==motion_.states().end()","            last_survey_tick_[key]=tick_;")
-    comparison={}
+    comparison={"archived_header_sha256":base.sha(p),"line_endings":"CRLF normalized to LF in disposable copy only"}
     for name,markers in [("contact",contact),("selector",selector),("guards",guard)]:
         a,b=(block(s,*markers) for s in (prior,original))
         comparison[name]={"exact":a==b,"equal_except_body_identity_overload":a.replace("retention_candidate(p.id)","retention_candidate(p)").replace("retention_candidate(parcel.id)","retention_candidate(parcel)")==b}
