@@ -1,0 +1,39 @@
+name: RF2.2-B causal diagnostic only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22B_DIAGNOSTIC_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22b-causal-diagnostic
+  cancel-in-progress: false
+jobs:
+  focal:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: New causal focal only
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22b_focal.py
+          exit $LASTEXITCODE
+      - name: Publish exact run and attempt evidence
+        if: always() && hashFiles('rf22b-evidence/${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: rf22b-causal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf22b-evidence/${{ github.run_id }}-${{ github.run_attempt }}/
+          retention-days: 90
+          if-no-files-found: error
