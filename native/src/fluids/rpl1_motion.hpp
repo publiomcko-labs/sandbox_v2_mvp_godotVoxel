@@ -200,6 +200,8 @@ struct MotionReport {
     std::size_t rf22b_floor_attempts=0,rf22b_floor_accepted=0,rf22b_floor_samples=0;
     std::size_t rf22b_floor_deferred=0,rf22b_floor_unknown=0,rf22b_floor_body_unproved=0;
     std::size_t rf22b_floor_no_witness=0;
+    std::size_t rf22b_grants=0,rf22b_waiting=0,rf22b_extensions=0,rf22b_rotations=0;
+    std::uint64_t rf22b_max_wait_ticks=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
@@ -405,6 +407,15 @@ public:
         const auto& h=states_.at(p.id).retention;
         return !h.alternate_floor||h.same_alternate_body(p,p.terrain_revision);
     }
+    // Only an actual selected pending G20 survey may request this local
+    // extension. It cannot select a region, create a receiver or renew tenure.
+    void rf22b_pending_survey(std::uint64_t id){
+        auto it=rf22b_grants_.find(id);
+        if(it==rf22b_grants_.end()||it->second.extended||!retention_candidate(id))return;
+        const auto n=std::count_if(rf22b_grants_.begin(),rf22b_grants_.end(),
+            [](const auto& entry){return entry.second.extended;});
+        if(n<16)it->second.extended=true;
+    }
     void invalidate_retention(std::uint64_t revision){
         for(auto& [id,state]:states_){
             (void)id;
@@ -467,6 +478,7 @@ private:
             states_.try_emplace(p.id);
         }
         report.spatial_cells=occupied.cells();
+        std::vector<LocalDemand> local_demands;
         // Pressure integration is geometric, not an integer-litre owner.
         // The old center-only deposit charged every 640 L flattened sheet
         // to one 0.25 m2 column: 2.56 m artificial head per parcel, causing
@@ -1149,9 +1161,12 @@ private:
             rf_post.finish();
             rf::MotionSample rf_retention(p,report,rf::Retention);
             if(stream_growth_enabled_)
-                update_retention(state,p,revision,dt,query,local_floor,report);
+                update_retention(state,p,revision,dt,query,local_floor,report,&local_demands);
             ++report.moved;
         }
+        // Retention has no kinetic authority. Allocate only after all actual
+        // final-body demands are known, without reordering the motion loop.
+        rf22b_service(local_demands,revision,dt,local_floor,report);
         // Clean metadata after RPL0 accounting-only absorption.
         std::set<std::uint64_t> ids;
         for(const auto& p:core_.parcels_)ids.insert(p.id);
@@ -2242,34 +2257,116 @@ private:
     bool g2c_merge_profile_enabled_=false;
     G2cMergeProfile g2c_merge_profile_{};
     RetentionConfig retention_config_;
+    struct LocalDemand {const Parcel* parcel;RetentionObservation central;};
+    struct LocalGrant {bool extended=false;};
+    struct LocalWait {std::uint64_t id=0,since=0;};
+    std::map<std::uint64_t,LocalGrant> rf22b_grants_;
+    std::deque<LocalWait> rf22b_wait_;
+    // Each grant earns its own fresh first observation + physical intervals.
+    // At 50ms the basic window is 41 observations. Under contention a
+    // pending selected survey can retain its grant for at most another
+    // 10.05 simulated seconds (the existing 200-tick retry + one tick).
+    // At most 16 extended grants leave >=16 basic seats; no cross-tick
+    // geometry authority is stored here. Uncontended grants are renewable.
+    void rf22b_service(const std::vector<LocalDemand>& demands,
+            std::uint64_t rev,double dt,const LocalFloorCertificate& local,
+            MotionReport& report){
+        if(demands.empty()){
+            rf22b_grants_.clear();rf22b_wait_.clear();return;
+        }
+        std::map<std::uint64_t,const LocalDemand*> current;
+        for(const auto& d:demands)current.emplace(d.parcel->id,&d);
+        // Remove vanished and invalidated grants before selecting this frame.
+        for(auto it=rf22b_grants_.begin();it!=rf22b_grants_.end();){
+            auto found=current.find(it->first);
+            if(found==current.end()){it=rf22b_grants_.erase(it);continue;}
+            const auto& p=*found->second->parcel;
+            const auto& h=states_.at(p.id).retention;
+            if(!h.current_known||!h.current_floor||!h.same_alternate_body(p,rev)){
+                it=rf22b_grants_.erase(it);continue;
+            }
+            ++it;
+        }
+        std::deque<LocalWait> waiting;
+        std::set<std::uint64_t> queued;
+        for(const auto& w:rf22b_wait_)
+            if(current.contains(w.id)&&!rf22b_grants_.contains(w.id)&&queued.insert(w.id).second)
+                waiting.push_back(w);
+        auto enqueue=[&](std::uint64_t id){
+            if(!rf22b_grants_.contains(id)&&queued.insert(id).second)
+                waiting.push_back({id,motion_tick_});
+        };
+        for(const auto& d:demands)enqueue(d.parcel->id);
+        // Do not rotate unnecessarily when all real demand can be served.
+        if(waiting.size()+rf22b_grants_.size()>rf22b_floor_attempt_limit){
+            for(auto it=rf22b_grants_.begin();it!=rf22b_grants_.end();){
+                const auto id=it->first;
+                const auto& hist=states_.at(id).retention;
+                const double limit=retention_config_.seconds+(it->second.extended?10.05:0.);
+                if(hist.age_s+1e-9>=limit){
+                    it=rf22b_grants_.erase(it);enqueue(id);++report.rf22b_rotations;
+                }else ++it;
+            }
+        }
+        while(!waiting.empty()&&rf22b_grants_.size()<rf22b_floor_attempt_limit){
+            const auto w=waiting.front();waiting.pop_front();queued.erase(w.id);
+            report.rf22b_max_wait_ticks=std::max(report.rf22b_max_wait_ticks,motion_tick_-w.since);
+            rf22b_grants_.emplace(w.id,LocalGrant{});
+        }
+        // Service in original owner order; the grant set, not motion order,
+        // determines eligibility. A failed proof cannot retry this tick.
+        for(const auto& d:demands){
+            const auto& p=*d.parcel;auto& hist=states_.at(p.id).retention;
+            rf::MotionSample rf_retention(p,report,rf::Retention);
+            if(!rf22b_grants_.contains(p.id)){
+                ++report.rf22b_floor_deferred;
+                hist.pause("alternate_budget_deferred");continue;
+            }
+            require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
+                report.rf22b_floor_deferred),"RF22B grant budget");
+            const auto proof=local(p,rev);report.rf22b_floor_samples+=proof.samples;
+            bool ok=false;
+            switch(proof.status){
+                case LocalFloorStatus::Certified:
+                    if(proof.observation&&proof.observation->floor&&proof.observation->lower.finite()
+                       &&p.terrain_revision==rev){
+                        hist.observe_alternate(*proof.observation,p,rev,dt,retention_config_);
+                        ++report.rf22b_floor_accepted;ok=true;
+                    }else ++report.rf22b_floor_unknown;
+                    break;
+                case LocalFloorStatus::Unknown:++report.rf22b_floor_unknown;break;
+                case LocalFloorStatus::BodyUnproved:++report.rf22b_floor_body_unproved;break;
+                case LocalFloorStatus::NoLocalWitness:++report.rf22b_floor_no_witness;break;
+            }
+            if(!ok){
+                rf22b_grants_.erase(p.id);enqueue(p.id);
+                hist.observe(d.central,rev,dt,retention_config_);
+            }
+        }
+        rf22b_wait_=std::move(waiting);
+        report.rf22b_grants=rf22b_grants_.size();report.rf22b_waiting=rf22b_wait_.size();
+        report.rf22b_extensions=static_cast<std::size_t>(std::count_if(rf22b_grants_.begin(),rf22b_grants_.end(),
+            [](const auto& e){return e.second.extended;}));
+    }
     template<class Sampler>
     void update_retention(MotionState& state,const Parcel& p,
                  std::uint64_t revision,double dt,Sampler&& query,
-                 const LocalFloorCertificate& local_floor,MotionReport& report){
+                 const LocalFloorCertificate& local_floor,MotionReport& report,
+                 std::vector<LocalDemand>* demands=nullptr){
         auto at=retention_observe(p,revision,query);
         if(!at){state.retention.pause("bottom_unknown");return;}
         auto& h=state.retention;
         // Local proof is attempted only on the final body that Motion
         // already supports. No route discovery or kinetic side effect.
         if(!at->floor&&state.supported&&p.litres<=5&&local_floor){
-            if(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
-                                      report.rf22b_floor_deferred)){
-                const auto proof=local_floor(p,revision);
-                report.rf22b_floor_samples+=proof.samples;
-                switch(proof.status){
-                    case LocalFloorStatus::Certified:
-                        if(proof.observation&&proof.observation->floor&&
-                           proof.observation->lower.finite()){
-                            h.observe_alternate(*proof.observation,p,revision,dt,retention_config_);
-                            ++report.rf22b_floor_accepted;return;
-                        }
-                        ++report.rf22b_floor_unknown;break;
-                    case LocalFloorStatus::Unknown:++report.rf22b_floor_unknown;break;
-                    case LocalFloorStatus::BodyUnproved:++report.rf22b_floor_body_unproved;break;
-                    case LocalFloorStatus::NoLocalWitness:++report.rf22b_floor_no_witness;break;
-                }
-            }
+            if(demands){demands->push_back({&p,*at});return;}
+            // Zero-time post-growth re-observation cannot inherit a grant
+            // tied to the previous body or consume another owner's seat.
+            rf22b_grants_.erase(p.id);
+            ++report.rf22b_floor_deferred;
+            h.pause("alternate_growth_requeue");return;
         }
+        rf22b_grants_.erase(p.id);
         bool component_changed=false;
         // On a higher rock contact, test whether the old low band still
         // exists at this location. Rock at the old level is evidence that

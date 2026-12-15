@@ -2562,6 +2562,11 @@ public:
             ++survey_reasons_[survey.status];
             if(rf::active())rf::gate(parcel,survey.status,rf::SurveyBudget);
             if(!survey.certified() && !survey.retained_certified()){
+                // A real selected retry may hold a finite local proof grant.
+                // No new G20 turn, no renewal, no extension for UNKNOWN/open descent.
+                if(survey.status.starts_with("PENDING_") && survey.status!="PENDING_UNKNOWN" &&
+                   survey.status!="PENDING_CONNECTED_DESCENT")
+                    motion_.rf22b_pending_survey(parcel.id);
                 // Explicit work-debt is retried promptly to complete its
                 // incremental SDF proof. A physically OPEN channel is not
                 // unresolved work debt: allow real parcels to move and
@@ -2802,6 +2807,7 @@ public:
             // its proved retained slices, never the unresolved spill layer.
             if(!g20_parcel_contact(basin,parcel,cert.top_m,revision,sample)){
                 ++survey_reasons_["r14_retained_contact_pending"];
+                motion_.rf22b_pending_survey(parcel.id);
                 // The lower slices are valid but THIS parcel has not met
                 // them. Keep completing the upper survey without imposing
                 // the open-channel 200-tick backoff.
