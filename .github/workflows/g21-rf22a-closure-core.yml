@@ -1,0 +1,274 @@
+name: RF2.2-A CI-OPT-2 functional closure only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22A_CLOSURE_CORE_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22a-functional-closure
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 35
+    outputs:
+      causal: ${{ steps.plan.outputs.causal }}
+      structural: ${{ steps.plan.outputs.structural }}
+      long: ${{ steps.plan.outputs.long }}
+      causal_count: ${{ steps.plan.outputs.causal_count }}
+      structural_count: ${{ steps.plan.outputs.structural_count }}
+      long_count: ${{ steps.plan.outputs.long_count }}
+      reused: ${{ steps.plan.outputs.reused }}
+      functional: ${{ steps.plan.outputs.functional }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - run: python scripts/ci-opt2/contracts.py
+      - run: python scripts/ci-opt2/rf1_r3_contracts.py
+      - id: plan
+        name: Authenticate focal, prior and exact affected plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/ci-opt2/rf22a_closure_core.py plan
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-plan/SHA256SUMS') != ''
+        with:
+          name: ci-opt2-plan-${{ github.run_attempt }}
+          path: ci-opt2-plan/
+          if-no-files-found: error
+          retention-days: 90
+  causal:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.causal_count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.causal) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 100
+    env:
+      CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+      CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+      - name: Selected persistent UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-evidence/receipt.json') != ''
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc' && hashFiles('ci-opt2-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'msvc' && hashFiles('ci-opt2-msvc-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-msvc-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-msvc-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-monitor/SHA256SUMS') != ''
+        with:
+          name: ci-opt2-monitor-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-monitor/
+          if-no-files-found: error
+          retention-days: 90
+  structural:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.structural_count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.structural) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 100
+    env:
+      CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+      CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+      - name: Selected persistent UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-evidence/receipt.json') != ''
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc' && hashFiles('ci-opt2-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'msvc' && hashFiles('ci-opt2-msvc-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-msvc-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-msvc-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-monitor/SHA256SUMS') != ''
+        with:
+          name: ci-opt2-monitor-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-monitor/
+          if-no-files-found: error
+          retention-days: 90
+  long:
+    name: CI-OPT-2 ${{ matrix.entry.id }}
+    needs: [plan, causal, structural]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.causal.result == 'success' && needs.structural.result == 'success' && needs.plan.outputs.long_count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.long) }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 100
+    env:
+      CI_OPT2_ENTRY: ${{ toJSON(matrix.entry) }}
+      CI_OPT2_JOB_NAME: CI-OPT-2 ${{ matrix.entry.id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.entry.compiler == 'msvc'
+      - name: Selected persistent UCRT64
+        if: matrix.entry.compiler == 'ucrt64-gcc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - name: Selected MSVC
+        if: matrix.entry.compiler == 'msvc'
+        run: |
+          python scripts/ci-opt2/rf22a_closure_job.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-evidence/receipt.json') != ''
+        with:
+          name: ci-opt2-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'ucrt64-gcc' && hashFiles('ci-opt2-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.entry.compiler == 'msvc' && hashFiles('ci-opt2-msvc-toolchain/receipt.json') != ''
+        with:
+          name: ci-opt2-msvc-toolchain-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-msvc-toolchain/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-monitor/SHA256SUMS') != ''
+        with:
+          name: ci-opt2-monitor-${{ matrix.entry.id }}-${{ github.run_attempt }}
+          path: ci-opt2-monitor/
+          if-no-files-found: error
+          retention-days: 90
+  disposition:
+    needs: [plan, causal, structural, long]
+    if: ${{ !cancelled() && always() && needs.plan.result == 'success' }}
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: Authenticate functional coverage only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/ci-opt2/rf22a_closure_core.py consume
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('ci-opt2-verdict/SHA256SUMS') != ''
+        with:
+          name: ci-opt2-verdict-${{ github.run_attempt }}
+          path: ci-opt2-verdict/
+          if-no-files-found: error
+          retention-days: 90
