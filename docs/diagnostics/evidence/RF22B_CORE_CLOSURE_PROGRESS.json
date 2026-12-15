@@ -1,0 +1,532 @@
+{
+  "status": "RF22B_FUNCTIONAL_CLOSURE_RUNNING_NOT_QUALIFIED",
+  "authorization": "8c6b0aa02c79a38988dd1a5a347fb9d4cb424ae6",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "producer": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+  "preparation": "ff5892cba3776c32bf8ea87702de4dd1b9fda3ff",
+  "run": 49644246227,
+  "plan": {
+    "original": 16925103033,
+    "zip_sha256": "1a03dd3128ddd204916cc43a5868e10d1c93812d18706ab2389f896e02d0ecb7",
+    "affected_sha256": "a04585f996e1f470e487298868546e9e9fc53f8013d75585a7941ec5752ac600",
+    "incremental_sha256": "5ff239556fe81eff04710242972be5a372be0cdedb66066dbe08a28955742ff1",
+    "execution": 16927799186,
+    "execution_zip_sha256": "f6aa2449c61a958ff897c0b34c9075072e0ec4a3095546848ff74143a893c9fa",
+    "execution_manifest_sha256": "4f21efa79bd60f9f89b32cd474ebf01117ed8616921e35c496257cbb0d5f2602",
+    "execution_plan_sha256": "678379e60518bac2821709c3e9a258878b099de29306d45e5046d5b1b10255eb",
+    "job": 152899178953,
+    "verified_crc_manifest": true,
+    "fallback": [],
+    "route": {
+      "causal": 16,
+      "core": 32,
+      "previous_support": 1,
+      "real_limit": 2
+    }
+  },
+  "required_functional": 59,
+  "historical_pass": 8,
+  "new_required": 51,
+  "new_qualified_at_snapshot": 0,
+  "individual": [
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "ed8d22f515828e00562231dd57c9d0e2cc67662aca9e65ac296f09e4ddb0527d",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49262792503,
+      "original_job": 151574147830,
+      "original_artifact": null,
+      "original_log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "74456e7858fb815793eb8eff2e3a1e04451c5f5e84dfac7c3dfb0818afb64480",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "1de25e93b759ec835e0a6f0e683227f3621bfc452f1a9fcae208a5524387af16",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113545,
+      "original_artifact": 16775558431,
+      "original_log_sha256": "0b8f6370b1ec1c9a3e63af04d47fea0f378761e2aaf93588f36fd430042ea8bd",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49262792503,
+      "original_job": 151574147881,
+      "original_artifact": null,
+      "original_log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "184ce74f77c4f34241ee842057b693b41cd97518f094691fb3e88099f730f364",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "ef4714ecdc9618d5e1e9ac05a37ce7c6fc9344aafa3cc74cac08c1a46b37cb2d",
+      "reauthenticated_plan": 16927799186
+    },
+    {
+      "group": "previous-support",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "real-limit-gcc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "group": "real-limit-msvc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    }
+  ],
+  "extra_focals": [
+    {
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "compiler": "gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "compiler": "gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "compiler": "gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "compiler": "gcc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "compiler": "msvc",
+      "status": "PENDING_EXECUTION_OR_QUALIFICATION"
+    }
+  ],
+  "jobs": [
+    {
+      "id": 152899178953,
+      "name": "plan",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 152900202887,
+      "name": "RF22B additional msvc",
+      "status": "in_progress",
+      "conclusion": null
+    },
+    {
+      "id": 152900202917,
+      "name": "CI-OPT-2 real-limit-msvc-local",
+      "status": "queued",
+      "conclusion": null
+    },
+    {
+      "id": 152900202925,
+      "name": "CI-OPT-2 real-limit-gcc-local",
+      "status": "in_progress",
+      "conclusion": null
+    },
+    {
+      "id": 152900203028,
+      "name": "RF22B additional gcc",
+      "status": "in_progress",
+      "conclusion": null
+    },
+    {
+      "id": 152900203071,
+      "name": "CI-OPT-2 causal-msvc-local-1",
+      "status": "queued",
+      "conclusion": null
+    },
+    {
+      "id": 152900203091,
+      "name": "CI-OPT-2 causal-gcc-local-1",
+      "status": "queued",
+      "conclusion": null
+    },
+    {
+      "id": 152900203100,
+      "name": "CI-OPT-2 causal-msvc-local-2",
+      "status": "queued",
+      "conclusion": null
+    },
+    {
+      "id": 152900203181,
+      "name": "CI-OPT-2 causal-gcc-local-2",
+      "status": "queued",
+      "conclusion": null
+    }
+  ],
+  "final_verdict_artifact_name": "ci-opt2-verdict-1",
+  "final_verdict_status": "NOT_AVAILABLE_AT_SNAPSHOT",
+  "integrated_C_D": "TRANSFERRED_NOT_PASSED",
+  "native": "NOT_AUTHORIZED",
+  "benchmarks": "NOT_AUTHORIZED",
+  "campaigns": "NOT_AUTHORIZED",
+  "C_D_E": "NOT_AUTHORIZED"
+}
