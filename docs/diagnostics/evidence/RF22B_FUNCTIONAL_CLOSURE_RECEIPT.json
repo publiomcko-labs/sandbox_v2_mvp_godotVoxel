@@ -1,0 +1,512 @@
+{
+  "status": "RF22B_FUNCTIONAL_BLOCKED_LOCAL_PROOF_STARVATION",
+  "authorization": "8f83faebf480afdd96a240cb32dfb9bccefadf2b",
+  "runtime": "aca937b6a621e8a095f7c8a5bb53471c2d40375d",
+  "trigger_fix": "b6beb3366ace6df85423c93ea2b1e5007daef992",
+  "fixture_preparation": "d016891000eae6a9dc717942a9f88cd18a7d322c",
+  "producer": "2b9d67a49d4355dc5b91ae52d7c6db4425f53ea1",
+  "run": 49632798811,
+  "prior_b_focals": "ACCEPTED_NOT_RERUN",
+  "functional_required": 59,
+  "covered_functional": 8,
+  "executed_now": 0,
+  "blocked_functional": 51,
+  "extra_focals": [
+    {
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "status": "REQUIRED_FUNCTIONAL_GCC_MSVC_AFTER_GATE",
+      "reason": "Motion/refinement transport, counters and conservation; no timing"
+    },
+    {
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "status": "REQUIRED_FUNCTIONAL_GCC_MSVC_AFTER_GATE",
+      "reason": "Motion/Basins/retention closure; synthetic relay only"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "status": "REQUIRED_FUNCTIONAL_GCC_MSVC_AFTER_GATE",
+      "reason": "Motion/retention changed; preserve differential contact-sweep contracts"
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "status": "REQUIRED_FUNCTIONAL_GCC_MSVC_AFTER_GATE",
+      "reason": "Motion/retention changed; preserve slope, collective pressure, energy, immobility controls"
+    }
+  ],
+  "focal": {
+    "gcc": {
+      "job": 152858195597,
+      "artifact": 16925150152,
+      "sha256": "753bda6cdf90f72afecc5f3bbf246e08bc56e3f24e929391499443dd2264bf9b",
+      "manifest_sha256": "418c524b0e5cc24f174f88dc7afd5dd63e12ccefec31a7bb254a8850524451d0",
+      "manifest_members": 8
+    },
+    "msvc": {
+      "job": 152858194917,
+      "artifact": 16924960447,
+      "sha256": "a8157537d47dcdce813b8667775fb2a68c0f4c63c776574a747b9143195358cb",
+      "manifest_sha256": "34b65cc990768b54073ec78f25fa53df50faa8a0cd9095bbd398e44f4257d4ab",
+      "manifest_members": 7
+    },
+    "log_sha256": "b8d89a607f807de8f381caec3fc8f0b3039c2dd97d3a0e36d1222879cef183fd",
+    "logs_identical": true,
+    "fixture_sha256": "9fb02ef488671589ee6c66220eebd20645f5353fb6de45e2dff16e9323a4eb4c",
+    "controls": "PASS",
+    "revision_unknown_invalidation": "PASS",
+    "integration_positive": "PASS",
+    "competition": "FAIL",
+    "first_candidate_tick": 40,
+    "first_survey_tick": 40,
+    "formation_tick": 240,
+    "capacity_l": 36,
+    "absorbed_l": 1,
+    "seed": "historical_minimum_sdf_connected",
+    "competition_owners": 40,
+    "competition_ticks": 125,
+    "attempts": 4000,
+    "deferred": 1000,
+    "body_checks": 4000,
+    "local_samples": 24000,
+    "never_attempted": 8,
+    "never_candidate": 8,
+    "ledger": "exact",
+    "monitor": {
+      "gcc_samples": 345,
+      "msvc_samples": 259,
+      "gcc_execution_eligible": true,
+      "msvc_execution_eligible": true,
+      "gcc_compile_temporal_ineligible": "EXTERNAL_CPU_MEAN",
+      "msvc_compile_temporal_ineligible": "EXTERNAL_CPU_FLANK",
+      "temporal_claim": false
+    }
+  },
+  "reuse_authentication": {
+    "plan_a": 16886248268,
+    "verdict_a": 16893875018,
+    "plan_b": 16914480666,
+    "zip_digests": {
+      "16886248268": "9b16b9272d53969e018fec3705302e705c7ec19e13ce71401f96501e05b96488",
+      "16893875018": "f7dffcbff538bc8e5e0d51a12e34c4626c93ea42fdf313c418080ac392418876",
+      "16914480666": "7e868e32b8ba25f46f098a14a90ba86178afe646ea0fe1693ea52c22748f2b62",
+      "16778325989": "644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+      "16776924083": "33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+      "16775558431": "4e06e427bfc024c6106624d988819cd620dddc6230cd7075bf87e213abab4c5d",
+      "16788299249": "93099de69315a4959a9529220d5b08a3a80039477046ec11c395102236500f4a"
+    },
+    "original_log_hashes_verified": 35,
+    "legacy_job_logs_verified": 2,
+    "msvc_toolchain_job_logs_verified": 2,
+    "exact_dependency_blob_identity": true,
+    "qualification": "HISTORICAL_NOT_NEW_PASS"
+  },
+  "cases": [
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "ed8d22f515828e00562231dd57c9d0e2cc67662aca9e65ac296f09e4ddb0527d"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49262792503,
+      "original_job": 151574147830,
+      "original_artifact": null,
+      "original_log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "74456e7858fb815793eb8eff2e3a1e04451c5f5e84dfac7c3dfb0818afb64480"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "1de25e93b759ec835e0a6f0e683227f3621bfc452f1a9fcae208a5524387af16"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "msvc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49325341233,
+      "original_job": 151794113545,
+      "original_artifact": 16775558431,
+      "original_log_sha256": "0b8f6370b1ec1c9a3e63af04d47fea0f378761e2aaf93588f36fd430042ea8bd"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "msvc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49262792503,
+      "original_job": 151574147881,
+      "original_artifact": null,
+      "original_log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "msvc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "184ce74f77c4f34241ee842057b693b41cd97518f094691fb3e88099f730f364"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "msvc",
+      "status": "REAUTHENTICATED_HISTORICAL_PASS_UNCHANGED",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "ef4714ecdc9618d5e1e9ac05a37ce7c6fc9344aafa3cc74cac08c1a46b37cb2d"
+    },
+    {
+      "group": "previous-support",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "real-limit-gcc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    },
+    {
+      "group": "real-limit-msvc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "msvc",
+      "status": "BLOCKED_FOCAL_GATE_NOT_EXECUTED"
+    }
+  ],
+  "temporal": [
+    {
+      "group": "capacity-differential",
+      "test": "tests/v3/benchmark_g20_capacity.cpp",
+      "status": "BLOCKED_NOT_AUTHORIZED"
+    },
+    {
+      "group": "integrated-differential",
+      "test": "tests/v3/benchmark_g20_integrated.cpp",
+      "status": "BLOCKED_NOT_AUTHORIZED"
+    }
+  ],
+  "native": "NOT_AUTHORIZED_NOT_RUN",
+  "benchmarks": "NOT_AUTHORIZED_NOT_RUN",
+  "integrated_campaigns": "NOT_RUN",
+  "next_stages": "BLOCKED",
+  "uncovered_controls": [
+    "formation residual/full basin/origin",
+    "actual growth/merge/split with alternate floor",
+    "competition integrated ReservoirSystem with storage availability"
+  ],
+  "runtime_changed": false
+}
