@@ -29,7 +29,7 @@ jobs:
       - run: ./scripts/ci-opt2/bootstrap.ps1
       - run: python scripts/ci-opt2/contracts.py
       - run: python scripts/ci-opt2/rf1_r3_contracts.py
-      - run: python scripts/ci-opt1/r1_release.py selftest
+      - run: python -c "import sys; sys.path.insert(0, 'scripts/ci-opt1'); import r1_release; r1_release.selftest()"
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
