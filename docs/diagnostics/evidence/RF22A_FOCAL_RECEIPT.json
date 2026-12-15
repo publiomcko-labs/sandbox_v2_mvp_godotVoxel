@@ -1,0 +1,136 @@
+{
+  "status": "RF22A_FOCAL_MATERIAL_COMPLETE_AWAITING_INDEPENDENT_EVALUATION",
+  "anchor": "c273ae83ea79c7099a393ac357cd28a9b6aae1c4",
+  "runtime_head": "d9a43e0ff341e27ecc585763e84286eb4a349976",
+  "runtime_blobs": {
+    "motion": "5905114c6c9898ba654670912d6aa18df6145b2c",
+    "basins": "1cbe0f12722ed2a41b9b155709b5f1a3d064f0d9",
+    "native_adapter": "51b6c2ec0c6c036682c66fa7fa438d36661ae704",
+    "rf21_helper": "481f08148296346cf6348b1221b5ce2e1305f92a"
+  },
+  "runs": [
+    {
+      "run": 49552354303,
+      "job": 152569713006,
+      "head": "b56f906c1d12ecacbd5f15700e05e6e51f59b778",
+      "artifact": 16884883402,
+      "digest": "dbd794a581f838a5afdf039db250b4a80ccb3127b8f768e02329e64e6d7ed884",
+      "manifest": "46f41e35bba99252a535ed2b7fb06db2e7b5cc39e679dfaad03aad5263a3a756",
+      "conclusion": "success",
+      "role": "baseline",
+      "verified_members": 8
+    },
+    {
+      "run": 49553013237,
+      "job": 152572049082,
+      "head": "32a7012d2136bad0d7430648dbcc8d52e9b143be",
+      "artifact": 16884829261,
+      "digest": "1736e1b60586d4a830469971e295823e33a041577579006302dde32767ee2796",
+      "manifest": "b7c235bd5241ab88fe8c91d287df8ccd8d027f4c176925ff8e3b2b1887d2bbcf",
+      "conclusion": "failure",
+      "role": "initial candidate fixture failure",
+      "verified_members": 8
+    },
+    {
+      "run": 49553553396,
+      "job": 152573967143,
+      "head": "39a4a4e32b84f3ac0b000dac7fcb03fb66d382cf",
+      "artifact": 16884354735,
+      "digest": "3ed918a3eb39c96d499af06ab7ba8d5ee3c17cd5500da8981e8f6295a860a769",
+      "manifest": "eb8632d85326488f9e843e4b54ac350223e4acd4880f453972ffd891c5afc795",
+      "conclusion": "failure",
+      "role": "R1 authenticated prefix 9 pairs, later fixture support-confounded",
+      "verified_members": 8,
+      "focal_log_sha256": "d319701468ccb6698648aa866dd1c72fb7b8048df2120736bf816054937a4339",
+      "compile_monitor_eligible": false,
+      "focal_monitor_eligible": true
+    },
+    {
+      "run": 49554061350,
+      "job": 152575765444,
+      "head": "d9a43e0ff341e27ecc585763e84286eb4a349976",
+      "artifact": 16884564185,
+      "digest": "64f9225670bcf7e15bb192a3751fec22118e8d737fd58d134490c33692a1dab9",
+      "manifest": "fadca26c5b73f329d3a29e4f8cc168973a4dfd0e34448184603398c23c67e3ca",
+      "conclusion": "success",
+      "role": "R2 remaining 4 pairs and strict plan",
+      "verified_members": 9,
+      "focal_log_sha256": "58c1141febf25995e383aaabab513e4c258625e1101c767aae304745e4e8cbe7",
+      "compile_monitor_eligible": true,
+      "focal_monitor_eligible": true
+    }
+  ],
+  "coverage": {
+    "paired_cases": 13,
+    "baseline_common_rows_equal": 10,
+    "ledger": "exact",
+    "total_parcel_ticks_wall_micros": [
+      120,
+      120
+    ],
+    "zone_ticks_wall_micros": [
+      120,
+      3
+    ],
+    "collisions_wall_micros": [
+      120,
+      0
+    ],
+    "zone_exit_tick_wall_micros": [
+      -1,
+      1
+    ],
+    "wall_distance_m": [
+      27.562872641873945,
+      27.668604569847034,
+      27.778142054833435
+    ],
+    "unknown_inside": {
+      "first_denials": 1,
+      "first_accepts": 0,
+      "first_distance_m": 0,
+      "denials": 24,
+      "accepts": 4,
+      "drop_m": 0.15272162204521367
+    },
+    "obstacle_inside": {
+      "first_denials": 1,
+      "first_accepts": 0,
+      "first_distance_m": 0,
+      "denials": 12,
+      "accepts": 1,
+      "drop_m": 0.14700000000000002
+    }
+  },
+  "regression_plan": {
+    "artifact": 16884564185,
+    "member": "regression-plan.json",
+    "sha256": "bf0ed86419e3591df523abdde28630e396a1aebd4f4c5e35ef544436372649f8",
+    "qualification": "NOT_EVALUATED",
+    "required": 61,
+    "changed_closure": 45,
+    "unchanged_closure_blocked": 16,
+    "temporals": 2,
+    "groups": {
+      "causal-gcc": 8,
+      "causal-msvc": 8,
+      "gcc": 20,
+      "msvc": 20,
+      "capacity-differential": 1,
+      "integrated-differential": 1,
+      "previous-support": 1,
+      "real-limit-gcc": 1,
+      "real-limit-msvc": 1
+    },
+    "executed": 0
+  },
+  "limitations": [
+    "synthetic full-envelope authority focal; Native producer uncompiled",
+    "no dedicated additional collective pressure or inclined terrain focal",
+    "MSVC focal not run",
+    "no real residence/slot reduction or timing claim",
+    "R1 overall failure preserved; prefix reuse requires independent acceptance"
+  ],
+  "independent_approval": false,
+  "next_stage_authorized": false
+}
