@@ -1,0 +1,221 @@
+{
+  "status": "RF22BD_FRONTIER_CAUSES_IDENTIFIED_AWAITING_INDEPENDENT_DISPOSITION",
+  "authorization": "d72098262b5a7c3956c1dcb45a58a352da592ce5",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "runtime_unchanged": true,
+  "producer": "3c36c6c928038bbe7c8de45f93ff7ff5e5e682ef",
+  "pre_B": "ed0021f880406dc5dfb0bdb35f8089de0cc69c1c",
+  "artifacts": [
+    {
+      "run": 49640394881,
+      "job": 152885415623,
+      "artifact": 16927068800,
+      "sha256": "55ac6c415be613c9a1e1ca271d7c248e969fc00bdfb181f0d1a3a4f8cba205ad",
+      "manifest": "2dc78ab3d9ca13f4c2e7a760b0d8d8dcb98f332b8dfcae124ca73808edf672ea",
+      "members": 8,
+      "status": "FAIL_PRE_COMPILE_CRLF"
+    },
+    {
+      "run": 49640394881,
+      "job": 152885414922,
+      "artifact": 16928330332,
+      "sha256": "ec74580e2fdb6040ce83875570c982280c5f7e43bcac98570f13fe62bcd97169",
+      "manifest": "597f42d300f606d996b4ed8da3e9b948e8e9f1430cb20e65e0c008c1743689bc",
+      "members": 7,
+      "status": "FAIL_PRE_COMPILE_CRLF"
+    },
+    {
+      "run": 49640772594,
+      "job": 152886757537,
+      "artifact": 16927881228,
+      "sha256": "ebbfd16e590a31ec018fd3c500ac4edb9ff89e9f6206ca9420fa0f2164fd9334",
+      "manifest": "63722022c78af70c0a343d600762a86d5b3fdcf96eb7aa55805b8838204ad135",
+      "members": 15,
+      "status": "FAIL_COMPILE_DOMAINCELL_OBSERVER"
+    },
+    {
+      "run": 49640772594,
+      "job": 152886756911,
+      "artifact": 16926644892,
+      "sha256": "87ce81bce42563356f848fdc483bc4c3782cc48006db9b1a10e74dd8b4b8e4f8",
+      "manifest": "b0671450ac726880f383eb4a1626fea9f8ac0700f803a397a195f28a795e22b8",
+      "members": 14,
+      "status": "FAIL_COMPILE_DOMAINCELL_OBSERVER"
+    },
+    {
+      "run": 49641129904,
+      "job": 152888034969,
+      "artifact": 16928082271,
+      "sha256": "35e58e3e51cf39cb11b3472632d69a8b12872ec8aa480d4939b238fa047b60a4",
+      "manifest": "b59af1aae4451456d36b4c0bea85f2b7aeb1a5ce3a12240b39e0a8bcf360f4e2",
+      "members": 16,
+      "status": "DIAGNOSTIC_COMPLETE",
+      "log": "d57a61cdb775427cee60224adfb50e2211aab0f50e3a45db40f89bc259227f96",
+      "exe": "76cfb07c1519bee872963ab4c4fc6bc56bba75eb31ff4cd891fb86d588a16021",
+      "monitor_samples": 488
+    },
+    {
+      "run": 49641129904,
+      "job": 152888034430,
+      "artifact": 16928206797,
+      "sha256": "8d4404fbd1c6e4b59fc0c22bade88ab8e8ab9226817270ad4cc589648aa4d0c4",
+      "manifest": "94ab7e0560c681a64f6d9c585f5f160823ea4df51961c84156078d3c6071ca19",
+      "members": 15,
+      "status": "DIAGNOSTIC_COMPLETE",
+      "log": "72201126ccf9e95a6158f4d991fc33bc819caf29016837fdd193362744e7902d",
+      "exe": "876697cfd312fcdc167eb371d33d316ac7e31c8a1ab863ae9ee6131bd628a4f0",
+      "monitor_samples": 302
+    }
+  ],
+  "verified": {
+    "new_members": 75,
+    "completed_members": 31,
+    "prior_ids": [
+      16925693626,
+      16926621873
+    ],
+    "prior_members": 15,
+    "fixture_sha256": "744c69ea54da056e8c9290e60a0a1a5b0ac864e62b9571208c6fad4054604b4b",
+    "archived_header_sha256": "8bd37fee59c9561c07768da9d50685463a71aa198fe512748327b8002a684ae8",
+    "lines_each": 1556,
+    "identical_lines": 1553,
+    "max_numeric_delta": 5.551115123125783e-17,
+    "decision_and_discrete_fields_identical": true,
+    "source_comparison": {
+      "contact": "EXACT_LF_NORMALIZED",
+      "selector_and_guards": "EXACT_EXCEPT_RETENTION_CANDIDATE_BODY_IDENTITY_OVERLOAD"
+    }
+  },
+  "regional": {
+    "historical": {
+      "ticks": 1000,
+      "proof_attempts": 976,
+      "target_surveys": 0,
+      "global_surveys": 960
+    },
+    "diagnostic": {
+      "ticks": 256,
+      "proof_attempts": 249,
+      "certified": 249,
+      "eligible_ticks": [
+        41,
+        83,
+        125,
+        167,
+        209,
+        251
+      ],
+      "target_key": [
+        0,
+        0,
+        0,
+        7
+      ],
+      "target_region_selected": 0,
+      "earlier_survey_budget_consumed": 6,
+      "all_pending_priority": 6,
+      "global_selected_ticks": 216,
+      "no_capacity_reallocation": true,
+      "edit_guard_not_blocking": true,
+      "no_target_cooldown_or_pending_owner": true,
+      "selector_replay_mismatches": 0
+    },
+    "isolated_same_geometry": {
+      "ticks": 241,
+      "first_candidate": 40,
+      "pre_intake_eligible_ticks": 201,
+      "target_surveys": 2,
+      "formation": 240,
+      "ledger": "exact"
+    },
+    "offline_counterfactual": {
+      "observed_alternate_owners": 20,
+      "regions": 9,
+      "all_actual_eligible_keys_contained": true,
+      "selected_target_after_initial_age_window": [
+        64,
+        100,
+        136,
+        172,
+        208,
+        244
+      ],
+      "target_not_eligible_on_those_ticks": true,
+      "limit": "snapshot replay using real observed alternate identities and actual pending set; not a simulated alternative runtime or authorization for any extra proof"
+    },
+    "classification": "NEW_B_D_COUPLING_PHASE_ALIAS_ON_PREEXISTING_SELECTOR_NOT_PURE_PREEXISTING_OR_INVALID_TARGET_FIXTURE"
+  },
+  "contact": {
+    "storage_l": 1,
+    "certified_capacity_l": 36,
+    "head": 0.5683477286646901,
+    "top": 0.8516810619980233,
+    "bottom": 0.5516810619980234,
+    "anchor": [
+      1.0825888983611587,
+      0.5516810619980234,
+      0.5
+    ],
+    "spacing": 0.375,
+    "connected_bounds": [
+      0,
+      0,
+      -3,
+      3
+    ],
+    "indexed_cells": 14,
+    "layer_heads": [
+      0.7516810619980234,
+      0.8516810619980233
+    ],
+    "capacity_knots": [
+      [
+        0.5516810619980234,
+        0
+      ],
+      [
+        0.7516810619980234,
+        12
+      ],
+      [
+        0.8516810619980233,
+        36
+      ]
+    ],
+    "witnesses": 5,
+    "height_pass": 5,
+    "bounds_pass": 5,
+    "local_columns_each": 6,
+    "admitted_columns_each": 0,
+    "probes": 0,
+    "reason": "Footprint",
+    "first_layer_above_head_plus_margin_m": 0.033333333333333326,
+    "read_only_top_accepted": true,
+    "top_probes": 14,
+    "threshold_head": 0.6016810619980234,
+    "threshold_curve_l": 3,
+    "body_bottom": 0.565,
+    "modeled_head_minus_body_bottom_m": 0.0033477286646901305,
+    "analytic_apex": 0.22145046855338865,
+    "analytic_equilibrium_head_if_full_3m_continuum": 0.25796530572039966,
+    "analytic_control_limit": "ideal continuum estimate, not simulator current head or proof of wet contact",
+    "absorbed": 0,
+    "ledger": "exact",
+    "classification": "PREEXISTING_LAYER_HEAD_FILTER_EXPOSED_BY_B_FORMED_DOMAIN_AND_STEEP_COARSE_FIXTURE; NOT_PROVEN_TRUE_WET_CONTACT_IN_CONTINUUM",
+    "capacity_full_residual_origin": "NOT_REACHED"
+  },
+  "monitor": {
+    "samples": 790,
+    "compile_timing_ineligible_both": true,
+    "diagnostic_gcc_eligible": true,
+    "diagnostic_msvc_eligible": false,
+    "msvc_reason": "EXTERNAL_CPU_FLANK",
+    "temporal_claim": false
+  },
+  "regression_plan": 16925103033,
+  "regressions": 0,
+  "native": 0,
+  "benchmarks": 0,
+  "implementation_C_D_E": false,
+  "proposal": "Preserve B local invariants; independent decision required for explicit transfer of cross-stage integrated gate to D (new interaction) and C (low-head contact/domain discretization); B not unconditionally closed; 51 regressions+4 affected focals only after authorization, 8 historical remain, 2 temporal blocked."
+}
