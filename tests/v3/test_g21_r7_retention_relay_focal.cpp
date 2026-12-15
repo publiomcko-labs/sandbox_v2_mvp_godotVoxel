@@ -24,7 +24,7 @@ struct G21RuntimeFixture {
         assert(w.basins_.emplace(id,std::move(b)).second);
         w.g21_update_owner_index(id);
     }
-    static Basin fixture_b(bool clearance_index){
+    static Basin fixture_b(bool clearance_index,bool nonexclusive=false){
         Basin b;b.id="B";b.anchor={114.1049,-3.6993954932493,50.88719};
         b.bottom_m=b.anchor.y;b.spill_m=head;b.revision=37;b.spacing_m=.375;
         b.g20.initialized=true;b.g20.certified_top_m=head;b.g20.capacity_litres=120810;
@@ -45,20 +45,44 @@ struct G21RuntimeFixture {
                 g.slices.push_back(std::move(layer));
             }
         }
+        if(nonexclusive){
+            // Legacy interlock control, deliberately restricted to a remote
+            // column in a peer's DRY upper band. No wet volume is duplicated.
+            sandbox::fluids::DomainFootprint upper;upper.head=-1.70;
+            upper.centers_xz={{b.anchor.x,b.anchor.z}};
+            const auto at=std::lower_bound(g.slices.begin(),g.slices.end(),upper.head,
+                [](const auto& layer,double y){return layer.head<y;});
+            g.slices.insert(at,std::move(upper));
+        }
         return b;
     }
-    static Basin fixture_c(){
+    static Basin fixture_c(bool nonexclusive=false){
         Basin b;b.id="C";b.anchor={104.2051,-4.655422,41.96794};b.bottom_m=b.anchor.y;
         b.revision=37;b.spacing_m=.375;b.g20.initialized=true;
         auto& g=b.geometry;g.state="r14_retained_pending";g.bottom_m=b.bottom_m;
         g.top_m=-1.0;g.spill_head_m=g.top_m;
         g.capacity={{b.bottom_m,0},{-1.9376765972211,16153},{-1.0,34817}};
+        if(nonexclusive){
+            // The second column is above C's actual head and far from the
+            // mouth. It is a synthetic legacy reservation conflict, not a
+            // new certified receiver or a physical terrain replay.
+            sandbox::fluids::DomainFootprint wet;wet.head=-1.9376765972211;
+            // Keep the wet column outside BOTH wide and narrow B footprints.
+            wet.centers_xz={{b.anchor.x-16*.375,b.anchor.z-16*.375}};g.slices.push_back(wet);
+            sandbox::fluids::DomainFootprint dry;dry.head=-1.6;
+            dry.centers_xz={{b.anchor.x+26*.375,b.anchor.z+24*.375}};
+            g.slices.push_back(dry);
+        }
         return b;
     }
-    static void run(bool clearance_index){
+    static void run(bool clearance_index,bool nonexclusive,bool legacy){
         sandbox::fluids::StaticRecipe recipe;recipe.seed=20261119;
         ReservoirSystem w(recipe,{"hydro:water",1000,1},{"hydro:lava",3000,15},128);
-        insert(w,fixture_b(clearance_index),120810);insert(w,fixture_c(),16153);
+        if(nonexclusive){
+            insert(w,fixture_c(true),16153);insert(w,fixture_b(clearance_index,true),120810);
+        }else{
+            insert(w,fixture_b(clearance_index),120810);insert(w,fixture_c(),16153);
+        }
         auto& b=w.basins_.at("B");const auto& owner=w.core_.reservoir("B");
         Opening o;o.id="B:overflow:0";o.source="B";o.downstream_owner="C";
         o.kind=OpeningKind::Overflow;o.terrain_revision=37;o.sill_m=sill;
@@ -73,7 +97,25 @@ struct G21RuntimeFixture {
             <<" limit="<<g21_retention_limit(b,owner)<<" head="<<owner.head()<<"\n";
         w.g21_refresh_conditional_sills(37,unknown);
         assert(g21_retention_limit(b,owner)==109027);
-        assert(w.g21_remap_queue_.size()==1);
+        const auto& peer=w.basins_.at("C");
+        const bool overlap=g20_domains_overlap(b.geometry,b.spacing_m,peer.geometry,peer.spacing_m);
+        std::cout<<"RF22B_RELAY_GATE wide="<<clearance_index<<" legacy="<<legacy<<" nonexclusive="<<nonexclusive
+            <<" full_reserved="<<b.g21_full_storage_reserved<<" overlap="<<overlap
+            <<" sill="<<b.conditional_external_sill_m<<" retention="<<g21_retention_limit(b,owner)
+            <<" storage="<<g21_storage_limit(b,owner)<<" stored="<<owner.litres
+            <<" queue="<<w.g21_remap_queue_.size()<<" ready="<<w.g21_relay_route_ready(b,37)
+            <<" probes="<<probes<<std::endl;
+        if(legacy){assert(w.g21_remap_queue_.size()==1);return;}
+        assert(overlap==nonexclusive);
+        assert(b.g21_full_storage_reserved==!nonexclusive);
+        assert(w.g21_full_storage_disjoint(b)==!nonexclusive);
+        assert(g21_storage_limit(b,owner)==(nonexclusive?109027:120810));
+        if(nonexclusive){
+            assert(w.g21_remap_queue_.size()==1);
+            // The foreign overlap is in a dry band; no coincident wet volume.
+            const auto& c=w.core_.reservoir("C");
+            assert(!g20_domains_overlap(b.geometry,b.spacing_m,peer.geometry,peer.spacing_m,owner.head(),c.head()));
+        }else assert(w.g21_remap_queue_.size()==0);
         std::cout<<"SYNTHETIC_AFTER wide="<<clearance_index<<" mass="<<owner.litres
             <<" limit="<<g21_retention_limit(b,owner)<<" head="<<owner.head()
             <<" Chead="<<w.core_.reservoir("C").head()
@@ -84,6 +126,15 @@ struct G21RuntimeFixture {
         // Actual native fair queue, native static outflow and native relay.
         G21CycleOccupancy cycle;Rpl2Report report;
         w.g21_remap_excess(37,unknown,report,cycle);
+        if(!nonexclusive){
+            assert(report.remap_visits==0&&cycle.builds()==0&&b.relay_attempts==0&&probes==0);
+            assert(owner.litres==120810&&w.core_.reservoir("C").litres==16153);
+            assert(w.core_.parcels().empty()&&w.core_.audit("hydro:water").exact());
+            // Exercise the ORIGINAL negative relay proof independently of
+            // storage scheduling, as in stale_exterior_remap in test_g21_relay.
+            // No forced debit, queue mutation or altered production guard.
+            assert(w.g21_static_outflow(b,"B",120810-109027,37,unknown,report,cycle)==0);
+        }
         std::cout<<"SYNTHETIC_NATIVE wide="<<clearance_index<<" visits="<<report.remap_visits
             <<" attempts="<<b.relay_attempts<<" SDF="<<b.relay_sdf_queries
             <<" remap_litres="<<report.topology_remap_litres
@@ -92,7 +143,9 @@ struct G21RuntimeFixture {
         for(const auto& [reason,count]:w.survey_reasons_)
             if(reason.find("g21_relay")!=std::string::npos)
                 std::cout<<"SYNTHETIC_COUNTER "<<reason<<" "<<count<<"\n";
-        assert(report.remap_visits==1&&b.relay_attempts>0);
+        assert(report.remap_visits==(nonexclusive?1u:0u)&&b.relay_attempts>0);
+        assert(report.topology_remap_litres==0&&report.relayed_litres==0);
+        assert(w.g21_remap_queue_.size()==(nonexclusive?1u:0u));
         assert(owner.litres==120810&&w.core_.reservoir("C").litres==16153);
         assert(w.core_.parcels().empty()&&w.core_.audit("hydro:water").exact());
         assert(clearance_index?b.relay_sdf_queries==0:b.relay_sdf_queries>0);
@@ -120,8 +173,10 @@ struct G21RuntimeFixture {
     }
 };
 }
-int main(){
-    std::cout<<std::setprecision(15);
-    G21RuntimeFixture::run(true);G21RuntimeFixture::run(false);
+int main(int argc,char** argv){
+    std::cout<<std::setprecision(15)<<std::unitbuf;
+    if(argc==2&&std::string(argv[1])=="legacy"){G21RuntimeFixture::run(true,false,true);return 2;}
+    assert(argc==1);
+    for(bool nonexclusive:{false,true})for(bool wide:{true,false})G21RuntimeFixture::run(wide,nonexclusive,false);
     std::cout<<"G21_R7_SYNTHETIC_DISCRIMINANT_PASS (not Human37 replay)\n";
 }

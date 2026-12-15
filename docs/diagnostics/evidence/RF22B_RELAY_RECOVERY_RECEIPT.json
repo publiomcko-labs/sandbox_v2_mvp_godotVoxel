@@ -1,0 +1,735 @@
+{
+  "status": "RF22B_FOCAL_FIXTURE_RECOVERED_AWAITING_INDEPENDENT_EVALUATION",
+  "authorization": "367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "baseline_A": "dbe441a34210302fc637f30cf15f7b57429bfbec",
+  "R1_producer": "c31c9e88435d25825fe8fce69cbc5b6fbc41db86",
+  "R2_producer": "0c78e7cbb2677db1932be7e2d1f1f0657051ebf8",
+  "verdict": 16937050759,
+  "verdict_receipt_sha256": "68b4b2699c21c7f0fd2fb01669df8b0d556e0546d578de98776cf2b1b143394d",
+  "individual": [
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "ed8d22f515828e00562231dd57c9d0e2cc67662aca9e65ac296f09e4ddb0527d",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49262792503,
+      "original_job": 151574147830,
+      "original_artifact": null,
+      "original_log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "74456e7858fb815793eb8eff2e3a1e04451c5f5e84dfac7c3dfb0818afb64480",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113361,
+      "original_artifact": 16778325989,
+      "original_log_sha256": "1de25e93b759ec835e0a6f0e683227f3621bfc452f1a9fcae208a5524387af16",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49325341233,
+      "original_job": 151794113545,
+      "original_artifact": 16775558431,
+      "original_log_sha256": "0b8f6370b1ec1c9a3e63af04d47fea0f378761e2aaf93588f36fd430042ea8bd",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49262792503,
+      "original_job": 151574147881,
+      "original_artifact": null,
+      "original_log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "184ce74f77c4f34241ee842057b693b41cd97518f094691fb3e88099f730f364",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_HISTORICAL_PASS",
+      "original_run": 49345677096,
+      "original_job": 151854398974,
+      "original_artifact": 16788299249,
+      "original_log_sha256": "ef4714ecdc9618d5e1e9ac05a37ce7c6fc9344aafa3cc74cac08c1a46b37cb2d",
+      "reauthenticated_plan": 16927799186,
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "previous-support",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "real-limit-gcc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "ucrt64-gcc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    },
+    {
+      "group": "real-limit-msvc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "compiler": "msvc",
+      "status": "PASS",
+      "qualified_verdict": 16932202312,
+      "preserved_by_verdict": 16937050759
+    }
+  ],
+  "additional_focals": [
+    {
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "compiler": "gcc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928604565,
+      "verdict": 16937050759
+    },
+    {
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928519803,
+      "verdict": 16937050759
+    },
+    {
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "compiler": "gcc",
+      "status": "PASS_CORRECTED_FIXTURE",
+      "artifact": 16937300368,
+      "verdict": 16937050759
+    },
+    {
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "compiler": "msvc",
+      "status": "PASS_CORRECTED_FIXTURE",
+      "artifact": 16935556263,
+      "verdict": 16937050759
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "compiler": "gcc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928604565,
+      "verdict": 16937050759
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928519803,
+      "verdict": 16937050759
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "compiler": "gcc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928604565,
+      "verdict": 16937050759
+    },
+    {
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "compiler": "msvc",
+      "status": "AUTHENTICATED_ORIGINAL_FOCAL_PASS",
+      "artifact": 16928519803,
+      "verdict": 16937050759
+    }
+  ],
+  "artifact_pins": [
+    {
+      "run": 49644246227,
+      "artifact": 16932202312,
+      "sha256": "093f98c99ce1a3465747ae86e37c357dcf1eb4c8af62187dfd8b2eefbee38117",
+      "manifest": "ed191cfccf4369b65be0de15bf85e0c97815aafd5f57879f5661da71772f68c9",
+      "members": 1
+    },
+    {
+      "run": 49644246227,
+      "artifact": 16927799186,
+      "sha256": "f6aa2449c61a958ff897c0b34c9075072e0ec4a3095546848ff74143a893c9fa",
+      "manifest": "4f21efa79bd60f9f89b32cd474ebf01117ed8616921e35c496257cbb0d5f2602",
+      "members": 1
+    },
+    {
+      "run": 49644246227,
+      "artifact": 16928604565,
+      "sha256": "4e36634c528ca855e983ffa810e2437fc3fa886eea845a1f0c4819245f766115",
+      "manifest": "72a192ea67f90ce38b6717b36cb4d9a21cd424061951b814741af235f48a3ebe",
+      "members": 19
+    },
+    {
+      "run": 49644246227,
+      "artifact": 16928519803,
+      "sha256": "0fd34229a30f30520b9ac043c427f53db45c94ba38743ef82b9adebb3c54b8a4",
+      "manifest": "53f66ea5e351ec9b60737b5eb12905500fb9befe3fb22f23f60079ea772bb08f",
+      "members": 18
+    },
+    {
+      "run": 49657844374,
+      "job": 152948072960,
+      "artifact": 16934168699,
+      "sha256": "6040c51630d04a933ea0ccf5e9d28022dd170973d983b492207f82b867a25142",
+      "manifest": "65f3fd3dad89261e9077156231a51a38f78aa25c5e36ea20c194ff307bd26006",
+      "members": 1
+    },
+    {
+      "run": 49657844374,
+      "job": 152948885581,
+      "artifact": 16933779266,
+      "sha256": "8e69b0e3cd5b5a278bc82383b1362562c8c0c3fd28b1c652e8c186ddec0794a6",
+      "manifest": "ec56acfc76c19859b67fb4704a1c6998ab3fa6ff48c89b92ec116a73fc22b6b5",
+      "members": 10
+    },
+    {
+      "run": 49657844374,
+      "job": 152948885562,
+      "artifact": 16935575795,
+      "sha256": "40c7ddbc1d57951383a9ce0fcf66a8420f9e0c20aabcb3f9c340c52546d0c053",
+      "manifest": "2d01c7ae48b5043ecc7da440f32ea0d9f5f7cd820e86a493f52690ecc42431db",
+      "members": 9
+    },
+    {
+      "run": 49657844374,
+      "job": 152949712774,
+      "artifact": 16935920208,
+      "sha256": "8d305ec42f888e995cf335ea966749080018ff9d79944d7c05edb4b75e2156cb",
+      "manifest": "3141f75196f4d92e76081b25e86903eb6c1503a998d7e8746e61cfc17d102566",
+      "members": 1
+    },
+    {
+      "run": 49658621102,
+      "job": 152950818196,
+      "artifact": 16935755726,
+      "sha256": "08dda31723f77450374a2bdc422239c7f60adb406b89114e0818b7c5d23a727f",
+      "manifest": "e34aa40d7ecd699b23d8bf65729901a88feaed663da56801319c95608b0f3fb8",
+      "members": 1
+    },
+    {
+      "run": 49658621102,
+      "job": 152951257032,
+      "artifact": 16937300368,
+      "sha256": "e0e532659c9ad11b51fd0f0a3c74b0b6b6a8a6e10d2683c2266527daf9565ab5",
+      "manifest": "09a17817f5225d1550076eb07855b0f21764fd46eda2fddc8ca2293fd071213c",
+      "members": 12
+    },
+    {
+      "run": 49658621102,
+      "job": 152951257040,
+      "artifact": 16935556263,
+      "sha256": "546362c95b8f05e1e784b237c919698ffdcb701bbd4c2fb6269072d1d0d89536",
+      "manifest": "6fbd53b52e2c17f3c5009292f868f829531fbb222886790c3367b06c9ce2a4d3",
+      "members": 11
+    },
+    {
+      "run": 49658621102,
+      "job": 152952326108,
+      "artifact": 16937050759,
+      "sha256": "260552926770036dbe0c068ce50bb222004fec450ca2cdc8f176ef4549bd0691",
+      "manifest": "93603a9c6a21003f0a8d61268a08fefc5420891bc19059d0f00c6ed8707cbc1e",
+      "members": 1
+    }
+  ],
+  "verified_manifest_members": 85,
+  "regressions": {
+    "preserved": 59,
+    "original_new": 51,
+    "historical": 8,
+    "new_execution": 0,
+    "all_59_rows_unchanged": true,
+    "fixture_in_59_dependency_closures": 0
+  },
+  "source_auth": {
+    "module": "scripts/ci-opt2/source_auth.py",
+    "raw_SHA256_preserved": true,
+    "canonical_only_CRLF_to_LF": true,
+    "reject_bare_CR_and_content_change": true,
+    "original_focal_sources_match_plan_blobs": true,
+    "negative_contracts_pass": true
+  },
+  "fixture": {
+    "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+    "old_blob": "cfc1d8e75dc96dc86cdaf3ccd2793f6a3f44f7d7",
+    "new_blob": "6a829fe516cf27a56969621fa18551852f43fb4a",
+    "raw_sha256": "39b942035a5fa799ac9f4b679cb89acbfbd29b0825e3ff050812d8cc658c9260",
+    "same_blob_as_executed_fixture": true,
+    "classification": "STALE_FIXTURE_PREEXISTING_A_NOT_B_REGRESSION",
+    "legacy_failure_A_B_both_compilers": true,
+    "R1_nonexclusive_control_failed": "WET_COLUMN_OVERLAP",
+    "R2_wet_column_outside_both_footprints": true,
+    "corrected_log_sha256": "5b0ddd8dc2179068abaf64b10d5fc89e19faf3ce7819fafe6eb9495b56bd2b38",
+    "all_four_corrected_logs_identical": true,
+    "storage_exclusive_l": 120810,
+    "storage_nonexclusive_l": 109027,
+    "retention_l": 109027,
+    "queue_exclusive": 0,
+    "queue_nonexclusive": 1,
+    "visits_exclusive": 0,
+    "visits_nonexclusive": 1,
+    "relay_attempts_per_control": 9,
+    "wide_sdf": 0,
+    "narrow_sdf": 9,
+    "mass_B": 120810,
+    "mass_C": 16153,
+    "mobile": 0,
+    "remap_litres": 0,
+    "ledger_exact": true,
+    "synthetic_not_real_terrain": true
+  },
+  "monitor": {
+    "gcc_runner": "DESKTOP-SAFGO15-cpu-03",
+    "msvc_runner": "DESKTOP-SAFGO15-cpu-01",
+    "gcc_samples": 207,
+    "msvc_samples": 156,
+    "temporal_claim": false
+  },
+  "runtime_changed": false,
+  "integrated_C_D": "TRANSFERRED_NOT_PASSED",
+  "native": "NOT_AUTHORIZED",
+  "benchmarks": "NOT_AUTHORIZED",
+  "campaigns": "NOT_AUTHORIZED",
+  "C_D_E": "NOT_AUTHORIZED"
+}
