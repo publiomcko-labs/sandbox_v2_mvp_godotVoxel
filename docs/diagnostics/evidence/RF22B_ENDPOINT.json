@@ -1,0 +1,78 @@
+{
+  "collection_manifest_members": 23,
+  "evaluation_sha256": "3920fc25fd64d092a69c7dfc3905cc0e91eb327773c0a63c62afbcb69e1973d4",
+  "geometry_classification": "UNRESOLVED_PER_ID; no SDF witness for these trajectories",
+  "groups": {
+    "floor": {
+      "age_ge_2": 20,
+      "age_max_s": 284.15000000003,
+      "age_min_s": 0.6,
+      "blocked_max": 5460,
+      "blocked_min": 0,
+      "blocked_positive": 19,
+      "candidate": 20,
+      "history_revision": {
+        "37": 21
+      },
+      "ids": 21,
+      "known": 21,
+      "last_reset": {
+        "component_reanchor": 1,
+        "new_significant_minimum": 20
+      },
+      "litres": 75,
+      "phase": {
+        "ACTIVE": 3,
+        "SETTLING_UNCERTIFIED": 18
+      },
+      "revision": {
+        "37": 21
+      }
+    },
+    "no_floor": {
+      "age_ge_2": 56,
+      "age_max_s": 294.250000000033,
+      "age_min_s": 2.55,
+      "blocked_max": 5886,
+      "blocked_min": 63,
+      "blocked_positive": 56,
+      "candidate": 0,
+      "history_revision": {
+        "37": 56
+      },
+      "ids": 56,
+      "known": 56,
+      "last_reset": {
+        "component_reanchor": 1,
+        "new_significant_minimum": 55
+      },
+      "litres": 225,
+      "phase": {
+        "ACTIVE": 39,
+        "SETTLING_UNCERTIFIED": 17
+      },
+      "revision": {
+        "37": 56
+      }
+    }
+  },
+  "historical_flank_focal": "REUSED_NO_RERUN",
+  "historical_focal_manifest_sha256": "92e6937e09bb3b431aa71f90c2b15141278e75d4dc34537e9863aaf6d9f089c5",
+  "historical_focal_members": 8,
+  "ledger_exact": true,
+  "offcentre_supports_last_step_all_ids": 42,
+  "publisher": "3aa830a58247a9605bf3e06786794b2f52025b9c",
+  "revision": 37,
+  "run": 49159431819,
+  "scope": "RF22B_ENDPOINT_ONLY_NOT_INDIVIDUAL_GEOMETRY",
+  "seconds": 759.999999999857,
+  "snapshot_sha256": "8482b06fa253e1d521e62346ffc81de4e4bfeec635a43a2e78d16eb75abeb153",
+  "trace_footer": [
+    "INCOMPLETE",
+    "268435187",
+    "43703905000",
+    "711260141000"
+  ],
+  "trace_last_tick": 15200,
+  "trace_rows": 1586398
+}
