@@ -6,13 +6,13 @@ import evidence as e
 import native_r1 as r
 import r1_release as release
 ROOT=Path.cwd()
-OUT=ROOT/"rf22a-native-geometry-evidence"
+OUT=ROOT/"rf22a-native-geometry-evidence"/(os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])
 REQUEST=ROOT/"docs/diagnostics/evidence/RF22A_NATIVE_RECOVERY_REQUEST.json"
 BUILD_RUN=49584005067
 BUILD_HEAD="78d3e9372cd364ea33a599c19a96bf0d332c20b6"
 PREFLIGHT=(16901318022,"2c82efe92d4cd551bfe9309678a906a4755ad615d7ab3ba88b7a0612edbe0c85")
 def main():
-    OUT.mkdir(exist_ok=False)
+    OUT.mkdir(parents=True,exist_ok=False)
     result={"status":"FAIL","head":os.environ["GITHUB_SHA"],"run":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"runner":os.environ["RUNNER_NAME"],"build_run":BUILD_RUN,"producer_focal":"NOT_PROVEN","native_builds":0,"regressions":0,"benchmarks":0}
     try:
         root,head=release.checkout()

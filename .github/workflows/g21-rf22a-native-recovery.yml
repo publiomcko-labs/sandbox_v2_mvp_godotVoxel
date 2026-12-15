@@ -36,12 +36,12 @@ jobs:
           python scripts/ci-opt1/rf22a_native_geometry.py
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('rf22a-native-geometry-evidence/SHA256SUMS') != ''
+        if: always() && hashFiles('rf22a-native-geometry-evidence/${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS') != ''
         with:
           name: rf22a-native-geometry-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            rf22a-native-geometry-evidence/*.json
-            rf22a-native-geometry-evidence/*.txt
-            rf22a-native-geometry-evidence/SHA256SUMS
+            rf22a-native-geometry-evidence/${{ github.run_id }}-${{ github.run_attempt }}/*.json
+            rf22a-native-geometry-evidence/${{ github.run_id }}-${{ github.run_attempt }}/*.txt
+            rf22a-native-geometry-evidence/${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS
           if-no-files-found: error
           retention-days: 90
