@@ -1,6 +1,6 @@
 {
-  "mode": "monitor-contract",
+  "mode": "measure",
   "policy": "RF2_MONITORED_V1",
-  "prepared_head": "a82abea2dff6e627fbcd82b8b50dfb6ad8dc93ff",
-  "purpose": "validate only changed monitor contracts; no timing or compilation"
+  "prepared_head": "b2af1f46fa08ff9dcd7128c85b7c5663032f6058",
+  "purpose": "execute only approved RF2.1 monitored differentials and AB/BA paired campaign"
 }
