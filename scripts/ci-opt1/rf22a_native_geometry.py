@@ -19,7 +19,13 @@ def main():
         q=json.loads(REQUEST.read_bytes())
         n.require(q["build_run"]==BUILD_RUN and q["build_head"]==BUILD_HEAD and q["scope"]=="supporting_real_lattice_only","request identity")
         n.require(n.file_map(n.source_files(root,head))==n.file_map(n.source_files(root,BUILD_HEAD)),"Native source changed")
-        run=json.loads(e.gh("/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(BUILD_RUN)))
+        # The shared GPU concurrency group prevents overlap with R1.
+        # Allow only brief API settlement after the prior job releases it.
+        import time
+        for attempt in range(12):
+            run=json.loads(e.gh("/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(BUILD_RUN)))
+            if run["status"]=="completed":break
+            time.sleep(5)
         jobs=json.loads(e.gh("/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(BUILD_RUN)+"/attempts/1/jobs?per_page=100"))["jobs"]
         n.require(run["head_sha"]==BUILD_HEAD and run["conclusion"]=="success" and run["status"]=="completed" and run["run_attempt"]==1 and run["path"]==".github/workflows/g21-rf22a-native.yml","R1 producer run")
         jj=[j for j in jobs if j["id"]==152685182842 and j["name"]=="rf22a-native / windows" and j["conclusion"]=="success" and j["runner_name"]=="DESKTOP-SAFGO15"]
@@ -27,8 +33,17 @@ def main():
         p=e.archive(PREFLIGHT[0],BUILD_RUN,BUILD_HEAD,PREFLIGHT[1],"success")
         v=json.loads(e.read_one(p,"receipt.json"))
         n.require(v["result"]=="RF22A_NATIVE_R1_AUTHORIZED" and v["head"]==BUILD_HEAD and v["covered_functional"]==59 and v["new_functional_executions"]==0,"functional preflight")
+        # Resolve only the exact successful R1 run's unique published
+        # artifacts; never guess IDs or permit an alternate producer.
+        arts=json.loads(e.gh("/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(BUILD_RUN)+"/artifacts?per_page=100"))["artifacts"]
         for k in ("build","parser"):
-            n.require(isinstance(q[k]["artifact"],int) and len(q[k]["digest"])==64,"artifact input")
+            name=f"ci-opt1-r1-{k}-{BUILD_RUN}-1"
+            matches=[x for x in arts if x["name"]==name and not x["expired"]]
+            n.require(len(matches)==1 and matches[0]["workflow_run"]["id"]==BUILD_RUN,"missing/ambiguous R1 artifact "+name)
+            actual={"artifact":matches[0]["id"],"digest":matches[0]["digest"].removeprefix("sha256:")}
+            n.require(isinstance(actual["artifact"],int) and len(actual["digest"])==64,"artifact input")
+            n.require(k not in q or q[k]==actual,"pinned artifact differs")
+            q[k]=actual
         z=e.archive(q["build"]["artifact"],BUILD_RUN,BUILD_HEAD,q["build"]["digest"],"success")
         m=json.loads(e.read_one(z,"candidate.json"));metrics=json.loads(e.read_one(z,"metrics.json"))
         n.require(metrics["cache_hit"] is True and metrics["namespace"]=="production" and metrics["build"]["cpp_compiles"]==metrics["build"]["bindings_generations"]==0 and metrics["stable_key"]==v["proof"]["stable_key"] and metrics["proof_artifact"]==16677288102,"R1 incremental metrics")
