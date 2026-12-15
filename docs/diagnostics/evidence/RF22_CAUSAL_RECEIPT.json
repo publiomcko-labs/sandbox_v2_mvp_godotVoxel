@@ -1,0 +1,73 @@
+{
+  "status": "CAUSAL_COMPONENTS_PASS_AWAITING_INDEPENDENT_EVALUATION",
+  "anchor": "0786f400b2c132770cedd3262ad635d32650e4c6",
+  "head": "d6e765f2485f8bf4f4932884c009813d7ee970eb",
+  "run": 49550406638,
+  "job": 152562824064,
+  "artifact": 16884856424,
+  "artifact_sha256": "99d637862ca9ccad1226704a9502ef0972e12b5086e8c04db04b194a99c6dc8f",
+  "manifest_sha256": "92e6937e09bb3b431aa71f90c2b15141278e75d4dc34537e9863aaf6d9f089c5",
+  "crc": "PASS",
+  "unique_members": 9,
+  "manifest_hashes_verified": 8,
+  "source_sha256": "ebef736c448d1cdc3eed85af4bbff40aa9e9518e2ecbd4b8378f0b40a07e35c8",
+  "exe_sha256": "6d17aae954f41715bc199453fa2ed99c9b0365122dff4f723a8a5fada0aa5e4e",
+  "focal_log_sha256": "229794be6476283a5add23ffd6d0aa82620195f888ec4b2927fa93ba5b513948",
+  "commands": [
+    {
+      "label": "compile",
+      "exit": 0,
+      "monitor_eligible": true,
+      "samples": 58,
+      "external_mean_cores": 1.423701426659873,
+      "peak_cpu_pct": 11.63895486935867,
+      "peak_memory_pct": 48,
+      "child_cpu_100ns": 0
+    },
+    {
+      "label": "focal",
+      "exit": 0,
+      "monitor_eligible": true,
+      "samples": 4,
+      "external_mean_cores": 0.6337753510108177,
+      "peak_cpu_pct": 3.8461538461538463,
+      "peak_memory_pct": 47,
+      "child_cpu_100ns": 0,
+      "short_window": true
+    }
+  ],
+  "results": {
+    "flank_no_floor": {
+      "age_s": 2.95,
+      "candidate": false
+    },
+    "floor_unknown_revision": "PASS",
+    "admission": [
+      {
+        "headroom_l": 0,
+        "accepted_l": 0,
+        "mobile_l": 3
+      },
+      {
+        "headroom_l": 2,
+        "accepted_l": 2,
+        "mobile_l": 1
+      },
+      {
+        "headroom_l": 3,
+        "accepted_l": 3,
+        "mobile_l": 0
+      }
+    ],
+    "ledger": "exact",
+    "negative_controls": "PASS"
+  },
+  "previous_attempt": {
+    "run": 49549696066,
+    "artifact": 16884011255,
+    "status": "launch_failure_no_compilation"
+  },
+  "timing_qualification": false,
+  "hydraulic_change": false,
+  "independent_approval": false
+}
