@@ -67,7 +67,8 @@ struct G21RuntimeFixture {
             // mouth. It is a synthetic legacy reservation conflict, not a
             // new certified receiver or a physical terrain replay.
             sandbox::fluids::DomainFootprint wet;wet.head=-1.9376765972211;
-            wet.centers_xz={{b.anchor.x,b.anchor.z}};g.slices.push_back(wet);
+            // Keep the wet column outside BOTH wide and narrow B footprints.
+            wet.centers_xz={{b.anchor.x-16*.375,b.anchor.z-16*.375}};g.slices.push_back(wet);
             sandbox::fluids::DomainFootprint dry;dry.head=-1.6;
             dry.centers_xz={{b.anchor.x+26*.375,b.anchor.z+24*.375}};
             g.slices.push_back(dry);

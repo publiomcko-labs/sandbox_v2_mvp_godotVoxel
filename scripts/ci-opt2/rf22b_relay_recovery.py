@@ -29,7 +29,7 @@ def source():
     req(base.git("merge-base","--is-ancestor",AUTH,head)=="" and base.git("diff","--name-only",B,head,"--","native","tests","godot","third_party.lock")=="","runtime/test drift")
     req(base.git("diff","--name-only",PRODUCER,head,"--","scripts/ci-opt2/rf22a_focal.cpp","scripts/ci-opt2/rf22a_closure_focal.cpp","scripts/ci-opt2/inventory.json")=="","approved extra drift")
     return head
-def preflight():
+def preflight_original():
     head=source();contracts()
     run=api(f"actions/runs/{RUN}")
     req(run["head_sha"]==PRODUCER and run["path"]==WF and run["status"]=="completed" and run["conclusion"]=="failure" and run["run_attempt"]==1,"original run")
@@ -80,6 +80,39 @@ def preflight():
     receipt={"head":head,"authorization":AUTH,"runtime":B,"baseline":A,"original_verdict":PINS["verdict"][0],"original_verdict_manifest":vm,"original_plan_manifest":pm,"functional":v["individual"],"historical":v["reused"],"original_new_receipts":v["new_receipts"],"reused_focals":reused,"original_failures":failed,"temporal":v["blocked"],"integrated_C_D":"TRANSFERRED_NOT_PASSED"}
     save("rf22b-relay-preflight","receipt.json",receipt)
     print("RF22B_RELAY_PREFLIGHT 59/59 + 6/8 reused, 2 original FAIL preserved",flush=True)
+R1_RUN=49657844374
+R1_HEAD="c31c9e88435d25825fe8fce69cbc5b6fbc41db86"
+R1_PREFLIGHT=(16934168699,"6040c51630d04a933ea0ccf5e9d28022dd170973d983b492207f82b867a25142")
+R1_FOCALS={"gcc":(16933779266,"8e69b0e3cd5b5a278bc82383b1362562c8c0c3fd28b1c652e8c186ddec0794a6"),"msvc":(16935575795,"40c7ddbc1d57951383a9ce0fcf66a8420f9e0c20aabcb3f9c340c52546d0c053")}
+def preflight():
+    head=source();contracts()
+    run=api(f"actions/runs/{R1_RUN}")
+    req(run["head_sha"]==R1_HEAD and run["path"]==NEW_WF and run["status"]=="completed" and run["conclusion"]=="failure","R1 run")
+    jobs=api(f"actions/runs/{R1_RUN}/jobs?per_page=100")["jobs"]
+    req(len([j for j in jobs if j["name"]=="preflight" and j["conclusion"]=="success"])==1,"R1 preflight")
+    _,_,z=archive(*R1_PREFLIGHT,R1_RUN);m=manifest(z);p=unique_json(z.read("receipt.json"))
+    req(m=="65f3fd3dad89261e9077156231a51a38f78aa25c5e36ea20c194ff307bd26006" and p["head"]==R1_HEAD and p["runtime"]==B and len(p["functional"])==59 and len(p["reused_focals"])==6 and len(p["original_failures"])==2,"R1 preflight binding")
+    old=blob_bytes(R1_HEAD,NEW);new=blob_bytes(head,NEW)
+    anchor=b"wet.centers_xz={{b.anchor.x,b.anchor.z}};g.slices.push_back(wet);"
+    replacement=b"// Keep the wet column outside BOTH wide and narrow B footprints.\n            wet.centers_xz={{b.anchor.x-16*.375,b.anchor.z-16*.375}};g.slices.push_back(wet);"
+    req(old.count(anchor)==1 and old.replace(anchor,replacement)==new,"R2 fixture delta beyond wet column")
+    snap=Snapshot(head);prior=Snapshot(R1_HEAD)
+    for row in p["reused_focals"]+p["original_failures"]:
+        req(snap.closure(row["path"])==prior.closure(row["path"]),"approved closure drift")
+    previous=[]
+    for compiler,pin in R1_FOCALS.items():
+        a,_,z=archive(*pin,R1_RUN);m=manifest(z);q=unique_json(z.read("result.json"));c=unique_json(z.read("commands.json"))
+        j=[j for j in jobs if j["name"]=="RF22B relay recovery "+compiler];req(len(j)==1 and j[0]["conclusion"]=="failure" and j[0]["runner_name"]==q["runner"] and q["head"]==R1_HEAD and q["compiler"]==compiler,"R1 job")
+        req(q["status"]=="FAIL" and len(q["arms"])==1 and q["arms"][0]["legacy"]=="EXPECTED_ASSERTION_FAILURE","R1 partial identity")
+        auth=authenticate_source(z.read("focal.cpp"),old,q["source_sha256"],blob_id(old))
+        for x in c:req(sha(z.read(x["label"]+".log"))==x["log_sha256"],"R1 log")
+        legacy=z.read("A-legacy.log").decode();control=z.read("A-corrected.log").decode()
+        req("g21_remap_queue_.size()==1" in legacy and "retention=109027 storage=120810 stored=120810 queue=0" in legacy,"R1 old failure")
+        req("wide=1 visits=0 attempts=9 SDF=0" in control and "wide=0 visits=0 attempts=9 SDF=9" in control and "queue=1 ready=1" in control and "!g20_domains_overlap" in control,"R1 fixture overlap control")
+        previous.append({"compiler":compiler,"artifact":a["id"],"digest":a["digest"],"manifest":m,"job":j[0]["id"],"legacy":"EXPECTED_ASSERTION_FAILURE","exclusive_prefix":"PASS","nonexclusive":"FAIL_WET_COLUMN_OVERLAP","source_identity":auth})
+    p.update(head=head,previous_preflight={"artifact":R1_PREFLIGHT[0],"sha256":R1_PREFLIGHT[1]},previous_diagnostics=previous)
+    save("rf22b-relay-preflight","receipt.json",p)
+    print("RF22B_RELAY_R2_PREFLIGHT 59/59 + 6/8 reused; only wet column moved",flush=True)
 def run_focal(compiler):
     head=source();out=ROOT/"rf22b-relay-recovery";out.mkdir(exist_ok=False)
     result={"head":head,"authorization":AUTH,"baseline":A,"runtime":B,"compiler":compiler,"run":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"runner":os.environ["RUNNER_NAME"],"status":"FAIL","arms":[]}
@@ -104,12 +137,13 @@ def run_focal(compiler):
                 cmd=[tool,*flags,"-I",inc,src,"-o",exe] if compiler=="gcc" else [tool,*flags,"/I",inc,src,"/Fe:"+str(exe),"/Fo:"+str(arm/"relay.obj")]
                 runner.run(label+"-compile",cmd,"monitor-probe",1800)
                 # Original assertion is deliberately executed, not suppressed.
-                try:runner.run(label+"-legacy",[exe,"legacy"],"monitor-probe",120)
-                except RuntimeError:
-                    q=runner.rows[-1];log=(out/(label+"-legacy.log")).read_text(encoding="utf-8",errors="replace")
-                    req(q["exit_code"]!=0 and "g21_remap_queue_.size()==1" in log and "full_reserved=1 overlap=0" in log and "retention=109027 storage=120810 stored=120810 queue=0" in log,"wrong legacy failure")
-                else:raise RuntimeError("legacy unexpectedly passes")
-                result["arms"].append({"label":label,"revision":rev,"exe_sha256":base.sha(exe),"archive_sha256":base.sha(arc),"legacy":"EXPECTED_ASSERTION_FAILURE"})
+                if label=="B":
+                    try:runner.run(label+"-legacy",[exe,"legacy"],"monitor-probe",120)
+                    except RuntimeError:
+                        q=runner.rows[-1];log=(out/(label+"-legacy.log")).read_text(encoding="utf-8",errors="replace")
+                        req(q["exit_code"]!=0 and "g21_remap_queue_.size()==1" in log and "full_reserved=1 overlap=0" in log and "retention=109027 storage=120810 stored=120810 queue=0" in log,"wrong legacy failure")
+                    else:raise RuntimeError("legacy unexpectedly passes")
+                result["arms"].append({"label":label,"revision":rev,"exe_sha256":base.sha(exe),"archive_sha256":base.sha(arc),"legacy":"EXPECTED_ASSERTION_FAILURE" if label=="B" else "AUTHENTICATED_R1_EXPECTED_ASSERTION_FAILURE"})
                 log=runner.run(label+"-corrected",[exe],"monitor-probe",120)
                 req(log.splitlines()[-1]=="G21_R7_SYNTHETIC_DISCRIMINANT_PASS (not Human37 replay)" and log.count("RF22B_RELAY_GATE ")==4,"corrected marker")
                 result["arms"][-1]["corrected"]="PASS"
@@ -138,7 +172,7 @@ def consume():
             identity=authenticate_source(z.read("focal.cpp"),blob_bytes(head,NEW),q["source_sha256"],base.git("rev-parse",head+":"+NEW))
             for c in commands:req(sha(z.read(c["label"]+".log"))==c["log_sha256"] and c["monitor"]["samples"]>=4 and "TELEMETRY_INCOMPLETE" not in c["monitor"]["reasons"],"recovery log/monitor")
             row.update(artifact=a["id"],digest=a["digest"],manifest=m,job=j[0]["id"],evidence=q,source_identity=identity)
-            req(j[0]["conclusion"]=="success" and q["status"]=="PASS" and len(q["arms"])==2 and all(a["legacy"]=="EXPECTED_ASSERTION_FAILURE" and a["corrected"]=="PASS" for a in q["arms"]),"differential not passed")
+            req(j[0]["conclusion"]=="success" and q["status"]=="PASS" and len(q["arms"])==2 and q["arms"][0]["legacy"]=="AUTHENTICATED_R1_EXPECTED_ASSERTION_FAILURE" and q["arms"][1]["legacy"]=="EXPECTED_ASSERTION_FAILURE" and all(a["corrected"]=="PASS" for a in q["arms"]),"differential not passed")
             row["status"]="PASS_CORRECTED_FIXTURE"
         except (RuntimeError,KeyError,ValueError,OSError) as e:missing.append({"compiler":compiler,"error":str(e)})
         rows.append(row)
