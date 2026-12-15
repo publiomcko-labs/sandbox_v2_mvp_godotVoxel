@@ -1,0 +1,55 @@
+name: RF2.2 causal diagnostics only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22-causal-diagnostic
+  cancel-in-progress: false
+jobs:
+  focal:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Verify diagnostic request
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $r=Get-Content docs/diagnostics/evidence/RF22_REQUEST.json -Raw | ConvertFrom-Json
+          if ($r.mode -ne 'causal-components-only' -or $r.anchor -ne '0786f400b2c132770cedd3262ad635d32650e4c6') { throw 'invalid diagnostic scope' }
+          $changes=git diff --name-only $r.anchor HEAD -- native tests godot third_party.lock
+          if ($LASTEXITCODE -ne 0 -or $changes) { throw 'qualified sources changed' }
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: New causal component focal only
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22_focal.py
+          exit $LASTEXITCODE
+      - name: Publish diagnostic evidence
+        id: upload
+        if: always() && hashFiles('rf22-evidence/SHA256SUMS') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: rf22-causal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf22-evidence/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recover only evidence on upload failure
+        if: always() && steps.upload.outcome == 'failure'
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf2_bench_evidence.py rf22-evidence rf22-transport/diagnostic.zip
+          exit $LASTEXITCODE
