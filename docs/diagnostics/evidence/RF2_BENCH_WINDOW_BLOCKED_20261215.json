@@ -1,0 +1,196 @@
+{
+  "schema": "sandbox-v3.rf2-bench-window-blocker.v1",
+  "observed_utc": "2026-12-15T11:05:18.7238934Z",
+  "status": "BLOCKED_BEFORE_WINDOW",
+  "branch": "exp/v3-reservoir-parcels",
+  "head": "71203ac4effcec385b6826d5cc54de81733102a5",
+  "host": "DESKTOP-SAFGO15",
+  "admin_session": true,
+  "measurements_started": false,
+  "window_script_invoked": false,
+  "reason_codes": [
+    "ORG_RUNNER_INVENTORY_PERMISSION_DENIED",
+    "UNACCOUNTED_GPU_AND_EXTERNAL_LISTENERS",
+    "COMPLETE_PHYSICAL_EXCLUSIVITY_NOT_PROVEN"
+  ],
+  "script_preconditions": {
+    "dispatch_suspended_attestation": "Not asserted because complete host repository and runner-group scope could not be inspected",
+    "required": "No Runner.Listener.exe may exist outside target repository CPU01/CPU02/CPU03 or DESKTOP-SAFGO15",
+    "observed_violation": "GPU listener advertises org root URL and external sandbox listener advertises a different repository"
+  },
+  "github_access": {
+    "organization_runner_inventory": "HTTP 403: requires org admin or runners and runner groups fine-grained permission; admin:org scope absent",
+    "token_scopes": [
+      "gist",
+      "read:org",
+      "repo",
+      "workflow"
+    ],
+    "account": "publiomcko-cloud"
+  },
+  "repository_runs": [
+    {
+      "active_count": 0,
+      "statuses_checked": [
+        "queued",
+        "in_progress",
+        "waiting",
+        "requested",
+        "pending"
+      ],
+      "repository": "publiomcko-labs/sandbox_v2_mvp_godotVoxel"
+    },
+    {
+      "active_count": 0,
+      "statuses_checked": [
+        "queued",
+        "in_progress",
+        "waiting",
+        "requested",
+        "pending"
+      ],
+      "repository": "publiomcko-cloud/procedural-sandbox-simulation"
+    }
+  ],
+  "runners": [
+    {
+      "status": "online",
+      "id": 21,
+      "labels": [
+        "cpu-only",
+        "sandbox-v3-cpu"
+      ],
+      "repository": "publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "busy": false,
+      "name": "DESKTOP-SAFGO15-cpu-01"
+    },
+    {
+      "status": "online",
+      "id": 22,
+      "labels": [
+        "cpu-only",
+        "sandbox-v3-cpu"
+      ],
+      "repository": "publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "busy": false,
+      "name": "DESKTOP-SAFGO15-cpu-02"
+    },
+    {
+      "status": "online",
+      "id": 23,
+      "labels": [
+        "cpu-only",
+        "sandbox-v3-cpu"
+      ],
+      "repository": "publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "busy": false,
+      "name": "DESKTOP-SAFGO15-cpu-03"
+    },
+    {
+      "status": "online",
+      "id": 22,
+      "labels": [
+        "self-hosted",
+        "Windows",
+        "X64"
+      ],
+      "repository": "publiomcko-cloud/procedural-sandbox-simulation",
+      "busy": false,
+      "name": "sandbox"
+    },
+    {
+      "status": "not_queryable_with_current_token",
+      "id": null,
+      "labels": [],
+      "repository": "publiomcko-labs",
+      "busy": null,
+      "name": "DESKTOP-SAFGO15"
+    }
+  ],
+  "services": [
+    {
+      "path": "C:\\actions-runners\\sandbox-v3\\cpu-01\\bin\\RunnerService.exe",
+      "name": "actions.runner.publiomcko-labs-sandbox_v2_mvp_godotVoxel.DESKTOP-SAFGO15-cpu-01",
+      "start_mode": "Auto",
+      "account": ".\\sbv3_cpu01",
+      "state": "Running"
+    },
+    {
+      "path": "C:\\actions-runners\\sandbox-v3\\cpu-02\\bin\\RunnerService.exe",
+      "name": "actions.runner.publiomcko-labs-sandbox_v2_mvp_godotVoxel.DESKTOP-SAFGO15-cpu-02",
+      "start_mode": "Auto",
+      "account": ".\\sbv3_cpu02",
+      "state": "Running"
+    },
+    {
+      "path": "C:\\actions-runners\\sandbox-v3\\cpu-03\\bin\\RunnerService.exe",
+      "name": "actions.runner.publiomcko-labs-sandbox_v2_mvp_godotVoxel.DESKTOP-SAFGO15-cpu-03",
+      "start_mode": "Auto",
+      "account": ".\\sbv3_cpu03",
+      "state": "Running"
+    },
+    {
+      "path": "C:\\actios-runner-org1\\bin\\RunnerService.exe",
+      "name": "actions.runner.publiomcko-labs.DESKTOP-SAFGO15",
+      "start_mode": "Manual",
+      "account": "NT AUTHORITY\\NetworkService",
+      "state": "Stopped"
+    },
+    {
+      "path": "C:\\actions-runner\\bin\\RunnerService.exe",
+      "name": "actions.runner.publiomcko-cloud-procedural-sandbox-simulation.sandbox",
+      "start_mode": "Auto",
+      "account": "NT AUTHORITY\\NetworkService",
+      "state": "Running"
+    }
+  ],
+  "listeners": [
+    {
+      "preserved": true,
+      "repo": "https://github.com/publiomcko-labs",
+      "name": "DESKTOP-SAFGO15",
+      "pid": 5892
+    },
+    {
+      "preserved": true,
+      "repo": "https://github.com/publiomcko-cloud/procedural-sandbox-simulation",
+      "name": "sandbox",
+      "pid": 31232
+    },
+    {
+      "repo": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "name": "DESKTOP-SAFGO15-cpu-01",
+      "pid": 50564
+    },
+    {
+      "repo": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "name": "DESKTOP-SAFGO15-cpu-02",
+      "pid": 68252
+    },
+    {
+      "repo": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel",
+      "name": "DESKTOP-SAFGO15-cpu-03",
+      "pid": 60336
+    }
+  ],
+  "host_checks": {
+    "runner_worker_processes": 0,
+    "admin_lock_exists": false,
+    "lease_exists": false
+  },
+  "actions": {
+    "trigger": "push to RF2_BENCH_REQUEST.json on exp/v3-reservoir-parcels",
+    "competing_dispatches_changed": false,
+    "workflows_changed": false,
+    "target_workflow": "g21-rf2-bench.yml",
+    "authorized_action_request_created": false
+  },
+  "preservation": {
+    "GPU": "service and listener left unchanged",
+    "CPU01": "left running",
+    "existing_benchmark_results": "untouched",
+    "NativeR1": "untouched",
+    "RF2_2_2": "not started"
+  },
+  "next_step": "Grant read access to organization runner inventory (admin:org or fine-grained runners and runner-groups permission), then reconcile/authorize the GPU and external listeners or execute from a host with no unaccounted listeners. Reconfirm all repository scopes before issuing the Action window."
+}
