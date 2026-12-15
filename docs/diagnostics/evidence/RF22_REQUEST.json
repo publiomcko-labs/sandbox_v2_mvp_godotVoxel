@@ -1,0 +1,8 @@
+{
+  "mode": "causal-components-only",
+  "anchor": "0786f400b2c132770cedd3262ad635d32650e4c6",
+  "prepared": "f10ea6009de20ba1c0ec40390d2ce082a8f19a04",
+  "policy": "RF2_MONITORED_V1",
+  "benchmark": false,
+  "scope": "RF-FIX-2.2 diagnostic only"
+}
