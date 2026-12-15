@@ -25,8 +25,10 @@
   },
   "producer_focal": {
     "direct": "NOT_PROVEN",
-    "supporting": "PREPARED_NOT_RUN",
-    "reason": "private C++ producer; no direct test seam in qualified DLL"
+    "supporting": "QUEUED_GATED_BY_R1_SUCCESS",
+    "reason": "private C++ producer; no direct test seam in qualified DLL",
+    "supporting_run": 49585990653,
+    "supporting_head": "b5608fbf13d486a1218a3c8b0d05a8bb8ebd0ea4"
   },
   "benchmarks": "NOT_AUTHORIZED",
   "rf22bcd_rf3": "BLOCKED"
