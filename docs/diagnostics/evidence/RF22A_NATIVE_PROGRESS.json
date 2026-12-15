@@ -1,0 +1,33 @@
+{
+  "status": "RF22A_NATIVE_R1_BUILD_IN_PROGRESS",
+  "authorization": "946e4d15a42f09c552b360370835822233c396c7",
+  "producer": "78d3e9372cd364ea33a599c19a96bf0d332c20b6",
+  "functional": {
+    "verdict": 16893875018,
+    "plan": 16886248268,
+    "covered": 59,
+    "reexecuted": 0,
+    "exact_reconstruction": true
+  },
+  "preflight": {
+    "run": 49584005067,
+    "job": 152682848053,
+    "artifact": 16901318022,
+    "digest": "2c82efe92d4cd551bfe9309678a906a4755ad615d7ab3ba88b7a0612edbe0c85",
+    "receipt_sha256": "daca9139d42d87d8482645c725f0924642248e9d41aaf69a833cc4f09a647322",
+    "negative_contracts": 7
+  },
+  "native": {
+    "job": 152685182842,
+    "build": "IN_PROGRESS",
+    "parser": "PENDING",
+    "cold_fallback": false
+  },
+  "producer_focal": {
+    "direct": "NOT_PROVEN",
+    "supporting": "PREPARED_NOT_RUN",
+    "reason": "private C++ producer; no direct test seam in qualified DLL"
+  },
+  "benchmarks": "NOT_AUTHORIZED",
+  "rf22bcd_rf3": "BLOCKED"
+}
