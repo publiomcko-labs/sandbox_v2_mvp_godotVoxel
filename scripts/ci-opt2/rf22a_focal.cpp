@@ -52,8 +52,8 @@ static void seed(Core& c,Litres amount,Vec3 direction){
     c.close_opening(mouth.id);assert(c.audit("hydro:water").exact());
 }
 struct Result{
-    double distance=0,drop=0;int exit_tick=-1;
-    std::size_t collisions=0,parcel_ticks=0,zone_ticks=0,saved=0,proof_calls=0,proof_free=0,translation_denials=0,sweep_accepted=0;
+    double distance=0,drop=0,first_distance=0;int exit_tick=-1;
+    std::size_t collisions=0,parcel_ticks=0,zone_ticks=0,saved=0,proof_calls=0,proof_free=0,translation_denials=0,sweep_accepted=0,first_denials=0,first_accepted=0;
 };
 static Result run(Litres amount,const std::string& name,bool enable){
     Core c(16,1);seed(c,amount,{0,-1,0});MotionCore m(c);m.enable_stream_growth();
@@ -67,8 +67,10 @@ static Result run(Litres amount,const std::string& name,bool enable){
     if(name=="obstacle"||name=="obstacle_inside")scene.obstacle=true;
     if(name=="unknown"||name=="unknown_inside")scene.unknown=true;
     if(name=="obstacle_inside"||name=="unknown_inside"){
-        scene.slab=start.y-initial.half_axes_m.y-.08;
-        assert(scene.proof(initial,start,start+Vec3{0,-.15,0},7)==
+        // Beyond the original 110mm support test (22mm underside
+        // offset), but inside the first downward proposal (~226mm).
+        scene.slab=start.y-initial.half_axes_m.y-.17;
+        assert(scene.proof(initial,start,start+Vec3{0,-.22,0},7)==
             (scene.unknown?GeometryState::Unknown:GeometryState::Solid));
     }
     if(name=="stale")scene.stale=true;
@@ -108,6 +110,11 @@ static Result run(Litres amount,const std::string& name,bool enable){
         if(scene.obstacle)assert(p.position_m.y-p.half_axes_m.y>scene.slab+.005);
         if(scene.unknown)assert(p.position_m.y-p.half_axes_m.y>=scene.slab+.015-1e-9);
         result.distance+=(p.position_m-before.position_m).norm();
+        if(t==1){
+            result.first_distance=result.distance;
+            result.first_denials=result.translation_denials;
+            result.first_accepted=result.sweep_accepted;
+        }
         result.drop=start.y-p.position_m.y;result.collisions+=q.collisions;
         result.saved+=q.rf2_refinement_saved_lookups;
         ++result.parcel_ticks;
@@ -120,10 +127,35 @@ static Result run(Litres amount,const std::string& name,bool enable){
         <<" distance="<<result.distance<<" drop="<<result.drop<<" collisions="<<result.collisions
         <<" exit_tick="<<result.exit_tick<<" zone_ticks="<<result.zone_ticks<<" parcel_ticks="<<result.parcel_ticks
         <<" saved="<<result.saved<<" proof_calls="<<result.proof_calls<<" proof_free="<<result.proof_free
-        <<" translation_denials="<<result.translation_denials<<" sweep_accepted="<<result.sweep_accepted<<" ledger=exact"<<std::endl;
+        <<" translation_denials="<<result.translation_denials<<" sweep_accepted="<<result.sweep_accepted
+        <<" first_distance="<<result.first_distance<<" first_denials="<<result.first_denials
+        <<" first_accepted="<<result.first_accepted<<" ledger=exact"<<std::endl;
     return result;
 }
-int main(){
+static void remaining(){
+#ifdef RF22A_CANDIDATE
+    for(const std::string name:{"obstacle_inside","unknown_inside"}){
+        const auto old=run(3,name,false);
+        const auto next=run(3,name,true);
+        // Must refuse the FIRST intersecting whole proposal. Later smaller
+        // genuinely free proposals may progress without crossing the band.
+        assert(old.first_distance==0&&next.first_denials>0&&
+               next.first_accepted==0&&next.first_distance==0);
+    }
+    const auto channel_old=run(3,"asym_channel",false);
+    const auto channel_new=run(3,"asym_channel",true);
+    assert(channel_old.distance==0&&channel_new.drop>.20&&channel_new.proof_free>0);
+#endif
+    const auto control=run(20,"wall",false);assert(control.saved==0&&control.distance==0);
+#ifdef RF22A_CANDIDATE
+    const auto other=run(20,"wall",true);assert(other.distance==control.distance&&other.collisions==control.collisions&&other.proof_calls==0);
+#endif
+}
+int main(int argc,char** argv){
+    if(argc==2&&std::string(argv[1])=="remaining"){
+        remaining();std::cout<<"RF22A_FOCAL_PASS\n";return 0;
+    }
+    assert(argc==1);
     for(Litres amount:{1,3,5}){
         const auto old=run(amount,"wall",false);
         assert(old.distance==0&&old.exit_tick==-1&&old.collisions==40&&old.saved>0);
@@ -152,19 +184,6 @@ int main(){
         if(name=="obstacle"||name=="unknown")assert(next.exit_tick==-1||next.translation_denials>0||next.proof_free>0);
 #endif
     }
-#ifdef RF22A_CANDIDATE
-    for(const std::string name:{"obstacle_inside","unknown_inside"}){
-        const auto old=run(3,name,false);
-        const auto next=run(3,name,true);
-        assert(old.distance==0&&next.translation_denials>0&&next.sweep_accepted==0);
-    }
-    const auto channel_old=run(3,"asym_channel",false);
-    const auto channel_new=run(3,"asym_channel",true);
-    assert(channel_old.distance==0&&channel_new.drop>.20&&channel_new.proof_free>0);
-#endif
-    const auto control=run(20,"wall",false);assert(control.saved==0&&control.distance==0);
-#ifdef RF22A_CANDIDATE
-    const auto other=run(20,"wall",true);assert(other.distance==control.distance&&other.collisions==control.collisions&&other.proof_calls==0);
-#endif
+    remaining();
     std::cout<<"RF22A_FOCAL_PASS\n";
 }

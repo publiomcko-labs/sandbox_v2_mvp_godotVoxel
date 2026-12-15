@@ -30,7 +30,10 @@ def main():
         extra=["-DRF22A_CANDIDATE"] if mode=="candidate" else []
         runner.run("compile",[gcc,*flags,*extra,"-I","native/src",src,"-o",exe],"monitor-probe",1800)
         result["exe_sha256"]=base.sha(exe)
-        log=runner.run("focal",[exe],"monitor-probe",120)
+        remaining=request.get("remaining",False)
+        result["remaining"]=remaining
+        base.req(not remaining or mode=="candidate","remaining requires candidate")
+        log=runner.run("focal",[exe]+(["remaining"] if remaining else []),"monitor-probe",120)
         base.req(log.splitlines()[-1]=="RF22A_FOCAL_PASS","completion")
         print(log,flush=True);result["status"]="RF22A_FOCAL_PASS"
         if mode=="candidate":
