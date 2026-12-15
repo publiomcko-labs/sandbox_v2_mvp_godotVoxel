@@ -1,5 +1,6 @@
 """RF2.2 causal components only; no benchmark or regression."""
-import os,shutil
+import os,shutil,json
+from pathlib import Path
 import rf2_bench as base
 import rf2_bench_monitor as mon
 ROOT=base.ROOT
@@ -19,7 +20,10 @@ def main():
         src=ROOT/"scripts/ci-opt2/rf22_focal.cpp"
         shutil.copyfile(src,OUT/"focal.cpp")
         result["source_sha256"]=base.sha(src)
-        runner.run("compile",["g++",*flags,"-I","native/src",src,"-o",exe],"monitor-probe",1800)
+        gcc_receipt=json.loads((OUT/"toolchain"/"receipt.json").read_text(encoding="utf-8"))["files"]["g++"]
+        gcc=Path(gcc_receipt["path"])
+        base.req(gcc.is_absolute() and gcc.is_file() and base.sha(gcc)==gcc_receipt["sha256"],"admitted GCC identity")
+        runner.run("compile",[gcc,*flags,"-I","native/src",src,"-o",exe],"monitor-probe",1800)
         result["exe_sha256"]=base.sha(exe)
         log=runner.run("focal",[exe],"monitor-probe",120)
         base.req(log.splitlines()[-1]=="RF22_CAUSAL_COMPONENTS_PASS","missing completion")
