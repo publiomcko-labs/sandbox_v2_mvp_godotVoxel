@@ -1,0 +1,40 @@
+{
+  "status": "RF22A_DIRECT_DIAGNOSTIC_IN_PROGRESS",
+  "authorization": "4f0b615798536c2512704764414bf833d991b77b",
+  "build": {
+    "artifact": 16901219122,
+    "dll_sha256": "22e010b710c6f94454b593d4839afac31a86830abfd24e405a3500ba99c6d8f3",
+    "reexecuted": false
+  },
+  "parser": {
+    "artifact": 16902761680,
+    "reexecuted": false
+  },
+  "support": {
+    "run": 49596574056,
+    "artifact": 16906507849,
+    "sha256": "2bee5baa32a139a8cf442a022db680503ececef3dc37e218dca981306ed90121",
+    "status": "PASS_SUPPORT_ONLY",
+    "material_revision_delta": 1,
+    "material_epoch_delta": 0,
+    "raw_revision_delta": 0,
+    "raw_epoch_delta": 1,
+    "ledger_exact": true
+  },
+  "rejected_stale_upload": {
+    "run": 49596285267,
+    "artifact": 16906338482
+  },
+  "direct": {
+    "run": 49597438176,
+    "job": 152731143709,
+    "producer": "992e7d6b1d269fac8484a11e614e0c322ce5d33e",
+    "status": "IN_PROGRESS",
+    "production_rebuild": false
+  },
+  "functional": 59,
+  "regressions": 0,
+  "benchmarks": 0,
+  "verdict": "PENDING",
+  "rf22bcde_rf3": "BLOCKED"
+}
