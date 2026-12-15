@@ -1,0 +1,8 @@
+{
+  "producer": "ccc8caa0cece350f23542722d54cfb31249f449a",
+  "candidate": "aca937b6a621e8a095f7c8a5bb53471c2d40375d",
+  "mode": "msvc-only",
+  "plan": 16914480666,
+  "gcc": 16914590844,
+  "failed_msvc": 16913987482
+}
