@@ -1,0 +1,47 @@
+name: RF2.2-A same-DLL supporting recovery
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22A_NATIVE_RECOVERY_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sandbox-v3-native-ci-opt1
+  cancel-in-progress: false
+jobs:
+  supporting-focal:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 12
+    env:
+      R1_APPROVED: 'true'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Same DLL supporting focal only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          python scripts/ci-opt1/rf22a_native_geometry.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22a-native-geometry-evidence/SHA256SUMS') != ''
+        with:
+          name: rf22a-native-geometry-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            rf22a-native-geometry-evidence/*.json
+            rf22a-native-geometry-evidence/*.txt
+            rf22a-native-geometry-evidence/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90

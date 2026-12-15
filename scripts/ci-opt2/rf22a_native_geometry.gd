@@ -136,9 +136,9 @@ func _run()->void:
         finish("EDIT_ROI_NOT_RESIDENT",8)
         return
     var edit:String=runtime.submit_brush(center,true,1.5)
-    if edit!="accepted" or runtime.last_revision!=prev_rev+1 or runtime.world.get_successful_edits()!=prev_epoch+1:
+    if edit!="accepted" or runtime.last_revision!=prev_rev+1 or runtime.world.get_successful_edits()!=prev_epoch:
         report["edit"]={"result":edit,"revision":runtime.last_revision,"epoch":runtime.world.get_successful_edits()}
-        finish("NORMAL_EDIT_NOT_ACCEPTED",9)
+        finish("MATERIAL_EDIT_CONTRACT_FAIL",9)
         return
     var full:Dictionary=oracle(start,end,axes)
     var left:Dictionary=oracle(start,start,axes)
@@ -147,7 +147,7 @@ func _run()->void:
     if not bool(full.get("sampler_agrees",false)) or not bool(left.get("sampler_agrees",false)) or not bool(right.get("sampler_agrees",false)) or not bool(left.get("oracle_free",false)) or not bool(right.get("oracle_free",false)) or float(full.get("minimum_sdf",INF))>=0.0:
         finish("OBSTACLE_FIXTURE_NOT_DISCRIMINATING",10)
         return
-    report["cases"]["revision_edit"]={"before":prev_rev,"after":runtime.last_revision,"epoch_before":prev_epoch,"epoch_after":runtime.world.get_successful_edits(),"fresh_sampler_changed":true,"stale_instance_direct":"NOT_EXPOSED"}
+    report["cases"]["revision_edit"]={"before":prev_rev,"after":runtime.last_revision,"epoch_before":prev_epoch,"epoch_after":runtime.world.get_successful_edits(),"fresh_sampler_changed":true,"path":"submit_material / material_brush / copy-paste","stale_instance_direct":"NOT_EXPOSED"}
     # Residency transition is observed, not inferred from camera distance.
     var unloaded:bool=await resident(center+Vector3(512,0,512),roi,false,20.0)
     var gone:PackedFloat32Array=runtime.session.rpl3_batch_probe(runtime.world,PackedVector3Array([center]))
@@ -162,6 +162,22 @@ func _run()->void:
     report["cases"]["reload"]=restored
     if not bool(restored.get("sampler_agrees",false)) or float(restored.get("minimum_sdf",INF))>=0.0 or int(restored.get("revision",-1))!=prev_rev+1:
         finish("RELOAD_NOT_SAME_REVISION_OR_OBSTACLE",13)
+        return
+    # WorldBootstrap direct sphere is a distinct native edit path, not a
+    # session command. It increments the epoch but does not advance Core rev.
+    var raw_center:Vector3=center+Vector3(0,0,5)
+    var raw_roi:AABB=roi_for(raw_center,raw_center,axes)
+    if not await resident(raw_center+Vector3(0,5,4),AABB(raw_center-Vector3.ONE*4,Vector3.ONE*8),true):
+        finish("SPHERE_ROI_NOT_RESIDENT",15)
+        return
+    var raw_before:Dictionary=oracle(raw_center,raw_center,axes)
+    var raw_rev:int=runtime.last_revision
+    var raw_epoch:int=runtime.world.get_successful_edits()
+    var applied:bool=runtime.world.edit_sphere(raw_center,true,1.5)
+    var raw_after:Dictionary=oracle(raw_center,raw_center,axes)
+    report["cases"]["raw_edit_sphere"]={"applied":applied,"revision_before":raw_rev,"revision_after":runtime.last_revision,"epoch_before":raw_epoch,"epoch_after":runtime.world.get_successful_edits(),"before":raw_before,"after":raw_after,"scope":"direct WorldBootstrap only; not a Core command"}
+    if not applied or runtime.last_revision!=raw_rev or runtime.world.get_successful_edits()!=raw_epoch+1 or not bool(raw_before.get("oracle_free",false)) or not bool(raw_after.get("sampler_agrees",false)) or float(raw_after.get("minimum_sdf",INF))>=0.0:
+        finish("RAW_SPHERE_CONTRACT_FAIL",16)
         return
     # No source opening is created in this dry-lattice focal. Confirm the
     # public Motion route and counters exist, but do NOT call a zero trial PASS.

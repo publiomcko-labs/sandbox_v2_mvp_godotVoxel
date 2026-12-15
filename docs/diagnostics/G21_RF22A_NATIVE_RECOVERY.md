@@ -1,0 +1,3 @@
+# RF22A recuperação focal Native
+
+Autorização 4f0b615798536c2512704764414bf833d991b77b. Artefatos16901219122 e16902761680 autenticados, mesma DLL22e010b710c6f94454b593d4839afac31a86830abfd24e405a3500ba99c6d8f3; falha16900974417 preservada. Fixture material: accepted, revisão+1, epoch inalterado; prova física por extremos trilineares e endpoints, não apenas contador. Direct WorldBootstrap::edit_sphere em região seca distinta: epoch+1, revisão Core inalterada porque não é submit; prova física antes/depois. Suporte inclui unload/reload e tick ledger. Sem novo build/parser/regressão. Focal direto separado, instrumentação isolada se necessária. Não considerar apoio prova do produtor.

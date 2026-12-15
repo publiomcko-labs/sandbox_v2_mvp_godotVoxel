@@ -7,7 +7,7 @@ import native_r1 as r
 import r1_release as release
 ROOT=Path.cwd()
 OUT=ROOT/"rf22a-native-geometry-evidence"
-REQUEST=ROOT/"docs/diagnostics/evidence/RF22A_NATIVE_GEOMETRY_REQUEST.json"
+REQUEST=ROOT/"docs/diagnostics/evidence/RF22A_NATIVE_RECOVERY_REQUEST.json"
 BUILD_RUN=49584005067
 BUILD_HEAD="78d3e9372cd364ea33a599c19a96bf0d332c20b6"
 PREFLIGHT=(16901318022,"2c82efe92d4cd551bfe9309678a906a4755ad615d7ab3ba88b7a0612edbe0c85")
@@ -17,7 +17,7 @@ def main():
     try:
         root,head=release.checkout()
         q=json.loads(REQUEST.read_bytes())
-        n.require(q["build_run"]==BUILD_RUN and q["build_head"]==BUILD_HEAD and q["scope"]=="supporting_real_lattice_only","request identity")
+        n.require(q["build_run"]==BUILD_RUN and q["build_head"]==BUILD_HEAD and q["scope"]=="native_support_recovery_only","request identity")
         n.require(n.file_map(n.source_files(root,head))==n.file_map(n.source_files(root,BUILD_HEAD)),"Native source changed")
         # The shared GPU concurrency group prevents overlap with R1.
         # Allow only brief API settlement after the prior job releases it.
@@ -71,6 +71,8 @@ def main():
         n.require(not any(env.get(k) for k in ("RF_C123_TRACE_PATH","RPL3_STRESS_SCALE","R9G_G2A_FAST_SWEEP","R9G_G2D_CORRIDOR_CACHE")),"unexpected inherited runtime flags")
         env.update(V3_MOD_ROOT=str(mods.resolve()),V3_WORLD_ROOT=str(worlds.resolve()),V3_WORLD_ID="rf22a_native_dry_lattice",V3_WORLD_SEED="20261119",V3_GEOLOGY_PROFILE="earth:temperate",V3_CAVE_PROFILE="karst:natural",V3_CAVE_SPAWN="96,23,24",RF22A_NATIVE_FOCAL_JSON=str((OUT/"geometry.json").resolve()))
         result["script_sha256"]=n.sha(src)
+        result["prior_failed_artifact"]=16900974417
+        result["prior_prefix"]="PRESERVED; initial geometry re-established as fixture setup"
         with (OUT/"stdout.txt").open("wb") as stdout,(OUT/"stderr.txt").open("wb") as stderr:
             p=subprocess.Popen([str((ROOT/".tools/godot.exe").resolve()),"--path",str((ROOT/"godot").resolve()),"--rendering-method","gl_compatibility","--script","res://tests/rf22a_native_geometry.gd"],env=env,stdout=stdout,stderr=stderr)
             try:result["exit_code"]=p.wait(timeout=240)
