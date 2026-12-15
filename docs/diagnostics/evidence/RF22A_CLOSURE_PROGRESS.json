@@ -1,0 +1,39 @@
+{
+  "status": "RF22A_FUNCTIONAL_EXECUTION_IN_PROGRESS",
+  "anchor": "5dd4ee193ca9d97161dcc12245daaecfe5ae91c6",
+  "producer": "dbe441a34210302fc637f30cf15f7b57429bfbec",
+  "focals": {
+    "legacy_msvc_run": 49556181830,
+    "legacy_msvc_artifact": 16885893365,
+    "legacy_msvc_material": "13_PAIRS_PASS",
+    "incline_gcc_artifact": 16886636775,
+    "remaining_run": 49556707073,
+    "remaining_gcc_artifact": 16887242000,
+    "remaining_msvc_artifact": 16888295645,
+    "remaining_status": "PASS",
+    "gcc_13_pairs": "PRESERVED_NOT_REPEATED"
+  },
+  "plan": {
+    "run": 49557756539,
+    "job": 152588818011,
+    "artifact": 16886248268,
+    "sha256": "9b16b9272d53969e018fec3705302e705c7ec19e13ce71401f96501e05b96488",
+    "plan_sha256": "76e89da1dda9d6845e60e0fc7a2a37b452462e1b7ce084e6c3cc2476042e31bb",
+    "reused": 15,
+    "directly_affected": 43,
+    "fallback": [
+      {
+        "case": "causal-msvc:tests/v3/test_g21_wet_route.cpp",
+        "reason": "original compile/run protocol"
+      }
+    ],
+    "new": 44,
+    "functional_total": 59,
+    "temporal_blocked": 2
+  },
+  "observed_new_passes": 0,
+  "native": "NOT_AUTHORIZED",
+  "benchmarks": "NOT_AUTHORIZED",
+  "rf22bcd_rf3": "BLOCKED",
+  "verdict": "PENDING"
+}
