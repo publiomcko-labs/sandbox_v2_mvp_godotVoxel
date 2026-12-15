@@ -1,0 +1,60 @@
+name: RF2.1 exclusive benchmark and contract
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF2_BENCH_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf2-exclusive-benchmark
+  cancel-in-progress: false
+jobs:
+  exclusive:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Validate request and PowerShell parser
+        id: request
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $request=Get-Content docs/diagnostics/evidence/RF2_BENCH_REQUEST.json -Raw|ConvertFrom-Json
+          if ($request.mode -notin @('contract','measure')) { throw 'invalid request' }
+          if ($request.mode -eq 'measure') {
+            if ($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15-cpu-01') { throw 'exclusive executor must be CPU01' }
+            if (-not (Test-Path 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json' -PathType Leaf)) { throw 'administrative lease missing' }
+          }
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $pwd 'scripts/ci-opt2/rf2_bench_window.ps1'),[ref]$tokens,[ref]$errors)
+          if ($errors.Count) { throw ($errors|Out-String) }
+          Add-Content $env:GITHUB_OUTPUT ('mode='+$request.mode)
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - name: Contract-only or exclusive benchmark
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m py_compile scripts/ci-opt2/rf2_bench.py scripts/ci-opt2/rf2_bench_ucrt64.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('${{ steps.request.outputs.mode }}' -eq 'contract') {
+            python scripts/ci-opt2/rf2_bench.py contract --out rf2-bench-evidence
+          } else {
+            python scripts/ci-opt2/rf2_bench.py measure --out rf2-bench-evidence --window 'C:\ProgramData\SandboxV3CI\rf2-bench-window.json'
+          }
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rf2-bench-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf2-bench-evidence/
+          if-no-files-found: warn
+          retention-days: 90
