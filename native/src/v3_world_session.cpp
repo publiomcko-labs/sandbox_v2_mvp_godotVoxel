@@ -113,6 +113,7 @@ public:
 class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     WorldBootstrap *world_;
     std::uint64_t revision_;
+    std::int64_t contact_edit_epoch_=-1;
     Ref<VoxelTool> tool_;
     std::int64_t elapsed_us_=0;
     std::size_t count_=0, resident_hits_=0, unavailable_=0;
@@ -221,7 +222,8 @@ public:
         const auto roi=AABB(Vector3(lo),Vector3(dims));
         if(contact){
             const auto edit_epoch=world_->get_successful_edits();
-            if(edit_epoch<0||!tool_->is_area_editable(roi))return reject(4);
+            if(edit_epoch<0||edit_epoch!=contact_edit_epoch_||
+               !tool_->is_area_editable(roi))return reject(4);
             tile.instantiate();
             tile->create(dims.x,dims.y,dims.z);
             tool_->copy(lo,tile,1<<VoxelBuffer::CHANNEL_SDF,false);
@@ -457,6 +459,7 @@ public:
             sandbox::rpl::HaloDemandCollector* demand=nullptr)
         :world_(world),revision_(rev),demand_(demand){
         if(world_){
+            contact_edit_epoch_=world_->get_successful_edits();
             auto *terrain=Object::cast_to<VoxelLodTerrain>(
                 world_->get_node_or_null(NodePath("Terrain")));
             if(terrain)tool_=terrain->get_voxel_tool();

@@ -52,7 +52,8 @@ static void seed(Core& c,Litres amount,Vec3 direction){
     c.close_opening(mouth.id);assert(c.audit("hydro:water").exact());
 }
 struct Result{
-    double distance=0,drop=0;int exit_tick=-1;std::size_t collisions=0,parcel_ticks=0,zone_ticks=0,saved=0,proof_calls=0,proof_free=0;
+    double distance=0,drop=0;int exit_tick=-1;
+    std::size_t collisions=0,parcel_ticks=0,zone_ticks=0,saved=0,proof_calls=0,proof_free=0,translation_denials=0,sweep_accepted=0;
 };
 static Result run(Litres amount,const std::string& name,bool enable){
     Core c(16,1);seed(c,amount,{0,-1,0});MotionCore m(c);m.enable_stream_growth();
@@ -63,8 +64,13 @@ static Result run(Litres amount,const std::string& name,bool enable){
         scene.channel=true;
         scene.left=start.x-initial.half_axes_m.x-(name=="channel"?.0022:.04);
     }
-    if(name=="obstacle")scene.obstacle=true;
-    if(name=="unknown")scene.unknown=true;
+    if(name=="obstacle"||name=="obstacle_inside")scene.obstacle=true;
+    if(name=="unknown"||name=="unknown_inside")scene.unknown=true;
+    if(name=="obstacle_inside"||name=="unknown_inside"){
+        scene.slab=start.y-initial.half_axes_m.y-.08;
+        assert(scene.proof(initial,start,start+Vec3{0,-.15,0},7)==
+            (scene.unknown?GeometryState::Unknown:GeometryState::Solid));
+    }
     if(name=="stale")scene.stale=true;
     auto sample=[&](Vec3 p,std::uint64_t rev){return scene.sample(p,rev);};
     // Independent geometric witness: the complete initial body and a
@@ -85,9 +91,11 @@ static Result run(Litres amount,const std::string& name,bool enable){
         if(enable)cert=[&](const Parcel& p,Vec3 from,Vec3 to,std::uint64_t rev){
             ++result.proof_calls;const auto v=scene.proof(p,from,to,rev);
             if(v==GeometryState::Free)++result.proof_free;
+            else if((to-from).norm()>1e-9)++result.translation_denials;
             return v;
         };
         q=m.step(.05,scene.revision,sample,{}, {},cert);
+        result.sweep_accepted+=q.rf22a_contact_sweep_accepted;
 #else
         assert(!enable);q=m.step(.05,scene.revision,sample);
 #endif
@@ -97,6 +105,8 @@ static Result run(Litres amount,const std::string& name,bool enable){
         assert(std::abs(4*pi*p.half_axes_m.x*p.half_axes_m.y*p.half_axes_m.z/3-amount/1000.)<1e-10);
         assert(p.energy_head_m<=before.energy_head_m+1e-9);
         assert(scene.body_free(p));
+        if(scene.obstacle)assert(p.position_m.y-p.half_axes_m.y>scene.slab+.005);
+        if(scene.unknown)assert(p.position_m.y-p.half_axes_m.y>=scene.slab+.015-1e-9);
         result.distance+=(p.position_m-before.position_m).norm();
         result.drop=start.y-p.position_m.y;result.collisions+=q.collisions;
         result.saved+=q.rf2_refinement_saved_lookups;
@@ -109,7 +119,8 @@ static Result run(Litres amount,const std::string& name,bool enable){
     std::cout<<std::setprecision(17)<<"RF22A "<<name<<" volume="<<amount<<" enabled="<<enable
         <<" distance="<<result.distance<<" drop="<<result.drop<<" collisions="<<result.collisions
         <<" exit_tick="<<result.exit_tick<<" zone_ticks="<<result.zone_ticks<<" parcel_ticks="<<result.parcel_ticks
-        <<" saved="<<result.saved<<" proof_calls="<<result.proof_calls<<" proof_free="<<result.proof_free<<" ledger=exact\n";
+        <<" saved="<<result.saved<<" proof_calls="<<result.proof_calls<<" proof_free="<<result.proof_free
+        <<" translation_denials="<<result.translation_denials<<" sweep_accepted="<<result.sweep_accepted<<" ledger=exact"<<std::endl;
     return result;
 }
 int main(){
@@ -135,10 +146,18 @@ int main(){
         }
         if(name=="revision")assert(next.drop>.20&&next.proof_free>0);
         if(name=="free"||name=="stale")assert(next.distance==old.distance&&next.collisions==old.collisions&&next.proof_free==0);
-        if(name=="obstacle"||name=="unknown")assert(next.proof_calls>next.proof_free);
+        // Either the original sampled guard or the full proof can
+        // safely refuse. The inside controls below specifically force a
+        // whole-sweep rejection when the first sampled piece is clear.
+        if(name=="obstacle"||name=="unknown")assert(next.exit_tick==-1||next.translation_denials>0||next.proof_free>0);
 #endif
     }
 #ifdef RF22A_CANDIDATE
+    for(const std::string name:{"obstacle_inside","unknown_inside"}){
+        const auto old=run(3,name,false);
+        const auto next=run(3,name,true);
+        assert(old.distance==0&&next.translation_denials>0&&next.sweep_accepted==0);
+    }
     const auto channel_old=run(3,"asym_channel",false);
     const auto channel_new=run(3,"asym_channel",true);
     assert(channel_old.distance==0&&channel_new.drop>.20&&channel_new.proof_free>0);

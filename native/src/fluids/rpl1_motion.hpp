@@ -866,9 +866,18 @@ private:
                    !contact_sweep_attempted && !tried_packed_reshape &&
                    vertical_reseat==0.0 && dist>0.0){
                     contact_sweep_attempted=true;
-                    const auto clearance=query(blocked_at,revision);
+                    // Diagnostic screening must not populate the original
+                    // millimetre-key cache: a refused proof must leave the
+                    // baseline sampled fallback's observations unchanged.
+                    auto screen=[&](Vec3 point,std::uint64_t rev){
+                        ++report.sdf_queries;
+                        auto value=sdf(point,rev);
+                        if(value&&!std::isfinite(*value))value=std::nullopt;
+                        return value;
+                    };
+                    const auto clearance=screen(blocked_at,revision);
                     if(clearance && *clearance>0.002){
-                        const auto n=normal_at(blocked_at,revision,query);
+                        const auto n=normal_at(blocked_at,revision,screen);
                         if(n && std::abs(dot(*n,movement*(1.0/dist)))<=0.1){
                             ++report.rf22a_contact_sweep_trials;
                             // Certify from ORIGINAL start, not only the
