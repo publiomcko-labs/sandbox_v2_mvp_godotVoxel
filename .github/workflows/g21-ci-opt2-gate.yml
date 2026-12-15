@@ -2,9 +2,15 @@ name: CI-OPT-2 RF2.1 Native-only approved continuation
 on:
   push:
     branches: [exp/v3-reservoir-parcels]
-    paths-ignore:
-      - 'docs/**/*.md'
-      - 'docs/**/*.json'
+    paths:
+      - 'docs/diagnostics/evidence/RF2_NATIVE_ONLY_REQUEST.json'
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: Explicit authorization for historical RF2.1 Native-only continuation
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -13,6 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
+    if: ${{ github.ref == 'refs/heads/exp/v3-reservoir-parcels' && (github.event_name == 'push' || inputs.approved == true) }}
     runs-on: [sandbox-v3-cpu, cpu-only]
     timeout-minutes: 12
     outputs:

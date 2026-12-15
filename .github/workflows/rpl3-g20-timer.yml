@@ -1,8 +1,5 @@
 name: G20.3 retention timer differential
 on:
-  push:
-    branches: [exp/v3-reservoir-parcels]
-    paths: ['native/src/fluids/rpl3_temporal_retention.hpp','tests/v3/benchmark_g20_timer.cpp','.github/workflows/rpl3-g20-timer.yml']
   workflow_dispatch:
 permissions:
   contents: read
