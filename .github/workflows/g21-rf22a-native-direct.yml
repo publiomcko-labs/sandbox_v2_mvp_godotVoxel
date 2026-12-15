@@ -1,0 +1,54 @@
+name: RF2.2-A isolated direct producer focal
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22A_NATIVE_DIRECT_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sandbox-v3-native-ci-opt1
+  cancel-in-progress: false
+jobs:
+  direct-focal:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 30
+    env:
+      R1_APPROVED: 'true'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: One isolated diagnostic TU and direct controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU required'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'
+          $python=Join-Path $venv 'Scripts/python.exe'
+          if(!(Test-Path $python)){throw 'Pinned venv missing'}
+          $env:PATH=(Join-Path $venv 'Scripts')+';'+$env:PATH
+          & $python scripts/ci-opt1/rf22a_native_direct.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22a-native-direct-evidence/${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS') != ''
+        with:
+          name: rf22a-native-direct-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            rf22a-native-direct-evidence/${{ github.run_id }}-${{ github.run_attempt }}/*.json
+            rf22a-native-direct-evidence/${{ github.run_id }}-${{ github.run_attempt }}/*.txt
+            rf22a-native-direct-evidence/${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
