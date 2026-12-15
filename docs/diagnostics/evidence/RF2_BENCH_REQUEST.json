@@ -1,7 +1,6 @@
 {
-  "mode": "contract",
-  "purpose": "exclusive recovery after parser-only failure; no timing",
-  "prior_run": 49518938938,
-  "parser_failure_run": 49522727150,
-  "prepared_commit": "18e9a9a60cda6f5b930e776a18093bd6f114dc09"
+  "mode": "monitor-contract",
+  "policy": "RF2_MONITORED_V1",
+  "prepared_head": "a82abea2dff6e627fbcd82b8b50dfb6ad8dc93ff",
+  "purpose": "validate only changed monitor contracts; no timing or compilation"
 }
