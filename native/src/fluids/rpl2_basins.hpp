@@ -1868,7 +1868,8 @@ public:
     template<class Sampler>
     Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample,
             const MotionCore::FreeSweepCertificate& free_sweep={},
-            const MotionCore::ContactSweepCertificate& contact_sweep={}){
+            const MotionCore::ContactSweepCertificate& contact_sweep={},
+            const MotionCore::LocalFloorCertificate& local_floor={}){
         using Clock=std::chrono::steady_clock;
         const auto started=Clock::now();
         if(auto* t=rf::trace();t&&t->live()){
@@ -1927,7 +1928,7 @@ public:
                     rf0_deferred[o.id]=verdict;
             }
             return false;
-        },free_sweep,contact_sweep);
+        },free_sweep,contact_sweep,local_floor);
         // Core uses Budget for a denied birth/grow. Publish the specific
         // physical refusal only AFTER its transaction loop has finished.
         // No fictitious debit, return receipt, or discarded owned water.
@@ -1968,7 +1969,7 @@ public:
         };
         std::map<WorkKey,Litres> eligible_regions;
         for(const auto& p:core_.parcels()){
-            if(!motion_.retention_candidate(p.id))continue;
+            if(!motion_.retention_candidate(p))continue;
             const auto key=patch_key(p);
             eligible_regions[key]=add_exact(eligible_regions[key],p.litres);
         }
@@ -2456,7 +2457,7 @@ public:
             // G20.1: elapsed simulated time without a significant lower
             // SDF-known observation, regardless of lateral speed. This is
             // only a survey trigger; existing capacity proof remains mandatory.
-            if(!motion_.retention_candidate(parcel.id)){
+            if(!motion_.retention_candidate(parcel)){
                 rf::gate(parcel,"",rf::NoRetentionCandidate);
                 ++parcel_index;continue;
             }

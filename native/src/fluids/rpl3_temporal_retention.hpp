@@ -2,6 +2,8 @@
 // G20.1: temporal evidence only. No ownership, capacity, force or outlet.
 #include "rpl0_core.hpp"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -23,6 +25,11 @@ struct RetentionHistory {
     std::uint64_t revision=0, resets=0;
     const char* reason="new";
     const char* last_reset_reason="none";
+    // RF22B: separate provenance for a conservative, stationary local bed.
+    bool alternate_floor=false;
+    std::uint64_t alternate_owner=0;
+    Litres alternate_litres=0;
+    Vec3 alternate_pose{},alternate_axes{},alternate_anchor{};
     void pause(const char* why){
         current_known=false;
         current_floor=false;
@@ -35,6 +42,8 @@ struct RetentionHistory {
     }
     void observe(const RetentionObservation& at,std::uint64_t rev,double dt,
                  const RetentionConfig& config,bool component_changed=false){
+        // Central observations never inherit time from an alternate bed.
+        if(alternate_floor){component_changed=true;alternate_floor=false;}
         const bool previous_known=current_known;
         const char* reset=nullptr;
         if(!valid)reset="initial";
@@ -53,6 +62,30 @@ struct RetentionHistory {
         current_known=true;current_floor=at.floor;
         ever_floor=ever_floor||at.floor;
     }
+    bool same_alternate_body(const Parcel& p,std::uint64_t rev)const{
+        constexpr double numerical=1e-9;
+        return alternate_floor&&revision==rev&&p.terrain_revision==rev&&
+            alternate_owner==p.id&&alternate_litres==p.litres&&
+            (p.position_m-alternate_pose).norm()<=numerical&&
+            (p.half_axes_m-alternate_axes).norm()<=numerical;
+    }
+    void observe_alternate(const RetentionObservation& at,const Parcel& p,
+            std::uint64_t rev,double dt,const RetentionConfig& config){
+        if(!at.floor||!at.lower.finite()||p.terrain_revision!=rev){
+            pause("alternate_invalid");return;
+        }
+        const bool same=valid&&current_known&&current_floor&&
+            same_alternate_body(p,rev)&&(at.lower-alternate_anchor).norm()<=1e-9;
+        alternate_floor=false;
+        observe(at,rev,dt,config,!same);
+        alternate_floor=true;
+        if(!same){
+            alternate_owner=p.id;alternate_litres=p.litres;
+            alternate_pose=p.position_m;alternate_axes=p.half_axes_m;
+            alternate_anchor=at.lower;
+            reason=last_reset_reason="alternate_floor_reanchor";
+        }
+    }
     bool candidate(const RetentionConfig& config)const{
         return valid&&current_known&&current_floor&&
             age_s+1e-9>=config.seconds;
@@ -62,6 +95,11 @@ struct RetentionHistory {
     static RetentionHistory joined(const RetentionHistory& a,
                                     const RetentionHistory& b,
                                     const RetentionConfig& config){
+        if(a.alternate_floor||b.alternate_floor){
+            RetentionHistory h;h.resets=std::max(a.resets,b.resets)+1;
+            h.last_reset_reason="merge_alternate_floor";h.pause("merge_revalidate");
+            return h;
+        }
         if(!a.valid&&!b.valid)return {};
         if(!a.valid||!b.valid||a.revision!=b.revision){
             auto h=a.valid?a:b;
@@ -111,5 +149,78 @@ std::optional<RetentionObservation> retention_observe(const Parcel& p,
         high=low;v=w;
     }
     return RetentionObservation{lower,false};
+}
+// Only an explicit authority supplying fresh, resident trilinear cell values
+// may use this helper. The vertical line is linear inside one unit cell;
+// no global Lipschitz assumption and no sampled path across cell seams.
+// BodyCertificate must prove the complete stationary AABB, not 17 probes.
+enum class LocalFloorStatus {NoLocalWitness,Unknown,BodyUnproved,Certified};
+struct LocalFloorResult {
+    LocalFloorStatus status=LocalFloorStatus::NoLocalWitness;
+    std::optional<RetentionObservation> observation{};
+    std::size_t samples=0;
+    explicit LocalFloorResult(LocalFloorStatus s=LocalFloorStatus::NoLocalWitness):status(s){}
+};
+inline constexpr std::size_t rf22b_floor_attempt_limit=32;
+inline bool rf22b_take_floor_attempt(std::size_t& attempts,std::size_t& deferred){
+    if(attempts>=rf22b_floor_attempt_limit){++deferred;return false;}
+    ++attempts;return true;
+}
+template<class Sampler,class BodyCertificate>
+LocalFloorResult rf22b_local_floor(const Parcel& p,std::uint64_t rev,
+        Sampler&& sample,BodyCertificate&& body_certificate){
+    LocalFloorResult out;
+    const auto a=p.half_axes_m;
+    if(p.terrain_revision!=rev||!p.position_m.finite()||!a.finite()||
+       a.x<=0.||a.y<=0.||a.z<=0.){
+        out.status=LocalFloorStatus::Unknown;return out;
+    }
+    auto read=[&](Vec3 at)->std::optional<double>{
+        ++out.samples;
+        auto v=sample(at,rev);
+        return v&&std::isfinite(*v)?v:std::nullopt;
+    };
+    constexpr double k=0.7071067811865475244;
+    const std::array<Vec3,8> points={
+        Vec3{a.x,0.,0.},Vec3{-a.x,0.,0.},Vec3{0.,0.,a.z},Vec3{0.,0.,-a.z},
+        Vec3{k*a.x,-k*a.y,0.},Vec3{-k*a.x,-k*a.y,0.},
+        Vec3{0.,-k*a.y,k*a.z},Vec3{0.,-k*a.y,-k*a.z}};
+    constexpr double reach=.05,eps=.001;
+    for(const auto& offset:points){
+        const Vec3 high=p.position_m+offset,low=high-Vec3{0.,reach,0.};
+        if(std::floor(high.y)!=std::floor(low.y))continue;
+        // Derivatives must be within the very same trilinear cell.
+        if(std::floor(high.x-eps)!=std::floor(high.x+eps)||
+           std::floor(high.z-eps)!=std::floor(high.z+eps))continue;
+        const auto hv=read(high);
+        if(!hv){out.status=LocalFloorStatus::Unknown;return out;}
+        if(*hv<=.002||*hv>.025)continue;
+        const auto lv=read(low);
+        if(!lv){out.status=LocalFloorStatus::Unknown;return out;}
+        if(*lv>=-1e-6)continue;
+        const double gy=(*hv-*lv)/reach;
+        if(!std::isfinite(gy)||gy<=0.)continue;
+        const Vec3 floor{high.x,high.y-*hv/gy,high.z};
+        // Re-use the G20 seed's original positive/negative bracket margins.
+        // No candidate whose seed cannot be placed in known air.
+        if(!floor.finite()||floor.y<low.y||floor.y>=high.y||
+           std::floor(floor.y-.006)!=std::floor(high.y)||
+           std::floor(floor.y+.008)!=std::floor(high.y)||
+           gy*.006<=.001001)continue;
+        const auto xp=read(floor+Vec3{eps,0.,0.});
+        const auto xm=read(floor-Vec3{eps,0.,0.});
+        const auto zp=read(floor+Vec3{0.,0.,eps});
+        const auto zm=read(floor-Vec3{0.,0.,eps});
+        if(!xp||!xm||!zp||!zm){out.status=LocalFloorStatus::Unknown;return out;}
+        const Vec3 gradient{(*xp-*xm)/(2.*eps),gy,(*zp-*zm)/(2.*eps)};
+        const double length=gradient.norm();
+        if(!std::isfinite(length)||length<=1e-10||gy/length<=.150001)continue;
+        if(body_certificate(p,rev)!=GeometryState::Free){
+            out.status=LocalFloorStatus::BodyUnproved;return out;
+        }
+        out.status=LocalFloorStatus::Certified;
+        out.observation=RetentionObservation{floor,true};return out;
+    }
+    return out;
 }
 } // namespace sandbox::rpl

@@ -276,6 +276,64 @@ public:
         if(!contact)++g2a_proof_outcomes_[6];
         return GeometryState::Free;
     }
+    // RF22B: a bounded, fresh resident ROI for the local vertical bracket.
+    // It is separate from the sampled Motion cache and from G20 discovery.
+    // The original RF22A full-envelope producer is reused unchanged.
+    sandbox::rpl::LocalFloorResult prove_local_floor(
+            const sandbox::rpl::Parcel& p,std::uint64_t revision){
+        using namespace sandbox::rpl;
+        LocalFloorResult unknown(LocalFloorStatus::Unknown);
+        if(!world_||tool_.is_null()||!world_->is_voxel_ready()||
+           revision!=revision_||p.terrain_revision!=revision||
+           !p.position_m.finite()||!p.half_axes_m.finite()||
+           p.half_axes_m.x<=0.||p.half_axes_m.y<=0.||p.half_axes_m.z<=0.)
+            return unknown;
+        const auto epoch=world_->get_successful_edits();
+        if(epoch<0||epoch!=contact_edit_epoch_)return unknown;
+        const auto lower=p.position_m-p.half_axes_m-Vec3{.001001,.050001,.001001};
+        const auto upper=p.position_m+p.half_axes_m+Vec3{.001001,.008001,.001001};
+        const auto valid=[](Vec3 v){
+            return v.finite()&&std::abs(v.x)<1000000.&&
+                std::abs(v.y)<1000000.&&std::abs(v.z)<1000000.;
+        };
+        if(!valid(lower)||!valid(upper))return unknown;
+        const Vector3i lo(static_cast<int>(std::floor(lower.x)),
+                          static_cast<int>(std::floor(lower.y)),
+                          static_cast<int>(std::floor(lower.z)));
+        const Vector3i hi(static_cast<int>(std::floor(upper.x))+1,
+                          static_cast<int>(std::floor(upper.y))+1,
+                          static_cast<int>(std::floor(upper.z))+1);
+        const Vector3i dims=hi-lo+Vector3i(1,1,1);
+        if(dims.x<=0||dims.y<=0||dims.z<=0||
+           dims.x>kSize||dims.y>kSize||dims.z>kSize)return unknown;
+        const auto roi=AABB(Vector3(lo),Vector3(dims));
+        if(!tool_->is_area_editable(roi))return unknown;
+        Ref<VoxelBuffer> tile;tile.instantiate();
+        tile->create(dims.x,dims.y,dims.z);
+        tool_->copy(lo,tile,1<<VoxelBuffer::CHANNEL_SDF,false);
+        if(!world_->is_voxel_ready()||world_->get_successful_edits()!=epoch||
+           !tool_->is_area_editable(roi))return unknown;
+        auto read=[&](Vec3 at,std::uint64_t rev)->std::optional<double>{
+            if(rev!=revision||!valid(at))return std::nullopt;
+            const int x=static_cast<int>(std::floor(at.x));
+            const int y=static_cast<int>(std::floor(at.y));
+            const int z=static_cast<int>(std::floor(at.z));
+            if(x<lo.x||y<lo.y||z<lo.z||x>=hi.x||y>=hi.y||z>=hi.z)
+                return std::nullopt;
+            const double v=interpolated(tile,x-lo.x,y-lo.y,z-lo.z,
+                at.x-x,at.y-y,at.z-z);
+            return std::isfinite(v)?std::optional<double>{v}:std::nullopt;
+        };
+        auto result=rf22b_local_floor(p,revision,read,
+            [&](const Parcel& body,std::uint64_t rev){
+                return prove_free_sweep(body,body.position_m,body.position_m,0.,rev,true);
+            });
+        if(!world_->is_voxel_ready()||world_->get_successful_edits()!=epoch||
+           !tool_->is_area_editable(roi)){
+            unknown.samples=result.samples;return unknown;
+        }
+        return result;
+    }
     // G2d-2: invalidate even if no edit was observed; a new physics tick may
     // see new LOD0 data with the same terrain revision. This is a tick-only
     // certificate cache, never a cross-frame world/streaming data copy.
@@ -828,7 +886,11 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                          std::uint64_t revision){
                     return probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
                 };
-            state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept,contact_sweep);
+            const sandbox::rpl::MotionCore::LocalFloorCertificate local_floor=
+                [&probe](const sandbox::rpl::Parcel& parcel,std::uint64_t revision){
+                    return probe.prove_local_floor(parcel,revision);
+                };
+            state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept,contact_sweep,local_floor);
             if(auto* t=sandbox::rpl::rf::trace();t&&t->live()){
                 // Record effective native flags without changing the scheduler.
                 if(t->tick==1||t->tick%20==0){
@@ -872,6 +934,13 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.rf22a_contact_sweep_trials);
         d["rf22a_contact_sweep_accepted"]=static_cast<int64_t>(
             state_->rpl_report.motion.rf22a_contact_sweep_accepted);
+        d["rf22b_floor_attempts"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_attempts);
+        d["rf22b_floor_accepted"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_accepted);
+        d["rf22b_floor_samples"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_samples);
+        d["rf22b_floor_deferred"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_deferred);
+        d["rf22b_floor_unknown"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_unknown);
+        d["rf22b_floor_body_unproved"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_body_unproved);
+        d["rf22b_floor_no_witness"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_no_witness);
         d["g2a_fast_sweep_enabled"]=g2a_on;
         d["g2a_fast_sweep_trials"]=static_cast<int64_t>(
             state_->rpl_report.motion.fast_sweep_trials);
@@ -1477,7 +1546,7 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                 item["g20_revision"]=static_cast<int64_t>(h.revision);
                 item["g20_reason"]=String::utf8(h.reason);
                 item["g20_last_reset_reason"]=String::utf8(h.last_reset_reason);
-                item["g20_candidate"]=simulation.motion().retention_candidate(p.id);
+                item["g20_candidate"]=simulation.motion().retention_candidate(p);
             }
             parcels.push_back(item);
         }

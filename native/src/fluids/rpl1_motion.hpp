@@ -197,6 +197,9 @@ struct MotionReport {
     // Actual redundant per-tick cached SDF lookups avoided; raw queries unchanged.
     std::size_t rf2_refinement_saved_lookups=0;
     std::size_t rf22a_contact_sweep_trials=0,rf22a_contact_sweep_accepted=0;
+    std::size_t rf22b_floor_attempts=0,rf22b_floor_accepted=0,rf22b_floor_samples=0;
+    std::size_t rf22b_floor_deferred=0,rf22b_floor_unknown=0,rf22b_floor_body_unproved=0;
+    std::size_t rf22b_floor_no_witness=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
@@ -360,6 +363,9 @@ public:
     // reserve. No extra half-segment margin is needed for a volume proof.
     using ContactSweepCertificate=std::function<GeometryState(
         const Parcel&,Vec3,Vec3,std::uint64_t)>;
+    // RF22B synchronous authority: fresh resident trilinear local bed and
+    // full stationary envelope. No authority for displacement or debit.
+    using LocalFloorCertificate=std::function<LocalFloorResult(const Parcel&,std::uint64_t)>;
     explicit MotionCore(Core& owner):core_(owner){}
     // Only the integrated RPL3 world enables physical same-outlet jet
     // consolidation. Standalone RPL1 retains strict non-overlap births.
@@ -394,6 +400,11 @@ public:
                 s.phase==MotionPhase::SettlingCandidate)&&
                s.retention.candidate(retention_config_);
     }
+    bool retention_candidate(const Parcel& p)const{
+        if(!retention_candidate(p.id))return false;
+        const auto& h=states_.at(p.id).retention;
+        return !h.alternate_floor||h.same_alternate_body(p,p.terrain_revision);
+    }
     void invalidate_retention(std::uint64_t revision){
         for(auto& [id,state]:states_){
             (void)id;
@@ -424,10 +435,11 @@ public:
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
             const FreeSweepCertificate& certified_free_sweep={},
-            const ContactSweepCertificate& certified_contact_sweep={}){
+            const ContactSweepCertificate& certified_contact_sweep={},
+            const LocalFloorCertificate& local_floor={}){
         return step_impl<true>(dt,revision,std::forward<Sampler>(sdf),
                               owner_birth_guard,certified_free_sweep,
-                              certified_contact_sweep);
+                              certified_contact_sweep,local_floor);
     }
 
 private:
@@ -439,7 +451,8 @@ private:
     MotionReport step_impl(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
             const FreeSweepCertificate& certified_free_sweep={},
-            const ContactSweepCertificate& certified_contact_sweep={}){
+            const ContactSweepCertificate& certified_contact_sweep={},
+            const LocalFloorCertificate& local_floor={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         rf::Scope rf_motion_total(rf::MotionOther);
         MotionReport report;
@@ -1136,7 +1149,7 @@ private:
             rf_post.finish();
             rf::MotionSample rf_retention(p,report,rf::Retention);
             if(stream_growth_enabled_)
-                update_retention(state,p,revision,dt,query);
+                update_retention(state,p,revision,dt,query,local_floor,report);
             ++report.moved;
         }
         // Clean metadata after RPL0 accounting-only absorption.
@@ -1263,7 +1276,7 @@ private:
             if(stream_growth_enabled_&&grown_owners.contains(p.id)&&
                (state.phase==MotionPhase::Active||
                 state.phase==MotionPhase::SettlingCandidate))
-                update_retention(state,p,revision,0.0,query);
+                update_retention(state,p,revision,0.0,query,local_floor,report);
         }
         report.spatial_cells=std::max(report.spatial_cells,births.cells());
         // Reservoir state is event-only; no per-reservoir integration.
@@ -2231,15 +2244,37 @@ private:
     RetentionConfig retention_config_;
     template<class Sampler>
     void update_retention(MotionState& state,const Parcel& p,
-                 std::uint64_t revision,double dt,Sampler&& query){
+                 std::uint64_t revision,double dt,Sampler&& query,
+                 const LocalFloorCertificate& local_floor,MotionReport& report){
         auto at=retention_observe(p,revision,query);
         if(!at){state.retention.pause("bottom_unknown");return;}
         auto& h=state.retention;
+        // Local proof is attempted only on the final body that Motion
+        // already supports. No route discovery or kinetic side effect.
+        if(!at->floor&&state.supported&&p.litres<=5&&local_floor){
+            if(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
+                                      report.rf22b_floor_deferred)){
+                const auto proof=local_floor(p,revision);
+                report.rf22b_floor_samples+=proof.samples;
+                switch(proof.status){
+                    case LocalFloorStatus::Certified:
+                        if(proof.observation&&proof.observation->floor&&
+                           proof.observation->lower.finite()){
+                            h.observe_alternate(*proof.observation,p,revision,dt,retention_config_);
+                            ++report.rf22b_floor_accepted;return;
+                        }
+                        ++report.rf22b_floor_unknown;break;
+                    case LocalFloorStatus::Unknown:++report.rf22b_floor_unknown;break;
+                    case LocalFloorStatus::BodyUnproved:++report.rf22b_floor_body_unproved;break;
+                    case LocalFloorStatus::NoLocalWitness:++report.rf22b_floor_no_witness;break;
+                }
+            }
+        }
         bool component_changed=false;
         // On a higher rock contact, test whether the old low band still
         // exists at this location. Rock at the old level is evidence that
         // its historical minimum is no longer a local floor witness.
-        if(h.valid&&h.revision==revision&&h.ever_floor&&at->floor&&
+        if(!h.alternate_floor&&h.valid&&h.revision==revision&&h.ever_floor&&at->floor&&
            at->lower.y>h.minimum.y+std::max(0.25,2*retention_config_.tolerance_m)){
             const Vec3 old_band{at->lower.x,
                 h.minimum.y+retention_config_.tolerance_m,at->lower.z};

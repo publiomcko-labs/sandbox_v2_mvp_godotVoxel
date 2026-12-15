@@ -133,6 +133,7 @@ static void controls(){
     assert(h.age_s==0&&!h.candidate(config));
     p.litres=2;h.observe_alternate(alternate,p,revision,dt,config);assert(h.age_s==0);
     alternate.lower.x+=.002;h.observe_alternate(alternate,p,revision,dt,config);assert(h.age_s==0);
+    p.terrain_revision=revision+1;
     h.observe_alternate(alternate,p,revision+1,dt,config);assert(h.age_s==0);
     h.observe({central.lower,true},revision+1,dt,config);assert(!h.alternate_floor&&h.age_s==0);
     RetentionHistory legacy;
@@ -151,11 +152,32 @@ static void controls(){
     auto blocked=[](const Parcel&,std::uint64_t){return GeometryState::Unknown;};
     assert(rf22b_local_floor(p,revision,sample,blocked).status==LocalFloorStatus::BodyUnproved);
     assert(rf22b_local_floor(p,revision+1,sample,body).status==LocalFloorStatus::Unknown);
-    std::cout<<"CONTROLS clock/unknown/revision/merge/central/remote/wall/body pass\n";
+    std::size_t attempts=0,deferred=0;
+    for(int i=0;i<32;++i)assert(rf22b_take_floor_attempt(attempts,deferred));
+    assert(!rf22b_take_floor_attempt(attempts,deferred)&&attempts==32&&deferred==1);
+    std::cout<<"CONTROLS clock/unknown/revision/merge/central/remote/wall/body/budget pass\n";
 }
 #endif
+static void free_fall(){
+    Core c(16,1);seed(c,1);auto& p=owner(c);
+    p.position_m={1.,1.6,.5};p.velocity_mps={};p.energy_head_m=1.6;
+    const double start=p.position_m.y;
+    MotionCore m(c);m.enable_stream_growth();
+#ifdef RF22B_CANDIDATE
+    MotionCore::LocalFloorCertificate local=[](const Parcel&,std::uint64_t){
+        assert(false&&"free fall must not spend local floor work");
+        return LocalFloorResult{LocalFloorStatus::Unknown};
+    };
+    const auto q=m.step(dt,revision,air,{},{},{},local);
+    assert(q.rf22b_floor_attempts==0);
+#else
+    m.step(dt,revision,air);
+#endif
+    assert(p.position_m.y<start&&!m.retention_candidate(p.id)&&c.audit("hydro:water").exact());
+    std::cout<<std::setprecision(17)<<"FALL "<<p.position_m.y<<' '<<p.velocity_mps.y<<' '<<p.energy_head_m<<'\n';
+}
 int main(){
-    valley();core_transaction();
+    valley();free_fall();core_transaction();
 #ifdef RF22B_CANDIDATE
     controls();
 #endif
