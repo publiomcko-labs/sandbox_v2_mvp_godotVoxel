@@ -2258,7 +2258,7 @@ private:
     G2cMergeProfile g2c_merge_profile_{};
     RetentionConfig retention_config_;
     struct LocalDemand {const Parcel* parcel;RetentionObservation central;};
-    struct LocalGrant {bool extended=false;};
+    struct LocalGrant {double elapsed=0.;bool observed=false,extended=false;};
     struct LocalWait {std::uint64_t id=0,since=0;};
     std::map<std::uint64_t,LocalGrant> rf22b_grants_;
     std::deque<LocalWait> rf22b_wait_;
@@ -2301,9 +2301,8 @@ private:
         if(waiting.size()+rf22b_grants_.size()>rf22b_floor_attempt_limit){
             for(auto it=rf22b_grants_.begin();it!=rf22b_grants_.end();){
                 const auto id=it->first;
-                const auto& hist=states_.at(id).retention;
                 const double limit=retention_config_.seconds+(it->second.extended?10.05:0.);
-                if(hist.age_s+1e-9>=limit){
+                if(it->second.elapsed+1e-9>=limit){
                     it=rf22b_grants_.erase(it);enqueue(id);++report.rf22b_rotations;
                 }else ++it;
             }
@@ -2330,8 +2329,20 @@ private:
                 case LocalFloorStatus::Certified:
                     if(proof.observation&&proof.observation->floor&&proof.observation->lower.finite()
                        &&p.terrain_revision==rev){
+                        auto& grant=rf22b_grants_.at(p.id);
+                        const bool same_anchor=hist.current_known&&hist.current_floor&&
+                            hist.same_alternate_body(p,rev)&&
+                            (proof.observation->lower-hist.alternate_anchor).norm()<=1e-9;
+                        const bool invalidated=grant.observed&&!same_anchor;
                         hist.observe_alternate(*proof.observation,p,rev,dt,retention_config_);
                         ++report.rf22b_floor_accepted;ok=true;
+                        if(invalidated){
+                            rf22b_grants_.erase(p.id);enqueue(p.id);
+                            hist.pause("alternate_anchor_requeue");
+                        }else{
+                            if(grant.observed)grant.elapsed+=dt;
+                            grant.observed=true;
+                        }
                     }else ++report.rf22b_floor_unknown;
                     break;
                 case LocalFloorStatus::Unknown:++report.rf22b_floor_unknown;break;
@@ -2354,7 +2365,7 @@ private:
                  const LocalFloorCertificate& local_floor,MotionReport& report,
                  std::vector<LocalDemand>* demands=nullptr){
         auto at=retention_observe(p,revision,query);
-        if(!at){state.retention.pause("bottom_unknown");return;}
+        if(!at){rf22b_grants_.erase(p.id);state.retention.pause("bottom_unknown");return;}
         auto& h=state.retention;
         // Local proof is attempted only on the final body that Motion
         // already supports. No route discovery or kinetic side effect.
