@@ -1,5 +1,5 @@
 """RF2.1 Native-only continuation of the authenticated 57+2 verdict."""
-import hashlib,io,json,os,sys,zipfile
+import hashlib,io,json,os,subprocess,sys,zipfile
 from pathlib import Path
 import rf2_recovery as recovery
 from rf2_recovery import req,api,bound_run,bound_job,bound_artifact,sealed,prior,fresh,finish
@@ -78,6 +78,17 @@ def authenticate_r1(get):
         req(proof['status']=='R1_FOCAL_PASS' and proof['mode']=='verify' and proof['original_production_restored'] is True and proof['synthetic_probe_published'] is False and fp['policy']['implementation_sha256']==R1_POLICY and fp['policy']['anchor_key']==R1_ANCHOR and fp['stable_key']==R1_STABLE and m['cpp_compiles']==m['bindings_generations']==0 and m['first_party_compiles']>0 and proof['physics']==proof['parser']==proof['full_qualification']=='NOT_RUN','R1 proof contract')
     return {'artifact':a['id'],'run':R1_RUN,'publisher':R1_PUBLISHER,'sha256':R1_PIN[1],'audit_sha256':R1_AUDIT,'anchor_key':R1_ANCHOR,'stable_key':R1_STABLE,'policy_sha256':R1_POLICY}
 
+def verify_policy(head):
+    # The CPU checkout may materialize CRLF. Authenticate the exact tracked
+    # blob against the historical proof and permit only its EOL presentation.
+    # The original GPU R1 build still verifies the exact executable file bytes.
+    name='scripts/ci-opt1/native_r1.py'
+    tracked=subprocess.check_output([os.environ['CI_OPT2_GIT'],'show',head+':'+name])
+    worktree=Path(name).read_bytes()
+    req(hashlib.sha256(tracked).hexdigest()==R1_POLICY,'R1 tracked implementation drift')
+    req(worktree==tracked or worktree==tracked.replace(b'\n',b'\r\n'),'R1 CPU checkout changed beyond EOL')
+    print('RF2_R1_POLICY_AUTHENTICATED',R1_POLICY,'worktree_sha256='+hashlib.sha256(worktree).hexdigest(),flush=True)
+
 def main():
     head=verify_source()
     cache={}
@@ -86,7 +97,7 @@ def main():
         return cache[path]
     v=authenticate_core(get);proof=authenticate_r1(get)
     # The original release implementation still enforces the actual GPU cache and fingerprint.
-    req(hashlib.sha256(Path('scripts/ci-opt1/native_r1.py').read_bytes()).hexdigest()==R1_POLICY,'R1 implementation drift')
+    verify_policy(head)
     receipt={'result':'RF2_NATIVE_ONLY_AUTHORIZED','head':head,'qualified_source':SOURCE,'core_run':RUN,'core_verdict':PINS['ci-opt2-verdict-1'][0],'core_verdict_sha256':PINS['ci-opt2-verdict-1'][1],'covered_functional':57,'focal_covered':2,'executed_now':0,'receipt_provenance':v['receipt_provenance'],'blocked':v['blocked'],'proof':proof,'native':'AUTHORIZED_NOT_EXECUTED','benchmarks':'NOT_AUTHORIZED','rf2_2':'NOT_AUTHORIZED'}
     save('ci-opt2-plan','plan.json',receipt)
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('native_authorized=true\n')
