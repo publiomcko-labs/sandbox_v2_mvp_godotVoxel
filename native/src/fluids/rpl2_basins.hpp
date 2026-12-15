@@ -1867,7 +1867,8 @@ public:
     }
     template<class Sampler>
     Rpl2Report step(double dt,std::uint64_t revision,Sampler&& sample,
-            const MotionCore::FreeSweepCertificate& free_sweep={}){
+            const MotionCore::FreeSweepCertificate& free_sweep={},
+            const MotionCore::ContactSweepCertificate& contact_sweep={}){
         using Clock=std::chrono::steady_clock;
         const auto started=Clock::now();
         if(auto* t=rf::trace();t&&t->live()){
@@ -1926,7 +1927,7 @@ public:
                     rf0_deferred[o.id]=verdict;
             }
             return false;
-        },free_sweep);
+        },free_sweep,contact_sweep);
         // Core uses Budget for a denied birth/grow. Publish the specific
         // physical refusal only AFTER its transaction loop has finished.
         // No fictitious debit, return receipt, or discarded owned water.

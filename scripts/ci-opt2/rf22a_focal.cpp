@@ -59,14 +59,17 @@ static Result run(Litres amount,const std::string& name,bool enable){
     const auto initial=c.parcels().front();const auto start=initial.position_m;
     Scene scene{start.x+initial.half_axes_m.x+.0022,start.y-initial.half_axes_m.y-.30};
     if(name=="free")scene.edge+=10;
-    if(name=="channel"){scene.channel=true;scene.left=start.x-initial.half_axes_m.x-.0022;}
+    if(name=="channel"||name=="asym_channel"){
+        scene.channel=true;
+        scene.left=start.x-initial.half_axes_m.x-(name=="channel"?.0022:.04);
+    }
     if(name=="obstacle")scene.obstacle=true;
     if(name=="unknown")scene.unknown=true;
     if(name=="stale")scene.stale=true;
     auto sample=[&](Vec3 p,std::uint64_t rev){return scene.sample(p,rev);};
     // Independent geometric witness: the complete initial body and a
     // 20mm vertical translation fit the planar wall/slot, not just 17 points.
-    if(name=="wall"||name=="channel"){
+    if(name=="wall"||name=="channel"||name=="asym_channel"){
         assert(scene.proof(initial,start,start+Vec3{0,-.02,0},7)==GeometryState::Free);
         assert(scene.edge-start.x-initial.half_axes_m.x>.002);
         assert(scene.edge-start.x-initial.half_axes_m.x<.0025);
@@ -124,11 +127,22 @@ int main(){
         if(name=="free")assert(old.drop>.20&&old.collisions==0);
 #ifdef RF22A_CANDIDATE
         const auto next=run(3,name,true);
-        if(name=="channel"||name=="revision")assert(next.drop>.20&&next.proof_free>0);
+        // The exactly symmetric channel may have zero proposed motion
+        // (central normal degeneracy); no new acceleration is authorized.
+        if(name=="channel"){
+            if(next.proof_free==0)assert(next.distance==old.distance&&next.collisions==old.collisions);
+            else assert(next.drop>.20);
+        }
+        if(name=="revision")assert(next.drop>.20&&next.proof_free>0);
         if(name=="free"||name=="stale")assert(next.distance==old.distance&&next.collisions==old.collisions&&next.proof_free==0);
         if(name=="obstacle"||name=="unknown")assert(next.proof_calls>next.proof_free);
 #endif
     }
+#ifdef RF22A_CANDIDATE
+    const auto channel_old=run(3,"asym_channel",false);
+    const auto channel_new=run(3,"asym_channel",true);
+    assert(channel_old.distance==0&&channel_new.drop>.20&&channel_new.proof_free>0);
+#endif
     const auto control=run(20,"wall",false);assert(control.saved==0&&control.distance==0);
 #ifdef RF22A_CANDIDATE
     const auto other=run(20,"wall",true);assert(other.distance==control.distance&&other.collisions==control.collisions&&other.proof_calls==0);

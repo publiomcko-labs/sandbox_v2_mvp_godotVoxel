@@ -172,10 +172,11 @@ public:
     // full lattice corner happens to intersect rock.
     sandbox::rpl::GeometryState prove_free_sweep(
             const sandbox::rpl::Parcel& p,sandbox::rpl::Vec3 from,
-            sandbox::rpl::Vec3 to,double margin,std::uint64_t revision){
+            sandbox::rpl::Vec3 to,double margin,std::uint64_t revision,
+            bool contact=false){
         using sandbox::rpl::GeometryState;
         const auto reject=[&](std::size_t reason){
-            ++g2a_proof_outcomes_[reason];
+            if(!contact)++g2a_proof_outcomes_[reason];
             return GeometryState::Unknown; // no speculative Free or Solid
         };
         if(!world_||revision!=revision_||tool_.is_null()||
@@ -212,23 +213,36 @@ public:
             return reject(1);
         // First G2a Native increment only reuses ONE existing cached
         // VoxelTool tile. Do not promote a missing tile to known air.
-        const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
-                                       tile_axis(lo.z));
-        const auto it=tiles_.find(key);
-        if(it==tiles_.end())return reject(2);
-        const auto [tx,ty,tz]=key;
-        const Vector3i tile_origin(tx*kTile-1,ty*kTile-1,tz*kTile-1);
-        const Vector3i offset=lo-tile_origin;
-        if(offset.x<0||offset.y<0||offset.z<0||
-           offset.x+dims.x>kSize||offset.y+dims.y>kSize||
-           offset.z+dims.z>kSize)
-            return reject(3);
-        // The entire interpolation lattice is STILL resident at this
-        // very same synchronous tick and terrain revision. Never rely
-        // merely on tile cache contents after a possible unload.
-        if(!tool_->is_area_editable(AABB(Vector3(lo),Vector3(dims))))
-            return reject(4);
-        const auto& tile=it->second;
+        // RF22A does not borrow G2a's cached tile or verdict. Read the
+        // complete bounded interpolation lattice afresh in this synchronous
+        // step; pre/post residency and edit checks fail closed.
+        Ref<VoxelBuffer> tile;
+        Vector3i tile_origin;
+        const auto roi=AABB(Vector3(lo),Vector3(dims));
+        if(contact){
+            const auto edit_epoch=world_->get_successful_edits();
+            if(edit_epoch<0||!tool_->is_area_editable(roi))return reject(4);
+            tile.instantiate();
+            tile->create(dims.x,dims.y,dims.z);
+            tool_->copy(lo,tile,1<<VoxelBuffer::CHANNEL_SDF,false);
+            if(!world_->is_voxel_ready()||world_->get_successful_edits()!=edit_epoch||
+               !tool_->is_area_editable(roi))return reject(4);
+            tile_origin=lo;
+        }else{
+            const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
+                                           tile_axis(lo.z));
+            const auto it=tiles_.find(key);
+            if(it==tiles_.end())return reject(2);
+            const auto [tx,ty,tz]=key;
+            tile_origin=Vector3i(tx*kTile-1,ty*kTile-1,tz*kTile-1);
+            const Vector3i offset=lo-tile_origin;
+            if(offset.x<0||offset.y<0||offset.z<0||
+               offset.x+dims.x>kSize||offset.y+dims.y>kSize||
+               offset.z+dims.z>kSize)
+                return reject(3);
+            if(!tool_->is_area_editable(roi))return reject(4);
+            tile=it->second;
+        }
         // Positive error budget beyond the exact original sweep margin.
         const double required=margin+0.002;
         const auto clip=[](double v,int cell){
@@ -251,13 +265,13 @@ public:
                     for(const double fx:{fx0,fx1})
                         for(const double fy:{fy0,fy1})
                             for(const double fz:{fz0,fz1}){
-                                ++g2a_proof_interpolations_;
+                                if(!contact)++g2a_proof_interpolations_;
                                 const double v=interpolated(tile,x,y,z,fx,fy,fz);
                                 if(!std::isfinite(v)||v<=required)
                                     return reject(5);
                             }
                 }
-        ++g2a_proof_outcomes_[6];
+        if(!contact)++g2a_proof_outcomes_[6];
         return GeometryState::Free;
     }
     // G2d-2: invalidate even if no edit was observed; a new physics tick may
@@ -803,7 +817,15 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 return probe.prove_free_sweep(parcel,from,to,margin,revision);
             };
             const auto g2e_samples_before=probe.sample_count();
-            state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept);
+            // Separate RF22A authority, independent of G2a/G2d flags.
+            // The producer still enforces its 2mm positive error reserve.
+            const sandbox::rpl::MotionCore::ContactSweepCertificate contact_sweep=
+                [&probe](const sandbox::rpl::Parcel& parcel,
+                         sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
+                         std::uint64_t revision){
+                    return probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
+                };
+            state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept,contact_sweep);
             if(auto* t=sandbox::rpl::rf::trace();t&&t->live()){
                 // Record effective native flags without changing the scheduler.
                 if(t->tick==1||t->tick%20==0){
@@ -843,6 +865,10 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.suspended);
         d["terrain_conflicts"]=static_cast<int64_t>(
             state_->rpl_report.motion.terrain_conflicts);
+        d["rf22a_contact_sweep_trials"]=static_cast<int64_t>(
+            state_->rpl_report.motion.rf22a_contact_sweep_trials);
+        d["rf22a_contact_sweep_accepted"]=static_cast<int64_t>(
+            state_->rpl_report.motion.rf22a_contact_sweep_accepted);
         d["g2a_fast_sweep_enabled"]=g2a_on;
         d["g2a_fast_sweep_trials"]=static_cast<int64_t>(
             state_->rpl_report.motion.fast_sweep_trials);

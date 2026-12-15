@@ -196,6 +196,7 @@ struct MotionReport {
                 fast_sweep_fallbacks=0,fast_sweep_saved_body_probes=0;
     // Actual redundant per-tick cached SDF lookups avoided; raw queries unchanged.
     std::size_t rf2_refinement_saved_lookups=0;
+    std::size_t rf22a_contact_sweep_trials=0,rf22a_contact_sweep_accepted=0;
 };
 enum class RelayState {Accepted,Invalid,Unknown,Solid,Occupied,Internal};
 struct RelayReceipt {Litres litres=0;std::uint64_t departure_id=0;Vec3 birth{},axes{},velocity{};};
@@ -353,6 +354,12 @@ public:
     // absence means the original sweep is always used in production.
     using FreeSweepCertificate=std::function<GeometryState(
         const Parcel&,Vec3,Vec3,double,std::uint64_t)>;
+    // RF22A: independent full-volume authority, NOT the sampled sweep or
+    // G2a flag. Free requires the entire fixed-axis swept AABB to be
+    // revision-known and strictly clear with the 2mm stationary body
+    // reserve. No extra half-segment margin is needed for a volume proof.
+    using ContactSweepCertificate=std::function<GeometryState(
+        const Parcel&,Vec3,Vec3,std::uint64_t)>;
     explicit MotionCore(Core& owner):core_(owner){}
     // Only the integrated RPL3 world enables physical same-outlet jet
     // consolidation. Standalone RPL1 retains strict non-overlap births.
@@ -416,9 +423,11 @@ public:
     template<class Sampler>
     MotionReport step(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
-            const FreeSweepCertificate& certified_free_sweep={}){
+            const FreeSweepCertificate& certified_free_sweep={},
+            const ContactSweepCertificate& certified_contact_sweep={}){
         return step_impl<true>(dt,revision,std::forward<Sampler>(sdf),
-                              owner_birth_guard,certified_free_sweep);
+                              owner_birth_guard,certified_free_sweep,
+                              certified_contact_sweep);
     }
 
 private:
@@ -429,7 +438,8 @@ private:
     template<bool PreferMicroGrowth,bool ReuseMicroRefinement=true,class Sampler>
     MotionReport step_impl(double dt,std::uint64_t revision,Sampler&& sdf,
             const std::function<bool(const Parcel&)>& owner_birth_guard={},
-            const FreeSweepCertificate& certified_free_sweep={}){
+            const FreeSweepCertificate& certified_free_sweep={},
+            const ContactSweepCertificate& certified_contact_sweep={}){
         require(std::isfinite(dt)&&dt>0&&dt<=0.05,"RPL1 fixed step must be <=50ms");
         rf::Scope rf_motion_total(rf::MotionOther);
         MotionReport report;
@@ -757,6 +767,7 @@ private:
             double vertical_reseat=0.0;
             bool hit=false,unknown=false;
             bool tried_packed_reshape=false;
+            bool contact_sweep_attempted=false,contact_sweep_accepted=false;
             std::size_t accepted_narrowings=0;
             // G2a: no new timestep, no speculative SDF Lipschitz bound.
             // A caller-provided authoritative envelope proof must include
@@ -841,6 +852,36 @@ private:
                         }
                         if(has_unknown){
                             verdict=GeometryState::Unknown;break;
+                        }
+                    }
+                }
+                // RF22A: a sample may reject the clearance bound while the
+                // actual full swept volume is clear. Only the independent
+                // authority can waive that *sampling* bound. The normal
+                // and positive probe merely screen near-tangential cases;
+                // they cannot certify movement. Once per owner/tick; no
+                // shape/reseat already committed, same physical endpoint.
+                if(verdict==GeometryState::Solid && certified_contact_sweep &&
+                   stream_growth_enabled_ && p.litres<=5 &&
+                   !contact_sweep_attempted && !tried_packed_reshape &&
+                   vertical_reseat==0.0 && dist>0.0){
+                    contact_sweep_attempted=true;
+                    const auto clearance=query(blocked_at,revision);
+                    if(clearance && *clearance>0.002){
+                        const auto n=normal_at(blocked_at,revision,query);
+                        if(n && std::abs(dot(*n,movement*(1.0/dist)))<=0.1){
+                            ++report.rf22a_contact_sweep_trials;
+                            // Certify from ORIGINAL start, not only the
+                            // remainder after the sampled substeps.
+                            const auto endpoint=start+movement;
+                            if(certified_contact_sweep(p,start,endpoint,revision)==
+                               GeometryState::Free){
+                                safe=endpoint;
+                                contact_sweep_accepted=true;
+                                ++report.rf22a_contact_sweep_accepted;
+                                report.substeps+=static_cast<std::size_t>(pieces-i);
+                                break;
+                            }
                         }
                     }
                 }
@@ -1039,8 +1080,23 @@ private:
                 p.half_axes_m:shape_for(p,supported,velocity);
             Parcel trial=p;
             trial.half_axes_m=new_axes;
+            // The new path certifies its fixed axes. Any subsequent
+            // deformation on that path must fit a complete enclosing
+            // max-axes box too, otherwise keep the certified original.
+            const auto shape_proved=[&](){
+                if(!contact_sweep_accepted)return true;
+                if(new_axes.x==p.half_axes_m.x&&new_axes.y==p.half_axes_m.y&&
+                   new_axes.z==p.half_axes_m.z)return true;
+                Parcel envelope=p;
+                envelope.half_axes_m={
+                    std::max(p.half_axes_m.x,new_axes.x),
+                    std::max(p.half_axes_m.y,new_axes.y),
+                    std::max(p.half_axes_m.z,new_axes.z)};
+                return certified_contact_sweep(envelope,p.position_m,
+                           p.position_m,revision)==GeometryState::Free;
+            };
             if(body_state(trial,p.position_m,revision,query,0.002)==
-               GeometryState::Free){
+               GeometryState::Free && shape_proved()){
                 p.half_axes_m=new_axes;
                 if(!supported)state.channel_shape_locked=false;
                 // Flattening reduces vertical half-axis. Without re-seating,
@@ -1053,7 +1109,10 @@ private:
                         trial=p;
                         trial.position_m.y-=drop;
                         if(body_state(trial,trial.position_m,revision,query,
-                                      0.003)==GeometryState::Free)
+                                      0.003)==GeometryState::Free &&
+                           (!contact_sweep_accepted ||
+                            certified_contact_sweep(p,p.position_m,
+                                trial.position_m,revision)==GeometryState::Free))
                             p.position_m=trial.position_m;
                     }
                 }

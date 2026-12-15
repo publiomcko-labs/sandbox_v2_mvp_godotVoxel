@@ -37,6 +37,7 @@ def main():
             import plan
             report=plan.make_plan(ANCHOR,result["head"])
             base.write(OUT/"regression-plan.json",report)
+            print("RF22A_PLAN",len(report["cases"]),report["required"],report["qualification"],flush=True)
     finally:
         if exe.exists():exe.unlink()
         base.write(OUT/"result.json",result);base.seal(OUT)
