@@ -1,9 +1,11 @@
 {
   "mode": "candidate",
   "anchor": "c273ae83ea79c7099a393ac357cd28a9b6aae1c4",
-  "prepared": "f7960dc756b5e52b8342fe2d8f824fd1c30bef81",
+  "prepared": "4507db436e45f75c184d2794f14c0434744bd906",
   "policy": "RF2_MONITORED_V1",
   "baseline_run": 49552354303,
   "baseline_artifact": 16884883402,
-  "baseline_digest": "dbd794a581f838a5afdf039db250b4a80ccb3127b8f768e02329e64e6d7ed884"
+  "baseline_digest": "dbd794a581f838a5afdf039db250b4a80ccb3127b8f768e02329e64e6d7ed884",
+  "retry": 1,
+  "retry_reason": "discriminate negative proof; keep failing evidence"
 }
