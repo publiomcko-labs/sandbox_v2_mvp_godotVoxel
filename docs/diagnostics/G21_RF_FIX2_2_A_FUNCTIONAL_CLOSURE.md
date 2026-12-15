@@ -1,0 +1,3 @@
+# RF2.2-A — fechamento funcional
+
+Autorização 5dd4ee193ca9d97161dcc12245daaecfe5ae91c6. 13 pares GCC aceitos, não serão repetidos. Primeira etapa exclusivamente MSVC sobre fixture original (sem mudanças) e controles novos GCC/MSVC em paralelo monitorado: plano inclinado com testemunho do volume integral, pressão de dois owners reais vs isolado, clamp de energia com head finito, repouso físico sem movimento imposto. Ledger, volume e ID preservados. Nenhuma mudança runtime. Sem benchmarks, Native ou campanhas. Depois de autenticar os focais, CI-OPT-2 funcional: 43 diretamente afetados, 16 sujeitos à prova de identidade/evidência (execução seletiva se prova faltar), dois temporais bloqueados. Não declarar PASS antes dos artefatos. RF22B/C/D e RF3 bloqueados.
