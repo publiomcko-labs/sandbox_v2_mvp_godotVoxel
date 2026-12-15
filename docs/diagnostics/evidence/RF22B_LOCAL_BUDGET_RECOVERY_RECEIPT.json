@@ -1,0 +1,203 @@
+{
+  "status": "RF22B_LOCAL_BUDGET_RECOVERED_INTEGRATED_GATE_BLOCKED",
+  "authorization": "6e3663090e254c15c2d0ee49b0f835b3b748a8e2",
+  "candidate": "0052631a5733fff591c834237df249f750acc4e9",
+  "runtime_blobs": {
+    "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+    "native/src/fluids/rpl2_basins.hpp": "3ed0f8945cc5679628f507c2b882310c45911997"
+  },
+  "contract": "docs/diagnostics/G21_RF_FIX2_2_B_LOCAL_GRANT_CONTRACT.md",
+  "producers": {
+    "first": "94743d1b8d2071b62778cdd91dc5ff082f88b95a",
+    "remaining": "90a213287206c2f3831b6be7d7f641264d35530f"
+  },
+  "artifacts": [
+    {
+      "run": 49636458825,
+      "job": 152871347456,
+      "compiler": "plan",
+      "id": 16925103033,
+      "zip": "1a03dd3128ddd204916cc43a5868e10d1c93812d18706ab2389f896e02d0ecb7",
+      "manifest": "e3c47991503843d017561ddeb9ba933ae0af3bd84703ced934611fb9acbdd794",
+      "members": 3,
+      "result": "SUCCESS"
+    },
+    {
+      "run": 49636458825,
+      "job": 152871347448,
+      "compiler": "gcc",
+      "id": 16926335624,
+      "zip": "55f067138ecb7aef3920949297782de76a8206221423ace9a09aeea20bd42e8a",
+      "manifest": "6350a005a81990dc589e1848831f5344e5f79cfacf61a56a3542cdd5fc9b4120",
+      "members": 10,
+      "result": "FAIL_EXIT2",
+      "monitor_samples": 1011
+    },
+    {
+      "run": 49636458825,
+      "job": 152871346942,
+      "compiler": "msvc",
+      "id": 16926450275,
+      "zip": "6360d5aebca08f5c24e974881e54850ca251045ecf043ee60e6f1e44603a26bc",
+      "manifest": "58be83fa15be6b8acc959a5c4a3275e0d35892479163e6f774f27ea4ba663def",
+      "members": 9,
+      "result": "FAIL_EXIT2",
+      "monitor_samples": 573
+    },
+    {
+      "run": 49637876520,
+      "job": 152876412166,
+      "compiler": "gcc",
+      "id": 16925693626,
+      "zip": "cd87ebd02c68409b5233290ac04eaaa644daa95c82f1d63485bae45ee1b14be0",
+      "manifest": "13b68c722044117af5929e21bee150379c3b8f249ea01a3ff9497224c13be621",
+      "members": 8,
+      "result": "FAIL_EXIT2",
+      "monitor_samples": 652
+    },
+    {
+      "run": 49637876520,
+      "job": 152876412701,
+      "compiler": "msvc",
+      "id": 16926621873,
+      "zip": "6fa240226620b31520e53f5490fa4e1fa62e001953c60a82af6a372c0980e7a2",
+      "manifest": "caf6aef20e83653d97dfb36ecd98925de8f9e0672205e5978add063b853d36bc",
+      "members": 7,
+      "result": "FAIL_EXIT2",
+      "monitor_samples": 313
+    }
+  ],
+  "verified": {
+    "new_zip_crc_sha_manifest_members": 37,
+    "prior_zip_ids": [
+      16914480666,
+      16924960447,
+      16925150152
+    ],
+    "prior_manifest_members": 17,
+    "baseline_log_sha256": "7ba1e218309178d4ddd5e847392d919749343cd69d91072bd000b6819543a850",
+    "candidate_log_sha256": "d77b557e8c44838901415c8a4ad97a1252c28b1e30bc517906528a1c25b901ef",
+    "remaining_log_sha256": "237e60ceb08f70f150f957b453be8e7e7e8680b37eb8014e7dcff50069347ceb",
+    "gcc_msvc_logs_identical_per_arm": true,
+    "original_integration_prefix_sha256": "10fe30af2179f783476492d2fba3875061b7c56a33895e749e4c5fc8ff59855a",
+    "original_integration_prefix_lines": 10,
+    "fixture_first_sha256": "3affbe0356d9012a601a1034567c5b473e03b1b26c8e71bccab86e7571a15d5f",
+    "fixture_remaining_sha256": "01de603488453d1be2077a464e4311756973d146698974aac964d382513efa8d"
+  },
+  "local": {
+    "status": "PASS_TESTED_CASES",
+    "budget": 32,
+    "extensions_max": 16,
+    "basic_seconds": 2,
+    "extension_seconds": 10.05,
+    "baseline40": {
+      "ticks": 125,
+      "qualified": 32,
+      "never_attempted": 8
+    },
+    "candidate40": {
+      "ticks": 125,
+      "cap": 64,
+      "qualified": 40,
+      "latest_tick": 81,
+      "bound_observations": 82,
+      "max_wait": 41,
+      "attempts": 4000,
+      "deferred": 1000,
+      "samples": 24000,
+      "rotations": 96
+    },
+    "candidate100": {
+      "ticks": 164,
+      "qualified": 100,
+      "latest_tick": 163,
+      "bound_observations": 164,
+      "max_wait": 123,
+      "attempts": 5248,
+      "deferred": 11152,
+      "samples": 31488,
+      "rotations": 96
+    },
+    "churn": {
+      "ticks": 250,
+      "removed": 10,
+      "born": 12,
+      "active": 50,
+      "missing_after_revision": 0,
+      "accepted": 7999,
+      "deferred": 4470,
+      "max_wait": 41
+    },
+    "physical_differential": "stationary positions/axes/energy/ledger asserted; not general E3/E4",
+    "extension_bound": "theoretical 16 basic seats; no measured worst-case proof under max extension load"
+  },
+  "integration": {
+    "prefix": "PASS_BYTE_IDENTICAL",
+    "candidate_tick": 40,
+    "survey_tick": 40,
+    "formation_tick": 240,
+    "capacity": {
+      "status": "BLOCKED_CONTACT_FOOTPRINT",
+      "head": 0.5683477286646901,
+      "limit": 36,
+      "first_intake": 0,
+      "full_residual_origin": "NOT_REACHED"
+    },
+    "absorbed": 1,
+    "unknown_revision_control": "PASS",
+    "first_competition": {
+      "target": 33,
+      "first": 81,
+      "proofs": 639,
+      "extensions_peak": 16,
+      "formed": 0,
+      "ticks": 1000,
+      "status": "FAIL"
+    },
+    "remaining_competition": {
+      "target": 33,
+      "first": 41,
+      "proofs": 976,
+      "target_surveys": 0,
+      "extensions_peak": 6,
+      "total_surveys": 960,
+      "status": "FAIL_BEFORE_TARGET_SURVEY",
+      "ticks": 1000
+    },
+    "topology": {
+      "merge": "PASS_REAL_ISOLATED",
+      "growth": "PASS_REAL_ISOLATED",
+      "split": "PASS_REAL_ISOLATED_REMAINING",
+      "integrated_concurrent_transitions": "NOT_PROVED"
+    }
+  },
+  "plan": {
+    "artifact": 16925103033,
+    "source": "94743d1b8d2071b62778cdd91dc5ff082f88b95a",
+    "affected_sha256": "a04585f996e1f470e487298868546e9e9fc53f8013d75585a7941ec5752ac600",
+    "incremental_sha256": "5ff239556fe81eff04710242972be5a372be0cdedb66066dbe08a28955742ff1",
+    "inventory": 61,
+    "functional": 59,
+    "accumulated_affected": 51,
+    "incremental_affected": 45,
+    "affected_prior_only": 6,
+    "unchanged_historical": 8,
+    "unchanged_prior_fingerprints_equal": 8,
+    "temporal_blocked": 2,
+    "extra_focals_affected": 4,
+    "regressions_executed": 0,
+    "subsequent_delta": "remaining standalone harness only; candidate headers and all inventory sources unchanged"
+  },
+  "monitor": {
+    "samples_total": 2549,
+    "candidate_run_eligible_both": true,
+    "remaining_run_eligible_both": true,
+    "compile_and_baseline_some_temporal_ineligible": true,
+    "performance_claim": false
+  },
+  "native": "NOT_RUN",
+  "benchmarks": "NOT_RUN",
+  "campaigns": "NOT_RUN",
+  "C_D_E_RF3": "BLOCKED",
+  "next": "Independent evaluation: local queue evidence separately from unresolved integrated survey and receiver footprint; no full regressions until authorized. Do not implement D or C."
+}
