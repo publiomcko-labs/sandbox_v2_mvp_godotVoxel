@@ -35,8 +35,11 @@ struct Plane {
     double wall,offset;
     Vec3 n;
     bool floor;
+    bool left_wall=false;
+    double left=0;
     double clearance(const Parcel& p)const{
         double v=wall-p.position_m.x-p.half_axes_m.x;
+        if(left_wall)v=std::min(v,p.position_m.x-p.half_axes_m.x-left);
         if(floor){
             const auto a=p.half_axes_m;
             const double support=std::sqrt(std::pow(n.x*a.x,2)+std::pow(n.y*a.y,2)+std::pow(n.z*a.z,2));
@@ -46,7 +49,8 @@ struct Plane {
     }
     std::optional<double> sample(Vec3 x,std::uint64_t rev)const{
         if(rev!=7)return std::nullopt;
-        return floor?std::min(wall-x.x,dot(n,x)-offset):wall-x.x;
+        double v=wall-x.x;if(left_wall)v=std::min(v,x.x-left);
+        return floor?std::min(v,dot(n,x)-offset):v;
     }
     GeometryState certify(const Parcel& p,Vec3 from,Vec3 to,std::uint64_t rev)const{
         if(rev!=7)return GeometryState::Unknown;
@@ -57,7 +61,7 @@ struct Plane {
         const Vec3 hi{std::max(from.x,to.x)+a.x+1e-6,
                       std::max(from.y,to.y)+a.y+1e-6,
                       std::max(from.z,to.z)+a.z+1e-6};
-        if(wall-hi.x<=.002)return GeometryState::Solid;
+        if(wall-hi.x<=.002||(left_wall&&lo.x-left<=.002))return GeometryState::Solid;
         if(floor){
             const Vec3 extremum{n.x>=0?lo.x:hi.x,n.y>=0?lo.y:hi.y,n.z>=0?lo.z:hi.z};
             if(dot(n,extremum)-offset<=.002)return GeometryState::Solid;
@@ -71,12 +75,15 @@ struct Stats {
 };
 static Stats control(const std::string& kind,bool enabled,bool collective=false){
     const bool incline=kind=="incline",energy=kind=="energy",pressure=kind=="pressure";
-    const int count=collective?2:1;
+    const int count=collective?3:1;
     Core c(16,1);seed(c,count);auto& owners=fixture_owners(c);
     const Vec3 n=incline?normalized_or({0,1,-.2}):Vec3{0,1,0};
     for(int i=0;i<count;++i){
         auto& p=owners[static_cast<std::size_t>(i)];
-        p.position_m={.25,1.6,pressure?(i==0?.38:.12):.25};
+        p.position_m={.25,1.6,pressure?(i==0?.41:i==1?.25:.09):.25};
+        // Three separately owned, nonoverlapping 3L ellipsoids in one
+        // half-metre column. Preserve each geometric volume exactly.
+        if(pressure){p.half_axes_m.y*=1.3;p.half_axes_m.z/=1.3;}
         p.velocity_mps=energy?Vec3{0,-12,0}:Vec3{};
         // Energy control deliberately starts with excess velocity and a
         // known finite head: the original energy limiter must clamp it.
@@ -86,6 +93,7 @@ static Stats control(const std::string& kind,bool enabled,bool collective=false)
     const auto a=initial.front().half_axes_m;
     const double support=std::abs(n.x)*a.x+std::abs(n.y)*a.y+std::abs(n.z)*a.z;
     Plane plane{.25+a.x+.0022,dot(n,initial.front().position_m)-support-.035,n,!energy};
+    if(pressure){plane.left_wall=true;plane.left=.25-a.x-.04;}
     if(kind=="rest")plane.offset=initial.front().position_m.y-a.y-.012;
     for(const auto& p:initial){
         assert(plane.clearance(p)>0);
@@ -140,13 +148,17 @@ static Stats control(const std::string& kind,bool enabled,bool collective=false)
         <<" pressure_cells="<<stats.pressure_cells<<" proofs="<<stats.proofs<<" ledger=exact"<<std::endl;
     return stats;
 }
-int main(){
-    const auto slope0=control("incline",false),slope1=control("incline",true);
-    assert(slope0.distance==0&&slope1.accepts>0&&slope1.first_dy<0&&slope1.first_dz<0);
+int main(int argc,char** argv){
+    assert(argc==1||(argc==2&&std::string(argv[1])=="remaining"));
+    if(argc==1){
+        const auto slope0=control("incline",false),slope1=control("incline",true);
+        assert(slope0.distance==0&&slope1.accepts>0&&slope1.first_dy<0&&slope1.first_dz<0);
+    }
     const auto solo0=control("pressure",false),solo1=control("pressure",true);
     assert(solo0.distance==0&&solo1.distance==0&&solo1.accepts==0);
     const auto dense0=control("pressure",false,true),dense1=control("pressure",true,true);
     assert(dense0.distance==0&&dense1.accepts>0&&dense1.first_dz>0&&dense1.first_vz>0);
+    assert(std::abs(dense1.first_vz-dense0.first_vz)<1e-12);
     const auto e0=control("energy",false),e1=control("energy",true);
     assert(e0.energy_limited>0&&e1.energy_limited>0&&e1.accepts>0&&e1.first_dy<0);
     const double max_speed=std::sqrt(2*gravity_mps2*(.01+3./250.));
