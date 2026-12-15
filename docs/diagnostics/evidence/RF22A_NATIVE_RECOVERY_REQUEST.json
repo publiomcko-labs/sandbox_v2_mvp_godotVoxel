@@ -1,0 +1,15 @@
+{
+  "authorization": "4f0b615798536c2512704764414bf833d991b77b",
+  "prepared": "521b1eb9bf2946041fa638757b290e5ba39fc1a2",
+  "build_run": 49584005067,
+  "build_head": "78d3e9372cd364ea33a599c19a96bf0d332c20b6",
+  "build": {
+    "artifact": 16901219122,
+    "digest": "49af6b85b71ebab279b4642ed603ba0be99f5b7c0e81c53bfb8c7c5338626cea"
+  },
+  "parser": {
+    "artifact": 16902761680,
+    "digest": "70a865bf9639ea834f91f4ade3168a6ee289854e514222e09806fe02d4719c23"
+  },
+  "scope": "native_support_recovery_only"
+}
