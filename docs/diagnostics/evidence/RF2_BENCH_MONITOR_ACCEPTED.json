@@ -1,0 +1,31 @@
+{
+  "schema": "rf2-monitor-acceptance-v1",
+  "status": "MONITOR_CONTRACT_PASS_NO_TIMING",
+  "policy": "RF2_MONITORED_V1",
+  "original_contract_run": 49523057362,
+  "run_id": 49532186274,
+  "job_id": 152499095401,
+  "head": "a6297d32e0fedc3dcdc614eeb68ecf27241514d9",
+  "attempt": 1,
+  "artifact_id": 16874845840,
+  "artifact_sha256": "1e13dee305a055ac30c941af309216f7007406b62bf7d6f98c0820ca9d28839b",
+  "zip_sha256": "5acb104f78bb034c9425933e72d80a6c70c54bf364151114b2f3c37080d9fd76",
+  "manifest_sha256": "fe69cbb2eaee6aef8545ae041639116bd84409461beb8bc04dfd5fcbc8bf0c82",
+  "result_sha256": "2607fd04025d94d8f15fed719a9c5cf7fd99e7fb4bfcde62fc7935322637ea09",
+  "evidence": "docs/diagnostics/evidence/RF2_BENCH_MONITOR_49532186274.json",
+  "validated": {
+    "synthetic_cases": 14,
+    "manifest_files": 4,
+    "unique_members": 5,
+    "crc": true,
+    "live_samples": 6,
+    "external_mean_cores": 0.33373786406861694,
+    "host_peak_busy_pct": 1.9841269841269842,
+    "peak_memory_load_pct": 47,
+    "listeners": 5,
+    "other_workers": 0,
+    "compilations": 0,
+    "benchmarks": 0,
+    "service_mutations": 0
+  }
+}
