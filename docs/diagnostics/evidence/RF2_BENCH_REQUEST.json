@@ -1,5 +1,6 @@
 {
   "mode": "contract",
-  "purpose": "RF2.1 Windows contract only; no temporal measurements",
-  "prepared_commit": "532973827b94703842e540886a3382aa02b6ba2d"
+  "purpose": "exclusive recovery of contract publication; no temporal measurements",
+  "prior_run": 49518938938,
+  "prepared_commit": "66ef65bf049ef05ef242b82096aef4dbcc2744d4"
 }
