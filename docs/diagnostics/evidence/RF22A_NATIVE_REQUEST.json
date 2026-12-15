@@ -1,0 +1,11 @@
+{
+  "anchor": "946e4d15a42f09c552b360370835822233c396c7",
+  "prepared": "dfde3bbfa0b75cb5397cbd017c8a02f08fa73844",
+  "verdict": 16893875018,
+  "plan": 16886248268,
+  "r1_proof": 16677288102,
+  "scope": "Native incremental build and parser only; real producer focal after material build",
+  "regressions": 0,
+  "benchmarks": 0,
+  "rf22bcd_rf3": "BLOCKED"
+}
