@@ -1,0 +1,46 @@
+name: RF2.2 B-C-D frontier diagnostics only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22B_FRONTIER_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22b-frontier
+  cancel-in-progress: false
+jobs:
+  focal:
+    name: RF22BD diagnostic ${{ matrix.compiler }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        compiler: [gcc, msvc]
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.compiler == 'msvc'
+      - name: New focal only
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22b_frontier_diagnostic.py ${{ matrix.compiler }}
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22b-frontier-evidence/*/SHA256SUMS') != ''
+        with:
+          name: rf22b-frontier-${{ matrix.compiler }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rf22b-frontier-evidence/${{ matrix.compiler }}-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 90
