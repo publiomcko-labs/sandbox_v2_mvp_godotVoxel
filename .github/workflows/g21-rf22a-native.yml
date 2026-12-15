@@ -1,0 +1,55 @@
+name: RF2.2-A Native incremental R1 only
+on:
+  push:
+    branches: [exp/v3-reservoir-parcels]
+    paths:
+      - 'docs/diagnostics/evidence/RF22A_NATIVE_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rf22a-native-only
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: [sandbox-v3-cpu, cpu-only]
+    timeout-minutes: 35
+    outputs:
+      native_authorized: ${{ steps.plan.outputs.native_authorized }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - run: ./scripts/ci-opt2/bootstrap.ps1
+      - run: python -c "import sys; sys.path.insert(0, 'scripts/ci-opt1'); import r1_release; r1_release.selftest()"
+      - id: plan
+        name: Authenticate exact 59 cases, focals and R1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          python scripts/ci-opt2/rf22a_native_gate.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('rf22a-native-preflight/SHA256SUMS') != ''
+        with:
+          name: rf22a-native-preflight-${{ github.run_attempt }}
+          path: rf22a-native-preflight/
+          if-no-files-found: error
+          retention-days: 90
+  rf22a-native:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.native_authorized == 'true' }}
+    uses: ./.github/workflows/g21-ci-opt1-r1-production.yml
+    with:
+      approved: true
+      stage: build_and_parser
+      artifact: '16677288102'
+      run: '49117660606'
+      publisher: f878828d3d50705c62068fe890cce45df3b4729b
+      digest: e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1
