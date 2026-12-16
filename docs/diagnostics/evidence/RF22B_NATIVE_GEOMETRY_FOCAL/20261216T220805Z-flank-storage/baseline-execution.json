@@ -1,0 +1,12 @@
+{
+  "mode": "baseline",
+  "pid": 54860,
+  "exit_code": 12,
+  "report": "baseline.json",
+  "stdout": "baseline-stdout.txt",
+  "stderr": "baseline-stderr.txt",
+  "renderer": "gl_compatibility",
+  "seed": 20261119,
+  "world_id": "rf22b_producer_reachability",
+  "dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa"
+}

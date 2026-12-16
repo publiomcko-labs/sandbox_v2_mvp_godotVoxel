@@ -1,0 +1,117 @@
+{
+  "schema": "rf22b-native-geometry-focal-analysis-v1",
+  "scope_head": "c3e3e69221fdcf8d8398371567988bb8dbdcff86",
+  "runtime_sha": "0052631a5733fff591c834237df249f750acc4e9",
+  "branch": "exp/v3-reservoir-parcels",
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "diagnostic_dll_sha256": "831fa5a14ec65c1820b8a9483da30cd09b23d1c7a663af354d26d7ec8e1ef7fa",
+  "seed": 20261119,
+  "world_id": "rf22b_producer_reachability",
+  "variant": "95 ordinary brushes + one subtractive radius-1.5m sphere at (106.31,1.10,27.32)",
+  "preflight": {
+    "spacing_m": 1.0,
+    "known": 23,
+    "samples": 23,
+    "revision": 94,
+    "central_column_all_known_positive": true,
+    "flank_sdf": {
+      "flank_outside_10mm": 0.0413010467265051,
+      "flank_inside_10mm": 0.0500370887974586,
+      "contact": 0.0456496416205295
+    },
+    "descending_path_sdf": {
+      "descend_0": 0.0294497751582804,
+      "descend_1": 0.166503301217071,
+      "descend_2": 0.344546196131707,
+      "descend_3": 0.563569519683935,
+      "descend_4": 0.821844737305894,
+      "descend_5": 0.753827833828868,
+      "descend_6": 0.543876817061449
+    },
+    "storage_sdf": {
+      "storage_0": 0.534947286462408,
+      "storage_1": 0.439097754465302,
+      "storage_2": 0.343248231989991,
+      "storage_3": 0.247398702373333,
+      "storage_4": 0.124535431196517,
+      "storage_5": -0.0118347073735898,
+      "storage_6": -0.148204852717275
+    }
+  },
+  "pair": {
+    "exit_codes": [
+      12,
+      12
+    ],
+    "statuses": [
+      "FAIL",
+      "FAIL"
+    ],
+    "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+    "edits": 96,
+    "accepted": 94,
+    "no_effect": 2,
+    "revision": 94,
+    "timeline_rows": 1850,
+    "timeline_equal": true,
+    "edits_equal": true,
+    "timeline_sha256": "6a6bf1ead1198738ac101afbb317ff1361839233e45937a79b3e46320da4b613",
+    "ledger_exact_each_row": [
+      true,
+      true
+    ],
+    "small_1_5L_observations": [
+      12064,
+      12064
+    ],
+    "final_mass_litres": [
+      {
+        "primary": 26326986,
+        "reservoir": 26374759,
+        "parcel": 8587,
+        "ledger_exact": true
+      },
+      {
+        "primary": 26326986,
+        "reservoir": 26374759,
+        "parcel": 8587,
+        "ledger_exact": true
+      }
+    ]
+  },
+  "trace": {
+    "events": 12174,
+    "bytes": 7080817,
+    "sha256": "93d6e8b3e69f10ed6d1e5e52c27a9948730fd449c3252ba49e4b6c9d93cb1ee0",
+    "sentinel": false,
+    "event_counts": {
+      "producer_gate_decision": 12174
+    },
+    "reasons": {
+      "CENTRAL_FLOOR_PRESENT": 12174
+    },
+    "support_origins": {
+      "swept_impact": 11,
+      "central_underside": 11974,
+      "stored_state_post_growth": 174,
+      "unsupported": 15
+    },
+    "offcentre_flank": 0,
+    "central_floor_true": 12174,
+    "central_known": 12174
+  },
+  "gates": {
+    "small_parcels": "OBSERVED",
+    "central_known_absence": "PASS_AT_SAMPLED_POINTS_ONLY",
+    "lateral_support": "NOT_FOUND_AT_EXPECTED_FLANK",
+    "continuous_descent_and_storage": "POINT_SAMPLES_ONLY_NO_CERTIFICATE",
+    "producer": "NOT_REACHED",
+    "prove_local_floor": "NOT_REACHED",
+    "producer_sdf_roi_epoch_certificate": "NOT_REACHED",
+    "queue": "NOT_REACHED",
+    "consumer": "NOT_REACHED",
+    "ledger": "PASS_EXACT",
+    "attempt_limit": "NOT_REACHED",
+    "survey_limit": "NOT_OBSERVABLE"
+  }
+}
