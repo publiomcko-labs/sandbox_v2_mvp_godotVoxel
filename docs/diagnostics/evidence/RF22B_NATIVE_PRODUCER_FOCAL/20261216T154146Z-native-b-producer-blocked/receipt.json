@@ -1,0 +1,53 @@
+{
+  "schema": "sandbox-native-local-focal-v1",
+  "task_id": "RF22B_NATIVE_PRODUCER_FOCAL",
+  "local_run_id": "20261216T154146Z-native-b-producer-blocked",
+  "status": "BLOCKED_DIAGNOSTIC_INSTRUMENTATION",
+  "authorization": {
+    "branch": "exp/v3-reservoir-parcels",
+    "head": "f086d8097ecd3c34166c73e77ad1f297e99fa192",
+    "orchestrator_section": 4
+  },
+  "runtime_sha": "0052631a5733fff591c834237df249f750acc4e9",
+  "producer_sha": "e6d6b17a9f9370ccf92c58c2cd7b2b77b614e6d0",
+  "dll": {
+    "sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+    "cache_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+    "cache_validation": "PASS",
+    "engine_pin": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3"
+  },
+  "baseline_reuse": {
+    "regressions_59": "REUSED_NOT_RUN",
+    "focals_8": "REUSED_NOT_RUN",
+    "evidence": "docs/SANDBOX_EXECUTOR_HANDOFF.md sections 1 and 5"
+  },
+  "gates": {
+    "identity": "PASS",
+    "runtime_source_diff": "PASS_EMPTY",
+    "approved_dll_cache": "PASS",
+    "new_real_producer_focal": "NOT_RUN",
+    "producer_certificate_queue_consumer_trace": "NOT_RUN_BLOCKED_API_OBSERVABILITY",
+    "retention_revision_epoch_unknown_conservation": "NOT_RUN",
+    "59_regressions": "REUSED",
+    "8_prior_focals": "REUSED",
+    "build": "NOT_RUN",
+    "parser": "NOT_RUN",
+    "actions": "NOT_RUN"
+  },
+  "exit_code": null,
+  "commands": [
+    "git fetch origin exp/v3-reservoir-parcels",
+    "git rev-parse HEAD",
+    "git rev-parse origin/exp/v3-reservoir-parcels",
+    "python native cache validator: native.validate_cache(work, receipt, native_r1.ANCHOR_KEY)",
+    "read-only API/binding/source inspection"
+  ],
+  "test_execution": "none; stopped before focal execution because public API cannot prove correlated per-attempt producer to consumer contract without added instrumentation",
+  "files_changed_in_runtime": false,
+  "workflow_or_action_started": false,
+  "limitations": [
+    "No geometry scenario was run; no physical outcome is claimed.",
+    "Engine pin was read from approved validator; engine was not launched.",
+    "The approved DLL was authenticated in cache but not copied to a temporary project because the required focal could not be observed with current API."
+  ]
+}

@@ -1,0 +1,8 @@
+Identity evidence:
+- local HEAD: f086d8097ecd3c34166c73e77ad1f297e99fa192
+- origin/exp/v3-reservoir-parcels: f086d8097ecd3c34166c73e77ad1f297e99fa192
+- runtime diff (native, godot, third_party.lock) from 0052631a5733fff591c834237df249f750acc4e9: none
+- approved DLL SHA-256: 804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa
+- R1 cache validation: true
+- public bindings inspected: native/src/v3_world_session.cpp::_bind_methods (rpl2_step, rpl2_snapshot, rpl3_batch_probe, dfl4_sdf_probe)
+- run classification: BLOCKED_DIAGNOSTIC_INSTRUMENTATION; no focal, build, parser, or Action started
