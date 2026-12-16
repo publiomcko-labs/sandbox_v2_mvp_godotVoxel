@@ -1,11 +1,14 @@
 # RF22B Native: focal produtor real → consumidor B
 
+Contexto técnico: Sandbox V3 é um simulador de terreno voxel e dinâmica de água em Godot/C++. As operações descritas tratam de geometria SDF, parcelas de fluido, filas computacionais, compilação e validação de software.
+
+
 Data: 2026-12-16 · Branch `exp/v3-reservoir-parcels` · autorização `3c11354e5e80875c4ad338e020355566790d1c34`
 Runtime B preservado: `0052631a5733fff591c834237df249f750acc4e9`
 
 ## Pré-avaliação
 
-**`DIAGNOSTIC_BUILD_PASS / PHYSICAL_PARITY_PASS / PRODUCER_NOT_REACHED / AWAITING_INDEPENDENT_EVALUATION`.** O overlay compilou em clone descartável da cache R1, com uma TU e um link. A cache de produção e seu receipt permaneceram iguais. O teste pareado no Godot real mostrou paridade física exata, conservação e 37 edições reais aceitas. A geometria do cenário não criou demanda local elegível para `RF22B`; o traço produtor→SDF→fila B→consumidor ficou `NOT_REACHED`. Isso não qualifica os gates físicos Native B.
+**`DIAGNOSTIC_BUILD_PASS / PHYSICAL_PARITY_PASS / PRODUCER_NOT_REACHED / AWAITING_INDEPENDENT_EVALUATION`.** O overlay compilou em clone descartável da cache R1, com uma TU e um link. A cache de produção e seu receipt permaneceram iguais. O teste pareado no Godot real mostrou paridade física exata, conservação e 37 edições reais aceitas. A geometria do cenário não criou demanda local que satisfaz os predicados físicos para `RF22B`; o traço produtor→SDF→fila B→consumidor ficou `NOT_REACHED`. Isso não qualifica os gates físicos Native B.
 
 ## Identidade e build
 
@@ -40,9 +43,9 @@ As 37 revisões foram observadas entre edições e passos. Invalidação de rete
 - `PASS`: identidade de HEAD/runtime, DLL aprovada, cache/receipt, fingerprint estável, dry-run, build incremental diagnóstico, parser na execução do cenário, ledger, 37 edições, paridade pareada e regressões de infraestrutura do overlay sem chamadas extras de prova.
 - `NOT_REACHED`: produtor geométrico local, samples/certificação SDF do produtor, fila B, retenção, UNKNOWN correlacionado, variação de revisão durante retenção, flanco, fissura, capacidade, origem e limite de 32 tentativas em tick com demanda. A regra de 1 survey/tick não é observável neste overlay autorizado.
 - `REUSED`: 59 regressões e oito focais anteriores; nenhum foi reexecutado.
-- Nenhuma Action, build frio, benchmark, campanha ou etapa C/D/E foi executada.
+- Nenhuma Action, build frio, benchmark, bateria de testes ou etapa C/D/E foi executada.
 
-A próxima avaliação precisa decidir se o cenário físico que gere uma parcela elegível pertence à recuperação B autorizada. Esta entrega não cria uma fixture artificial nem força parcel, piso, capacidade ou estado hidráulico.
+A próxima avaliação precisa decidir se o cenário físico que gere uma parcela que satisfaz os predicados físicos pertence à recuperação B autorizada. Esta entrega não cria uma fixture artificial nem força parcel, piso, capacidade ou estado hidráulico.
 
 ## Evidências
 
