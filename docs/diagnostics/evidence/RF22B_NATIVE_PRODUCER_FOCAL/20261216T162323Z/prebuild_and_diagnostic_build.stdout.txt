@@ -1,0 +1,22 @@
+scons: Entering directory `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: rebuilding `src\v3_world_session.windows.template_debug.x86_64.obj' because:
+           `src\v3_world_session.cpp' changed
+           `src\fluids\rpl1_motion.hpp' changed
+           `src\fluids\rf22b_diag_overlay.hpp' is a new dependency
+Compiling shared src\v3_world_session.cpp ...
+cl : Linha de comando warning D9025 : substituindo '/std:c++17' com '/std:c++20'
+scons: done building targets.
+scons: Entering directory `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\third_party\godot-cpp\bin\libgodot-cpp.windows.template_debug.x86_64.lib' is up to date.
+scons: building `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll' because it doesn't exist
+Linking Shared Library C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll ...
+scons: done building targets.
+PREBUILD_AND_DIAGNOSTIC_BUILD_PASS {"approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa", "build": {"bindings_generations": 0, "cpp_compiles": 0, "first_party_compiles": 1, "links": 1, "seconds": 99.926}, "cache_receipt_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594", "cache_receipt_before_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594", "cache_valid_after": true, "diagnostic_clone_local_path": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\reports\\generated\\RF22B_NATIVE_PRODUCER_FOCAL\\20261216T162323Z\\diagnostic-slot", "diagnostic_dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c", "dry_run": {"actual_command_count": 2, "cpp_compile_commands": 0, "first_party_compile_commands": 1, "graph_lines": 237993, "graph_sha256": "e4a3c248ae646d1c834cae12abb5c907217d05c484cb845b4444585b85e519c9", "managed_or_ngen_log_dependency": false, "reused": false, "seconds": 19.752, "translation_units": ["src/v3_world_session.cpp"]}, "stable_toolchain_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7", "status": "DIAGNOSTIC_BUILD_PASS"}

@@ -1,0 +1,9 @@
+scons: Entering directory `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\third_party\godot-cpp\bin\libgodot-cpp.windows.template_debug.x86_64.lib' is up to date.
+scons: building `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll' because it doesn't exist
+Linking Shared Library C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll ...
+scons: done building targets.

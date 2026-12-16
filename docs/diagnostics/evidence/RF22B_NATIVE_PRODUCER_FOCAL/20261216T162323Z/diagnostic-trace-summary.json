@@ -1,0 +1,14 @@
+{
+  "godot_report_trace_enabled": true,
+  "producer_attempt": "NOT_REACHED",
+  "queue_b_consumer": "NOT_REACHED",
+  "reason": "No RF22B local demand was materialized: observed parcel sizes were all >5 L; no grant or local-floor callback existed to instrument.",
+  "retention": "NOT_REACHED",
+  "revision_edit_between_ticks": "OBSERVED_FOR_37_ORDINARY_EDITS_BUT_NOT_DURING_RETENTION",
+  "schema": "rf22b-native-trace-summary-v1",
+  "sdf_certificate": "NOT_REACHED",
+  "trace_file_created": false,
+  "trace_line_count": 0,
+  "trace_path_configured": true,
+  "unknown_nonresident": "NOT_REACHED"
+}

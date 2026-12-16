@@ -1,0 +1,81 @@
+{
+  "adapter": "NVIDIA GeForce GTX 1050 Ti",
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "authorization_head": "3c11354e5e80875c4ad338e020355566790d1c34",
+  "diagnostic_dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "interpretation": "The real scene opened the first corridor and emitted water. No supported parcel at or below the RF22B service threshold (5 L) occurred in either paired run, so the authorized rf22b_service demand vector stayed empty: producer SDF calls, certification, queue/consumer, retention and UNKNOWN controls were NOT_REACHED. No conclusion about those gates is claimed.",
+  "mode_roots_separate": true,
+  "paired_physics": {
+    "basins": [
+      {
+        "capacity_litres": 20867,
+        "head_m": 2.45751743347034,
+        "id": "rpl:basin:9",
+        "litres": 16940,
+        "received_litres": 16940
+      }
+    ],
+    "edits_each": 37,
+    "final_parcels": [
+      {
+        "energy_head_m": null,
+        "id": 213,
+        "litres": 40,
+        "phase": "ACTIVE",
+        "position": [
+          100.074684143066,
+          3.25,
+          26.3668060302734
+        ],
+        "source_opening": "rpl:lake-opening:0",
+        "terrain_revision": null,
+        "velocity": [
+          4.09341526031494,
+          0.0,
+          -0.0479322671890259
+        ]
+      }
+    ],
+    "first_difference": null,
+    "godot_report_status_baseline": "FAIL",
+    "godot_report_status_diagnostic": "FAIL",
+    "ledger_exact_all_samples": true,
+    "minimum_observed_parcel_litres": 34,
+    "observations_parcel_litres_le_5": 0,
+    "openings": [
+      {
+        "emitted_litres": 16980,
+        "g21_requested_lps": null,
+        "id": "rpl:lake-opening:0",
+        "reason": "READY",
+        "source": "hydro:static_water:20261119:0:0"
+      }
+    ],
+    "revision_final_each": 37,
+    "rf22b_accepted_ticks": 0,
+    "rf22b_attempt_ticks": 0,
+    "simulated_seconds_final": 54.0499999999991,
+    "timeline_equal_exactly": true,
+    "timeline_rows_each": 1081,
+    "total_parcel_observations": 10303,
+    "trace_events": 0,
+    "trace_file_created": false,
+    "trace_path_configured": true,
+    "unique_parcel_ids": 213,
+    "voxel_stream_warning_count_each": 5,
+    "voxel_stream_warnings_identical": true,
+    "wrapper_exit_code_capture": "NOT_CAPTURED"
+  },
+  "renderer": "gl_compatibility",
+  "run_id": "20261216T162323Z",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "scene": "res://scenes/v3_rpl2_main.tscn",
+  "schema": "rf22b-native-producer-physical-comparison-v1",
+  "seed": 20261119,
+  "spawn": "90,22,20",
+  "status": "PHYSICAL_PARITY_PASS_TARGET_PRODUCER_NOT_REACHED",
+  "task": "RF22B_NATIVE_PRODUCER_FOCAL",
+  "test_sha256": "fe6cc7e9e129663e22da5cb969db19ccd8ea42b510d9dc9b079b43d2892f029a",
+  "world_id": "rf22b_producer_focal"
+}

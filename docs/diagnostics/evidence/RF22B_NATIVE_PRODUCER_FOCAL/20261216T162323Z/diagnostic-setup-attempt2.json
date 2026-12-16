@@ -1,0 +1,31 @@
+{
+  "adapter": "NVIDIA GeForce GTX 1050 Ti",
+  "edits": [],
+  "final": {
+    "basins": [],
+    "floor_accepted": 0,
+    "floor_attempts": 0,
+    "floor_deferred": 0,
+    "floor_grants": 0,
+    "floor_samples": 0,
+    "floor_waiting": 0,
+    "ledger": {},
+    "ledger_exact": true,
+    "openings": [],
+    "parcel_litres": 0,
+    "parcels": [],
+    "primary_litres": 26383346,
+    "reservoir_litres": 26383346,
+    "revision": 0,
+    "simulated_seconds": 0.0,
+    "step_ticks": 0
+  },
+  "mode": "diagnostic",
+  "physical_gates": {},
+  "reason": "RUNTIME_SCRIPT_OR_EXTENSION_UNAVAILABLE",
+  "renderer": "gl_compatibility",
+  "schema": "rf22b_native_producer_focal_v1",
+  "status": "FAIL",
+  "timeline": [],
+  "trace_enabled": true
+}

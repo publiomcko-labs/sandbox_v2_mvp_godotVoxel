@@ -1,0 +1,172 @@
+{
+  "authorization": "3c11354e5e80875c4ad338e020355566790d1c34",
+  "files": [
+    {
+      "bytes": 22019,
+      "path": "archive-eol-investigation.json",
+      "sha256": "47f8a873b1972828b2ca3a223fb99a3ed2d689455114dd63feae8492f4f1e41b"
+    },
+    {
+      "bytes": 2702,
+      "path": "archive_eol_compare.py",
+      "sha256": "8957bf2b973039e312139d8dc9a340a0ad408c76b7626c628df3415c3c2274db"
+    },
+    {
+      "bytes": 724,
+      "path": "baseline-execution.json",
+      "sha256": "bc8488d0299826e7ace16cdc0d93d095a9be5c7469ffebc35251638a35433940"
+    },
+    {
+      "bytes": 724,
+      "path": "baseline-setup-attempt2-execution.json",
+      "sha256": "67f8143ad7b716eb39d17d4d51a428cc76cdcef282ef6464930fb26baa2a3760"
+    },
+    {
+      "bytes": 370,
+      "path": "baseline-setup-attempt2-stderr.txt",
+      "sha256": "14020874d755113f6b84e3d1f6856c3c8b07ad2d951013d4e693de15d7714de8"
+    },
+    {
+      "bytes": 1655,
+      "path": "baseline-setup-attempt2-stdout.txt",
+      "sha256": "79716c81db091cf771946214d283c9db94b1ee6daec1f055eb05a8740eb71f87"
+    },
+    {
+      "bytes": 729,
+      "path": "baseline-setup-attempt2.json",
+      "sha256": "66115f713cb835a9773421e46ba50988bdbc858c51ab5d411c6bbd77c00ee78d"
+    },
+    {
+      "bytes": 1256,
+      "path": "baseline-stderr.txt",
+      "sha256": "3002ec6f04ec4d6a59dd55fd1d114bcc234cd732bed487f9d27df85f62622342"
+    },
+    {
+      "bytes": 5388,
+      "path": "baseline-stdout.txt",
+      "sha256": "e3c481a52caf0778fb798abde654f9fc5d2f32870ce474fe3a912ff09da5f3be"
+    },
+    {
+      "bytes": 5660242,
+      "path": "baseline.json",
+      "sha256": "2abfb52bfbf27d321c4288e465cfe830e065ce62b347cc85f6e43595d76bcfaa"
+    },
+    {
+      "bytes": 3058,
+      "path": "build-receipt.json",
+      "sha256": "c155e6ca6e2dbeb5d6e400a7c03d81f5e05d095099ac14eedfe382fdd12ad6ed"
+    },
+    {
+      "bytes": 691,
+      "path": "diagnostic-build-objects.txt",
+      "sha256": "a1be1f24aa9b99405f1571fc32f970b05ffe2ced3e508b998de5c781839a5bb9"
+    },
+    {
+      "bytes": 862,
+      "path": "diagnostic-build.txt",
+      "sha256": "0811566cbff31317731d70c7e892e9eac2ee5c66d6019e413f36f665a72ae0c4"
+    },
+    {
+      "bytes": 446840,
+      "path": "diagnostic-dry-graph.txt.gz",
+      "sha256": "01bb2a88e1836ca315be9e7d43d6368b37558927514a4f49738fc873889c8fce"
+    },
+    {
+      "bytes": 732,
+      "path": "diagnostic-execution.json",
+      "sha256": "b624d579615bc4d3a0ddbb44e09df44784c20a9bbb6c0a36f51eeef7ec03bd02"
+    },
+    {
+      "bytes": 732,
+      "path": "diagnostic-setup-attempt2-execution.json",
+      "sha256": "20faa9cd673fc84a850af3ee599c1ac0dcbd430da2cfbd1cb7d150083bc7b8d2"
+    },
+    {
+      "bytes": 372,
+      "path": "diagnostic-setup-attempt2-stderr.txt",
+      "sha256": "cc184dd9da8340e11d5fcb84ff9a4fe8014881403168d8c5b1918aea61cdb161"
+    },
+    {
+      "bytes": 1661,
+      "path": "diagnostic-setup-attempt2-stdout.txt",
+      "sha256": "76662f9aedc973caa3366cb16b1994a57b948ba91116cba557b00b4c32bf199f"
+    },
+    {
+      "bytes": 730,
+      "path": "diagnostic-setup-attempt2.json",
+      "sha256": "dc70a338f85690216e8ade31203110df2517a756ab9b88eacd8ffe68de1e5e3b"
+    },
+    {
+      "bytes": 1258,
+      "path": "diagnostic-stderr.txt",
+      "sha256": "9fa783a6cd666040ff197677debafe71347951adccb8c8ca5aff108897c794a1"
+    },
+    {
+      "bytes": 5392,
+      "path": "diagnostic-stdout.txt",
+      "sha256": "55b61965b71d179621c656a8b6b3aab8f02ff483b9078043c0de173d7208c2c2"
+    },
+    {
+      "bytes": 609,
+      "path": "diagnostic-trace-summary.json",
+      "sha256": "b949011b4b33749be3465f096cfba19d0b03a6e329a4d79f4fbc7681fececa58"
+    },
+    {
+      "bytes": 5660243,
+      "path": "diagnostic.json",
+      "sha256": "d2f5cf8325cd8a62d0b16e8b1d642e4a2d5c52f5d6e08cf3b2dfd6048a088b91"
+    },
+    {
+      "bytes": 24348,
+      "path": "instrumentation.patch",
+      "sha256": "c6d7099a44015849aff53dd5d88d2203534265ef1b3f3ede146a8e651df70114"
+    },
+    {
+      "bytes": 3036,
+      "path": "physical-comparison.json",
+      "sha256": "f52c830b9123a5ba7063e05d375df0ff3ca8d262f67ade8e4225cf201b3c8294"
+    },
+    {
+      "bytes": 11358,
+      "path": "prebuild_and_diagnostic_build.py",
+      "sha256": "442322cc8c5376b8d517bfd9f09eb8c3616f3a7440dc77869528adbee3bf692b"
+    },
+    {
+      "bytes": 2740,
+      "path": "prebuild_and_diagnostic_build.stdout.txt",
+      "sha256": "78ee06dae1ac1b443ad9936a2476e1a417d2742925f674e43dcd2f4a7a36ba06"
+    },
+    {
+      "bytes": 2549,
+      "path": "preflight-aborts.json",
+      "sha256": "3aa7e13708a5a2bb7797f433d75a00537d8febb8578b5acc7e9ac05b74451aff"
+    },
+    {
+      "bytes": 2136,
+      "path": "prepare_focal_projects.py",
+      "sha256": "e9a2f21a134bad40910aadf910ca86dc3869bbbb5d5dff9ca1d0a0d7d75c4a37"
+    },
+    {
+      "bytes": 2926,
+      "path": "run_focals.ps1",
+      "sha256": "ca1d5d00822b50d414e2fd08ba808b9811750b370b0554b862d72fe3f2d8f9cd"
+    },
+    {
+      "bytes": 3203072,
+      "path": "sandbox_native.rf22b-diagnostic.dll",
+      "sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c"
+    },
+    {
+      "bytes": 10285,
+      "path": "test/rf22b_native_producer_focal.gd",
+      "sha256": "fe6cc7e9e129663e22da5cb969db19ccd8ea42b510d9dc9b079b43d2892f029a"
+    },
+    {
+      "bytes": 2424,
+      "path": "toolchain_diff.py",
+      "sha256": "85a841e7f2263e96e2042cff2675691138ed51fcedade1edbb904c142b4940ce"
+    }
+  ],
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "schema": "rf22b-native-producer-focal-evidence-manifest-v1"
+}

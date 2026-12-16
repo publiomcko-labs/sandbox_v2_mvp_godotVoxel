@@ -1,0 +1,12 @@
+﻿{
+    "mode":  "diagnostic",
+    "pid":  43112,
+    "exit_code":  null,
+    "report":  "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PRODUCER_FOCAL\\20261216T162323Z\\diagnostic.json",
+    "stdout":  "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PRODUCER_FOCAL\\20261216T162323Z\\diagnostic-stdout.txt",
+    "stderr":  "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PRODUCER_FOCAL\\20261216T162323Z\\diagnostic-stderr.txt",
+    "renderer":  "gl_compatibility",
+    "seed":  20261119,
+    "world_id":  "rf22b_producer_focal",
+    "dll_sha256":  "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c"
+}

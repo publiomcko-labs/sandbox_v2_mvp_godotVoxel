@@ -1,0 +1,51 @@
+{
+  "entries": [
+    {
+      "cause": "Initial cmd quoting invoked the batch path incorrectly.",
+      "gate": "VsDevCmd environment import",
+      "outcome": "ABORTED_BEFORE_CACHE_CLONE",
+      "resolution": "Loaded VsDevCmd via an isolated .cmd file."
+    },
+    {
+      "cause": "Default git archive produced LF for 49 inputs while the approved cache was CRLF.",
+      "evidence": "archive-eol-investigation.json",
+      "gate": "R1 source map",
+      "outcome": "ABORTED_BEFORE_CACHE_CLONE",
+      "resolution": "Only the git archive subprocess received core.autocrlf=true and core.eol=crlf; all 49 cached source hashes then matched."
+    },
+    {
+      "cause": "VsDevCmd left Platform unset; only /toolchain/env/Platform differed from the approved build_base.",
+      "evidence": "toolchain-fingerprint-diff.json",
+      "gate": "stable R1 fingerprint",
+      "outcome": "ABORTED_BEFORE_CACHE_CLONE",
+      "resolution": "Set Platform=x64; stable fingerprint matched f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7."
+    },
+    {
+      "cause": "Approved DLL remained present in disposable clone, so SCons planned one TU compile and no link.",
+      "first_graph_sha256": "95f7afe38762390bbf6b29da6fa6a25ff8a39390444a75e63fdf4a50416368eb",
+      "gate": "first SCons dry graph",
+      "outcome": "NO_COMPILE",
+      "resolution": "Repeated dry run after removing DLL from disposable clone only; graph planned one TU and one link, zero dependencies."
+    },
+    {
+      "cause": "Overlay referenced RetentionObservation as Vec3 and LocalDemand.floor; actual fields are lower/floor on d.central.",
+      "gate": "first diagnostic compile",
+      "outcome": "FAILED_COMPILE_ON_DISPOSABLE_CLONE",
+      "resolution": "Corrected observability field names and repeated the authorized diagnostic build. No source/cache changes."
+    },
+    {
+      "cause": "DLL was installed under nested res://godot/bin, leaving res://bin missing.",
+      "gate": "Godot setup attempt 1",
+      "outcome": "NO_PHYSICS",
+      "resolution": "Rebuilt both temporary project copies with the extension DLL at res://bin."
+    },
+    {
+      "cause": "Harness guard checked runtime methods on the runtime Node instead of checking loaded script.",
+      "gate": "Godot setup attempt 2",
+      "outcome": "NO_PHYSICS",
+      "resolution": "Changed guard to verify runtime.get_script(); captured setup logs."
+    }
+  ],
+  "production_cache_mutated": false,
+  "schema": "rf22b-native-preflight-aborts-v1"
+}
