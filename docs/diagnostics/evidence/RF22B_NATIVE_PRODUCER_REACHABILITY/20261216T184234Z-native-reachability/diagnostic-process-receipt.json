@@ -1,0 +1,18 @@
+{
+  "command": "<Godot 4.7.2 engine> --path <isolated project root> --rendering-method gl_compatibility --script res://tests/rf22b_native_producer_reachability.gd",
+  "dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "duration_seconds": 69.0446292,
+  "edits": 95,
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "exit_code": 12,
+  "fixture_sha256": "889ef5ea1dd2926e5758677c00ca075f38738a4b339c37f06a88ae9284cc4d80",
+  "mode": "diagnostic",
+  "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+  "renderer": "gl_compatibility",
+  "report_status": "FAIL",
+  "schema": "godot-process-receipt-v1",
+  "seed": 20261119,
+  "spawn": "90,22,20",
+  "timeline_rows": 1837,
+  "world_id": "rf22b_producer_reachability"
+}

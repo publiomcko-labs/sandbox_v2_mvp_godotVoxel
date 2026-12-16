@@ -1,0 +1,12 @@
+{
+  "approved_dll_sha256_current_r1_cache": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "cache_was_modified_this_run": false,
+  "diagnostic_dll_sha256_reused": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "native_build_executed": false,
+  "note": "Direct Godot runs loaded the two existing DLLs from isolated project copies with independent world roots. No Native build or cache tool was invoked.",
+  "previously_accepted_cache_receipt_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "r1_fingerprint_reused_from_previously_accepted_receipt": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+  "schema": "rf22b-native-cache-preservation-v1",
+  "scons_or_compiler_invoked": false
+}

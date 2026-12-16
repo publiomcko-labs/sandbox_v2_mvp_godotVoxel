@@ -1,0 +1,146 @@
+{
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "authorization_head": "0afa6e94ec10b1608a7f3e7260d6aed5b94170b5",
+  "branch": "exp/v3-reservoir-parcels",
+  "diagnostic_dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "runs": [
+    {
+      "baseline_exit": 12,
+      "baseline_seconds": 68.6066989,
+      "central_floor_counts": {},
+      "current_known_counts": {},
+      "diagnostic_exit": 12,
+      "diagnostic_seconds": 69.0446292,
+      "edit_results": {
+        "accepted": 93,
+        "no_effect": 2
+      },
+      "edits_count": 95,
+      "edits_equal": true,
+      "final_equal": true,
+      "final_revision": 93,
+      "fixture_id": "real_95_edit_two_depression_lateral_reachability",
+      "g20_candidate_counts": {},
+      "ledger_exact_every_sample": true,
+      "lod_warnings_baseline": 6,
+      "lod_warnings_diagnostic": 6,
+      "rf22b_attempt_ticks": 0,
+      "run_id": "20261216T184234Z-native-reachability",
+      "simulated_seconds": 91.7999999999969,
+      "small_ids_ever_unknown": 0,
+      "small_observations_1_5L": 2366,
+      "small_sizes": {
+        "1": 10,
+        "2": 690,
+        "3": 686,
+        "4": 214,
+        "5": 766
+      },
+      "small_unique_ids": 61,
+      "stderr_equal_after_local_path_and_mode_redaction": false,
+      "timeline_equal": true,
+      "timeline_rows": 1837,
+      "trace_exists": false,
+      "trace_lines": 0
+    },
+    {
+      "baseline_exit": 12,
+      "baseline_seconds": 71.7696841,
+      "central_floor_counts": {
+        "False": 71,
+        "True": 2295
+      },
+      "current_known_counts": {
+        "False": 62,
+        "True": 2304
+      },
+      "diagnostic_exit": 12,
+      "diagnostic_seconds": 69.8579506,
+      "edit_results": {
+        "accepted": 93,
+        "no_effect": 2
+      },
+      "edits_count": 95,
+      "edits_equal": true,
+      "final_equal": true,
+      "final_revision": 93,
+      "fixture_id": "real_95_edit_two_depression_lateral_reachability",
+      "g20_candidate_counts": {
+        "False": 1633,
+        "True": 733
+      },
+      "ledger_exact_every_sample": true,
+      "lod_warnings_baseline": 5,
+      "lod_warnings_diagnostic": 5,
+      "rf22b_attempt_ticks": 0,
+      "run_id": "20261216T205422Z-native-snapshot-diagnostics",
+      "simulated_seconds": 91.7999999999969,
+      "small_ids_ever_unknown": 61,
+      "small_observations_1_5L": 2366,
+      "small_sizes": {
+        "1": 10,
+        "2": 690,
+        "3": 686,
+        "4": 214,
+        "5": 766
+      },
+      "small_unique_ids": 61,
+      "stderr_equal_after_local_path_and_mode_redaction": true,
+      "timeline_equal": true,
+      "timeline_rows": 1837,
+      "trace_exists": false,
+      "trace_lines": 0
+    },
+    {
+      "baseline_exit": 12,
+      "baseline_seconds": 68.1830149,
+      "central_floor_counts": {
+        "False": 82,
+        "True": 7248
+      },
+      "current_known_counts": {
+        "False": 82,
+        "True": 7248
+      },
+      "diagnostic_exit": 12,
+      "diagnostic_seconds": 71.3985431,
+      "edit_results": {
+        "accepted": 94,
+        "no_effect": 2
+      },
+      "edits_count": 96,
+      "edits_equal": true,
+      "final_equal": true,
+      "final_revision": 94,
+      "fixture_id": "real_96_edit_lateral_notch_reachability",
+      "g20_candidate_counts": {
+        "False": 7232,
+        "True": 98
+      },
+      "ledger_exact_every_sample": true,
+      "lod_warnings_baseline": 6,
+      "lod_warnings_diagnostic": 5,
+      "rf22b_attempt_ticks": 0,
+      "run_id": "20261216T205920Z-native-lateral-notch",
+      "simulated_seconds": 92.4499999999969,
+      "small_ids_ever_unknown": 82,
+      "small_observations_1_5L": 7330,
+      "small_sizes": {
+        "1": 82,
+        "2": 51,
+        "3": 3577,
+        "4": 31,
+        "5": 3589
+      },
+      "small_unique_ids": 91,
+      "stderr_equal_after_local_path_and_mode_redaction": false,
+      "timeline_equal": true,
+      "timeline_rows": 1850,
+      "trace_exists": false,
+      "trace_lines": 0
+    }
+  ],
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "schema": "rf22b-native-reachability-local-evaluation-v1",
+  "tests_reused": "59 regressions + 8 focals; not rerun"
+}

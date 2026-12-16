@@ -1,0 +1,26 @@
+{
+  "authorization_head": "0afa6e94ec10b1608a7f3e7260d6aed5b94170b5",
+  "causal_boundary": "The 95-edit fixture created real 1-5 L overflow parcels, but most had known central floor; 9 observations were known without central floor, yet the diagnostic DLL emitted no demand/queue event and MotionState.supported is not exported in the public snapshot. The 96-edit notch fixture had 7,248 known central-floor observations and 82 central UNKNOWN observations, with no known no-floor observation. No local demand entered rf22b_service; producer proof and downstream gates were therefore NOT_REACHED. Further attribution of the 9 earlier observations requires new read-only MotionState observability or a separately authorized overlay build.",
+  "gates": {
+    "1_survey_per_tick": "NOT_OBSERVABLE_WITHOUT_ATTEMPT",
+    "32_attempt_limit": "NOT_REACHED",
+    "59_regressions": "REUSED_NOT_RERUN",
+    "8_focals": "REUSED_NOT_RERUN",
+    "actions_builds_benchmarks_campaigns_cde": "NOT_RUN",
+    "approved_and_diagnostic_dll_identity": "PASS",
+    "attempt_id_and_tick_correlated_sdf_samples": "NOT_REACHED",
+    "branch_head_and_handoffs": "PASS",
+    "central_floor_absence_with_known_geometry": "NOT_REACHED_IN_LATERAL_NOTCH_FIXTURE",
+    "certificate_queue_grant_consumer_decision": "NOT_REACHED",
+    "mass_ledger": "PASS_EXACT_EVERY_SAMPLE",
+    "physical_pair_parity": "PASS_EXACT_PER_TICK",
+    "prove_local_floor_attempt": "NOT_REACHED",
+    "real_1_to_5_litre_parcels": "OBSERVED",
+    "residency_unknown_from_producer": "NOT_REACHED",
+    "retention_two_seconds": "NOT_REACHED",
+    "rf22b_local_demand": "NOT_REACHED",
+    "runtime_and_cache_preserved": "PASS_NO_BUILD",
+    "supported_bit_from_public_snapshot": "NOT_EXPOSED"
+  },
+  "schema": "rf22b-native-reachability-gate-matrix-v1"
+}

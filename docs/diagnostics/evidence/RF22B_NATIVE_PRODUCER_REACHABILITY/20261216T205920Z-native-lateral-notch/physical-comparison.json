@@ -1,0 +1,70 @@
+{
+  "additional_geometry_edit": {
+    "center_m": [
+      105.0,
+      2.3,
+      28.7
+    ],
+    "intent": "Create curved lateral shoulder beside observed overflow track; let SDF decide physical support.",
+    "ordinary_brush_radius_m": 1.5
+  },
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "authorization_head": "0afa6e94ec10b1608a7f3e7260d6aed5b94170b5",
+  "baseline_duration_seconds": 68.1830149,
+  "baseline_exit_code": 12,
+  "baseline_status": "FAIL",
+  "diagnostic_dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "diagnostic_duration_seconds": 71.3985431,
+  "diagnostic_exit_code": 12,
+  "diagnostic_status": "FAIL",
+  "edit_results": {
+    "accepted": 94,
+    "no_effect": 2
+  },
+  "edits": 96,
+  "edits_equal_exactly": true,
+  "final_equal_exactly": true,
+  "final_revision": 94,
+  "ledger_exact_every_sample": true,
+  "lod_destination_block_warnings": {
+    "baseline": 6,
+    "diagnostic": 5
+  },
+  "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+  "renderer": "gl_compatibility",
+  "rf22b_attempt_ticks": 0,
+  "run_id": "20261216T205920Z-native-lateral-notch",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "scene": "res://scenes/v3_rpl2_main.tscn",
+  "schema": "rf22b-native-paired-physical-comparison-v1",
+  "scope": "Physical pair only; no producer attempt or consumer decision was reached.",
+  "seed": 20261119,
+  "simulated_seconds": 92.4499999999969,
+  "small_observation_central_floor_counts": {
+    "False": 82,
+    "True": 7248
+  },
+  "small_observation_current_known_counts": {
+    "False": 82,
+    "True": 7248
+  },
+  "small_observation_g20_candidate_counts": {
+    "False": 7232,
+    "True": 98
+  },
+  "small_parcel_observations_1_to_5_l": 7330,
+  "small_parcel_size_counts_l": {
+    "1": 82,
+    "2": 51,
+    "3": 3577,
+    "4": 31,
+    "5": 3589
+  },
+  "small_unique_ids": 91,
+  "spawn": "90,22,20",
+  "stderr_equal_after_path_and_mode_redaction": false,
+  "timeline_equal_exactly": true,
+  "timeline_rows_each": 1850,
+  "trace_file_created": false,
+  "trace_lines": 0
+}

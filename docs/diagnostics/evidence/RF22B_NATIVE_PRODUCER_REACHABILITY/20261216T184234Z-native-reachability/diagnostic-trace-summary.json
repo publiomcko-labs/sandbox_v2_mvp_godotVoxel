@@ -1,0 +1,13 @@
+{
+  "consumer_decision_events": 0,
+  "floor_attempt_ticks": 0,
+  "producer_attempt": "NOT_REACHED",
+  "producer_result_events": 0,
+  "queue_grant_events": 0,
+  "reason": "Diagnostic DLL emitted no attempt-correlated event because no local RF22B demand reached the service in this fixture.",
+  "schema": "rf22b-native-attempt-trace-summary-v1",
+  "sdf_certificate": "NOT_REACHED",
+  "trace_configured": true,
+  "trace_file_created": false,
+  "trace_lines": 0
+}

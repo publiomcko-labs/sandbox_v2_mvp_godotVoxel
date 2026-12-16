@@ -1,0 +1,46 @@
+[
+  {
+    "mode": "baseline",
+    "exit_code": 12,
+    "duration_seconds": 68.607,
+    "dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+    "report_status": "FAIL",
+    "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+    "edits": 95,
+    "timeline": 1837,
+    "physical_gates": {
+      "consumer_accept": "NOT_REACHED",
+      "continuity_2s": "NOT_REACHED",
+      "edit_revision_observed": "OBSERVED",
+      "edits_95": "PASS",
+      "ledger_exact": "PASS",
+      "limit_32_per_tick": "NOT_REACHED",
+      "max_attempts_per_step_observed": 0,
+      "producer_attempt": "NOT_REACHED",
+      "real_small_parcel_1_5L": "OBSERVED",
+      "survey_1_per_tick": "NOT_OBSERVABLE_IN_AUTHORIZED_OVERLAY"
+    }
+  },
+  {
+    "mode": "diagnostic",
+    "exit_code": 12,
+    "duration_seconds": 69.045,
+    "dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+    "report_status": "FAIL",
+    "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+    "edits": 95,
+    "timeline": 1837,
+    "physical_gates": {
+      "consumer_accept": "NOT_REACHED",
+      "continuity_2s": "NOT_REACHED",
+      "edit_revision_observed": "OBSERVED",
+      "edits_95": "PASS",
+      "ledger_exact": "PASS",
+      "limit_32_per_tick": "NOT_REACHED",
+      "max_attempts_per_step_observed": 0,
+      "producer_attempt": "NOT_REACHED",
+      "real_small_parcel_1_5L": "OBSERVED",
+      "survey_1_per_tick": "NOT_OBSERVABLE_IN_AUTHORIZED_OVERLAY"
+    }
+  }
+]

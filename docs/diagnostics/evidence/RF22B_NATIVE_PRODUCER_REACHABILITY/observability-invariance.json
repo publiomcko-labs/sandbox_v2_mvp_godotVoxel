@@ -1,0 +1,16 @@
+{
+  "common_physical_timeline_equal": true,
+  "fixture_same": true,
+  "run1_edits_equal_run2": true,
+  "run1_final_equal_run2": true,
+  "run_1": "20261216T184234Z-native-reachability",
+  "run_2": "20261216T205422Z-native-snapshot-diagnostics",
+  "run_2_added_only_public_snapshot_fields": [
+    "blocked_contact_ticks",
+    "g20_candidate",
+    "g20_current_known",
+    "g20_current_lower",
+    "g20_floor_contact"
+  ],
+  "schema": "rf22b-reachability-observability-invariance-v1"
+}

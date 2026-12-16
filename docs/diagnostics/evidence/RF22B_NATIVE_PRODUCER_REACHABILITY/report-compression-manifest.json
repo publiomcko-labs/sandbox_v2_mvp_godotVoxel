@@ -1,0 +1,59 @@
+{
+  "reports": [
+    {
+      "gzip_bytes": 7855046,
+      "gzip_sha256": "1868d6794c2021e8b02757a3c9f3d18af2a7162702d3b574c7e776e23e72ef5a",
+      "lossless_verified": true,
+      "mode": "baseline",
+      "raw_bytes": 55533524,
+      "raw_file_sha256": "5b4d0c235071cdffd7435ac14eb4ba6b4968c8e5508a785bef85949bda6ad760",
+      "run_id": "20261216T184234Z-native-reachability"
+    },
+    {
+      "gzip_bytes": 7855043,
+      "gzip_sha256": "f2e5b233e6e448282abbfe145bf28ad44f3711064bf07e10038b95c76623cd91",
+      "lossless_verified": true,
+      "mode": "diagnostic",
+      "raw_bytes": 55533525,
+      "raw_file_sha256": "0ffa455be57a61d9668e8820b7c5848b972e0afc092b48f0c5ec84fd39d0c3ff",
+      "run_id": "20261216T184234Z-native-reachability"
+    },
+    {
+      "gzip_bytes": 10176085,
+      "gzip_sha256": "d8107b5f0f665567014cd0003bdda1a1a067c4d3c9461fb5894f5557e99430f2",
+      "lossless_verified": true,
+      "mode": "baseline",
+      "raw_bytes": 87392697,
+      "raw_file_sha256": "929817f2cfe7aff891b8332dde5515622917319cb7dec09bef2b53899741fe08",
+      "run_id": "20261216T205422Z-native-snapshot-diagnostics"
+    },
+    {
+      "gzip_bytes": 10176086,
+      "gzip_sha256": "314f4c8d14582f2044ba09618e5321e75438f21fe3ccbeabb5bd1c3a98ffd517",
+      "lossless_verified": true,
+      "mode": "diagnostic",
+      "raw_bytes": 87392698,
+      "raw_file_sha256": "9e2b7cb437d23cccaf09673b81321ac9c7c012c0c421159aa307594dcf8046a9",
+      "run_id": "20261216T205422Z-native-snapshot-diagnostics"
+    },
+    {
+      "gzip_bytes": 10979657,
+      "gzip_sha256": "575d48aa4f7fb7d110bc690b707423e526fe50dd10e536a118afb10642591ad0",
+      "lossless_verified": true,
+      "mode": "baseline",
+      "raw_bytes": 94889552,
+      "raw_file_sha256": "3c7aaa0353afd373c531852f9fdd69e38640845165f40ab477b8af60c80387a7",
+      "run_id": "20261216T205920Z-native-lateral-notch"
+    },
+    {
+      "gzip_bytes": 10979658,
+      "gzip_sha256": "5f6075ad0a0c3d719073199a870ee7eb0c336dda89e335bb5a9c53817dfeacc6",
+      "lossless_verified": true,
+      "mode": "diagnostic",
+      "raw_bytes": 94889553,
+      "raw_file_sha256": "3536c9feefcb4316a66f899f3b67693f48b929aa2192fdf8a292cf1864df72dc",
+      "run_id": "20261216T205920Z-native-lateral-notch"
+    }
+  ],
+  "schema": "rf22b-reachability-compression-manifest-v1"
+}

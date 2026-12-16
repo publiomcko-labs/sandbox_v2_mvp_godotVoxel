@@ -1,0 +1,219 @@
+{
+  "authorization_head": "0afa6e94ec10b1608a7f3e7260d6aed5b94170b5",
+  "file_count": 42,
+  "files": [
+    {
+      "bytes": 795,
+      "path": "20261216T184234Z-native-reachability/baseline-process-receipt.json",
+      "sha256": "1e1aee3b2ec83031688a53c8aec8e6e6e1ee9d848e9d69c1d70a22e8653b68e7"
+    },
+    {
+      "bytes": 1442,
+      "path": "20261216T184234Z-native-reachability/baseline-stderr.txt",
+      "sha256": "e90186dcdfda0e7c6d6ef318ff6c6811ee3598193d5fea095e5f6e9e6effde48"
+    },
+    {
+      "bytes": 13189,
+      "path": "20261216T184234Z-native-reachability/baseline-stdout.txt",
+      "sha256": "11bf95660667ade4cd67a80ace928811a3399ded4db3ea199d3b79b16e0ce0c1"
+    },
+    {
+      "bytes": 7855046,
+      "path": "20261216T184234Z-native-reachability/baseline.json.gz",
+      "sha256": "1868d6794c2021e8b02757a3c9f3d18af2a7162702d3b574c7e776e23e72ef5a"
+    },
+    {
+      "bytes": 797,
+      "path": "20261216T184234Z-native-reachability/diagnostic-process-receipt.json",
+      "sha256": "7c18b228cbb87f82459458dac3a4571963e84540919e1752de8f2c5ff22cea09"
+    },
+    {
+      "bytes": 1444,
+      "path": "20261216T184234Z-native-reachability/diagnostic-stderr.txt",
+      "sha256": "88bf925a56e11cb45a1338252f23bcbd7e17d81feece7c3c72293d437fa161c2"
+    },
+    {
+      "bytes": 13197,
+      "path": "20261216T184234Z-native-reachability/diagnostic-stdout.txt",
+      "sha256": "2695d3a7152614676870a5de55a90f3171108e170f8a9a88b4a7fc95bb586e90"
+    },
+    {
+      "bytes": 473,
+      "path": "20261216T184234Z-native-reachability/diagnostic-trace-summary.json",
+      "sha256": "2f0134a8cc374394c8262c2c2eb7c39474360a5b0a583b38b98d17775c246790"
+    },
+    {
+      "bytes": 7855043,
+      "path": "20261216T184234Z-native-reachability/diagnostic.json.gz",
+      "sha256": "f2e5b233e6e448282abbfe145bf28ad44f3711064bf07e10038b95c76623cd91"
+    },
+    {
+      "bytes": 1519,
+      "path": "20261216T184234Z-native-reachability/paired-execution-summary.json",
+      "sha256": "01c637f281b97bd3b6ab6a01d1bffe8804470e4a0e07a079f50ab506f5cc93de"
+    },
+    {
+      "bytes": 1641,
+      "path": "20261216T184234Z-native-reachability/physical-comparison.json",
+      "sha256": "56b1018449cb54704b20f0647ad63c63edc4a7e4b37b27b0138109fd3c658a45"
+    },
+    {
+      "bytes": 12041,
+      "path": "20261216T184234Z-native-reachability/test/rf22b_native_producer_reachability.gd",
+      "sha256": "889ef5ea1dd2926e5758677c00ca075f38738a4b339c37f06a88ae9284cc4d80"
+    },
+    {
+      "bytes": 795,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/baseline-process-receipt.json",
+      "sha256": "d2cbdd5c886453999bb7ce753c2a994ead6a8d43fcafbf189f545a6279bc9f3f"
+    },
+    {
+      "bytes": 1277,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/baseline-stderr.txt",
+      "sha256": "9c5438d326426d4779c6fbbc6beef2ae863652b3ecdef2e8880f8f8e65e00f38"
+    },
+    {
+      "bytes": 13542,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/baseline-stdout.txt",
+      "sha256": "9d8a1dc26a7008d32a508b3583070c080fef9e9d1c5af16814e46d55531221b9"
+    },
+    {
+      "bytes": 10176085,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/baseline.json.gz",
+      "sha256": "d8107b5f0f665567014cd0003bdda1a1a067c4d3c9461fb5894f5557e99430f2"
+    },
+    {
+      "bytes": 797,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/diagnostic-process-receipt.json",
+      "sha256": "7f16620634e7ad55e470ea7f77cb429a9c7fcaa3259955644ea9cbe21c60f935"
+    },
+    {
+      "bytes": 1279,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/diagnostic-stderr.txt",
+      "sha256": "0613bea6ead2e0d3f35db4ea18ee72f9ab1b3f5d010f923ae99d1437adb18be1"
+    },
+    {
+      "bytes": 13340,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/diagnostic-stdout.txt",
+      "sha256": "fccd90819e6a14a0f357aeea522fdcfe7579f075e67da09bb55bf8a6efae8fbf"
+    },
+    {
+      "bytes": 473,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/diagnostic-trace-summary.json",
+      "sha256": "2f0134a8cc374394c8262c2c2eb7c39474360a5b0a583b38b98d17775c246790"
+    },
+    {
+      "bytes": 10176086,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/diagnostic.json.gz",
+      "sha256": "314f4c8d14582f2044ba09618e5321e75438f21fe3ccbeabb5bd1c3a98ffd517"
+    },
+    {
+      "bytes": 1518,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/paired-execution-summary.json",
+      "sha256": "ef7b2608d142b976603b85c2e74be90a1e9fea97a4fb2cfa224ea964706459ce"
+    },
+    {
+      "bytes": 1916,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/physical-comparison.json",
+      "sha256": "60a4c493368d044fbb740639b8a9db10d7db6f1c2e586f4380daecc211547c75"
+    },
+    {
+      "bytes": 12295,
+      "path": "20261216T205422Z-native-snapshot-diagnostics/test/rf22b_native_snapshot_diagnostics.gd",
+      "sha256": "6f368d50a8a903e2d09bd7e5fdccad72c8984d1571fb3d0d1ab8e0fa97c24a45"
+    },
+    {
+      "bytes": 795,
+      "path": "20261216T205920Z-native-lateral-notch/baseline-process-receipt.json",
+      "sha256": "6328571478b347efbbe616fde784e89dd2dc58985b17e4be55f46dfdabf146c6"
+    },
+    {
+      "bytes": 1442,
+      "path": "20261216T205920Z-native-lateral-notch/baseline-stderr.txt",
+      "sha256": "687434cdbe11f291255866d7a757a50fefa9514eb866f5032c61712262364f0c"
+    },
+    {
+      "bytes": 13282,
+      "path": "20261216T205920Z-native-lateral-notch/baseline-stdout.txt",
+      "sha256": "34c44e3c30f8468f3cee57b3c5274b2b46077207a1d4ebd635ce8ea3df800a29"
+    },
+    {
+      "bytes": 10979657,
+      "path": "20261216T205920Z-native-lateral-notch/baseline.json.gz",
+      "sha256": "575d48aa4f7fb7d110bc690b707423e526fe50dd10e536a118afb10642591ad0"
+    },
+    {
+      "bytes": 797,
+      "path": "20261216T205920Z-native-lateral-notch/diagnostic-process-receipt.json",
+      "sha256": "778d3474481f67e009d59c237ff127df386d8e990260c44787b146b98430014e"
+    },
+    {
+      "bytes": 1279,
+      "path": "20261216T205920Z-native-lateral-notch/diagnostic-stderr.txt",
+      "sha256": "aabe6709ed663483e3b7bc29d2b5f4d7559ec53aca6cfaee8cea6eeb4b5b0cc6"
+    },
+    {
+      "bytes": 13348,
+      "path": "20261216T205920Z-native-lateral-notch/diagnostic-stdout.txt",
+      "sha256": "387f2386550899e45d8641b548ade2a5fc049db66ab6cd1404e6fd91501e01b6"
+    },
+    {
+      "bytes": 473,
+      "path": "20261216T205920Z-native-lateral-notch/diagnostic-trace-summary.json",
+      "sha256": "2f0134a8cc374394c8262c2c2eb7c39474360a5b0a583b38b98d17775c246790"
+    },
+    {
+      "bytes": 10979658,
+      "path": "20261216T205920Z-native-lateral-notch/diagnostic.json.gz",
+      "sha256": "5f6075ad0a0c3d719073199a870ee7eb0c336dda89e335bb5a9c53817dfeacc6"
+    },
+    {
+      "bytes": 1519,
+      "path": "20261216T205920Z-native-lateral-notch/paired-execution-summary.json",
+      "sha256": "4079c618befc4d0b7f3db88b0e0917c661d511109cc139ee3d526e29432396da"
+    },
+    {
+      "bytes": 2163,
+      "path": "20261216T205920Z-native-lateral-notch/physical-comparison.json",
+      "sha256": "faa8e2429c6351a321729e2cac01696594b9559fd2adcca323d14a43fe6fa56a"
+    },
+    {
+      "bytes": 12506,
+      "path": "20261216T205920Z-native-lateral-notch/test/rf22b_native_lateral_notch_focal.gd",
+      "sha256": "5bd3f7b831d07e557d9b7c8a183a5d793c65747f0f4293bf455899f66b1ad6ed"
+    },
+    {
+      "bytes": 880,
+      "path": "cache-preservation.json",
+      "sha256": "8248605be5070304fd8c5fc005768209a009b83458917ed77a7684bc8e029c21"
+    },
+    {
+      "bytes": 1821,
+      "path": "final-gate-matrix.json",
+      "sha256": "888bf3ec72a42253994a7d021e4190188abac2be754cfba3e36251921a19e3bd"
+    },
+    {
+      "bytes": 4389,
+      "path": "local-causal-summary.json",
+      "sha256": "46fa010d9ca7fb6a3b4fba7a1d25a15ea4879ff35ece4528516109679c77bc9d"
+    },
+    {
+      "bytes": 499,
+      "path": "observability-invariance.json",
+      "sha256": "b0f41044bbadd687ec6061a6f959f1748d726511fde4e6addd23d7a85d71f105"
+    },
+    {
+      "bytes": 2369,
+      "path": "report-compression-manifest.json",
+      "sha256": "e2b0ac5e13729d20706c974426e09e7a711761f1eb3a912c4d7e239656962405"
+    },
+    {
+      "bytes": 1914,
+      "path": "run-protocol.md",
+      "sha256": "a28da7290b133cd38b61ec1497352f9389e90620ee1124259d2edaee9da22db5"
+    }
+  ],
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "schema": "rf22b-native-reachability-evidence-manifest-v1",
+  "task": "RF22B_NATIVE_PRODUCER_REACHABILITY"
+}

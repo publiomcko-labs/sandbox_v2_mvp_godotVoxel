@@ -1,0 +1,49 @@
+{
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "authorization_head": "0afa6e94ec10b1608a7f3e7260d6aed5b94170b5",
+  "baseline_duration_seconds": 68.6066989,
+  "baseline_exit_code": 12,
+  "baseline_status": "FAIL",
+  "diagnostic_dll_sha256": "b8eb29e720b9e9ed22035d96e79231f15f04e3513ecab87eb17c353b6212b37c",
+  "diagnostic_duration_seconds": 69.0446292,
+  "diagnostic_exit_code": 12,
+  "diagnostic_status": "FAIL",
+  "edit_results": {
+    "accepted": 93,
+    "no_effect": 2
+  },
+  "edits": 95,
+  "edits_equal_exactly": true,
+  "final_equal_exactly": true,
+  "final_revision": 93,
+  "ledger_exact_every_sample": true,
+  "lod_destination_block_warnings": {
+    "baseline": 6,
+    "diagnostic": 6
+  },
+  "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+  "renderer": "gl_compatibility",
+  "rf22b_attempt_ticks": 0,
+  "run_id": "20261216T184234Z-native-reachability",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "scene": "res://scenes/v3_rpl2_main.tscn",
+  "schema": "rf22b-native-paired-physical-comparison-v1",
+  "scope": "Physical pair only; no producer attempt or consumer decision was reached.",
+  "seed": 20261119,
+  "simulated_seconds": 91.7999999999969,
+  "small_parcel_observations_1_to_5_l": 2366,
+  "small_parcel_size_counts_l": {
+    "1": 10,
+    "2": 690,
+    "3": 686,
+    "4": 214,
+    "5": 766
+  },
+  "small_unique_ids": 61,
+  "spawn": "90,22,20",
+  "stderr_equal_after_path_and_mode_redaction": false,
+  "timeline_equal_exactly": true,
+  "timeline_rows_each": 1837,
+  "trace_file_created": false,
+  "trace_lines": 0
+}
