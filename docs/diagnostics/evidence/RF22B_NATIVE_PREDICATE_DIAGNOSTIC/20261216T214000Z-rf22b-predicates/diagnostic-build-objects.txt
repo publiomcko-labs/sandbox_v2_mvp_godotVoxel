@@ -1,0 +1,12 @@
+scons: Entering directory `<LOCALAPPDATA>\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: rebuilding `src\v3_world_session.windows.template_debug.x86_64.obj' because:
+           `src\v3_world_session.cpp' changed
+           `src\fluids\rpl1_motion.hpp' changed
+           `src\fluids\rf22b_diag_overlay.hpp' is a new dependency
+Compiling shared src\v3_world_session.cpp ...
+cl : Linha de comando warning D9025 : substituindo '/std:c++17' com '/std:c++20'
+scons: done building targets.

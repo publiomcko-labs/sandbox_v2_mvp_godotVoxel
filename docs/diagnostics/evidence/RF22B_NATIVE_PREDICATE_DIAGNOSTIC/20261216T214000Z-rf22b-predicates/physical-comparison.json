@@ -1,0 +1,31 @@
+{
+  "accepted_edits": 93,
+  "authorization_head": "3bd268fe4f99acf99e946985d98dc522f55b2516",
+  "baseline_exit_code": 12,
+  "baseline_status": "FAIL",
+  "cause": "All 2367 same-call producer gate observations reported KNOWN central floor. The 9 prior snapshot witnesses also had supported=true, callback_present=true and a demand vector, but their direct decision observation at the correlated tick had central_floor=true.",
+  "diagnostic_exit_code": 12,
+  "diagnostic_status": "FAIL",
+  "edits": 95,
+  "edits_equal_exactly": true,
+  "final_equal_exactly": true,
+  "ledger_exact_every_sample": true,
+  "lod_destination_block_warnings": {
+    "baseline_lod_destination_block_warnings": 5,
+    "diagnostic_lod_destination_block_warnings": 6
+  },
+  "no_effect_edits": 2,
+  "real_small_parcel_observations_1_5L": 2366,
+  "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+  "rf22b_attempt_ticks": 0,
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "schema": "rf22b-native-paired-physical-comparison-v1",
+  "seed": 20261119,
+  "simulated_seconds": 91.7999999999969,
+  "timeline_equal_exactly": true,
+  "timeline_equal_previous_fixture": true,
+  "timeline_rows": 1837,
+  "trace_lines": 2367,
+  "trace_truncated": false,
+  "world_id": "rf22b_producer_reachability"
+}

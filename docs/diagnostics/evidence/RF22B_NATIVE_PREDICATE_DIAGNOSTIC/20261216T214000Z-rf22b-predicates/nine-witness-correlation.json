@@ -1,0 +1,376 @@
+{
+  "correlations": [
+    {
+      "diagnostic_tick": 1431,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.91253728134517,
+            2.011494413972195,
+            27.295937890245096
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.04143559191881789,
+            0.9962730077243741,
+            0.07565174024546041
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.041778514571987085
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 474,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        105.058853149414,
+        1.99947202205658,
+        27.3154010772705
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 71.5499999999981
+    },
+    {
+      "diagnostic_tick": 1447,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.85247260451716,
+            1.9824714145445004,
+            28.300272525079542
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.058964887486868324,
+            0.989266034296566,
+            -0.13370061866276498
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.0545808571563587
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 448,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.852470397949,
+        1.98247146606445,
+        28.300271987915
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 72.349999999998
+    },
+    {
+      "diagnostic_tick": 1507,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.90117360282986,
+            2.02044046763708,
+            27.252007449676892
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.03968146068796113,
+            0.9963360954694442,
+            0.07576124696949345
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.06516211794730782
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 519,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.901176452637,
+        2.02044057846069,
+        27.2520065307617
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 75.3499999999979
+    },
+    {
+      "diagnostic_tick": 1527,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.90580072712528,
+            2.013540187550861,
+            27.29133046389912
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.041063365493773187,
+            0.9963620414340462,
+            0.07467584886497837
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.046093875714179416
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 531,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.905799865723,
+        2.01354026794434,
+        27.2913303375244
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 76.3499999999978
+    },
+    {
+      "diagnostic_tick": 1627,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.89426396937334,
+            2.013449751376231,
+            27.297822516349452
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.04163890946813457,
+            0.9963766411882606,
+            0.07416056979759907
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.04773546829303573
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 588,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.894264221191,
+        2.01344966888428,
+        27.2978229522705
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 81.3499999999975
+    },
+    {
+      "diagnostic_tick": 1639,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.87985255500803,
+            2.0174595680457337,
+            27.279973073031467
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.039797208609769555,
+            0.9967149487953754,
+            0.07053717484208478
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.043100496173522546
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 598,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        105.046012878418,
+        1.99942278862,
+        27.3125400543213
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 81.9499999999975
+    },
+    {
+      "diagnostic_tick": 1675,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.90580082425073,
+            2.0175174363723336,
+            27.268484316307745
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.039878057903059816,
+            0.996410178373906,
+            0.07467594613234649
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.054231229287783546
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 618,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.905799865723,
+        2.01751732826233,
+        27.2684841156006
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 83.7499999999974
+    },
+    {
+      "diagnostic_tick": 1691,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.90003635489416,
+            2.012527923830665,
+            27.301799799839458
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.0419339612647837,
+            0.996295349002417,
+            0.07508075951131306
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.044136848886330834
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 628,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        105.055816650391,
+        1.99944257736206,
+        27.315673828125
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 84.5499999999973
+    },
+    {
+      "diagnostic_tick": 1755,
+      "direct_decisions": [
+        {
+          "callback_present": true,
+          "central_floor": true,
+          "central_lower": [
+            104.91078406198694,
+            2.013473448838658,
+            27.286179705340196
+          ],
+          "central_observation": "KNOWN",
+          "contact_normal": [
+            0.04058794519670483,
+            0.9963919477764764,
+            0.07453660249104996
+          ],
+          "demand_vector_present": true,
+          "demand_vector_size_before": 0,
+          "parcel_revision": 93,
+          "phase_code": 0,
+          "reason": "CENTRAL_FLOOR_PRESENT",
+          "revision": 93,
+          "support_origin": "central_underside",
+          "supported": true,
+          "velocity_y": 0.0453763525209814
+        }
+      ],
+      "litres": 5,
+      "parcel_id": 666,
+      "prior_snapshot_g20_current_known": true,
+      "prior_snapshot_g20_current_lower": [
+        104.910781860352,
+        2.01347351074219,
+        27.2861804962158
+      ],
+      "prior_snapshot_g20_floor_contact": false,
+      "revision": 93,
+      "same_id_tick_decisions": 1,
+      "simulated_seconds": 87.7499999999972
+    }
+  ],
+  "diagnostic_run": "20261216T214000Z-rf22b-predicates",
+  "historical_fixture": "20261216T205422Z-native-snapshot-diagnostics",
+  "schema": "rf22b-nine-witness-correlation-v1"
+}

@@ -1,0 +1,32 @@
+{
+  "authorized_runtime_paths_clean": true,
+  "diagnostic_adds_sdf_or_callback_calls": false,
+  "diagnostic_output": "bounded append-only diagnostic JSONL; no readback affects simulation",
+  "diagnostic_rpl1_sha256": "25281dd57660253289aaa587bff5b6c98d27a93c254133a139f30e62ec476670",
+  "operation_counts_original_vs_diagnostic": {
+    "rf22b_service_local_callback_calls": [
+      1,
+      1
+    ],
+    "update_retention_query_calls": [
+      1,
+      1
+    ],
+    "update_retention_retention_observe_calls": [
+      1,
+      1
+    ],
+    "whole_rpl1_motion_query_calls": [
+      12,
+      12
+    ]
+  },
+  "original_rpl1_sha256": "d953bd4cbaa4f778124dbca34ae3f257d0388a4071daa843145ed11f2cf07edd",
+  "overlay_files_only": [
+    "src/v3_world_session.cpp",
+    "src/fluids/rpl1_motion.hpp",
+    "src/fluids/rf22b_diag_overlay.hpp"
+  ],
+  "schema": "rf22b-diagnostic-overlay-passivity-audit-v1",
+  "status": "PASS"
+}

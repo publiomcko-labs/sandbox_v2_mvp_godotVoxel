@@ -1,0 +1,33 @@
+{
+  "schema": "rf22b-native-predicate-diagnostic-gate-matrix-v1",
+  "authorization_head": "3bd268fe4f99acf99e946985d98dc522f55b2516",
+  "gates": {
+    "branch_and_authorization_head": "PASS",
+    "approved_dll_identity": "PASS_REUSED",
+    "diagnostic_dll_identity": "PASS_NEW_ISOLATED_BUILD",
+    "stable_r1_fingerprint": "PASS_REUSED_AND_RECOMPUTED",
+    "r1_cache_receipt_preserved": "PASS_IDENTICAL_BEFORE_AFTER",
+    "dry_graph_one_first_party_tu_plus_link": "PASS",
+    "incremental_build_one_tu_zero_dependencies_zero_bindings_one_link": "PASS",
+    "runtime_and_production_sources_untouched": "PASS",
+    "no_additional_sdf_queries": "PASS_STATIC_CALL_COUNT_AUDIT",
+    "95_edit_scenario_reused": "PASS_EXACT_TIMELINE_MATCH_PRIOR_RUN",
+    "small_real_parcels_1_to_5_l": "OBSERVED_2366_SNAPSHOT_OBSERVATIONS",
+    "predicate_trace_complete": "PASS_2367_ROWS_NO_TRUNCATION",
+    "nine_prior_known_no_floor_ids_correlated_same_tick": "PASS_9_OF_9",
+    "support_at_nine_decisions": "TRUE_9_OF_9",
+    "direct_central_observation_known_with_floor_at_nine_decisions": "TRUE_9_OF_9",
+    "callback_present_at_nine_decisions": "TRUE_9_OF_9",
+    "demand_vector_present_at_nine_decisions": "TRUE_9_OF_9",
+    "central_floor_absence_predicate": "FALSE_9_OF_9",
+    "rf22b_demand": "NOT_REACHED_CAUSE_CENTRAL_FLOOR_PRESENT",
+    "prove_local_floor_attempt": "NOT_REACHED",
+    "producer_sdf_certificate_queue_consumer_retention": "NOT_REACHED",
+    "baseline_diagnostic_timeline_and_ledger": "PASS_EXACT_PARITY_AND_EXACT_LEDGER",
+    "process_exit_codes": "CAPTURED_12_AND_12_EXPECTED_FOCAL_FAIL",
+    "lod_warnings": "PRESERVED_BASELINE_5_DIAGNOSTIC_6",
+    "geometry_modified": "NO",
+    "cold_build_actions_regressions_benchmarks_cde": "NOT_RUN"
+  },
+  "causal_boundary": "Historical g20_floor_contact=false on the nine snapshots did not equal the exact same-call retention_observe result used by the RF22B entry predicate: at the same ID and tick, the diagnostic observed a known central floor with support true. This blocks local demand before rf22b_service. No geometry change is justified by this result."
+}

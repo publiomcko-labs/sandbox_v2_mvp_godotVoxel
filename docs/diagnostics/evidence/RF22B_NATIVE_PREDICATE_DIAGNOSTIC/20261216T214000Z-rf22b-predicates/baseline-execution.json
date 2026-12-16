@@ -1,0 +1,12 @@
+{
+  "mode": "baseline",
+  "pid": 51084,
+  "exit_code": 12,
+  "report": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PREDICATE_DIAGNOSTIC\\20261216T214000Z-rf22b-predicates\\baseline.json",
+  "stdout": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PREDICATE_DIAGNOSTIC\\20261216T214000Z-rf22b-predicates\\baseline-stdout.txt",
+  "stderr": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22B_NATIVE_PREDICATE_DIAGNOSTIC\\20261216T214000Z-rf22b-predicates\\baseline-stderr.txt",
+  "renderer": "gl_compatibility",
+  "seed": 20261119,
+  "world_id": "rf22b_producer_reachability",
+  "dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa"
+}

@@ -1,0 +1,22 @@
+{
+  "compression": "gzip level 9; mtime=0; lossless round trip SHA256 verified",
+  "reports": [
+    {
+      "gzip_bytes": 10176065,
+      "gzip_path": "baseline.json.gz",
+      "gzip_sha256": "1e23e1c975d9838e27b93b8a98c92528f4429120f9fc9c8ac534b850b372242e",
+      "name": "baseline",
+      "raw_bytes": 87392683,
+      "raw_sha256": "94248ea21794492f71eaaf7d70571042fec7d8520a3f885637d614ba580946dd"
+    },
+    {
+      "gzip_bytes": 10176064,
+      "gzip_path": "diagnostic.json.gz",
+      "gzip_sha256": "385d5c1b7646b570b64ae3f72d9727b651ce4e0eb0ac6d53de774b6b77a49ebb",
+      "name": "diagnostic",
+      "raw_bytes": 87392684,
+      "raw_sha256": "ae5cca921f3bf3ef2b508f3afd158581a583bf46cdd19ed0f28aeb8165787001"
+    }
+  ],
+  "schema": "rf22b-native-report-compression-v1"
+}

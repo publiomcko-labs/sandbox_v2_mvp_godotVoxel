@@ -1,0 +1,14 @@
+{
+  "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "cache_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+  "cache_receipt_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "cache_receipt_before_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "cache_valid_after": true,
+  "cold_build_executed": false,
+  "diagnostic_dll_sha256": "831fa5a14ec65c1820b8a9483da30cd09b23d1c7a663af354d26d7ec8e1ef7fa",
+  "isolated_diagnostic_clone": true,
+  "production_cache_modified": false,
+  "production_runtime_modified": false,
+  "schema": "rf22b-native-predicate-diagnostic-cache-preservation-v1",
+  "stable_r1_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7"
+}

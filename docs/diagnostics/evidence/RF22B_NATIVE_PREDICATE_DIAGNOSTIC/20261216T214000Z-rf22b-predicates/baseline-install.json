@@ -1,0 +1,8 @@
+{
+  "dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "head": "3bd268fe4f99acf99e946985d98dc522f55b2516",
+  "mode": "baseline",
+  "project_path": "<WORKSPACE>\\reports\\generated\\RF22B_NATIVE_PREDICATE_DIAGNOSTIC\\20261216T214000Z-rf22b-predicates\\baseline-project-v3\\godot",
+  "test_sha256": "44c61534aaba3fa28438305b7836639a808eea029b0bd336518220cb3bcaf2c2"
+}
