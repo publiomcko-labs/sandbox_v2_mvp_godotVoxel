@@ -12,6 +12,8 @@ import sys
 import zipfile
 from native import ENGINE, DLL, SCHEMA, digest, file_map, source_files, sha, require, write_json
 
+REPOSITORY = "publiomcko-labs/sandbox_v2_mvp_godotVoxel"
+
 # Retry only transport failures. Never retry a SHA/CRC/schema/identity mismatch.
 # Do not expose gh stderr (redirects can contain short-lived signed URLs).
 def gh(path):
@@ -38,8 +40,10 @@ def gh(path):
 def archive(artifact, run, revision, expected, conclusion=None, *, authenticated_container_bytes=None):
     require(str(artifact).isdigit() and str(run).isdigit(), "invalid artifact/run ID")
     require(len(expected) == 64 and all(c in "0123456789abcdef" for c in expected), "invalid archive digest")
-    repo = os.environ["GITHUB_REPOSITORY"]
-    require(repo.lower() == "publiomcko-labs/sandbox_v2_mvp_godotvoxel", "wrong repository")
+    # Local-first execution has no Actions identity. Bind directly to this
+    # repository unless GitHub Actions supplied the same verified repository.
+    repo = os.environ.get("GITHUB_REPOSITORY", REPOSITORY)
+    require(repo.lower() == REPOSITORY.lower(), "wrong repository")
     prefix = "/repos/" + repo + "/actions/"
     a = json.loads(gh(prefix + "artifacts/" + str(artifact)))
     w = json.loads(gh(prefix + "runs/" + str(run)))

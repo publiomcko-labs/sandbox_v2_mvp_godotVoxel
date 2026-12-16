@@ -1,0 +1,3363 @@
+{
+  "C_D_E": "NOT_AUTHORIZED",
+  "additional_focals": [
+    {
+      "compiler": "gcc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "tests/v3/test_rf_fix2_refinement.cpp": "057485b098ecee98db5febb1d923ee8f1a117010"
+      },
+      "fingerprint": "a8e40d2ec996f34a353821c48bf3361d6ae9f7017de248d88eeb9c8a838657d7",
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "gcc",
+      "dependencies": {
+        "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+        "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+        "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+        "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+        "native/src/fluids/g20_virtual_flow.hpp": "499544c76bd0f87680e8ed6c26344e678d7e15b7",
+        "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+        "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl2_basins.hpp": "3ed0f8945cc5679628f507c2b882310c45911997",
+        "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+        "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+        "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+        "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+        "tests/v3/test_g21_r7_retention_relay_focal.cpp": "cfc1d8e75dc96dc86cdaf3ccd2793f6a3f44f7d7"
+      },
+      "fingerprint": "bca94d31627dc3b48f34f4de8945d2e9a30cab49d66351b61aba57d415ca2c7c",
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "gcc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "scripts/ci-opt2/rf22a_focal.cpp": "26c2c6f242658f4f33f04b4b8dd644232ea5ecf1"
+      },
+      "fingerprint": "7b12b126df8566d350561ac85d74f2f860c93835b88a32a3466424fc813ea074",
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "gcc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "scripts/ci-opt2/rf22a_closure_focal.cpp": "ab48dbb358b00a314ca009695a93c8dbe06d260e"
+      },
+      "fingerprint": "a1bb272367bda8e1156539fb02f11f591db3def4202c574c7e8139d2b0110235",
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "msvc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "tests/v3/test_rf_fix2_refinement.cpp": "057485b098ecee98db5febb1d923ee8f1a117010"
+      },
+      "fingerprint": "eb2522b31ad9b946a65ae271e5525f89d3c888c8246fee92d720ccbe77d95a43",
+      "path": "tests/v3/test_rf_fix2_refinement.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "msvc",
+      "dependencies": {
+        "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+        "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+        "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+        "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+        "native/src/fluids/g20_virtual_flow.hpp": "499544c76bd0f87680e8ed6c26344e678d7e15b7",
+        "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+        "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl2_basins.hpp": "3ed0f8945cc5679628f507c2b882310c45911997",
+        "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+        "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+        "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+        "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+        "tests/v3/test_g21_r7_retention_relay_focal.cpp": "cfc1d8e75dc96dc86cdaf3ccd2793f6a3f44f7d7"
+      },
+      "fingerprint": "8f37fe2bb79892b481301f0c7fa9944386da6d2dee2bcce98e3d1dd57b8cd59d",
+      "path": "tests/v3/test_g21_r7_retention_relay_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "msvc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "scripts/ci-opt2/rf22a_focal.cpp": "26c2c6f242658f4f33f04b4b8dd644232ea5ecf1"
+      },
+      "fingerprint": "d4f0917d9cb5e4ca3f033041d47362adebee10eca1914ef805678d6fd9af57fe",
+      "path": "scripts/ci-opt2/rf22a_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    },
+    {
+      "compiler": "msvc",
+      "dependencies": {
+        "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+        "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+        "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+        "native/src/fluids/rpl1_motion.hpp": "605ecb358adcbc96cd640d47f1f79d3dab535cce",
+        "native/src/fluids/rpl3_temporal_retention.hpp": "9315767592f8dc74f00cc4a6a71c1f326472f992",
+        "scripts/ci-opt2/rf22a_closure_focal.cpp": "ab48dbb358b00a314ca009695a93c8dbe06d260e"
+      },
+      "fingerprint": "ce17ee53b7c563f2705ab53d5cf7c4d2fca5065ac0cafa038ee27e90d7db7b89",
+      "path": "scripts/ci-opt2/rf22a_closure_focal.cpp",
+      "status": "NOT_QUALIFIED",
+      "uncertain": []
+    }
+  ],
+  "attempt": 1,
+  "authorization": "8c6b0aa02c79a38988dd1a5a347fb9d4cb424ae6",
+  "benchmarks": "NOT_AUTHORIZED",
+  "blocked": [
+    {
+      "group": "capacity-differential",
+      "reason": "HOST_WIDE_BENCHMARK_EXCLUSION_NOT_QUALIFIED",
+      "test": "tests/v3/benchmark_g20_capacity.cpp"
+    },
+    {
+      "group": "integrated-differential",
+      "reason": "HOST_WIDE_BENCHMARK_EXCLUSION_NOT_QUALIFIED",
+      "test": "tests/v3/benchmark_g20_integrated.cpp"
+    }
+  ],
+  "covered_functional": 59,
+  "functional_required": 59,
+  "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+  "individual": [
+    {
+      "artifact": 16929862337,
+      "case": "causal-gcc:tests/v3/test_g21_micro_publication.cpp",
+      "execution_fingerprint": "ab9617b995402ded3ff2a464610b8291113239f265c0a48b3669f7dcae6dbddf",
+      "input_fingerprint": "2776f71012f899042dc31d17a622b16aa077f3f3b223493de6f535e002c54c45",
+      "job": 152900203091,
+      "log_sha256": "cda277bba598cfdc17a274e6d1c4db9c4a494cc2c2192486b26131caa5fb77f6",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929862337,
+      "case": "causal-gcc:tests/v3/test_g21_wet_route.cpp",
+      "execution_fingerprint": "e9b6d77cabde9490a3c2731cab9bfe7c81896d6f7ab39db2dcb953b8245bfe38",
+      "input_fingerprint": "35af9c75942278f5d04c1bbc5956f18aa03ee7dbff4fbab9678b6ac8a3e99063",
+      "job": 152900203091,
+      "log_sha256": "b05810d94fa61e0f37091b80e71800889415ccca6f138ebb2fa955dbf807fbe8",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929862337,
+      "case": "causal-gcc:tests/v3/test_g21_horizontal_frontier.cpp",
+      "execution_fingerprint": "edea25366ba0d50d2994fb4990ebf1dab6da52e43ab84e6a49e8a741b40bfc42",
+      "input_fingerprint": "81ce50aa6f8161548144c1955219e61161b84043bfaa2e984678ad39095d97a7",
+      "job": 152900203091,
+      "log_sha256": "fe2b537635b142d80683da252a22ae3a9cf74f480de28dd3e45e8ad24729b7de",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929862337,
+      "case": "causal-gcc:tests/v3/test_g21_local_priority.cpp",
+      "execution_fingerprint": "0f20d91ad52bcb9fd058b9b3841d659e714a54205aa11a85b22cb559946a4cf3",
+      "input_fingerprint": "f5ffc3b5eefffc0dba2b5099891df55474fdde2df588ac5dd461c024cfebb9e1",
+      "job": 152900203091,
+      "log_sha256": "6a5697d83e828797c32c0799f1db4eabc959747249c0ea10c5decf214994c4d8",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930261828,
+      "case": "causal-gcc:tests/v3/test_g21_negotiated_boundary.cpp",
+      "execution_fingerprint": "111e0700de9135842dbad39a75a5223cc8e116b2d3c52824868b7cb1ec60cf3a",
+      "input_fingerprint": "436d4112e6de6066cd88d4858fbc38f29452b6aaf4405e2f5fa0cc3f62e227b2",
+      "job": 152900203181,
+      "log_sha256": "94277c3afad0510d2343b24bbd02c3bf6e9fd7828eab1c0ed3108df840670ca6",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930261828,
+      "case": "causal-gcc:tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "execution_fingerprint": "4cdaa59ace0c09ef92fd171fcedf9ee2f46fa2cba1acca40144e42a58faa9b02",
+      "input_fingerprint": "415fd1a90969a2b1b9387933a6ba84a77dcdec2864ae3d99e751191f6fe8a5c6",
+      "job": 152900203181,
+      "log_sha256": "0616d81f308d835d8bfdf0bb0250eb4289adc39d4e8449193ee9105260b247fa",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930261828,
+      "case": "causal-gcc:tests/v3/test_g21_r7_internal_drop.cpp",
+      "execution_fingerprint": "e9e9143bb3977376c01c904ddc0cce0599dea752849070f140533cfec8dd8b1c",
+      "input_fingerprint": "2f771086f5e061c148cff8656531472c2190cf9652053568c169f466657f92b0",
+      "job": 152900203181,
+      "log_sha256": "5585fa29c2eb374764b06f0643f61091a31a057427ccd03b3cd71195b3fc0db9",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930261828,
+      "case": "causal-gcc:tests/v3/test_g21_r7_c2_formation.cpp",
+      "execution_fingerprint": "5567074175aaf2a5f57af5d16856bc9cf6917ddce5aa3276e4db54ad85594e7e",
+      "input_fingerprint": "3657d99e30625248b88d48cc2dc9ac6187e7beabf467e8000122b5a46eee23a9",
+      "job": 152900203181,
+      "log_sha256": "ca9e07dd4297339123174d25f4fe74a47effa72ac5abdb2c17882c326cc910c5",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930730887,
+      "case": "causal-msvc:tests/v3/test_g21_micro_publication.cpp",
+      "execution_fingerprint": "06e1a3803284c39f9468f585e0b074e0de4948b1ca0d3c975d192d6c63ce1567",
+      "input_fingerprint": "331dcf0ea4cbc4cd8f982f26d694ed1327cd0245ccf45953671944ba70788e3b",
+      "job": 152900203071,
+      "log_sha256": "18ff8eb864a2043695b6cc04db46c1f3e78f5a8410ef880c36058baa8a7b9638",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930730887,
+      "case": "causal-msvc:tests/v3/test_g21_wet_route.cpp",
+      "execution_fingerprint": "cec53b6f554afe4263c6efc794797f44bf5b66746fae5c6bf5dc9d42afe4f3bd",
+      "input_fingerprint": "dc27ac6dd27b412d6840a85c0d1005e9366ccf7cdc2ce5584d638594617a40c1",
+      "job": 152900203071,
+      "log_sha256": "f4bf8edaa1577c7a52a373c3f5fe13b4262fba4d32c951769cdc37056dd2c89d",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930730887,
+      "case": "causal-msvc:tests/v3/test_g21_horizontal_frontier.cpp",
+      "execution_fingerprint": "874f82443b6a21e0f94d2b9a0770d74c61470207de117c37e899f68fa52c6669",
+      "input_fingerprint": "7c6da60d1134b5a303e1187944466f80d361d498e5e98fdcc1276c1ee927c6b1",
+      "job": 152900203071,
+      "log_sha256": "732bfc26bc26df7011c3f7902ac49f42d4f7b71aa87a327db632b43ce2ac1581",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930730887,
+      "case": "causal-msvc:tests/v3/test_g21_local_priority.cpp",
+      "execution_fingerprint": "2c5a07741d1ee3e5ff506c01b6dafb9859fad2023e985ef8ad91a0f96d9a8c8f",
+      "input_fingerprint": "bc4b357ca4ef6f9d22e41705f2054639692d163752c48a9899f17acdfb8b3322",
+      "job": 152900203071,
+      "log_sha256": "70de522531575c633b7d05f66c59060a73a39cfc1ad5cd182649f23e4977a7e1",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929098101,
+      "case": "causal-msvc:tests/v3/test_g21_negotiated_boundary.cpp",
+      "execution_fingerprint": "822b0b61831b8c524cc54cc80d34f2aa755724185ebc6a2af284504a5e0b8ca9",
+      "input_fingerprint": "0c3d87404a4adf3a752b0315455741b5ed2d10ecdfcd9a799d8bb83fb21c8baa",
+      "job": 152900203100,
+      "log_sha256": "8d1649c4c446b26e34cdf8127b189883076a6314532485df7acb5150ff5fcb59",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929098101,
+      "case": "causal-msvc:tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "execution_fingerprint": "74f08806fcf937c9f84d8a628fda8b7fbe3036e19fb172c2e585fe26ea73f72a",
+      "input_fingerprint": "426a9c299e2d3d94d2de61f63b0288ff01da1c96d271abfc03dda3031bbcc121",
+      "job": 152900203100,
+      "log_sha256": "4312bf545f2566e914da264eee32f49b879fdbf72c3495c5be3ffbde6d29582a",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929098101,
+      "case": "causal-msvc:tests/v3/test_g21_r7_internal_drop.cpp",
+      "execution_fingerprint": "6e4da7d805be065190928a3dc248102fd8590be0555fa185066a15218ad7a470",
+      "input_fingerprint": "67ceb8e41a72d8bde8d5ab8a5fa7bc257592fb92f95df8300937c90c842fbcd0",
+      "job": 152900203100,
+      "log_sha256": "e73408c12487c97205f2e590b0c939a96589d5b1f4bd9e0c5a9b5eceab62e698",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929098101,
+      "case": "causal-msvc:tests/v3/test_g21_r7_c2_formation.cpp",
+      "execution_fingerprint": "a2e1881433c075681f43629c206b5c14db6975226d1226e41ff00c1e4328bb9e",
+      "input_fingerprint": "771b6561a6af9e8c6402d7ea53fdfb190a9f4322aa5a701598d73a92c904294f",
+      "job": 152900203100,
+      "log_sha256": "834cd345a5fd7181bed6c388b148c96e6c5ff64b0e1897b970b025b360413221",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932000375,
+      "case": "gcc:tests/v3/test_g21_relay.cpp",
+      "execution_fingerprint": "5cbbcf468538a29dd5f4cd6e14f46d0f626dc55b07ea5a940e35304cb2217f64",
+      "input_fingerprint": "694a6c81907460c2b6027612a2b190795dab819c5777e4e69158b05d777981cf",
+      "job": 152912186175,
+      "log_sha256": "e9440b7a10a7f72e2895f12bc2f7a17672ff943440543534768af06cfd0528c7",
+      "status": "PASS"
+    },
+    {
+      "case": "gcc:tests/v3/test_rpl0_core.cpp",
+      "evidence": {
+        "artifact": 16778325989,
+        "case": "gcc:tests/v3/test_rpl0_core.cpp",
+        "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "ucrt64-gcc",
+          "dependencies": {
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+            "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+            "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719"
+          },
+          "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_rpl0_core.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151794113361,
+        "log_sha256": "ed8d22f515828e00562231dd57c9d0e2cc67662aca9e65ac296f09e4ddb0527d",
+        "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+        "result": "PASS",
+        "run": 49325341233,
+        "toolchain": {
+          "artifact": 16776924083,
+          "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+          "duration_s": 46.062,
+          "files": {
+            "as": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+              "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+            },
+            "cc1plus": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+              "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+            },
+            "collect2": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+              "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+            },
+            "g++": {
+              "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+              "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+            },
+            "ld": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+              "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+            },
+            "libgcc.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+              "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+            },
+            "libgcc_s_seh-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+              "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+            },
+            "libstdc++-6.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+              "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+            },
+            "libstdc++.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+              "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+            },
+            "libwinpthread-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+              "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+            },
+            "objdump": {
+              "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+              "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+            }
+          },
+          "packages": {
+            "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+            "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+            "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+            "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+            "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+            "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+            "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+            "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+            "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+            "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+          },
+          "root": "C:\\msys64",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "version": "16.2.0"
+        }
+      },
+      "input_fingerprint": "6c7b98b9f686150a7cc3b2f7ab22faf518176cac65ed23ff0a5cd0d1ae018f40",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16932000375,
+      "case": "gcc:tests/v3/test_rpl1_motion.cpp",
+      "execution_fingerprint": "335ce3fb27e13dd4febb3cf558410367afd10977992baeb559d7abd708bcba62",
+      "input_fingerprint": "aac46541940cbcc42259bf6780d893e08fc764afe4dfc3db655a74d1c49e8567",
+      "job": 152912186175,
+      "log_sha256": "86a4e291a3bf1b40883f83e5f3555d6a1eaefa748709fd94c2fcd9a2ee8f6b15",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932000375,
+      "case": "gcc:tests/v3/test_rpl2_basins.cpp",
+      "execution_fingerprint": "b6fad2f4f8e819590b91743740f3649028a7b52259988368dae501a38191470e",
+      "input_fingerprint": "0622ebb788695003f10fb13bcae6e40cde8a3a877b428ef71e8dabf3f3df5327",
+      "job": 152912186175,
+      "log_sha256": "0a64d052ea76d407143f21b125039cbd22019d128738c25c2cb08c1b8f840526",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932000375,
+      "case": "gcc:tests/v3/test_g20_capacity_runtime.cpp",
+      "execution_fingerprint": "a415a0a3a45ced67840d306d4eb17af3e353a7c1a8b307b292371fcfc135f94f",
+      "input_fingerprint": "732f70df365b43cb0b5ad9e9f6ed9eb8616ef3dd7cca15d1ca0b4a0131454e65",
+      "job": 152912186175,
+      "log_sha256": "c76d0f7d4dcf4de95198dfe2c7b11cd9b816d0b7b4f8a3971f42fdef62b80a03",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929379056,
+      "case": "gcc:tests/v3/test_g20_contact.cpp",
+      "execution_fingerprint": "e3b45233af95653610dae9331b5c46fba2fbed9d13c337f47aabf6758dec9020",
+      "input_fingerprint": "9ab0051c421ef2343b882b044f29d703e84373ebf81d984bb77b5df51faa7f70",
+      "job": 152912186050,
+      "log_sha256": "49709e648449e6e77fa728b18ce17032df1f7cd0645e167a3f34a48b688012e3",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929379056,
+      "case": "gcc:tests/v3/test_g20_cut_geometry.cpp",
+      "execution_fingerprint": "29f307779122b258fb325283235c31c100aeeaeb2f0077233923c49b6c0427d6",
+      "input_fingerprint": "4e02153f7838c0af684d1803abdf56749b6f8bb1ae551196a2aa54f6001842cc",
+      "job": 152912186050,
+      "log_sha256": "4525eec657b35db647794902aeb099d688a442d26a77733503eb77c9df8de7df",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929379056,
+      "case": "gcc:tests/v3/test_g20_multiple_mouths.cpp",
+      "execution_fingerprint": "ab545aa4be9f71d080e92fe9067798d086e314ded1baa48b7a3abf121111e2d6",
+      "input_fingerprint": "25398abb68b15199aaa8500703887ac1b22455ed0274f80d97835c104964f908",
+      "job": 152912186050,
+      "log_sha256": "fca828f72f5a324f072d7036c3244b4b4fd17c52dbee301cf4f2bbb539dae45d",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16929379056,
+      "case": "gcc:tests/v3/test_g20_partition_runtime.cpp",
+      "execution_fingerprint": "c141535a72c4ae66c2604ffa115463bd1f08b01e967a428ca44293fbb53b1d31",
+      "input_fingerprint": "cd08f921340610f86effa68c2cf29210246c5cb5bc056aea4d04b6d37bd1d9b0",
+      "job": 152912186050,
+      "log_sha256": "3a62ad342a3c5ade4570969849e3db12a0986625bf866fae918427bbe6272151",
+      "status": "PASS"
+    },
+    {
+      "case": "gcc:tests/v3/test_g20_vertical_search.cpp",
+      "evidence": {
+        "case": "gcc:tests/v3/test_g20_vertical_search.cpp",
+        "disposition": "AUTHENTICATED_ORIGINAL_LEGACY_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "ucrt64-gcc",
+          "dependencies": {
+            "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+            "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0"
+          },
+          "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_g20_vertical_search.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151574147830,
+        "log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+        "marker": "G20_2_VERTICAL_POLICY_PASS shallow=6:7 high=520:521 max_step=100",
+        "producer": "068bb5d55dd29fe7489de0c6dfa09ffe4ada1714",
+        "result": "PASS",
+        "run": 49262792503,
+        "toolchain": {
+          "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+          "gcc": "16.2.0-7",
+          "job_log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+          "kind": "ORIGINAL_JOB_LOG_PACKAGE",
+          "target": "UCRT64"
+        }
+      },
+      "input_fingerprint": "ce7ccf0c46c100b5f9681449d110a1249aaffa5ba15702b3bf666c23f285bcde",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16930248975,
+      "case": "gcc:tests/v3/test_g20_virtual_flow.cpp",
+      "execution_fingerprint": "06dcaf5a1ab471332fb59df365bd9055b97b1b4bef9e484d97bb8cd7ea6d3e8f",
+      "input_fingerprint": "e3ab14d46ff2190975a52093d6f2d5b869ca421d20bf587438b5d0f6bab51713",
+      "job": 152912186088,
+      "log_sha256": "d7aedf84de8c704fcb2751694f6c13ea26ce8ee660a966d1ef80486d43883f3e",
+      "status": "PASS"
+    },
+    {
+      "case": "gcc:tests/v3/test_g20_halo_demand.cpp",
+      "evidence": {
+        "artifact": 16778325989,
+        "case": "gcc:tests/v3/test_g20_halo_demand.cpp",
+        "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "ucrt64-gcc",
+          "dependencies": {
+            "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5"
+          },
+          "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_g20_halo_demand.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151794113361,
+        "log_sha256": "74456e7858fb815793eb8eff2e3a1e04451c5f5e84dfac7c3dfb0818afb64480",
+        "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+        "result": "PASS",
+        "run": 49325341233,
+        "toolchain": {
+          "artifact": 16776924083,
+          "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+          "duration_s": 46.062,
+          "files": {
+            "as": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+              "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+            },
+            "cc1plus": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+              "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+            },
+            "collect2": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+              "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+            },
+            "g++": {
+              "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+              "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+            },
+            "ld": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+              "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+            },
+            "libgcc.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+              "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+            },
+            "libgcc_s_seh-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+              "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+            },
+            "libstdc++-6.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+              "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+            },
+            "libstdc++.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+              "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+            },
+            "libwinpthread-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+              "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+            },
+            "objdump": {
+              "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+              "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+            }
+          },
+          "packages": {
+            "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+            "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+            "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+            "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+            "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+            "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+            "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+            "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+            "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+            "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+          },
+          "root": "C:\\msys64",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "version": "16.2.0"
+        }
+      },
+      "input_fingerprint": "9290262c8b9f0976ad88f1714f83ded4b1fef228f41bd6fa762e7b179766198e",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16930248975,
+      "case": "gcc:tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "execution_fingerprint": "f0475cfc46dc5276b9d5e5bfaf8bb1939c551db4b2957f9907e93230fc11c12f",
+      "input_fingerprint": "e134ed611091580ceeb356abfe5705a266cbac2bbef578df9d4f375f2f2a8dfa",
+      "job": 152912186088,
+      "log_sha256": "4ca3e54133c91283284531914f937427cbe5bc9a23e8177ec2cd3ddfbb0dd133",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930248975,
+      "case": "gcc:tests/v3/test_rpl3_merge_split.cpp",
+      "execution_fingerprint": "ff4449f5d469c66ad9599c317c24d3d8eb70d0f659e0363366e10c5f6c6aa21d",
+      "input_fingerprint": "35d90272cb29a5a1e26bbd63c1821dd995cda5e64ef47cd3c15c2f7e97fdbd68",
+      "job": 152912186088,
+      "log_sha256": "c3749f55f0effb2c4ba724e5734b54a584a3cb32b0bf1a67c675024a9236f08e",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930248975,
+      "case": "gcc:tests/v3/test_rpl3_r14_coalesce.cpp",
+      "execution_fingerprint": "408cd5bf24423fa24eccda67f0414b8c35b29affbf613be857cc780c6a93f84b",
+      "input_fingerprint": "c27813a3fb68e2a614c447a038e8adcb5c706b593c91ff19abbac52ca7ed71d8",
+      "job": 152912186088,
+      "log_sha256": "1a878b2454980401aec710068c1dd929cb8c6d4d1f96cb1635e24903b429cd7e",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931112503,
+      "case": "gcc:tests/v3/test_rpl3_cold.cpp",
+      "execution_fingerprint": "e10a595555c9fea5401893bef5889b206d8de23a6e0351b772d3fa7fd63116da",
+      "input_fingerprint": "cbb00b9136ca51ddff83d27482be2a64032e04ad133f9ab30836b77fd4a0b2ec",
+      "job": 152912186183,
+      "log_sha256": "2ea3b63ccbbca44be5b116c86a23fbc83bb8cd16831f2892c65c1b3b4fa241df",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931112503,
+      "case": "gcc:tests/v3/test_rpl3_edit.cpp",
+      "execution_fingerprint": "12889823f420679fd8e4e96de5ef5fa2758f0cc7e873d27237c7f38d2dc4fccb",
+      "input_fingerprint": "59219133e4bc5a752073f5ddb6110d4f1da0aa579e88adf480b3b214659189d5",
+      "job": 152912186183,
+      "log_sha256": "c9c8a20f73aa3bc745ecadf2121ae70feca89ce0e8b608c50e3c2fe4267efeae",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931112503,
+      "case": "gcc:tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "execution_fingerprint": "307efee772ce386b10922219b416e3206f28d06fb0db98bf74a97010102d3d2e",
+      "input_fingerprint": "d27987fff24d9c6581f3e942e601192afafdc6e657ba83e724cf119db003744b",
+      "job": 152912186183,
+      "log_sha256": "3b1b1576858bb58c33d954e29c173a31aa854eaafd95ddf8cb16bc09b13d24ba",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931112503,
+      "case": "gcc:tests/v3/test_rpl3_r14_incremental.cpp",
+      "execution_fingerprint": "6cde693f52768b95fb63c74ac08aa7b3ca307e01e1fd88fdc3bd4c420dd7a1f8",
+      "input_fingerprint": "55ffd7789e16557e05975fed52414a2f695ac485795f428e70d1191e28631f1e",
+      "job": 152912186183,
+      "log_sha256": "639d4df99e12d4ed82b66ce0607f3cdcd81ac522c7309ab10324128dc9fc3cbf",
+      "status": "PASS"
+    },
+    {
+      "case": "gcc:tests/v3/test_rpl3_r14.cpp",
+      "evidence": {
+        "artifact": 16778325989,
+        "case": "gcc:tests/v3/test_rpl3_r14.cpp",
+        "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "ucrt64-gcc",
+          "dependencies": {
+            "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+            "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+            "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+            "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+            "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194"
+          },
+          "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_rpl3_r14.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151794113361,
+        "log_sha256": "1de25e93b759ec835e0a6f0e683227f3621bfc452f1a9fcae208a5524387af16",
+        "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+        "result": "PASS",
+        "run": 49325341233,
+        "toolchain": {
+          "artifact": 16776924083,
+          "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+          "duration_s": 46.062,
+          "files": {
+            "as": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+              "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+            },
+            "cc1plus": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+              "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+            },
+            "collect2": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+              "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+            },
+            "g++": {
+              "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+              "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+            },
+            "ld": {
+              "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+              "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+            },
+            "libgcc.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+              "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+            },
+            "libgcc_s_seh-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+              "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+            },
+            "libstdc++-6.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+              "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+            },
+            "libstdc++.a": {
+              "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+              "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+            },
+            "libwinpthread-1.dll": {
+              "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+              "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+            },
+            "objdump": {
+              "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+              "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+            }
+          },
+          "packages": {
+            "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+            "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+            "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+            "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+            "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+            "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+            "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+            "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+            "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+            "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+            "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+            "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+          },
+          "root": "C:\\msys64",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "version": "16.2.0"
+        }
+      },
+      "input_fingerprint": "a1e753577089fae4141adbd1e4ed333a6be348e39894ba2b6d028c6b1aa1e254",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16931093708,
+      "case": "msvc:tests/v3/test_g21_relay.cpp",
+      "execution_fingerprint": "f136f6ea4295b44871d81b917d4cc03f13543cd7398c87c21642e7b6279f4e00",
+      "input_fingerprint": "be120becc971ade9c0f645f2cb68068ba86ab5012936902bd7c55d9621f365e4",
+      "job": 152912186089,
+      "log_sha256": "d466415f2edc5673754c9f7d19cc279347a12e46862fa4f70749d239d9b378fe",
+      "status": "PASS"
+    },
+    {
+      "case": "msvc:tests/v3/test_rpl0_core.cpp",
+      "evidence": {
+        "artifact": 16775558431,
+        "case": "msvc:tests/v3/test_rpl0_core.cpp",
+        "digest": "sha256:4e06e427bfc024c6106624d988819cd620dddc6230cd7075bf87e213abab4c5d",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "msvc",
+          "dependencies": {
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+            "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+            "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719"
+          },
+          "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_rpl0_core.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151794113545,
+        "log_sha256": "0b8f6370b1ec1c9a3e63af04d47fea0f378761e2aaf93588f36fd430042ea8bd",
+        "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+        "result": "PASS",
+        "run": 49325341233,
+        "toolchain": {
+          "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+          "job_log_sha256": "d4dfd4fa0911530517fd969d0c3fbd2fb5873377e10ec79956b20b85ef8ff878",
+          "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+          "sdk": [
+            "10.0.26100.0"
+          ],
+          "vc": [
+            "14.44.35207"
+          ]
+        }
+      },
+      "input_fingerprint": "1576004823a68d2f32912b3e523322dce4708c42ab0fe1160ae1ad4e757302a8",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16931093708,
+      "case": "msvc:tests/v3/test_rpl1_motion.cpp",
+      "execution_fingerprint": "64cf4d0c83adcf02b33a7c42598c99a88b972511d76f7e6195b5664fc8e91644",
+      "input_fingerprint": "c7f7a19551ac1621122685842ce7137da81839d2564169e423a4499a1d002783",
+      "job": 152912186089,
+      "log_sha256": "b9c1a01fe2d830c8146c9699913ced4b5555b0cbd2021cf9a1b8d7124b0e96e7",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931093708,
+      "case": "msvc:tests/v3/test_rpl2_basins.cpp",
+      "execution_fingerprint": "822fce958b9843a6ab1c6c3045681abb242118fbb499f5232f44f9f74f2d743e",
+      "input_fingerprint": "e9de671b35044367be104dd81b391b66e1e7cc2e8bd3bcb790f10c00af32741c",
+      "job": 152912186089,
+      "log_sha256": "2ec04ff91d49023e9547c4673188f645444bcff101817831da31fb944f46b1e2",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16931093708,
+      "case": "msvc:tests/v3/test_g20_capacity_runtime.cpp",
+      "execution_fingerprint": "9a6f5bbd4a9665f0bb87d36406ad496db7bd9c39e8cc038e23952480cf73ad60",
+      "input_fingerprint": "4fb3e8259c6296d09d70b65137a4c9f5719c6d957b2aa901c0e0a9f89349076d",
+      "job": 152912186089,
+      "log_sha256": "a1819a5a79835593f1254114616d9b023decc0b98c6de8b76c975615782441fe",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932695592,
+      "case": "msvc:tests/v3/test_g20_contact.cpp",
+      "execution_fingerprint": "3eab4174e7ad42da1419b4fcb2a1ea270978492ccf7cf285291d1515ef81cc31",
+      "input_fingerprint": "9dffa25c82f40488debde92bc524fd3148957345fc094105340c5c4eafed130c",
+      "job": 152912185981,
+      "log_sha256": "bcec3f8ab5696ad532ac00a3fbb0797d74e9e7180edca3aed8e39fb251f79e7e",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932695592,
+      "case": "msvc:tests/v3/test_g20_cut_geometry.cpp",
+      "execution_fingerprint": "c3781e55a278f20cf672e1d3d968b9edfe804bacfaca65892b3f46a7a75a698c",
+      "input_fingerprint": "2b2faf902a4b7f3f105f542d6641459f9c740c847ccaeb93bba8023d8f00669d",
+      "job": 152912185981,
+      "log_sha256": "a68f086f6247a7ba420149022c536e5426bbfa07309be61858b79dfd1a92102b",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932695592,
+      "case": "msvc:tests/v3/test_g20_multiple_mouths.cpp",
+      "execution_fingerprint": "906967355863f94f8a4216546d782adf2c2000226d70805030b5df1731b7209b",
+      "input_fingerprint": "926cd917221f2cc60f3bccf3223246c7a07aed88640078c9a1661f43988ac93c",
+      "job": 152912185981,
+      "log_sha256": "0d4d7bdfbdb2dc5eeb72c08a813a9c7a8ca3b32b5094b7fd3e80494c35f3e1ec",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932695592,
+      "case": "msvc:tests/v3/test_g20_partition_runtime.cpp",
+      "execution_fingerprint": "09a5d483dbf8d0c9286b9d2abe66c86d4cdc37e9253e5800a6d121cae7de1f01",
+      "input_fingerprint": "905d35c73929f4024b7948cf540100da5165fa21fee75cf2a163938cda69f630",
+      "job": 152912185981,
+      "log_sha256": "7b6f395c759a1649ec20c15df3598baa0c99e35de5d2bf3acea5757b609705ec",
+      "status": "PASS"
+    },
+    {
+      "case": "msvc:tests/v3/test_g20_vertical_search.cpp",
+      "evidence": {
+        "case": "msvc:tests/v3/test_g20_vertical_search.cpp",
+        "disposition": "AUTHENTICATED_ORIGINAL_LEGACY_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "msvc",
+          "dependencies": {
+            "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+            "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0"
+          },
+          "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_g20_vertical_search.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151574147881,
+        "log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+        "marker": "G20_2_VERTICAL_POLICY_PASS shallow=6:7 high=520:521 max_step=100",
+        "producer": "068bb5d55dd29fe7489de0c6dfa09ffe4ada1714",
+        "result": "PASS",
+        "run": 49262792503,
+        "toolchain": {
+          "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+          "job_log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+          "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+          "sdk": [
+            "10.0.26100.0"
+          ],
+          "vc": [
+            "14.44.35207"
+          ]
+        }
+      },
+      "input_fingerprint": "9104ff8fd5c473c95e8fdef528be6249597e47d4bcc71ab7df15baae0561c113",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16930219505,
+      "case": "msvc:tests/v3/test_g20_virtual_flow.cpp",
+      "execution_fingerprint": "5cc8be17d07d768a447d58c9adb7aca8ac1502c53c562a8651ef9f33c2eab7f3",
+      "input_fingerprint": "9306606afdb60d76fb85b7d1ee5d60cf503534c5067f4aad5e27209b6c0e4d9c",
+      "job": 152912185970,
+      "log_sha256": "1a477ba1703c00566d3ec9f64a5218961715cfd5444fb4851efb28131ebf87fd",
+      "status": "PASS"
+    },
+    {
+      "case": "msvc:tests/v3/test_g20_halo_demand.cpp",
+      "evidence": {
+        "artifact": 16788299249,
+        "case": "msvc:tests/v3/test_g20_halo_demand.cpp",
+        "digest": "sha256:93099de69315a4959a9529220d5b08a3a80039477046ec11c395102236500f4a",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "msvc",
+          "dependencies": {
+            "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5"
+          },
+          "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_g20_halo_demand.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151854398974,
+        "log_sha256": "184ce74f77c4f34241ee842057b693b41cd97518f094691fb3e88099f730f364",
+        "producer": "bd469f858ab567b29e95d635b54717c7bc16ff8f",
+        "result": "PASS",
+        "run": 49345677096,
+        "toolchain": {
+          "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+          "job_log_sha256": "d2e26fc2506c90b00a2e7138bd052a2cbaac432a1bc9bb3f70be142d87104a4d",
+          "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+          "sdk": [
+            "10.0.26100.0"
+          ],
+          "vc": [
+            "14.44.35207"
+          ]
+        }
+      },
+      "input_fingerprint": "fe3bc8c6d8e6f4893557696ce920210d0fe61adda9d5db869184c159f04f78ca",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16930219505,
+      "case": "msvc:tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "execution_fingerprint": "13a2dd7db888b4c0bc5937a01a10a270577c22ac4a10d73e8b67e51b083bb930",
+      "input_fingerprint": "91ce624a147c9ed833179142c4ec9cfa5a0dd60fceef53149a8a84c9486c63b6",
+      "job": 152912185970,
+      "log_sha256": "37558ffb2c39772ed45fedca326b43471abde4a1bdc43cdb16f8e0d858c74eff",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930219505,
+      "case": "msvc:tests/v3/test_rpl3_merge_split.cpp",
+      "execution_fingerprint": "d1c01fb70202664502d7a4742d014534e3259a39bf7b6d9eb10ebedd11f3192d",
+      "input_fingerprint": "3405968d684965018a9e57e31a6f0989a52e753c6f566c298a023590b1011c92",
+      "job": 152912185970,
+      "log_sha256": "83eb073297075f6cdbce18c09591ce1f92370a62b3a721f9b45fb541b198998b",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16930219505,
+      "case": "msvc:tests/v3/test_rpl3_r14_coalesce.cpp",
+      "execution_fingerprint": "e3b4aacc60c7449ff7a4b653fa88e53d329be15d79e05a591e3f6e34358c0f9b",
+      "input_fingerprint": "838a37ee88964b8be696e885ad1026c1d4205719805c0779d800671e1a5db9ab",
+      "job": 152912185970,
+      "log_sha256": "703912c8f286167ff624e45e52950d0fcc1676b63531c65d93f3bfc1c890f36f",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932940226,
+      "case": "msvc:tests/v3/test_rpl3_cold.cpp",
+      "execution_fingerprint": "758920cc795cfab32f8bd51cb7497e5ca57614699b8d839688366e3ef8dc3b0d",
+      "input_fingerprint": "4ec83df75373c81422632cd31c866272a0a6538c52e4664415d60a49a6540326",
+      "job": 152912185976,
+      "log_sha256": "76c820c3784d4f316869518cb530a355867987991e8d676692dafdbf805451d9",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932940226,
+      "case": "msvc:tests/v3/test_rpl3_edit.cpp",
+      "execution_fingerprint": "5358f1cec7223cabad3232f2df780193ba749673fd48f54575f6071db4c13293",
+      "input_fingerprint": "6c2b91423bf4eed18dffe474528b2898265cc29f9d6969f5292f34fe8fbad608",
+      "job": 152912185976,
+      "log_sha256": "4e5b6eaeb8330d6bfdb766d854aeb8c5cbdf8a56b5c9bd9878d0e2745091097c",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932940226,
+      "case": "msvc:tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "execution_fingerprint": "b096b7b72e78bc225ddf3f32dc16331c77b8ea89597e6412230e0d0c720befb0",
+      "input_fingerprint": "ce43665c748c917b96be1d863393ec1bde4026b2484f693d27b19df98d9f7dd8",
+      "job": 152912185976,
+      "log_sha256": "322342898dff738f1f3be52d6355233c0b98f6502ea7c4431024030d8e6b4fbc",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16932940226,
+      "case": "msvc:tests/v3/test_rpl3_r14_incremental.cpp",
+      "execution_fingerprint": "f160bb2fc015234f72b951b6a20310c57d8c025837aa4bb7ce5cf1fa171c0186",
+      "input_fingerprint": "e17d60e98a96648f2be450a5bf15342f853009ff1121d998fd5817463f24372b",
+      "job": 152912185976,
+      "log_sha256": "93b96cd583f03d766f468ec568b11ad2a979e30bd93b06330bd904356b9a3151",
+      "status": "PASS"
+    },
+    {
+      "case": "msvc:tests/v3/test_rpl3_r14.cpp",
+      "evidence": {
+        "artifact": 16788299249,
+        "case": "msvc:tests/v3/test_rpl3_r14.cpp",
+        "digest": "sha256:93099de69315a4959a9529220d5b08a3a80039477046ec11c395102236500f4a",
+        "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+        "identity": {
+          "baselines": [],
+          "compiler": "msvc",
+          "dependencies": {
+            "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+            "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+            "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+            "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+            "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+            "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+            "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+            "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194"
+          },
+          "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+          "protocol": "compile and run; exit zero",
+          "schema": 1,
+          "test": "tests/v3/test_rpl3_r14.cpp",
+          "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+        },
+        "job": 151854398974,
+        "log_sha256": "ef4714ecdc9618d5e1e9ac05a37ce7c6fc9344aafa3cc74cac08c1a46b37cb2d",
+        "producer": "bd469f858ab567b29e95d635b54717c7bc16ff8f",
+        "result": "PASS",
+        "run": 49345677096,
+        "toolchain": {
+          "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+          "job_log_sha256": "d2e26fc2506c90b00a2e7138bd052a2cbaac432a1bc9bb3f70be142d87104a4d",
+          "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+          "sdk": [
+            "10.0.26100.0"
+          ],
+          "vc": [
+            "14.44.35207"
+          ]
+        }
+      },
+      "input_fingerprint": "51656533cab418926a547c0465ee6eb8b7483c1a4b1cba77542a06f16d28f485",
+      "status": "AUTHENTICATED_HISTORICAL_PASS"
+    },
+    {
+      "artifact": 16932486475,
+      "case": "previous-support:tests/v3/test_rpl1_motion.cpp",
+      "execution_fingerprint": "04e48a4b9259ab8a2d337833e6eaf1d15a3729313bfb70475e26a5cc00473e0b",
+      "input_fingerprint": "5dd74672dea8df161d2025bac50616d920bbea107f6332d1ab9ef6b4c7c45690",
+      "job": 152912186075,
+      "log_sha256": "27df5e209921ffbc9ac1facf6fc49128d279dd7f377af31530ed5176304c8684",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16928739121,
+      "case": "real-limit-gcc:tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "execution_fingerprint": "1648813851d9c751e0de07fe29c783d3dbf2260e07ee7c9522abe31b299e8633",
+      "input_fingerprint": "06ccbb8cd4d53bb97a6a89f8364e37a19825e3c1b6dfa5051741bf86c7f58518",
+      "job": 152900202925,
+      "log_sha256": "098cd25cc65e6e45b7cd9688a214122a4170eb99d3347e36f69698ddf4f150c6",
+      "status": "PASS"
+    },
+    {
+      "artifact": 16927424706,
+      "case": "real-limit-msvc:tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "execution_fingerprint": "e4af9f82123757edd62b143d466b18035fe707eedeef5293ef717a5eb5016774",
+      "input_fingerprint": "dfa3a5865cca905294abf82b41ffe93bbf5b86d2451ebe8c8d22534dc7ccb4e2",
+      "job": 152900202917,
+      "log_sha256": "ff64ca38afb14bf988492f1244a472a6eb5c530db4d656698d21c6390377ca68",
+      "status": "PASS"
+    }
+  ],
+  "integrated_C_D": "TRANSFERRED_NOT_PASSED",
+  "missing": [
+    {
+      "error": "extra source drift",
+      "extra": "gcc"
+    },
+    {
+      "error": "extra source drift",
+      "extra": "msvc"
+    }
+  ],
+  "native": "NOT_AUTHORIZED",
+  "new_receipts": [
+    {
+      "artifact": 16929862337,
+      "cases": [
+        {
+          "case": "causal-gcc:tests/v3/test_g21_micro_publication.cpp",
+          "duration_s": 678.531,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "ab9617b995402ded3ff2a464610b8291113239f265c0a48b3669f7dcae6dbddf",
+          "log_sha256": "cda277bba598cfdc17a274e6d1c4db9c4a494cc2c2192486b26131caa5fb77f6",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_wet_route.cpp",
+          "duration_s": 7.172,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e9b6d77cabde9490a3c2731cab9bfe7c81896d6f7ab39db2dcb953b8245bfe38",
+          "log_sha256": "b05810d94fa61e0f37091b80e71800889415ccca6f138ebb2fa955dbf807fbe8",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_horizontal_frontier.cpp",
+          "duration_s": 86.219,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "edea25366ba0d50d2994fb4990ebf1dab6da52e43ab84e6a49e8a741b40bfc42",
+          "log_sha256": "fe2b537635b142d80683da252a22ae3a9cf74f480de28dd3e45e8ad24729b7de",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_local_priority.cpp",
+          "duration_s": 22.296,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "0f20d91ad52bcb9fd058b9b3841d659e714a54205aa11a85b22cb559946a4cf3",
+          "log_sha256": "6a5697d83e828797c32c0799f1db4eabc959747249c0ea10c5decf214994c4d8",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:faa06e8e66e2dab6a7517ba0f8e96c9ea45337de2c4823773357ddc7c63fbdb2",
+      "job": 152900203091,
+      "monitor": {
+        "artifact": 16929223390,
+        "digest": "sha256:6644f8df47ef56a384f583ce11b36b5e77b6d52a64cde7f43e61bca82f0883b2",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 causal-gcc-local-1",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30030077952,
+          "peak_memory_load_pct": 56,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-02",
+          "samples": 267
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-02",
+      "toolchain": {
+        "artifact": 16929837360,
+        "digest": "sha256:ff3c77088f719cce37506d08a8b2673e5277155097a672c5787e8accb570742a",
+        "duration_s": 11.688,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-02",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16930261828,
+      "cases": [
+        {
+          "case": "causal-gcc:tests/v3/test_g21_negotiated_boundary.cpp",
+          "duration_s": 93.984,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "111e0700de9135842dbad39a75a5223cc8e116b2d3c52824868b7cb1ec60cf3a",
+          "log_sha256": "94277c3afad0510d2343b24bbd02c3bf6e9fd7828eab1c0ed3108df840670ca6",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_r7_adaptive_emission.cpp",
+          "duration_s": 95.5,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "4cdaa59ace0c09ef92fd171fcedf9ee2f46fa2cba1acca40144e42a58faa9b02",
+          "log_sha256": "0616d81f308d835d8bfdf0bb0250eb4289adc39d4e8449193ee9105260b247fa",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_r7_internal_drop.cpp",
+          "duration_s": 31.484,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e9e9143bb3977376c01c904ddc0cce0599dea752849070f140533cfec8dd8b1c",
+          "log_sha256": "5585fa29c2eb374764b06f0643f61091a31a057427ccd03b3cd71195b3fc0db9",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-gcc:tests/v3/test_g21_r7_c2_formation.cpp",
+          "duration_s": 89.141,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "5567074175aaf2a5f57af5d16856bc9cf6917ddce5aa3276e4db54ad85594e7e",
+          "log_sha256": "ca9e07dd4297339123174d25f4fe74a47effa72ac5abdb2c17882c326cc910c5",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:e5275fd1da8a76a66b2486304f44b74feafcb4009ae1d55d76311e34154be7dc",
+      "job": 152900203181,
+      "monitor": {
+        "artifact": 16928952804,
+        "digest": "sha256:cdb9f510b761392f123b01c079a4f8139a69a6949b3c921b76a9561e9d706ae4",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 causal-gcc-local-2",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30016954368,
+          "peak_memory_load_pct": 56,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "samples": 108
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-03",
+      "toolchain": {
+        "artifact": 16929042615,
+        "digest": "sha256:5a94aa51a86eda15bd8005a45f171d808196c2035c5c61d4d0352148e47ffbb6",
+        "duration_s": 11.234,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-03",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16930730887,
+      "cases": [
+        {
+          "case": "causal-msvc:tests/v3/test_g21_micro_publication.cpp",
+          "duration_s": 231.703,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "06e1a3803284c39f9468f585e0b074e0de4948b1ca0d3c975d192d6c63ce1567",
+          "log_sha256": "18ff8eb864a2043695b6cc04db46c1f3e78f5a8410ef880c36058baa8a7b9638",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_wet_route.cpp",
+          "duration_s": 6.468,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "cec53b6f554afe4263c6efc794797f44bf5b66746fae5c6bf5dc9d42afe4f3bd",
+          "log_sha256": "f4bf8edaa1577c7a52a373c3f5fe13b4262fba4d32c951769cdc37056dd2c89d",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_horizontal_frontier.cpp",
+          "duration_s": 61.422,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "874f82443b6a21e0f94d2b9a0770d74c61470207de117c37e899f68fa52c6669",
+          "log_sha256": "732bfc26bc26df7011c3f7902ac49f42d4f7b71aa87a327db632b43ce2ac1581",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_local_priority.cpp",
+          "duration_s": 14.625,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "2c5a07741d1ee3e5ff506c01b6dafb9859fad2023e985ef8ad91a0f96d9a8c8f",
+          "log_sha256": "70de522531575c633b7d05f66c59060a73a39cfc1ad5cd182649f23e4977a7e1",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:3613bd3862042127d8491807a4da36c6e68d9e17c85000bd68623f2bfbf1b707",
+      "job": 152900203071,
+      "monitor": {
+        "artifact": 16930881803,
+        "digest": "sha256:f0a576242959c9c442381a8eb890aa90013bcda89678a0d2a77aca2c6c772a3a",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 causal-msvc-local-1",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30041276416,
+          "peak_memory_load_pct": 56,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 105
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16930606058,
+        "attempt": "1",
+        "digest": "sha256:907998f9ed991759615ff6a085740bb4afe645c4b442ed45746ec0a2159ce851",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 causal-msvc-local-1",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-01"
+      }
+    },
+    {
+      "artifact": 16929098101,
+      "cases": [
+        {
+          "case": "causal-msvc:tests/v3/test_g21_negotiated_boundary.cpp",
+          "duration_s": 69.969,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "822b0b61831b8c524cc54cc80d34f2aa755724185ebc6a2af284504a5e0b8ca9",
+          "log_sha256": "8d1649c4c446b26e34cdf8127b189883076a6314532485df7acb5150ff5fcb59",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_r7_adaptive_emission.cpp",
+          "duration_s": 59.797,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "74f08806fcf937c9f84d8a628fda8b7fbe3036e19fb172c2e585fe26ea73f72a",
+          "log_sha256": "4312bf545f2566e914da264eee32f49b879fdbf72c3495c5be3ffbde6d29582a",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_r7_internal_drop.cpp",
+          "duration_s": 14.609,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "6e4da7d805be065190928a3dc248102fd8590be0555fa185066a15218ad7a470",
+          "log_sha256": "e73408c12487c97205f2e590b0c939a96589d5b1f4bd9e0c5a9b5eceab62e698",
+          "result": "PASS"
+        },
+        {
+          "case": "causal-msvc:tests/v3/test_g21_r7_c2_formation.cpp",
+          "duration_s": 58.078,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "a2e1881433c075681f43629c206b5c14db6975226d1226e41ff00c1e4328bb9e",
+          "log_sha256": "834cd345a5fd7181bed6c388b148c96e6c5ff64b0e1897b970b025b360413221",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:73c2948e4bec6a0cb1d27764b6f5e204b9e6567e5baf57add8f3d060991c0bef",
+      "job": 152900203100,
+      "monitor": {
+        "artifact": 16930047908,
+        "digest": "sha256:3c37d0a31ccadb2d16a95f8d3665037ff1025a4c461ef2b3a1e6eaa8dc7abbcc",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 causal-msvc-local-2",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 31664652288,
+          "peak_memory_load_pct": 53,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "samples": 69
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-03",
+      "toolchain": {
+        "artifact": 16930507452,
+        "attempt": "1",
+        "digest": "sha256:e593a09c13c3e47b1ce305433bf13ec1f79c3df1ffbd8bab54bcdfb38cda485a",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 causal-msvc-local-2",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-03"
+      }
+    },
+    {
+      "artifact": 16932000375,
+      "cases": [
+        {
+          "case": "gcc:tests/v3/test_g21_relay.cpp",
+          "duration_s": 176.031,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "5cbbcf468538a29dd5f4cd6e14f46d0f626dc55b07ea5a940e35304cb2217f64",
+          "log_sha256": "e9440b7a10a7f72e2895f12bc2f7a17672ff943440543534768af06cfd0528c7",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl1_motion.cpp",
+          "duration_s": 57.437,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "335ce3fb27e13dd4febb3cf558410367afd10977992baeb559d7abd708bcba62",
+          "log_sha256": "86a4e291a3bf1b40883f83e5f3555d6a1eaefa748709fd94c2fcd9a2ee8f6b15",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl2_basins.cpp",
+          "duration_s": 269.672,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "b6fad2f4f8e819590b91743740f3649028a7b52259988368dae501a38191470e",
+          "log_sha256": "0a64d052ea76d407143f21b125039cbd22019d128738c25c2cb08c1b8f840526",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_g20_capacity_runtime.cpp",
+          "duration_s": 122.219,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "a415a0a3a45ced67840d306d4eb17af3e353a7c1a8b307b292371fcfc135f94f",
+          "log_sha256": "c76d0f7d4dcf4de95198dfe2c7b11cd9b816d0b7b4f8a3971f42fdef62b80a03",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:c9f677607c7d59194f675c2ae9db9034e97de866d9f21d448eb3a71015c01153",
+      "job": 152912186175,
+      "monitor": {
+        "artifact": 16931970367,
+        "digest": "sha256:1f5a2a61e91c74e3ee46d47076b082031a504bfa10fd74ddd8bd7c2afcd1d0cd",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 gcc-local-1",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30614884352,
+          "peak_memory_load_pct": 55,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "samples": 212
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-03",
+      "toolchain": {
+        "artifact": 16931931149,
+        "digest": "sha256:036c28a623316e9af9db925322625bac4bb61068a878cc76ff6236a21baa9aeb",
+        "duration_s": 11.297,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-03",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16929379056,
+      "cases": [
+        {
+          "case": "gcc:tests/v3/test_g20_contact.cpp",
+          "duration_s": 108.109,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e3b45233af95653610dae9331b5c46fba2fbed9d13c337f47aabf6758dec9020",
+          "log_sha256": "49709e648449e6e77fa728b18ce17032df1f7cd0645e167a3f34a48b688012e3",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_g20_cut_geometry.cpp",
+          "duration_s": 33.219,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "29f307779122b258fb325283235c31c100aeeaeb2f0077233923c49b6c0427d6",
+          "log_sha256": "4525eec657b35db647794902aeb099d688a442d26a77733503eb77c9df8de7df",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_g20_multiple_mouths.cpp",
+          "duration_s": 18.828,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "ab545aa4be9f71d080e92fe9067798d086e314ded1baa48b7a3abf121111e2d6",
+          "log_sha256": "fca828f72f5a324f072d7036c3244b4b4fd17c52dbee301cf4f2bbb539dae45d",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_g20_partition_runtime.cpp",
+          "duration_s": 202.906,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "c141535a72c4ae66c2604ffa115463bd1f08b01e967a428ca44293fbb53b1d31",
+          "log_sha256": "3a62ad342a3c5ade4570969849e3db12a0986625bf866fae918427bbe6272151",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:b697797b4da3f25eeaecd8a9b7a6a6011a98ac133a544241cf05c0bef8503bbf",
+      "job": 152912186050,
+      "monitor": {
+        "artifact": 16929114739,
+        "digest": "sha256:c220fdf6b693ffb761dee530f00fba6f7fd3b30933e2d84b27e0acbc9a72fa67",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 gcc-local-2",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30614839296,
+          "peak_memory_load_pct": 55,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-02",
+          "samples": 125
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-02",
+      "toolchain": {
+        "artifact": 16932025064,
+        "digest": "sha256:b2d11fba6a1af1ab9e9ecb74e86b9a770e46457ef0778005f2d2fca2d7ebd1b4",
+        "duration_s": 11.531,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-02",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16930248975,
+      "cases": [
+        {
+          "case": "gcc:tests/v3/test_g20_virtual_flow.cpp",
+          "duration_s": 7.672,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "06dcaf5a1ab471332fb59df365bd9055b97b1b4bef9e484d97bb8cd7ea6d3e8f",
+          "log_sha256": "d7aedf84de8c704fcb2751694f6c13ea26ce8ee660a966d1ef80486d43883f3e",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_g20_history_transfer.cpp",
+          "duration_s": 14.891,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "f0475cfc46dc5276b9d5e5bfaf8bb1939c551db4b2957f9907e93230fc11c12f",
+          "log_sha256": "4ca3e54133c91283284531914f937427cbe5bc9a23e8177ec2cd3ddfbb0dd133",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_merge_split.cpp",
+          "duration_s": 77.672,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "ff4449f5d469c66ad9599c317c24d3d8eb70d0f659e0363366e10c5f6c6aa21d",
+          "log_sha256": "c3749f55f0effb2c4ba724e5734b54a584a3cb32b0bf1a67c675024a9236f08e",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_r14_coalesce.cpp",
+          "duration_s": 13.594,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "408cd5bf24423fa24eccda67f0414b8c35b29affbf613be857cc780c6a93f84b",
+          "log_sha256": "1a878b2454980401aec710068c1dd929cb8c6d4d1f96cb1635e24903b429cd7e",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:8380c6bc3637f47166207aeda8e405993b6ed31560e14e28df975f56a4b1abfc",
+      "job": 152912186088,
+      "monitor": {
+        "artifact": 16929024118,
+        "digest": "sha256:fc8debfdb0ef14f2cf09bfc5ab0bd6cdd866182b987f1b2608facb661a055064",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 gcc-local-3",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 31223496704,
+          "peak_memory_load_pct": 54,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 43
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16928799428,
+        "digest": "sha256:7171458ca54674ab64a6537fd623d4744d3b258df580e0a7b0cb4d46d9fff7a2",
+        "duration_s": 11.5,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-01",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16931112503,
+      "cases": [
+        {
+          "case": "gcc:tests/v3/test_rpl3_cold.cpp",
+          "duration_s": 106.172,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e10a595555c9fea5401893bef5889b206d8de23a6e0351b772d3fa7fd63116da",
+          "log_sha256": "2ea3b63ccbbca44be5b116c86a23fbc83bb8cd16831f2892c65c1b3b4fa241df",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_edit.cpp",
+          "duration_s": 76.906,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "12889823f420679fd8e4e96de5ef5fa2758f0cc7e873d27237c7f38d2dc4fccb",
+          "log_sha256": "c9c8a20f73aa3bc745ecadf2121ae70feca89ce0e8b608c50e3c2fe4267efeae",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_r14_channel_motion.cpp",
+          "duration_s": 11.578,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "307efee772ce386b10922219b416e3206f28d06fb0db98bf74a97010102d3d2e",
+          "log_sha256": "3b1b1576858bb58c33d954e29c173a31aa854eaafd95ddf8cb16bc09b13d24ba",
+          "result": "PASS"
+        },
+        {
+          "case": "gcc:tests/v3/test_rpl3_r14_incremental.cpp",
+          "duration_s": 18.797,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "6cde693f52768b95fb63c74ac08aa7b3ca307e01e1fd88fdc3bd4c420dd7a1f8",
+          "log_sha256": "639d4df99e12d4ed82b66ce0607f3cdcd81ac522c7309ab10324128dc9fc3cbf",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:ff65d65bec7d126b766579e59742567be13cda1781925681ef5eb0af3e2145f6",
+      "job": 152912186183,
+      "monitor": {
+        "artifact": 16929758608,
+        "digest": "sha256:b42943e76b88203d4ef93c884e874c9ca96e021a2338173da46653011234f357",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 gcc-local-4",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 30611226624,
+          "peak_memory_load_pct": 55,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 76
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16929474172,
+        "digest": "sha256:29b042c855bd1ec03da2a10eb4415a612a8de96819c8ae184947706f63f58776",
+        "duration_s": 11.047,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-01",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16931093708,
+      "cases": [
+        {
+          "case": "msvc:tests/v3/test_g21_relay.cpp",
+          "duration_s": 84.391,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "f136f6ea4295b44871d81b917d4cc03f13543cd7398c87c21642e7b6279f4e00",
+          "log_sha256": "d466415f2edc5673754c9f7d19cc279347a12e46862fa4f70749d239d9b378fe",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl1_motion.cpp",
+          "duration_s": 24.828,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "64cf4d0c83adcf02b33a7c42598c99a88b972511d76f7e6195b5664fc8e91644",
+          "log_sha256": "b9c1a01fe2d830c8146c9699913ced4b5555b0cbd2021cf9a1b8d7124b0e96e7",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl2_basins.cpp",
+          "duration_s": 110.797,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "822fce958b9843a6ab1c6c3045681abb242118fbb499f5232f44f9f74f2d743e",
+          "log_sha256": "2ec04ff91d49023e9547c4673188f645444bcff101817831da31fb944f46b1e2",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_g20_capacity_runtime.cpp",
+          "duration_s": 64.297,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "9a6f5bbd4a9665f0bb87d36406ad496db7bd9c39e8cc038e23952480cf73ad60",
+          "log_sha256": "a1819a5a79835593f1254114616d9b023decc0b98c6de8b76c975615782441fe",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:a6eb2533ad1b1306e460c93a754470004450602c21af4bb8ffcabe51b65e8e9b",
+      "job": 152912186089,
+      "monitor": {
+        "artifact": 16932870410,
+        "digest": "sha256:75ad0e45e6bcb6fd7a78577bb3ddb6b0f7c7ffc0f79ad18d20aec0282082e111",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 msvc-local-1",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 32472965120,
+          "peak_memory_load_pct": 52,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-02",
+          "samples": 95
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-02",
+      "toolchain": {
+        "artifact": 16931474861,
+        "attempt": "1",
+        "digest": "sha256:3fa4f3bb8e9a9d73401bd1eb646198041ee27e34df873fc3a32afd4a5394f086",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 msvc-local-1",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-02"
+      }
+    },
+    {
+      "artifact": 16932695592,
+      "cases": [
+        {
+          "case": "msvc:tests/v3/test_g20_contact.cpp",
+          "duration_s": 78.86,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "3eab4174e7ad42da1419b4fcb2a1ea270978492ccf7cf285291d1515ef81cc31",
+          "log_sha256": "bcec3f8ab5696ad532ac00a3fbb0797d74e9e7180edca3aed8e39fb251f79e7e",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_g20_cut_geometry.cpp",
+          "duration_s": 17.437,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "c3781e55a278f20cf672e1d3d968b9edfe804bacfaca65892b3f46a7a75a698c",
+          "log_sha256": "a68f086f6247a7ba420149022c536e5426bbfa07309be61858b79dfd1a92102b",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_g20_multiple_mouths.cpp",
+          "duration_s": 10.516,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "906967355863f94f8a4216546d782adf2c2000226d70805030b5df1731b7209b",
+          "log_sha256": "0d4d7bdfbdb2dc5eeb72c08a813a9c7a8ca3b32b5094b7fd3e80494c35f3e1ec",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_g20_partition_runtime.cpp",
+          "duration_s": 150.875,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "09a5d483dbf8d0c9286b9d2abe66c86d4cdc37e9253e5800a6d121cae7de1f01",
+          "log_sha256": "7b6f395c759a1649ec20c15df3598baa0c99e35de5d2bf3acea5757b609705ec",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:67bb8b6281dfbbfd78f7f4cdd334d4d55f9101aa3e47b3e258a20d648acdbaeb",
+      "job": 152912185981,
+      "monitor": {
+        "artifact": 16932965136,
+        "digest": "sha256:1bd5a417b2f77a900db7ef2991ef379ad31e9a5bb03a0eb651b3716e1c6c0cb6",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 msvc-local-2",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 32533254144,
+          "peak_memory_load_pct": 52,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 87
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16932456053,
+        "attempt": "1",
+        "digest": "sha256:8dabeb35b985e5506a37917560ad78a7e3c8969c747be5f77f1848a2a73e4084",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 msvc-local-2",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-01"
+      }
+    },
+    {
+      "artifact": 16930219505,
+      "cases": [
+        {
+          "case": "msvc:tests/v3/test_g20_virtual_flow.cpp",
+          "duration_s": 7.547,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "5cc8be17d07d768a447d58c9adb7aca8ac1502c53c562a8651ef9f33c2eab7f3",
+          "log_sha256": "1a477ba1703c00566d3ec9f64a5218961715cfd5444fb4851efb28131ebf87fd",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_g20_history_transfer.cpp",
+          "duration_s": 11.187,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "13a2dd7db888b4c0bc5937a01a10a270577c22ac4a10d73e8b67e51b083bb930",
+          "log_sha256": "37558ffb2c39772ed45fedca326b43471abde4a1bdc43cdb16f8e0d858c74eff",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_merge_split.cpp",
+          "duration_s": 61.157,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "d1c01fb70202664502d7a4742d014534e3259a39bf7b6d9eb10ebedd11f3192d",
+          "log_sha256": "83eb073297075f6cdbce18c09591ce1f92370a62b3a721f9b45fb541b198998b",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_r14_coalesce.cpp",
+          "duration_s": 9.625,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e3b4aacc60c7449ff7a4b653fa88e53d329be15d79e05a591e3f6e34358c0f9b",
+          "log_sha256": "703912c8f286167ff624e45e52950d0fcc1676b63531c65d93f3bfc1c890f36f",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:8cdcdce6fd456a46bb4645dafd4c625fc403c17ed7dac7f8ba4a47233955ba1b",
+      "job": 152912185970,
+      "monitor": {
+        "artifact": 16932651020,
+        "digest": "sha256:1e7fdf439de5aecd6b0621d72ecebbc253ed95419677a0b6e1d1d57fbe2bfe2c",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 msvc-local-3",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 35150823424,
+          "peak_memory_load_pct": 48,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-03",
+          "samples": 31
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-03",
+      "toolchain": {
+        "artifact": 16931696595,
+        "attempt": "1",
+        "digest": "sha256:31592e2aa91f1826c8d8afd462c38de42e8e27a9fe10a87166195d6395872ff8",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 msvc-local-3",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-03"
+      }
+    },
+    {
+      "artifact": 16932940226,
+      "cases": [
+        {
+          "case": "msvc:tests/v3/test_rpl3_cold.cpp",
+          "duration_s": 73.594,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "758920cc795cfab32f8bd51cb7497e5ca57614699b8d839688366e3ef8dc3b0d",
+          "log_sha256": "76c820c3784d4f316869518cb530a355867987991e8d676692dafdbf805451d9",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_edit.cpp",
+          "duration_s": 56.672,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "5358f1cec7223cabad3232f2df780193ba749673fd48f54575f6071db4c13293",
+          "log_sha256": "4e5b6eaeb8330d6bfdb766d854aeb8c5cbdf8a56b5c9bd9878d0e2745091097c",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_r14_channel_motion.cpp",
+          "duration_s": 9.047,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "b096b7b72e78bc225ddf3f32dc16331c77b8ea89597e6412230e0d0c720befb0",
+          "log_sha256": "322342898dff738f1f3be52d6355233c0b98f6502ea7c4431024030d8e6b4fbc",
+          "result": "PASS"
+        },
+        {
+          "case": "msvc:tests/v3/test_rpl3_r14_incremental.cpp",
+          "duration_s": 13.406,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "f160bb2fc015234f72b951b6a20310c57d8c025837aa4bb7ce5cf1fa171c0186",
+          "log_sha256": "93b96cd583f03d766f468ec568b11ad2a979e30bd93b06330bd904356b9a3151",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:2c769e9fa2cee2f5728ddc01fe0e9b727c168d1189e4aae8619d106ba2256184",
+      "job": 152912185976,
+      "monitor": {
+        "artifact": 16929774784,
+        "digest": "sha256:fc7154010e9bb703addc2f83ba6635be5731bf1d1f5d2c0e99fe30e057b75509",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 msvc-local-4",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 35049107456,
+          "peak_memory_load_pct": 48,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 52
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16932590538,
+        "attempt": "1",
+        "digest": "sha256:b24d2fcba8716772740a77a14157a836f8e020dc652b18df71b72afcbac3bdf9",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 msvc-local-4",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-01"
+      }
+    },
+    {
+      "artifact": 16932486475,
+      "cases": [
+        {
+          "case": "previous-support:tests/v3/test_rpl1_motion.cpp",
+          "duration_s": 105.359,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "04e48a4b9259ab8a2d337833e6eaf1d15a3729313bfb70475e26a5cc00473e0b",
+          "log_sha256": "27df5e209921ffbc9ac1facf6fc49128d279dd7f377af31530ed5176304c8684",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:5e084ac1b7e3100fc6b5e84f1162c55e423615c311b7006b8171cf45451a8d49",
+      "job": 152912186075,
+      "monitor": {
+        "artifact": 16932546258,
+        "digest": "sha256:02c1217dc146a39d4dbb24aed3ff13c2bd7673e9ce2e1e7ae74dc9a648aedbc1",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 previous-support-local",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 35142463488,
+          "peak_memory_load_pct": 48,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-02",
+          "samples": 40
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-02",
+      "toolchain": {
+        "artifact": 16931083628,
+        "digest": "sha256:808bb14cc61805e80f9984c09c19030b5e62e0558b97dd2fd76a7705d9395e84",
+        "duration_s": 11.156,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-02",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16928739121,
+      "cases": [
+        {
+          "case": "real-limit-gcc:tests/diagnostics/test_g21_existing_owner_progress.cpp",
+          "duration_s": 80.5,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "1648813851d9c751e0de07fe29c783d3dbf2260e07ee7c9522abe31b299e8633",
+          "log_sha256": "098cd25cc65e6e45b7cd9688a214122a4170eb99d3347e36f69698ddf4f150c6",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:b6ba6744fba4a9382293674e866da72c30cb35265f6cd025d28e34a74f210457",
+      "job": 152900202925,
+      "monitor": {
+        "artifact": 16927694786,
+        "digest": "sha256:3b7ea36770696c306541091a3ba9950e8f85f95a4675f1ec91f42cba119b5c82",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 real-limit-gcc-local",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 32007712768,
+          "peak_memory_load_pct": 53,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 32
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16927929489,
+        "digest": "sha256:42d757b853d0ad803c7669bcfe89818c848314eff5a253727a1f9233bc2f4399",
+        "duration_s": 11.187,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-01",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16927424706,
+      "cases": [
+        {
+          "case": "real-limit-msvc:tests/diagnostics/test_g21_existing_owner_progress.cpp",
+          "duration_s": 59.015,
+          "environment": null,
+          "exit_code": 0,
+          "input_fingerprint": "e4af9f82123757edd62b143d466b18035fe707eedeef5293ef717a5eb5016774",
+          "log_sha256": "ff64ca38afb14bf988492f1244a472a6eb5c530db4d656698d21c6390377ca68",
+          "result": "PASS"
+        }
+      ],
+      "digest": "sha256:8e879a75891c44b6e1973de624065d46f56a9d91b66011f615a106b673895452",
+      "job": 152900202917,
+      "monitor": {
+        "artifact": 16929855543,
+        "digest": "sha256:3fd258e077bb09e1ac9f12b2beeeb134cb463aed1c9ad62d94f19537ab271d43",
+        "summary": {
+          "attempt": "1",
+          "errors": [],
+          "exit_code": 0,
+          "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+          "job_name": "CI-OPT-2 real-limit-msvc-local",
+          "max_concurrent_runner_workers": 3,
+          "min_available_bytes": 32853938176,
+          "peak_memory_load_pct": 52,
+          "policy": "RF22A_FUNCTIONAL_PARALLEL_MONITORED_NO_TEMPORAL_CLAIM",
+          "run": "49644246227",
+          "runner": "DESKTOP-SAFGO15-cpu-01",
+          "samples": 21
+        }
+      },
+      "runner": "DESKTOP-SAFGO15-cpu-01",
+      "toolchain": {
+        "artifact": 16929531250,
+        "attempt": "1",
+        "digest": "sha256:41f2d084da31993edc677b109631706884ebd2325ed5d49fdf2ce46ee54e3a7c",
+        "environment": {
+          "INCLUDE": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\include;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\VS\\include;C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\um;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\winrt;C:\\Program Files (x86)\\Windows Kits\\10\\\\include\\10.0.26100.0\\\\cppwinrt",
+          "LIB": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.26100.0\\ucrt\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.26100.0\\\\um\\x64",
+          "LIBPATH": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\ATLMFC\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x64;C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\lib\\x86\\store\\references;C:\\Program Files (x86)\\Windows Kits\\10\\UnionMetadata\\10.0.26100.0;C:\\Program Files (x86)\\Windows Kits\\10\\References\\10.0.26100.0;C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319",
+          "VCToolsInstallDir": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\",
+          "VCToolsVersion": "14.44.35207",
+          "WindowsSDKVersion": "10.0.26100.0\\",
+          "WindowsSdkDir": "C:\\Program Files (x86)\\Windows Kits\\10\\"
+        },
+        "files": {
+          "c1xx.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c1xx.dll",
+            "sha256": "5c50b9394ae928b548a798a8a0d4afe1db25a06ba1a2074472ff8d1fefb9c56f"
+          },
+          "c2.dll": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\c2.dll",
+            "sha256": "d392e7c42abe32eb1e019dbede24a0f27c508d6e2e60e01507b67435ab637119"
+          },
+          "cl.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+            "sha256": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+          },
+          "link.exe": {
+            "path": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\link.exe",
+            "sha256": "f5950d9bd30d14a003747dd5359fc53b5c852a2271c5ea5855e4ae44ba5b86c1"
+          }
+        },
+        "head": "c6b370ee6d5dee09fd072f14be006f2bbafbb07d",
+        "job_name": "CI-OPT-2 real-limit-msvc-local",
+        "result": "PASS",
+        "run": "49644246227",
+        "runner": "DESKTOP-SAFGO15-cpu-01"
+      }
+    }
+  ],
+  "plan_artifact": 16927799186,
+  "plan_digest": "sha256:f6aa2449c61a958ff897c0b34c9075072e0ec4a3095546848ff74143a893c9fa",
+  "result": "RF22B_FUNCTIONAL_BLOCKED",
+  "reused": [
+    {
+      "artifact": 16778325989,
+      "case": "gcc:tests/v3/test_rpl0_core.cpp",
+      "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "ucrt64-gcc",
+        "dependencies": {
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719"
+        },
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_rpl0_core.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151794113361,
+      "log_sha256": "ed8d22f515828e00562231dd57c9d0e2cc67662aca9e65ac296f09e4ddb0527d",
+      "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+      "result": "PASS",
+      "run": 49325341233,
+      "toolchain": {
+        "artifact": 16776924083,
+        "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+        "duration_s": 46.062,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-03",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "case": "gcc:tests/v3/test_g20_vertical_search.cpp",
+      "disposition": "AUTHENTICATED_ORIGINAL_LEGACY_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "ucrt64-gcc",
+        "dependencies": {
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0"
+        },
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_g20_vertical_search.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151574147830,
+      "log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+      "marker": "G20_2_VERTICAL_POLICY_PASS shallow=6:7 high=520:521 max_step=100",
+      "producer": "068bb5d55dd29fe7489de0c6dfa09ffe4ada1714",
+      "result": "PASS",
+      "run": 49262792503,
+      "toolchain": {
+        "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+        "gcc": "16.2.0-7",
+        "job_log_sha256": "621a3c1f59d68dbd78d73f39dc13da0c69c7b98639324af3e3c4edd3e6b59e38",
+        "kind": "ORIGINAL_JOB_LOG_PACKAGE",
+        "target": "UCRT64"
+      }
+    },
+    {
+      "artifact": 16778325989,
+      "case": "gcc:tests/v3/test_g20_halo_demand.cpp",
+      "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "ucrt64-gcc",
+        "dependencies": {
+          "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5"
+        },
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_g20_halo_demand.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151794113361,
+      "log_sha256": "74456e7858fb815793eb8eff2e3a1e04451c5f5e84dfac7c3dfb0818afb64480",
+      "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+      "result": "PASS",
+      "run": 49325341233,
+      "toolchain": {
+        "artifact": 16776924083,
+        "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+        "duration_s": 46.062,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-03",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16778325989,
+      "case": "gcc:tests/v3/test_rpl3_r14.cpp",
+      "digest": "sha256:644e6cb775d89486ad16c04a01e1fc69a6dde4a238b5130092c798e187b8e4c0",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "ucrt64-gcc",
+        "dependencies": {
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194"
+        },
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_rpl3_r14.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151794113361,
+      "log_sha256": "1de25e93b759ec835e0a6f0e683227f3621bfc452f1a9fcae208a5524387af16",
+      "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+      "result": "PASS",
+      "run": 49325341233,
+      "toolchain": {
+        "artifact": 16776924083,
+        "digest": "sha256:33f4d03dd5eecf34b7028d5f34d672ca374867153d2482345ae4f6d441b93bd7",
+        "duration_s": 46.062,
+        "files": {
+          "as": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\as.exe",
+            "sha256": "a5db0b8d237708d482ddf798bc6c63d36e1edcbdcf93f0c96dad1d28cbb927ab"
+          },
+          "cc1plus": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\cc1plus.exe",
+            "sha256": "652e3c1728b5e96ff14b1c0b0ed9c402d83822dee6e2f43f8a2842d16c612126"
+          },
+          "collect2": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\collect2.exe",
+            "sha256": "fcd3a91216fddabe63295955f6a2dc36c7da8ea78fc9790d0c254df197d6bed5"
+          },
+          "g++": {
+            "path": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+            "sha256": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee"
+          },
+          "ld": {
+            "path": "C:\\msys64\\ucrt64\\x86_64-w64-mingw32\\bin\\ld.exe",
+            "sha256": "f8cea8364942957a290424515d1add72aaf9255354c5cdb9750d38a5994b7c96"
+          },
+          "libgcc.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\gcc\\x86_64-w64-mingw32\\16.2.0\\libgcc.a",
+            "sha256": "376d159ccf5aa86bdd8642d2a8273ac020f4fc390bf510fb37d3e9ea42a2e34b"
+          },
+          "libgcc_s_seh-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libgcc_s_seh-1.dll",
+            "sha256": "44f6318f96eb2aaf6e90400bb1178ab6d55b01ae2cf24846d6b30d96e87e89dd"
+          },
+          "libstdc++-6.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libstdc++-6.dll",
+            "sha256": "098e4964e3c8179847f7a1c313d2e8020ca12df3f1d18878a417a8f54d41505a"
+          },
+          "libstdc++.a": {
+            "path": "C:\\msys64\\ucrt64\\lib\\libstdc++.a",
+            "sha256": "7f1d156881f489508bf7d22223f7434d3f6102db485da878381a672dbef2b740"
+          },
+          "libwinpthread-1.dll": {
+            "path": "C:\\msys64\\ucrt64\\bin\\libwinpthread-1.dll",
+            "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+          },
+          "objdump": {
+            "path": "C:\\msys64\\ucrt64\\bin\\objdump.exe",
+            "sha256": "10e4ea216ed8c89a438665aadb2f86c928944630eacf5eabdc02eefc6d7ab01f"
+          }
+        },
+        "packages": {
+          "mingw-w64-ucrt-x86_64-binutils": "2.47-5",
+          "mingw-w64-ucrt-x86_64-cc-libs": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-crt": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-gcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-gettext-runtime": "1.0-1",
+          "mingw-w64-ucrt-x86_64-gmp": "6.3.0-3",
+          "mingw-w64-ucrt-x86_64-headers": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-isl": "0.28-1",
+          "mingw-w64-ucrt-x86_64-libgcc": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libiconv": "1.19.1-1",
+          "mingw-w64-ucrt-x86_64-libstdc++": "16.2.0-7",
+          "mingw-w64-ucrt-x86_64-libwinpthread": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-mpc": "1.4.1-1",
+          "mingw-w64-ucrt-x86_64-mpfr": "4.2.2-4",
+          "mingw-w64-ucrt-x86_64-windows-default-manifest": "20260815-1",
+          "mingw-w64-ucrt-x86_64-winpthreads": "14.0.0.r777.g38da246f8-2",
+          "mingw-w64-ucrt-x86_64-zlib": "1.4-3",
+          "mingw-w64-ucrt-x86_64-zstd": "1.6.0-1"
+        },
+        "root": "C:\\msys64",
+        "runner": "DESKTOP-SAFGO15-cpu-03",
+        "version": "16.2.0"
+      }
+    },
+    {
+      "artifact": 16775558431,
+      "case": "msvc:tests/v3/test_rpl0_core.cpp",
+      "digest": "sha256:4e06e427bfc024c6106624d988819cd620dddc6230cd7075bf87e213abab4c5d",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "msvc",
+        "dependencies": {
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719"
+        },
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_rpl0_core.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151794113545,
+      "log_sha256": "0b8f6370b1ec1c9a3e63af04d47fea0f378761e2aaf93588f36fd430042ea8bd",
+      "producer": "b5bad00865bf58f286e3520d5eb8e239b2277ba1",
+      "result": "PASS",
+      "run": 49325341233,
+      "toolchain": {
+        "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+        "job_log_sha256": "d4dfd4fa0911530517fd969d0c3fbd2fb5873377e10ec79956b20b85ef8ff878",
+        "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+        "sdk": [
+          "10.0.26100.0"
+        ],
+        "vc": [
+          "14.44.35207"
+        ]
+      }
+    },
+    {
+      "case": "msvc:tests/v3/test_g20_vertical_search.cpp",
+      "disposition": "AUTHENTICATED_ORIGINAL_LEGACY_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "msvc",
+        "dependencies": {
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0"
+        },
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_g20_vertical_search.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151574147881,
+      "log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+      "marker": "G20_2_VERTICAL_POLICY_PASS shallow=6:7 high=520:521 max_step=100",
+      "producer": "068bb5d55dd29fe7489de0c6dfa09ffe4ada1714",
+      "result": "PASS",
+      "run": 49262792503,
+      "toolchain": {
+        "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+        "job_log_sha256": "388999aa4fabaf2db962e7892965235559dc785fb0f0e458c28d2b52cc21d868",
+        "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+        "sdk": [
+          "10.0.26100.0"
+        ],
+        "vc": [
+          "14.44.35207"
+        ]
+      }
+    },
+    {
+      "artifact": 16788299249,
+      "case": "msvc:tests/v3/test_g20_halo_demand.cpp",
+      "digest": "sha256:93099de69315a4959a9529220d5b08a3a80039477046ec11c395102236500f4a",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "msvc",
+        "dependencies": {
+          "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5"
+        },
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_g20_halo_demand.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151854398974,
+      "log_sha256": "184ce74f77c4f34241ee842057b693b41cd97518f094691fb3e88099f730f364",
+      "producer": "bd469f858ab567b29e95d635b54717c7bc16ff8f",
+      "result": "PASS",
+      "run": 49345677096,
+      "toolchain": {
+        "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+        "job_log_sha256": "d2e26fc2506c90b00a2e7138bd052a2cbaac432a1bc9bb3f70be142d87104a4d",
+        "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+        "sdk": [
+          "10.0.26100.0"
+        ],
+        "vc": [
+          "14.44.35207"
+        ]
+      }
+    },
+    {
+      "artifact": 16788299249,
+      "case": "msvc:tests/v3/test_rpl3_r14.cpp",
+      "digest": "sha256:93099de69315a4959a9529220d5b08a3a80039477046ec11c395102236500f4a",
+      "disposition": "AUTHENTICATED_ORIGINAL_EXECUTION",
+      "identity": {
+        "baselines": [],
+        "compiler": "msvc",
+        "dependencies": {
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl0_core.hpp": "248f39182958d56130d2ae1eda61fca581f9ad4a",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194"
+        },
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "protocol": "compile and run; exit zero",
+        "schema": 1,
+        "test": "tests/v3/test_rpl3_r14.cpp",
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a"
+      },
+      "job": 151854398974,
+      "log_sha256": "ef4714ecdc9618d5e1e9ac05a37ce7c6fc9344aafa3cc74cac08c1a46b37cb2d",
+      "producer": "bd469f858ab567b29e95d635b54717c7bc16ff8f",
+      "result": "PASS",
+      "run": 49345677096,
+      "toolchain": {
+        "binary_hashes": "NOT_RECORDED_BY_ORIGINAL_PROTOCOL",
+        "job_log_sha256": "d2e26fc2506c90b00a2e7138bd052a2cbaac432a1bc9bb3f70be142d87104a4d",
+        "kind": "ORIGINAL_JOB_LOG_VERSION_SDK",
+        "sdk": [
+          "10.0.26100.0"
+        ],
+        "vc": [
+          "14.44.35207"
+        ]
+      }
+    }
+  ],
+  "run": 49644246227,
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9"
+}

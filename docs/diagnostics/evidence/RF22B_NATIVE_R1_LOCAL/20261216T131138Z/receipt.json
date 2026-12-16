@@ -1,0 +1,138 @@
+{
+  "artifact_transport_source_sha256": "c6612321feea91d134c29b40f27379fca73702e13d92761b18510e391abb0592",
+  "authenticated_inputs": {
+    "corrected_fixture_focals_pass": 2,
+    "fixture_crlf_count": 0,
+    "fixture_git_blob": "6a829fe516cf27a56969621fa18551852f43fb4a",
+    "fixture_raw_equals_git_blob": true,
+    "fixture_raw_sha256": "39b942035a5fa799ac9f4b679cb89acbfbd29b0825e3ff050812d8cc658c9260",
+    "focals_reused": 6,
+    "functional_pass": 51,
+    "historical_pass": 8,
+    "original_focal_failures_preserved": 2,
+    "r1_audit_member_sha256": "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc",
+    "r1_proof_status": "R1_FOCAL_PASS",
+    "r1_release_selftest": "PASS",
+    "r2_manifest_sha256": "93603a9c6a21003f0a8d61268a08fefc5420891bc19059d0f00c6ed8707cbc1e",
+    "r2_receipt_sha256": "68b4b2699c21c7f0fd2fb01669df8b0d556e0546d578de98776cf2b1b143394d",
+    "r2_rows_identical_to_original": 59,
+    "source_auth_contracts": "PASS"
+  },
+  "authorization": "367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1",
+  "authorization_check": "PASS",
+  "baseline": "dbe441a34210302fc637f30cf15f7b57429bfbec",
+  "branch": "exp/v3-reservoir-parcels",
+  "build_parameters": {
+    "jobs": 4,
+    "performance": "NOT_TESTED",
+    "physics": "NOT_RUN",
+    "platform": "windows",
+    "target": "template_debug"
+  },
+  "cache": {
+    "anchor_key": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+    "cache_clone_created": false,
+    "dll_sha256": "22e010b710c6f94454b593d4839afac31a86830abfd24e405a3500ba99c6d8f3",
+    "file_count": 3722,
+    "mutated": false,
+    "producer_sha": "78d3e9372cd364ea33a599c19a96bf0d332c20b6",
+    "receipt_sha256": "fd7f0ad98c4b5e520116cd7e32d13e2aabaa36bc6f602d9a25ceaa0b7ff8e39e",
+    "validated_after_gate_failure": true
+  },
+  "commands": [
+    "git fetch origin",
+    "git pull --ff-only origin exp/v3-reservoir-parcels",
+    "gh run download 49658621102 --name rf22b-relay-verdict-1 --dir <temp>/verdict",
+    "gh run download 49117660606 --name ci-opt1-r1-focal-49117660606-1 --dir <temp>/r1-proof",
+    "gh run download 49644246227 --name ci-opt2-verdict-1 --dir <temp>/original-verdict",
+    "gh run download 49644246227 --name ci-opt2-plan-1 --dir <temp>/original-plan",
+    "scripts/ci-opt2/rf22b_native_local_gate.py --phase preflight --artifacts <temp> --output <temp>/local-preflight.json",
+    "read-only fingerprint comparison using native_r1.archive_anchor, source_map, and toolchain_current; no cache lock or compiler"
+  ],
+  "created_at_utc": "2026-12-16T13:11:38Z",
+  "elapsed_seconds": {
+    "final_pinned_preflight_gate_approx": 63,
+    "fingerprint_diagnostic": 23
+  },
+  "evidence_directory": "docs/diagnostics/evidence/RF22B_NATIVE_R1_LOCAL/20261216T131138Z",
+  "execution": {
+    "benchmarks": "NOT_AUTHORIZED",
+    "ci_identity_simulated": false,
+    "focals": "NOT_RUN",
+    "incremental_build": "NOT_RUN",
+    "new_actions_dispatched": false,
+    "parser": "NOT_RUN",
+    "physics": "NOT_RUN",
+    "prebuild_graph": "NOT_RUN_FINGERPRINT_MISMATCH",
+    "regressions": "NOT_RUN"
+  },
+  "executor_handoff_blob_at_start": "c1b9de0504c646cf2d34a77bb611dee70a791283",
+  "fingerprint_gate": {
+    "build_script_differences": [
+      {
+        "current_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+        "path": "native/SConstruct",
+        "r1_anchor_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b"
+      },
+      {
+        "current_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+        "path": "scripts/bootstrap-windows.ps1",
+        "r1_anchor_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d"
+      },
+      {
+        "current_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+        "path": "third_party.lock",
+        "r1_anchor_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1"
+      }
+    ],
+    "current_stable_key": "234d72cfe6ebc18881f0dd96904fd6e65a52dfbbecb4f5ba99bcea614a15ecf4",
+    "differences_are_present_in_B_and_unchanged_after_B": true,
+    "expected_stable_key": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+    "framework_delta_only_excluded_ngen_logs": true,
+    "reason": "real toolchain/build-script dependency changed; no migration or cold build",
+    "result": "FAIL_CLOSED_BEFORE_CACHE_LOCK_AND_BUILD",
+    "toolchain_component_keys_differ": []
+  },
+  "github_artifact_urls": {
+    "original_verdict": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49644246227",
+    "r1_proof": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49117660606",
+    "r2_verdict": "https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49658621102"
+  },
+  "head": "fe9b042ff3aeb97bc7f6668410eb6dfc858b7dac",
+  "local_gate_source_sha256": "2239d0c9fad18054d57625c28888bcb3991d50f9b084e55d213e9a3f4a11e783",
+  "local_git_configuration": {
+    "core.autocrlf": false,
+    "reason": "match R1 checkout byte contract",
+    "scope": "repository-local .git/config"
+  },
+  "local_run_id": "20261216T131138Z",
+  "orchestrator_handoff_blob": "90b592e73738844333428b3569ee8eb6a6752081",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "runtime_sources_changed_since_B": false,
+  "schema": "rf22b-native-r1-local-block-v1",
+  "scope": {
+    "original_plan": 16927799186,
+    "original_verdict": 16932202312,
+    "r1_proof_artifact": 16677288102,
+    "r1_proof_run": 49117660606,
+    "r2_artifact": 16937050759,
+    "r2_digest": "260552926770036dbe0c068ce50bb222004fec450ca2cdc8f176ef4549bd0691",
+    "r2_manifest": "93603a9c6a21003f0a8d61268a08fefc5420891bc19059d0f00c6ed8707cbc1e",
+    "r2_verdict": 49658621102
+  },
+  "status": "BLOCKED_TOOLCHAIN_BUILD_SCRIPT_FINGERPRINT_DRIFT",
+  "task_id": "RF22B_NATIVE_R1_LOCAL",
+  "toolchain": {
+    "architecture": "x64",
+    "cpu": "Intel Xeon E5-2690 v4 @ 2.60 GHz",
+    "godot_engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+    "host": "DESKTOP-SAFGO15",
+    "msvc": "14.44.35207",
+    "os": "Windows 11 Pro 10.0.22631",
+    "python": "3.12.11",
+    "ram_gb": 63.8,
+    "scons": "4.10.0",
+    "venv_alias": "%LOCALAPPDATA%/SandboxV3CI/venv-py312-scons410",
+    "windows_sdk": "10.0.26100.0"
+  }
+}

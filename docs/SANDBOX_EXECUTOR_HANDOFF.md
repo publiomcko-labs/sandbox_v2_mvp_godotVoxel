@@ -5,8 +5,8 @@ Repositório: https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel
 Leia primeiro [SANDBOX_ORCHESTRATOR_HANDOFF.md](SANDBOX_ORCHESTRATOR_HANDOFF.md): é a autoridade para escopo, decisões e critérios. Este arquivo é o snapshot do executor, não uma autorização. Os handoffs históricos do orquestrador e avaliador estão vinculados naquele documento e permanecem intactos.
 
 ## 1. Estado de entrada
-**RF22B_FOCAL_FIXTURE_RECOVERED_AWAITING_INDEPENDENT_EVALUATION / LOCAL_NATIVE_R1_NOT_STARTED.**
-Base documental `73f18c2076779949cc11b2730d607718f148e25b`; candidato B `0052631a5733fff591c834237df249f750acc4e9`; A `dbe441a34210302fc637f30cf15f7b57429bfbec`. Nenhuma alteração local ou teste executado por esta migração.
+**RF22B_NATIVE_R1_LOCAL_BLOCKED_BUILD_SCRIPT_FINGERPRINT_DRIFT / AWAITING_INDEPENDENT_EVALUATION.**
+Checkpoint documental da migração `73f18c2076779949cc11b2730d607718f148e25b`; candidato B `0052631a5733fff591c834237df249f750acc4e9`; A `dbe441a34210302fc637f30cf15f7b57429bfbec`. O checkpoint não incluiu teste local.
 
 Entrega online histórica a preservar:
 - [Action 49658621102](https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel/actions/runs/49658621102) R2 SUCCESS, produtor `0c78e7cbb2677db1932be7e2d1f1f0657051ebf8`; 59/59 regressões (51 executadas anteriormente, 8 históricas), 8/8 focais adicionais (6 reuso, 2 correções), conforme [recibo individual](diagnostics/evidence/RF22B_RELAY_RECOVERY_RECEIPT.json). Veredito 16937050759 e SHA/manifesto definidos no handoff do orquestrador. Documento indica 12 ZIPs e 85 hashes verificados pelo executor anterior; não equivale à nova avaliação independente.
@@ -14,9 +14,10 @@ Entrega online histórica a preservar:
 - Fixture antiga `tests/v3/test_g21_r7_retention_relay_focal.cpp:76` falhava tanto em A como em B. Domínio exclusivo retém storage120810 L mesmo com sill reduzindo retention109027 L, portanto fila0 legítima; controle independente seco não exclusivo tem storage109027 e fila1, sem forjar estado/molhar overlap. Largo0 SDF/estreito9 SDF, 9 tentativas, zero débito e ledger exato. Fixture corrigida publicada no caminho original com blob `6a829fe516cf27a56969621fa18551852f43fb4a`, compilada no harness de mesmo conteúdo, não recompilada depois da cópia; fora das 59 closures. Raw SHA + equivalência canônica somente CRLF→LF contra blob Git; mudanças reais recusadas.
 - [Relatório de recuperação](diagnostics/G21_RF_FIX2_2_B_RELAY_RECOVERY.md); [diagnóstico B/C/D](diagnostics/G21_RF_FIX2_2_BCD_FRONTIER_DIAGNOSTIC.md). C/D transferidos NOT_PASSED, temporal/E/RF3 bloqueados. Nenhum Native B concluído. 
 - Não interpretar fixture corrigida, parser ou aceites focais como validação integrada ou autorização de mudança de pin.
+- Rodada local `RF22B_NATIVE_R1_LOCAL/20261216T131138Z`, mandato `367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1`: autenticação R2/59+8, vínculo com o veredito/plano original, fixture blob `6a829fe516cf27a56969621fa18551852f43fb4a`, prova R1 e cache passaram. O fingerprint esperado `f6128ec0...` divergiu do atual `234d72cf...` somente em `native/SConstruct`, `scripts/bootstrap-windows.ps1` e `third_party.lock`; diferenças já presentes em B. Gate fechou antes do grafo, compilador e parser. Cache R1 revalidado intacto; ver [relatório](diagnostics/G21_RF22B_NATIVE_R1_LOCAL_BLOCK.md) e [recibo](diagnostics/evidence/RF22B_NATIVE_R1_LOCAL/20261216T131138Z/receipt.json).
 
 ## 2. Próxima tarefa local
-Executar exclusivamente **RF2.2-B Native incremental R1 LOCAL**, sob pré-condições e limites da seção 4 do handoff do orquestrador. Pré-flight de identidade 59+8 e prova R1 antes do build; autenticar o candidato e preservar cache/fingerprint. Adaptar contratos/gates A ao transporte local sem Actions. Build incremental + parser somente. Não executar focal produtor, regressões aprovadas, campanhas, temporal, C/D/E ou RF3. Se cache/fonte/contrato não for confiável, parar antes do build; sem fallback frio.
+Aguardar avaliação independente do bloqueio no fingerprint de entradas de build B. Não executar build, parser, migração de fingerprint/cache ou fase seguinte sem nova decisão no handoff do orquestrador. A rodada local não disparou Actions e preservou o cache. Permanecem proibidos focal produtor, regressões aprovadas, campanhas, temporal, C/D/E e RF3.
 
 ## 3. Procedimento permanente de execução local
 1. Receber mandato do orquestrador e registrar SHA/identidade exata. Verificar status Git, branch, fetch e HEAD remoto; preservar alterações do usuário, usar checkout/worktree e diretórios próprios quando necessário. Evitar misturar fontes não autorizadas no build. Não iniciar trabalho a partir de conversa antiga que contradiga o mandato vigente.
@@ -34,14 +35,12 @@ Uma rodada é identificada por task ID único e SHA do mandato. Separar SHA runt
 - **Pré-avaliação:** quadro de gates, resultado observado, causa e contraprova, métricas, tradeoffs, riscos, cobertura não atingida, limites de extrapolação, próximos testes mínimos sugeridos. Dizer explicitamente quando algo não foi executado/reautenticado. Native parser não é prova física; Core não é terreno real; benchmarking focal não implica FPS; massa exata não basta para completar hidráulica.
 - **Entrega:** neste arquivo, atualizar estado, autorização, versão fonte, status dos gates, URLs/caminhos/SHAs, pré-veredito e bloqueios. O histórico de versões fica no Git e relatórios imutáveis. Expor apenas informações suficientes para a avaliação; o orquestrador pode pedir evidência focal adicional sem repetir tudo.
 
-## 5. Modelo da próxima atualização (substituir pelo resultado real)
-- Tarefa e autorização (SHA do handoff):
-- Fonte candidata / baseline / produtor / commit(s) de entrega:
-- Runtime mudou? (quais arquivos):
-- Execuções novas, reusos autenticados, negativos preservados:
-- Resultados do preflight / build incremental / parser (se autorizados):
-- Métricas e comparação / tempo / cache / fingerprint:
-- Evidências no GitHub (relatório, recibo, manifesto, logs, hashes):
-- Pré-veredito: EXECUTOR_PASS_AWAITING_INDEPENDENT_EVALUATION / EXECUTOR_FAIL / BLOCKED, com justificativa:
-- Causas, aprendizados, limitações e proposta focal seguinte:
-- Etapas proibidas não executadas / eventuais desvios:
+## 5. Resultado da rodada local
+- Tarefa/autorização: `RF22B_NATIVE_R1_LOCAL/20261216T131138Z`; `367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1`.
+- Fonte: B `0052631a5733fff591c834237df249f750acc4e9`; baseline A `dbe441a34210302fc637f30cf15f7b57429bfbec`; R2 produtor `0c78e7cbb2677db1932be7e2d1f1f0657051ebf8`; início em HEAD `fe9b042ff3aeb97bc7f6668410eb6dfc858b7dac`.
+- Runtime: sem alterações. A prova R2 preservou 59/59 registros idênticos, 8 focais aceitos e 2 falhas originais; não foram reexecutados.
+- Pré-flight: receipts, digests, manifests e vínculo 59+8 PASS; prova R1 `R1_FOCAL_PASS`; selftests R1 e source-auth PASS. Fingerprint de build bloqueado: `native/SConstruct`, `scripts/bootstrap-windows.ps1`, `third_party.lock` diferem da âncora. Toolchain atual coincide. Cache `e71fb312...` revalidado, receipt SHA256 `fd7f0ad9...`, sem escrita.
+- Build incremental: NOT_RUN. Grafo SCons: NOT_RUN. Parser: NOT_RUN. Motivo: divergência de entradas de build antes do cache lock; sem fallback frio.
+- Evidências: [relatório e pacote](diagnostics/G21_RF22B_NATIVE_R1_LOCAL_BLOCK.md), [recibo/manifests/logs](diagnostics/evidence/RF22B_NATIVE_R1_LOCAL/20261216T131138Z/). Recibo SHA256 `c4379cd6e3888b817324edbb69e1e8b2731635f3c6fbaa59eddec2aa13808d35`; `SHA256SUMS` SHA256 `cb4af4c6f4c55885b018ec644f41c6f380b745171adee1ee6b8dbb36912e1d28`; `manifest.json` SHA256 `57720a6a2eb2addce5043a96ba841f914afeabb2b87a42dc9ea79d813164362b`.
+- Pré-veredito: BLOCKED, aguardando avaliação independente. Solicitar decisão sobre âncora/cache qualificada para as entradas B antes de retomar.
+- Não executados: compilações, parser, regressões, focais, hidráulica, benchmark, Actions, C/D/E ou RF3. Nenhum desvio de escopo.

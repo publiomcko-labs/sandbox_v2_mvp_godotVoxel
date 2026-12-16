@@ -1,0 +1,35 @@
+{
+  "build_script_differences": [
+    {
+      "current_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+      "path": "native/SConstruct",
+      "r1_anchor_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b"
+    },
+    {
+      "current_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+      "path": "scripts/bootstrap-windows.ps1",
+      "r1_anchor_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d"
+    },
+    {
+      "current_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+      "path": "third_party.lock",
+      "r1_anchor_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1"
+    }
+  ],
+  "cache_mutated": false,
+  "changed_top_level_components": [
+    "build_scripts"
+  ],
+  "compiler_executed": false,
+  "current_stable_key": "234d72cfe6ebc18881f0dd96904fd6e65a52dfbbecb4f5ba99bcea614a15ecf4",
+  "decision": "BLOCK_BEFORE_GRAPH_OR_BUILD",
+  "diff_B_to_current_HEAD_empty_for_these_inputs": true,
+  "differences_present_in_B": true,
+  "expected_stable_key": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+  "failure": "real toolchain/build-script dependency changed; no migration or cold build",
+  "framework_delta_policy_excluded": true,
+  "graph_executed": false,
+  "schema": "rf22b-native-r1-fingerprint-drift-v1",
+  "source_of_observation": "scripts/ci-opt1/native_r1.py::toolchain_current",
+  "toolchain_fields_equal": true
+}

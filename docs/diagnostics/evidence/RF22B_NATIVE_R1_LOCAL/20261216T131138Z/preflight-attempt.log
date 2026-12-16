@@ -1,0 +1,22 @@
+R1_EXACT_AUDIT_MEMBER_CONTRACT_PASS
+R1_RELEASE_PROOF_CONTRACT_PASS
+Traceback (most recent call last):
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt2\rf22b_native_local_gate.py", line 455, in <module>
+    main()
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt2\rf22b_native_local_gate.py", line 446, in main
+    result = verify(args.root.resolve(), args.artifacts.resolve(), args.output.resolve())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt2\rf22b_native_local_gate.py", line 274, in verify
+    dry_graph = protected_dry_graph(root, output.parent, proof["fingerprint"]["stable_key"])
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt2\rf22b_native_local_gate.py", line 125, in protected_dry_graph
+    base, audit = r1.toolchain_current(old, old_inventory, source)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt1\native_r1.py", line 147, in toolchain_current
+    checked(current==expected,"real toolchain/build-script dependency changed; no migration or cold build")
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt1\native_r1.py", line 35, in checked
+    def checked(ok,message): n.require(ok,message)
+                             ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\PUBLI\SandboxV3-ci-local\scripts\ci-opt1\native.py", line 29, in require
+    raise RuntimeError(message)
+RuntimeError: real toolchain/build-script dependency changed; no migration or cold build
