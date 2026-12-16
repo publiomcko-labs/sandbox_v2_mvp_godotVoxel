@@ -1,0 +1,26 @@
+{
+  "cache_anchor_key": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+  "cache_receipt_sha256_after_parser": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "cache_valid_after_parser": true,
+  "command": [
+    "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\native-v1\\production-e71fb312e9f32011275dfb5c\\.tools\\godot.exe",
+    "--headless",
+    "--editor",
+    "--path",
+    "C:\\Users\\PUBLI\\AppData\\Local\\Temp\\rf22b-r1-recovery-artifacts\\build-output\\parser-project\\godot",
+    "--quit"
+  ],
+  "dll_matches_build": true,
+  "dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "exit_code": 0,
+  "forbidden_diagnostic": false,
+  "physics": "NOT_RUN",
+  "project_copy": "DISPOSABLE_TEMP",
+  "seconds": 9.167,
+  "status": "PASS",
+  "stderr_bytes": 0,
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdout_bytes": 6323,
+  "stdout_sha256": "12ab69cdb8f5f4a36dacba94e5451e67889072420c0d7cd3224ad3ec81aae7c0"
+}

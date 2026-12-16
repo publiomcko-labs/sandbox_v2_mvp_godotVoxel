@@ -1,0 +1,13 @@
+{
+  "anchor_key": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+  "cache_bytes_before_build": 972714106,
+  "dependency_binary_members_unchanged": 1163,
+  "free_bytes_before_probe": 100085002240,
+  "no_cold_build": true,
+  "production_anchor_unchanged": true,
+  "receipt_before_build_sha256": "fd7f0ad98c4b5e520116cd7e32d13e2aabaa36bc6f602d9a25ceaa0b7ff8e39e",
+  "receipt_sha256_after_build_and_parser": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "slot": "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\native-v1\\production-e71fb312e9f32011275dfb5c",
+  "status": "PASS",
+  "validated_after_parser": true
+}

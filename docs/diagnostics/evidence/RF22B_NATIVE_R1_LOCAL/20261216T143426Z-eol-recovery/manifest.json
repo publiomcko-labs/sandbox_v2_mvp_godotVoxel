@@ -1,0 +1,92 @@
+{
+  "files": [
+    {
+      "bytes": 668,
+      "path": "cache-state.json",
+      "sha256": "be0993f6e6d5c30c300ae6f4e1105e34899940310193f42efb9939a8a38fb5e4"
+    },
+    {
+      "bytes": 13174,
+      "path": "candidate.json",
+      "sha256": "82f053af0ffcf31ecf64f030cadcb32a686224dc76c860e550a881276f4fa5fd"
+    },
+    {
+      "bytes": 1926,
+      "path": "eol-contract-results.json",
+      "sha256": "6659f706634be65e4f3f33375821b4305ee884839e9ffa6376c13a8f1817295b"
+    },
+    {
+      "bytes": 5416,
+      "path": "eol-reproduction.json",
+      "sha256": "40168ed884f072448950db590e4a524b9d0d70ea6c558889f2411b70c9e134c8"
+    },
+    {
+      "bytes": 1746,
+      "path": "execution-journal.md",
+      "sha256": "c4b648b32c1fb3cb9b38f2343aaaade479dc02b9f797d0389e8d66b02ab038eb"
+    },
+    {
+      "bytes": 5616,
+      "path": "git-archive-autocrlf-false.zip",
+      "sha256": "e8465855dfeb91a406b9cede5db58cd2d062422efc21bb5c5496aaed7d50c4ff"
+    },
+    {
+      "bytes": 5655,
+      "path": "git-archive-autocrlf-true.zip",
+      "sha256": "4a8e4b54d8a093f16d40f634d5c1b6a08851f19f2e333d425736e851fad73dad"
+    },
+    {
+      "bytes": 1146,
+      "path": "godot-parser-result.json",
+      "sha256": "add857771de27de682b169426a4090d26cfaf9a20e3e539ba33a6b0af3422040"
+    },
+    {
+      "bytes": 0,
+      "path": "godot-parser.stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 6323,
+      "path": "godot-parser.stdout.txt",
+      "sha256": "12ab69cdb8f5f4a36dacba94e5451e67889072420c0d7cd3224ad3ec81aae7c0"
+    },
+    {
+      "bytes": 862,
+      "path": "incremental-build.log",
+      "sha256": "0811566cbff31317731d70c7e892e9eac2ee5c66d6019e413f36f665a72ae0c4"
+    },
+    {
+      "bytes": 733,
+      "path": "incremental-objects.log",
+      "sha256": "7736dc5996c2e9b51a6454d4a19e05cee2b078c0ace4b137fdb2189abf586368"
+    },
+    {
+      "bytes": 2620,
+      "path": "local-build.json",
+      "sha256": "ef25505545bb0e7887b4ad6be8e04523c29f7715eae796f589bac72410995d9e"
+    },
+    {
+      "bytes": 446751,
+      "path": "prebuild-dry-graph.txt.gz",
+      "sha256": "d2b29da1fb30b63d28591003438a84685c86dce68296e1eed7d63807bfb7b127"
+    },
+    {
+      "bytes": 7048,
+      "path": "preflight.json",
+      "sha256": "ece63020f977a06feb681ccab57c761bc7cfac6a8f07cc600abde898a578f92d"
+    },
+    {
+      "bytes": 3694714,
+      "path": "r1-original-audit-authenticated.zip",
+      "sha256": "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc"
+    },
+    {
+      "bytes": 6964,
+      "path": "receipt.json",
+      "sha256": "08bef6d400fa13ce89be2c1e8efb11b2b5911bd7a83b997633be83094b34eec3"
+    }
+  ],
+  "head": "e6d6b17a9f9370ccf92c58c2cd7b2b77b614e6d0",
+  "schema": "sandbox-v3-local-evidence-manifest-v1",
+  "task_id": "RF22B_NATIVE_R1_EOL_RECOVERY/20261216T143426Z"
+}

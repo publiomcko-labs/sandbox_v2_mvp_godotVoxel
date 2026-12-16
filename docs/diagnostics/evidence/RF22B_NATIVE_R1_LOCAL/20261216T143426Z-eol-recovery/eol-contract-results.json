@@ -1,0 +1,61 @@
+{
+  "negative_cases": [
+    {
+      "case": "non-EOL byte mutation",
+      "result": "REJECTED"
+    },
+    {
+      "case": "isolated CR",
+      "result": "REJECTED"
+    },
+    {
+      "case": "UTF-8 BOM",
+      "result": "REJECTED"
+    },
+    {
+      "case": "extra line",
+      "result": "REJECTED"
+    },
+    {
+      "case": "unknown path",
+      "result": "REJECTED"
+    },
+    {
+      "case": "wrong Git blob id",
+      "result": "REJECTED"
+    },
+    {
+      "case": "wrong raw SHA256 in manifest",
+      "result": "REJECTED"
+    }
+  ],
+  "per_script": {
+    "native/SConstruct": {
+      "crlf_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b",
+      "git_blob_sha1": "1bcf54bcbe332718fee0b31f57b2d40e97d53bbf",
+      "lf_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+      "negative_cases_rejected": 7
+    },
+    "scripts/bootstrap-windows.ps1": {
+      "crlf_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d",
+      "git_blob_sha1": "bfbbe455d69f4623eb562b458719125fcbd8eaa7",
+      "lf_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+      "negative_cases_rejected": 7
+    },
+    "third_party.lock": {
+      "crlf_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1",
+      "git_blob_sha1": "9c864a776b7a6a1aad14f07018949ead7f78dbea",
+      "lf_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+      "negative_cases_rejected": 7
+    }
+  },
+  "positive_cases": [
+    "exact LF bytes + Git blob identity",
+    "exact CRLF bytes + Git blob identity",
+    "actual worktree raw SHA + Git blob identity",
+    "git archive core.autocrlf=false LF representation",
+    "git archive core.autocrlf=true CRLF representation"
+  ],
+  "schema": "rf22b-native-r1-eol-contract-results-v1",
+  "status": "PASS"
+}

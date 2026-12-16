@@ -1,12 +1,14 @@
-"""Fail-closed local preflight for RF2.2-B Native R1.
+"""Fail-closed local recovery for RF2.2-B Native R1.
 
-This authenticates the accepted B functional/focal evidence and the immutable
-CI-OPT-1-R1 proof. It never runs tests, compilers, Actions, or modifies cache.
-The production build/parser remain in scripts/ci-opt1/r1_release.py.
+Preflight authenticates accepted B functional/focal evidence, the immutable
+CI-OPT-1-R1 proof, the narrowly authorized EOL equivalence and a protected dry
+graph. Build mode is a separate explicit stage, gated by that preflight; it
+updates only the anchored incremental production cache. No Actions or physics.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -28,6 +30,7 @@ import source_auth
 REPO = "publiomcko-labs/sandbox_v2_mvp_godotVoxel"
 BRANCH = "exp/v3-reservoir-parcels"
 AUTH = "367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1"
+RECOVERY_AUTH = "e6d6b17a9f9370ccf92c58c2cd7b2b77b614e6d0"
 RUNTIME = "0052631a5733fff591c834237df249f750acc4e9"
 BASELINE = "dbe441a34210302fc637f30cf15f7b57429bfbec"
 PRODUCER = "0c78e7cbb2677db1932be7e2d1f1f0657051ebf8"
@@ -49,6 +52,105 @@ R1_PROOF = (16677288102, 49117660606,
 R1_AUDIT_SHA = "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc"
 FIXTURE = "tests/v3/test_g21_r7_retention_relay_focal.cpp"
 FIXTURE_BLOB = "6a829fe516cf27a56969621fa18551852f43fb4a"
+EOL_BUILD_SCRIPTS = {
+    "native/SConstruct": {
+        "blob": "1bcf54bcbe332718fee0b31f57b2d40e97d53bbf",
+        "lf_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+        "crlf_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b",
+    },
+    "scripts/bootstrap-windows.ps1": {
+        "blob": "bfbbe455d69f4623eb562b458719125fcbd8eaa7",
+        "lf_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+        "crlf_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d",
+    },
+    "third_party.lock": {
+        "blob": "9c864a776b7a6a1aad14f07018949ead7f78dbea",
+        "lf_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+        "crlf_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1",
+    },
+}
+
+
+def authenticate_eol_build_script(path: str, raw: bytes, original: bytes,
+                                  expected_raw_sha256: str, expected_blob: str) -> dict:
+    require(path in EOL_BUILD_SCRIPTS, "unknown path outside the B-only EOL allowlist")
+    spec = EOL_BUILD_SCRIPTS[path]
+    require(expected_blob == spec["blob"], "EOL manifest Git blob mismatch")
+    require(expected_raw_sha256 in (spec["lf_sha256"], spec["crlf_sha256"]),
+            "EOL manifest raw SHA256 is not an authorized representation")
+    return source_auth.authenticate_source(raw, original, expected_raw_sha256, expected_blob)
+
+
+def eol_contracts() -> dict:
+    rows = {}
+    for path, spec in EOL_BUILD_SCRIPTS.items():
+        blob = subprocess.run(["git", "-C", str(ROOT), "cat-file", "blob", "HEAD:" + path],
+                              check=True, stdout=subprocess.PIPE).stdout
+        require(source_auth.blob_id(blob) == spec["blob"], "allowlist blob changed: " + path)
+        crlf = blob.replace(b"\n", b"\r\n")
+        for raw, expected in ((blob, spec["lf_sha256"]), (crlf, spec["crlf_sha256"])):
+            require(hashlib.sha256(raw).hexdigest() == expected, "pinned EOL representation changed: " + path)
+            authenticate_eol_build_script(path, raw, blob, expected, spec["blob"])
+        negatives = (
+            (path, bytes([blob[0] ^ 1]) + blob[1:], spec["blob"], "real byte change"),
+            (path, blob.replace(b"\n", b"\r"), spec["blob"], "bare CR"),
+            (path, b"\xef\xbb\xbf" + blob, spec["blob"], "BOM"),
+            (path, blob + b"\n", spec["blob"], "extra line"),
+            ("unknown/" + path, blob, spec["blob"], "unknown path"),
+            (path, blob, "0" * 40, "wrong Git blob"),
+        )
+        for neg_path, raw, blob_id, label in negatives:
+            try:
+                authenticate_eol_build_script(neg_path, raw, blob,
+                                              hashlib.sha256(raw).hexdigest(), blob_id)
+            except RuntimeError:
+                continue
+            raise RuntimeError("EOL negative accepted: " + label + " / " + path)
+        try:
+            authenticate_eol_build_script(path, blob, blob, "0" * 64, spec["blob"])
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("wrong raw manifest SHA accepted: " + path)
+        actual = (ROOT / path).read_bytes()
+        actual_sha = hashlib.sha256(actual).hexdigest()
+        authenticate_eol_build_script(path, actual, blob, actual_sha, spec["blob"])
+        rows[path] = {"blob": spec["blob"], "working_raw_sha256": actual_sha,
+                      "working_eol": "CRLF" if b"\r\n" in actual else "LF",
+                      "lf_sha256": spec["lf_sha256"], "crlf_sha256": spec["crlf_sha256"],
+                      "canonical_sha256": hashlib.sha256(blob).hexdigest(),
+                      "negative_cases": 7}
+    return rows
+
+
+@contextlib.contextmanager
+def r1_archive_eol_config():
+    # R1 production used these exact per-process Git settings before git archive.
+    # Keep the setting local to source extraction; never alter user/global config.
+    names = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
+             "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"]
+    prior = {name: os.environ.get(name) for name in names}
+    require(not prior["GIT_CONFIG_COUNT"], "preexisting GIT_CONFIG_COUNT; archive config ambiguous")
+    try:
+        os.environ.update({"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.autocrlf",
+                           "GIT_CONFIG_VALUE_0": "true", "GIT_CONFIG_KEY_1": "core.eol",
+                           "GIT_CONFIG_VALUE_1": "crlf"})
+        yield
+    finally:
+        for name, value in prior.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def r1_source_map(root: Path, revision: str):
+    with r1_archive_eol_config():
+        files, source = r1.source_map(root, revision)
+    for path, spec in EOL_BUILD_SCRIPTS.items():
+        require(source.get(path) == spec["crlf_sha256"],
+                "R1 archive did not reproduce its authenticated CRLF hash: " + path)
+    return files, source
 
 
 def require(ok: bool, message: str) -> None:
@@ -104,7 +206,9 @@ def verify_workspace(root: Path) -> None:
     staged = git(root, "diff", "--cached", "--name-only")
     changed = git(root, "diff", "--name-only")
     require(staged == "", "staged user changes present")
-    require(set(filter(None, changed.splitlines())) <= {"scripts/ci-opt1/evidence.py"},
+    require(set(filter(None, changed.splitlines())) <= {
+                "docs/SANDBOX_EXECUTOR_HANDOFF.md", "scripts/ci-opt1/evidence.py",
+                "scripts/ci-opt2/rf22b_native_local_gate.py"},
             "unexpected tracked source changes")
     transport = (root / "scripts/ci-opt1/evidence.py").read_text(encoding="utf-8")
     require('REPOSITORY = "publiomcko-labs/sandbox_v2_mvp_godotVoxel"' in transport and
@@ -115,13 +219,18 @@ def verify_workspace(root: Path) -> None:
                               check=True, stdout=subprocess.PIPE).stdout
         require((root / path).read_bytes() == blob,
                 "R1 implementation must match exact Git bytes (checkout with core.autocrlf=false): " + path)
+    eol_contracts()
 
 
 def protected_dry_graph(root: Path, output: Path, expected_stable_key: str) -> dict:
     """Check B's SCons graph in a disposable same-path cache clone."""
     head = git(root, "rev-parse", "HEAD")
     old, old_inventory = r1.archive_anchor(output)
-    files, source = r1.source_map(root, head)
+    files, source = r1_source_map(root, head)
+    for path, spec in EOL_BUILD_SCRIPTS.items():
+        require(old["native_inputs"].get(path) == spec["crlf_sha256"] and
+                old["build_base"]["build_scripts"].get(path) == spec["crlf_sha256"],
+                "authenticated R1 artifact does not contain the approved historical EOL hash: " + path)
     base, audit = r1.toolchain_current(old, old_inventory, source)
     require(audit["stable_key"] == expected_stable_key,
             "effective R1 toolchain/policy fingerprint mismatch; no cache mutation")
@@ -183,6 +292,8 @@ def verify(root: Path, artifacts: Path, output: Path) -> dict:
     require(git(root, "rev-parse", f"origin/{BRANCH}") == head, "local/remote HEAD mismatch")
     verify_workspace(root)
     require(git(root, "merge-base", "--is-ancestor", AUTH, head) == "", "authorization not ancestor")
+    require(git(root, "merge-base", "--is-ancestor", RECOVERY_AUTH, head) == "",
+            "EOL recovery authorization not ancestor")
     require(git(root, "merge-base", "--is-ancestor", RUNTIME, head) == "", "B runtime not ancestor")
     require(git(root, "diff", "--name-only", RUNTIME, head, "--", "native", "godot", "third_party.lock") == "",
             "runtime or locked dependency drift from B")
@@ -274,9 +385,10 @@ def verify(root: Path, artifacts: Path, output: Path) -> dict:
     dry_graph = protected_dry_graph(root, output.parent, proof["fingerprint"]["stable_key"])
 
     out = {
-        "schema": "rf22b-native-r1-local-preflight-v1",
+        "schema": "rf22b-native-r1-local-preflight-v2-eol-recovery",
         "status": "PREBUILD_GRAPH_PASS_BUILD_NOT_STARTED",
         "branch": BRANCH, "head": head, "authorization": AUTH,
+        "recovery_authorization": RECOVERY_AUTH,
         "runtime": RUNTIME, "baseline": BASELINE,
         "orchestrator_handoff_blob": git(root, "rev-parse", "HEAD:docs/SANDBOX_ORCHESTRATOR_HANDOFF.md"),
         "executor_handoff_blob": git(root, "rev-parse", "HEAD:docs/SANDBOX_EXECUTOR_HANDOFF.md"),
@@ -303,6 +415,10 @@ def verify(root: Path, artifacts: Path, output: Path) -> dict:
                      "original_production_restored": proof["original_production_restored"],
                      "parser": proof["parser"], "physics": proof["physics"]},
         "fixture": fixture_identity,
+        "eol_recovery": {"status": "PASS", "archive_config": {
+                              "core.autocrlf": "true", "core.eol": "crlf",
+                              "scope": "temporary process environment for git archive only"},
+                          "scripts": eol_contracts()},
         "fixture_publication": {"commit": FIXTURE_PUBLICATION, "git_blob": FIXTURE_BLOB,
                                 "head_blob": git(root, "rev-parse", f"{head}:{FIXTURE}")},
         "cache": {"path_alias": "%LOCALAPPDATA%/SandboxV3CI/native-v1/production-e71fb312e9f32011275dfb5c",
@@ -341,7 +457,7 @@ def build_local(root: Path, preflight_path: Path, output: Path, local_run_id: st
 
     output.mkdir(parents=True, exist_ok=True)
     old, old_inventory = r1.archive_anchor(output)
-    files, source = r1.source_map(root, head)
+    files, source = r1_source_map(root, head)
     base, audit = r1.toolchain_current(old, old_inventory, source)
     require(audit["stable_key"] == pre["prebuild_graph"]["stable_key"] and
             audit["stable_key"] == pre["r1_proof"]["fingerprint_stable_key"],
@@ -402,8 +518,9 @@ def build_local(root: Path, preflight_path: Path, output: Path, local_run_id: st
                 "updated cache receipt invalid")
 
     result = {
-        "schema": "rf22b-native-r1-local-build-v1", "status": "BUILD_PASS_PARSER_PENDING",
+        "schema": "rf22b-native-r1-local-build-v2-eol-recovery", "status": "BUILD_PASS_PARSER_PENDING",
         "task": local_run_id, "head": head, "authorization": AUTH,
+        "recovery_authorization": RECOVERY_AUTH,
         "runtime": RUNTIME, "producer_sha": producer,
         "cache_anchor_key": r1.ANCHOR_KEY,
         "cache_receipt_before_sha256": before_receipt_sha,

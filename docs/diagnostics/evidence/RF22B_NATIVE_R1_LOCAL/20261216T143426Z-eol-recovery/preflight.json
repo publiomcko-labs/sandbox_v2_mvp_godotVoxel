@@ -1,0 +1,155 @@
+{
+  "authorization": "367dcfb2b485ce4d2a23e82e2d60655e9d6af9b1",
+  "baseline": "dbe441a34210302fc637f30cf15f7b57429bfbec",
+  "branch": "exp/v3-reservoir-parcels",
+  "cache": {
+    "anchor_key": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+    "path_alias": "%LOCALAPPDATA%/SandboxV3CI/native-v1/production-e71fb312e9f32011275dfb5c",
+    "validated": true
+  },
+  "contracts": {
+    "r1_release_selftest": "PASS",
+    "source_auth_contracts": "PASS"
+  },
+  "eol_recovery": {
+    "archive_config": {
+      "core.autocrlf": "true",
+      "core.eol": "crlf",
+      "scope": "temporary process environment for git archive only"
+    },
+    "scripts": {
+      "native/SConstruct": {
+        "blob": "1bcf54bcbe332718fee0b31f57b2d40e97d53bbf",
+        "canonical_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+        "crlf_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b",
+        "lf_sha256": "38283b0b2254c273d28bdfc426968632b58ef9e05811177f2bdf70e9e9ff047b",
+        "negative_cases": 7,
+        "working_eol": "CRLF",
+        "working_raw_sha256": "27be8c41e064afef043cdc495af7b34f943f3c6d52bf79a84ab09245a228983b"
+      },
+      "scripts/bootstrap-windows.ps1": {
+        "blob": "bfbbe455d69f4623eb562b458719125fcbd8eaa7",
+        "canonical_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+        "crlf_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d",
+        "lf_sha256": "4fcb0ff644868db228d8274438eb40120e27c60dd054103827d00ea55c8aeff5",
+        "negative_cases": 7,
+        "working_eol": "CRLF",
+        "working_raw_sha256": "7f480b3cc35d81c1af46c20b81dccbcbe15a51a80cb406dfa2e99cca933f079d"
+      },
+      "third_party.lock": {
+        "blob": "9c864a776b7a6a1aad14f07018949ead7f78dbea",
+        "canonical_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+        "crlf_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1",
+        "lf_sha256": "90f0edd7b6167a821b7a13d9a8c7c587cb9b225976e9536573295ecb121cb71f",
+        "negative_cases": 7,
+        "working_eol": "CRLF",
+        "working_raw_sha256": "bba93c07c5cbd9b15e5b0bd1507fa9995918cf35fa830e20337d1e4427e8a0f1"
+      }
+    },
+    "status": "PASS"
+  },
+  "executor_handoff_blob": "c334314444fad92f381c45d933ae0874b82fd0a2",
+  "fixture": {
+    "canonical_sha256": "39b942035a5fa799ac9f4b679cb89acbfbd29b0825e3ff050812d8cc658c9260",
+    "crlf_count": 0,
+    "git_blob": "6a829fe516cf27a56969621fa18551852f43fb4a",
+    "raw_equal_git_blob": true,
+    "raw_sha256": "39b942035a5fa799ac9f4b679cb89acbfbd29b0825e3ff050812d8cc658c9260"
+  },
+  "fixture_publication": {
+    "commit": "73f18c2076779949cc11b2730d607718f148e25b",
+    "git_blob": "6a829fe516cf27a56969621fa18551852f43fb4a",
+    "head_blob": "6a829fe516cf27a56969621fa18551852f43fb4a"
+  },
+  "head": "e6d6b17a9f9370ccf92c58c2cd7b2b77b614e6d0",
+  "not_run": [
+    "regressions",
+    "focals",
+    "hydraulic simulation",
+    "benchmarks",
+    "Actions"
+  ],
+  "orchestrator_handoff_blob": "ac7e1975b75264913b20516645312c47ad6ede6a",
+  "original": {
+    "accepted_rows_identical": true,
+    "plan_artifact": 16927799186,
+    "plan_digest": "f6aa2449c61a958ff897c0b34c9075072e0ec4a3095546848ff74143a893c9fa",
+    "plan_manifest": "4f21efa79bd60f9f89b32cd474ebf01117ed8616921e35c496257cbb0d5f2602",
+    "plan_sha256": "678379e60518bac2821709c3e9a258878b099de29306d45e5046d5b1b10255eb",
+    "run": 49644246227,
+    "verdict_artifact": 16932202312,
+    "verdict_digest": "093f98c99ce1a3465747ae86e37c357dcf1eb4c8af62187dfd8b2eefbee38117",
+    "verdict_manifest": "ed191cfccf4369b65be0de15bf85e0c97815aafd5f57879f5661da71772f68c9",
+    "verdict_receipt_sha256": "fa137d6ab808cf8bece2964d0907bf00d9c885fdfc899d2f734e374904c0ef99"
+  },
+  "prebuild_graph": {
+    "cache_bytes": 972714106,
+    "clone_seconds": 4.86,
+    "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+    "framework_delta": {
+      "ngen.log": {
+        "current": "351bd1c29013c9f8397ab5693928ceb0acad455c64e34a6d4fc884da1b5a3dc7",
+        "historical": "0e47375c605a7424f955249e7f2a534f3b66ac83588c23bea8243391d3cf4c60"
+      },
+      "ngen.old.log": {
+        "current": "09193a536413247c27d5796b8e612b84b9026e959019f1a8ba4d0d3ca8065e29",
+        "historical": "4e743d55df01344d685f0b1d34fc7b7d409d577726546c74fec337bbdb5f09e4"
+      }
+    },
+    "framework_file_count": 847,
+    "free_bytes_before_clone": 100085002240,
+    "full_key_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+    "full_key_current": "319d3d1babfd8cd7792de98f0aad0de0f3649f84d34e08d6f5530a2cc18c72d7",
+    "graph": {
+      "actual_command_count": 1,
+      "cpp_compile_commands": 0,
+      "first_party_compile_commands": 1,
+      "graph_lines": 237992,
+      "graph_sha256": "e756cde07926785e6cdc19dc386490da78cb9ac95fd1c286bc7c869b5b5ee855",
+      "managed_or_ngen_log_dependency": false,
+      "reused": false,
+      "seconds": 19.888,
+      "translation_units": [
+        "src/v3_world_session.cpp"
+      ]
+    },
+    "original_cache_restored_and_revalidated": true,
+    "original_receipt_sha256": "fd7f0ad98c4b5e520116cd7e32d13e2aabaa36bc6f602d9a25ceaa0b7ff8e39e",
+    "retained_framework_file_count": 845,
+    "source_files": 49,
+    "source_sha256": "1fe7fd38c816a7b970f2bc9fa52ac0734ea7d8c7e33989bbd52a6cd1999da2c9",
+    "stable_key": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+    "status": "PASS"
+  },
+  "r1_proof": {
+    "artifact": 16677288102,
+    "audit_member_sha256": "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc",
+    "digest": "e13d77d30ca241dd2ba45003c6430d83d52854873663fad790512d7eb046fdd1",
+    "fingerprint_stable_key": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+    "original_production_restored": true,
+    "parser": "NOT_RUN",
+    "physics": "NOT_RUN",
+    "publisher": "f878828d3d50705c62068fe890cce45df3b4729b",
+    "run": 49117660606,
+    "status": "R1_FOCAL_PASS"
+  },
+  "r2": {
+    "api_artifact_expired": false,
+    "artifact": 16937050759,
+    "corrected_fixture_pass": 2,
+    "digest": "260552926770036dbe0c068ce50bb222004fec450ca2cdc8f176ef4549bd0691",
+    "focals_reused": 6,
+    "historical": 8,
+    "manifest": "93603a9c6a21003f0a8d61268a08fefc5420891bc19059d0f00c6ed8707cbc1e",
+    "original_failures_preserved": 2,
+    "pass": 51,
+    "receipt_sha256": "68b4b2699c21c7f0fd2fb01669df8b0d556e0546d578de98776cf2b1b143394d",
+    "rows": 59,
+    "run": 49658621102,
+    "source_producer": "0c78e7cbb2677db1932be7e2d1f1f0657051ebf8"
+  },
+  "recovery_authorization": "e6d6b17a9f9370ccf92c58c2cd7b2b77b614e6d0",
+  "runtime": "0052631a5733fff591c834237df249f750acc4e9",
+  "schema": "rf22b-native-r1-local-preflight-v2-eol-recovery",
+  "status": "PREBUILD_GRAPH_PASS_BUILD_NOT_STARTED"
+}
