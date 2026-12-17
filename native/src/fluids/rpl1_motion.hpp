@@ -2330,7 +2330,15 @@ private:
             }
             require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
                 report.rf22b_floor_deferred),"RF22B grant budget");
+            rf::witness("RF22B_BEGIN",p,motion_tick_,rev,
+                hist.age_s,hist.resets,hist.current_known,hist.current_floor,
+                rf22b_grants_.at(p.id).elapsed,rf22b_grants_.at(p.id).extended);
             const auto proof=local(p,rev);report.rf22b_floor_samples+=proof.samples;
+            if(rf::active()&&proof.observation){
+                const auto& obs=*proof.observation;
+                rf::witness("RF22B_OBSERVATION",p,motion_tick_,rev,
+                    obs.floor,obs.lower.x,obs.lower.y,obs.lower.z);
+            }
             for(std::size_t reason=0;reason<report.rf22b_floor_rejection_reasons.size();++reason)
                 report.rf22b_floor_rejection_reasons[reason]+=proof.rejection_reasons[reason];
             bool ok=false;
@@ -2368,6 +2376,15 @@ private:
             if(!ok){
                 rf22b_grants_.erase(p.id);enqueue(p.id);
                 hist.observe(d.central,rev,dt,retention_config_);
+            }
+            if(rf::active()){
+                const auto grant=rf22b_grants_.find(p.id);
+                rf::witness("RF22B_RETENTION_FINAL",p,motion_tick_,rev,
+                    hist.age_s,hist.resets,hist.current_known,hist.current_floor,
+                    hist.alternate_floor,hist.candidate(retention_config_),
+                    hist.reason,hist.last_reset_reason,
+                    grant!=rf22b_grants_.end(),
+                    grant!=rf22b_grants_.end()?grant->second.elapsed:0.0);
             }
         }
         rf22b_wait_=std::move(waiting);
