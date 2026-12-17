@@ -1,0 +1,35 @@
+{
+  "schema": "sandbox-v3-rf22-causal-r1-build-v1",
+  "status": "PASS",
+  "head": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+  "runtime_source": "bbef72c34d8aba2c4170052641287508ff8355ee",
+  "stable_r1_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+  "r1_receipt_before_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "r1_receipt_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "original_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "diagnostic_dll_sha256": "251e054fe1b814cb20ce729883f6e87f2fd666bd46c087eeb22a4f13cef27968",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "dry_graph": {
+    "graph_lines": 237992,
+    "actual_command_count": 2,
+    "first_party_compile_commands": 1,
+    "cpp_compile_commands": 0,
+    "translation_units": [
+      "src/v3_world_session.cpp"
+    ],
+    "managed_or_ngen_log_dependency": false,
+    "seconds": 19.466,
+    "graph_sha256": "4ca30b77eb122debca1a3e0de68c8b312e2151cbeb2fb28cdb88557758b67226",
+    "reused": false
+  },
+  "incremental_build": {
+    "seconds": 97.861,
+    "cpp_compiles": 0,
+    "first_party_compiles": 1,
+    "bindings_generations": 0,
+    "links": 1
+  },
+  "godot_cpp_binary_files_preserved": 1163,
+  "production_cache_restored": true,
+  "elapsed_seconds": 212.419
+}

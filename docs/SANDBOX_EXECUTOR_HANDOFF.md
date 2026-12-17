@@ -1,5 +1,13 @@
 # Sandbox V3 — handoff canônico do executor local
 
+## Atualização mais recente — diagnóstico causal RF2.2 da sessão manual, 2026-12-17
+
+**RF22_MANUAL_CAUSAL_RECOVERY / OBSERVABILITY_ONLY / A_E_INTEGRATED_INCOMPLETE / RF-FIX-3 HOLD.** A autorização explícita mais recente prevaleceu sobre o limite de preparação do snapshot anterior. Sessão manual autenticada e integralmente reprocessada; relatório [RF2.2 manual causal recovery](diagnostics/G21_RF22_MANUAL_CAUSAL_RECOVERY.md), matriz pré-alteração e pacote [RF22_MANUAL_CAUSAL](diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/). O registro contém 6.517 chamadas, 7.432 ticks, 180 snapshots e 18 edições. A: 6.430 tentativas/0 aceites; B: 1.690/0, 1.581 sem testemunho e 109 sem prova do corpo. C ativo e transferência 69→70 conservativa; D mostra expansão certificada reativa após limites provisórios saturados; E sem interface ou transferência.
+
+- Foram adicionados somente contadores observacionais de razões A/B; nenhuma decisão física, elegibilidade, limite, revisão/epoch, budget ou contrato hidráulico foi alterado. RF22-A e RF22-B Core focais GCC/MSVC: 4/4 PASS; sem evidência integrada Native A–E. R1 diagnostic build compilou um TU first-party + link, zero bindings/dependências, cache e DLL de produção restaurados. Parser carregou Voxel Tools e alcançou `A0_VOXEL_CPP_API_OK`, mas o editor headless caiu com `0xC0000005` no encerramento: PARTIAL.
+- Estado por frente: A PARTIAL; B PARTIAL; bloqueios de parcelas PARTIAL; C PARTIAL; D PARTIAL; E NOT_REACHED. Nenhuma correção física é justificada pela telemetria atual; nenhuma aprovação integrada. Para limites e causas em detalhe, usar o relatório, não inferir causalidade adicional a partir de contadores agregados.
+- Sem nova cena Native independente, benchmark, campanha manual, Actions, promoção de pin ou RF-FIX-3. Não tocar nas campanhas OLD/DEPRECATED nem no handoff do orquestrador. Entrega aguardando avaliação independente.
+
 ## Mandato vigente — classificação histórica e teste manual (2026-12-17)
 
 **RF22_MANUAL_PREPARATION / HISTORICAL_SCENARIOS_DEPRECATED / RF-FIX-3 HOLD.** Por decisão do proprietário, o [índice de classificação](diagnostics/RF22_TEST_STATUS.md) prevalece sobre todos os escopos anteriores de benchmark. Percurso de 95 edições e variantes: DEPRECATED, proibida seleção/reexecução automática, inclusive fallback. Resultados OLD preservados, focais aprovados válidos. Preparar somente sessão manual instrumentada; nenhuma campanha automática. Integração A–E incompleta. Não alterar runtime físico.

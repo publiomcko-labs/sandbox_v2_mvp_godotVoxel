@@ -1,0 +1,11 @@
+RF22A_CLOSURE incline enabled=0 collective=0 distance=0 dx=0 dy=0 dz=0 vz=-0.093856465585387169 speed=0.095715189899347783 accepted=0 collisions=1 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE incline enabled=1 collective=0 distance=0.0047857594949674166 dx=0 dy=-0.00093856465585395732 dz=-0.0046928232792693703 vz=-0.093856465585387169 speed=0.095715189899347783 accepted=1 collisions=0 energy_limited=0 pressure_cells=1 proofs=1 ledger=exact
+RF22A_CLOSURE pressure enabled=0 collective=0 distance=0 dx=0 dy=0 dz=0 vz=0 speed=0 accepted=0 collisions=1 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE pressure enabled=1 collective=0 distance=0 dx=0 dy=0 dz=0 vz=0 speed=0 accepted=0 collisions=1 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE pressure enabled=0 collective=1 distance=0 dx=0 dy=0 dz=0 vz=0.011244755428854005 speed=0.011244755428854005 accepted=0 collisions=3 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE pressure enabled=1 collective=1 distance=0.0011244755428854031 dx=0 dy=0 dz=0.00056223777144270848 vz=0.011244755428854005 speed=0.011244755428854005 accepted=2 collisions=1 energy_limited=0 pressure_cells=1 proofs=2 ledger=exact
+RF22A_CLOSURE energy enabled=0 collective=0 distance=0 dx=0 dy=0 dz=0 vz=0 speed=0.65699315064922881 accepted=0 collisions=1 energy_limited=1 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE energy enabled=1 collective=0 distance=0.032849657532461496 dx=0 dy=-0.032849657532461496 dz=0 vz=0 speed=0.65699315064922881 accepted=1 collisions=0 energy_limited=1 pressure_cells=1 proofs=1 ledger=exact
+RF22A_CLOSURE rest enabled=0 collective=0 distance=0 dx=0 dy=0 dz=0 vz=0 speed=0 accepted=0 collisions=40 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_CLOSURE rest enabled=1 collective=0 distance=0 dx=0 dy=0 dz=0 vz=0 speed=0 accepted=0 collisions=40 energy_limited=0 pressure_cells=1 proofs=0 ledger=exact
+RF22A_FUNCTIONAL_CONTROLS_PASS

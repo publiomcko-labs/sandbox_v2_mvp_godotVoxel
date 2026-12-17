@@ -1,0 +1,159 @@
+diff --git a/native/src/fluids/rpl1_motion.hpp b/native/src/fluids/rpl1_motion.hpp
+index 605ecb3..14c12d6 100644
+--- a/native/src/fluids/rpl1_motion.hpp
++++ b/native/src/fluids/rpl1_motion.hpp
+@@ -198,6 +198,7 @@ struct MotionReport {
+     std::size_t rf2_refinement_saved_lookups=0;
+     std::size_t rf22a_contact_sweep_trials=0,rf22a_contact_sweep_accepted=0;
+     std::size_t rf22b_floor_attempts=0,rf22b_floor_accepted=0,rf22b_floor_samples=0;
++    std::array<std::size_t,9> rf22b_floor_rejection_reasons{};
+     std::size_t rf22b_floor_deferred=0,rf22b_floor_unknown=0,rf22b_floor_body_unproved=0;
+     std::size_t rf22b_floor_no_witness=0;
+     std::size_t rf22b_grants=0,rf22b_waiting=0,rf22b_extensions=0,rf22b_rotations=0;
+@@ -2324,6 +2325,8 @@ private:
+             require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
+                 report.rf22b_floor_deferred),"RF22B grant budget");
+             const auto proof=local(p,rev);report.rf22b_floor_samples+=proof.samples;
++            for(std::size_t reason=0;reason<report.rf22b_floor_rejection_reasons.size();++reason)
++                report.rf22b_floor_rejection_reasons[reason]+=proof.rejection_reasons[reason];
+             bool ok=false;
+             switch(proof.status){
+                 case LocalFloorStatus::Certified:
+diff --git a/native/src/fluids/rpl3_temporal_retention.hpp b/native/src/fluids/rpl3_temporal_retention.hpp
+index 9315767..0a886fe 100644
+--- a/native/src/fluids/rpl3_temporal_retention.hpp
++++ b/native/src/fluids/rpl3_temporal_retention.hpp
+@@ -159,6 +159,9 @@ struct LocalFloorResult {
+     LocalFloorStatus status=LocalFloorStatus::NoLocalWitness;
+     std::optional<RetentionObservation> observation{};
+     std::size_t samples=0;
++    // Bounded rejection diagnostics: counts are observational and do not
++    // widen the candidate stencil, bracket, or body proof.
++    std::array<std::size_t,9> rejection_reasons{}; // vertical-cell,horizontal-cell,upper-band,no-crossing,bracket,derivative-unknown,invalid-vertical-gradient,shallow-slope,body-unproved
+     explicit LocalFloorResult(LocalFloorStatus s=LocalFloorStatus::NoLocalWitness):status(s){}
+ };
+ inline constexpr std::size_t rf22b_floor_attempt_limit=32;
+@@ -188,34 +191,37 @@ LocalFloorResult rf22b_local_floor(const Parcel& p,std::uint64_t rev,
+     constexpr double reach=.05,eps=.001;
+     for(const auto& offset:points){
+         const Vec3 high=p.position_m+offset,low=high-Vec3{0.,reach,0.};
+-        if(std::floor(high.y)!=std::floor(low.y))continue;
++        if(std::floor(high.y)!=std::floor(low.y)){++out.rejection_reasons[0];continue;}
+         // Derivatives must be within the very same trilinear cell.
+         if(std::floor(high.x-eps)!=std::floor(high.x+eps)||
+-           std::floor(high.z-eps)!=std::floor(high.z+eps))continue;
++           std::floor(high.z-eps)!=std::floor(high.z+eps)){
++            ++out.rejection_reasons[1];continue;
++        }
+         const auto hv=read(high);
+         if(!hv){out.status=LocalFloorStatus::Unknown;return out;}
+-        if(*hv<=.002||*hv>.025)continue;
++        if(*hv<=.002||*hv>.025){++out.rejection_reasons[2];continue;}
+         const auto lv=read(low);
+         if(!lv){out.status=LocalFloorStatus::Unknown;return out;}
+-        if(*lv>=-1e-6)continue;
++        if(*lv>=-1e-6){++out.rejection_reasons[3];continue;}
+         const double gy=(*hv-*lv)/reach;
+-        if(!std::isfinite(gy)||gy<=0.)continue;
++        if(!std::isfinite(gy)||gy<=0.){++out.rejection_reasons[6];continue;}
+         const Vec3 floor{high.x,high.y-*hv/gy,high.z};
+         // Re-use the G20 seed's original positive/negative bracket margins.
+         // No candidate whose seed cannot be placed in known air.
+         if(!floor.finite()||floor.y<low.y||floor.y>=high.y||
+            std::floor(floor.y-.006)!=std::floor(high.y)||
+            std::floor(floor.y+.008)!=std::floor(high.y)||
+-           gy*.006<=.001001)continue;
++           gy*.006<=.001001){++out.rejection_reasons[4];continue;}
+         const auto xp=read(floor+Vec3{eps,0.,0.});
+         const auto xm=read(floor-Vec3{eps,0.,0.});
+         const auto zp=read(floor+Vec3{0.,0.,eps});
+         const auto zm=read(floor-Vec3{0.,0.,eps});
+-        if(!xp||!xm||!zp||!zm){out.status=LocalFloorStatus::Unknown;return out;}
++        if(!xp||!xm||!zp||!zm){++out.rejection_reasons[5];out.status=LocalFloorStatus::Unknown;return out;}
+         const Vec3 gradient{(*xp-*xm)/(2.*eps),gy,(*zp-*zm)/(2.*eps)};
+         const double length=gradient.norm();
+-        if(!std::isfinite(length)||length<=1e-10||gy/length<=.150001)continue;
++        if(!std::isfinite(length)||length<=1e-10||gy/length<=.150001){++out.rejection_reasons[7];continue;}
+         if(body_certificate(p,rev)!=GeometryState::Free){
++            ++out.rejection_reasons[8];
+             out.status=LocalFloorStatus::BodyUnproved;return out;
+         }
+         out.status=LocalFloorStatus::Certified;
+diff --git a/native/src/v3_world_session.cpp b/native/src/v3_world_session.cpp
+index fcdb237..750191d 100644
+--- a/native/src/v3_world_session.cpp
++++ b/native/src/v3_world_session.cpp
+@@ -119,6 +119,7 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
+     std::size_t count_=0, resident_hits_=0, unavailable_=0;
+     sandbox::rpl::HaloDemandCollector* demand_=nullptr;
+     std::array<std::size_t,7> g2a_proof_outcomes_{}; // invalid,size,tile,seam,residency,clearance,Free
++    std::array<std::size_t,7> rf22a_contact_proof_outcomes_{}; // same rejection classes; observational only
+     std::size_t g2a_proof_interpolations_=0;
+     // The VoxelTool API has no exposed strong streaming epoch. The bounded
+     // corridor cache is cleared on EVERY Motion tick, not only every edit.
+@@ -177,7 +178,8 @@ public:
+             bool contact=false){
+         using sandbox::rpl::GeometryState;
+         const auto reject=[&](std::size_t reason){
+-            if(!contact)++g2a_proof_outcomes_[reason];
++            if(contact)++rf22a_contact_proof_outcomes_[reason];
++            else ++g2a_proof_outcomes_[reason];
+             return GeometryState::Unknown; // no speculative Free or Solid
+         };
+         if(!world_||revision!=revision_||tool_.is_null()||
+@@ -273,7 +275,8 @@ public:
+                                     return reject(5);
+                             }
+                 }
+-        if(!contact)++g2a_proof_outcomes_[6];
++        if(contact)++rf22a_contact_proof_outcomes_[6];
++        else ++g2a_proof_outcomes_[6];
+         return GeometryState::Free;
+     }
+     // RF22B: a bounded, fresh resident ROI for the local vertical bracket.
+@@ -513,6 +516,9 @@ public:
+     const std::array<std::size_t,7>& g2a_proof_outcomes()const{
+         return g2a_proof_outcomes_;
+     }
++    const std::array<std::size_t,7>& rf22a_contact_proof_outcomes()const{
++        return rf22a_contact_proof_outcomes_;
++    }
+     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev,
+             sandbox::rpl::HaloDemandCollector* demand=nullptr)
+         :world_(world),revision_(rev),demand_(demand){
+@@ -934,6 +940,18 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
+             state_->rpl_report.motion.rf22a_contact_sweep_trials);
+         d["rf22a_contact_sweep_accepted"]=static_cast<int64_t>(
+             state_->rpl_report.motion.rf22a_contact_sweep_accepted);
++        // RF22A observability: the public motion counter says how often the
++        // independent certificate was reached, but previously collapsed
++        // every refusal into Unknown. These reason counters do not change
++        // its conservative verdict or any physical decision.
++        const auto& contact_proofs=probe.rf22a_contact_proof_outcomes();
++        d["rf22a_contact_proof_invalid"]=static_cast<int64_t>(contact_proofs[0]);
++        d["rf22a_contact_proof_oversize_roi"]=static_cast<int64_t>(contact_proofs[1]);
++        d["rf22a_contact_proof_tile_missing"]=static_cast<int64_t>(contact_proofs[2]);
++        d["rf22a_contact_proof_tile_seam"]=static_cast<int64_t>(contact_proofs[3]);
++        d["rf22a_contact_proof_not_resident_or_edited"]=static_cast<int64_t>(contact_proofs[4]);
++        d["rf22a_contact_proof_clearance_rejected"]=static_cast<int64_t>(contact_proofs[5]);
++        d["rf22a_contact_proof_free"]=static_cast<int64_t>(contact_proofs[6]);
+         d["rf22b_floor_attempts"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_attempts);
+         d["rf22b_floor_accepted"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_accepted);
+         d["rf22b_floor_samples"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_samples);
+@@ -941,6 +959,16 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
+         d["rf22b_floor_unknown"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_unknown);
+         d["rf22b_floor_body_unproved"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_body_unproved);
+         d["rf22b_floor_no_witness"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_no_witness);
++        const auto& floor_reasons=state_->rpl_report.motion.rf22b_floor_rejection_reasons;
++        d["rf22b_floor_reject_vertical_cell"]=static_cast<int64_t>(floor_reasons[0]);
++        d["rf22b_floor_reject_horizontal_cell"]=static_cast<int64_t>(floor_reasons[1]);
++        d["rf22b_floor_reject_upper_band"]=static_cast<int64_t>(floor_reasons[2]);
++        d["rf22b_floor_reject_no_crossing"]=static_cast<int64_t>(floor_reasons[3]);
++        d["rf22b_floor_reject_bracket"]=static_cast<int64_t>(floor_reasons[4]);
++        d["rf22b_floor_reject_derivative_unknown"]=static_cast<int64_t>(floor_reasons[5]);
++        d["rf22b_floor_reject_invalid_vertical_gradient"]=static_cast<int64_t>(floor_reasons[6]);
++        d["rf22b_floor_reject_shallow_slope"]=static_cast<int64_t>(floor_reasons[7]);
++        d["rf22b_floor_reject_body_unproved"]=static_cast<int64_t>(floor_reasons[8]);
+         d["g2a_fast_sweep_enabled"]=g2a_on;
+         d["g2a_fast_sweep_trials"]=static_cast<int64_t>(
+             state_->rpl_report.motion.fast_sweep_trials);

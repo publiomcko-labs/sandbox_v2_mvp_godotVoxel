@@ -198,6 +198,7 @@ struct MotionReport {
     std::size_t rf2_refinement_saved_lookups=0;
     std::size_t rf22a_contact_sweep_trials=0,rf22a_contact_sweep_accepted=0;
     std::size_t rf22b_floor_attempts=0,rf22b_floor_accepted=0,rf22b_floor_samples=0;
+    std::array<std::size_t,9> rf22b_floor_rejection_reasons{};
     std::size_t rf22b_floor_deferred=0,rf22b_floor_unknown=0,rf22b_floor_body_unproved=0;
     std::size_t rf22b_floor_no_witness=0;
     std::size_t rf22b_grants=0,rf22b_waiting=0,rf22b_extensions=0,rf22b_rotations=0;
@@ -2324,6 +2325,8 @@ private:
             require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
                 report.rf22b_floor_deferred),"RF22B grant budget");
             const auto proof=local(p,rev);report.rf22b_floor_samples+=proof.samples;
+            for(std::size_t reason=0;reason<report.rf22b_floor_rejection_reasons.size();++reason)
+                report.rf22b_floor_rejection_reasons[reason]+=proof.rejection_reasons[reason];
             bool ok=false;
             switch(proof.status){
                 case LocalFloorStatus::Certified:

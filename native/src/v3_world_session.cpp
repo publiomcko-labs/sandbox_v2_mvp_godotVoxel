@@ -119,6 +119,7 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::size_t count_=0, resident_hits_=0, unavailable_=0;
     sandbox::rpl::HaloDemandCollector* demand_=nullptr;
     std::array<std::size_t,7> g2a_proof_outcomes_{}; // invalid,size,tile,seam,residency,clearance,Free
+    std::array<std::size_t,7> rf22a_contact_proof_outcomes_{}; // same rejection classes; observational only
     std::size_t g2a_proof_interpolations_=0;
     // The VoxelTool API has no exposed strong streaming epoch. The bounded
     // corridor cache is cleared on EVERY Motion tick, not only every edit.
@@ -177,7 +178,8 @@ public:
             bool contact=false){
         using sandbox::rpl::GeometryState;
         const auto reject=[&](std::size_t reason){
-            if(!contact)++g2a_proof_outcomes_[reason];
+            if(contact)++rf22a_contact_proof_outcomes_[reason];
+            else ++g2a_proof_outcomes_[reason];
             return GeometryState::Unknown; // no speculative Free or Solid
         };
         if(!world_||revision!=revision_||tool_.is_null()||
@@ -273,7 +275,8 @@ public:
                                     return reject(5);
                             }
                 }
-        if(!contact)++g2a_proof_outcomes_[6];
+        if(contact)++rf22a_contact_proof_outcomes_[6];
+        else ++g2a_proof_outcomes_[6];
         return GeometryState::Free;
     }
     // RF22B: a bounded, fresh resident ROI for the local vertical bracket.
@@ -512,6 +515,9 @@ public:
     }
     const std::array<std::size_t,7>& g2a_proof_outcomes()const{
         return g2a_proof_outcomes_;
+    }
+    const std::array<std::size_t,7>& rf22a_contact_proof_outcomes()const{
+        return rf22a_contact_proof_outcomes_;
     }
     RevisionedVoxelProbe(WorldBootstrap *world,std::uint64_t rev,
             sandbox::rpl::HaloDemandCollector* demand=nullptr)
@@ -934,6 +940,18 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             state_->rpl_report.motion.rf22a_contact_sweep_trials);
         d["rf22a_contact_sweep_accepted"]=static_cast<int64_t>(
             state_->rpl_report.motion.rf22a_contact_sweep_accepted);
+        // RF22A observability: the public motion counter says how often the
+        // independent certificate was reached, but previously collapsed
+        // every refusal into Unknown. These reason counters do not change
+        // its conservative verdict or any physical decision.
+        const auto& contact_proofs=probe.rf22a_contact_proof_outcomes();
+        d["rf22a_contact_proof_invalid"]=static_cast<int64_t>(contact_proofs[0]);
+        d["rf22a_contact_proof_oversize_roi"]=static_cast<int64_t>(contact_proofs[1]);
+        d["rf22a_contact_proof_tile_missing"]=static_cast<int64_t>(contact_proofs[2]);
+        d["rf22a_contact_proof_tile_seam"]=static_cast<int64_t>(contact_proofs[3]);
+        d["rf22a_contact_proof_not_resident_or_edited"]=static_cast<int64_t>(contact_proofs[4]);
+        d["rf22a_contact_proof_clearance_rejected"]=static_cast<int64_t>(contact_proofs[5]);
+        d["rf22a_contact_proof_free"]=static_cast<int64_t>(contact_proofs[6]);
         d["rf22b_floor_attempts"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_attempts);
         d["rf22b_floor_accepted"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_accepted);
         d["rf22b_floor_samples"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_samples);
@@ -941,6 +959,16 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["rf22b_floor_unknown"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_unknown);
         d["rf22b_floor_body_unproved"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_body_unproved);
         d["rf22b_floor_no_witness"]=static_cast<int64_t>(state_->rpl_report.motion.rf22b_floor_no_witness);
+        const auto& floor_reasons=state_->rpl_report.motion.rf22b_floor_rejection_reasons;
+        d["rf22b_floor_reject_vertical_cell"]=static_cast<int64_t>(floor_reasons[0]);
+        d["rf22b_floor_reject_horizontal_cell"]=static_cast<int64_t>(floor_reasons[1]);
+        d["rf22b_floor_reject_upper_band"]=static_cast<int64_t>(floor_reasons[2]);
+        d["rf22b_floor_reject_no_crossing"]=static_cast<int64_t>(floor_reasons[3]);
+        d["rf22b_floor_reject_bracket"]=static_cast<int64_t>(floor_reasons[4]);
+        d["rf22b_floor_reject_derivative_unknown"]=static_cast<int64_t>(floor_reasons[5]);
+        d["rf22b_floor_reject_invalid_vertical_gradient"]=static_cast<int64_t>(floor_reasons[6]);
+        d["rf22b_floor_reject_shallow_slope"]=static_cast<int64_t>(floor_reasons[7]);
+        d["rf22b_floor_reject_body_unproved"]=static_cast<int64_t>(floor_reasons[8]);
         d["g2a_fast_sweep_enabled"]=g2a_on;
         d["g2a_fast_sweep_trials"]=static_cast<int64_t>(
             state_->rpl_report.motion.fast_sweep_trials);

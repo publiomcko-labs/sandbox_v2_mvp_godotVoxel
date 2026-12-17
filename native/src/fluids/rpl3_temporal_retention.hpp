@@ -159,6 +159,9 @@ struct LocalFloorResult {
     LocalFloorStatus status=LocalFloorStatus::NoLocalWitness;
     std::optional<RetentionObservation> observation{};
     std::size_t samples=0;
+    // Bounded rejection diagnostics: counts are observational and do not
+    // widen the candidate stencil, bracket, or body proof.
+    std::array<std::size_t,9> rejection_reasons{}; // vertical-cell,horizontal-cell,upper-band,no-crossing,bracket,derivative-unknown,invalid-vertical-gradient,shallow-slope,body-unproved
     explicit LocalFloorResult(LocalFloorStatus s=LocalFloorStatus::NoLocalWitness):status(s){}
 };
 inline constexpr std::size_t rf22b_floor_attempt_limit=32;
@@ -188,34 +191,37 @@ LocalFloorResult rf22b_local_floor(const Parcel& p,std::uint64_t rev,
     constexpr double reach=.05,eps=.001;
     for(const auto& offset:points){
         const Vec3 high=p.position_m+offset,low=high-Vec3{0.,reach,0.};
-        if(std::floor(high.y)!=std::floor(low.y))continue;
+        if(std::floor(high.y)!=std::floor(low.y)){++out.rejection_reasons[0];continue;}
         // Derivatives must be within the very same trilinear cell.
         if(std::floor(high.x-eps)!=std::floor(high.x+eps)||
-           std::floor(high.z-eps)!=std::floor(high.z+eps))continue;
+           std::floor(high.z-eps)!=std::floor(high.z+eps)){
+            ++out.rejection_reasons[1];continue;
+        }
         const auto hv=read(high);
         if(!hv){out.status=LocalFloorStatus::Unknown;return out;}
-        if(*hv<=.002||*hv>.025)continue;
+        if(*hv<=.002||*hv>.025){++out.rejection_reasons[2];continue;}
         const auto lv=read(low);
         if(!lv){out.status=LocalFloorStatus::Unknown;return out;}
-        if(*lv>=-1e-6)continue;
+        if(*lv>=-1e-6){++out.rejection_reasons[3];continue;}
         const double gy=(*hv-*lv)/reach;
-        if(!std::isfinite(gy)||gy<=0.)continue;
+        if(!std::isfinite(gy)||gy<=0.){++out.rejection_reasons[6];continue;}
         const Vec3 floor{high.x,high.y-*hv/gy,high.z};
         // Re-use the G20 seed's original positive/negative bracket margins.
         // No candidate whose seed cannot be placed in known air.
         if(!floor.finite()||floor.y<low.y||floor.y>=high.y||
            std::floor(floor.y-.006)!=std::floor(high.y)||
            std::floor(floor.y+.008)!=std::floor(high.y)||
-           gy*.006<=.001001)continue;
+           gy*.006<=.001001){++out.rejection_reasons[4];continue;}
         const auto xp=read(floor+Vec3{eps,0.,0.});
         const auto xm=read(floor-Vec3{eps,0.,0.});
         const auto zp=read(floor+Vec3{0.,0.,eps});
         const auto zm=read(floor-Vec3{0.,0.,eps});
-        if(!xp||!xm||!zp||!zm){out.status=LocalFloorStatus::Unknown;return out;}
+        if(!xp||!xm||!zp||!zm){++out.rejection_reasons[5];out.status=LocalFloorStatus::Unknown;return out;}
         const Vec3 gradient{(*xp-*xm)/(2.*eps),gy,(*zp-*zm)/(2.*eps)};
         const double length=gradient.norm();
-        if(!std::isfinite(length)||length<=1e-10||gy/length<=.150001)continue;
+        if(!std::isfinite(length)||length<=1e-10||gy/length<=.150001){++out.rejection_reasons[7];continue;}
         if(body_certificate(p,rev)!=GeometryState::Free){
+            ++out.rejection_reasons[8];
             out.status=LocalFloorStatus::BodyUnproved;return out;
         }
         out.status=LocalFloorStatus::Certified;

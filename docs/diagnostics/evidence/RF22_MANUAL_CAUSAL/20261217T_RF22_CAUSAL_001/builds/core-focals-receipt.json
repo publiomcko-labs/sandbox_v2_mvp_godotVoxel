@@ -1,0 +1,51 @@
+{
+  "schema": "sandbox-v3-rf22-core-focals-v1",
+  "status": "PASS",
+  "runtime_instrumentation_only": true,
+  "results": [
+    {
+      "case": "rf22a",
+      "compiler": "gcc",
+      "source_sha256": "2f2f7ca9e8f90d69e506a5d8da807c8942d26e20e32d8ddc827643e9992c434d",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "exe_sha256": "25c057587638a8988e120d489c7335811686c038d8c8548e6e0373ec6e5b95f4",
+      "marker": "RF22A_FUNCTIONAL_CONTROLS_PASS",
+      "status": "PASS"
+    },
+    {
+      "case": "rf22b",
+      "compiler": "gcc",
+      "source_sha256": "5ad6fdaa411b4be224e83829376a27c3b01fe15ce14e89f2614ad663751cefee",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "exe_sha256": "7b380088d7ad3a8c52ea702eb62f471da70016b43bd06b0dd3286d71b958a85d",
+      "marker": "RF22B_DIFFERENTIAL_COMPLETE",
+      "status": "PASS"
+    },
+    {
+      "case": "rf22a",
+      "compiler": "msvc",
+      "source_sha256": "2f2f7ca9e8f90d69e506a5d8da807c8942d26e20e32d8ddc827643e9992c434d",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "exe_sha256": "16005c9afed70a9c3da6adad51629dba90232ef03e7425fb5e879607f503e36a",
+      "marker": "RF22A_FUNCTIONAL_CONTROLS_PASS",
+      "status": "PASS"
+    },
+    {
+      "case": "rf22b",
+      "compiler": "msvc",
+      "source_sha256": "5ad6fdaa411b4be224e83829376a27c3b01fe15ce14e89f2614ad663751cefee",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "exe_sha256": "32210f44ff2c3f91f3e9de4652742f81feed86bb991e5bbb5fc30faac4655b1a",
+      "marker": "RF22B_DIFFERENTIAL_COMPLETE",
+      "status": "PASS"
+    }
+  ],
+  "compiler_sha256": {
+    "g++": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee",
+    "cl.exe": "a9a3a13e4d019cfc0a9d823b3ee0cc383c6f3f86b00f861ac066032d869997e5"
+  }
+}

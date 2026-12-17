@@ -1,0 +1,85 @@
+{
+  "schema": "sandbox-v3-rf22-manual-causal-receipt-v1",
+  "task": "RF22_MANUAL_CAUSAL_RECOVERY/20261217T_RF22_CAUSAL_001",
+  "branch": "exp/v3-reservoir-parcels",
+  "base_head": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+  "manual_runtime_source": "bbef72c34d8aba2c4170052641287508ff8355ee",
+  "manual_loaded_dll_sha256": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f",
+  "original_r1_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "diagnostic_dll_sha256": "251e054fe1b814cb20ce729883f6e87f2fd666bd46c087eeb22a4f13cef27968",
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "r1_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+  "r1_receipt_before_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "r1_receipt_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "r1_incremental_build": {
+    "seconds": 97.861,
+    "cpp_compiles": 0,
+    "first_party_compiles": 1,
+    "bindings_generations": 0,
+    "links": 1
+  },
+  "production_cache_restored": true,
+  "core_focals": {
+    "status": "PASS",
+    "cases": [
+      {
+        "case": "rf22a",
+        "compiler": "gcc",
+        "source_sha256": "2f2f7ca9e8f90d69e506a5d8da807c8942d26e20e32d8ddc827643e9992c434d",
+        "compile_exit": 0,
+        "run_exit": 0,
+        "exe_sha256": "25c057587638a8988e120d489c7335811686c038d8c8548e6e0373ec6e5b95f4",
+        "marker": "RF22A_FUNCTIONAL_CONTROLS_PASS",
+        "status": "PASS"
+      },
+      {
+        "case": "rf22b",
+        "compiler": "gcc",
+        "source_sha256": "5ad6fdaa411b4be224e83829376a27c3b01fe15ce14e89f2614ad663751cefee",
+        "compile_exit": 0,
+        "run_exit": 0,
+        "exe_sha256": "7b380088d7ad3a8c52ea702eb62f471da70016b43bd06b0dd3286d71b958a85d",
+        "marker": "RF22B_DIFFERENTIAL_COMPLETE",
+        "status": "PASS"
+      },
+      {
+        "case": "rf22a",
+        "compiler": "msvc",
+        "source_sha256": "2f2f7ca9e8f90d69e506a5d8da807c8942d26e20e32d8ddc827643e9992c434d",
+        "compile_exit": 0,
+        "run_exit": 0,
+        "exe_sha256": "16005c9afed70a9c3da6adad51629dba90232ef03e7425fb5e879607f503e36a",
+        "marker": "RF22A_FUNCTIONAL_CONTROLS_PASS",
+        "status": "PASS"
+      },
+      {
+        "case": "rf22b",
+        "compiler": "msvc",
+        "source_sha256": "5ad6fdaa411b4be224e83829376a27c3b01fe15ce14e89f2614ad663751cefee",
+        "compile_exit": 0,
+        "run_exit": 0,
+        "exe_sha256": "32210f44ff2c3f91f3e9de4652742f81feed86bb991e5bbb5fc30faac4655b1a",
+        "marker": "RF22B_DIFFERENTIAL_COMPLETE",
+        "status": "PASS"
+      }
+    ]
+  },
+  "native_parser": {
+    "status": "PARTIAL",
+    "voxel_tools_api_marker": "A0_VOXEL_CPP_API_OK",
+    "exit_code": -1073741819,
+    "reason": "headless editor shutdown access violation after extension/parser load"
+  },
+  "native_integrated_scenario": "NOT_RUN",
+  "front_status": {
+    "A": "PARTIAL",
+    "B": "PARTIAL",
+    "blocked_parcels": "PARTIAL",
+    "C": "PARTIAL",
+    "D": "PARTIAL",
+    "E": "NOT_REACHED"
+  },
+  "runtime_physics_changed": false,
+  "benchmark_or_manual_campaign": "NOT_RUN",
+  "report_sha256": "eabcf2d96497c658c98c871821ac6b9c1e9cb12395de29892c82633a145e1847"
+}
