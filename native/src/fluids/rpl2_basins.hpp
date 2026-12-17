@@ -3052,6 +3052,12 @@ public:
             auto& fair_cursor=predictive_turn?g2e_last_owner_:r14_last_pending_owner_;
             const auto turn=r14_fair_pending_turn(demanded_owners,fair_cursor);
             const Id bid=turn->first;
+            if(rf::active()){
+                rf::Tx event("RF22D_OWNER_TURN");
+                event.args(tick_,revision,rf::token(bid),demanded_owners.size(),
+                    pending_capacity_full,predictive_turn,loan_turn);
+                event.r('B',core_.reservoir(bid));
+            }
             if((g2e_fair_loan_||g2e_profile_enabled_)&&!predictive_turn&&ordinary_demand){
                 g2e_turn_credit_.ordinary();
                 ++survey_reasons_["g2e4_ordinary_demand_turns"];
@@ -3648,7 +3654,13 @@ public:
                     survey_reasons_["g2e_early_capacity_added_litres"]+=
                         static_cast<std::uint64_t>(capacity.maximum()-receiver.capacity.maximum());
                 }
-                core_.revise_capacity(bid,capacity,revision);
+                {
+                    rf::Tx event("RF22D_CAPACITY");
+                    event.args(tick_,revision);
+                    event.r('B',core_.reservoir(bid));
+                    core_.revise_capacity(bid,capacity,revision);
+                    event.r('A',core_.reservoir(bid));
+                }
                 for(const auto& donor:joined){
                     const auto& old=basins_.at(donor);
                     std::vector<Id> donor_openings;
@@ -4797,7 +4809,13 @@ private:
             g21_commit_releases(releases,report);
             report.topology_index_builds=occupied.builds();
         }
-        core_.revise_capacity(id,updated,rev);
+        {
+            rf::Tx event("RF22D_CAPACITY");
+            event.args(tick_,rev);
+            event.r('B',core_.reservoir(id));
+            core_.revise_capacity(id,updated,rev);
+            event.r('A',core_.reservoir(id));
+        }
         for(const auto& donor:joined){
             core_.merge_finite_owners(id,donor,updated,rev);
             // Provenance is historical and material conserved: after the
@@ -6454,7 +6472,17 @@ private:
     template<class Sampler>
     Litres g21_static_outflow(Basin& receiver,const Id& source,Litres wanted,
             std::uint64_t rev,Sampler&& sample,Rpl2Report& result,G21CycleOccupancy& cycle){
-        if(wanted<=0||receiver.outlets.empty()||!g21_relay_route_ready(receiver,rev))return 0;
+        if(rf::active()){
+            rf::Tx event("RF22E_STATIC_BEGIN");
+            event.args(tick_,rev,rf::token(source),rf::token(receiver.id),wanted,receiver.outlets.size());
+        }
+        if(wanted<=0||receiver.outlets.empty()||!g21_relay_route_ready(receiver,rev)){
+            if(rf::active()){
+                rf::Tx event("RF22E_STATIC_REJECT");
+                event.args(tick_,rev,rf::token(source),rf::token(receiver.id),"NO_READY_ROUTE");
+            }
+            return 0;
+        }
         bool has_route=false;
         for(const auto& id:receiver.outlets){
             const auto& mouth=core_.opening(id).geometry;
@@ -6464,14 +6492,25 @@ private:
             }
             if(mouth.particle_route_certified){has_route=true;break;}
         }
-        if(!has_route)return 0; // preserve all mass; do not try nine volumes
+        if(!has_route){
+            if(rf::active()){
+                rf::Tx event("RF22E_STATIC_REJECT");
+                event.args(tick_,rev,rf::token(source),rf::token(receiver.id),"NO_EXTERIOR_DIRECTION");
+            }
+            return 0;
+        } // preserve all mass; do not try nine volumes
         auto& occupied=cycle.get(core_);
         // Static input has no parcel identity to reuse. Try a bounded,
         // volume-conserving body, decreasing only for geometric fit.
         // Unplaced litres remain in the original finite owner.
         for(Litres volume=std::min<Litres>(wanted,500);volume>0;volume/=2){
-            if(g21_relay_contact(receiver,core_.parcels().size(),rev,sample,occupied,
-                                 result,source,volume))return volume;
+            const auto accepted=g21_relay_contact(receiver,core_.parcels().size(),rev,sample,occupied,
+                                 result,source,volume);
+            if(rf::active()){
+                rf::Tx event("RF22E_STATIC_TRIAL");
+                event.args(tick_,rev,rf::token(source),rf::token(receiver.id),volume,accepted);
+            }
+            if(accepted)return volume;
         }
         return 0;
     }
