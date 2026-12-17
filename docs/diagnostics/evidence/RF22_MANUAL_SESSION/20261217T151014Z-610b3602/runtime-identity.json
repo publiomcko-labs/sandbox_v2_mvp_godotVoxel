@@ -1,0 +1,28 @@
+{
+  "schema": "sandbox-v3-rf22-manual-identity-v1",
+  "utc_started": "2026-12-17T15:10:15.4279445Z",
+  "pid": 61144,
+  "branch": "exp/v3-reservoir-parcels",
+  "head_reference": "424f18f46ede5948b824d413fc3203346558d743",
+  "source_revision": "bbef72c34d8aba2c4170052641287508ff8355ee",
+  "dll_expected_path": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\projects\\V\\bin\\sandbox_native.windows.template_debug.x86_64.dll",
+  "dll_expected_sha256": "FC21DC854A344F5EB9652ACB1A036505D0087DF65178DE48F0095F2F2B664A5F",
+  "engine_path": "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\native-v1\\production-e71fb312e9f32011275dfb5c\\.tools\\godot.exe",
+  "engine_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "actual_loaded_module_path": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\projects\\V\\bin\\sandbox_native.windows.template_debug.x86_64.dll",
+  "actual_loaded_module_sha256": "FC21DC854A344F5EB9652ACB1A036505D0087DF65178DE48F0095F2F2B664A5F",
+  "loaded_module_verified": true,
+  "seed": 20261119,
+  "world_id": "manual_rf22_20261217t151014z_610b3602",
+  "scene": "scenes/v3_rpl2_main.tscn",
+  "qualified_mechanisms": [
+    "RF2.2-A",
+    "RF2.2-B",
+    "RF2.2-C",
+    "RF2.2-D",
+    "RF2.2-E"
+  ],
+  "experimental_g2": "all flags absent; disabled",
+  "report_dir": "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\manual-sessions\\20261217T151014Z-610b3602\\reports",
+  "utc_loaded_verified": "2026-12-17T15:10:17.5634407Z"
+}

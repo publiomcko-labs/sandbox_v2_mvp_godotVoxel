@@ -1,0 +1,23 @@
+{
+  "schema": "sandbox-v3-rf22-manual-publication-v1",
+  "session_id": "20261217T151014Z-610b3602",
+  "branch": "exp/v3-reservoir-parcels",
+  "source_head_reference": "424f18f46ede5948b824d413fc3203346558d743",
+  "runtime_source_revision": "bbef72c34d8aba2c4170052641287508ff8355ee",
+  "loaded_dll_sha256": "FC21DC854A344F5EB9652ACB1A036505D0087DF65178DE48F0095F2F2B664A5F",
+  "engine_sha256": "4AA32DE020EF9AEA9FD9BF5A3A22FA72BB55DB3DAC6BD1CF8AC45B775D7749C3",
+  "seed": 20261119,
+  "samples": 180,
+  "hydraulic_call_records": 6517,
+  "fixed_simulation_ticks": 7432,
+  "accepted_terrain_edits": 18,
+  "ledger_inexact_samples": 0,
+  "files": {
+    "session-report.json": "807f2ed73b5e1d4b86caf202f750bd5297c8dc1a3a1b45e17197c7c826188426",
+    "simulation.jsonl.gz": "aed81518fb16d6264649164de87a3727ed6bc6836d4c0cb1954e9885cd73d162",
+    "simulation.jsonl.uncompressed_sha256": "30b1dbe9dd4abd5d673dbc8d74abdd5c16569bc90ba15f8c792cf3254d1e2890",
+    "host-metrics.jsonl.gz": "0d41d6cbb96e75e0d7833851d8d99895b889b2fce21a33e4d1c6b486269db96e",
+    "host-metrics.jsonl.uncompressed_sha256": "61e9dc38dcbaeed1eaea5454a9c1a2c6527c97be13f778a6619403f444b91cd7",
+    "runtime-identity.json": "e0deb71fa56552277d060030a2f812dba417d9c0ec7cbaecf96150a01fecdbad"
+  }
+}

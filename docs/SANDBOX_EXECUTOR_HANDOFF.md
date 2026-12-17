@@ -6,8 +6,21 @@
 
 Contexto técnico: Sandbox V3 é um simulador de terreno voxel e dinâmica de água em Godot/C++. As operações descritas tratam de geometria SDF, parcelas de fluido, filas computacionais, compilação e validação de software.
 
-Atualizado: 2026-12-16 | Protocolo LOCAL-FIRST v1 | Branch exclusiva: `exp/v3-reservoir-parcels`
+Atualizado: 2026-12-17 | Protocolo LOCAL-FIRST v1 | Branch exclusiva: `exp/v3-reservoir-parcels`
 Repositório: https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel
+
+## Atualização mais recente — publicação da sessão manual, 2026-12-17
+
+**RF22_MANUAL_SESSION_PUBLISHED / OBSERVATIONAL / INTEGRATED_A_E_INCOMPLETE / RF-FIX-3 HOLD.** Pacote [RF22 manual session](diagnostics/evidence/RF22_MANUAL_SESSION/20261217T151014Z-610b3602/) publicado com relatório consolidado, trace nativo comprimido, métricas de host, identidade de runtime, hashes e limites. Sessão iniciada com HEAD de referência `424f18f46ede5948b824d413fc3203346558d743`, fonte de runtime `bbef72c34d8aba2c4170052641287508ff8355ee`, DLL efetivamente carregada SHA-256 `fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f`, engine SHA-256 `4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3`.
+
+- 180 snapshots em ~6m45s, 6.517 chamadas RPL2/7.432 ticks, 18 edições aceitas; ledger exato nos 180 snapshots.
+- A: 6.430 tentativas, zero aceites. B: 1.690 tentativas, zero aceites; 1.581 sem testemunho local e 109 sem prova do corpo.
+- C: admissões/absorções observadas; contadores dos owners vivos somam 80.457 observações de intake aceitas (não litros). Entre snapshots 69–70, armazenamento aumentou 7.934 L enquanto água móvel diminuiu exatamente 7.934 L; isso é transferência conservativa em lote.
+- D: até 8 reservatórios vivos. A capacidade reportada da bacia 54 aumentou em sequências nas quais o limite provisório anterior já aparecia saturado; a sessão não demonstra pré-alocação antes do limite nem justiça temporal sob concorrência controlada.
+- E: `NOT_EXERCISED`; nenhuma interface virtual/física ou transferência G20/G21 foi registrada.
+- Persistem parcelas imóveis com centenas de ticks bloqueados em coordenadas subterrâneas. A/B não tiveram aceites nesta sessão. Os resultados são observacionais, sem comparação baseline/candidato e sem PASS integrado A–E.
+
+Atualizado somente este handoff e o pacote de evidência. Sem mudança no runtime, parâmetros globais, critérios, cache ou fingerprint; sem build, teste automatizado, benchmark, Actions ou promoção de pin.
 
 ## Atualização mais recente — RF2.2 Native terrain, 2026-12-17
 
