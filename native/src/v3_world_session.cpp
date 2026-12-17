@@ -154,6 +154,8 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
                 rf22_lattices_.emplace(lattice,capture_id);
             }
             sandbox::rpl::rf::witness("RF22_GEOMETRY_REF",p,capture_id,stage,rev,epoch);
+            sandbox::rpl::rf::witness("RF22_GEOMETRY_ATTEMPT",p,
+                sandbox::rpl::rf::proof_attempt,capture_id,stage,rev,epoch);
         }catch(...){t->failed=true;}
         t->overhead_ns+=sandbox::rpl::rf::ns(started);
     }
@@ -928,12 +930,12 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 [&probe](const sandbox::rpl::Parcel& parcel,
                          sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
                          std::uint64_t revision){
-                    sandbox::rpl::rf::witness("RF22A_NATIVE_BEGIN",parcel,revision,
+                    sandbox::rpl::rf::witness("RF22A_NATIVE_BEGIN",parcel,sandbox::rpl::rf::proof_attempt,revision,
                         from.x,from.y,from.z,to.x,to.y,to.z);
                     const auto before=probe.rf22a_contact_proof_outcomes();
                     const auto result=probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
                     const auto& after=probe.rf22a_contact_proof_outcomes();
-                    sandbox::rpl::rf::witness("RF22A_NATIVE_PROOF",parcel,revision,
+                    sandbox::rpl::rf::witness("RF22A_NATIVE_PROOF",parcel,sandbox::rpl::rf::proof_attempt,revision,
                         static_cast<int>(result),
                         after[0]-before[0],after[1]-before[1],after[2]-before[2],
                         after[3]-before[3],after[4]-before[4],after[5]-before[5],
@@ -942,9 +944,9 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 };
             const sandbox::rpl::MotionCore::LocalFloorCertificate local_floor=
                 [&probe](const sandbox::rpl::Parcel& parcel,std::uint64_t revision){
-                    sandbox::rpl::rf::witness("RF22B_NATIVE_BEGIN",parcel,revision);
+                    sandbox::rpl::rf::witness("RF22B_NATIVE_BEGIN",parcel,sandbox::rpl::rf::proof_attempt,revision);
                     const auto proof=probe.prove_local_floor(parcel,revision);
-                    sandbox::rpl::rf::witness("RF22B_NATIVE_END",parcel,revision,
+                    sandbox::rpl::rf::witness("RF22B_NATIVE_END",parcel,sandbox::rpl::rf::proof_attempt,revision,
                         static_cast<int>(proof.status),proof.samples);
                     return proof;
                 };
