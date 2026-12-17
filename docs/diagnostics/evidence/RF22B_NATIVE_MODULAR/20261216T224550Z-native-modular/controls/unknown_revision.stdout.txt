@@ -1,0 +1,192 @@
+WorkerThreadPool: 28 threads, 8 max low-priority.
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+TextServer: Added interface "Dummy"
+TextServer: Added interface "ICU / HarfBuzz / Graphite (Built-in)"
+Native OpenGL API detected: 3.3: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+NVAPI: Init OK!
+NVAPI: Profile not found, creating...
+NVAPI: Application not found in profile, creating...
+NVAPI: Error saving settings: NVAPI_ERROR(code -1)
+SDL: Init OK!
+Using "winink" pen tablet driver...
+Shader 'CanvasSdfShaderGLES3' SHA256: 579f031a09a024d1c55299544082c7afc787ab547b259f89b3ccd8eb3b24007d
+Shader 'SkeletonShaderGLES3' SHA256: a47615ca84f3e6e372ae1d2799fcd344e9b13dac6f22b45319d45d1aeedaf6d0
+Shader 'ParticlesShaderGLES3' SHA256: 7059cf779df9a32566ef26bf52ac3de1b0f62e28f63e3d61cc1395e1873e5300
+Shader 'ParticlesCopyShaderGLES3' SHA256: 3433b62b9afdaa28c78c33fc18fef71ce630139f43c9b4976091428ba0c0e9b9
+Shader 'CopyShaderGLES3' SHA256: b4a70d09833bb8ae235a1a0587688c9a215de83140d246f0c2798c62db2ac93d
+Shader 'CubemapFilterShaderGLES3' SHA256: 2965bbf4a36659633b6f00bae961d6d43857d02776ba94cafce6655993bde1b4
+Shader 'GlowShaderGLES3' SHA256: 7cfe4cb2dc927de9bff4951320ae9c1ba191a40f0c272ea18b0f4dbb71692b48
+Shader 'PostShaderGLES3' SHA256: 63a3874d599d726b3663e099900bbe4b541c2b7a856db9eb561cb4c7b33ab07a
+Shader 'FeedShaderGLES3' SHA256: fbaae1191a8579ef7db505577979ace64e5aefb23c7d92cef0782db7f1f986a0
+Shader 'CanvasShaderGLES3' SHA256: 722330d11311d57c6df5381313287cce231f615b85c468abfb267a05e105ce3d
+Shader 'CanvasOcclusionShaderGLES3' SHA256: 9b87ac82e8ca91debc3cf119598b1b9c335e33d2123e02028fa56895c03dbb6e
+Shader 'SceneShaderGLES3' SHA256: b476372f6d5d779927de796df33716e9f29acaaf42023846d66e40b6affe1ca7
+Shader 'SkyShaderGLES3' SHA256: dc5818cededd382c533d7610ca91cf487e87ee93face053bd969d261b324c472
+Shader 'TexBlitShaderGLES3' SHA256: bcb22f3edb75b60165ae964befc4a8bdbf17c955d62abda8b56b6c38353ed00c
+OpenGL API 3.3.0 NVIDIA 581.57 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+WASAPI: Activated output_device using IAudioClient3 interface
+WASAPI: wFormatTag = 65534
+WASAPI: nChannels = 2
+WASAPI: nSamplesPerSec = 48000
+WASAPI: nAvgBytesPerSec = 384000
+WASAPI: nBlockAlign = 8
+WASAPI: wBitsPerSample = 32
+WASAPI: cbSize = 22
+WASAPI: mix_rate = 48000
+WASAPI: fundamental_period_frames = 480
+WASAPI: min_period_frames = 480
+WASAPI: max_period_frames = 480
+WASAPI: selected a period frame size of 480
+WASAPI: detected 2 channels
+WASAPI: audio buffer frames: 480 calculated latency: 10ms
+
+TextServer: Primary interface set to: "ICU / HarfBuzz / Graphite (Built-in)".
+Size of Variant: 24
+Size of Object: 360
+Size of RefCounted: 376
+Size of Node: 840
+Size of Node3D: 1232
+Size of MeshInstance3D: 1568
+Size of GeometryInstance3D: 1568
+Size of Resource: 504
+Size of Mesh: 664
+Size of ArrayMesh: 776
+Size of CanvasItem: 1216
+Size of Node2D: 1272
+Size of Sprite2D: 1328
+Size of Control: 2328
+Size of RWLock: 232
+Size of Mutex: 80
+Size of BinaryMutex: 80
+Size of godot::VoxelBuffer: 392
+Size of VoxelBuffer: 184
+Size of VoxelMeshBlock: 88
+Size of VoxelTerrain: 1880
+Size of VoxelLodTerrain: 6488
+Size of VoxelInstancer: 2928
+Size of VoxelDataMap: 80
+Size of VoxelData: 12560
+Size of VoxelMesher::Output: 248
+Size of VoxelEngine::BlockMeshOutput: 328
+Size of VoxelModifierStack: 328
+Size of AsyncDependencyTracker: 40
+Voxel: HW threads hint: 28
+Voxel: automatic thread count set to 14
+Size of LoadBlockDataTask: 144
+Size of SaveBlockDataTask: 88
+Size of MeshBlockTask: 1680
+CORE API HASH: 3547855947
+EDITOR API HASH: 1696660745
+Loading resource: res://tests/rf22b_native_modular.gd remapped: res://tests/rf22b_native_modular.gd
+Completed load for: 'res://tests/rf22b_native_modular.gd' remapped 'res://tests/rf22b_native_modular.gd' at thread -1
+SceneTreeFTI: traversal method DEFAULT
+Loaded system CA certificates
+Loading resource: res://scenes/v3_rpl2_main.tscn remapped: res://scenes/v3_rpl2_main.tscn
+Loading resource: res://scripts/v3_runtime.gd remapped: res://scripts/v3_runtime.gd
+Loading resource: res://scenes/main.tscn remapped: res://scenes/main.tscn
+Loading resource: res://scripts/viewer_motion.gd remapped: res://scripts/viewer_motion.gd
+Completed load for: 'res://scripts/viewer_motion.gd' remapped 'res://scripts/viewer_motion.gd' at thread -1
+Loading resource: res://scripts/terrain_sdf.gd remapped: res://scripts/terrain_sdf.gd
+Loading resource: res://shaders/v3_geology.gdshader remapped: res://shaders/v3_geology.gdshader
+Completed load for: 'res://shaders/v3_geology.gdshader' remapped 'res://shaders/v3_geology.gdshader' at thread -1
+Completed load for: 'res://scripts/terrain_sdf.gd' remapped 'res://scripts/terrain_sdf.gd' at thread -1
+Loading resource: res://scripts/a3_edit_controller.gd remapped: res://scripts/a3_edit_controller.gd
+Completed load for: 'res://scripts/a3_edit_controller.gd' remapped 'res://scripts/a3_edit_controller.gd' at thread -1
+Loading resource: res://scripts/a4_rocks_instancer.gd remapped: res://scripts/a4_rocks_instancer.gd
+Completed load for: 'res://scripts/a4_rocks_instancer.gd' remapped 'res://scripts/a4_rocks_instancer.gd' at thread -1
+Loading resource: res://scripts/a4_rock_manager.gd remapped: res://scripts/a4_rock_manager.gd
+Loading resource: res://scenes/rock_body.tscn remapped: res://scenes/rock_body.tscn
+Loading resource: res://scripts/a4_rock_body.gd remapped: res://scripts/a4_rock_body.gd
+Completed load for: 'res://scripts/a4_rock_body.gd' remapped 'res://scripts/a4_rock_body.gd' at thread -1
+Completed load for: 'res://scenes/rock_body.tscn' remapped 'res://scenes/rock_body.tscn' at thread -1
+Completed load for: 'res://scripts/a4_rock_manager.gd' remapped 'res://scripts/a4_rock_manager.gd' at thread -1
+Loading resource: res://scripts/a5_water.gd remapped: res://scripts/a5_water.gd
+Loading resource: res://assets/shaders/a5_water.gdshader remapped: res://assets/shaders/a5_water.gdshader
+Completed load for: 'res://assets/shaders/a5_water.gdshader' remapped 'res://assets/shaders/a5_water.gdshader' at thread -1
+Completed load for: 'res://scripts/a5_water.gd' remapped 'res://scripts/a5_water.gd' at thread -1
+Completed load for: 'res://scenes/main.tscn' remapped 'res://scenes/main.tscn' at thread -1
+Completed load for: 'res://scripts/v3_runtime.gd' remapped 'res://scripts/v3_runtime.gd' at thread -1
+Completed load for: 'res://scenes/v3_rpl2_main.tscn' remapped 'res://scenes/v3_rpl2_main.tscn' at thread -1
+Construct VoxelLodTerrain
+Compiled voxel graph. Program size: 2136b, ports: 274, buffers: 21
+Voxel graph compiled in 2119 us
+A3_SQLITE_READY path=C:/Users/PUBLI/SandboxV3-ci-local/reports/generated/RF22B_NATIVE_MODULAR/20261216T224550Z-native-modular/worlds/rf22b_native_modular_unknown_revision/terrain.sqlite
+A1_TERRAIN_READY seed=20261119 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Users/PUBLI/SandboxV3-ci-local/reports/generated/RF22B_NATIVE_MODULAR/20261216T224550Z-native-modular/worlds/rf22b_native_modular_unknown_revision/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical_swim
+V3.1: G physical swim | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+DFL1_LAYER_READY recipe=dfl_static_1 seed=20261119.0
+RPL2_GAME_RUNTIME_READY
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Users/PUBLI/SandboxV3-ci-local/reports/generated/RF22B_NATIVE_MODULAR/20261216T224550Z-native-modular/worlds/rf22b_native_modular_unknown_revision ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "hydro:lava", "hydro:static_water", "hydro:water", "karst:natural", "karst:wide"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+Creating VoxelEngineUpdater
+Auto-detected threaded graphics resource building: false
+Starting GPUTaskRunner
+Pairing viewer {i: 0, v: 1} to VoxelLodTerrain
+Creating Voxel RenderingDevice
+Could not create local RenderingDevice, GPU functionality won't be supported.
+RF22B_NATIVE_MODULAR {
+ "case": "unknown_revision",
+ "consumer_called": false,
+ "isolation": {
+  "completed_tick_after": 0,
+  "completed_tick_before": 0,
+  "consumer_called": false,
+  "revision_after": 0,
+  "revision_before": 0,
+  "rpl2_step_calls": 0,
+  "synthetic_body_inserted_in_hydraulic_runtime": false
+ },
+ "reason": "MODULAR_NATIVE_CONTROL_PASS",
+ "result": [
+  {
+   "body_revision": 1,
+   "certified": false,
+   "edit_epoch_after": 0,
+   "edit_epoch_before": 0,
+   "known": false,
+   "modular_case": "unknown_revision",
+   "observation_present": false,
+   "producer_status": "Unknown",
+   "requested_case": "unknown_revision",
+   "revision": 0,
+   "sdf": 0.0,
+   "sdf_samples": 0,
+   "stale_edit_applied": false
+  }
+ ],
+ "status": "PASS",
+ "storage": null
+}
+Deleting VoxelEngineUpdater
+Destroy VoxelLodTerrain
+~VoxelStreamSQLite
+~VoxelStreamSQLite done
+XR: Clearing primary interface
+XR: Removed interface "Native mobile"
+XR: Removed interface "OpenXR"
+GPUTaskRunner::stop() was called but it wasn't running.
+-------- VoxelMemoryPool ----------
+Pool 0: 0 blocks (capacity 0)
+Pool 1: 0 blocks (capacity 0)
+Pool 2: 0 blocks (capacity 0)
+Pool 3: 1 blocks (capacity 1)
+Pool 4: 0 blocks (capacity 0)
+Pool 5: 0 blocks (capacity 0)
+Pool 6: 0 blocks (capacity 0)
+Pool 7: 1 blocks (capacity 1)
+Pool 8: 1 blocks (capacity 1)
+Pool 9: 1 blocks (capacity 1)
+Pool 10: 1 blocks (capacity 1)
+Pool 11: 1 blocks (capacity 1)
+Pool 12: 1 blocks (capacity 1)
+Pool 13: 24 blocks (capacity 28)
+Pool 14: 27 blocks (capacity 28)
+Pool 15: 0 blocks (capacity 0)
+Pool 16: 0 blocks (capacity 0)
+Pool 17: 0 blocks (capacity 0)
+Pool 18: 0 blocks (capacity 0)
+Pool 19: 0 blocks (capacity 0)
+Pool 20: 0 blocks (capacity 0)

@@ -1,0 +1,60 @@
+{
+  "case": "positive",
+  "cases": [
+    {
+      "body_revision": 0,
+      "certified": true,
+      "edit_epoch_after": 0,
+      "edit_epoch_before": 0,
+      "known": false,
+      "modular_case": "positive",
+      "observation_floor": true,
+      "observation_lower_y": 6.34497395256955,
+      "observation_present": true,
+      "producer_status": "Certified",
+      "requested_case": "positive",
+      "revision": 0,
+      "sdf": 0.0,
+      "sdf_samples": 6,
+      "stale_edit_applied": false
+    }
+  ],
+  "fixture_source": "Core B valley sampled into real 1m LOD0 VoxelTool SDF; producer reads authoritative VoxelTool copy",
+  "isolation": {
+    "completed_tick_after": 0,
+    "completed_tick_before": 0,
+    "consumer_called": false,
+    "revision_after": 0,
+    "revision_before": 0,
+    "rpl2_step_calls": 0,
+    "synthetic_body_inserted_in_hydraulic_runtime": false
+  },
+  "reason": "MODULAR_NATIVE_CONTROL_PASS",
+  "rpl2_step_calls": 0,
+  "simulation_after": {
+    "active_regions": 27,
+    "aggregate_regions": 98,
+    "backlog_ticks": 0,
+    "checkpoint_generation": 0,
+    "completed_tick": 0,
+    "dormant_regions": 218,
+    "last_command": 0,
+    "open": true,
+    "queued_events": 0,
+    "terrain_revision": 0
+  },
+  "simulation_before": {
+    "active_regions": 27,
+    "aggregate_regions": 98,
+    "backlog_ticks": 0,
+    "checkpoint_generation": 0,
+    "completed_tick": 0,
+    "dormant_regions": 218,
+    "last_command": 0,
+    "open": true,
+    "queued_events": 0,
+    "terrain_revision": 0
+  },
+  "status": "PASS",
+  "voxel_writes": 448
+}

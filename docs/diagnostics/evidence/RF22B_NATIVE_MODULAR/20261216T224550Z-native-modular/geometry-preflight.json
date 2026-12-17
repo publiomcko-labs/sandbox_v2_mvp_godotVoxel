@@ -1,0 +1,450 @@
+{
+  "body": {
+    "axes": [
+      0.0825888961553574,
+      0.0350000001490116,
+      0.0825888961553574
+    ],
+    "bed_y": 6.0,
+    "core_margin": 0.0142,
+    "core_valley_slope": 4.0,
+    "litres": 1,
+    "position": [
+      104.0,
+      6.38955545425415,
+      27.3199996948242
+    ],
+    "z_bounds": [
+      26.0,
+      29.0
+    ]
+  },
+  "fixture_source": "Core B Valley sampled into actual LOD0 VoxelTool SDF lattice; no mock sampler",
+  "geometry": {
+    "body_envelope_corner_count": 8,
+    "body_envelope_known": true,
+    "body_envelope_min_sdf": 0.00220565867959015,
+    "central_column_free": true,
+    "central_column_samples": 6,
+    "down_route_free": true,
+    "down_route_samples": 10,
+    "storage_bed_solid": true,
+    "storage_volume_free_samples": 5,
+    "storage_volume_sample_count": 5,
+    "support_pass": true
+  },
+  "probes": [
+    {
+      "known": true,
+      "label": "support_high",
+      "p": [
+        103.917411804199,
+        6.38955545425415,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0102610596210952
+    },
+    {
+      "known": true,
+      "label": "support_low_50mm",
+      "p": [
+        103.917411804199,
+        6.33955526351929,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": -0.00124643652239322
+    },
+    {
+      "known": true,
+      "label": "support_x_plus",
+      "p": [
+        103.918411254883,
+        6.38955545425415,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0112159234569963
+    },
+    {
+      "known": true,
+      "label": "support_x_minus",
+      "p": [
+        103.916412353516,
+        6.38955545425415,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.00930619578519415
+    },
+    {
+      "known": true,
+      "label": "support_z_plus",
+      "p": [
+        103.917411804199,
+        6.38955545425415,
+        27.3209991455078
+      ],
+      "revision": 0,
+      "sdf": 0.0102610596210952
+    },
+    {
+      "known": true,
+      "label": "support_z_minus",
+      "p": [
+        103.917411804199,
+        6.38955545425415,
+        27.3190002441406
+      ],
+      "revision": 0,
+      "sdf": 0.0102610596210952
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        103.917411804199,
+        6.35455465316772,
+        27.2374095916748
+      ],
+      "revision": 0,
+      "sdf": 0.00220565867959015
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        103.917411804199,
+        6.35455465316772,
+        27.4025897979736
+      ],
+      "revision": 0,
+      "sdf": 0.00220565867959015
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        103.917411804199,
+        6.42455625534058,
+        27.2374095916748
+      ],
+      "revision": 0,
+      "sdf": 0.0183164605626003
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        103.917411804199,
+        6.42455625534058,
+        27.4025897979736
+      ],
+      "revision": 0,
+      "sdf": 0.0183164605626003
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        104.082588195801,
+        6.35455465316772,
+        27.2374095916748
+      ],
+      "revision": 0,
+      "sdf": 0.00220565867959015
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        104.082588195801,
+        6.35455465316772,
+        27.4025897979736
+      ],
+      "revision": 0,
+      "sdf": 0.00220565867959015
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        104.082588195801,
+        6.42455625534058,
+        27.2374095916748
+      ],
+      "revision": 0,
+      "sdf": 0.0183164605626003
+    },
+    {
+      "known": true,
+      "label": "body_envelope_corner",
+      "p": [
+        104.082588195801,
+        6.42455625534058,
+        27.4025897979736
+      ],
+      "revision": 0,
+      "sdf": 0.0183164605626003
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.30455541610718,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0697093266746549
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.25455522537231,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0582648425335321
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.20455551147461,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0468204675350989
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.15455532073975,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0353759833939762
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.10455560684204,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.023931608395543
+    },
+    {
+      "known": true,
+      "label": "central_column",
+      "p": [
+        104.0,
+        6.05455541610718,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0124871242544202
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.38955545425415,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0891648842289499
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.35738277435303,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0818009178221359
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.32520961761475,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0744368422726325
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.29303693771362,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0670728758658186
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.2608642578125,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0597089094590046
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.22869110107422,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0523448339095012
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.1965184211731,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0449808675026873
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.16434574127197,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0376169010958733
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.13217306137085,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.0302529346890594
+    },
+    {
+      "known": true,
+      "label": "down_route",
+      "p": [
+        104.0,
+        6.09999990463257,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": 0.022888859139556
+    },
+    {
+      "known": true,
+      "label": "storage_bed",
+      "p": [
+        104.0,
+        5.90000009536743,
+        27.3199996948242
+      ],
+      "revision": 0,
+      "sdf": -0.022888859139556
+    },
+    {
+      "known": true,
+      "label": "storage_volume",
+      "p": [
+        104.0,
+        6.09999990463257,
+        26.5
+      ],
+      "revision": 0,
+      "sdf": 0.011444429569778
+    },
+    {
+      "known": true,
+      "label": "storage_volume",
+      "p": [
+        104.0,
+        6.09999990463257,
+        27.0
+      ],
+      "revision": 0,
+      "sdf": 0.022888859139556
+    },
+    {
+      "known": true,
+      "label": "storage_volume",
+      "p": [
+        104.0,
+        6.09999990463257,
+        27.5
+      ],
+      "revision": 0,
+      "sdf": 0.022888859139556
+    },
+    {
+      "known": true,
+      "label": "storage_volume",
+      "p": [
+        104.0,
+        6.09999990463257,
+        28.0
+      ],
+      "revision": 0,
+      "sdf": 0.022888859139556
+    },
+    {
+      "known": true,
+      "label": "storage_volume",
+      "p": [
+        104.0,
+        6.09999990463257,
+        28.5
+      ],
+      "revision": 0,
+      "sdf": 0.011444429569778
+    }
+  ],
+  "reason": "PREBUILD_GEOMETRY_CERTIFIED",
+  "rpl2_step_calls": 0,
+  "status": "PASS",
+  "support": {
+    "floor_y": 6.34497121328136,
+    "gradient": [
+      0.954863846302032,
+      0.230149924755096,
+      0.0
+    ],
+    "high_sdf": 0.0102610596210952,
+    "low_sdf": -0.00124643652239322,
+    "normal_y": 0.234318751324098,
+    "pass": true
+  },
+  "voxel_writes": 448
+}
