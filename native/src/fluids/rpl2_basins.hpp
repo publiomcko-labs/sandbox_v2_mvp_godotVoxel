@@ -2407,7 +2407,7 @@ public:
                 }
                 const auto absorb_started=gp?Clock::now():Clock::time_point{};
                 const auto rf22c_before=receiver.litres;
-                const auto rf22c_head_before=receiver.head();
+                const auto rf22c_head_before=rf::active()?receiver.head():0.0;
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
                 if(rf::active())rf::witness("RF22C_ADMISSION",parcel,rf::token(bid),revision,
                     limit,available,intake,parcel.litres-intake,rf22c_before,receiver.litres,
@@ -5927,6 +5927,12 @@ private:
             const G20LinkKey key=owner<other?G20LinkKey{owner,other}:G20LinkKey{other,owner};
             auto& link=g20_interfaces_[key];link.geometry_dirty=true;
             g20_active_interfaces_.insert(key);
+            if(rf::active()){
+                rf::Tx event("RF22E_DISCOVERY");
+                event.args(tick_,rf::token(owner),rf::token(other),
+                    a.revision,b.revision,a.anchor.x,a.anchor.y,a.anchor.z,
+                    b.anchor.x,b.anchor.y,b.anchor.z);
+            }
         }
     }
     void g20_accumulate_provenance(const Id& receiver,const Id& donor){
@@ -6208,6 +6214,11 @@ private:
             // authorize a later transfer; blocked/full intervals start fresh.
             link.residual_litres=0;
             link.state="PENDING_PHYSICAL_RELAY";
+        }
+        if(rf::active()){
+            rf::Tx event("RF22E_FINAL");
+            event.args(tick_,rev,rf::token(from.id),rf::token(to.id),
+                from.litres,to.litres,link.residual_litres,rf::token(link.state));
         }
     }
     // Cheap deterministic hydraulic veto before any parcel/occupancy work.
