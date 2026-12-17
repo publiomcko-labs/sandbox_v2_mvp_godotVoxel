@@ -279,6 +279,8 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
     auto finish=[&](G20ContactReason reason){
         result.reason=reason;
         if(evidence)*evidence=result;
+        if(rf::active())rf::witness("RF22C_VERDICT",parcel,rev,
+            static_cast<int>(reason),result.probes,head,basin.bottom_m);
         return reason==G20ContactReason::Accepted;
     };
     if(!std::isfinite(head)||!parcel.position_m.finite()||
@@ -312,8 +314,14 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
             }
             ++result.probes;
             const auto v=sdf(point,rev);
-            if(!v||!std::isfinite(*v)){saw_unknown=true;return false;}
-            if(*v<=r14::g20_cut_margin){saw_solid=true;return false;}
+            if(!v||!std::isfinite(*v)){
+                rf::witness("RF22C_PATH_UNKNOWN",parcel,rev,point.x,point.y,point.z);
+                saw_unknown=true;return false;
+            }
+            if(*v<=r14::g20_cut_margin){
+                rf::witness("RF22C_PATH_SOLID",parcel,rev,point.x,point.y,point.z,*v,r14::g20_cut_margin);
+                saw_solid=true;return false;
+            }
             if(reuse_adjacent||profile_adjacent)last_free=point;
         }
         return true;
@@ -361,7 +369,11 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
                     if(!known_path(lower,at))break;
                     flank_proved=true;
                 }
-                if(known_path(at,target))return finish(G20ContactReason::Accepted);
+                rf::witness("RF22C_COLUMN",parcel,rev,0,wi,x,y,z,it->head,head);
+                if(known_path(at,target)){
+                    rf::witness("RF22C_COLUMN_ACCEPT",parcel,rev,0,wi,x,y,z);
+                    return finish(G20ContactReason::Accepted);
+                }
             }
         }
         // Capacity::head() interpolates between integer-litre knots, while
@@ -387,11 +399,13 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
                     saw_target=true;
                     const Vec3 upper{target.x,water_top.y,target.z};
                     const Vec3 water_lower{target.x,water_bottom.y,target.z};
+                    rf::witness("RF22C_COLUMN",parcel,rev,1,wi,x,y,z,it->head,head);
                     if(!known_path(parcel.position_m,water_lower))continue;
                     if(!known_path(water_lower,at))continue;
                     if(!known_path(at,target))continue;
                     if(!known_path(target,upper))continue;
                     if(!known_path(upper,water_lower))continue;
+                    rf::witness("RF22C_COLUMN_ACCEPT",parcel,rev,1,wi,x,y,z);
                     return finish(G20ContactReason::Accepted);
                 }
             }
@@ -2103,6 +2117,11 @@ public:
         if(pending_capacity_full){
             ++survey_reasons_["r14_retained_capacity_saturated_ticks"];
             if(!r14_parcel_region_turn(tick_,pending_capacity_full)){
+                if(rf::active()&&selected_region){
+                    rf::Tx event("RF22D_REALLOCATED");
+                    event.args(tick_,revision,std::get<0>(*selected_region),
+                        std::get<1>(*selected_region),std::get<2>(*selected_region));
+                }
                 selected_region.reset();
                 ++survey_reasons_["r14_region_turns_reallocated_to_owner"];
             }
@@ -2525,6 +2544,9 @@ public:
             }
             rf::Scope rf_survey(rf::Survey,parcel);
             ++survey_reasons_["r14_component_turns"];
+            rf::witness("RF22D_SURVEY_ENTER",parcel,tick_,revision,
+                std::get<0>(*selected_region),std::get<1>(*selected_region),
+                std::get<2>(*selected_region));
             // Group by spatial floor patch rather than parcel ID: 512 owners
             // crowded into the same depression must cause ONE survey, not
             // 512 copies of a costly flood at the same terrain revision.
