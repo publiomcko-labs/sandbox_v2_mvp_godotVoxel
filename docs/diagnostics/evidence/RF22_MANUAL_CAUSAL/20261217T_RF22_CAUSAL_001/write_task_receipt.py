@@ -9,6 +9,11 @@ package = Path(__file__).resolve().parent
 report = root / "docs/diagnostics/G21_RF22_MANUAL_CAUSAL_RECOVERY.md"
 core = json.loads((package / "builds/core-focals-receipt.json").read_text())
 r1 = json.loads((package / "builds/r1-build/r1-build-receipt.json").read_text())
+ci_plan = json.loads((package / "ci-opt2-plan.json").read_text())
+ci_scope = json.loads((package / "ci-opt2-affected-scope.json").read_text())
+ci_run = json.loads((package / "builds/ci-opt2/receipt.json").read_text())
+base_control = json.loads((package / "builds/ci-opt2-baseline/receipt.json").read_text())
+ci_counts = {s: sum(x.get("status") == s for x in ci_run["results"]) for s in ("PASS", "FAIL", "NOT_REPRODUCED")}
 receipt = {
     "schema": "sandbox-v3-rf22-manual-causal-receipt-v1",
     "task": "RF22_MANUAL_CAUSAL_RECOVERY/20261217T_RF22_CAUSAL_001",
@@ -25,6 +30,8 @@ receipt = {
     "r1_incremental_build": r1["incremental_build"],
     "production_cache_restored": r1["production_cache_restored"],
     "core_focals": {"status": core["status"], "cases": core["results"]},
+    "ci_opt2_selection": {"plan_head": ci_plan["head"], "conservative_selected": ci_plan["required"], "scoped_core_dependencies": ci_scope["required"], "local_runnable_non_benchmark": ci_run["selected_required"], "benchmarks_not_run": ci_run["benchmarks_not_run"], "results": ci_counts},
+    "negotiated_boundary_base_control": base_control,
     "native_parser": {
         "status": "PARTIAL",
         "voxel_tools_api_marker": "A0_VOXEL_CPP_API_OK",

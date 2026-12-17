@@ -1,0 +1,2530 @@
+{
+  "schema": 1,
+  "base": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+  "head": "db1d8b067045fd3e76fe203a43b178a9598c1d45",
+  "checkpoint": false,
+  "changed": [
+    "docs/SANDBOX_EXECUTOR_HANDOFF.md",
+    "docs/diagnostics/G21_RF22_MANUAL_CAUSAL_RECOVERY.md",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/SHA256SUMS",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/core-focals-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/godot-parser.stderr.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/godot-parser.stdout.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-build-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-build-objects.txt",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-build.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-dry-graph.txt.gz",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1_diagnostic_build.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-gcc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-gcc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-msvc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-msvc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-gcc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-gcc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-msvc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-msvc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/run_core_focals.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/causal-diagnosis.md",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/replay-summary.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/replay.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/runtime-observability.diff",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/seal_evidence.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/task-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/write_task_receipt.py",
+    "native/src/fluids/rpl1_motion.hpp",
+    "native/src/fluids/rpl3_temporal_retention.hpp",
+    "native/src/v3_world_session.cpp"
+  ],
+  "unknown_changes": [],
+  "cases": [
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "f5de22174f56d47767f42ff3dcb444725cc65c46218153ad70ae8fe6e78a8969",
+      "identity": {
+        "test": "tests/v3/test_g21_micro_publication.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_micro_publication.cpp": "f92df1c02578ee50dce7782c462842d93459c68c",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "e96fb2e7f8e40201d682cbd22af7575fcd18d1489ee61629d3ee140fa2f9b9ba",
+      "identity": {
+        "test": "tests/v3/test_g21_wet_route.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_wet_route.cpp": "8c7f7df4e6614a2099db4f5f0b6b80855c9bfe1f",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "09c9eaa8d4d9f41daa02bdec62cd4716206d000054e3e2bfcc85023ff1de3871",
+      "identity": {
+        "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_horizontal_frontier.cpp": "d3cccc70b75415d971c8d8a72d3777f5b77e819d",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "aabe84687464f750791f3382afd5f8e575d72267a621f55633b26e5f21c04d4a",
+      "identity": {
+        "test": "tests/v3/test_g21_local_priority.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_local_priority.cpp": "d1550e8c9e1c4d79dcd5a5da6f97e17384955d90",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "3a09df67d4b32f6332faadbfa3880e86d9ce1d7b365e172985c2f60a0eeb4ada",
+      "identity": {
+        "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_negotiated_boundary.cpp": "eb83f816269b1a977587e7fe9267b053a15e3734",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "dead5e97d3c74f242d38a38705269fff4dd8d4bc399f724390718ab563f8371f",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_adaptive_emission.cpp": "10627d50bb9da8a5c0cfd7472160dbac44f0478e",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "ddc39f6cf69814dc1f76cbcfcd45f338e11b9e0a49d8ba2bd4e51833cf2fb617",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_internal_drop.cpp": "6b8d896246a626b8432cef30b1cea23d04267182",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-gcc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "9f3c1a6f7e99582b2848dfb22457b6f46c266d323dda8eb51bba955e13404d56",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_c2_formation.cpp": "10333e734e57530b89191dc88530d13dfd4479cc",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_micro_publication.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "c9a57fde4b2191ecad585e4766d0a81c451953b0880a6a2715db31b4f94e3366",
+      "identity": {
+        "test": "tests/v3/test_g21_micro_publication.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_micro_publication.cpp": "f92df1c02578ee50dce7782c462842d93459c68c",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_wet_route.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "2db6e7673db71ba14d7c22f0844e71d427dc33dd26d3927cede0f81b8470c23d",
+      "identity": {
+        "test": "tests/v3/test_g21_wet_route.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_wet_route.cpp": "8c7f7df4e6614a2099db4f5f0b6b80855c9bfe1f",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "28f52f421163cbf15c136816353916e8b425f33b733a1fa65da680cf536a4dc6",
+      "identity": {
+        "test": "tests/v3/test_g21_horizontal_frontier.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_horizontal_frontier.cpp": "d3cccc70b75415d971c8d8a72d3777f5b77e819d",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_local_priority.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "488535198ae09f213404c4f579fafcd40e5191d5fa22c116898e34c0cf960a49",
+      "identity": {
+        "test": "tests/v3/test_g21_local_priority.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_local_priority.cpp": "d1550e8c9e1c4d79dcd5a5da6f97e17384955d90",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "ca65d7d4ea52fc0dc61134baa7e929861e4854094543a3c5a1fe024088a0ff96",
+      "identity": {
+        "test": "tests/v3/test_g21_negotiated_boundary.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_negotiated_boundary.cpp": "eb83f816269b1a977587e7fe9267b053a15e3734",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "f1716e8fe31ef8f2756c12c713958be7749aaa3d24ab43781f8454d25ffe08f8",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_adaptive_emission.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_adaptive_emission.cpp": "10627d50bb9da8a5c0cfd7472160dbac44f0478e",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "eb6ca10a137ce3b56b78117a92d541e70921054c556ff31d3a22646ad29ff6fa",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_internal_drop.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_internal_drop.cpp": "6b8d896246a626b8432cef30b1cea23d04267182",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "causal-msvc",
+      "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "6b879a9e6da27d54e7dbe0824e39279ab17a83f29f2c414ecaa131009f2ee583",
+      "identity": {
+        "test": "tests/v3/test_g21_r7_c2_formation.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_r7_c2_formation.cpp": "10333e734e57530b89191dc88530d13dfd4479cc",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "af8f8309c56a6a353c536954e67eb526672b6d6e9fc5b56fc9099cd0844197e2",
+      "identity": {
+        "test": "tests/v3/test_g21_relay.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_relay.cpp": "b20fdc70c8172e6924a45f1fae209c941deb8b4e",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "d97057d25f2f00acba5db2c55744dfb6011e638fe64e7bf79d0d865b40a3dd42",
+      "identity": {
+        "test": "tests/v3/test_rpl0_core.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "c7b524157098f45b25921fe6b676eaf80fc134414817aa7b8d1cb04bdae2f3d9",
+      "identity": {
+        "test": "tests/v3/test_rpl1_motion.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl1_motion.cpp": "19d92643bfb4b2fb37fa10ca8d978727613e55c7",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "a11fb7859fa0c0780314bd2ad3e060a50f41d08e7682953f40689876c545a044",
+      "identity": {
+        "test": "tests/v3/test_rpl2_basins.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl2_basins.cpp": "b2b9537c6dcc7a3fdf5e7121851442c5f3c9d2d8",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "152989afd089c3237ce7405520b1ab8a411ef74dc00f7cedace5917043d52a49",
+      "identity": {
+        "test": "tests/v3/test_g20_capacity_runtime.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_capacity_runtime.cpp": "3e4778c1ef47b1808cb1fb874925a62cd84d583f",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "59f842e0352fe4bc1dd398246b508844ca853568b97057155b7023c9ad70638a",
+      "identity": {
+        "test": "tests/v3/test_g20_contact.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_contact.cpp": "c29b5faa10d6d4011d75a409fecc89a1d78fcfd5",
+          "tests/v3/test_rf_fix0.cpp": "f11c531f8b0177efb0e705c7ed5023d03de7ce91",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "c5474052192412f25bbc253d9bf322d0ff9611beef550a205296a6c48fa90a6c",
+      "identity": {
+        "test": "tests/v3/test_g20_cut_geometry.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_cut_geometry.cpp": "94dda5df7f5659535197d8e79ccb6c3169665e28",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "9ef8a1079cc35dfb79fc5fe5a7742baa3f6cd0aff2b40ee2a085a6ce16e33a14",
+      "identity": {
+        "test": "tests/v3/test_g20_multiple_mouths.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_multiple_mouths.cpp": "25bce0d6640335a3f7c0eb23bd9dd9d6d5c088f4",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "d73128c141c651780e9ed874f02440a5f97726dd930ee411d400ff2742c847ac",
+      "identity": {
+        "test": "tests/v3/test_g20_partition_runtime.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_partition_runtime.cpp": "04d0c73834b8c321516f06144b924e76398431a8",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "ce7ccf0c46c100b5f9681449d110a1249aaffa5ba15702b3bf666c23f285bcde",
+      "identity": {
+        "test": "tests/v3/test_g20_vertical_search.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "98d8c37276cf8832bc762208c49376f97325f170d5401474cf541bec5bbfddfb",
+      "identity": {
+        "test": "tests/v3/test_g20_virtual_flow.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_virtual_flow.cpp": "3267adeb5dad79e0b22adb5369ae7ba8fb6f75a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "64729d508490918dd54153733d388238d7f02924573acdbc99ca11ffe0023d4d",
+      "identity": {
+        "test": "tests/v3/test_g20_halo_demand.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5",
+          "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "64240eabf72a2925f86d65c62852b94b62fe6e8be9cf7114ac4e9d1cb9f631d3",
+      "identity": {
+        "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_g20_history_transfer.cpp": "c595f20b736c8edc0be5d44e8eb1822cefa21a1c",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "7e2c87ae3db28e88a09314f2f6038dba42afe416f3ec11b8b4f548472c3f98ab",
+      "identity": {
+        "test": "tests/v3/test_rpl3_merge_split.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_merge_split.cpp": "e3e163f79c270ca9edfe73e211267e1c0349546b",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "50c87452a2d10750252398bfae0fe7f84763022d43937b8a295b9abbf599207b",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_coalesce.cpp": "c9c4e1c12db22d18a912682b8573b6cbb890fd75",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "b1ce818142760e0bed07ad5aeef455e822ca14345575e88e64af1eeee08c129a",
+      "identity": {
+        "test": "tests/v3/test_rpl3_cold.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_cold.cpp": "6812af1e6917c54aae972c83f6f59e945764047b",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "a22bf0f8e03d1676e50eac853ba4cf871439accf30eeba135b1ba96aded65806",
+      "identity": {
+        "test": "tests/v3/test_rpl3_edit.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_edit.cpp": "ed6a53f1fdb836fc3e763c6a66e99812fb7451d6",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "920344a30bda64ad741eb0855d7044c58682ffe7923a5b0cb07781ef0f6a91dd",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_channel_motion.cpp": "e42b75203241f2f8eb64c3a789628590f329e9d4",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "9ef92aae7210f5236f7f6574f450a04cba7dd0a5ef99a27e34d70282908ee9a0",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_incremental.cpp": "48473fca279c4c7f88e3980df1eeea69301fa84d",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "gcc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "441848d9bbae00d32195cb80acfd4b666c26ddba02ca287a29842e7db4511f34",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g21_relay.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "1cf9ac5900c1ff3ec83d9ad210527a7f1a4f9f918be002b158890afff24f24a9",
+      "identity": {
+        "test": "tests/v3/test_g21_relay.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g21_relay.cpp": "b20fdc70c8172e6924a45f1fae209c941deb8b4e",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl0_core.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "e26f8cd94276cc4e483c30a9a7cfd205b666750ca019a2be3fd6f05a1f7d6da0",
+      "identity": {
+        "test": "tests/v3/test_rpl0_core.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl0_core.cpp": "e42d15ca78b076cbaa8d1574cabc55aa95126719",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "9e756086346bb43f48cd1e3a071b4c76ff3b2a3f7422495a789d952eb3d5dd9a",
+      "identity": {
+        "test": "tests/v3/test_rpl1_motion.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl1_motion.cpp": "19d92643bfb4b2fb37fa10ca8d978727613e55c7",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl2_basins.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "259c522ee153979f400499a2b9efebbb3720c230970ebdaffdba56816f23eb42",
+      "identity": {
+        "test": "tests/v3/test_rpl2_basins.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl2_basins.cpp": "b2b9537c6dcc7a3fdf5e7121851442c5f3c9d2d8",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_capacity_runtime.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "4c904417a1208dbc29f243334ca8308257b55aadc413fbba3eb47c464f4c72e7",
+      "identity": {
+        "test": "tests/v3/test_g20_capacity_runtime.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_capacity_runtime.cpp": "3e4778c1ef47b1808cb1fb874925a62cd84d583f",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_contact.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "db274f96bda0ea4a5b6c5c478e3daa3c4657aacbec33ae4a1a7e390f6c53c30c",
+      "identity": {
+        "test": "tests/v3/test_g20_contact.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_contact.cpp": "c29b5faa10d6d4011d75a409fecc89a1d78fcfd5",
+          "tests/v3/test_rf_fix0.cpp": "f11c531f8b0177efb0e705c7ed5023d03de7ce91",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_cut_geometry.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "4fdb74109d4e606e5ee69439977c89f096dee519023ece6093c3b566b2125f37",
+      "identity": {
+        "test": "tests/v3/test_g20_cut_geometry.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_cut_geometry.cpp": "94dda5df7f5659535197d8e79ccb6c3169665e28",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_multiple_mouths.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "eb0defb1a6958f8c317711387d37431c635d814688bb36a19c95d83f5b1f4974",
+      "identity": {
+        "test": "tests/v3/test_g20_multiple_mouths.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_multiple_mouths.cpp": "25bce0d6640335a3f7c0eb23bd9dd9d6d5c088f4",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_partition_runtime.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "66e920386aa20ce1bce43426a72db44c586c859683720f222af70dae969d1021",
+      "identity": {
+        "test": "tests/v3/test_g20_partition_runtime.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_partition_runtime.cpp": "04d0c73834b8c321516f06144b924e76398431a8",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_vertical_search.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "9104ff8fd5c473c95e8fdef528be6249597e47d4bcc71ab7df15baae0561c113",
+      "identity": {
+        "test": "tests/v3/test_g20_vertical_search.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_vertical_search.cpp": "9e0ba629b20f5cbda9675fe9abf0db11911acda0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_virtual_flow.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "5ba3b44b8b92d1913a7a99791eadea3a0ee26cf0b2b2fcd9542892be56cf688a",
+      "identity": {
+        "test": "tests/v3/test_g20_virtual_flow.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_virtual_flow.cpp": "3267adeb5dad79e0b22adb5369ae7ba8fb6f75a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_g20_halo_demand.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "45fafbe760dc49f2f67ab7ac8878f9b9f306160bd3356d377d6f36b149419239",
+      "identity": {
+        "test": "tests/v3/test_g20_halo_demand.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_g20_halo_demand.cpp": "b5e23a69d19f9263622d55dd22012d398260ece5",
+          "native/src/fluids/g20_halo_demand.hpp": "0c619e835674dc54c26a37248e1360736aa054e2",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "f90c87ca7dfea4d4c90e346b96415d60968de12bdb926b0a1caa7bcc5b4f0791",
+      "identity": {
+        "test": "tests/v3/test_rpl3_g20_history_transfer.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_g20_history_transfer.cpp": "c595f20b736c8edc0be5d44e8eb1822cefa21a1c",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_merge_split.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "6a87903e0ad74e2067da213ff0734976958aac22f50fcbe4425dcafa192a4d57",
+      "identity": {
+        "test": "tests/v3/test_rpl3_merge_split.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_merge_split.cpp": "e3e163f79c270ca9edfe73e211267e1c0349546b",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "030084fa2803a8ea19afd118308ae860ae5cc3dc97f50c0fca554825934a1094",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_coalesce.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_coalesce.cpp": "c9c4e1c12db22d18a912682b8573b6cbb890fd75",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_cold.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "0c106036cea753228fe9859080f7030ae0dcc5a3deef60c5959fba8986ac5579",
+      "identity": {
+        "test": "tests/v3/test_rpl3_cold.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_cold.cpp": "6812af1e6917c54aae972c83f6f59e945764047b",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_edit.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "9981ded5fc75c322d79955aae83815668bc742c83d917dffafe1937b92d199de",
+      "identity": {
+        "test": "tests/v3/test_rpl3_edit.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_edit.cpp": "ed6a53f1fdb836fc3e763c6a66e99812fb7451d6",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "ffdf7b03ed3880e753ca8175e85bc95ce7028368476af8111dedabcc936100ad",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_channel_motion.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_channel_motion.cpp": "e42b75203241f2f8eb64c3a789628590f329e9d4",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "ca4bca9b95d415cf9952c38c02f7d27280db0d7337fbad240eca39b42bc0d399",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14_incremental.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14_incremental.cpp": "48473fca279c4c7f88e3980df1eeea69301fa84d",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "msvc",
+      "test": "tests/v3/test_rpl3_r14.cpp",
+      "disposition": "NOT_AFFECTED",
+      "reasons": [],
+      "changed_dependencies": [],
+      "uncertain": [],
+      "input_fingerprint": "b5ca51a76d4c89315e7928373e128a775568cd687ca3a56b90937d9f39ee8072",
+      "identity": {
+        "test": "tests/v3/test_rpl3_r14.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl3_r14.cpp": "ff63c7afc1bdff23486546ab76cddd15c842f194",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "capacity-differential",
+      "test": "tests/v3/benchmark_g20_capacity.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "593dc3244faeaa5d08e17df93c4a5ec65e45688435c9351367430dfa9182725a",
+      "identity": {
+        "test": "tests/v3/benchmark_g20_capacity.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/benchmark_g20_capacity.cpp": "5e805eea052dda04969ce7a45ee23ad909fb0197",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [
+          "6e313ecfd5eac2963269d91a906c0f6db5d5f2b6"
+        ],
+        "protocol": "same host, candidate and baseline, 640 ticks",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "integrated-differential",
+      "test": "tests/v3/benchmark_g20_integrated.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "b05b3c1744c71a207e740f8ec5d11b766120e75fcb740ee50e4311bb37332d38",
+      "identity": {
+        "test": "tests/v3/benchmark_g20_integrated.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/benchmark_g20_integrated.cpp": "0104dc77f3e9e19adc5a3a42aa4415514caeeb5b",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [
+          "79f260bef39a2930ed168a50355e685c2cca0e37",
+          "b1a0b084806698b2322b35457fac900c8e97c922"
+        ],
+        "protocol": "three paired rounds, default and motion, same host",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "previous-support",
+      "test": "tests/v3/test_rpl1_motion.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "c35fb297a7837f1d64f8d987ff97243533f8aec8ece605eea3d9ac48b0022494",
+      "identity": {
+        "test": "tests/v3/test_rpl1_motion.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/v3/test_rpl1_motion.cpp": "19d92643bfb4b2fb37fa10ca8d978727613e55c7",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0"
+        },
+        "workflow": "1f938c2263eb2118e7aac1bf96c59d8c1f70d769f67ca3456b59f0102ca6a52a",
+        "baselines": [
+          "2ca0704d1d5b95e4eb1db03227b28348e75b482a"
+        ],
+        "protocol": "specific historical assertion failure plus candidate PASS",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "real-limit-gcc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "7808a8b422d8b835fc01c1b7e8824a319890a121fc12b3274c53ac493f046586",
+      "identity": {
+        "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+        "compiler": "ucrt64-gcc",
+        "flags": "-Wa,-mbig-obj -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src",
+        "dependencies": {
+          "tests/diagnostics/test_g21_existing_owner_progress.cpp": "f829b307360bbfc3db632f2d9795c27c04b2e06f",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "5eddbd47b85d893fbab6446cf7f8a294f1ecc77d344d294e858d9f4cacf03e71",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    },
+    {
+      "group": "real-limit-msvc",
+      "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+      "disposition": "REQUIRED_EXECUTION",
+      "reasons": [
+        "changed dependency"
+      ],
+      "changed_dependencies": [
+        "native/src/fluids/rpl1_motion.hpp",
+        "native/src/fluids/rpl3_temporal_retention.hpp"
+      ],
+      "uncertain": [],
+      "input_fingerprint": "3ecc9f53af11c231aee154d083b7db7a078fb3df4649b7f1bee044a20e79c8ac",
+      "identity": {
+        "test": "tests/diagnostics/test_g21_existing_owner_progress.cpp",
+        "compiler": "msvc",
+        "flags": "/nologo /bigobj /O2 /std:c++20 /EHsc /W4 /WX /I native/src",
+        "dependencies": {
+          "tests/diagnostics/test_g21_existing_owner_progress.cpp": "f829b307360bbfc3db632f2d9795c27c04b2e06f",
+          "native/src/fluids/rpl2_basins.hpp": "89e080851fb75c066ff58187f021b525ba419bb2",
+          "native/src/fluids/r9g_g2e_demand.hpp": "e64582000beea255b109a009cfc67c72c1825dc9",
+          "native/src/fluids/rpl0_core.hpp": "cff986b7387d2baf0da828a34ea8db52d2e189f5",
+          "native/src/fluids/rfc123_trace.hpp": "b34fd3175707512e64142ec04eae03d609c2e7a0",
+          "native/src/fluids/g20_virtual_flow.hpp": "cac3061d99d7fc7ea672fe5a3cc5edd0d1b5dee0",
+          "native/src/fluids/g20_cut_geometry.hpp": "3b978a38cd9ba47ad7da084d7a90620e32113402",
+          "native/src/fluids/rpl3_temporal_retention.hpp": "0a886fe0c5de89b042eb8a19ceccec28b239661e",
+          "native/src/fluids/g20_vertical_search.hpp": "bf6b0474f21e6d6e99b648fb8359f0a68ec5eab7",
+          "native/src/fluids/rpl3_adaptive_certificate.hpp": "e36e86b6426dcab5e7038c61032c08e2768981c0",
+          "native/src/fluids/rpl3_r14_incremental.hpp": "2f53c7ca3e68361d3e2ecbdb88beba0d1ad9c10e",
+          "native/src/fluids/dfl4_domain.hpp": "49bce0494a3dda7e2fe2bc7f6a49cf06ff32572d",
+          "native/src/fluids/transport_core.hpp": "256fb5418427e4d489e4a685ce3b69cdcbe64dd0",
+          "native/src/fluids/rpl3_r14_domain.hpp": "da148af561fe213cc41502f3c35a9a742217aebf",
+          "native/src/fluids/g20_reservoir_certificate.hpp": "116f806838f630877e2c9adf185c2c640c02292e",
+          "native/src/fluids/g21_wet_route.hpp": "e2f7f282e3c5d65f6699e3917a9b6dae94158ed8",
+          "native/src/fluids/rpl0_static_adapter.hpp": "b37cb8c277767b07ed06af86f333a430d8b69a29",
+          "native/src/fluids/static_recipe.hpp": "cd4090db133ccdda5e2f9acbc0e717f72873e8bc",
+          "native/src/fluids/rpl1_motion.hpp": "14c12d608cf6288aaecc485740398e948af91442",
+          "native/src/fluids/rf2_refinement.hpp": "481f08148296346cf6348b1221b5ce2e1305f92a"
+        },
+        "workflow": "5eddbd47b85d893fbab6446cf7f8a294f1ecc77d344d294e858d9f4cacf03e71",
+        "baselines": [],
+        "protocol": "compile and run; exit zero",
+        "schema": 1
+      },
+      "qualification": "NOT_EVALUATED"
+    }
+  ],
+  "required": 53,
+  "known_failure": "GCC hosted admission_control: bound 1413 vs expected 1412; baseline and candidate fail; no PASS",
+  "qualification": "NOT_EVALUATED",
+  "scope_note": "Supplemental Core closure only; evidence outputs and native/src/v3_world_session.cpp (separately covered by R1 build) approved out of Core test impact. Benchmark rows remain unauthorized.",
+  "approved_changes": [
+    "docs/SANDBOX_EXECUTOR_HANDOFF.md",
+    "docs/diagnostics/G21_RF22_MANUAL_CAUSAL_RECOVERY.md",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/SHA256SUMS",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/core-focals-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/godot-parser.stderr.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/godot-parser.stdout.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-build-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-build-objects.txt",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-build.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1-build/r1-incremental-dry-graph.txt.gz",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/r1_diagnostic_build.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-gcc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-gcc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-msvc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22a-msvc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-gcc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-gcc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-msvc-compile.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/rf22b-msvc-run.log",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/builds/run_core_focals.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/causal-diagnosis.md",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/replay-summary.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/replay.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/runtime-observability.diff",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/seal_evidence.py",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/task-receipt.json",
+    "docs/diagnostics/evidence/RF22_MANUAL_CAUSAL/20261217T_RF22_CAUSAL_001/write_task_receipt.py",
+    "native/src/v3_world_session.cpp"
+  ]
+}

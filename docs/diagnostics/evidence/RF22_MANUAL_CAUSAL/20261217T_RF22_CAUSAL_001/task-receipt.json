@@ -64,6 +64,46 @@
       }
     ]
   },
+  "ci_opt2_selection": {
+    "plan_head": "db1d8b067045fd3e76fe203a43b178a9598c1d45",
+    "conservative_selected": 61,
+    "scoped_core_dependencies": 53,
+    "local_runnable_non_benchmark": 59,
+    "benchmarks_not_run": [
+      "capacity-differential",
+      "integrated-differential"
+    ],
+    "results": {
+      "PASS": 56,
+      "FAIL": 2,
+      "NOT_REPRODUCED": 1
+    }
+  },
+  "negotiated_boundary_base_control": {
+    "schema": "ci-opt2-negotiated-boundary-base-control-v1",
+    "base": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+    "results": [
+      {
+        "compiler": "gcc",
+        "base": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+        "source_sha256": "8e73a1760a1bcebafc833b7ae023dbeb2fea613ffedba89f3f948b6c4ee5b48a",
+        "compile_exit": 0,
+        "run_exit": 3221226505,
+        "expected_residual_assertion_reproduced": true,
+        "status": "PASS_BASELINE_FAILURE_REPRODUCED"
+      },
+      {
+        "compiler": "msvc",
+        "base": "3c1aecdcfa6925216c8a99cbc097172500cb0b40",
+        "source_sha256": "8e73a1760a1bcebafc833b7ae023dbeb2fea613ffedba89f3f948b6c4ee5b48a",
+        "compile_exit": 0,
+        "run_exit": 3221226505,
+        "expected_residual_assertion_reproduced": true,
+        "status": "PASS_BASELINE_FAILURE_REPRODUCED"
+      }
+    ],
+    "status": "PASS"
+  },
   "native_parser": {
     "status": "PARTIAL",
     "voxel_tools_api_marker": "A0_VOXEL_CPP_API_OK",
@@ -81,5 +121,5 @@
   },
   "runtime_physics_changed": false,
   "benchmark_or_manual_campaign": "NOT_RUN",
-  "report_sha256": "eabcf2d96497c658c98c871821ac6b9c1e9cb12395de29892c82633a145e1847"
+  "report_sha256": "b13344379be6bd07e21eb107f5867ab371f030e5a93c0e00d2f31384b1f2d8aa"
 }
