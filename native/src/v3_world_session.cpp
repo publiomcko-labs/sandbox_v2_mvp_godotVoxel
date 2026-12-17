@@ -890,7 +890,15 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 [&probe](const sandbox::rpl::Parcel& parcel,
                          sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
                          std::uint64_t revision){
-                    return probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
+                    const auto before=probe.rf22a_contact_proof_outcomes();
+                    const auto result=probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
+                    const auto& after=probe.rf22a_contact_proof_outcomes();
+                    sandbox::rpl::rf::witness("RF22A_NATIVE_PROOF",parcel,revision,
+                        static_cast<int>(result),
+                        after[0]-before[0],after[1]-before[1],after[2]-before[2],
+                        after[3]-before[3],after[4]-before[4],after[5]-before[5],
+                        after[6]-before[6]);
+                    return result;
                 };
             const sandbox::rpl::MotionCore::LocalFloorCertificate local_floor=
                 [&probe](const sandbox::rpl::Parcel& parcel,std::uint64_t revision){
