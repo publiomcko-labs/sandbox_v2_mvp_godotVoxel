@@ -1,0 +1,42 @@
+{
+  "actions": false,
+  "branch": "exp/v3-reservoir-parcels",
+  "builds": [
+    {
+      "bindings_generations": 0,
+      "dependency_cpp_compiles": 0,
+      "dll_bytes": 3142656,
+      "dll_sha256": "d5d67eaeaa8088f349968deff9e0558c15670e74f8bf5e5a375f299c9a106959",
+      "dry_graph_lines": 475984,
+      "dry_graph_sha256": "4ca30b77eb122debca1a3e0de68c8b312e2151cbeb2fb28cdb88557758b67226",
+      "first_party_compiles": 1,
+      "label": "R",
+      "links": 1,
+      "source": "5a617a2ce8a1b61919710be2fbbfc3e242c2bc03"
+    },
+    {
+      "bindings_generations": 0,
+      "dependency_cpp_compiles": 0,
+      "dll_bytes": 3176960,
+      "dll_sha256": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f",
+      "dry_graph_lines": 237992,
+      "dry_graph_sha256": "4ca30b77eb122debca1a3e0de68c8b312e2151cbeb2fb28cdb88557758b67226",
+      "elapsed_seconds": 99.436,
+      "first_party_compiles": 1,
+      "label": "V",
+      "links": 1,
+      "source": "bbef72c34d8aba2c4170052641287508ff8355ee"
+    }
+  ],
+  "cache_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+  "cache_receipt_before_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+  "cold_build": false,
+  "godot_voxel_tools_engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "head": "d6033683fa3e81d59ff3454d2fdfcf22f33a517f",
+  "production_dll_preserved_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+  "r1_receipt_restored": true,
+  "r_source": "5a617a2ce8a1b61919710be2fbbfc3e242c2bc03",
+  "schema": "rf22_native_rv_build_receipt_v1",
+  "stable_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+  "v_source": "bbef72c34d8aba2c4170052641287508ff8355ee"
+}

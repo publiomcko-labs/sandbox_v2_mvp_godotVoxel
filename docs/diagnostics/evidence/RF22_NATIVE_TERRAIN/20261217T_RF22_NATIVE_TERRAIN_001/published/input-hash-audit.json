@@ -1,0 +1,375 @@
+{
+  "verified": [
+    {
+      "path": "audit-authenticated.zip",
+      "expected": "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc",
+      "actual": "b03aa8436afa8d242176ac33ff67f2f83037f0ed76cea20fbac3beb7d44e81cc",
+      "bytes": 3694714,
+      "pass": true
+    },
+    {
+      "path": "baseline-execution.json",
+      "expected": "0e23c2dbac3e660b0e127975c0a12d2e36d24cc6e532865ffc9bf1c2b02d706c",
+      "actual": "0e23c2dbac3e660b0e127975c0a12d2e36d24cc6e532865ffc9bf1c2b02d706c",
+      "bytes": 516,
+      "pass": true
+    },
+    {
+      "path": "baseline-process-monitor.jsonl",
+      "expected": "4b82e8aabaae13ee08c08b97fa00d3942e6ea7f53ebe21c498bc40579a195ae4",
+      "actual": "4b82e8aabaae13ee08c08b97fa00d3942e6ea7f53ebe21c498bc40579a195ae4",
+      "bytes": 14663,
+      "pass": true
+    },
+    {
+      "path": "baseline-report.json.gz",
+      "expected": "ea4e622556554872f196d846176de132f03d722e0294c79309811635214a65fc",
+      "actual": "ea4e622556554872f196d846176de132f03d722e0294c79309811635214a65fc",
+      "bytes": 12426657,
+      "pass": true
+    },
+    {
+      "path": "baseline-stderr.log",
+      "expected": "65e490d607b807805bc22d21f3489b7752b3ead6e6a3783e5de5603909702986",
+      "actual": "65e490d607b807805bc22d21f3489b7752b3ead6e6a3783e5de5603909702986",
+      "bytes": 1382,
+      "pass": true
+    },
+    {
+      "path": "baseline-stdout.log",
+      "expected": "a3d6a934e3eb48fdc0a07e4b90cc9381696bbfe14be43e1db4102e05d9cdb04f",
+      "actual": "a3d6a934e3eb48fdc0a07e4b90cc9381696bbfe14be43e1db4102e05d9cdb04f",
+      "bytes": 12933,
+      "pass": true
+    },
+    {
+      "path": "blocked-column-baseline-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "blocked-column-baseline-receipt.json",
+      "expected": "a60dad7028ea226f05442a899bfea726e16d7b5d4e7396716f0f89fb6ef6abf5",
+      "actual": "a60dad7028ea226f05442a899bfea726e16d7b5d4e7396716f0f89fb6ef6abf5",
+      "bytes": 309,
+      "pass": true
+    },
+    {
+      "path": "blocked-column-baseline.stderr.log",
+      "expected": "24ac3e072cc5c0bb01209376f2806c1c9c97fa123a9de7cd01ea36f31ba668c3",
+      "actual": "24ac3e072cc5c0bb01209376f2806c1c9c97fa123a9de7cd01ea36f31ba668c3",
+      "bytes": 153,
+      "pass": true
+    },
+    {
+      "path": "blocked-column-baseline.stdout.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "candidate-execution.json",
+      "expected": "2a7580a541df46340e306097e603680e808b3f88a841fd7d27576ad0b5faa64b",
+      "actual": "2a7580a541df46340e306097e603680e808b3f88a841fd7d27576ad0b5faa64b",
+      "bytes": 520,
+      "pass": true
+    },
+    {
+      "path": "candidate-process-monitor.jsonl",
+      "expected": "988a1e988809c62bb9d0632718d6ac1aa629845ee3a3f4e746ea32b6c1691c10",
+      "actual": "988a1e988809c62bb9d0632718d6ac1aa629845ee3a3f4e746ea32b6c1691c10",
+      "bytes": 7055,
+      "pass": true
+    },
+    {
+      "path": "candidate-report.json.gz",
+      "expected": "4d9f0df22c56f88b753ec71d94b6925af625eb0a7a01ca10109b4c3f974c7033",
+      "actual": "4d9f0df22c56f88b753ec71d94b6925af625eb0a7a01ca10109b4c3f974c7033",
+      "bytes": 13469164,
+      "pass": true
+    },
+    {
+      "path": "candidate-stderr.log",
+      "expected": "1cc72745b44c6e7c8d8ef6345598e6859c4f1a0a124fabfb422c10c3422b0676",
+      "actual": "1cc72745b44c6e7c8d8ef6345598e6859c4f1a0a124fabfb422c10c3422b0676",
+      "bytes": 1220,
+      "pass": true
+    },
+    {
+      "path": "candidate-stdout.log",
+      "expected": "b285b4e640add3007dacadf372ba709c4ba2ea700020f1a993f4c1fd64ca50e4",
+      "actual": "b285b4e640add3007dacadf372ba709c4ba2ea700020f1a993f4c1fd64ca50e4",
+      "bytes": 13146,
+      "pass": true
+    },
+    {
+      "path": "final-g20_capacity_runtime-gcc-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "final-g20_capacity_runtime-gcc-test.log",
+      "expected": "e0cbd1edc6118b0497491656477a6bb2f3eff1c9e4c0ba77e239a4bebb18491b",
+      "actual": "e0cbd1edc6118b0497491656477a6bb2f3eff1c9e4c0ba77e239a4bebb18491b",
+      "bytes": 196,
+      "pass": true
+    },
+    {
+      "path": "final-g20_capacity_runtime-msvc-build.log",
+      "expected": "281a9252b7fee0ec988e8f8b03665dbdea92ae8bddc360f3480036269708c2b0",
+      "actual": "281a9252b7fee0ec988e8f8b03665dbdea92ae8bddc360f3480036269708c2b0",
+      "bytes": 30,
+      "pass": true
+    },
+    {
+      "path": "final-g20_capacity_runtime-msvc-test.log",
+      "expected": "e0cbd1edc6118b0497491656477a6bb2f3eff1c9e4c0ba77e239a4bebb18491b",
+      "actual": "e0cbd1edc6118b0497491656477a6bb2f3eff1c9e4c0ba77e239a4bebb18491b",
+      "bytes": 196,
+      "pass": true
+    },
+    {
+      "path": "final-g21_r7_flow_refactor-gcc-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "final-g21_r7_flow_refactor-gcc-test.log",
+      "expected": "0704506668b0ee40f25c764ee4a94897741a0e276b4b99dbeb7413856b4355a3",
+      "actual": "0704506668b0ee40f25c764ee4a94897741a0e276b4b99dbeb7413856b4355a3",
+      "bytes": 238,
+      "pass": true
+    },
+    {
+      "path": "final-g21_r7_flow_refactor-msvc-build.log",
+      "expected": "7b867a9eee58b95144d4198590281eb277d0af7de60a6404c656a9e7891ea483",
+      "actual": "7b867a9eee58b95144d4198590281eb277d0af7de60a6404c656a9e7891ea483",
+      "bytes": 30,
+      "pass": true
+    },
+    {
+      "path": "final-g21_r7_flow_refactor-msvc-test.log",
+      "expected": "0704506668b0ee40f25c764ee4a94897741a0e276b4b99dbeb7413856b4355a3",
+      "actual": "0704506668b0ee40f25c764ee4a94897741a0e276b4b99dbeb7413856b4355a3",
+      "bytes": 238,
+      "pass": true
+    },
+    {
+      "path": "final-rpl2_basins-gcc-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "final-rpl2_basins-gcc-test.log",
+      "expected": "da157ef8e72ced145b83cb9471d7cc38a1cfda8e2ec8550c2e9c2a78f8d0a916",
+      "actual": "da157ef8e72ced145b83cb9471d7cc38a1cfda8e2ec8550c2e9c2a78f8d0a916",
+      "bytes": 65,
+      "pass": true
+    },
+    {
+      "path": "final-rpl2_basins-msvc-build.log",
+      "expected": "436441ddca5fc515f5e54b3dda36f71ecf7e9b6aff63e9560677618146ae7553",
+      "actual": "436441ddca5fc515f5e54b3dda36f71ecf7e9b6aff63e9560677618146ae7553",
+      "bytes": 21,
+      "pass": true
+    },
+    {
+      "path": "final-rpl2_basins-msvc-test.log",
+      "expected": "da157ef8e72ced145b83cb9471d7cc38a1cfda8e2ec8550c2e9c2a78f8d0a916",
+      "actual": "da157ef8e72ced145b83cb9471d7cc38a1cfda8e2ec8550c2e9c2a78f8d0a916",
+      "bytes": 65,
+      "pass": true
+    },
+    {
+      "path": "gcc-flow-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "gcc-flow-test.log",
+      "expected": "24e6fc3bb85f18eb7b9b5aaf5e935e20a45a1eeda4580d9e8b227dff8cdf9201",
+      "actual": "24e6fc3bb85f18eb7b9b5aaf5e935e20a45a1eeda4580d9e8b227dff8cdf9201",
+      "bytes": 204,
+      "pass": true
+    },
+    {
+      "path": "gcc-frontier-candidate.log",
+      "expected": "3a2b7812933cdc83b5db8a8ab0d6a80ee2a34d0c8bc392a8497f3fbb8a32308e",
+      "actual": "3a2b7812933cdc83b5db8a8ab0d6a80ee2a34d0c8bc392a8497f3fbb8a32308e",
+      "bytes": 65153,
+      "pass": true
+    },
+    {
+      "path": "gcc-virtual-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "gcc-virtual-test.log",
+      "expected": "f4e1ba20829e37b60b9d35758f5c565276299f2feda66b687a894af49a2e1aa2",
+      "actual": "f4e1ba20829e37b60b9d35758f5c565276299f2feda66b687a894af49a2e1aa2",
+      "bytes": 59,
+      "pass": true
+    },
+    {
+      "path": "godot-parser.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "godot-parser.stdout.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "msvc-contact-build.log",
+      "expected": "42eff6cb23f52af777ee72efbfc478f9fc911fb55516f5e627fc4e657be8fc99",
+      "actual": "42eff6cb23f52af777ee72efbfc478f9fc911fb55516f5e627fc4e657be8fc99",
+      "bytes": 21,
+      "pass": true
+    },
+    {
+      "path": "msvc-contact-test.log",
+      "expected": "b3bbcae095cdb934e9e7a34eb2bff98eb40cb0c0dee9d1f857095cbea3d81b91",
+      "actual": "b3bbcae095cdb934e9e7a34eb2bff98eb40cb0c0dee9d1f857095cbea3d81b91",
+      "bytes": 912,
+      "pass": true
+    },
+    {
+      "path": "msvc-flow-build.log",
+      "expected": "daf7af1476afb7b9a8b0f5f861f1d0bea26159dccd472dfb60e34b7c4d630307",
+      "actual": "daf7af1476afb7b9a8b0f5f861f1d0bea26159dccd472dfb60e34b7c4d630307",
+      "bytes": 26,
+      "pass": true
+    },
+    {
+      "path": "msvc-flow-test.log",
+      "expected": "6aff5243c9f9e297f6d11502a9792975161060a1debc54eca0def28c73371802",
+      "actual": "6aff5243c9f9e297f6d11502a9792975161060a1debc54eca0def28c73371802",
+      "bytes": 109,
+      "pass": true
+    },
+    {
+      "path": "msvc-virtual-build.log",
+      "expected": "da634e1f56ff805dd5acdf302b9fdf2607d9ec7e3a44d6b69d5a0838b435add1",
+      "actual": "da634e1f56ff805dd5acdf302b9fdf2607d9ec7e3a44d6b69d5a0838b435add1",
+      "bytes": 26,
+      "pass": true
+    },
+    {
+      "path": "msvc-virtual-test.log",
+      "expected": "f4e1ba20829e37b60b9d35758f5c565276299f2feda66b687a894af49a2e1aa2",
+      "actual": "f4e1ba20829e37b60b9d35758f5c565276299f2feda66b687a894af49a2e1aa2",
+      "bytes": 59,
+      "pass": true
+    },
+    {
+      "path": "native-r1-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "native-r1-build.stdout.log",
+      "expected": "b0558e364b627507029faa721cf211fae09e02736ce9da4b468f1e1d4d2b997c",
+      "actual": "b0558e364b627507029faa721cf211fae09e02736ce9da4b468f1e1d4d2b997c",
+      "bytes": 3570,
+      "pass": true
+    },
+    {
+      "path": "pair-summary.json",
+      "expected": "bbbeac2b799b6f9a00e9dbe41f3ae12b8b054b8c8a640d208f835b843095a6ae",
+      "actual": "bbbeac2b799b6f9a00e9dbe41f3ae12b8b054b8c8a640d208f835b843095a6ae",
+      "bytes": 8542,
+      "pass": true
+    },
+    {
+      "path": "README.md",
+      "expected": "511a114ad7ceae281f8f4aebb47b52128dda9a5ad757df058c8d9ca0d48f290a",
+      "actual": "511a114ad7ceae281f8f4aebb47b52128dda9a5ad757df058c8d9ca0d48f290a",
+      "bytes": 755,
+      "pass": true
+    },
+    {
+      "path": "rf22b_frontier_diagnostic-msvc-build.log",
+      "expected": "ab2d2ccdbd659159f17614e11ff77ef2353d0b071903038a24b5110a03a39463",
+      "actual": "ab2d2ccdbd659159f17614e11ff77ef2353d0b071903038a24b5110a03a39463",
+      "bytes": 30,
+      "pass": true
+    },
+    {
+      "path": "rf22b_frontier_diagnostic-msvc-test.log",
+      "expected": "e215750d10d791debd07ca8e0b9a12c3dc15270cd0582fb92bf89f6459467cd5",
+      "actual": "e215750d10d791debd07ca8e0b9a12c3dc15270cd0582fb92bf89f6459467cd5",
+      "bytes": 65157,
+      "pass": true
+    },
+    {
+      "path": "rf22de-r1-build-receipt.json",
+      "expected": "838b36679fcf9b43cdbbc20fc9a81ba1c9c7f6188c649b8d02680093bf131b1e",
+      "actual": "838b36679fcf9b43cdbbc20fc9a81ba1c9c7f6188c649b8d02680093bf131b1e",
+      "bytes": 1727,
+      "pass": true
+    },
+    {
+      "path": "rf22de-r1-dry-graph.txt.gz",
+      "expected": "f8460b0ae49b3caf7e3a5d163f7a36ef065363fbd88d28c9585c77ffebedc3e2",
+      "actual": "f8460b0ae49b3caf7e3a5d163f7a36ef065363fbd88d28c9585c77ffebedc3e2",
+      "bytes": 447233,
+      "pass": true
+    },
+    {
+      "path": "rf22de-r1-incremental-build.log",
+      "expected": "fd61c44493e5dec7062e67f1efe45dd14764e05442ff0d527c2415b6ceb5c2df",
+      "actual": "fd61c44493e5dec7062e67f1efe45dd14764e05442ff0d527c2415b6ceb5c2df",
+      "bytes": 853,
+      "pass": true
+    },
+    {
+      "path": "rf22de_integrated_95.gd",
+      "expected": "e174494e7965e2de9f157d1e3a085edaeaf024849e7f18ef7b8e22bacfc875e3",
+      "actual": "e174494e7965e2de9f157d1e3a085edaeaf024849e7f18ef7b8e22bacfc875e3",
+      "bytes": 14658,
+      "pass": true
+    },
+    {
+      "path": "run_native_pair.ps1",
+      "expected": "dd4fdb51fc8a637348c073bd98e1cd332d9c9c06d811d29754e5d7c75cba857f",
+      "actual": "dd4fdb51fc8a637348c073bd98e1cd332d9c9c06d811d29754e5d7c75cba857f",
+      "bytes": 2326,
+      "pass": true
+    },
+    {
+      "path": "test_g20_contact-gcc-build.stderr.log",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "pass": true
+    },
+    {
+      "path": "test_g20_contact-gcc-test.log",
+      "expected": "b2f2aece7c349a4acb8cfd297142af79f1773586711e55a0e377410c809a8398",
+      "actual": "b2f2aece7c349a4acb8cfd297142af79f1773586711e55a0e377410c809a8398",
+      "bytes": 913,
+      "pass": true
+    }
+  ]
+}

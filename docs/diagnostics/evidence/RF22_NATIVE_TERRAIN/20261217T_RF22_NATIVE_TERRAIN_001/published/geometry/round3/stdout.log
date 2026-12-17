@@ -1,0 +1,129 @@
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 581.57 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+A3_SQLITE_READY path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/terrain.sqlite
+A1_TERRAIN_READY seed=20261119 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical_swim
+V3.1: G physical swim | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+DFL1_LAYER_READY recipe=dfl_static_1 seed=20261119.0
+RPL2_GAME_RUNTIME_READY
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "hydro:lava", "hydro:static_water", "hydro:water", "karst:natural", "karst:wide"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+V3 edit accepted | revision 1 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 2 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 3 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 4 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 5 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 6 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 7 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 8 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 9 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 10 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 11 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 12 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 13 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 14 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 15 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 16 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 17 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 18 | earth:grass | shoreline flow activates after SDF opens
+DFL1_FIRST_TERRAIN_MESH uptime_ms=5237
+DFL1_FIRST_LIQUID_MESH uptime_ms=5242 after_terrain_ms=5.189 mesh_vertices=125 kind=lake
+DFL1_TILE_PUBLISHED count=1 active_tiles=1 packing_us=3483 publication_us=185
+V3 edit accepted | revision 19 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 20 | earth:grass | shoreline flow activates after SDF opens
+DFL1_TILE_PUBLISHED count=32 active_tiles=32 packing_us=2874 publication_us=183
+V3 edit accepted | revision 21 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 22 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 23 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 24 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=289 delta_max_ms=140.915666666667
+V3 edit accepted | revision 25 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 26 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 27 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 28 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 29 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 30 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 31 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 32 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 33 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 34 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 35 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 36 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 37 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 38 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 39 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 40 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 41 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 42 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 43 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 44 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 45 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=262 delta_max_ms=49.998
+V3 edit accepted | revision 46 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 47 | earth:grass | shoreline flow activates after SDF opens
+A4_NATIVE_REMOVAL_TRANSFORM local=(98.63358, 6.092771, 33.21892) parent=(0.0, 0.0, 0.0)
+V3 edit accepted | revision 48 | earth:grass | shoreline flow activates after SDF opens
+A4_ROCK_PROMOTED id=x9863_y609_z3322 pos=(98.63358, 6.092771, 33.21892)
+V3 edit accepted | revision 49 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 50 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 51 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 52 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 53 | earth:grass | shoreline flow activates after SDF opens
+V3 edit no_effect: terrain not ready or current command rejected
+V3 edit no_effect: terrain not ready or current command rejected
+V3 edit accepted | revision 54 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 55 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 56 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 57 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 58 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=174 delta_max_ms=62.695
+A4_SAVE_PASS rocks=1 path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/rocks.json
+V3 edit accepted | revision 59 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 60 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 61 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 62 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 63 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 64 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 65 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 66 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 67 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 68 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=117 delta_max_ms=99.9173333333332
+A4_SAVE_PASS rocks=1 path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/rocks.json
+V3 edit accepted | revision 69 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 70 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 71 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 72 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 73 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 74 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 75 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 76 | earth:grass | shoreline flow activates after SDF opens
+A4_NATIVE_REMOVAL_TRANSFORM local=(135.497, 4.028549, 27.39141) parent=(0.0, 0.0, 0.0)
+V3 edit accepted | revision 77 | earth:grass | shoreline flow activates after SDF opens
+A4_ROCK_PROMOTED id=x13550_y403_z2739 pos=(135.497, 4.028549, 27.39141)
+V3 edit accepted | revision 78 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=119 delta_max_ms=69.8764444444444
+A4_SAVE_PASS rocks=2 path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/rocks.json
+V3 edit accepted | revision 79 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 80 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 81 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 82 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 83 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 84 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 85 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 86 | earth:grass | shoreline flow activates after SDF opens
+A0_FRAMES samples=102 delta_max_ms=102.587037037037
+A4_SAVE_PASS rocks=2 path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22_NATIVE_TERRAIN/20261217T_RF22_NATIVE_TERRAIN_001/worlds/geometry-r3/world/rf22de_95_edit_paired/rocks.json
+V3 edit accepted | revision 87 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 88 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 89 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 90 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 91 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 92 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 93 | earth:grass | shoreline flow activates after SDF opens
+V3 edit accepted | revision 94 | earth:grass | shoreline flow activates after SDF opens
+RF22B_NATIVE_PRODUCER_FOCAL_PASS mode=candidate

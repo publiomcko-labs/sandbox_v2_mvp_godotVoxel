@@ -1,0 +1,164 @@
+{
+  "schema": "rf22_microparcel_offline_audit_v1",
+  "source_manifest_entries": 53,
+  "source_manifest_verified": true,
+  "runs": {
+    "baseline": {
+      "status": "FAIL",
+      "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+      "snapshots": 1837,
+      "small_parcel_sightings_reported": 2816,
+      "recomputed_volume_band_sightings": {
+        "20-99L": 51446,
+        "100-249L": 41502,
+        "250L+": 13833,
+        "1-5L": 2816,
+        "6-19L": 2071
+      },
+      "small_parcel_unique_ids_ever_observed": 71,
+      "parcel_ids_observed_any_size": 723,
+      "first_snapshot_1_5L_ids": 71,
+      "last_snapshot_1_5L_ids": 51,
+      "same_id_consecutive_transitions": {
+        "20-99L->20-99L": 50792,
+        "20-99L->100-249L": 317,
+        "100-249L->100-249L": 41180,
+        "100-249L->250L+": 66,
+        "250L+->250L+": 13757,
+        "20-99L->250L+": 10,
+        "100-249L->20-99L": 3,
+        "250L+->100-249L": 2,
+        "1-5L->1-5L": 2741,
+        "1-5L->6-19L": 24,
+        "leave_1_5_same_id": 24,
+        "6-19L->6-19L": 2047,
+        "6-19L->20-99L": 2,
+        "6-19L->1-5L": 4,
+        "enter_1_5_same_id": 4
+      },
+      "same_id_observed_span_s": {
+        "mean": 7.666182572613729,
+        "max": 54.6999999999979
+      },
+      "small_sightings_with_speed_le_0_09mps": 40,
+      "source_opening_sightings_top20": [
+        [
+          "rpl:lake-opening:0",
+          54896
+        ],
+        [
+          "rpl:lake-opening:1",
+          42116
+        ],
+        [
+          "rpl:basin:27:overflow:0",
+          14206
+        ],
+        [
+          "rpl:basin:55:overflow:0",
+          223
+        ],
+        [
+          "rpl:basin:55:overflow:1",
+          137
+        ],
+        [
+          "rpl:basin:66:overflow:0",
+          90
+        ]
+      ],
+      "emitted_litres_over_saved_steps": 56090,
+      "absorbed_litres_over_saved_steps": 48477,
+      "coalesced_counter_sum": 405,
+      "subdivided_counter_sum": 13,
+      "final_active_ids": 92,
+      "final_mobile_litres": 7593,
+      "final_stored_litres": 26375753,
+      "ledger_exact": true,
+      "lineage_field_present_in_snapshot": false,
+      "per_id_birth_or_absorption_event_present": false,
+      "per_id_destination_present": false
+    },
+    "candidate": {
+      "status": "FAIL",
+      "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+      "snapshots": 1837,
+      "small_parcel_sightings_reported": 4837,
+      "recomputed_volume_band_sightings": {
+        "20-99L": 52281,
+        "100-249L": 44771,
+        "250L+": 18648,
+        "6-19L": 1252,
+        "1-5L": 4837
+      },
+      "small_parcel_unique_ids_ever_observed": 122,
+      "parcel_ids_observed_any_size": 776,
+      "first_snapshot_1_5L_ids": 122,
+      "last_snapshot_1_5L_ids": 103,
+      "same_id_consecutive_transitions": {
+        "20-99L->20-99L": 51625,
+        "20-99L->100-249L": 313,
+        "100-249L->100-249L": 44451,
+        "100-249L->250L+": 66,
+        "250L+->250L+": 18570,
+        "20-99L->250L+": 12,
+        "100-249L->20-99L": 5,
+        "250L+->100-249L": 3,
+        "250L+->6-19L": 1,
+        "6-19L->6-19L": 1230,
+        "100-249L->6-19L": 1,
+        "20-99L->6-19L": 1,
+        "1-5L->1-5L": 4715,
+        "1-5L->6-19L": 19,
+        "leave_1_5_same_id": 19,
+        "6-19L->20-99L": 1
+      },
+      "same_id_observed_span_s": {
+        "mean": 7.791559278350127,
+        "max": 70.7499999999975
+      },
+      "small_sightings_with_speed_le_0_09mps": 2,
+      "source_opening_sightings_top20": [
+        [
+          "rpl:lake-opening:0",
+          57271
+        ],
+        [
+          "rpl:lake-opening:1",
+          47989
+        ],
+        [
+          "rpl:basin:150:overflow:0",
+          10342
+        ],
+        [
+          "rpl:basin:189:overflow:0",
+          3790
+        ],
+        [
+          "rpl:basin:120:overflow:0",
+          2397
+        ]
+      ],
+      "emitted_litres_over_saved_steps": 56192,
+      "absorbed_litres_over_saved_steps": 49361,
+      "coalesced_counter_sum": 480,
+      "subdivided_counter_sum": 15,
+      "final_active_ids": 88,
+      "final_mobile_litres": 6811,
+      "final_stored_litres": 26376535,
+      "ledger_exact": true,
+      "lineage_field_present_in_snapshot": false,
+      "per_id_birth_or_absorption_event_present": false,
+      "per_id_destination_present": false
+    }
+  },
+  "limitations": [
+    "A sighting is a parcel present in one saved snapshot, not a unique birth.",
+    "The old reports have no birth/death event identity, per-ID intake outcome, or destination link.",
+    "They have no split/merge parent-child event records; genealogy is not recoverable from snapshots.",
+    "A source_opening value records source attribution, but cannot prove which event created an ID.",
+    "First/last observed times are interval-censored and disappearances cannot be assigned to absorption.",
+    "The old pair had no RF_C123 event trace; do not infer causal transfer or individual absorption."
+  ]
+}

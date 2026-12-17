@@ -1,0 +1,75 @@
+{
+  "schema": "rf22_native_integrated_coverage_v1",
+  "overall": "INCOMPLETE_NOT_APPROVED",
+  "arms": {
+    "R": {
+      "source": "5a617a2ce8a1b61919710be2fbbfc3e242c2bc03",
+      "dll_sha256": "d5d67eaeaa8088f349968deff9e0558c15670e74f8bf5e5a375f299c9a106959"
+    },
+    "V": {
+      "source": "bbef72c34d8aba2c4170052641287508ff8355ee",
+      "dll_sha256": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f"
+    }
+  },
+  "mechanisms": {
+    "A": {
+      "native_activation": "OBSERVED_IN_V_ONLY",
+      "baseline_trials": 0,
+      "candidate_trials": 356,
+      "accepted": 0,
+      "positive_tangential_motion": "NOT_REACHED"
+    },
+    "B": {
+      "integrated_producer_attempts": 0,
+      "queue_consumer": "NOT_REACHED",
+      "low_level_admission": "NOT_REACHED",
+      "modular_native_producer": "PRIOR_EVIDENCE_REUSED_NOT_REPEATED"
+    },
+    "C": {
+      "general_intake_and_absorption": "OBSERVED_IN_PRIOR_INTEGRATED_CLOSURE",
+      "low_head_case": "NOT_REACHED",
+      "first_blocked_column_alternative": "CORE_GCC_MSVC_PRIOR_EVIDENCE_REUSED"
+    },
+    "D": {
+      "basin_formation": "OBSERVED",
+      "baseline_final_basins": 6,
+      "candidate_final_basins": 7,
+      "baseline_absorbed_litres": 48554,
+      "candidate_absorbed_litres": 49361,
+      "regional_pending_turns": "OBSERVED_IN_FOCAL_PILOTS",
+      "per_region_deadline_and_starvation_proof": "INCOMPLETE"
+    },
+    "E": {
+      "physical_g20_g21_direct_transfers_litres": 0,
+      "hydraulic_relay_transfers_litres": 0,
+      "native_throttled_path": "NOT_REACHED",
+      "core_gcc_msvc": "PRIOR_EVIDENCE_REUSED"
+    },
+    "conservation": {
+      "all_1837_snapshots_each_timed_arm": "PASS",
+      "paired_final_total_litres_equal": true,
+      "focal_pilots_ledger_exact": true
+    }
+  },
+  "geometry": {
+    "native_real_voxel_tools_sdf_preflight": "PASS_FOR_REFINED_ROUND3_VARIANT",
+    "small_parcel_minimum_distance_m_from_round3_contact": 6.3042,
+    "microparcel_path_variants": "PREFLIGHTED_NO_VARIANT_MET_ALL_SUPPORT_COLUMN_ROUTE_GATES",
+    "geometry_adjustment_cap_deviation": "FOUR_MICROPARCEL_CUT_HEIGHTS_PREFLIGHTED_EXCEEDING_PLANNED_LIMIT_THREE; NONE_SIMULATED",
+    "functional_pilot_producer_attempts": 0
+  },
+  "timing": {
+    "attempted_pairs": 10,
+    "eligible_pairs": 9,
+    "eligible_orders": {"RV": 4, "VR": 5},
+    "performance_qualified_for_overall_rf22": false,
+    "paired_median_ratio_V_over_R": 1.0832293762819851,
+    "stratified_bootstrap_95_ci": [1.0761752842702876, 1.086854863957961]
+  },
+  "memory": {
+    "host_memory_load_measured": true,
+    "process_working_set": "NOT_MEASURED",
+    "process_private_bytes": "NOT_MEASURED"
+  },
+  "recommendation": "RF-FIX-3 HOLD"
+}

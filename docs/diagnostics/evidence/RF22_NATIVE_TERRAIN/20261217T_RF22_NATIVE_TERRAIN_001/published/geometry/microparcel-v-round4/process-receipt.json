@@ -1,0 +1,19 @@
+{
+  "pid": 50076,
+  "created_100ns": null,
+  "exit_code": 0,
+  "module_path": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\projects\\V\\bin\\sandbox_native.windows.template_debug.x86_64.dll",
+  "module_sha256": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f",
+  "project_dll_sha256": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f",
+  "report_exists": true,
+  "command": [
+    "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\native-v1\\production-e71fb312e9f32011275dfb5c\\.tools\\godot.exe",
+    "--path",
+    "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\projects\\V",
+    "--rendering-method",
+    "gl_compatibility",
+    "--script",
+    "res://tests/rf22_native_geometry_adaptation.gd"
+  ],
+  "world_root": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\worlds\\microparcel-v-round4"
+}

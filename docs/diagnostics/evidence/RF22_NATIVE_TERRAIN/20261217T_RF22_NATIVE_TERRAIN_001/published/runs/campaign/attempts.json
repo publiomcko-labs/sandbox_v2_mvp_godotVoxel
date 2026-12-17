@@ -1,0 +1,72 @@
+[
+  {
+    "round": 1,
+    "order": "RV",
+    "label": "95p01",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p01-launcher.log"
+  },
+  {
+    "round": 2,
+    "order": "VR",
+    "label": "95p02",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p02-launcher.log"
+  },
+  {
+    "round": 3,
+    "order": "RV",
+    "label": "95p03",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p03-launcher.log"
+  },
+  {
+    "round": 4,
+    "order": "VR",
+    "label": "95p04",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p04-launcher.log"
+  },
+  {
+    "round": 5,
+    "order": "RV",
+    "label": "95p05",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p05-launcher.log"
+  },
+  {
+    "round": 6,
+    "order": "VR",
+    "label": "95p06",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p06-launcher.log"
+  },
+  {
+    "round": 7,
+    "order": "RV",
+    "label": "95p07",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p07-launcher.log"
+  },
+  {
+    "round": 8,
+    "order": "VR",
+    "label": "95p08",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p08-launcher.log"
+  },
+  {
+    "round": 9,
+    "order": "RV",
+    "label": "95p09",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p09-launcher.log"
+  },
+  {
+    "round": 10,
+    "order": "VR",
+    "label": "95p10",
+    "launcher_exit": 0,
+    "log": "docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\runs\\campaign\\95p10-launcher.log"
+  }
+]

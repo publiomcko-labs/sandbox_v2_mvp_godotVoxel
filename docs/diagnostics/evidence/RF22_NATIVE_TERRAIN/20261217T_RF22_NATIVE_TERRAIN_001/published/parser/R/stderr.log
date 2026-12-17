@@ -1,0 +1,2 @@
+ERROR: Parameter "singleton" is null.
+   at: EditorNode::is_cmdline_mode (editor\editor_node.cpp:6618)

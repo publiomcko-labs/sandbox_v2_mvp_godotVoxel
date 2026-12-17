@@ -1,0 +1,56 @@
+{
+  "branch": "exp/v3-reservoir-parcels",
+  "criteria": "RF2_MONITORED_V1; >=6 eligible pairs, >=2 each order; all attempts retained; no auto-replacement",
+  "dll_sha256": {
+    "R": "d5d67eaeaa8088f349968deff9e0558c15670e74f8bf5e5a375f299c9a106959",
+    "V": "fc21dc854a344f5eb9652acb1a036505d0087df65178de48f0095f2f2b664a5f"
+  },
+  "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+  "fixed_duration_reference": {
+    "accepted_edits": 93,
+    "edits": 95,
+    "simulated_seconds": 91.8,
+    "ticks": 1837
+  },
+  "fixture_script_sha256": {
+    "R": "283aa22d6b9d7fbe96497bf3248d808eb02a51b5ec5c534d39f143123757b48c",
+    "V": "283aa22d6b9d7fbe96497bf3248d808eb02a51b5ec5c534d39f143123757b48c"
+  },
+  "local_runner_script_sha256": "5c843e884fcad696e7a38f3508114345877c8efbf1f9a4ea32326ce1ed53c5b2",
+  "monitor_policy": {
+    "flank_s": 0.25,
+    "id": "RF2_MONITORED_V1",
+    "max_external_mean_cores": 2.0,
+    "max_host_busy_pct": 75.0,
+    "max_memory_load_pct": 85,
+    "max_pair_external_delta_cores": 1.0,
+    "max_sampling_gap_s": 0.75,
+    "min_available_bytes": 2147483648,
+    "min_each_order": 2,
+    "min_integrated_rounds": 2,
+    "min_paired_rounds": 6,
+    "sample_interval_s": 0.2
+  },
+  "monitor_script_sha256": "46c34751e930d8d98f43a1c3a8291cbfd77c57975b2cc111018b265f129ccca4",
+  "orders": [
+    "RV",
+    "VR",
+    "RV",
+    "VR",
+    "RV",
+    "VR",
+    "RV",
+    "VR",
+    "RV",
+    "VR"
+  ],
+  "physical_gates": "ledger exact, equal initial seed/geology/edits; RF22A/B/etc coverage reported separately",
+  "required_pairs": 10,
+  "scenario": "real_95_edits_seed_20261119",
+  "schema": "rf22_native_95_pilot_frozen_v1",
+  "sources": {
+    "R": "5a617a2ce8a1b61919710be2fbbfc3e242c2bc03",
+    "V": "bbef72c34d8aba2c4170052641287508ff8355ee"
+  },
+  "workspace_head": "d6033683fa3e81d59ff3454d2fdfcf22f33a517f"
+}

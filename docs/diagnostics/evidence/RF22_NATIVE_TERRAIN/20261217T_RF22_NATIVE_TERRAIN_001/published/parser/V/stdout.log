@@ -1,0 +1,63 @@
+WorkerThreadPool: 28 threads, 21 max low-priority.
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+TextServer: Added interface "Dummy"
+TextServer: Added interface "ICU / HarfBuzz / Graphite (Built-in)"
+Using "default" pen tablet driver...
+
+TextServer: Primary interface set to: "ICU / HarfBuzz / Graphite (Built-in)".
+CORE API HASH: 2004498165
+EDITOR API HASH: 1696660745
+SceneTreeFTI: traversal method DEFAULT
+Loading resource: C:/Users/PUBLI/AppData/Roaming/Godot/editor_settings-4.7.tres remapped: C:/Users/PUBLI/AppData/Roaming/Godot/editor_settings-4.7.tres
+Completed load for: 'C:/Users/PUBLI/AppData/Roaming/Godot/editor_settings-4.7.tres' remapped 'C:/Users/PUBLI/AppData/Roaming/Godot/editor_settings-4.7.tres' at thread -1
+EditorSettings: Load OK!
+EditorTheme: Generating new theme for the config '3810048042'.
+EditorTheme: Generating new icons.
+EditorTheme: Generating new fonts.
+EditorTheme: Generating new styles.
+Loading resource: C:/Users/PUBLI/AppData/Local/Godot/editor_doc_cache-4.7.res remapped: C:/Users/PUBLI/AppData/Local/Godot/editor_doc_cache-4.7.res
+Loaded system CA certificates
+Completed load for: 'C:/Users/PUBLI/AppData/Local/Godot/editor_doc_cache-4.7.res' remapped 'C:/Users/PUBLI/AppData/Local/Godot/editor_doc_cache-4.7.res' at thread -1
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started Project initialization (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Scanning file structure...[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | Loading global class names...[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | Verifying GDExtensions...[39m[0m
+[  50% ] [90m[1mfirst_scan_filesystem[22m | Creating autoload scripts...[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | Initializing plugins...[39m[0m
+[  83% ] [90m[1mfirst_scan_filesystem[22m | Starting file scan...[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Started Loading editor (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Loading editor layout...[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | Loading docks...[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m
+Loading resource: res://scenes/main.tscn remapped: res://scenes/main.tscn
+Loading resource: res://scripts/viewer_motion.gd remapped: res://scripts/viewer_motion.gd
+Completed load for: 'res://scripts/viewer_motion.gd' remapped 'res://scripts/viewer_motion.gd' at thread -1
+Loading resource: res://scripts/terrain_sdf.gd remapped: res://scripts/terrain_sdf.gd
+Completed load for: 'res://scripts/terrain_sdf.gd' remapped 'res://scripts/terrain_sdf.gd' at thread -1
+Loading resource: res://scripts/a3_edit_controller.gd remapped: res://scripts/a3_edit_controller.gd
+Completed load for: 'res://scripts/a3_edit_controller.gd' remapped 'res://scripts/a3_edit_controller.gd' at thread -1
+Loading resource: res://scripts/a4_rocks_instancer.gd remapped: res://scripts/a4_rocks_instancer.gd
+Completed load for: 'res://scripts/a4_rocks_instancer.gd' remapped 'res://scripts/a4_rocks_instancer.gd' at thread -1
+Loading resource: res://scripts/a4_rock_manager.gd remapped: res://scripts/a4_rock_manager.gd
+Loading resource: res://scenes/rock_body.tscn remapped: res://scenes/rock_body.tscn
+Loading resource: res://scripts/a4_rock_body.gd remapped: res://scripts/a4_rock_body.gd
+Completed load for: 'res://scripts/a4_rock_body.gd' remapped 'res://scripts/a4_rock_body.gd' at thread -1
+Completed load for: 'res://scenes/rock_body.tscn' remapped 'res://scenes/rock_body.tscn' at thread -1
+Completed load for: 'res://scripts/a4_rock_manager.gd' remapped 'res://scripts/a4_rock_manager.gd' at thread -1
+Loading resource: res://scripts/a5_water.gd remapped: res://scripts/a5_water.gd
+Loading resource: res://assets/shaders/a5_water.gdshader remapped: res://assets/shaders/a5_water.gdshader
+Completed load for: 'res://assets/shaders/a5_water.gdshader' remapped 'res://assets/shaders/a5_water.gdshader' at thread -1
+Completed load for: 'res://scripts/a5_water.gd' remapped 'res://scripts/a5_water.gd' at thread -1
+Completed load for: 'res://scenes/main.tscn' remapped 'res://scenes/main.tscn' at thread -1
+Loading resource: res://scenes/rock_body.tscn remapped: res://scenes/rock_body.tscn
+Completed load for: 'res://scenes/rock_body.tscn' remapped 'res://scenes/rock_body.tscn' at thread -1
+Script docs haven't been properly loaded or regenerated, so don't save them to disk.
+EditorSettings: Save OK!
+XR: Clearing primary interface
+XR: Removed interface "Native mobile"
+XR: Removed interface "OpenXR"
+Orphan StringName: Node (static: 6, total: 7)
+StringName: 1 unclaimed string names at exit.

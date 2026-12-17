@@ -1,0 +1,19 @@
+{
+  "pid": 55920,
+  "created_100ns": null,
+  "exit_code": 0,
+  "module_path": null,
+  "module_sha256": null,
+  "project_dll_sha256": "d5d67eaeaa8088f349968deff9e0558c15670e74f8bf5e5a375f299c9a106959",
+  "report_exists": true,
+  "command": [
+    "C:\\Users\\PUBLI\\AppData\\Local\\SandboxV3CI\\native-v1\\production-e71fb312e9f32011275dfb5c\\.tools\\godot.exe",
+    "--path",
+    "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\projects\\R",
+    "--rendering-method",
+    "gl_compatibility",
+    "--script",
+    "res://tests/rf22_native_geometry_adaptation.gd"
+  ],
+  "world_root": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22_NATIVE_TERRAIN\\20261217T_RF22_NATIVE_TERRAIN_001\\worlds\\round3-r-preflight"
+}

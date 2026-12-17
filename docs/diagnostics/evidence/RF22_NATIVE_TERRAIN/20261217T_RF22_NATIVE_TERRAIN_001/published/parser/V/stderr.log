@@ -1,0 +1,46 @@
+SCRIPT ERROR: Parse Error: Could not find base class "VoxelLodTerrain".
+   at: GDScript::reload (res://scripts/terrain_sdf.gd:1)
+ERROR: Failed to load script "res://scripts/terrain_sdf.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelLodTerrain" in the current scope.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:12)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelTool" in the current scope.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:41)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelRaycastResult" in the current scope.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:46)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "contact" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:55)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "center" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:57)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelSaveCompletionTracker" in the current scope.
+   at: GDScript::reload (res://scripts/a3_edit_controller.gd:78)
+ERROR: Failed to load script "res://scripts/a3_edit_controller.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+SCRIPT ERROR: Parse Error: Could not find base class "VoxelInstancer".
+   at: GDScript::reload (res://scripts/a4_rocks_instancer.gd:1)
+ERROR: Failed to load script "res://scripts/a4_rocks_instancer.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelLodTerrain" in the current scope.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:22)
+SCRIPT ERROR: Parse Error: Could not find type "VoxelInstancer" in the current scope.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:23)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "tool" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:132)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "hit" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:136)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "hit_pos" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:140)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "target" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/a4_rock_manager.gd:142)
+ERROR: Failed to load script "res://scripts/a4_rock_manager.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+ERROR: Cannot get class 'VoxelMesherTransvoxel'.
+   at: _instantiate_internal (core/object/class_db.cpp:587)
+ERROR: Cannot get class 'VoxelLodTerrain'.
+   at: _instantiate_internal (core/object/class_db.cpp:587)
+ERROR: Cannot get class 'VoxelInstancer'.
+   at: _instantiate_internal (core/object/class_db.cpp:587)
+ERROR: Cannot get class 'VoxelViewer'.
+   at: _instantiate_internal (core/object/class_db.cpp:587)
+ERROR: A0_FAIL: Terrain is not a VoxelLodTerrain
+   at: push_error (core/variant/variant_utility.cpp:1023)
