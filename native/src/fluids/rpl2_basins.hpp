@@ -2024,11 +2024,21 @@ public:
                     (last->second>std::numeric_limits<std::uint64_t>::max()-interval?
                         std::numeric_limits<std::uint64_t>::max():last->second+interval);
                 if(tick_>=due)due_regions.emplace_back(due,key);
+                if(rf::active()){
+                    rf::Tx event("RF22D_ELIGIBLE");
+                    event.args(tick_,std::get<0>(key),std::get<1>(key),std::get<2>(key),
+                        revision,litres,due,continuation,tick_>=due);
+                }
             }
             if(!due_regions.empty()){
                 std::stable_sort(due_regions.begin(),due_regions.end(),
                     [](const auto& a,const auto& b){return a<b;});
                 selected_region=due_regions.front().second;
+                if(rf::active()){
+                    rf::Tx event("RF22D_SELECTED");
+                    event.args(tick_,std::get<0>(*selected_region),std::get<1>(*selected_region),
+                        std::get<2>(*selected_region),revision,due_regions.front().first,due_regions.size());
+                }
             }
         }
         // SDF-proved retention has reached its exact capacity maximum.
@@ -2343,6 +2353,9 @@ public:
                             case G20ContactReason::Invalid:break;
                         }
                         rf::gate(parcel,bid,why,0,0,receiver.head(),basin.bottom_m,static_cast<std::uint64_t>(contact_ms*1000000.0));
+                        rf::witness("RF22C_CONTACT",parcel,rf::token(bid),revision,
+                            static_cast<unsigned>(evidence.reason),contact,evidence.probes,
+                            receiver.head(),basin.bottom_m,receiver.litres,receiver.capacity.maximum());
                     }
                     if(gp){
                         ++gp->reasons[static_cast<std::size_t>(evidence.reason)];
@@ -2393,7 +2406,12 @@ public:
                     }
                 }
                 const auto absorb_started=gp?Clock::now():Clock::time_point{};
+                const auto rf22c_before=receiver.litres;
+                const auto rf22c_head_before=receiver.head();
                 const Litres intake=core_.absorb_at(parcel_index,bid,available);
+                if(rf::active())rf::witness("RF22C_ADMISSION",parcel,rf::token(bid),revision,
+                    limit,available,intake,parcel.litres-intake,rf22c_before,receiver.litres,
+                    rf22c_head_before,receiver.head(),receiver.capacity.maximum());
                 if(rf::active())rf::gate(parcel,bid,rf::Admission,available,intake,receiver.head(),basin.bottom_m);
                 if(intake>0&&rf::active())rf::witness("INTAKE_CONTEXT",parcel,rf::token(bid),intake,available,internal,topology_internal,physical_return,confirmed_departure_.contains(parcel.id),basin.surface_generation,receiver.head(),basin.bottom_m);
                 update_relay_index(parcel,parcel_index,intake);
@@ -6065,13 +6083,23 @@ private:
                                 G21CycleOccupancy& occupied){
         // No periodic SDF work for cold reservoirs. One fair active pair
         // per tick; geometry changes or real volume arrivals wake it.
-        if(g20_active_interfaces_.empty())return;
+        if(g20_active_interfaces_.empty()){
+            if(rf::active()){
+                rf::Tx event("RF22E_IDLE");event.args(tick_,rev,g20_interfaces_.size());
+            }
+            return;
+        }
         auto it=g20_last_interface_?g20_active_interfaces_.upper_bound(*g20_last_interface_):
             g20_active_interfaces_.begin();
         if(it==g20_active_interfaces_.end())it=g20_active_interfaces_.begin();
         const auto key=*it;g20_last_interface_=key;
         auto& link=g20_interfaces_.at(key);
         auto sleep=[&](const char* state){
+            if(rf::active()){
+                rf::Tx event("RF22E_SLEEP");
+                event.args(tick_,rev,rf::token(key.first),rf::token(key.second),state,
+                    link.head_a,link.head_b,link.residual_litres);
+            }
             link.state=state;link.residual_litres=0;g20_active_interfaces_.erase(key);
         };
         if(!basins_.contains(key.first)||!basins_.contains(key.second)){
@@ -6092,6 +6120,12 @@ private:
         if(link.sections.empty()){sleep("NO_RECIPROCAL_SECTION");return;}
         const auto proof=r14::g20_wet_section_area(link.sections,ra.head(),rb.head(),rev,sdf);
         link.queries+=proof.probes;link.area_m2=proof.area_m2;
+        if(rf::active()){
+            rf::Tx event("RF22E_WET_PROOF");
+            event.args(tick_,rev,rf::token(key.first),rf::token(key.second),
+                static_cast<int>(proof.state),proof.probes,proof.area_m2,ra.head(),rb.head(),
+                link.sections.size());
+        }
         if(proof.state==GeometryState::Unknown){
             link.residual_litres=0;link.state="PENDING_UNKNOWN";return;
         }
@@ -6123,6 +6157,11 @@ private:
         }else amount=r14::g20_restricted_flow_amount(from,to,
             proof.proven_sections,core_.material(from.material),dt,
             link.residual_litres);
+        if(rf::active()){
+            rf::Tx event("RF22E_DEMAND");
+            event.args(tick_,rev,rf::token(from.id),rf::token(to.id),amount,
+                link.residual_litres,limit,to.litres,full_physical,dt);
+        }
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
         const Litres retained=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
         Litres relayed=0;
@@ -6136,6 +6175,11 @@ private:
             }
         }
         const Litres moved=add_exact(retained,relayed);
+        if(rf::active()){
+            rf::Tx event("RF22E_TRANSFER");
+            event.args(tick_,rev,rf::token(from.id),rf::token(to.id),amount,
+                retained,relayed,moved,link.residual_litres);
+        }
         if(moved>0){
             if(forward)link.a_to_b=add_exact(link.a_to_b,moved);
             else link.b_to_a=add_exact(link.b_to_a,moved);
