@@ -17,6 +17,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <locale>
 
 namespace sandbox::rpl::rf {
 using Clock=std::chrono::steady_clock;
@@ -235,7 +236,7 @@ inline bool active()noexcept{const auto* t=trace();return t&&t->live();}
 template<class P,class... A> inline void witness(const char* kind,const P& p,const A&... args)noexcept{
     if(auto* t=trace();t&&t->live()){
         const auto start=Clock::now();
-        try{std::ostringstream row;row<<std::setprecision(17)<<kind;((row<<'|'<<args),...);parcel(row,'W',p);t->emit("W",row.str());}
+        try{std::ostringstream row;row.imbue(std::locale::classic());row<<std::setprecision(17)<<kind;((row<<'|'<<args),...);parcel(row,'W',p);t->emit("W",row.str());}
         catch(...){t->failed=true;}t->overhead_ns+=ns(start);
     }
 }
