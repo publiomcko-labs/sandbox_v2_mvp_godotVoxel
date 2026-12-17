@@ -2,8 +2,16 @@
 
 Contexto técnico: Sandbox V3 é um simulador de terreno voxel e dinâmica de água em Godot/C++. As operações descritas tratam de geometria SDF, parcelas de fluido, filas computacionais, compilação e validação de software.
 
-Atualizado: 2026-12-16 | Protocolo: LOCAL-FIRST v1 | Branch exclusiva: `exp/v3-reservoir-parcels`
+Atualizado: 2026-12-17 | Protocolo: LOCAL-FIRST v1 | Branch exclusiva: `exp/v3-reservoir-parcels`
 Repositório: https://github.com/publiomcko-labs/sandbox_v2_mvp_godotVoxel
+
+## Mandato vigente — benchmark Native RF2.2 A–E em terreno real
+
+**RF22_NATIVE_TERRAIN_AUTHORIZED / INTEGRATED_INCOMPLETE / RF-FIX-3 HOLD.** Este bloco substitui os escopos imediatos anteriores, inclusive §§0 e 4, e prevalece sobre o snapshot do executor. Demais decisões históricas preservadas. C publicada em 1b17feec, C adicional e D/E em bbef72c3, evidências em 7c2d1818. [Relatório local](diagnostics/G21_RF_FIX2_2_DE_CLOSURE.md). Os focais relatados sustentam avançar para a medição dirigida. O par C/V teve +782 L armazenados, zero aceites A, zero tentativas B, nenhuma transferência E e +71,77% de observações pequenas. Não comprova ganho ou fechamento integrado. Revisão documental sem reexecução independente.
+
+Executar integralmente o [protocolo de benchmark RF2.2](diagnostics/G21_RF22_NATIVE_TERRAIN_BENCHMARK.md) publicado em f818d274. Autoriza preparação, instrumentação observacional, builds incrementais isolados, pilotos, controles, campanha R/V monitorada, análise e publicação local-first. Não autoriza correção do runtime hidráulico. Executor atualiza somente seu handoff e artefatos da tarefa. Próxima decisão após avaliação independente.
+
+## Histórico de autorizações anteriores
 
 ## 0. Avaliação independente — fechamento modular RF22B
 
