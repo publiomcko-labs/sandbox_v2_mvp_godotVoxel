@@ -106,6 +106,18 @@ int main(){
     assert(g20_parcel_contact(partial,arrival,one_litre_head,11,
                               connected,&evidence));
     assert(evidence.reason==G20ContactReason::Accepted&&evidence.probes>0);
+    // A blocked first certified column must not veto a different connected
+    // column whose complete path to this same water interface is known free.
+    Basin multi_column=partial;
+    multi_column.connected_index.insert({-1,0,0});
+    auto one_column_blocked=[](Vec3 at,std::uint64_t rev)->std::optional<double>{
+        if(rev!=11)return std::nullopt;
+        if(at.x<-.30)return -1.0;
+        return at.y-0.55;
+    };
+    assert(g20_parcel_contact(multi_column,arrival,one_litre_head,11,
+                              one_column_blocked,&evidence));
+    assert(evidence.reason==G20ContactReason::Accepted);
     assert(!g20_parcel_contact(partial,arrival,partial.bottom_m,11,
                                connected,&evidence));
     assert(evidence.reason==G20ContactReason::Footprint);

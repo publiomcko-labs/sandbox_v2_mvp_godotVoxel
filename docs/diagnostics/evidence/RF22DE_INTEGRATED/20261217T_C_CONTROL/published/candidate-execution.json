@@ -1,0 +1,9 @@
+{
+  "mode": "candidate",
+  "pid": 70460,
+  "exit_code": 12,
+  "report": true,
+  "stdout": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22DE_INTEGRATED\\20261217T_C_CONTROL\\candidate-stdout.log",
+  "stderr": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22DE_INTEGRATED\\20261217T_C_CONTROL\\candidate-stderr.log",
+  "monitor": "C:\\Users\\PUBLI\\SandboxV3-ci-local\\docs\\diagnostics\\evidence\\RF22DE_INTEGRATED\\20261217T_C_CONTROL\\candidate-process-monitor.jsonl"
+}

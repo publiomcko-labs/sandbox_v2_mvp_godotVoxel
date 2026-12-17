@@ -33,7 +33,8 @@ int main(){
         const auto& ra=c.reservoir("a");const auto& rb=c.reservoir("b");
         const auto proof=g20_wet_section_area(sections,ra.head(),rb.head(),7,free);
         assert(proof.state==GeometryState::Free && proof.area_m2>0);
-        const Litres want=g20_flow_amount(ra,rb,proof.area_m2,0.05,fraction);
+        const Litres want=g20_restricted_flow_amount(ra,rb,
+            proof.proven_sections,c.material("water"),0.05,fraction);
         transferred+=c.transfer_finite_owners("a","b",want,7);
         assert(c.audit("water").exact()&&c.audit("lava").exact());
         assert(ra.head()>=rb.head());

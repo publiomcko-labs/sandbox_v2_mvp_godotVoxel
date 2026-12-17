@@ -1,0 +1,1 @@
+Assertion failed: g20_parcel_contact(multi_column,arrival,one_litre_head,11, one_column_blocked,&evidence), file tests/v3/test_g20_contact.cpp, line 118

@@ -1,0 +1,542 @@
+REGION_START alone=0 target=33 owners=40
+REGION_STEP 0 proof=0 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 1 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 2 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 3 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 4 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 5 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 6 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 7 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 8 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 9 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 10 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 11 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 12 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 13 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 14 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 15 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 16 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 17 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 18 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 19 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 20 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 21 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 22 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 23 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 24 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 25 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 26 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 27 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 28 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 29 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 30 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 31 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 32 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 33 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 34 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 35 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 36 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 37 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 38 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 39 proof=1 candidate=0 attempts=32 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 40 proof=1 candidate=0 attempts=32 extensions=0 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 41 proof=1 candidate=1 attempts=32 extensions=1 survey=1 owner=33 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 42 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 43 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 44 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 45 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 46 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 47 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 48 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 49 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 50 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 51 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 52 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 53 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 54 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 55 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 56 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 57 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 58 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 59 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 60 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 61 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 62 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 63 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 64 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 65 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 66 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 67 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 68 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 69 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 70 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 71 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 72 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 73 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 74 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 75 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 76 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 77 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 78 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 79 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 80 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 81 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 82 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 83 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 84 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 85 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 86 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 87 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 88 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 89 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 90 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 91 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 92 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 93 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 94 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 95 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 96 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 97 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 98 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 99 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 100 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 101 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 102 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 103 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 104 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 105 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 106 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 107 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 108 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 109 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 110 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 111 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 112 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 113 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 114 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 115 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 116 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 117 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 118 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 119 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 120 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 121 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 122 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 123 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 124 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 125 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 126 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 127 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 128 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 129 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 130 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 131 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 132 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 133 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 134 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 135 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 136 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 137 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 138 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 139 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 140 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 141 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 142 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 143 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 144 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 145 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 146 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 147 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 148 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 149 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 150 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 151 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 152 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 153 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 154 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 155 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 156 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 157 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 158 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 159 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 160 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 161 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 162 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 163 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 164 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 165 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 166 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 167 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 168 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 169 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 170 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 171 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 172 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 173 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 174 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 175 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 176 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 177 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 178 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 179 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 180 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 181 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 182 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 183 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 184 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 185 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 186 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 187 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 188 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 189 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 190 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 191 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 192 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 193 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 194 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 195 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 196 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 197 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 198 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 199 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 200 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 201 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 202 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 203 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 204 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 205 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 206 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 207 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 208 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 209 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 210 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 211 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 212 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 213 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 214 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 215 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 216 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 217 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 218 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 219 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 220 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 221 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 222 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 223 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 224 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 225 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 226 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 227 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 228 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 229 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 230 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 231 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 232 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 233 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 234 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 235 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 236 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 237 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 238 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 239 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 240 proof=1 candidate=1 attempts=32 extensions=2 survey=1 owner=1 status=PENDING_OPEN_FRONTIER formed=0 absorbed=0
+REGION_STEP 241 proof=1 candidate=0 attempts=32 extensions=2 survey=1 owner=33 status=PENDING_G20_DEMAND formed=1 absorbed=1
+REGION_RESULT alone=0 ticks=242 first=41 proofs=241 certified=241 eligible=200 target_surveys=2 formation=241 ledger=exact
+REGION_START alone=1 target=1 owners=1
+REGION_STEP 0 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 1 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 2 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 3 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 4 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 5 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 6 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 7 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 8 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 9 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 10 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 11 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 12 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 13 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 14 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 15 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 16 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 17 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 18 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 19 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 20 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 21 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 22 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 23 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 24 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 25 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 26 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 27 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 28 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 29 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 30 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 31 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 32 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 33 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 34 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 35 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 36 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 37 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 38 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 39 proof=1 candidate=0 attempts=1 extensions=0 survey=0 owner=0 status=never_surveyed formed=0 absorbed=0
+REGION_STEP 40 proof=1 candidate=1 attempts=1 extensions=0 survey=1 owner=1 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 41 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 42 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 43 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 44 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 45 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 46 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 47 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 48 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 49 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 50 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 51 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 52 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 53 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 54 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 55 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 56 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 57 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 58 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 59 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 60 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 61 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 62 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 63 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 64 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 65 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 66 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 67 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 68 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 69 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 70 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 71 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 72 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 73 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 74 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 75 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 76 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 77 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 78 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 79 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 80 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 81 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 82 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 83 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 84 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 85 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 86 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 87 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 88 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 89 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 90 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 91 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 92 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 93 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 94 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 95 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 96 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 97 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 98 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 99 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 100 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 101 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 102 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 103 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 104 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 105 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 106 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 107 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 108 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 109 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 110 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 111 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 112 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 113 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 114 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 115 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 116 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 117 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 118 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 119 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 120 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 121 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 122 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 123 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 124 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 125 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 126 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 127 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 128 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 129 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 130 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 131 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 132 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 133 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 134 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 135 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 136 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 137 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 138 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 139 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 140 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 141 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 142 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 143 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 144 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 145 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 146 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 147 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 148 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 149 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 150 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 151 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 152 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 153 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 154 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 155 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 156 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 157 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 158 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 159 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 160 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 161 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 162 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 163 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 164 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 165 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 166 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 167 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 168 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 169 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 170 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 171 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 172 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 173 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 174 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 175 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 176 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 177 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 178 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 179 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 180 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 181 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 182 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 183 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 184 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 185 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 186 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 187 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 188 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 189 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 190 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 191 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 192 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 193 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 194 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 195 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 196 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 197 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 198 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 199 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 200 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 201 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 202 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 203 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 204 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 205 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 206 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 207 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 208 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 209 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 210 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 211 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 212 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 213 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 214 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 215 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 216 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 217 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 218 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 219 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 220 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 221 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 222 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 223 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 224 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 225 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 226 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 227 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 228 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 229 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 230 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 231 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 232 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 233 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 234 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 235 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 236 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 237 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 238 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 239 proof=1 candidate=1 attempts=1 extensions=1 survey=0 owner=0 status=PENDING_G20_DEMAND formed=0 absorbed=0
+REGION_STEP 240 proof=1 candidate=0 attempts=1 extensions=1 survey=1 owner=1 status=PENDING_G20_DEMAND formed=1 absorbed=1
+REGION_RESULT alone=1 ticks=241 first=40 proofs=241 certified=241 eligible=200 target_surveys=2 formation=240 ledger=exact
+DOMAIN bed_apex=0.22145046855338871 owner=rpl:basin:1 litres=1 max=36 head=0.56834772866469008 top=0.85168106199802329 bottom=0.55168106199802336 anchor=1.0825888983611587,0.55168106199802336,0.5 spacing=0.375 bounds=0,0,-3,3 index=14 layers=2
+CELL 0 0 -3 target_y=0.75068106199802342
+CELL 0 0 -2 target_y=0.75068106199802342
+CELL 0 0 -1 target_y=0.75068106199802342
+CELL 0 0 0 target_y=0.75068106199802342
+CELL 0 0 1 target_y=0.75068106199802342
+CELL 0 0 2 target_y=0.75068106199802342
+CELL 0 0 3 target_y=0.75068106199802342
+LAYER 0 head=0.75168106199802343 centers=7 indexed=7 targets_below_water=0
+CELL 1 0 -3 target_y=0.85068106199802329
+CELL 1 0 -2 target_y=0.85068106199802329
+CELL 1 0 -1 target_y=0.85068106199802329
+CELL 1 0 0 target_y=0.85068106199802329
+CELL 1 0 1 target_y=0.85068106199802329
+CELL 1 0 2 target_y=0.85068106199802329
+CELL 1 0 3 target_y=0.85068106199802329
+LAYER 1 head=0.85168106199802329 centers=7 indexed=7 targets_below_water=0
+CAPACITY_KNOT 0.55168106199802336 0
+CAPACITY_KNOT 0.75168106199802343 12
+CAPACITY_KNOT 0.85168106199802329 36
+CONTACT actual_head head=0.56834772866469008 cap_head=0.85168106199802329 bottom=0.55168106199802336 pose=1,0.59999999999999998,0.5 axes=0.08258889836115868,0.035000000000000003,0.08258889836115868 body_bottom=0.56499999999999995 accepted=1 reason=5 probes=42
+WITNESS actual_head i=0 at=1,0.57199999999999995,0.5 sdf=0.085020749715597532 cell=0,0 height=1 bounds=1 slices=2 within_head=0 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=0 near=0 nearest=1000000000
+WITNESS actual_head i=1 at=1.0412944491805793,0.5766891108675446,0.5 sdf=0.046096525980550536 cell=0,0 height=1 bounds=1 slices=2 within_head=0 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=0 near=0 nearest=1000000000
+WITNESS actual_head i=2 at=0.95870555081942066,0.5766891108675446,0.5 sdf=0.046096525980550536 cell=0,0 height=1 bounds=1 slices=2 within_head=0 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=0 near=0 nearest=1000000000
+WITNESS actual_head i=3 at=1,0.5766891108675446,0.54129444918057934 sdf=0.086158026150722128 cell=0,0 height=1 bounds=1 slices=2 within_head=0 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=0 near=0 nearest=1000000000
+WITNESS actual_head i=4 at=1,0.5766891108675446,0.45870555081942066 sdf=0.086158026150722128 cell=0,0 height=1 bounds=1 slices=2 within_head=0 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=0 near=0 nearest=1000000000
+CONTACT top_counterfactual head=0.85168106199802329 cap_head=0.85168106199802329 bottom=0.55168106199802336 pose=1,0.59999999999999998,0.5 axes=0.08258889836115868,0.035000000000000003,0.08258889836115868 body_bottom=0.56499999999999995 accepted=1 reason=5 probes=14
+WITNESS top_counterfactual i=0 at=1,0.57199999999999995,0.5 sdf=0.085020749715597532 cell=0,0 height=1 bounds=1 slices=2 within_head=2 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=6 near=6 nearest=0.19684473081403858
+WITNESS top_counterfactual i=1 at=1.0412944491805793,0.5766891108675446,0.5 sdf=0.046096525980550536 cell=0,0 height=1 bounds=1 slices=2 within_head=2 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=6 near=6 nearest=0.1788251397072525
+WITNESS top_counterfactual i=2 at=0.95870555081942066,0.5766891108675446,0.5 sdf=0.046096525980550536 cell=0,0 height=1 bounds=1 slices=2 within_head=2 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=6 near=6 nearest=0.21358905134940315
+WITNESS top_counterfactual i=3 at=1,0.5766891108675446,0.54129444918057934 sdf=0.086158026150722128 cell=0,0 height=1 bounds=1 slices=2 within_head=2 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=6 near=5 nearest=0.19697552315916864
+WITNESS top_counterfactual i=4 at=1,0.5766891108675446,0.45870555081942066 sdf=0.086158026150722128 cell=0,0 height=1 bounds=1 slices=2 within_head=2 all_local_cols=6 min_local_head=0.75168106199802343 admitted_cols=6 near=5 nearest=0.19697552315916864
+HEAD_SWEEP 0 0.56834772866469008 1 5 probes=42
+HEAD_SWEEP 1 0.58251439533135674 1 5 probes=42
+HEAD_SWEEP 2 0.5966810619980234 1 5 probes=41
+HEAD_SWEEP 3 0.61084772866469006 1 5 probes=14
+HEAD_SWEEP 4 0.62501439533135672 1 5 probes=14
+HEAD_SWEEP 5 0.63918106199802338 1 5 probes=14
+HEAD_SWEEP 6 0.65334772866469004 1 5 probes=14
+HEAD_SWEEP 7 0.6675143953313567 1 5 probes=14
+HEAD_SWEEP 8 0.68168106199802336 1 5 probes=14
+HEAD_SWEEP 9 0.69584772866469002 1 5 probes=14
+HEAD_SWEEP 10 0.71001439533135668 1 5 probes=14
+HEAD_SWEEP 11 0.72418106199802335 1 5 probes=14
+HEAD_SWEEP 12 0.73834772866469001 1 5 probes=14
+HEAD_SWEEP 13 0.75251439533135667 1 5 probes=14
+HEAD_SWEEP 14 0.76668106199802333 1 5 probes=14
+HEAD_SWEEP 15 0.78084772866468999 1 5 probes=14
+HEAD_SWEEP 16 0.79501439533135665 1 5 probes=14
+HEAD_SWEEP 17 0.80918106199802331 1 5 probes=14
+HEAD_SWEEP 18 0.82334772866468997 1 5 probes=14
+HEAD_SWEEP 19 0.83751439533135663 1 5 probes=14
+HEAD_SWEEP 20 0.85168106199802329 1 5 probes=14
+CONTACT_STEP absorbed=1 live=0 head=0.58501439533135668 ledger=exact
+RF22BD_DIAGNOSTIC_COMPLETE

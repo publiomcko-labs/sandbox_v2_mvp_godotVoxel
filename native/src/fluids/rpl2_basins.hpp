@@ -387,16 +387,11 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
                     saw_target=true;
                     const Vec3 upper{target.x,water_top.y,target.z};
                     const Vec3 water_lower{target.x,water_bottom.y,target.z};
-                    if(!known_path(parcel.position_m,water_lower))
-                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
-                    if(!known_path(water_lower,at))
-                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
-                    if(!known_path(at,target))
-                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
-                    if(!known_path(target,upper))
-                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
-                    if(!known_path(upper,water_lower))
-                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    if(!known_path(parcel.position_m,water_lower))continue;
+                    if(!known_path(water_lower,at))continue;
+                    if(!known_path(at,target))continue;
+                    if(!known_path(target,upper))continue;
+                    if(!known_path(upper,water_lower))continue;
                     return finish(G20ContactReason::Accepted);
                 }
             }
@@ -2012,27 +2007,28 @@ public:
         }
         std::optional<WorkKey> selected_region;
         if(!eligible_regions.empty()){
-            std::vector<WorkKey> pending;
+            std::vector<std::pair<std::uint64_t,WorkKey>> due_regions;
             for(const auto& [key,litres]:eligible_regions){
                 (void)litres;
-                if(r14_pending_keys_.contains(key) &&
-                   r14_incremental_.contains(key))pending.push_back(key);
+                const auto last=last_survey_tick_.find(key);
+                const bool continuation=last!=last_survey_tick_.end()&&
+                    r14_pending_keys_.contains(key)&&
+                    r14_incremental_.contains(key);
+                const std::uint64_t interval=continuation?1u:200u;
+                // First surveys are due on arrival. Existing work is due at
+                // its next legal retry. Compare both classes by due tick so
+                // an always-busy continuation queue cannot starve an older
+                // ordinary region (the RF22B low-head case needs its next
+                // fresh physical survey at the 200-tick retention interval).
+                const std::uint64_t due=last==last_survey_tick_.end()?tick_:
+                    (last->second>std::numeric_limits<std::uint64_t>::max()-interval?
+                        std::numeric_limits<std::uint64_t>::max():last->second+interval);
+                if(tick_>=due)due_regions.emplace_back(due,key);
             }
-            // Three ticks continue a known pending flood; the fourth
-            // probes the weighted active catchments, preventing starvation
-            // of new valleys. Weights affect CPU scheduling ONLY, never
-            // basin ownership, SDF geometry, level or flow direction.
-            if(!pending.empty() && tick_%4!=0){
-                selected_region=pending[tick_%pending.size()];
-            }else{
-                std::vector<std::pair<WorkKey,Litres>> ranking(
-                    eligible_regions.begin(),eligible_regions.end());
-                std::stable_sort(ranking.begin(),ranking.end(),
-                    [](const auto& a,const auto& b){
-                        if(a.second!=b.second)return a.second>b.second;
-                        return a.first<b.first;
-                    });
-                selected_region=ranking[(tick_/4)%ranking.size()].first;
+            if(!due_regions.empty()){
+                std::stable_sort(due_regions.begin(),due_regions.end(),
+                    [](const auto& a,const auto& b){return a<b;});
+                selected_region=due_regions.front().second;
             }
         }
         // SDF-proved retention has reached its exact capacity maximum.
@@ -6075,7 +6071,9 @@ private:
         if(it==g20_active_interfaces_.end())it=g20_active_interfaces_.begin();
         const auto key=*it;g20_last_interface_=key;
         auto& link=g20_interfaces_.at(key);
-        auto sleep=[&](const char* state){link.state=state;g20_active_interfaces_.erase(key);};
+        auto sleep=[&](const char* state){
+            link.state=state;link.residual_litres=0;g20_active_interfaces_.erase(key);
+        };
         if(!basins_.contains(key.first)||!basins_.contains(key.second)){
             sleep("RETIRED_OWNER");return;
         }
@@ -6095,7 +6093,7 @@ private:
         const auto proof=r14::g20_wet_section_area(link.sections,ra.head(),rb.head(),rev,sdf);
         link.queries+=proof.probes;link.area_m2=proof.area_m2;
         if(proof.state==GeometryState::Unknown){
-            link.state="PENDING_UNKNOWN";return;
+            link.residual_litres=0;link.state="PENDING_UNKNOWN";return;
         }
         if(proof.state!=GeometryState::Free){sleep("DRY_OR_BLOCKED_SECTION");return;}
         if(std::abs(ra.head()-rb.head())<=0.02 && g20_merge_virtual_pair(key,rev,proof,link.sections.size(),sdf,report,occupied))return;
@@ -6113,12 +6111,18 @@ private:
             // The measured wet virtual section still determines its own
             // inflow; it is NOT an exterior outlet. Once the receiver is
             // full, do not solve for an artificial rise of its surface.
-            const double demand=0.62*link.area_m2*std::sqrt(2*gravity_mps2*(from.head()-to.head()))*1000.0*dt+link.residual_litres;
-            if(!std::isfinite(demand)||demand<0||demand>1e12)return;
+            const double demand=r14::g20_restricted_discharge_lps(from,to,
+                proof.proven_sections,core_.material(from.material))*dt+
+                link.residual_litres;
+            if(!std::isfinite(demand)||demand<0||demand>1e12){
+                link.residual_litres=0;return;
+            }
             const auto whole=static_cast<Litres>(std::floor(demand));
             link.residual_litres=demand-static_cast<double>(whole);
             amount=std::min(whole,std::max<Litres>(0,from.litres-from.capacity.volume_at(to.head())));
-        }else amount=r14::g20_flow_amount(from,to,link.area_m2,dt,link.residual_litres);
+        }else amount=r14::g20_restricted_flow_amount(from,to,
+            proof.proven_sections,core_.material(from.material),dt,
+            link.residual_litres);
         if(amount<=0){link.state="WET_FRACTIONAL_FLOW";return;}
         const Litres retained=core_.transfer_finite_owners(from.id,to.id,amount,rev,limit);
         Litres relayed=0;
@@ -6140,8 +6144,13 @@ private:
             if(retained>0)++survey_reasons_["g20_direct_transfer"];
             g20_wake_interfaces(from.id);g20_wake_interfaces(to.id);
         }
-        if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit)
+        if(moved<amount&&receiver.geometry.physical_sill&&to.litres>=limit){
+            // Unaccepted demand at a full receiver is not stored hydraulic
+            // credit. Only the current wet section and downstream proof may
+            // authorize a later transfer; blocked/full intervals start fresh.
+            link.residual_litres=0;
             link.state="PENDING_PHYSICAL_RELAY";
+        }
     }
     // Cheap deterministic hydraulic veto before any parcel/occupancy work.
     // Evaluate current heads/state on every call; no stale negative cache.
@@ -7277,9 +7286,11 @@ private:
             // of a larger disjoint receiver certificate or released room.
             g21_capacity_pressure_[receiver.id]=tick_;
             ++survey_reasons_["g21_physical_full_receiver_demand:"+receiver.id];
-            sleep("RECEIVER_FULL");link.full_pressure_proved=true;return;
+            link.residual=0;sleep("RECEIVER_FULL");link.full_pressure_proved=true;return;
         }
-        const auto requested=r14::g20_flow_amount(from,to,area,dt,link.residual);
+        const auto requested=link.section?
+            r14::g20_restricted_flow_amount(from,to,{*link.section},
+                core_.material(from.material),dt,link.residual):0;
         const auto moved=core_.transfer_finite_owners(from.id,to.id,
             std::min(requested,limit-to.litres),rev,limit);
         if(moved<=0){link.state="WET_FRACTIONAL_FLOW";return;}

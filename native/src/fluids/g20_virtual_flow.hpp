@@ -53,6 +53,7 @@ struct G20AreaProof {
     GeometryState state=GeometryState::Solid;
     double area_m2=0;
     std::size_t probes=0,wet_sections=0;
+    std::vector<G20WetSection> proven_sections;
 };
 // Count only sampled mutually wet portions. A virtual boundary alone has
 // zero flow authority. Reprobe the actual passage even at unchanged revision
@@ -89,7 +90,10 @@ G20AreaProof g20_wet_section_area(const std::vector<G20WetSection>& sections,
         }
         // Only the inset rectangular section is credited, not the whole
         // square between centre samples or an unprobed exterior strip.
-        if(clear){out.area_m2+=2*half*h*0.6;++out.wet_sections;}
+        if(clear){
+            out.area_m2+=2*half*h*0.6;++out.wet_sections;
+            out.proven_sections.push_back(s);
+        }
     }
     if(out.area_m2>0)out.state=GeometryState::Free;
     return out;
@@ -113,6 +117,79 @@ inline Litres g20_flow_amount(const Reservoir& from,const Reservoir& to,
     if(limit<=0||!std::isfinite(area)||area<=0||dt<=0){residual=0;return 0;}
     const double delta=from.head()-to.head();
     const double demand=0.62*area*std::sqrt(2*gravity_mps2*delta)*1000.0*dt+residual;
+    if(!std::isfinite(demand)||demand<0||demand>1e12){residual=0;return 0;}
+    const auto whole=static_cast<Litres>(std::floor(demand));
+    residual=demand-static_cast<double>(whole);
+    return std::min(limit,whole);
+}
+// Darcy-Weisbach friction for a hydraulically smooth passage. In transition,
+// blend the laminar and smooth turbulent correlations; no terrain roughness
+// is invented. The existing 0.62 entrance/exit coefficient is retained.
+inline double g20_darcy_friction_factor(double reynolds){
+    if(!std::isfinite(reynolds)||reynolds<=0)return std::numeric_limits<double>::infinity();
+    const double laminar=64.0/reynolds;
+    if(reynolds<=2000.0)return laminar;
+    const double logarg=5.74/std::pow(reynolds,0.9);
+    if(!std::isfinite(logarg)||logarg<=0)return std::numeric_limits<double>::infinity();
+    const double turbulent=0.25/std::pow(std::log10(logarg),2.0);
+    if(reynolds>=4000.0)return turbulent;
+    const double blend=(reynolds-2000.0)/2000.0;
+    return laminar*(1.0-blend)+turbulent*blend;
+}
+// L/s through one or more independently SDF-certified rectangular sections.
+// Pressure head is the current upstream/downstream water-level difference.
+// Each section contributes only the existing 60% inset area; Darcy loss uses
+// its full measured width/depth and actual endpoint distance.
+inline double g20_restricted_discharge_lps(const Reservoir& from,const Reservoir& to,
+        const std::vector<G20WetSection>& sections,const Material& material){
+    if(from.material!=to.material||from.kind!=ReservoirKind::Finite||
+       to.kind!=ReservoirKind::Finite||!std::isfinite(material.density_kg_m3)||
+       material.density_kg_m3<=0||!std::isfinite(material.viscosity_ratio)||
+       material.viscosity_ratio<1||sections.empty())return 0;
+    const double delta=from.head()-to.head();
+    if(!std::isfinite(delta)||delta<=1e-9)return 0;
+    constexpr double discharge_coefficient=0.62;
+    double total=0;
+    for(const auto& section:sections){
+        if(!section.a.finite()||!section.b.finite()||
+           !std::isfinite(section.low_m)||!std::isfinite(section.high_m)||
+           !std::isfinite(section.width_m)||section.width_m<=0)return 0;
+        const double depth=std::min({section.high_m,from.head(),to.head()})-
+                           section.low_m;
+        if(depth<0.005)continue;
+        const double length=(section.b-section.a).norm();
+        const double physical_area=section.width_m*depth;
+        const double hydraulic_diameter=2.0*physical_area/(section.width_m+depth);
+        if(!std::isfinite(length)||length<=0||!std::isfinite(hydraulic_diameter)||
+           hydraulic_diameter<=0)return 0;
+        const double upper=discharge_coefficient*std::sqrt(2.0*gravity_mps2*delta);
+        const double dynamic_viscosity=0.001*material.viscosity_ratio;
+        auto head_loss=[&](double velocity){
+            if(velocity<=0)return 0.0;
+            const double reynolds=material.density_kg_m3*velocity*
+                                  hydraulic_diameter/dynamic_viscosity;
+            const double friction=g20_darcy_friction_factor(reynolds);
+            if(!std::isfinite(friction))return std::numeric_limits<double>::infinity();
+            const double k=1.0/(discharge_coefficient*discharge_coefficient)+
+                           friction*length/hydraulic_diameter;
+            return velocity*velocity*k/(2.0*gravity_mps2);
+        };
+        double low=0,high=upper;
+        for(int i=0;i<56;++i){
+            const double mid=(low+high)*0.5;
+            if(head_loss(mid)<=delta)low=mid;else high=mid;
+        }
+        total+=0.6*physical_area*low*1000.0;
+    }
+    return std::isfinite(total)&&total>=0?total:0;
+}
+inline Litres g20_restricted_flow_amount(const Reservoir& from,const Reservoir& to,
+        const std::vector<G20WetSection>& sections,const Material& material,
+        double dt,double& residual){
+    const Litres limit=g20_equalization_limit(from,to);
+    if(limit<=0||!std::isfinite(dt)||dt<=0){residual=0;return 0;}
+    const double rate=g20_restricted_discharge_lps(from,to,sections,material);
+    const double demand=rate*dt+residual;
     if(!std::isfinite(demand)||demand<0||demand>1e12){residual=0;return 0;}
     const auto whole=static_cast<Litres>(std::floor(demand));
     residual=demand-static_cast<double>(whole);

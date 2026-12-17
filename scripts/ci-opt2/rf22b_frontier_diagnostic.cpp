@@ -115,6 +115,8 @@ static void region(bool alone){
     }
     rf22bd_trace=false;
     std::cout<<"REGION_RESULT alone="<<alone<<" ticks="<<elapsed<<" first="<<first<<" proofs="<<proofs<<" certified="<<certified<<" eligible="<<eligible<<" target_surveys="<<selected<<" formation="<<formation<<" ledger=exact"<<std::endl;
+    assert(selected>=1);
+    if(!alone)assert(selected>=2&&formation>=0);
 }
 template<class Sampler>
 static void inspect_contact(const Basin& basin,const Parcel& p,double head,Sampler&& sample,const char* label){

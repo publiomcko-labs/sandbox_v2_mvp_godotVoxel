@@ -1,0 +1,292 @@
+{
+  "schema": "rf22de_integrated_validation_summary_v1",
+  "branch": "exp/v3-reservoir-parcels",
+  "starting_head": "1b17feec08e30769dd3ca0af303dd6c70dd0481e",
+  "fixture": "real_95_edit_RF22DE_paired_scenario",
+  "seed": 20261119,
+  "voxel_tools_lod0_spacing_m": 1.0,
+  "runs": {
+    "baseline": {
+      "status": "FAIL",
+      "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+      "exit_code": 12,
+      "simulated_seconds": 91.8,
+      "ticks": 1837,
+      "edits": 95,
+      "accepted_edits": 93,
+      "revision": 93,
+      "ledger_exact": true,
+      "stored_litres": 26375753,
+      "mobile_litres": 7593,
+      "total_litres": 26383346,
+      "active_parcels_final": 92,
+      "active_parcels_mean": 60.79,
+      "active_parcels_max": 117,
+      "parcel_observation_distribution": {
+        "20-99L": 51446,
+        "100-249L": 41502,
+        "250L+": 13833,
+        "1-5L": 2816,
+        "6-19L": 2071
+      },
+      "observed_id_residence_proxy_seconds": {
+        "unique_ids": 723,
+        "multi_sample_ids": 717,
+        "mean": 7.78,
+        "p95": 21.75,
+        "max": 54.75
+      },
+      "emitted_litres": 56090.0,
+      "absorbed_litres": 48477.0,
+      "final_basins": 5,
+      "first_basin_observed_s": 65.05,
+      "A_contact_trials": 112,
+      "A_contact_accepts": 0,
+      "B_floor_attempts": 0,
+      "B_floor_accepts": 0,
+      "C_basin_intake_accepts": 3164,
+      "E_G20_direct_transfer_litres": 0,
+      "E_G21_physical_direct_litres": 0,
+      "E_interface_relay_litres": 0,
+      "subsystem_totals": {
+        "rpl3_step_ms": 40887.406,
+        "rpl3_motion_ms": 39170.201,
+        "rpl3_absorber_survey_ms": 998.629,
+        "rpl3_intake_contact_ms": 49.047,
+        "rpl3_interface_ms": 15.258,
+        "sdf_ms": 25487.824,
+        "sdf_queries": 32927080.0
+      },
+      "subsystem_mean_per_tick": {
+        "rpl3_step_ms": 22.25771,
+        "rpl3_motion_ms": 21.32292,
+        "rpl3_absorber_survey_ms": 0.54362,
+        "rpl3_intake_contact_ms": 0.0267,
+        "rpl3_interface_ms": 0.00831,
+        "sdf_ms": 13.8747,
+        "sdf_queries": 17924.3767
+      },
+      "monitor_final_pid": 59336,
+      "monitor_samples_final_pid": 33,
+      "monitor_wall_seconds_final_pid": 68.099,
+      "process_cpu_seconds_delta": 56.734,
+      "process_cpu_single_core_percent_raw": 83.31,
+      "working_set_peak_mib": 1105.0,
+      "private_bytes_peak_mib": 1351.2,
+      "system_cpu_load_avg_percent": 5.52,
+      "system_cpu_load_max_percent": 46.0,
+      "runner_workers_max": 0
+    },
+    "candidate": {
+      "status": "FAIL",
+      "reason": "FOCAL_NOT_REACHED_OR_GATE_FAILED",
+      "exit_code": 12,
+      "simulated_seconds": 91.8,
+      "ticks": 1837,
+      "edits": 95,
+      "accepted_edits": 93,
+      "revision": 93,
+      "ledger_exact": true,
+      "stored_litres": 26376535,
+      "mobile_litres": 6811,
+      "total_litres": 26383346,
+      "active_parcels_final": 88,
+      "active_parcels_mean": 66.3,
+      "active_parcels_max": 144,
+      "parcel_observation_distribution": {
+        "20-99L": 52281,
+        "100-249L": 44771,
+        "250L+": 18648,
+        "6-19L": 1252,
+        "1-5L": 4837
+      },
+      "observed_id_residence_proxy_seconds": {
+        "unique_ids": 776,
+        "multi_sample_ids": 746,
+        "mean": 8.155,
+        "p95": 23.45,
+        "max": 70.8
+      },
+      "emitted_litres": 56192.0,
+      "absorbed_litres": 49361.0,
+      "final_basins": 7,
+      "first_basin_observed_s": 70.05,
+      "A_contact_trials": 356,
+      "A_contact_accepts": 0,
+      "B_floor_attempts": 0,
+      "B_floor_accepts": 0,
+      "C_basin_intake_accepts": 5310,
+      "E_G20_direct_transfer_litres": 0,
+      "E_G21_physical_direct_litres": 0,
+      "E_interface_relay_litres": 0,
+      "subsystem_totals": {
+        "rpl3_step_ms": 44541.627,
+        "rpl3_motion_ms": 42861.77,
+        "rpl3_absorber_survey_ms": 845.175,
+        "rpl3_intake_contact_ms": 88.008,
+        "rpl3_interface_ms": 3.889,
+        "sdf_ms": 26913.704,
+        "sdf_queries": 35978038.0
+      },
+      "subsystem_mean_per_tick": {
+        "rpl3_step_ms": 24.24694,
+        "rpl3_motion_ms": 23.33248,
+        "rpl3_absorber_survey_ms": 0.46008,
+        "rpl3_intake_contact_ms": 0.04791,
+        "rpl3_interface_ms": 0.00212,
+        "sdf_ms": 14.6509,
+        "sdf_queries": 19585.21394
+      },
+      "monitor_final_pid": 70460,
+      "monitor_samples_final_pid": 36,
+      "monitor_wall_seconds_final_pid": 74.263,
+      "process_cpu_seconds_delta": 59.359,
+      "process_cpu_single_core_percent_raw": 79.93,
+      "working_set_peak_mib": 1234.7,
+      "private_bytes_peak_mib": 1568.4,
+      "system_cpu_load_avg_percent": 5.03,
+      "system_cpu_load_max_percent": 46.0,
+      "runner_workers_max": 0
+    }
+  },
+  "paired_delta": {
+    "stored_litres": {
+      "baseline": 26375753,
+      "candidate": 26376535,
+      "absolute": 782,
+      "percent": 0.0
+    },
+    "mobile_litres": {
+      "baseline": 7593,
+      "candidate": 6811,
+      "absolute": -782,
+      "percent": -10.3
+    },
+    "active_parcels_final": {
+      "baseline": 92,
+      "candidate": 88,
+      "absolute": -4,
+      "percent": -4.35
+    },
+    "active_parcels_mean": {
+      "baseline": 60.79,
+      "candidate": 66.3,
+      "absolute": 5.51,
+      "percent": 9.06
+    },
+    "active_parcels_max": {
+      "baseline": 117,
+      "candidate": 144,
+      "absolute": 27,
+      "percent": 23.08
+    },
+    "emitted_litres": {
+      "baseline": 56090.0,
+      "candidate": 56192.0,
+      "absolute": 102.0,
+      "percent": 0.18
+    },
+    "absorbed_litres": {
+      "baseline": 48477.0,
+      "candidate": 49361.0,
+      "absolute": 884.0,
+      "percent": 1.82
+    },
+    "final_basins": {
+      "baseline": 5,
+      "candidate": 7,
+      "absolute": 2,
+      "percent": 40.0
+    },
+    "A_contact_trials": {
+      "baseline": 112,
+      "candidate": 356,
+      "absolute": 244,
+      "percent": 217.86
+    },
+    "A_contact_accepts": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "B_floor_attempts": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "B_floor_accepts": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "C_basin_intake_accepts": {
+      "baseline": 3164,
+      "candidate": 5310,
+      "absolute": 2146,
+      "percent": 67.83
+    },
+    "E_G20_direct_transfer_litres": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "E_G21_physical_direct_litres": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "E_interface_relay_litres": {
+      "baseline": 0,
+      "candidate": 0,
+      "absolute": 0,
+      "percent": null
+    },
+    "working_set_peak_mib": {
+      "baseline": 1105.0,
+      "candidate": 1234.7,
+      "absolute": 129.7,
+      "percent": 11.74
+    },
+    "private_bytes_peak_mib": {
+      "baseline": 1351.2,
+      "candidate": 1568.4,
+      "absolute": 217.2,
+      "percent": 16.07
+    },
+    "process_cpu_seconds_delta": {
+      "baseline": 56.734,
+      "candidate": 59.359,
+      "absolute": 2.625,
+      "percent": 4.63
+    },
+    "conserved_total_litres": {
+      "baseline": 26383346,
+      "candidate": 26383346,
+      "equal": true
+    }
+  },
+  "limitations": [
+    "Native integrated RF22B producer/consumer low-head gates were NOT_REACHED: direct SDF probes showed a known central floor.",
+    "Native integrated E direct physical/virtual transfers were zero in both arms; E remains core-only validated.",
+    "The monitor had earlier process IDs from prior attempts; resource statistics below filter to the final PID in each execution receipt.",
+    "Host-wide exclusivity was not proven; runner_workers sampled zero, but system CPU loads peaked at 46%. Raw timing is not a qualified performance result."
+  ],
+  "dll_sha256": {
+    "baseline": "3efc9a35f13f403ad97e0cb52d3fd6eef88dde54c6d2869a72ddfe3e736a3d13",
+    "candidate": "2167cd29391289b2499d2a257e55a4f1035bdeea3afb2ed6a587c97b7b8b9886"
+  },
+  "r1": {
+    "incremental_build_seconds": 100.395,
+    "first_party_compiles": 1,
+    "links": 1,
+    "godot_cpp_compiles": 0,
+    "cache_receipt_before_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+    "production_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+    "stable_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7"
+  }
+}

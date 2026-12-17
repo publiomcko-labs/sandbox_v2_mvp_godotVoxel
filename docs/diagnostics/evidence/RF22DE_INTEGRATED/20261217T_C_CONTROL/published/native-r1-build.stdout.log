@@ -1,0 +1,24 @@
+scons: Entering directory `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: rebuilding `src\v3_world_session.windows.template_debug.x86_64.obj' because:
+           `src\v3_world_session.cpp' changed
+           `src\fluids\rpl2_basins.hpp' changed
+           `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\third_party\godot-cpp\gen\include\godot_cpp\classes\os.hpp' is a new dependency
+           `src\fluids\rpl0_core.hpp' changed
+           `src\fluids\g20_virtual_flow.hpp' changed
+Compiling shared src\v3_world_session.cpp ...
+cl : Linha de comando warning D9025 : substituindo '/std:c++17' com '/std:c++20'
+scons: done building targets.
+scons: Entering directory `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\native'
+scons: Reading SConscript files ...
+Building for architecture x86_64 on platform windows
+scons: done reading SConscript files.
+scons: Building targets ...
+scons: `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\third_party\godot-cpp\bin\libgodot-cpp.windows.template_debug.x86_64.lib' is up to date.
+scons: building `C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll' because it doesn't exist
+Linking Shared Library C:\Users\PUBLI\AppData\Local\SandboxV3CI\native-v1\production-e71fb312e9f32011275dfb5c\godot\bin\sandbox_native.windows.template_debug.x86_64.dll ...
+scons: done building targets.
+RF22DE_R1_INCREMENTAL_BUILD_PASS {"anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03", "branch": "exp/v3-reservoir-parcels", "cache_valid_after_restore": true, "candidate_dll_sha256": "2167cd29391289b2499d2a257e55a4f1035bdeea3afb2ed6a587c97b7b8b9886", "clone_seconds": 7.085, "diagnostic_overlay_sha256": "1080a51d489f0018c7a213d6019b643bb2b87b6d9003103259ade922a702e3ee", "dry_graph": {"actual_command_count": 2, "cpp_compile_commands": 0, "first_party_compile_commands": 1, "graph_lines": 237993, "graph_sha256": "3108493f9fb19e1b1e063b992b63a5428142c40b077ec90461b0f45332312e5d", "managed_or_ngen_log_dependency": false, "reused": false, "seconds": 20.101, "translation_units": ["src/v3_world_session.cpp"]}, "elapsed_seconds": 215.097, "godot_cpp_unchanged": true, "head": "1b17feec08e30769dd3ca0af303dd6c70dd0481e", "incremental_build": {"bindings_generations": 0, "cpp_compiles": 0, "first_party_compiles": 1, "links": 1, "seconds": 100.395}, "production_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa", "r1_receipt_after_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594", "r1_receipt_before_sha256": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594", "source_inputs_sha256": {"native/src/fluids/g20_virtual_flow.hpp": "b2a7154b93cfa667d27c17966259dd33a91340c833db1d3098ee90a4be11aa23", "native/src/fluids/rpl0_core.hpp": "cc6ea27d2be75c2cfaecad50f8c38ec7c8f7560afb17904b7f8506289ca4c82d", "native/src/fluids/rpl2_basins.hpp": "0516a245ae5bd1daa8f2b9f1a320d737d4f24408a983d1aab00159fa7104e0a9"}, "source_map_sha256": "f107ca75327d5db69ef4ba8f05f35b40666c1f38f35fe0423d3cc70b50e8572c", "stable_fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7", "status": "RF22DE_R1_INCREMENTAL_BUILD_PASS"}

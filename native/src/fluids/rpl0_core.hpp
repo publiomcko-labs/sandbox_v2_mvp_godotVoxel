@@ -758,6 +758,7 @@ public:
         return out;
     }
     const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
+    const Material& material(const Id& id)const{return materials_.at(id);}
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
     const std::map<Id,OutletRuntime>& openings()const{return outlets_;}
     const std::vector<Parcel>& parcels()const{return parcels_;}
