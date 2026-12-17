@@ -3903,6 +3903,20 @@ public:
             try{
                 const bool detailed=tick_%20==0;
                 core_.rf_census(detailed);
+                // Per-tick observations of persistent blocked contacts.
+                // No new SDF queries and no feedback into retention or motion.
+                for(const auto& p:core_.parcels()){
+                    const auto it=motion_.states().find(p.id);
+                    if(it==motion_.states().end())continue;
+                    const auto& st=it->second;
+                    if(st.blocked_contact_ticks<40)continue;
+                    const auto& h=st.retention;
+                    rf::witness("RF22_BLOCKED",p,tick_,revision,
+                        st.blocked_contact_ticks,st.quiet_contact_ticks,
+                        st.realized_transport_mps,static_cast<int>(st.phase),
+                        st.supported,h.current_known,h.current_floor,h.age_s,
+                        h.revision,rf::token(h.reason),st.split_lineage_id);
+                }
                 std::ostringstream row;row<<std::setprecision(17)<<simulated_seconds_<<'|'<<revision<<'|'<<result.total_ms<<'|'<<result.motion_ms<<'|'<<result.absorber_ms<<'|'<<result.consolidate_ms<<'|'<<result.interface_ms<<'|'<<result.owner_turn_ms<<'|'<<result.intake_contact_ms<<'|'<<result.relay_ms<<'|'<<result.motion.sdf_queries<<'|'<<result.motion.sdf_cache_hits<<'|'<<result.motion.collisions<<'|'<<result.motion.blocked_contacts<<'|'<<result.motion.emission.emitted_litres<<'|'<<result.absorbed_litres<<'|'<<result.relayed_litres<<'|'<<result.coalesced<<'|'<<result.subdivided<<'|'<<result.ledger_exact;
                 t->emit("K",row.str());
                 if(detailed){
