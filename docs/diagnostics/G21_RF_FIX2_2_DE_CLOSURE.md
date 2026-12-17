@@ -1,5 +1,7 @@
 # RF2.2-D/E — fechamento local e validação integrada
 
+> **OLD — resultados históricos preservados; cenário integrado DEPRECATED.** Consulte o [índice vigente](RF22_TEST_STATUS.md). Não repetir automaticamente o percurso de 95 edições nem variantes. Focais aprovados preservados; nenhuma alteração nos pacotes autenticados.
+
 Data: 2026-12-17 · branch `exp/v3-reservoir-parcels` · base `1b17feec08e30769dd3ca0af303dd6c70dd0481e`.
 
 ## Veredito
