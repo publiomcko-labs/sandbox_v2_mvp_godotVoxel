@@ -1,5 +1,9 @@
 # Sandbox V3 — handoff canônico do orquestrador/validador técnico
 
+## Mandato vigente — classificação histórica e teste manual (2026-12-17)
+
+**RF22_MANUAL_PREPARATION / HISTORICAL_SCENARIOS_DEPRECATED / RF-FIX-3 HOLD.** Por decisão do proprietário, o [índice de classificação](diagnostics/RF22_TEST_STATUS.md) prevalece sobre todos os escopos anteriores de benchmark. Percurso de 95 edições e variantes: DEPRECATED, proibida seleção/reexecução automática, inclusive fallback. Resultados OLD preservados, focais aprovados válidos. Preparar somente sessão manual instrumentada; nenhuma campanha automática. Integração A–E incompleta. Não alterar runtime físico.
+
 Contexto técnico: Sandbox V3 é um simulador de terreno voxel e dinâmica de água em Godot/C++. As operações descritas tratam de geometria SDF, parcelas de fluido, filas computacionais, compilação e validação de software.
 
 Atualizado: 2026-12-17 | Protocolo: LOCAL-FIRST v1 | Branch exclusiva: `exp/v3-reservoir-parcels`
