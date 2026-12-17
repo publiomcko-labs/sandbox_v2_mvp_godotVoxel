@@ -909,8 +909,10 @@ private:
                             // Certify from ORIGINAL start, not only the
                             // remainder after the sampled substeps.
                             const auto endpoint=start+movement;
+                            rf::ProofScope proof_scope;
+                            rf::witness("RF22A_BEGIN",p,rf::proof_attempt,motion_tick_,revision);
                             const auto contact_verdict=certified_contact_sweep(p,start,endpoint,revision);
-                            rf::witness("RF22A_TRIAL",p,motion_tick_,revision,
+                            rf::witness("RF22A_TRIAL",p,rf::proof_attempt,motion_tick_,revision,
                                 static_cast<int>(contact_verdict),*clearance,
                                 n->x,n->y,n->z,start.x,start.y,start.z,
                                 endpoint.x,endpoint.y,endpoint.z,
@@ -2330,13 +2332,14 @@ private:
             }
             require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
                 report.rf22b_floor_deferred),"RF22B grant budget");
-            rf::witness("RF22B_BEGIN",p,motion_tick_,rev,
+            rf::ProofScope proof_scope;
+            rf::witness("RF22B_BEGIN",p,rf::proof_attempt,motion_tick_,rev,
                 hist.age_s,hist.resets,hist.current_known,hist.current_floor,
                 rf22b_grants_.at(p.id).elapsed,rf22b_grants_.at(p.id).extended);
             const auto proof=local(p,rev);report.rf22b_floor_samples+=proof.samples;
             if(rf::active()&&proof.observation){
                 const auto& obs=*proof.observation;
-                rf::witness("RF22B_OBSERVATION",p,motion_tick_,rev,
+                rf::witness("RF22B_OBSERVATION",p,rf::proof_attempt,motion_tick_,rev,
                     obs.floor,obs.lower.x,obs.lower.y,obs.lower.z);
             }
             for(std::size_t reason=0;reason<report.rf22b_floor_rejection_reasons.size();++reason)
@@ -2366,7 +2369,7 @@ private:
                 case LocalFloorStatus::BodyUnproved:++report.rf22b_floor_body_unproved;break;
                 case LocalFloorStatus::NoLocalWitness:++report.rf22b_floor_no_witness;break;
             }
-            rf::witness("RF22B_SERVICE",p,motion_tick_,rev,
+            rf::witness("RF22B_SERVICE",p,rf::proof_attempt,motion_tick_,rev,
                 static_cast<int>(proof.status),ok,proof.samples,
                 proof.rejection_reasons[0],proof.rejection_reasons[1],
                 proof.rejection_reasons[2],proof.rejection_reasons[3],
@@ -2379,7 +2382,7 @@ private:
             }
             if(rf::active()){
                 const auto grant=rf22b_grants_.find(p.id);
-                rf::witness("RF22B_RETENTION_FINAL",p,motion_tick_,rev,
+                rf::witness("RF22B_RETENTION_FINAL",p,rf::proof_attempt,motion_tick_,rev,
                     hist.age_s,hist.resets,hist.current_known,hist.current_floor,
                     hist.alternate_floor,hist.candidate(retention_config_),
                     hist.reason,hist.last_reset_reason,
