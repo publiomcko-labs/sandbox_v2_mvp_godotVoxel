@@ -5467,7 +5467,10 @@ private:
                 auto& live=basins_.at(id);
                 std::vector<CapacityPoint> points;
                 for(const auto& p:candidate.cert.capacity)points.push_back({p.head_m,p.litres});
+                { rf::Tx event("RF22D_CAPACITY"); event.args(tick_,rev);
+                event.r('B',core_.reservoir(id));
                 core_.revise_capacity(id,Capacity(std::move(points)),rev);
+                event.r('A',core_.reservoir(id)); }
                 live.geometry=std::move(candidate.cert);live.spill_m=live.geometry.top_m;
                 live.r14_status="PENDING_G21_INDEPENDENT_GROWTH";
                 live.publication_block.reset();
@@ -6131,7 +6134,10 @@ private:
         std::vector<CapacityPoint> points;
         for(const auto& k:joined->domain.capacity)points.push_back({k.head_m,k.litres});
         if(points.back().litres>owner.capacity.maximum()){
-            core_.revise_capacity(id,Capacity(std::move(points)),rev);
+            { rf::Tx event("RF22D_CAPACITY"); event.args(tick_,rev);
+                event.r('B',core_.reservoir(id));
+                core_.revise_capacity(id,Capacity(std::move(points)),rev);
+                event.r('A',core_.reservoir(id)); }
             ++survey_reasons_["g20_joined_capacity_extended"];
         }
         auto& basin=basins_.at(id);
@@ -6201,6 +6207,13 @@ private:
             sleep("WET_EQUILIBRIUM");return;
         }
         Litres amount=0;
+        if(rf::active()){
+            rf::Tx event("RF22E_HYDRAULIC_INPUT");
+            event.args(tick_,rev,rf::token(from.id),rf::token(to.id),
+                from.head(),to.head(),proof.area_m2,link.residual_litres,
+                limit,full_physical,dt);
+            event.r('B',from);event.r('B',to);
+        }
         if(full_physical){
             // The measured wet virtual section still determines its own
             // inflow; it is NOT an exterior outlet. Once the receiver is
@@ -6209,6 +6222,10 @@ private:
                 proof.proven_sections,core_.material(from.material))*dt+
                 link.residual_litres;
             if(!std::isfinite(demand)||demand<0||demand>1e12){
+                if(rf::active()){
+                    rf::Tx event("RF22E_INVALID_DEMAND");
+                    event.args(tick_,rev,rf::token(from.id),rf::token(to.id),demand,link.residual_litres);
+                }
                 link.residual_litres=0;return;
             }
             const auto whole=static_cast<Litres>(std::floor(demand));
@@ -6881,7 +6898,10 @@ private:
             std::numeric_limits<double>::infinity():g21_pending_external_crest(survey);
         b.r14_status=survey.status;b.g20=progress.diagnostic(r14_shared_cache_);
         b.publication_block.reset();
-        core_.revise_capacity(id,std::move(capacity),rev);index_certified_basin(b);
+        { rf::Tx event("RF22D_CAPACITY"); event.args(tick_,rev);
+                event.r('B',core_.reservoir(id));
+                core_.revise_capacity(id,std::move(capacity),rev);
+                event.r('A',core_.reservoir(id)); }index_certified_basin(b);
         b.g21_full_storage_reserved=true; // full overlap veto passed above
         if(cert.physical_sill)install_g20_lips(b,rev);
         g21_refresh_conditional_sills(rev,sdf);g20_queue_interfaces(id);
