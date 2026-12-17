@@ -233,6 +233,19 @@ inline Trace* trace()noexcept{
 #pragma warning(pop)
 #endif
 inline bool active()noexcept{const auto* t=trace();return t&&t->live();}
+// Synchronous proof correlation; nested body certificates inherit the parent.
+inline thread_local std::uint64_t proof_attempt=0;
+class ProofScope {
+public:
+    ProofScope() noexcept:prior_(proof_attempt){
+        if(auto* t=trace();t&&t->live())proof_attempt=t->sequence+1;
+    }
+    ~ProofScope(){proof_attempt=prior_;}
+    ProofScope(const ProofScope&)=delete;
+    ProofScope& operator=(const ProofScope&)=delete;
+private:
+    std::uint64_t prior_;
+};
 template<class P,class... A> inline void witness(const char* kind,const P& p,const A&... args)noexcept{
     if(auto* t=trace();t&&t->live()){
         const auto start=Clock::now();
