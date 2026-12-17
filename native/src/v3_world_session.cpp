@@ -121,6 +121,28 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::array<std::size_t,7> g2a_proof_outcomes_{}; // invalid,size,tile,seam,residency,clearance,Free
     std::array<std::size_t,7> rf22a_contact_proof_outcomes_{}; // same rejection classes; observational only
     std::size_t g2a_proof_interpolations_=0;
+    // Bounded diagnostic capture of the exact already-copied LOD0 lattice.
+    // No additional terrain reads, no certificate reuse, no solver feedback.
+    void rf22_capture_lattice(const char* stage,const sandbox::rpl::Parcel& p,
+            const Ref<VoxelBuffer>& tile,Vector3i lo,Vector3i dims,
+            std::uint64_t rev,std::int64_t epoch) noexcept {
+        auto* t=sandbox::rpl::rf::trace();
+        if(!t||!t->live())return;
+        const auto started=sandbox::rpl::rf::Clock::now();
+        try{
+            std::ostringstream row;
+            row<<std::setprecision(17)<<stage<<'|'<<rev<<'|'<<epoch
+                <<'|'<<lo.x<<'|'<<lo.y<<'|'<<lo.z
+                <<'|'<<dims.x<<'|'<<dims.y<<'|'<<dims.z;
+            for(int z=0;z<dims.z;++z)
+                for(int y=0;y<dims.y;++y)
+                    for(int x=0;x<dims.x;++x)
+                        row<<'|'<<tile->get_voxel_f(x,y,z,VoxelBuffer::CHANNEL_SDF);
+            sandbox::rpl::rf::parcel(row,'W',p);
+            t->emit("RF22_GEOMETRY",row.str());
+        }catch(...){t->failed=true;}
+        t->overhead_ns+=sandbox::rpl::rf::ns(started);
+    }
     // The VoxelTool API has no exposed strong streaming epoch. The bounded
     // corridor cache is cleared on EVERY Motion tick, not only every edit.
     sandbox::rpl::R9G2dFreeCorridorCache g2d_cache_{64};
@@ -232,6 +254,7 @@ public:
             if(!world_->is_voxel_ready()||world_->get_successful_edits()!=edit_epoch||
                !tool_->is_area_editable(roi))return reject(4);
             tile_origin=lo;
+            rf22_capture_lattice("SWEEP",p,tile,lo,dims,revision,edit_epoch);
         }else{
             const auto key=std::make_tuple(tile_axis(lo.x),tile_axis(lo.y),
                                            tile_axis(lo.z));
@@ -327,6 +350,7 @@ public:
                 at.x-x,at.y-y,at.z-z);
             return std::isfinite(v)?std::optional<double>{v}:std::nullopt;
         };
+        rf22_capture_lattice("LOCAL_FLOOR",p,tile,lo,dims,revision,epoch);
         auto result=rf22b_local_floor(p,revision,read,
             [&](const Parcel& body,std::uint64_t rev){
                 return prove_free_sweep(body,body.position_m,body.position_m,0.,rev,true);
