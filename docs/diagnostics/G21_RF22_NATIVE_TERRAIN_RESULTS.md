@@ -1,5 +1,7 @@
 # RF2.2 Native em terreno voxel — resultados locais
 
+> **OLD — resultados históricos preservados; cenário integrado DEPRECATED.** Consulte o [índice vigente](RF22_TEST_STATUS.md). Não repetir automaticamente o percurso de 95 edições nem variantes. Focais aprovados preservados; nenhuma alteração nos pacotes autenticados.
+
 **Data:** 17/12/2026 · **Branch:** `exp/v3-reservoir-parcels` · **HEAD de entrada:** `d6033683fa3e81d59ff3454d2fdfcf22f33a517f`
 
 ## Decisão
