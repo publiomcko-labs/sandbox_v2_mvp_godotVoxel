@@ -1,5 +1,7 @@
 # RF2.2 — Benchmark Native direcionado em terreno real
 
+> **DEPRECATED — protocolo histórico, autorização encerrada.** Consulte o [índice vigente](RF22_TEST_STATUS.md). Não repetir automaticamente o percurso de 95 edições nem variantes. Focais aprovados preservados; nenhuma alteração nos pacotes autenticados.
+
 17/12/2026 · LOCAL-FIRST v1 · Autorizado para execução local · Resultados pendentes
 
 ## Pergunta e referências
