@@ -1,5 +1,14 @@
 # Sandbox V3 — handoff canônico do orquestrador/validador técnico
 
+## Atualização vigente — instrumentação causal online RF22 (2026-12-17)
+
+**OBSERVABILITY_IMPLEMENTATION_PARTIAL / LOCAL_VALIDATION_NOT_AUTHORIZED / RF-FIX-3 HOLD.**
+Fluxo do proprietário: ChatGPT online implementa/revisa/publica código; Codex local somente sincroniza, compila, testa e publica evidências após autorização consolidada. Não iniciar Actions, build frio, campanhas DEPRECATED ou mudanças físicas.
+
+Base 60e02daa405b7a2ea5299928217028c040bed856. Série observacional e5daf5fc, b43b9560, b73a210d, 75621793, 917d37e2, 3431652f, d6172020, b35cc411, 59d5c840, 11671319, a3c1c977, 67c43333. Nenhum build ou teste executado. Preservar DLL/cache/fingerprint e evidências anteriores.
+Implementado parcialmente: eventos A/B/C/D/E, observações de bloqueio >=40 ticks, captura de lattice LOD0 A/B, deduplicação exata limitada por probe, extrator/interpolador offline e dez testes de contrato, resumo streaming e orçamento de trace configurável. Não confundir interpolação com replay Native.
+Pendências obrigatórias: revisar compilabilidade e contratos de tipos/formatos; correlacionar produtor/consumidor B e linhagem; completar C colunas e D expansão/turnos, E interfaces físicas e negativos; captura de contexto de mundo/edições e replay real; validar limites de memória/overhead e encerramento; integrar launcher manual existente; preparar focais Native independentes positivos/negativos A–E e prompt único local. Sem MANUAL_DIAGNOSTIC_READY antes dos gates. Percentuais anteriores eram estimativas de tarefas, não cobertura.
+
 ## Mandato vigente — classificação histórica e teste manual (2026-12-17)
 
 **RF22_MANUAL_PREPARATION / HISTORICAL_SCENARIOS_DEPRECATED / RF-FIX-3 HOLD.** Por decisão do proprietário, o [índice de classificação](diagnostics/RF22_TEST_STATUS.md) prevalece sobre todos os escopos anteriores de benchmark. Percurso de 95 edições e variantes: DEPRECATED, proibida seleção/reexecução automática, inclusive fallback. Resultados OLD preservados, focais aprovados válidos. Preparar somente sessão manual instrumentada; nenhuma campanha automática. Integração A–E incompleta. Não alterar runtime físico.
