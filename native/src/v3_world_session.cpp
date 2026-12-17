@@ -132,6 +132,7 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
         const auto started=sandbox::rpl::rf::Clock::now();
         try{
             std::ostringstream row;
+            row.imbue(std::locale::classic());
             row<<std::setprecision(17)<<stage<<'|'<<rev<<'|'<<epoch
                 <<'|'<<lo.x<<'|'<<lo.y<<'|'<<lo.z
                 <<'|'<<dims.x<<'|'<<dims.y<<'|'<<dims.z;
@@ -927,6 +928,8 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 [&probe](const sandbox::rpl::Parcel& parcel,
                          sandbox::rpl::Vec3 from,sandbox::rpl::Vec3 to,
                          std::uint64_t revision){
+                    sandbox::rpl::rf::witness("RF22A_NATIVE_BEGIN",parcel,revision,
+                        from.x,from.y,from.z,to.x,to.y,to.z);
                     const auto before=probe.rf22a_contact_proof_outcomes();
                     const auto result=probe.prove_free_sweep(parcel,from,to,0.0,revision,true);
                     const auto& after=probe.rf22a_contact_proof_outcomes();
@@ -939,7 +942,11 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
                 };
             const sandbox::rpl::MotionCore::LocalFloorCertificate local_floor=
                 [&probe](const sandbox::rpl::Parcel& parcel,std::uint64_t revision){
-                    return probe.prove_local_floor(parcel,revision);
+                    sandbox::rpl::rf::witness("RF22B_NATIVE_BEGIN",parcel,revision);
+                    const auto proof=probe.prove_local_floor(parcel,revision);
+                    sandbox::rpl::rf::witness("RF22B_NATIVE_END",parcel,revision,
+                        static_cast<int>(proof.status),proof.samples);
+                    return proof;
                 };
             state_->rpl_report=state_->rpl->step(0.05,rev,sample,swept,contact_sweep,local_floor);
             if(auto* t=sandbox::rpl::rf::trace();t&&t->live()){
