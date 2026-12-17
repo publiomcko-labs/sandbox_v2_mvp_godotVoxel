@@ -1,0 +1,17 @@
+RF22C_CONTACT_C_H_PARTIAL_ADMISSION_MASS_PASS head=0.568348 partial=1 full_headroom=0 ledger=exact
+RF_FIX0_CORRECTED_POSE5_PASS old_L=0 internal_L=0 recovered_L=54 ledger=1
+RF_FIX0_EXTERIOR_PASS rate=20 adaptive=0 emitted_L=1 grew_L=0
+RF_FIX0_EXTERIOR_PASS rate=40 adaptive=0 emitted_L=2 grew_L=1
+RF_FIX0_EXTERIOR_PASS rate=60 adaptive=0 emitted_L=3 grew_L=0
+RF_FIX0_EXTERIOR_PASS rate=20 adaptive=1 emitted_L=1 grew_L=0
+RF_FIX0_EXTERIOR_PASS rate=40 adaptive=1 emitted_L=2 grew_L=1
+RF_FIX0_EXTERIOR_PASS rate=60 adaptive=1 emitted_L=3 grew_L=0
+RF_FIX0_REFUSAL_PASS mode=1 debit=0
+RF_FIX0_REFUSAL_PASS mode=2 debit=0
+RF_FIX0_REFUSAL_PASS mode=3 debit=0
+RF_FIX0_COMBINED_BODY_REFUSAL_PASS
+RF_FIX0_EXISTING_RETURN_PASS confirmed=0 retained_L=2
+RF_FIX0_EXISTING_RETURN_PASS confirmed=1 retained_L=2
+RF_FIX0_FOCAL_PASS
+G2F_ADJACENT_PROOF_EQUIVALENCE_PASS opportunities=360 saved=360
+G20_3_LOWER_SURFACE_INTAKE_PASS\n

@@ -1,0 +1,2 @@
+G20_RUNTIME_DIAG capacity0=88 capacity=826 extensions=2 received=589 emitted=21 relayed=0 departed=1 status=SPILL_CERTIFIED cut=6 open=7 closed=6 mobile=63
+G20_2_REAL_RUNTIME_DEMAND_OVERFLOW_PASS

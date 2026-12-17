@@ -1,0 +1,19 @@
+{
+  "compiler": "ucrt64-gcc",
+  "version": "g++.exe (Rev7, Built by MSYS2 project) 16.2.0",
+  "flags": [
+    "-std=c++20",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror"
+  ],
+  "source_sha256": "8FB480EBF19AFF57322260D679B08B2DDCF2FAB85B7D56993B8A3185B685C378",
+  "runtime_source_sha256": "69DACDC314EEFD44E721C5FC9EB8356BCE3AD9B75CBE54FEBB05E1A23A5CAD70",
+  "exe_sha256": "918F6BA04A2DF0BCB4B8B1A6F0FC9883C2B788A0CC37E6EE74D94E1C9C57CE41",
+  "build_exit": 0,
+  "test_exit": 0,
+  "started_utc": "2026-12-17T00:38:54.3489753Z",
+  "built_utc": "2026-12-17T00:40:46.2000206Z",
+  "ended_utc": "2026-12-17T00:40:46.4757826Z"
+}

@@ -1,0 +1,100 @@
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 581.57 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+A3_SQLITE_READY path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22C_CLOSURE/20261216T213840/isolated-worlds/rf22c_native_contact/terrain.sqlite
+A1_TERRAIN_READY seed=20261216 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22C_CLOSURE/20261216T213840/isolated-worlds/rf22c_native_contact/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical_swim
+V3.1: G physical swim | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+DFL1_LAYER_READY recipe=dfl_static_1 seed=20261216.0
+RPL2_GAME_RUNTIME_READY
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Users/PUBLI/SandboxV3-ci-local/docs/diagnostics/evidence/RF22C_CLOSURE/20261216T213840/isolated-worlds/rf22c_native_contact ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "hydro:lava", "hydro:static_water", "hydro:water", "karst:natural", "karst:wide"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+RF22C_NATIVE_CONTACT {
+ "body": {
+  "center": [
+   104.0,
+   6.03499984741211,
+   27.0
+  ],
+  "half_axes_m": [
+   0.08258889836,
+   0.035,
+   0.08258889836
+  ],
+  "litres": 1
+ },
+ "gates": {
+  "below_bed_negative": true,
+  "empty_head_negative": true,
+  "geometry_preflight": true,
+  "isolated_from_active_simulation": true,
+  "low_head_contact": true,
+  "stale_revision_negative": true
+ },
+ "geometry": "bounded 3m x 3m x 0.2m SDF basin at 1m LOD0 lattice; cross-section 9m2 matches C(h) slope",
+ "isolation": {
+  "completed_tick_after": 0,
+  "completed_tick_before": 0,
+  "hydraulic_consumer_called": false,
+  "revision_after": 0,
+  "revision_before": 0,
+  "rpl2_step_calls": 0,
+  "synthetic_body_inserted_in_hydraulic_runtime": false
+ },
+ "native": {
+  "C_head_litres": 99,
+  "below_bed_accepted": false,
+  "below_bed_reason": 2,
+  "contact_positive": true,
+  "contact_probes": 18,
+  "contact_reason": 5,
+  "empty_head_accepted": false,
+  "empty_head_reason": 1,
+  "first_slice_excluded_by_head_plus_015": true,
+  "first_slice_m": 6.2,
+  "geometry_preflight_known": true,
+  "geometry_preflight_min_sdf_m": 0.00694296056032148,
+  "geometry_preflight_points": 5,
+  "head_m": 6.011,
+  "hydraulic_consumer_called": false,
+  "known": false,
+  "native_contact_sdf_queries": 20,
+  "revision": 0,
+  "rpl2_step_calls": 0,
+  "sdf": 0.0,
+  "stale_revision_accepted": false,
+  "stale_revision_reason": 3,
+  "synthetic_body_inserted_in_hydraulic_runtime": false
+ },
+ "reason": "MODULAR_NATIVE_CONTACT_PASS",
+ "rpl2_step_calls": 0,
+ "simulation_after": {
+  "active_regions": 27,
+  "aggregate_regions": 98,
+  "backlog_ticks": 0,
+  "checkpoint_generation": 0,
+  "completed_tick": 0,
+  "dormant_regions": 218,
+  "last_command": 0,
+  "open": true,
+  "queued_events": 0,
+  "terrain_revision": 0
+ },
+ "simulation_before": {
+  "active_regions": 27,
+  "aggregate_regions": 98,
+  "backlog_ticks": 0,
+  "checkpoint_generation": 0,
+  "completed_tick": 0,
+  "dormant_regions": 218,
+  "last_command": 0,
+  "open": true,
+  "queued_events": 0,
+  "terrain_revision": 0
+ },
+ "status": "PASS",
+ "voxel_writes": 560
+}

@@ -1,0 +1,91 @@
+{
+  "task": "RF22C_CLOSURE",
+  "run_id": "20261216T213840",
+  "branch": "exp/v3-reservoir-parcels",
+  "authorized_documentary_head": "74f6d3eb",
+  "source_head": "74f6d3eb95ac121f9ef8b32a1c8b157779666a2c",
+  "status": "RF22C_FOCALS_CORE_AND_NATIVE_MODULAR_PASS_INTEGRATED_NOT_RUN",
+  "diagnosis": {
+    "outcome": "Actual partial C(h) waterline can contact the certified connected SDF column; not an empty/full/solid physical refusal",
+    "reason": "False negative before SDF sampling: 1 L capacity head 0.56834772866469008 m; first connected whole-litre footprint 0.75168106199802343 m, 0.18333333333333335 m above head and beyond existing head+0.15 m candidate filter"
+  },
+  "physical_contract": {
+    "connectivity": "Existing connected_index and connected slices only",
+    "water_level": "head±existing g20_cut_margin, positive head above bottom",
+    "origin_return": "RF_FIX0 source debit/refusal/existing return controls unchanged and PASS",
+    "capacity": "Existing interpolated C(h), physical headroom, pending-sill limit",
+    "conservation": "2 L owner admits exactly 1 L, leaves 1 L moving residual, receiver 1→2 L, Core audit exact",
+    "contact": "Connected certified slice plus known-free SDF paths to the actual water interface; existing cut margin retained"
+  },
+  "core_matrix": [
+    {
+      "case": "test_g20_contact",
+      "result": "partial contact/admission, empty/solid/unknown/full headroom and RF_FIX0 controls",
+      "MSVC": "PASS",
+      "GCC": "PASS"
+    },
+    {
+      "case": "test_rpl2_basins",
+      "result": "affected basin focal suite",
+      "MSVC": "PASS",
+      "GCC": "PASS"
+    },
+    {
+      "case": "test_g20_capacity_runtime",
+      "result": "real runtime demand/overflow focal",
+      "MSVC": "PASS",
+      "GCC": "PASS"
+    }
+  ],
+  "native": {
+    "engine_sha256": "4aa32de020ef9aea9fd9bf5a3a22fa72bb55db3dac6bd1cf8ac45b775d7749c3",
+    "approved_dll_sha256": "804ae253da9efb7084b3df49502d7394e046069969385bb79a460a4b3001cfaa",
+    "parser": "PASS",
+    "first_launch": "RPL2_NOT_READY due preexisting session_pending in default world root; refused before simulation; recovery used isolated new roots",
+    "modular_matrix": {
+      "positive": "PASS: Accepted; real Voxel Tools LOD0; 20 SDF queries",
+      "rpl2_step": 0,
+      "below_bed": "PASS: Solid",
+      "geometry_preflight": "PASS: 5 known samples; min SDF +0.00694296056032148 m",
+      "revision_before_after": 0,
+      "empty": "PASS: Footprint",
+      "tick_before_after": 0,
+      "stale_revision": "PASS: Unknown",
+      "consumer_called": false
+    },
+    "cache_receipt_sha256_before_after": "10e8d038766081ae4953b842fa340bb7d892b09c7abcf7e214818edc8742b594",
+    "cache_anchor": "e71fb312e9f32011275dfb5cf0f553b16115aca91387e2e34f9bd4c8db728c03",
+    "fingerprint": "f6128ec0f0dfe331a9264b05b99ea5b6384e04e8ba5a84e5fd09da61a539aac7",
+    "diagnostic_dll_sha256": "3efc9a35f13f403ad97e0cb52d3fd6eef88dde54c6d2869a72ddfe3e736a3d13",
+    "effective_build": "1 TU compile + 1 link",
+    "cache_valid_after_restore": true,
+    "dry_graph": "1 first-party TU + 1 link; zero dependencies/bindings",
+    "build": "one authorized R1 incremental diagnostic build"
+  },
+  "integrated": "NOT_RUN; RF2.2 final integrated B validation transferred; Native is modular producer only",
+  "prohibited_work": "No Actions, cold build, benchmarks, integrated broad tests, D/E/RF3, or repeated prior 59+8/B modular tests",
+  "limitations": [
+    "Voxel Tools emitted LOD1 destination block not found warning; result qualified to LOD0 resident terrain",
+    "No integrated natural producer→queue→consumer→storage proof"
+  ],
+  "source_sha256": {
+    "tests/v3/test_g20_capacity_runtime.cpp": "654c76b674125f6e92d924817d89cad93652813a44bffdc145ebc4997219939b",
+    "tests/v3/test_g20_contact.cpp": "d651b502c9203f8a036860eed31d0ed399b0f2a78b7bb7895568f4443d7e6d78",
+    "tests/v3/test_rpl2_basins.cpp": "4d9aaa6115d51744c450a31ed3bd2b05d037047f017392bfdd7384c0b298f9d2",
+    "native/src/fluids/rpl2_basins.hpp": "69dacdc314eefd44e721c5fc9eb8356bce3ad9b75cbe54febb05e1a23a5cad70"
+  },
+  "test_binary_sha256": {
+    "test_g20_contact-gcc-final.exe": "13f72ff2a4353a1764428e8e820a20d033b6e6b7386f4908358ec7fa108d1483",
+    "test_rpl2_basins-gcc.exe": "76667d6315bc623d9067f651e5e929769ff3d9ae3d3d3fb9302a64e72e0a1da4",
+    "sandbox_native.rf22c.diagnostic.dll": "3efc9a35f13f403ad97e0cb52d3fd6eef88dde54c6d2869a72ddfe3e736a3d13",
+    "test_g20_capacity_runtime-msvc.exe": "c1b117e24215407b52e27b956db2ea52f6f4921fe4a38dbaaa887fc576cdc551",
+    "test_rpl2_basins-msvc.exe": "a320356c878140e73db8ece90533db955e524c15d6db2e2deaf3da6cb866d9e3",
+    "test_g20_capacity_runtime-gcc.exe": "f9d9a6dfdd33128a488f6ca54f20236143ad01a0eb074d982152a2d4090a12ac",
+    "test_g20_contact-msvc.exe": "ce54d04f429deba5de776533b2e5eb2ffc301e26f479f1f48bb6f8d344d81421"
+  },
+  "source_sha256_git_lf": {
+    "native/src/fluids/rpl2_basins.hpp": "07216f72854fcba01cd9556fa70c2b084300b8fb29cf2a12db9426d3dc691548",
+    "tests/v3/test_g20_contact.cpp": "fe7358e8f49301386e6e36f4c219f125d28b802803feb7da0c55f65a7f820e82"
+  },
+  "source_eol_note": "test binaries used the recorded raw checkout hashes; committed source blobs are canonical LF, with no semantic changes"
+}

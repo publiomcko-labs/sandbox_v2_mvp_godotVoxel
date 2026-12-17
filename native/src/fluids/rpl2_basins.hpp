@@ -364,6 +364,43 @@ inline bool g20_parcel_contact(const Basin& basin,const Parcel& parcel,
                 if(known_path(at,target))return finish(G20ContactReason::Accepted);
             }
         }
+        // Capacity::head() interpolates between integer-litre knots, while
+        // the certified footprints above are retained only at whole-litre
+        // contour increments. For a non-empty partial band, the first
+        // retained footprint can therefore sit above head+15cm even though
+        // its connected SDF column crosses the actual waterline. Prove that
+        // exact interface in that column; never treat the dry slice itself
+        // as water or widen the existing contact envelope.
+        if(head>basin.bottom_m+r14::g20_cut_margin &&
+           !saw_solid && !saw_unknown){
+            for(auto it=first;it!=slices.end() && it->head<=at.y+0.5;++it){
+                if(it->head<=head+0.15)continue;
+                const int y=static_cast<int>(it-slices.begin());
+                const Vec3 water_top{0,head+r14::g20_cut_margin,0};
+                const Vec3 water_bottom{0,head-r14::g20_cut_margin,0};
+                if(water_bottom.y<=basin.bottom_m)continue;
+                for(int x=cx-1;x<=cx+1;++x)for(int z=cz-1;z<=cz+1;++z){
+                    if(!basin.connected_index.contains({x,y,z}))continue;
+                    const Vec3 target{basin.anchor.x+s*x,it->head-r14::g20_cut_margin,
+                                      basin.anchor.z+s*z};
+                    if((target-at).norm()>0.5)continue;
+                    saw_target=true;
+                    const Vec3 upper{target.x,water_top.y,target.z};
+                    const Vec3 water_lower{target.x,water_bottom.y,target.z};
+                    if(!known_path(parcel.position_m,water_lower))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    if(!known_path(water_lower,at))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    if(!known_path(at,target))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    if(!known_path(target,upper))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    if(!known_path(upper,water_lower))
+                        return finish(saw_unknown?G20ContactReason::Unknown:G20ContactReason::Solid);
+                    return finish(G20ContactReason::Accepted);
+                }
+            }
+        }
     }
     if(saw_unknown)return finish(G20ContactReason::Unknown);
     if(saw_solid||saw_target)return finish(G20ContactReason::Solid);

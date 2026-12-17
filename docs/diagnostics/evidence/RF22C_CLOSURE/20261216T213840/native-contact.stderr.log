@@ -1,0 +1,6 @@
+ERROR: V3_RUNTIME_FAIL: session open: world has unresolved session intent
+   at: VariantUtilityFunctions::push_error (core\variant\variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _fatal (res://scripts/v3_runtime.gd:200)
+       [1] _ready (res://scripts/v3_runtime.gd:119)
+       [2] _run (res://tests/rf22c_native_contact.gd:18)
