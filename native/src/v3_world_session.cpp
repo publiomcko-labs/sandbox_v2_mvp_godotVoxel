@@ -123,6 +123,7 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
     std::size_t g2a_proof_interpolations_=0;
     // Bounded diagnostic capture of the exact already-copied LOD0 lattice.
     // No additional terrain reads, no certificate reuse, no solver feedback.
+    std::map<std::string,std::uint64_t> rf22_lattices_;
     void rf22_capture_lattice(const char* stage,const sandbox::rpl::Parcel& p,
             const Ref<VoxelBuffer>& tile,Vector3i lo,Vector3i dims,
             std::uint64_t rev,std::int64_t epoch) noexcept {
@@ -138,8 +139,20 @@ class RevisionedVoxelProbe : public sandbox::fluids::SdfAuthority {
                 for(int y=0;y<dims.y;++y)
                     for(int x=0;x<dims.x;++x)
                         row<<'|'<<tile->get_voxel_f(x,y,z,VoxelBuffer::CHANNEL_SDF);
-            sandbox::rpl::rf::parcel(row,'W',p);
-            t->emit("RF22_GEOMETRY",row.str());
+            // Exact equality, not hash-only identity. Bound the dictionary
+            // per probe; after eviction a lattice is emitted in full again.
+            const auto lattice=row.str();
+            const auto found=rf22_lattices_.find(lattice);
+            std::uint64_t capture_id=0;
+            if(found!=rf22_lattices_.end())capture_id=found->second;
+            else{
+                capture_id=t->sequence+1;
+                t->emit("RF22_GEOMETRY",lattice);
+                if(!t->live())return;
+                if(rf22_lattices_.size()>=64)rf22_lattices_.clear();
+                rf22_lattices_.emplace(lattice,capture_id);
+            }
+            sandbox::rpl::rf::witness("RF22_GEOMETRY_REF",p,capture_id,stage,rev,epoch);
         }catch(...){t->failed=true;}
         t->overhead_ns+=sandbox::rpl::rf::ns(started);
     }
