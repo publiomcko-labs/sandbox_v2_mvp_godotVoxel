@@ -909,8 +909,13 @@ private:
                             // Certify from ORIGINAL start, not only the
                             // remainder after the sampled substeps.
                             const auto endpoint=start+movement;
-                            if(certified_contact_sweep(p,start,endpoint,revision)==
-                               GeometryState::Free){
+                            const auto contact_verdict=certified_contact_sweep(p,start,endpoint,revision);
+                            rf::witness("RF22A_TRIAL",p,motion_tick_,revision,
+                                static_cast<int>(contact_verdict),*clearance,
+                                n->x,n->y,n->z,start.x,start.y,start.z,
+                                endpoint.x,endpoint.y,endpoint.z,
+                                blocked_at.x,blocked_at.y,blocked_at.z);
+                            if(contact_verdict==GeometryState::Free){
                                 safe=endpoint;
                                 contact_sweep_accepted=true;
                                 ++report.rf22a_contact_sweep_accepted;
@@ -2320,6 +2325,7 @@ private:
             rf::MotionSample rf_retention(p,report,rf::Retention);
             if(!rf22b_grants_.contains(p.id)){
                 ++report.rf22b_floor_deferred;
+                rf::witness("RF22B_DEFERRED",p,motion_tick_,rev);
                 hist.pause("alternate_budget_deferred");continue;
             }
             require(rf22b_take_floor_attempt(report.rf22b_floor_attempts,
@@ -2352,6 +2358,13 @@ private:
                 case LocalFloorStatus::BodyUnproved:++report.rf22b_floor_body_unproved;break;
                 case LocalFloorStatus::NoLocalWitness:++report.rf22b_floor_no_witness;break;
             }
+            rf::witness("RF22B_SERVICE",p,motion_tick_,rev,
+                static_cast<int>(proof.status),ok,proof.samples,
+                proof.rejection_reasons[0],proof.rejection_reasons[1],
+                proof.rejection_reasons[2],proof.rejection_reasons[3],
+                proof.rejection_reasons[4],proof.rejection_reasons[5],
+                proof.rejection_reasons[6],proof.rejection_reasons[7],
+                proof.rejection_reasons[8]);
             if(!ok){
                 rf22b_grants_.erase(p.id);enqueue(p.id);
                 hist.observe(d.central,rev,dt,retention_config_);
