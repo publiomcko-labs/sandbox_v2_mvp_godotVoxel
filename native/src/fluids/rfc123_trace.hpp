@@ -85,10 +85,23 @@ class Trace {
 public:
     explicit Trace(const char* path):out_(path,std::ios::binary|std::ios::trunc){
         if(!out_)failed=true;
+        // Optional explicit disk budget; default remains the historical 256 MiB.
+        // Reject invalid settings rather than silently reducing coverage.
+        if(const char* raw=std::getenv("RF_C123_TRACE_BUDGET_MIB")){
+            std::uint64_t mib=0;
+            bool valid=*raw!='\0';
+            for(const char* p=raw;*p&&valid;++p){
+                if(*p<'0'||*p>'9'||mib>8192){valid=false;break;}
+                mib=mib*10+static_cast<unsigned>(*p-'0');
+            }
+            if(!valid||mib<16||mib>8192)failed=true;
+            else budget=mib*1024ull*1024ull;
+        }
         emit("H","rfc123-v1");
     }
     ~Trace(){finish();}
     bool failed=false,finished=false;
+    const char* failure_reason="UNSPECIFIED";
     std::uint64_t tick=0,sequence=0,bytes=0,overhead_ns=0,step_ns=0;
     std::uint64_t budget=256ull*1024*1024;
     std::map<OpKey,Profile> profiles;
@@ -101,7 +114,9 @@ public:
         try {
             std::string row=std::to_string(sequence+1)+"|"+std::to_string(tick)+"|"+kind+"|"+body+"\n";
             // Reserve a small trailer; never silently discard a transaction.
-            if(row.size()>budget-bytes || budget-bytes-row.size()<256){failed=true;return;}
+            if(bytes>budget||row.size()>budget-bytes || budget-bytes-row.size()<256){
+                failure_reason="DISK_BUDGET";failed=true;overhead_ns+=ns(start);return;
+            }
             out_.write(row.data(),static_cast<std::streamsize>(row.size()));
             if(!out_){failed=true;return;}
             bytes+=row.size();++sequence;
@@ -188,7 +203,8 @@ public:
         try{
             const std::string row=std::to_string(sequence+1)+"|"+std::to_string(tick)+"|F|"+
                 (failed?"INCOMPLETE":"COMPLETE")+"|"+std::to_string(bytes)+"|"+
-                std::to_string(overhead_ns)+"|"+std::to_string(step_ns)+"\n";
+                std::to_string(overhead_ns)+"|"+std::to_string(step_ns)+"|"+
+                (failed?failure_reason:"OK")+"\n";
             if(row.size()<=budget-bytes&&out_){out_.write(row.data(),static_cast<std::streamsize>(row.size()));out_.flush();}
         }catch(...){}
         finished=true;
