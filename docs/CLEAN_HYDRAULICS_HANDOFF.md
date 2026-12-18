@@ -32,7 +32,7 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] Executar baseline original.
 - [x] Desativar oceano A5, flutuação, arrasto, correntes e natação.
 - [x] Validar inicialização, edição, persistência e encerramento do baseline seco.
-- [~] Interface geométrica SDF implementada localmente; otimização e certificação pendentes.
+- [~] Interface SDF e otimização nativa implementadas localmente; microbenchmarks aprovados, certificação operacional pendente.
 - [ ] Definir domínio e certificação de reservatórios.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
@@ -52,11 +52,12 @@ Execução:
 
 `.\.tools\godot.exe --path godot --rendering-method gl_compatibility res://scenes/v3_caves_main.tscn`
 
-Preservar os objetos compilados e utilizar builds incrementais. O bootstrap original limita o paralelismo a `-j4`; otimização pendente.
+Preservar os objetos compilados e utilizar builds incrementais. Build incremental validado: `scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8`. Fechar Godot antes de vincular a DLL; não repetir bootstrap.
 
 ## Restrições e pendências
 
 - Voxel Tools deve permanecer como autoridade geométrica.
+- Mod-First: motor genérico de simulação e operações intensivas podem ficar em C++; mods definem tipos, propriedades e conteúdo dos líquidos. Evitar regras hardcoded por identidade de líquido.
 - Geometria desconhecida não deve ser interpretada como espaço livre.
 - Não importar runtime hidráulico RPL, Hybrid ou ED-DFL.
 - Não modificar checkpoints históricos.
@@ -64,19 +65,18 @@ Preservar os objetos compilados e utilizar builds incrementais. O bootstrap orig
 - Baseline quantitativo de desempenho ainda não estabelecido.
 - Testes históricos específicos do A5 não foram requalificados para o ambiente seco.
 
-## Estado atual — 2026-12-18
+## Estado atual — checkpoint 2026-12-18
 
-Alterações experimentais ainda locais, sem commit confirmado: godot/scripts/hydraulics/geometry_query.gd e godot/scripts/v3_runtime.gd. Não presumir que estão no GitHub.
+Código experimental local, commit/push ainda não confirmados. Arquivos: godot/scripts/hydraulics/geometry_query.gd, godot/scripts/v3_runtime.gd, native/src/spatial_field_query.hpp/.cpp, native/src/register_types.cpp. A classe temporária HydraulicGeometry foi renomeada para SpatialFieldQuery; não manter arquivos antigos. SConstruct já usa Glob("src/*.cpp"). Build incremental aprovado, sem recompilar Godot.
 
-- Interface RefCounted: configure(terrain, revision), sample(world_position), on_terrain_edited, get_statistics. UNKNOWN=0, SOLID=1, FREE=2. World→local, AABB 2³ via is_area_editable, get_voxel_f_interpolated, SDF <=0 sólido; revisão pelo sinal terrain_edited. Sem cache hidráulico próprio.
-- Testes anteriores: 33 edições com atualização imediata SDF/revisão; ponto distante UNKNOWN; fronteira X=143, 29 UNKNOWN recuperados após streaming, 36 valores anteriores idênticos. Disponibilidade não depende apenas da revisão.
-- Voxel Tools v1.7, commit 2ac9f5f8a8219bf499314cc0fad54ffc47df908f, confirmado em third_party.lock. Código consultado nesse commit: edition/voxel_tool_lod_terrain.cpp (is_area_editable delega a is_area_loaded, interpolação usa consultas individuais), storage/voxel_data.cpp (copy gera blocos em lote), storage/voxel_buffer.cpp/.h (SDF 16 bits normalizado e escalado). Ainda verificar detalhes de is_area_loaded e comportamento em regiões não materializadas.
-- Sem cache: consulta direta ~448 ms/10 mil; lote ~24,91 ms, erro máximo 0,0131738633 e uma divergência de sinal. copy redefine profundidade 32→16 bits; teste inteiro 7016/10000 divergências de cópia, máximo 0,0152583122, interpolação direta em inteiros exata.
-- Solução experimental: terrain.cache_generated_blocks = true antes de add_child(world) em _ready; HYD_CACHE enabled=true. RAM observada pelo usuário ~350 MB, sem comparação anterior. Com cache, 3 rodadas de 10 mil vértices com erro zero; lote ~16,113 ms, referência direta ~19,845 ms, erro máximo 1,2517e-6, zero divergências de sinal. Precisão aprovada apenas nas regiões testadas; custo de streaming/geração e edições com cache pendentes.
-- Otimização atual benchmark_array: buffer 21×21×26, origem floor(local_origin)+(0,-10,0), copy apenas SDF sem metadata. Extrai 11466 valores via get_voxel_f para PackedFloat32Array em ordem ZXY (índice z*size.x*size.y+x*size.y+y), interpola 10000 pontos com frações fixas (0.25,0.5,0.75) em loops x,y,z, compara referência direta. Três rodadas 6,967/7,859/7,089 ms; média 7,305 ms (copy 0,050; decode 1,434; interpolação 5,821). Erro máximo 9,5367432e-7, zero erros >1e-4 e zero divergências de sinal. Ganho ~61,3x sobre referência original sem cache, ~2,72x sobre direta com cache. Benchmark não representa ainda API geral ou custo de certificação.
-- F8 em _input chama geometry_query.benchmark_array(player.global_position). Funções diagnósticas anteriores benchmark_components, benchmark_batch, benchmark_integer_samples, _interpolate_buffer continuam no arquivo local; HYD_EDIT antes/depois em submit_brush. Logs locais hydraulics_test.log, não versionar.
-- API disponível: VoxelBuffer.get_channel_as_byte_array, decompress_channel, get_channel_depth; depth 16=1, 32=2. Decodificação bruta não implementada; escala e detalhes de normalização devem ser verificados antes de uso.
+- Interface GDScript RefCounted: configure, sample(world_position), on_terrain_edited, get_statistics; UNKNOWN=0, SOLID=1, FREE=2. World→local, guarda AABB 2³ via is_area_editable, SDF <=0 sólido, revisão pelo sinal terrain_edited. Sem cache hidráulico próprio.
+- Antes de ativar cache: 33 edições com SDF/revisão imediatos; ponto distante UNKNOWN; fronteira X=143, 29 UNKNOWN recuperados após streaming, 36 valores anteriores idênticos. Disponibilidade não depende apenas da revisão.
+- Voxel Tools v1.7 fixado em 2ac9f5f8a8219bf499314cc0fad54ffc47df908f. Consultados edition/voxel_tool_lod_terrain.cpp, storage/voxel_data.cpp, storage/voxel_buffer.cpp/.h, storage/voxel_buffer_gd.cpp, storage/funcs.h e constants/voxel_constants.h. Sem cache, copy quantiza SDF16 (mesmo se buffer previamente configurado 32 bits); erro máximo 0,0131738633 e uma divergência de sinal; 7016/10000 vértices divergentes. is_area_editable delega a is_area_loaded; semântica detalhada ainda a auditar.
+- Solução: terrain.cache_generated_blocks = true antes de add_child(world) em _ready. RAM observada ~350 MB, sem baseline comparável. Com cache, vértices exatos em três rodadas; lote sem divergências de sinal. Revalidar edições, streaming, memória e custo de geração com cache.
+- SpatialFieldQuery (RefCounted registrado em register_types.cpp) expõe interpolate_batch(values,size,points), interpolate_sdf16_batch(bytes,size,points), interpolate_sdf16_grid(bytes,size,grid_size,origin,step). Campo ZXY, índice z*size.x*size.y+x*size.y+y; coordenadas relativas ao buffer. SDF16 little-endian, signed int16, max(v/32767.f,-1.f)*(1.f/0.002f), conforme fonte fixada. Decodifica em PackedFloat32Array e reutiliza interpolação trilinear. Pontos inválidos/fora da célula interpolável retornam NaN; tamanho inválido retorna array vazio. Grade gera posições nativamente em ordem x,y,z, limite defensivo 10 milhões de pontos; ainda usa array intermediário. Não confundir validade do buffer com disponibilidade real do terreno.
+- F8 chama geometry_query.benchmark_native(player.global_position), atualmente HYD_GRID. Buffer 21×21×26, origem floor(local_origin)+(0,-10,0), guarda is_area_editable, copy SDF sem metadata, verifica depth16, decompress_channel, get_channel_as_byte_array, valida tamanho, consulta grade 20×20×25, origem fracionária (0.25,0.5,0.75), step ONE. Compara referência direta. Diagnósticos anteriores e HYD_EDIT permanecem locais. Log hydraulics_test.log não versionar.
+- Tempos médios por 10 mil: direta original sem cache 448,070 ms; lote sem cache 24,910 (reprovado precisão); lote com cache 16,113; array GDScript 7,305; interpolação C++ 1,696 (exclui preparação); bytes C++ 0,255 (com preparação GDScript 1,423); grade nativa 0,292 ms incluindo geração de posições. Últimas três rodadas 0,312/0,287/0,276 ms, referência 22,667/22,152/22,262 ms; erro máximo 0, zero mismatches >1e-4, zero sign_mismatches, zero invalid_results. Ganho indicativo 1536x sobre referência original, ~34,3 milhões consultas/s. Microbenchmark, não FPS global nem garantia de escala linear. Sem necessidade de novas micro-otimizações antes da certificação.
 
 ## Próxima ação
 
-Inspecionar estrutura da extensão C++ (native/SConstruct, registro de classes, bindings e API customizada). Planejar uma chamada nativa única para decodificação/interpolação em lote, preservando GDScript como referência. Não presumir acesso direto a classes internas do módulo via GDExtension; verificar bindings e opções de transferência de arrays. Fornecer arquivos/funções completos ou âncoras textuais exatas para edição manual, sem agente local. Usar compilação incremental e preservar objetos existentes. Comparar desempenho incluindo extração, transferência e interpolação; manter erro <=1e-4, zero divergências de sinal e UNKNOWN conservador. Validar pontos arbitrários, terreno editado, streaming e custo do cache antes de certificar a interface. Não introduzir líquidos nem cache hidráulico persistente nesta etapa. Após fechamento, limpar diagnósticos temporários, atualizar handoff e orientar commit local.
+Criar checkpoint local do código e sincronizar documentação; usuário executa git, sem agente local. Não promover como certificação final. Próxima fase: validar terreno editado (adição/remoção), cavernas e SDF próximo de zero, streaming/UNKNOWN e recuperação, pontos arbitrários e grades com passos variados, entradas inválidas e limites; comparar custo de cache ligado/desligado (RAM, FPS, geração, streaming). Auditar is_area_loaded e garantir que nenhuma região desconhecida seja certificada livre. Critérios: erro <=1e-4, zero divergências de sinal, UNKNOWN conservador; não relaxar. Depois consolidar API geométrica de produção, limpar diagnósticos temporários e atualizar handoff. Não iniciar reservatórios ou líquidos antes do fechamento geométrico. Fornecer funções completas e âncoras Ctrl+F para edição manual.
