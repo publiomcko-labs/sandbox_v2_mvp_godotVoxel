@@ -32,7 +32,7 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] Executar baseline original.
 - [x] Desativar oceano A5, flutuação, arrasto, correntes e natação.
 - [x] Validar inicialização, edição, persistência e encerramento do baseline seco.
-- [x] Interface SDF, otimização nativa e automação GEO-1 a GEO-6C aprovadas localmente; publicação final pendente.
+- [x] Interface SDF, otimização nativa e automação GEO-1 a GEO-6C aprovadas localmente e publicadas.
 - [ ] Definir domínio e certificação de reservatórios.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
@@ -88,10 +88,12 @@ Código publicado no commit `2a4daf1`, tag `checkpoint/v3-clean-sdf-optimization
 - GEO-6B PASS: API local capture_field, sample_field_batch e sample_field_grid, guarda de disponibilidade antes/depois da captura, revisão global e disponibilidade na reutilização. Quatro rodadas de 8000 pontos por interface, 64000 resultados, erro zero, 28 operações inválidas rejeitadas, 16 NaN esperados, reutilização aprovada. Captura média 0,118 ms, batch 0,186 ms, grid 0,205 ms.
 - GEO-6B.2 PASS automatizado: geometry_certification.gd e scripts/geo6b2-certification.ps1 locais, cenário GEO6B2 em mundo exclusivo geo6b2_test_20261218_165221_458. Captura revisão 0, edição oficial aceita revisão 1, campo antigo rejeitado ainda disponível; nova captura, deslocamento 360 m, região indisponível e campo rejeitado; retorno e recuperação consistente na mesma revisão. HYD_AUTO_SUMMARY PASS, GEO6B2_CERTIFICATION_PASS, clean close, backlog/eventos zero. Esperas fixas de 30 s. Não certifica atomicidade nem invalidação espacial localizada. Correção de compilação: consistent explicitamente bool. Código posterior a 2a4daf1 ainda local.
 
-## Fechamento GEO-6C (local, 2026-12-18)
+## Fechamento GEO-6C (publicado, 2026-12-18)
+
+Checkpoint final confirmado no GitHub: `5f3e4e76e962e0ff0116dfc295b096dc97bcda36`, tag `checkpoint/v3-clean-geometry-certified-20261218`. Branch e tag apontavam ao mesmo commit antes desta atualização documental. Nove arquivos de código/scripts publicados; nenhum mundo ou log no commit.
 
 GEO-6C.1: separação de diagnósticos aprovada pela repetição GEO6B2. GEO-6C.2: executor unificado scripts/geo-certification.ps1 -Mode quick|full|performance; wrappers anteriores preservados. Corrigido ID do mundo para minúsculas. QUICK 4/4 e FULL 9/9 aprovados conforme logs locais; quatro edições, 21952 consultas GEO1 e 61479 GEO2 sem divergências, sete buffers parciais rejeitados. Campanha focal não substitui cobertura exploratória histórica. Esperas condicionais com timeout. PERFORMANCE PASS: mundos isolados OFF/ON, 150 s cada, 1080 m, clean close ambos, revisão 0. RAM estática inicial 142,02/166,81 MiB, distante 206,47/240,80, retorno 186,13/221,32; FPS típico 60, pico pós-inicialização 24,81/131,52 ms. Pico ON no retorno registrado; CSV CPU/processo não apresentado nesta rodada. Manter cache ON pela precisão e velocidade SDF previamente certificadas. GEO4A mantém aviso de precisão float nos extremos; rejeição correta. Erros esperados GEO4B/6A são testes negativos. Evidências locais worlds/geo_certifications/20261218_170949_077 (quick), 20261218_170958_314 (full), 20261218_171255_636 (performance).
 
 ## Próxima ação
 
-Publicar código local GEO-6 completo em exp/v3-clean-hydraulics, sincronizar handoff via rebase, criar tag checkpoint/v3-clean-geometry-certified-20261218 e confirmar push. Não versionar mundos/logs. Depois iniciar planejamento de domínio e certificação de reservatórios, com testes determinísticos e contratos Mod-First; nenhum runtime hidráulico novo implementado ainda.
+Iniciar planejamento de domínio e certificação de reservatórios, com testes determinísticos e contratos Mod-First. Nenhum runtime hidráulico novo implementado ainda. Sincronizar o handoff remoto com git pull --ff-only antes de novas alterações. Preservar o checkpoint geométrico.
