@@ -33,7 +33,9 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] Desativar oceano A5, flutuação, arrasto, correntes e natação.
 - [x] Validar inicialização, edição, persistência e encerramento do baseline seco.
 - [x] Interface SDF, otimização nativa e automação GEO-1 a GEO-6C aprovadas localmente e publicadas.
-- [ ] Definir domínio e certificação de reservatórios.
+- [x] DOM-0: contratos aprovados.
+- [x] DOM-1: núcleo geométrico sintético aprovado e publicado.
+- [ ] DOM-2 a DOM-7: descoberta, capacidade e certificação de reservatórios.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
 - [ ] Implementar links de transferência.
@@ -96,7 +98,7 @@ GEO-6C.1: separação de diagnósticos aprovada pela repetição GEO6B2. GEO-6C.
 
 ## Contratos arquiteturais — Clean Hydraulics
 
-A autorização atual é documental e de planejamento; não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
+DOM-0 aprovada pelo usuário e DOM-1 publicada; a autorização atual permite DOM-2 incremental, não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
 
 - Reservatório estacionário: ID, material, domínio conectado certificado, revisão, curva monotônica C(h), inversa e bocas/soleiras. AABB apenas broad phase; não prova pertencimento. Domínios não podem duplicar capacidade. Repouso sem consultas SDF recorrentes.
 - Certificação incremental 3D, com orçamento, fronteira e dependências completas; distinguir piso aberto, poço, saída, limite de busca e UNKNOWN. Não inferir continuidade por amostras pontuais. SDF <= 0 sólido conforme GEO; usar provas conservadoras por célula/segmento, subdivisão e limites do interpolante, não presumir SDF 1-Lipschitz.
@@ -132,6 +134,14 @@ Ordem posterior: ledger/armazenamento -> scout -> links -> integração/persist�
 
 DOM-0 entrega contratos, critérios mensuráveis e inventário, não runtime. As escolhas de resolução, orçamento, tolerâncias e algoritmo devem ser justificadas e aprovadas antes de DOM-1.
 
+## DOM-0 — decisões aprovadas
+
+Grade local alinhada aos voxels de 1 m; refinamento diádico até 1/16 m. FREE/SOLID/MIXED/UNKNOWN; limites conservadores do interpolante trilinear dentro de cada voxel, sem hipótese Lipschitz. Margem SDF inicial 0,001; equivalência numérica real pendente DOM-6. Conexão por face de área positiva, não mero contato por aresta/vértice. Priority-Flood 3D incremental minimax como candidato, comparar com busca volumétrica de referência em DOM-2; fronteira computacional nunca parede. Capacidade inferior certificada e superior limitada ao envelope analisado, sem extrapolação; unidade futura int64 mL, arredondamento final conservador, curva monotônica com patamares. Meta inicial erro irregular <=2%, caixas alinhadas exatas salvo quantização, soleira incerteza <=1/16 m ou inconclusiva; zero falsos FREE, sobrecapacidade e publicação obsoleta. Orçamento global proposto: meta 2 ms/frame, 32768 consultas, 4096 operações, 128 MiB, 16 trabalhos ativos e 256 pendentes; validar experimentalmente, escalonamento determinístico e sem starvation. Repouso zero consultas. Inventário estrutural R14/G20/G21/SCOUT: reutilizar conceitos e fixtures, não cabeçalhos/runtime; evitar amostragem pontual, cache arredondado e dependências incompletas. Rev36 ainda não localizada/autenticada; obrigatório antes do ensaio histórico.
+
+## DOM-1 — fechamento funcional publicado
+
+Checkpoint `26cda87adb4141ab0a5b2293ba9a43eca7237ba8`, push confirmado pelo usuário. Núcleo independente: native/src/clean_hydraulics/{geometry,adaptive,path}.hpp; testes tests/clean_hydraulics/test_{geometry,adaptive,path,contract}.cpp; executor scripts/dom1-certification.ps1. GCC C++20 estrito 4/4 conforme execução anterior; MSVC 19.44 x64 /W4 /WX 4/4 confirmado pelo log local DOM1 FULL PASS (4/4). Evidência sintética, sem integração Godot ou alteração da DLL. Limitações: refinamento por voxel, máximo 4096 folhas, segmentos em grade 1/16 m, busca por caixa envolvente sem DDA, possíveis falsos negativos conservadores; equivalência real e orçamento global pendentes. Não repetir GEO integral. Inicializar MSVC no PowerShell com vswhere e Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64 -SkipAutomaticLocation; Unblock-File no executor se necessário.
+
 ## Próxima ação
 
-DOM-0: detalhar contrato e inventário de reutilização, incluindo os complementos obrigatórios acima, sem modificar runtime. Preservar checkpoint geométrico e sincronizar handoff remoto via git pull --ff-only.
+DOM-2: descoberta incremental 3D por semente, prioridade minimax, fronteiras persistentes, demanda por nível/volume, classificação de poço/piso aberto/saída/limite/UNKNOWN; comparar com referência volumétrica e testar equivalência entre orçamentos. Sem ledger, scout, links ou integração Godot. Sincronizar handoff com git pull --ff-only antes de aplicar novos arquivos.
