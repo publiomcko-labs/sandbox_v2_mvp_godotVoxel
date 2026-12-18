@@ -23,7 +23,7 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - Implementar e validar uma funcionalidade por etapa.
 - Reutilizar componentes anteriores seletivamente, sem importar arquiteturas hidráulicas completas.
 - Preservar terreno, cavernas, geologia, materiais, edição e persistência.
-- Atualizar este handoff após cada etapa concluída.
+- Atualizar este handoff após cada etapa concluída. Fornecer funções completas quando houver múltiplas alterações, com âncoras Ctrl+F. Priorizar certificações automatizadas em mundos isolados.
 
 ## Progresso
 
@@ -32,7 +32,7 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] Executar baseline original.
 - [x] Desativar oceano A5, flutuação, arrasto, correntes e natação.
 - [x] Validar inicialização, edição, persistência e encerramento do baseline seco.
-- [~] Interface SDF e otimização nativa implementadas localmente; microbenchmarks aprovados, certificação operacional pendente.
+- [~] Interface SDF e otimização nativa: GEO-1 a GEO-6B aprovadas localmente; GEO-6C pendente.
 - [ ] Definir domínio e certificação de reservatórios.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
@@ -84,6 +84,10 @@ Código publicado no commit `2a4daf1`, tag `checkpoint/v3-clean-sdf-optimization
 - GEO-3 PASS experimental: 28 pontos descarregados na revisão 121; 28 recuperados e 7 lotes disponíveis na revisão constante 134. Edições intermediárias foram marcações de orientação do usuário. Zero falhas observadas. GEO-3B: 257 buffers, 131584 verificações, 106 completos, 144 indisponíveis, 7 parciais todos rejeitados. Auditoria do commit fixado: is_area_editable delega a VoxelData::is_area_loaded, que verifica presença de todos os blocos LOD0 sob locks, mas recorta pelos limites do mundo; sem streaming retorna _full_load_completed.
 - GEO-4A PASS focal: guarda local _is_region_available verifica finitude, tamanho positivo, contenção em get_voxel_bounds e is_area_editable; aplicada às guardas de consulta. Oito casos rejeitados, controle válido aprovado. Limites ±536870912 sujeitos à precisão float; não prova todos os casos de fronteira. GEO-4B PASS focal: campo sintético linear ZXY, 7 pontos válidos e 10 inválidos em ambas interfaces, 4 buffers e 3 grades inválidas rejeitados, 320 consultas em cinco espaçamentos, erro máximo 0,00000166700187, zero falhas. Sete mensagens ERROR esperadas dos guards C++; clean close revisão 134, backlog/eventos zero. Casos extremos de overflow/alocação ainda não certificados. GEO-5 PASS operacional preliminar: controlador GDScript geometry_benchmark.gd e scripts/geo5-benchmark.ps1 locais, OFF→ON, 150 s cada, percurso 1080 m a 18 m/s, seed e revisão 134 iguais, clean close ambos. FPS 59,964/59,948; pior frame após primeira janela 32,708/32,902 ms; RAM residente média após 10 s 475,54/517,37 MiB (+8,8%), pico 508,72/555,59; CPU acumulada última amostra 42,297/20,953 s. Uma rodada por modo, FPS próximo ao limite, ordem não contrabalançada, geração não isolada. Manter cache por padrão; não atribuir causalmente toda redução CPU. Diagnósticos e guarda ainda locais.
 
+- GEO-6A PASS: limites nativos de 10 milhões de valores/pontos, multiplicação protegida antes de alocar; 25 rejeições esperadas e controle válido aprovados, GEO-4B revalidada. Não é orçamento global de memória.
+- GEO-6B PASS: API local capture_field, sample_field_batch e sample_field_grid, guarda de disponibilidade antes/depois da captura, revisão global e disponibilidade na reutilização. Quatro rodadas de 8000 pontos por interface, 64000 resultados, erro zero, 28 operações inválidas rejeitadas, 16 NaN esperados, reutilização aprovada. Captura média 0,118 ms, batch 0,186 ms, grid 0,205 ms.
+- GEO-6B.2 PASS automatizado: geometry_certification.gd e scripts/geo6b2-certification.ps1 locais, cenário GEO6B2 em mundo exclusivo geo6b2_test_20261218_165221_458. Captura revisão 0, edição oficial aceita revisão 1, campo antigo rejeitado ainda disponível; nova captura, deslocamento 360 m, região indisponível e campo rejeitado; retorno e recuperação consistente na mesma revisão. HYD_AUTO_SUMMARY PASS, GEO6B2_CERTIFICATION_PASS, clean close, backlog/eventos zero. Esperas fixas de 30 s. Não certifica atomicidade nem invalidação espacial localizada. Correção de compilação: consistent explicitamente bool. Código posterior a 2a4daf1 ainda local.
+
 ## Próxima ação
 
-Checkpoint de código publicado; sincronizar atualização documental com git pull --ff-only. Não promover como certificação final. Próxima fase: consolidar API geométrica, proteger overflow/alocações extremas, separar diagnósticos e publicar checkpoint. GEO-5 operacional concluída; geração isolada e capacidade FPS sem limite não medidas. Preservar guarda conservadora de disponibilidade e limites; verificar precisão de coordenadas. Critérios: erro <=1e-4, zero divergências de sinal, UNKNOWN conservador; não relaxar. Depois consolidar API geométrica de produção, limpar diagnósticos temporários e atualizar handoff. Não iniciar reservatórios ou líquidos antes do fechamento geométrico. Fornecer funções completas e âncoras Ctrl+F para edição manual.
+GEO-6C: separar diagnósticos da API de produção, generalizar controlador de cenários e automatizar regressões focais GEO-1 a GEO-6 em mundos isolados; campanha final e checkpoint. Preservar benchmark GEO-5 e critérios de precisão/UNKNOWN. Não iniciar reservatórios antes do fechamento geométrico. Sincronizar handoff remoto antes de publicar código local, sem descartar alterações. Não versionar logs ou mundos de teste.
