@@ -5,6 +5,9 @@ on:
     paths:
       - 'native/src/fluids/scout_link.hpp'
       - 'tests/v3/test_scout_link.cpp'
+      - 'native/src/fluids/scout_terrain_adapter.hpp'
+      - 'native/src/fluids/scout_terrain_fluids.hpp'
+      - 'tests/v3/test_scout_terrain_adapter.cpp'
       - '.github/workflows/scout0-core.yml'
   workflow_dispatch:
 permissions:
@@ -32,6 +35,19 @@ jobs:
             tests/v3/test_scout_link.cpp -o /tmp/scout0-san
           /tmp/scout0-san | tee /tmp/scout0-san.log
           grep -q SCOUT0_CORE_PASS /tmp/scout0-san.log
+      - name: Terrain adapter core (strict) and with ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_terrain_adapter.cpp -o /tmp/scout1-adapter
+          /tmp/scout1-adapter | tee /tmp/scout1.log
+          grep -q SCOUT1_ADAPTER_CORE_PASS /tmp/scout1.log
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_terrain_adapter.cpp -o /tmp/scout1-san
+          /tmp/scout1-san | tee /tmp/scout1-san.log
+          grep -q SCOUT1_ADAPTER_CORE_PASS /tmp/scout1-san.log
   msvc:
     runs-on: windows-2022
     timeout-minutes: 8
@@ -57,3 +73,16 @@ jobs:
           findstr /C:"SCOUT0_CORE_PASS" scout0.log
           if errorlevel 1 exit /b 1
           echo SCOUT0_MSVC_FOCAL_PASS
+      - name: Terrain adapter core
+        shell: cmd
+        run: |
+          call "%SCOUT0_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /D_CRT_SECURE_NO_WARNINGS /I native\src tests\v3\test_scout_terrain_adapter.cpp /Fe:scout1-adapter.exe
+          if errorlevel 1 exit /b 1
+          scout1-adapter.exe > scout1.log
+          if errorlevel 1 exit /b 1
+          type scout1.log
+          findstr /C:"SCOUT1_ADAPTER_CORE_PASS" scout1.log
+          if errorlevel 1 exit /b 1
+          echo SCOUT1_MSVC_ADAPTER_PASS
