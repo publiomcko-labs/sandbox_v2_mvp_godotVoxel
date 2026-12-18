@@ -529,10 +529,10 @@ private:
         std::uint64_t key = 0;
     };
     static bool touches(const std::set<std::uint64_t>& a, const std::set<std::uint64_t>& b) {
-        const auto& small = a.size() <= b.size() ? a : b;
-        const auto& large = a.size() <= b.size() ? b : a;
-        for (const auto k : small)
-            if (large.count(k)) return true;
+        const auto& smaller = a.size() <= b.size() ? a : b;
+        const auto& larger = a.size() <= b.size() ? b : a;
+        for (const auto k : smaller)
+            if (larger.count(k)) return true;
         return false;
     }
     std::optional<Hit> receiver_at(Vec3 p, const Id& exclude) const {
