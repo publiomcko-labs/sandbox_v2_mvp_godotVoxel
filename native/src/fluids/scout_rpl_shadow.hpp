@@ -21,6 +21,9 @@ struct ShadowMouth {
     std::size_t sdf_queries = 0, steps = 0;
     std::vector<Vec3> polyline;
     std::size_t rpl_path_points = 0;
+    std::string note;
+    double basin_top_y = 0, shadow_surface_y = 0, throat_y = 0, outward_norm = 0;
+    Vec3 throat{}, outward{};
 };
 struct ShadowReport {
     bool ok = false;
@@ -135,6 +138,22 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
             m.source = o.source;
             m.rpl_receiver = o.rpl_receiver;
             m.sill_m = o.sill_y_m;
+            m.throat = o.throat;
+            m.outward = o.outward;
+            m.throat_y = o.throat.y;
+            m.outward_norm = outward_norm(o.outward);
+            {
+                bool found = false;
+                for (const RplBasinIn& b : basins)
+                    if (b.id == o.source) {
+                        found = true;
+                        m.basin_top_y = b.capacity.back().head_m;
+                        m.shadow_surface_y = graph.basin(b.id).surface_y();
+                    }
+                if (!found) m.note = "SOURCE_NOT_FINITE_BASIN";
+                else if (!(m.outward_norm > 1e-9)) m.note = "ZERO_OUTWARD";
+                else if (m.shadow_surface_y <= o.sill_y_m) m.note = "SHADOW_SURFACE_BELOW_SILL";
+            }
             if (const auto p = sim.spill_paths().find(o.id); p != sim.spill_paths().end())
                 m.rpl_path_points = p->second.size();
             if (const Link* l = graph.link_for_mouth(o.id)) {

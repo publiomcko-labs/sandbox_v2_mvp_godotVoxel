@@ -1322,6 +1322,11 @@ Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
         e["sdf_queries"]=static_cast<int64_t>(m.sdf_queries);
         e["steps"]=static_cast<int64_t>(m.steps);
         e["rpl_path_points"]=static_cast<int64_t>(m.rpl_path_points);
+        e["note"]=String::utf8(m.note.c_str());
+        e["basin_top_y"]=m.basin_top_y;
+        e["shadow_surface_y"]=m.shadow_surface_y;
+        e["throat"]=Vector3(m.throat.x,m.throat.y,m.throat.z);
+        e["outward"]=Vector3(m.outward.x,m.outward.y,m.outward.z);
         Array pl;
         for(std::size_t i=0;i<m.polyline.size()&&i<256;++i)
             pl.push_back(Vector3(m.polyline[i].x,m.polyline[i].y,m.polyline[i].z));

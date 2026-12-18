@@ -39,4 +39,10 @@ func _record_sample() -> void:
     entry["mouths"]=r.get("mouths",[])
     _shadow.append(entry)
     report["scout_shadow"]=_shadow
+    if _shadow.size()==1 or _shadow.size()%3==0:
+        for m:Dictionary in r.get("mouths",[]):
+            var line:Dictionary=m.duplicate()
+            line.erase("polyline")
+            line["polyline_points"]=m.get("polyline",[]).size()
+            print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     print("SCOUT2_SHADOW_SAMPLE ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
