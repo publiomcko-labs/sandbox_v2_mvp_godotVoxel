@@ -1,6 +1,6 @@
 # V3.4 — SCOUT0: resultados do protótipo isolado
 
-Data: 2026-12-17. Branch exclusiva: `exp/v3-scout-transfer-links` (derivada de `exp/v3-reservoir-parcels` em 48f3ebd). **Estado: PROTOTYPE_LOCAL_PASS / CI_PENDING / NOT_AUTHORIZED_FOR_INTEGRATION.** Sem aceite humano, sem promoção, sem alteração de runtime da RPL, de contrato ou de qualquer branch existente. Especificação: [V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md](V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md).
+Data: 2026-12-17. Branch exclusiva: `exp/v3-scout-transfer-links` (derivada de `exp/v3-reservoir-parcels` em 48f3ebd). **Estado: PROTOTYPE_CI_PASS_SYNTHETIC_ONLY / NOT_AUTHORIZED_FOR_INTEGRATION.** Sem aceite humano, sem promoção, sem alteração de runtime da RPL, de contrato ou de qualquer branch existente. Especificação: [V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md](V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md).
 
 ## Escopo entregue
 - `native/src/fluids/scout_link.hpp` (namespace `sandbox::scout`, C++20, sem SceneTree; reutiliza apenas `Vec3`, `Capacity`, `Litres` e `add_exact` de `rpl0_core.hpp`): explorador de volume zero, bacias donas da massa, bocas, links com fila de trânsito em litros inteiros, invalidação por evento de edição, retomada de UNKNOWN por evento, ledger exato.
@@ -8,7 +8,7 @@ Data: 2026-12-17. Branch exclusiva: `exp/v3-scout-transfer-links` (derivada de `
 - `.github/workflows/scout0-core.yml`: GCC (+ASan/UBSan) e MSVC `/W4 /WX`, disparado por push neste branch (somente nos três arquivos acima) e por `workflow_dispatch`.
 
 ## O que foi verificado localmente
-GCC 13.3 `-O2 -Wall -Wextra -Werror -pedantic`, clang++ com os mesmos flags, e GCC com `-fsanitize=address,undefined -fno-sanitize-recover=all`: todos PASS. O teste `test_rpl0_core.cpp` existente continua compilando e passando (nenhum arquivo da RPL foi tocado). **MSVC não foi executado localmente; Actions ainda não executadas** (o token `gh` do ambiente é inválido, então nenhuma Action foi disparada ou lida a partir daqui).
+GCC 13.3 `-O2 -Wall -Wextra -Werror -pedantic`, clang++ com os mesmos flags, e GCC com `-fsanitize=address,undefined -fno-sanitize-recover=all`: todos PASS. O teste `test_rpl0_core.cpp` existente continua compilando e passando (nenhum arquivo da RPL foi tocado). **CI (GitHub Actions, run 50266914712, commit a40a51c, 2026-12-18): GCC (com ASan/UBSan) e MSVC `/W4 /WX` PASS.** A primeira execução (commit e9d8f22) falhou só no MSVC por aviso C4996 (`std::getenv`) em `rfc123_trace.hpp`, header já existente puxado por `rpl0_core.hpp`; resolvido com `/D_CRT_SECURE_NO_WARNINGS` neste workflow, sem tocar em arquivos da RPL. O mesmo aviso pode afetar qualquer outro alvo MSVC `/WX` que inclua `rpl0_core.hpp`; não foi investigado.
 
 | Grupo | Propriedade comprovada |
 |---|---|
@@ -44,7 +44,6 @@ Com atraso de trânsito, a vazão calculada só pelo nível instantâneo do rece
 8. A água só sai da fonte até a soleira; escoamento reverso (receptor acima da fonte antes do merge) não é modelado.
 
 ## Próximos passos possíveis (nenhum autorizado)
-- Obter o resultado do CI GCC/MSVC deste branch.
 - Comparar o explorador com as trajetórias da RPL na fixture rev7 (receptor, tempo de chegada, consultas).
 - Reduzir o custo de normal/largura e prototipar a fila de prioridade da borda (§7 da proposta).
 - Definir o contrato do critério de poço com a certificação R14.
