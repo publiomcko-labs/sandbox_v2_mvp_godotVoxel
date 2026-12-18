@@ -154,7 +154,7 @@ private:
     // Open width across the flow at probe_height above the surface.
     bool width(const TerrainView& t, Vec3 p, Vec3 n, Vec3 flow, double& w,
                std::set<std::uint64_t>& keys) {
-        const Vec3 lat = unit_or_zero(cross(n, flow));
+        const Vec3 lat = unit_or_zero(scout::cross(n, flow));
         w = inf;
         if (lat.norm() < 0.5) return true;
         const Vec3 base = p + n * p_.probe_height_m;
@@ -262,7 +262,7 @@ private:
         if (!normal(t, a, n)) return Outcome::Unknown;
         const double frac = (b - prev).norm() > 1e-12 ? (a - prev).norm() / (b - prev).norm() : 1.0;
         move_to(t, a, dt * std::min(1.0, frac));
-        v_ = (nv - n * dot(nv, n)) * p_.impact_retention;
+        v_ = (nv - n * scout::dot(nv, n)) * p_.impact_retention;
         mode_ = Mode::Slide;
         record(pos_, true);
         if (check_hit(hit)) return Outcome::Done;
@@ -274,17 +274,17 @@ private:
         Vec3 n;
         if (!normal(t, pos_, n)) return Outcome::Unknown;
         const Vec3 gv{0, -g_mps2, 0};
-        const Vec3 gt = gv - n * dot(gv, n);
+        const Vec3 gt = gv - n * scout::dot(gv, n);
         const double speed = v_.norm();
         const bool flat = gt.norm() < p_.rest_slope * g_mps2;
-        if (speed < p_.rest_speed_mps && (flat || dot(gt, v_) < 0)) {
+        if (speed < p_.rest_speed_mps && (flat || scout::dot(gt, v_) < 0)) {
             finish(ScoutState::Pit);
             return Outcome::Done;
         }
         const double dt = std::clamp(p_.step_m / std::max(speed, p_.slide_min_speed_mps),
                                      1e-4, p_.slide_dt_max_s);
         Vec3 nv = v_ + gt * dt;
-        nv = (nv - n * dot(nv, n)) * std::exp(-p_.slide_friction_per_s * dt);
+        nv = (nv - n * scout::dot(nv, n)) * std::exp(-p_.slide_friction_per_s * dt);
         const Vec3 np = pos_ + nv * dt;
         const auto s = S(t, np, unk);
         if (unk) return Outcome::Unknown;
@@ -305,7 +305,7 @@ private:
         std::set<std::uint64_t> keys;
         const bool sample = width_acc_ + (proj - pos_).norm() >= p_.width_spacing_m;
         if (sample) {
-            const Vec3 flow = unit_or_zero(nv - n * dot(nv, n));
+            const Vec3 flow = unit_or_zero(nv - n * scout::dot(nv, n));
             if (!width(t, proj, n, flow, w, keys)) return Outcome::Unknown;
         }
         width_acc_ = sample ? 0.0 : width_acc_ + (proj - pos_).norm();

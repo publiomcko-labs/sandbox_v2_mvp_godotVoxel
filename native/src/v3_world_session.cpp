@@ -18,6 +18,7 @@
 #include "fluids/r9g_g2d_activation_policy.hpp"
 #include "experimental/r9g_g2d_full_cell_witness.hpp"
 #include "fluids/g20_halo_demand.hpp"
+#include "fluids/scout_rpl_shadow.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -676,6 +677,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("rfc123_frame","snapshot_us","visual_us","frame_us","ticks"), &V3WorldSession::rfc123_frame);
     ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
+    ClassDB::bind_method(D_METHOD("scout_shadow_probe","world"), &V3WorldSession::scout_shadow_probe);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
@@ -1277,6 +1279,57 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["error"]=last_error_;
         return d;
     }
+}
+Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
+    Dictionary d;
+    d["ok"]=false;
+    if(!rpl2_enabled()||!world||!state_->bound_world||
+       state_->bound_world!=world->get_instance_id()){
+        d["error"]="rpl2 not enabled or world not bound";
+        return d;
+    }
+    const auto rev=state_->core->revision();
+    RevisionedVoxelProbe probe(world,rev);
+    const auto rep=sandbox::scout::run_shadow(*state_->rpl,probe,rev);
+    d["ok"]=rep.ok;
+    d["error"]=String::utf8(rep.error.c_str());
+    d["revision"]=static_cast<int64_t>(rep.revision);
+    d["basins"]=static_cast<int64_t>(rep.basins);
+    d["skipped_fixed_head"]=static_cast<int64_t>(rep.skipped_fixed_head);
+    d["mouths_total"]=static_cast<int64_t>(rep.mouths_total);
+    d["mouths_loaded"]=static_cast<int64_t>(rep.mouths_loaded);
+    d["skipped_invalid"]=static_cast<int64_t>(rep.skipped_invalid);
+    d["unresolved_scouts"]=static_cast<int64_t>(rep.unresolved_scouts);
+    d["sdf_queries"]=static_cast<int64_t>(rep.forwarded_queries);
+    d["unknown_answers"]=static_cast<int64_t>(rep.unknown_answers);
+    d["scout_steps"]=static_cast<int64_t>(rep.total_steps);
+    d["elapsed_ms"]=rep.elapsed_ms;
+    Array mouths;
+    for(const auto& m:rep.mouths){
+        Dictionary e;
+        e["id"]=String::utf8(m.id.c_str());
+        e["source"]=String::utf8(m.source.c_str());
+        e["rpl_receiver"]=String::utf8(m.rpl_receiver.c_str());
+        e["scout_receiver"]=String::utf8(m.scout_receiver.c_str());
+        e["scout_state"]=String::utf8(m.scout_state.c_str());
+        e["linked"]=m.linked;
+        e["scout_sink"]=m.scout_sink;
+        e["receiver_match"]=m.receiver_match;
+        e["transit_s"]=m.transit_s;
+        e["length_m"]=m.length_m;
+        e["min_width_m"]=m.min_width_m;
+        e["sill_m"]=m.sill_m;
+        e["sdf_queries"]=static_cast<int64_t>(m.sdf_queries);
+        e["steps"]=static_cast<int64_t>(m.steps);
+        e["rpl_path_points"]=static_cast<int64_t>(m.rpl_path_points);
+        Array pl;
+        for(std::size_t i=0;i<m.polyline.size()&&i<256;++i)
+            pl.push_back(Vector3(m.polyline[i].x,m.polyline[i].y,m.polyline[i].z));
+        e["polyline"]=pl;
+        mouths.push_back(e);
+    }
+    d["mouths"]=mouths;
+    return d;
 }
 PackedFloat32Array V3WorldSession::rpl3_batch_probe(
         WorldBootstrap *world,const PackedVector3Array &points) const {

@@ -49,12 +49,12 @@ jobs:
           ./scripts/bootstrap-windows.ps1
           if($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE){throw 'bootstrap failed'}
           Write-Host ("SCOUT2_DLL_SHA256=" + (Get-FileHash 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll' -Algorithm SHA256).Hash)
-      - name: Replay fixture rev7 (existing test, unchanged)
+      - name: Replay fixture rev7 with read-only scout shadow
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
-          ./scripts/g21-rev7.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json
+          ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,6 +62,6 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: |
-            reports/generated/g21-rev7/**/*.json
-            reports/generated/g21-rev7/**/*.txt
-            !reports/generated/g21-rev7/**/worlds/**
+            reports/generated/scout2-shadow/**/*.json
+            reports/generated/scout2-shadow/**/*.txt
+            !reports/generated/scout2-shadow/**/worlds/**

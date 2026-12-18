@@ -44,6 +44,8 @@ public:
     Dictionary rpl3_surface_cells(const String &owner) const;
     PackedFloat32Array rpl3_batch_probe(
         WorldBootstrap *world,const PackedVector3Array &points) const;
+    // SCOUT2 shadow: read-only replay of RPL basins/openings through the scout graph.
+    Dictionary scout_shadow_probe(WorldBootstrap *world) const;
     bool rpl2_enabled() const;
     bool enable_dfl3(WorldBootstrap *world);
     bool dfl4_enable_domains(bool enabled);

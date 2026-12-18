@@ -38,7 +38,8 @@ inline double outward_norm(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y + v.
 // ones that need a scout). Resolved openings are counted, not loaded; the
 // shadow comparison runs them separately. Invalid openings are skipped, never fatal.
 inline BridgeReport load_rpl(Graph& g, const std::vector<RplBasinIn>& basins,
-                             const std::vector<RplOpeningIn>& openings) {
+                             const std::vector<RplOpeningIn>& openings,
+                             bool include_resolved = false) {
     BridgeReport r;
     std::map<Id, std::function<bool(Vec3)>> tests;
     std::map<Id, Basin> loaded;
@@ -65,7 +66,7 @@ inline BridgeReport load_rpl(Graph& g, const std::vector<RplBasinIn>& basins,
             ++r.skipped_invalid;
             continue;
         }
-        if (o.has_live_receiver) {
+        if (o.has_live_receiver && !include_resolved) {
             ++r.skipped_resolved;
             continue;
         }
