@@ -126,7 +126,11 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
         rep.mouths_loaded = br.mouths;
         rep.skipped_invalid = br.skipped_invalid;
         terrain.bind(&authority, revision);
-        for (std::size_t i = 0; i < max_steps && graph.pending_scouts() > 0; ++i) graph.step(0.05);
+        // pending scouts are created inside step(), so always take the first step.
+        for (std::size_t i = 0; i < max_steps; ++i) {
+            graph.step(0.05);
+            if (graph.pending_scouts() == 0) break;
+        }
         rep.unresolved_scouts = graph.pending_scouts();
         rep.forwarded_queries = terrain.forwarded();
         rep.unknown_answers = terrain.unknown_answers();
