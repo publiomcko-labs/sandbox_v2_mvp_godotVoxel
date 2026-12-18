@@ -503,6 +503,9 @@ public:
         for (const auto& [id, s] : sinks_) a.in_sinks = add_exact(a.in_sinks, s.received);
         return a;
     }
+    // Optional: exact basin-domain membership. Without it the Basin dmin/dmax box is used.
+    using DomainTest = std::function<bool(const Id&, Vec3)>;
+    void set_domain_test(DomainTest f) { domain_test_ = std::move(f); }
     const Basin& basin(const Id& id) const { return basins_.at(id); }
     bool has_basin(const Id& id) const { return basins_.count(id) != 0; }
     const Sink& sink(const Id& id) const { return sinks_.at(id); }
@@ -517,6 +520,7 @@ public:
     double now() const { return now_; }
 
 private:
+    DomainTest domain_test_;
     struct Pending {
         Pending(Scout s, Id src) : scout(std::move(s)), source(std::move(src)) {}
         Scout scout;
@@ -532,6 +536,18 @@ private:
         return false;
     }
     std::optional<Hit> receiver_at(Vec3 p, const Id& exclude) const {
+        if (domain_test_) {
+            // Real-domain membership (e.g. RPL wet-domain certificate) replaces the AABB.
+            for (const auto& [id, s] : sinks_)
+                if (p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y &&
+                    p.z >= s.lo.z && p.z <= s.hi.z)
+                    return Hit{id, true};
+            for (const auto& [id, b] : basins_)
+                if (id != exclude && p.y <= b.surface_y() + params_.receiver_tol_m &&
+                    domain_test_(id, p))
+                    return Hit{id, false};
+            return std::nullopt;
+        }
         for (const auto& [id, s] : sinks_)
             if (p.x >= s.lo.x && p.x <= s.hi.x && p.y >= s.lo.y && p.y <= s.hi.y &&
                 p.z >= s.lo.z && p.z <= s.hi.z)

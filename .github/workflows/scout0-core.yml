@@ -8,6 +8,8 @@ on:
       - 'native/src/fluids/scout_terrain_adapter.hpp'
       - 'native/src/fluids/scout_terrain_fluids.hpp'
       - 'tests/v3/test_scout_terrain_adapter.cpp'
+      - 'native/src/fluids/scout_rpl_bridge.hpp'
+      - 'tests/v3/test_scout_rpl_bridge.cpp'
       - '.github/workflows/scout0-core.yml'
   workflow_dispatch:
 permissions:
@@ -48,6 +50,19 @@ jobs:
             tests/v3/test_scout_terrain_adapter.cpp -o /tmp/scout1-san
           /tmp/scout1-san | tee /tmp/scout1-san.log
           grep -q SCOUT1_ADAPTER_CORE_PASS /tmp/scout1-san.log
+      - name: RPL bridge core (strict) and with ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_rpl_bridge.cpp -o /tmp/scout2-bridge
+          /tmp/scout2-bridge | tee /tmp/scout2.log
+          grep -q SCOUT2_BRIDGE_CORE_PASS /tmp/scout2.log
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_rpl_bridge.cpp -o /tmp/scout2-san
+          /tmp/scout2-san | tee /tmp/scout2-san.log
+          grep -q SCOUT2_BRIDGE_CORE_PASS /tmp/scout2-san.log
   msvc:
     runs-on: windows-2022
     timeout-minutes: 8
@@ -86,3 +101,16 @@ jobs:
           findstr /C:"SCOUT1_ADAPTER_CORE_PASS" scout1.log
           if errorlevel 1 exit /b 1
           echo SCOUT1_MSVC_ADAPTER_PASS
+      - name: RPL bridge core
+        shell: cmd
+        run: |
+          call "%SCOUT0_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /D_CRT_SECURE_NO_WARNINGS /I native\src tests\v3\test_scout_rpl_bridge.cpp /Fe:scout2-bridge.exe
+          if errorlevel 1 exit /b 1
+          scout2-bridge.exe > scout2.log
+          if errorlevel 1 exit /b 1
+          type scout2.log
+          findstr /C:"SCOUT2_BRIDGE_CORE_PASS" scout2.log
+          if errorlevel 1 exit /b 1
+          echo SCOUT2_MSVC_BRIDGE_PASS
