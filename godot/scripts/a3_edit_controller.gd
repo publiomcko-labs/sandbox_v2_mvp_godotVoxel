@@ -14,7 +14,7 @@ var _saving := false
 @onready var status: Label = get_parent().get_node("HUD/Status")
 
 func _ready() -> void:
-    _set_status("A5: G physical swim | F rock | LMB carve/RMB add | Ctrl+S save | Esc")
+    _set_status("G physics/flight | F rock | LMB carve/RMB add | Ctrl+S save | Esc")
 
 func _set_status(message: String) -> void:
     if status:
