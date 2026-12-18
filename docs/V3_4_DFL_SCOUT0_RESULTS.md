@@ -1,0 +1,50 @@
+# V3.4 — SCOUT0: resultados do protótipo isolado
+
+Data: 2026-12-17. Branch exclusiva: `exp/v3-scout-transfer-links` (derivada de `exp/v3-reservoir-parcels` em 48f3ebd). **Estado: PROTOTYPE_LOCAL_PASS / CI_PENDING / NOT_AUTHORIZED_FOR_INTEGRATION.** Sem aceite humano, sem promoção, sem alteração de runtime da RPL, de contrato ou de qualquer branch existente. Especificação: [V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md](V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md).
+
+## Escopo entregue
+- `native/src/fluids/scout_link.hpp` (namespace `sandbox::scout`, C++20, sem SceneTree; reutiliza apenas `Vec3`, `Capacity`, `Litres` e `add_exact` de `rpl0_core.hpp`): explorador de volume zero, bacias donas da massa, bocas, links com fila de trânsito em litros inteiros, invalidação por evento de edição, retomada de UNKNOWN por evento, ledger exato.
+- `tests/v3/test_scout_link.cpp`: 11 grupos de propriedades sobre SDF analítico (caixas e rampas).
+- `.github/workflows/scout0-core.yml`: GCC (+ASan/UBSan) e MSVC `/W4 /WX`, disparado por push neste branch (somente nos três arquivos acima) e por `workflow_dispatch`.
+
+## O que foi verificado localmente
+GCC 13.3 `-O2 -Wall -Wextra -Werror -pedantic`, clang++ com os mesmos flags, e GCC com `-fsanitize=address,undefined -fno-sanitize-recover=all`: todos PASS. O teste `test_rpl0_core.cpp` existente continua compilando e passando (nenhum arquivo da RPL foi tocado). **MSVC não foi executado localmente; Actions ainda não executadas** (o token `gh` do ambiente é inválido, então nenhuma Action foi disparada ou lida a partir daqui).
+
+| Grupo | Propriedade comprovada |
+|---|---|
+| 1 | Queda a partir da boca superior pousa no ponto analítico (±0,3 m), caminho monotonicamente descendente, termina em Pit |
+| 2 | Determinismo bit a bit e independência do orçamento de passos por chamada (budget 7 = ilimitado) |
+| 3 | Entrada em corpo d'água conhecido encerra com receptor/sumidouro corretos |
+| 4 | UNKNOWN pausa sem avançar; retomar reproduz exatamente o caminho completo |
+| 5 | Boca dentro de sólido → `ClosedMouth`, nenhum caminho inventado |
+| 6 | Largura do canal medida: 0,50 m com paredes, ≥5,9 m (teto) em terreno aberto; comprimento ≈ 40,9 m numa rampa de 40 m a 0,2 |
+| 7 | Cascata A→B(poço)→C(poço)→oceano: ledger exato em todo tick, bacias B e C criadas pela certificação, **zero consultas SDF em repouso**, água chega ao oceano |
+| 8 | Com orçamento pequeno o link fica pendente e a água **não é debitada** enquanto o caminho não existe |
+| 9 | Edição sem relação não faz nada (mesmo link, mesmas consultas); edição no caminho: link vai a Draining, litros em voo ainda chegam, novo explorador gera novo link mais curto; edição que fecha a boca: link Closed, nada descartado, `excess` acima da capacidade certificada |
+| 10 | Canal estreito limita a vazão ao seu teto (493 L em 10 s para teto de 49,4 L/s); o largo transfere mais, limitado pelo volume acima da soleira |
+| 11 | Receptor sobe até a soleira da origem: fluxo cessa hidraulicamente, `merge_candidate` sinalizado, equilíbrio em 2,15 m, igual ao valor analítico; nada descartado acima da capacidade |
+
+## Medidas observadas (máquina local, não CI, não comparáveis com GPU/jogo)
+- Queda de 4 m até o poço: 130 consultas SDF, 57 passos.
+- Cascata completa A→B→C→oceano (três caminhos descobertos): **227 consultas SDF e 154 passos de explorador no total**; depois disso, 0 consultas.
+- Rampa de 40,9 m com medição de largura: 1638 consultas (o custo se concentra nas sondas de normal e de largura, ~40 consultas/m). Largura e normal são os candidatos a otimização.
+- Referência de contexto, **sem equivalência de carga**: o G21 registra 42179 consultas num único tick final de movimento da RPL (rev7). Os dois números medem cargas diferentes e não provam ganho; a comparação válida é a do §10 da proposta, na mesma fixture.
+
+## Defeito encontrado e corrigido durante o protótipo
+Com atraso de trânsito, a vazão calculada só pelo nível instantâneo do receptor ignora os litros em voo: a fonte continuava despejando com a carga inicial e o receptor terminou 0,94 m **acima** da fonte (≈940 L de ultrapassagem). Corrigido usando como contrapressão a superfície **comprometida** do receptor (litros dele mais os que estão na fila), `Basin::surface_y_if`. Passou a coincidir com o equilíbrio analítico e o teste 11 verifica que o receptor nunca ultrapassa a fonte em mais de 5 cm. Relevante para a integração: qualquer modelo com fila de trânsito precisa dessa contrapressão.
+
+## Limitações conhecidas (não resolvidas)
+1. **Terreno sintético.** Caixas e rampas com SDF analítico; sem saliências/cavernas reais, sem Voxel Tools, sem LOD. Nada aqui prova comportamento no terreno real nem na fixture rev7; essa comparação com a RPL (§10 da proposta) não foi feita.
+2. **Critério de poço ingênuo.** O explorador declara Pit onde o fundo é plano e ele para. Um piso plano aberto não é um poço; no sistema real a certificação deve decidir se o ponto é fechado ou tem uma borda mais baixa (e então gera nova boca). No protótipo a fábrica de certificação é um stub de teste.
+3. **Bocas não são descobertas.** Elas são fornecidas (a busca incremental de bocas, §7 da proposta, não foi prototipada).
+4. **Merge só é sinalizado**, não executado (a fusão real de dois reservatórios pertence ao G20.3).
+5. **Um único caminho** por boca (linha central); divisões em cristas e espalhamento em lajes não são representados.
+6. **Lei de capacidade do canal e vertedouro são placeholders** (`1000·Cw·b·H^1,5`, profundidade de projeto 0,15 m); precisam de calibração contra a RPL.
+7. Invalidação por edição é O(links × chaves) por evento; sem índice chave→links ainda. Sem persistência de links nem de filas em trânsito. Os scouts pendentes são atendidos em ordem de id, sem justiça entre eles.
+8. A água só sai da fonte até a soleira; escoamento reverso (receptor acima da fonte antes do merge) não é modelado.
+
+## Próximos passos possíveis (nenhum autorizado)
+- Obter o resultado do CI GCC/MSVC deste branch.
+- Comparar o explorador com as trajetórias da RPL na fixture rev7 (receptor, tempo de chegada, consultas).
+- Reduzir o custo de normal/largura e prototipar a fila de prioridade da borda (§7 da proposta).
+- Definir o contrato do critério de poço com a certificação R14.

@@ -1,6 +1,6 @@
 # V3.4 — Proposta: bacias, links de transferência e explorador gravitacional
 
-Data: 2026-12-17. **Estado: PROPOSED / NOT_AUTHORIZED.** Documento de proposta, sem código, sem alteração de contrato, sem promoção. Não substitui RPL3-R14, G21 nem o contrato DFL; só passa a ser norma se o proprietário autorizar explicitamente uma unidade de implementação.
+Data: 2026-12-17. **Estado: PROPOSED / NOT_AUTHORIZED.** Documento de proposta, sem alteração de contrato e sem promoção. Existe um protótipo isolado (`native/src/fluids/scout_link.hpp`, `tests/v3/test_scout_link.cpp`) com resultados em [V3_4_DFL_SCOUT0_RESULTS.md](V3_4_DFL_SCOUT0_RESULTS.md); ele não integra com a RPL. Não substitui RPL3-R14, G21 nem o contrato DFL; só passa a ser norma se o proprietário autorizar explicitamente uma unidade de implementação.
 
 > **Procedência e limites.** Escrito a partir da leitura dos documentos de `exp/v3-reservoir-parcels` (V3_4_FLUID_HISTORY, V3_4_DFL_RPL_PROPOSAL, RPL3_R14_RESULTS, RPL3_R14_G21_PLAN, RPL3_R14_HUMAN_REVIEW) e de uma conversa de projeto com o proprietário. **O código C++ (`rpl0_core.hpp`, `rpl2_basins.hpp` etc.) não foi lido.** Estimativas de custo abaixo são hipóteses a medir, não resultados. Onde este documento afirma o que a RPL "faz", vale o que está nos documentos citados; confirmar no código antes de implementar.
 
