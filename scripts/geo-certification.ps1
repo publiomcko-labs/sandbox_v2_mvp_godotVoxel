@@ -1,0 +1,65 @@
+param(
+    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2')]
+    [string]$Mode = 'quick'
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
+$dir = Join-Path $root "worlds\geo_certifications\$stamp"
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$env:V3_WORLD_ROOT = $dir
+$env:V3_MOD_ROOT = "$root\examples\v3\mods"
+$env:V3_GEOLOGY_PROFILE = 'earth:temperate'
+$env:V3_CAVE_PROFILE = 'karst:natural'
+$env:V3_WORLD_SEED = '20261119'
+$env:V3_CAVE_SPAWN = '34,11,50'
+$env:HYD_EDIT_DIAGNOSTICS = '0'
+$perf = $Mode -in @('performance','GEO5')
+$scenario = $Mode.ToUpperInvariant()
+$runs = if ($perf) { @('off','on') } else { @($scenario) }
+$results = @()
+$metrics = @()
+try {
+    foreach ($run in $runs) {
+        $env:V3_WORLD_ID = "test_$($run.ToLowerInvariant())"
+        $env:HYD_CACHE = if ($run -eq 'off') { '0' } else { '1' }
+        $env:HYD_BENCHMARK = if ($perf) { '1' } else { '0' }
+        $env:HYD_CERTIFICATION = if ($perf) { '' } else { $scenario }
+        $log = Join-Path $dir "$run.log"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $process = Start-Process -FilePath "$root\.tools\godot.exe" -WorkingDirectory $root -ArgumentList @('--path', "`"$root\godot`"", '--rendering-method', 'gl_compatibility', '--log-file', "`"$log`"", 'res://scenes/v3_caves_main.tscn') -PassThru
+        $timeout = if ($perf) { 300 } else { 900 }
+        while (-not $process.WaitForExit(1000)) {
+            if ($timer.Elapsed.TotalSeconds -gt $timeout) {
+                throw "Timeout: $run; Godot PID $($process.Id) left open for inspection"
+            }
+            if ($perf) {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    $metrics += [pscustomobject]@{Cache=$run;Elapsed_s=$timer.Elapsed.TotalSeconds;RAM_MB=$process.WorkingSet64/1MB;Private_MB=$process.PrivateMemorySize64/1MB;CPU_Time_s=$process.TotalProcessorTime.TotalSeconds}
+                }
+            }
+        }
+        $marker = if ($perf) { 'HYD_BENCH_COMPLETE' } else { "HYD_AUTO_SUMMARY scenario=$scenario status=PASS" }
+        $passed = ($process.ExitCode -eq 0) -and (Select-String -Path $log -SimpleMatch $marker -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $log -Pattern 'SCRIPT ERROR|HYD_AUTO_SUMMARY.*status=FAIL' -Quiet))
+        if (-not $perf) {
+            $expected = switch ($scenario) {
+                'QUICK' { 'GEO4B','GEO6A','GEO4A','GEO6B' }
+                'FULL' { 'GEO4B','GEO6A','GEO4A','GEO6B','GEO1','GEO2','GEO3B','GEO3','GEO6B2' }
+                default { $scenario }
+            }
+            foreach ($case in $expected) {
+                if (-not (Select-String -Path $log -SimpleMatch "HYD_AUTO_CASE scenario=$case status=PASS" -Quiet)) { $passed = $false }
+            }
+        }
+        $results += [pscustomobject]@{Run=$run;Passed=$passed;Seconds=$timer.Elapsed.TotalSeconds;Log=$log}
+        Select-String -Path $log -Pattern 'HYD_AUTO_CASE|HYD_AUTO_SUMMARY|HYD_BENCH_COMPLETE|V3_RUNTIME_CLEAN_CLOSE_PASS'
+        if (-not $passed) { throw "Certification failed: $run; $log" }
+        if ($perf -and $run -eq 'off') { Start-Sleep -Seconds 10 }
+    }
+    Write-Host "GEO_CERTIFICATION_PASS mode=$Mode evidence=$dir"
+} finally {
+    if ($results.Count) { $results | Export-Csv (Join-Path $dir 'verdict.csv') -NoTypeInformation }
+    if ($metrics.Count) { $metrics | Export-Csv (Join-Path $dir 'memory_cpu.csv') -NoTypeInformation }
+    foreach ($key in @('HYD_CERTIFICATION','HYD_BENCHMARK','HYD_CACHE','HYD_EDIT_DIAGNOSTICS','V3_WORLD_ROOT','V3_WORLD_ID','V3_MOD_ROOT','V3_GEOLOGY_PROFILE','V3_CAVE_PROFILE','V3_WORLD_SEED','V3_CAVE_SPAWN')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+}

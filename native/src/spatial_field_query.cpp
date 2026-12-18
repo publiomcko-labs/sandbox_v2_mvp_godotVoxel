@@ -9,6 +9,24 @@
 
 namespace godot {
 
+    namespace {
+
+    constexpr int64_t MAX_FIELD_VALUES = 10'000'000;
+    constexpr int64_t MAX_QUERY_POINTS = 10'000'000;
+
+    bool valid_field_size(const Vector3i &size) {
+        if (size.x < 2 || size.y < 2 || size.z < 2) {
+            return false;
+        }
+
+        const int64_t xy =
+            int64_t(size.x) * int64_t(size.y);
+
+        return xy <= MAX_FIELD_VALUES / size.z;
+    }
+
+    }
+
 void SpatialFieldQuery::_bind_methods() {
     ClassDB::bind_method(
         D_METHOD("interpolate_sdf16_grid",
@@ -36,7 +54,17 @@ PackedFloat32Array SpatialFieldQuery::interpolate_sdf16_batch(
     PackedFloat32Array values;
 
     ERR_FAIL_COND_V(
-        size.x < 2 || size.y < 2 || size.z < 2,
+        !valid_field_size(size),
+        values
+    );
+
+    ERR_FAIL_COND_V(
+        points.size() > MAX_QUERY_POINTS,
+        values
+    );
+
+    ERR_FAIL_COND_V(
+        bytes.size() > MAX_FIELD_VALUES * 2,
         values
     );
 
@@ -113,13 +141,30 @@ PackedFloat32Array SpatialFieldQuery::interpolate_sdf16_grid(
         empty
     );
 
-    constexpr int64_t max_points = 10000000;
+        ERR_FAIL_COND_V(
+        !valid_field_size(size),
+        empty
+    );
+
+    ERR_FAIL_COND_V(
+        bytes.size() > MAX_FIELD_VALUES * 2 ||
+        bytes.size() % 2 != 0,
+        empty
+    );
+
+    const int64_t expected_values =
+        int64_t(size.x) * size.y * size.z;
+
+    ERR_FAIL_COND_V(
+        bytes.size() / 2 != expected_values,
+        empty
+    );
 
     const int64_t xy =
         int64_t(grid_size.x) * grid_size.y;
 
     ERR_FAIL_COND_V(
-        xy > max_points / grid_size.z,
+        xy > MAX_QUERY_POINTS / grid_size.z,
         empty
     );
 
@@ -170,7 +215,13 @@ PackedFloat32Array SpatialFieldQuery::interpolate_batch(
     PackedFloat32Array results;
 
     ERR_FAIL_COND_V(
-        size.x < 2 || size.y < 2 || size.z < 2,
+        !valid_field_size(size),
+        results
+    );
+
+    ERR_FAIL_COND_V(
+        values.size() > MAX_FIELD_VALUES ||
+        points.size() > MAX_QUERY_POINTS,
         results
     );
 

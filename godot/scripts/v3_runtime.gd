@@ -5,6 +5,11 @@ signal terrain_edited(bounds: AABB, revision: int, command: int)
 const WORLD_SCENE := preload("res://scenes/main.tscn")
 const EDITOR := preload("res://scripts/v3_edit_controller.gd")
 const TICK_BUDGET := 4
+var _perf_start := Time.get_ticks_usec()
+var _perf_last := Time.get_ticks_usec()
+var _perf_frames := 0
+var _perf_sum_ms := 0.0
+var _perf_max_ms := 0.0
 const GEOMETRY_QUERY := preload(
     "res://scripts/hydraulics/geometry_query.gd"
 )
@@ -24,8 +29,53 @@ var saving := false
 var closing := false
 var last_revision := 0
 var geometry_query := GEOMETRY_QUERY.new()
+const GEOMETRY_DIAGNOSTICS := preload("res://scripts/hydraulics/geometry_diagnostics.gd")
+var geometry_diagnostics := GEOMETRY_DIAGNOSTICS.new()
+var _edit_diagnostics := OS.get_environment("HYD_EDIT_DIAGNOSTICS") == "1"
+const GEOMETRY_BENCHMARK := preload(
+    "res://scripts/hydraulics/geometry_benchmark.gd"
+)
+
+var geometry_benchmark := GEOMETRY_BENCHMARK.new()
+const GEOMETRY_CERTIFICATION := preload(
+    "res://scripts/hydraulics/geometry_certification.gd"
+)
+var geometry_certification := GEOMETRY_CERTIFICATION.new()
 var _last_usec := 0
 var _next_command := 1
+
+func _monitor_geometry_performance(delta: float) -> void:
+    _perf_frames += 1
+
+    var frame_ms := delta * 1000.0
+
+    _perf_sum_ms += frame_ms
+    _perf_max_ms = maxf(_perf_max_ms, frame_ms)
+
+    var now := Time.get_ticks_usec()
+    var elapsed := float(now - _perf_last) / 1000000.0
+
+    if elapsed < 5.0:
+        return
+
+    print("HYD_GEO5 cache=", terrain.cache_generated_blocks,
+        " elapsed_s=", float(now - _perf_start) / 1000000.0,
+        " fps=", float(_perf_frames) / elapsed,
+        " avg_ms=", _perf_sum_ms / maxf(_perf_frames, 1),
+        " max_ms=", _perf_max_ms,
+        " static_ram_mb=", Performance.get_monitor(
+            Performance.MEMORY_STATIC
+        ) / 1048576.0,
+        " video_ram_mb=", Performance.get_monitor(
+            Performance.RENDER_VIDEO_MEM_USED
+        ) / 1048576.0,
+        " position=", player.global_position)
+
+    _perf_last = now
+    _perf_frames = 0
+    _perf_sum_ms = 0.0
+    _perf_max_ms = 0.0
+
 
 func _ready() -> void:
     get_tree().auto_accept_quit = false
@@ -105,7 +155,7 @@ func _ready() -> void:
     var editor := world.get_node("EditController")
     editor.set_script(EDITOR)
     editor.set("coordinator", self)
-    terrain.cache_generated_blocks = true
+    terrain.cache_generated_blocks = OS.get_environment("HYD_CACHE") != "0"
     print("HYD_CACHE enabled=", terrain.cache_generated_blocks)
 
     add_child(world)
@@ -121,6 +171,10 @@ func _ready() -> void:
         _fatal("geometry query initialization failed")
         return
 
+    if not geometry_diagnostics.configure(geometry_query, terrain):
+        _fatal("geometry diagnostics initialization failed")
+        return
+
     terrain_edited.connect(geometry_query.on_terrain_edited)
 
     print("HYD_GEOMETRY_READY revision=", last_revision)
@@ -128,6 +182,12 @@ func _ready() -> void:
     _next_command = int(state.get("last_command")) + 1
     _last_usec = Time.get_ticks_usec()
     running = true
+
+    geometry_benchmark.configure(player, self)
+    geometry_certification.configure(player, self)
+
+    _perf_start = Time.get_ticks_usec()
+    _perf_last = _perf_start
 
     if geology_enabled:
         select_material(0)
@@ -147,16 +207,29 @@ func _set_status(message: String) -> void:
 func _process(_delta: float) -> void:
     if not running or closing:
         return
+
+    geometry_benchmark.update(_delta)
+    geometry_certification.update(_delta)
+    if geometry_benchmark.enabled or geometry_certification.enabled:
+        _monitor_geometry_performance(_delta)
+
     var now := Time.get_ticks_usec()
     var elapsed := maxi(0, now - _last_usec)
     _last_usec = now
+
     if not session.update_interest(player.global_position) or session.advance_ticks(elapsed * 1000, TICK_BUDGET) < 0:
         _fatal("scheduler/interest: " + session.get_last_error())
+
+
 
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if not running or saving or closing:
         return "deferred"
-    var sdf_before: Dictionary = geometry_query.sample(center)
+    var sdf_before: Dictionary = {}
+    var geo_before: Dictionary = {}
+    if _edit_diagnostics:
+        sdf_before = geometry_query.sample(center)
+        geo_before = geometry_diagnostics.certify_edit_region(center)
     var result: String
     if geology_enabled:
         result = session.submit_material(world, _next_command, center, add, radius, selected_material_id())
@@ -174,9 +247,18 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
         # No fluid/tree simulation is claimed or invoked in V3.1.
         terrain_edited.emit(e["bounds"], last_revision, int(e["command"]))
 
-        print("HYD_EDIT position=", center,
-            " before=", sdf_before,
-            " after=", geometry_query.sample(center))
+        if _edit_diagnostics:
+            print("HYD_EDIT position=", center,
+                " before=", sdf_before,
+                " after=", geometry_query.sample(center))
+
+            var geo_after: Dictionary = geometry_diagnostics.certify_edit_region(center)
+
+            print("HYD_GEO1 add=", add,
+                " center=", center,
+                " before=", geo_before,
+                " after=", geo_after)
+
         if not session.ack_terrain_event(last_revision):
             _fatal("terrain event acknowledgement failed")
             return "rejected"
@@ -200,7 +282,7 @@ func _input(event: InputEvent) -> void:
         return
 
     if not closing and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F8:
-        geometry_query.benchmark_native(player.global_position)
+        geometry_diagnostics.certify_field_invalidation(player.global_position)
         get_viewport().set_input_as_handled()
         return
 
