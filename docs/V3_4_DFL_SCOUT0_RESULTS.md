@@ -47,3 +47,21 @@ Com atraso de trânsito, a vazão calculada só pelo nível instantâneo do rece
 - Comparar o explorador com as trajetórias da RPL na fixture rev7 (receptor, tempo de chegada, consultas).
 - Reduzir o custo de normal/largura e prototipar a fila de prioridade da borda (§7 da proposta).
 - Definir o contrato do critério de poço com a certificação R14.
+
+## SCOUT1 fase 1: adaptador de terreno (2026-12-18)
+
+Estado: **ADAPTER_CORE_CI_PASS, sem Godot, sem Voxel Tools, sem terreno real.** CI run 50270211552 (commit 6803050): GCC estrito, GCC com ASan/UBSan e MSVC `/W4 /WX` PASS.
+
+Entregue:
+- `native/src/fluids/scout_terrain_adapter.hpp`: `BasicAuthorityTerrain<Authority, Point>`, template sobre qualquer autoridade com `bool sample(Point, uint64_t revision, double&)`. `false`, revisão diferente, entrada não finita e saída não finita viram UNKNOWN, nunca ar. Sem vínculo (`unbind`) tudo é UNKNOWN. O `TerrainView` devolvido continua válido entre `bind()` sucessivos (o probe real vive um tick).
+- `native/src/fluids/scout_terrain_fluids.hpp`: alias `AuthorityTerrain` sobre o `sandbox::fluids::SdfAuthority` real (`dfl3_flow.hpp`); incluir só do lado Godot. Compilado contra o header real num teste descartável (compila; o `dfl3_flow.hpp` emite um aviso antigo `range-loop-construct` no GCC 13.3 que impede `-Werror` nele, por isso o adaptador testado não o inclui).
+- Chaves de bloco e `tile_keys_for_edit` espelham o `RevisionedVoxelProbe` (`kTile=8`, tile lido com 1 voxel de borda, interpolação trilinear). Uma edição em voxel `v` afeta amostras com `floor(p)` em `[v-1, v]`; a margem padrão de 1 voxel cobre isso.
+- `tests/v3/test_scout_terrain_adapter.cpp`: contrato UNKNOWN/revisão/NaN, unicidade e sinal das chaves, chaves de edição com vizinho pela borda, caminho idêntico via adaptador e via vista direta, detecção de edição, e `Graph` que pausa sem débito em UNKNOWN e em revisão defasada e retoma por evento. Teste de mutação manual: 6 mutantes do adaptador (margem 0, aceitar NaN, ignorar revisão, aceitar entrada não finita, piso errado em negativos, UNKNOWN como ar) foram todos detectados.
+
+Não verificado / premissas:
+1. Nada foi lido do Voxel Tools real. A borda de 1 voxel e `kTile=8` vêm da leitura de `v3_world_session.cpp`, não de uma edição real medida.
+2. Sinal do SDF (negativo = sólido) é inferido do código de edição do projeto (`old>=0` virando `<0` ao adicionar), igual ao protótipo.
+3. As chaves dos blocos tocados guardam pontos do caminho e das paredes laterais, não todos os pontos intermediários das sondas de largura; uma edição entre a parede e o caminho pode escapar da invalidação em casos extremos (a margem de 1 voxel mitiga, não elimina).
+4. A pergunta de receptor do `Graph` ainda usa caixas alinhadas aos eixos, não os domínios molhados certificados da RPL. Isso é trabalho da fase 2.
+
+Fase 2 (não iniciada): converter bacias e bocas da RPL (`rpl2_basins.hpp`: `Basin`, `G21PrismBox`, geometria de boca com `throat`/`sill_m`) para `Basin`/`Mouth` do SCOUT, trocar `receiver_at` por consulta ao domínio real, e comparar em modo sombra (sem alterar o runtime da RPL) receptor, tempo de chegada e consultas na fixture rev7. Exige expor o estado via `V3WorldSession` e recompilar a extensão nativa no runner.
