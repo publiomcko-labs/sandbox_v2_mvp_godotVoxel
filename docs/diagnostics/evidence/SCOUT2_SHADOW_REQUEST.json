@@ -1,1 +1,1 @@
-{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v1","note":"native shim scout_shadow_probe plus rpl3_scout_shadow.gd; RPL runtime unmodified"}
+{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v2","note":"retry after Windows macro collision fix (small/large)"}
