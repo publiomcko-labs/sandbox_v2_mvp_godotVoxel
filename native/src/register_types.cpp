@@ -1,5 +1,6 @@
 #include "world_bootstrap.hpp"
 #include "v3_world_session.hpp"
+#include "spatial_field_query.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
@@ -10,6 +11,7 @@ static void initialize_sandbox(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
         GDREGISTER_CLASS(WorldBootstrap);
         GDREGISTER_CLASS(V3WorldSession);
+        GDREGISTER_CLASS(SpatialFieldQuery);
     }
 }
 

@@ -5,6 +5,9 @@ signal terrain_edited(bounds: AABB, revision: int, command: int)
 const WORLD_SCENE := preload("res://scenes/main.tscn")
 const EDITOR := preload("res://scripts/v3_edit_controller.gd")
 const TICK_BUDGET := 4
+const GEOMETRY_QUERY := preload(
+    "res://scripts/hydraulics/geometry_query.gd"
+)
 @export var geology_enabled := false
 @export var caves_enabled := false
 var cave_config: Dictionary = {}
@@ -20,6 +23,7 @@ var running := false
 var saving := false
 var closing := false
 var last_revision := 0
+var geometry_query := GEOMETRY_QUERY.new()
 var _last_usec := 0
 var _next_command := 1
 
@@ -101,17 +105,33 @@ func _ready() -> void:
     var editor := world.get_node("EditController")
     editor.set_script(EDITOR)
     editor.set("coordinator", self)
+    terrain.cache_generated_blocks = true
+    print("HYD_CACHE enabled=", terrain.cache_generated_blocks)
+
     add_child(world)
+
     if not bool(terrain.get("graph_ready")) or not session.bind_world(world):
         _fatal("world bind: " + session.get_last_error())
         return
+
     var state := session.get_state()
     last_revision = int(state.get("terrain_revision"))
+
+    if not geometry_query.configure(terrain, last_revision):
+        _fatal("geometry query initialization failed")
+        return
+
+    terrain_edited.connect(geometry_query.on_terrain_edited)
+
+    print("HYD_GEOMETRY_READY revision=", last_revision)
+
     _next_command = int(state.get("last_command")) + 1
     _last_usec = Time.get_ticks_usec()
     running = true
+
     if geology_enabled:
         select_material(0)
+
     print("V3_RUNTIME_READY path=", path, " ids=", session.get_content_ids(), " state=", state)
 
 func _fatal(reason: String) -> void:
@@ -136,6 +156,7 @@ func _process(_delta: float) -> void:
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     if not running or saving or closing:
         return "deferred"
+    var sdf_before: Dictionary = geometry_query.sample(center)
     var result: String
     if geology_enabled:
         result = session.submit_material(world, _next_command, center, add, radius, selected_material_id())
@@ -152,6 +173,10 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
         # Synchronous notification contract for later engine-owned systems.
         # No fluid/tree simulation is claimed or invoked in V3.1.
         terrain_edited.emit(e["bounds"], last_revision, int(e["command"]))
+
+        print("HYD_EDIT position=", center,
+            " before=", sdf_before,
+            " after=", geometry_query.sample(center))
         if not session.ack_terrain_event(last_revision):
             _fatal("terrain event acknowledgement failed")
             return "rejected"
@@ -173,6 +198,12 @@ func select_material(slot: int) -> bool:
 func _input(event: InputEvent) -> void:
     if not running:
         return
+
+    if not closing and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F8:
+        geometry_query.benchmark_native(player.global_position)
+        get_viewport().set_input_as_handled()
+        return
+
     if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S and event.ctrl_pressed:
         get_viewport().set_input_as_handled()
         request_flush()

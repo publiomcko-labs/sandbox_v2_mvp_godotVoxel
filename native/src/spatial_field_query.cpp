@@ -1,0 +1,258 @@
+#include "spatial_field_query.hpp"
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/error_macros.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace godot {
+
+void SpatialFieldQuery::_bind_methods() {
+    ClassDB::bind_method(
+        D_METHOD("interpolate_sdf16_grid",
+                 "bytes", "size", "grid_size",
+                 "origin", "step"),
+        &SpatialFieldQuery::interpolate_sdf16_grid
+    );
+    ClassDB::bind_method(
+        D_METHOD("interpolate_sdf16_batch",
+                 "bytes", "size", "points"),
+        &SpatialFieldQuery::interpolate_sdf16_batch
+    );
+    ClassDB::bind_method(
+        D_METHOD("interpolate_batch",
+                 "values", "size", "points"),
+        &SpatialFieldQuery::interpolate_batch
+    );
+}
+
+PackedFloat32Array SpatialFieldQuery::interpolate_sdf16_batch(
+    const PackedByteArray &bytes,
+    const Vector3i &size,
+    const PackedVector3Array &points
+) const {
+    PackedFloat32Array values;
+
+    ERR_FAIL_COND_V(
+        size.x < 2 || size.y < 2 || size.z < 2,
+        values
+    );
+
+    const int64_t stride_z =
+        int64_t(size.x) * size.y;
+
+    ERR_FAIL_COND_V(
+        bytes.size() % 2 != 0,
+        values
+    );
+
+    const int64_t count = bytes.size() / 2;
+
+    ERR_FAIL_COND_V(
+        count % stride_z != 0 ||
+        count / stride_z != size.z,
+        values
+    );
+
+    ERR_FAIL_COND_V(
+        values.resize(count) != OK,
+        PackedFloat32Array()
+    );
+
+    const uint8_t *raw = bytes.ptr();
+    float *decoded = values.ptrw();
+
+    constexpr float scale = 1.0f / 0.002f;
+
+    for (int64_t i = 0; i < count; ++i) {
+        const uint32_t bits =
+            uint32_t(raw[i * 2]) |
+            (uint32_t(raw[i * 2 + 1]) << 8);
+
+        const int32_t signed_value =
+            bits >= 32768u
+            ? int32_t(bits) - 65536
+            : int32_t(bits);
+
+        const float normalized =
+            float(signed_value) / 32767.0f;
+
+        decoded[i] =
+            (normalized < -1.0f ? -1.0f : normalized)
+            * scale;
+    }
+
+    return interpolate_batch(values, size, points);
+}
+
+PackedFloat32Array SpatialFieldQuery::interpolate_sdf16_grid(
+    const PackedByteArray &bytes,
+    const Vector3i &size,
+    const Vector3i &grid_size,
+    const Vector3 &origin,
+    const Vector3 &step
+) const {
+    PackedFloat32Array empty;
+
+    ERR_FAIL_COND_V(
+        grid_size.x <= 0 ||
+        grid_size.y <= 0 ||
+        grid_size.z <= 0,
+        empty
+    );
+
+    ERR_FAIL_COND_V(
+        !std::isfinite(origin.x) ||
+        !std::isfinite(origin.y) ||
+        !std::isfinite(origin.z) ||
+        !std::isfinite(step.x) ||
+        !std::isfinite(step.y) ||
+        !std::isfinite(step.z),
+        empty
+    );
+
+    constexpr int64_t max_points = 10000000;
+
+    const int64_t xy =
+        int64_t(grid_size.x) * grid_size.y;
+
+    ERR_FAIL_COND_V(
+        xy > max_points / grid_size.z,
+        empty
+    );
+
+    const int64_t count = xy * grid_size.z;
+
+    PackedVector3Array points;
+
+    ERR_FAIL_COND_V(
+        points.resize(count) != OK,
+        empty
+    );
+
+    Vector3 *positions = points.ptrw();
+
+    int64_t n = 0;
+
+    for (int x = 0; x < grid_size.x; ++x) {
+        for (int y = 0; y < grid_size.y; ++y) {
+            for (int z = 0; z < grid_size.z; ++z) {
+                positions[n++] = Vector3(
+                    origin.x + x * step.x,
+                    origin.y + y * step.y,
+                    origin.z + z * step.z
+                );
+            }
+        }
+    }
+
+    return interpolate_sdf16_batch(
+        bytes,
+        size,
+        points
+    );
+}
+
+
+static inline float interpolate(
+    float a, float b, float t
+) {
+    return a + (b - a) * t;
+}
+
+PackedFloat32Array SpatialFieldQuery::interpolate_batch(
+    const PackedFloat32Array &values,
+    const Vector3i &size,
+    const PackedVector3Array &points
+) const {
+    PackedFloat32Array results;
+
+    ERR_FAIL_COND_V(
+        size.x < 2 || size.y < 2 || size.z < 2,
+        results
+    );
+
+    const int64_t stride_x = size.y;
+    const int64_t stride_z =
+        int64_t(size.x) * size.y;
+
+    ERR_FAIL_COND_V(
+        values.size() % stride_z != 0 ||
+        values.size() / stride_z != size.z,
+        results
+    );
+
+    ERR_FAIL_COND_V(
+        results.resize(points.size()) != OK,
+        PackedFloat32Array()
+    );
+
+    const float *data = values.ptr();
+    const Vector3 *positions = points.ptr();
+    float *output = results.ptrw();
+
+    const float unknown =
+        std::numeric_limits<float>::quiet_NaN();
+
+    for (int64_t n = 0; n < points.size(); ++n) {
+        const Vector3 &p = positions[n];
+
+        if (!std::isfinite(p.x) ||
+            !std::isfinite(p.y) ||
+            !std::isfinite(p.z) ||
+            p.x < 0 || p.y < 0 || p.z < 0 ||
+            p.x >= size.x - 1 ||
+            p.y >= size.y - 1 ||
+            p.z >= size.z - 1) {
+            output[n] = unknown;
+            continue;
+        }
+
+        const int64_t x = static_cast<int64_t>(p.x);
+        const int64_t y = static_cast<int64_t>(p.y);
+        const int64_t z = static_cast<int64_t>(p.z);
+
+        const float fx = float(p.x - x);
+        const float fy = float(p.y - y);
+        const float fz = float(p.z - z);
+
+        const int64_t i =
+            z * stride_z + x * stride_x + y;
+
+        const float a = interpolate(
+            data[i],
+            data[i + stride_x],
+            fx
+        );
+
+        const float b = interpolate(
+            data[i + 1],
+            data[i + stride_x + 1],
+            fx
+        );
+
+        const float d = interpolate(
+            data[i + stride_z],
+            data[i + stride_z + stride_x],
+            fx
+        );
+
+        const float e = interpolate(
+            data[i + stride_z + 1],
+            data[i + stride_z + stride_x + 1],
+            fx
+        );
+
+        output[n] = interpolate(
+            interpolate(a, b, fy),
+            interpolate(d, e, fy),
+            fz
+        );
+    }
+
+    return results;
+}
+
+}
