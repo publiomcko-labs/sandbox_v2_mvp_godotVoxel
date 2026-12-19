@@ -11,7 +11,7 @@
 
 ## Estado vigente (2026-12-19)
 
-GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. SCOUT-3A–D: sete focais PASS informados pelo proprietário. SCOUT-3E PASS 36/36 MSVC. SCOUT-4A–D PASS focal informado pelo proprietário. Próxima ação: SCOUT-4E, certificação agregada de 40 casos. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
+GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. SCOUT-3A–D: sete focais PASS informados pelo proprietário. SCOUT-3E PASS 36/36 MSVC. SCOUT-4A–D PASS focal informado pelo proprietário. SCOUT-4E PASS 40/40 MSVC. Próxima ação: SCOUT-5, integração e correção das pendências operacionais. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
 
 ## Objetivo
 
@@ -280,3 +280,7 @@ PASS 36/36 compiler=cl.exe conforme saída fornecida pelo proprietário. Evidên
 
 ## SCOUT-4A–D — fechamento focal
 Scheduler, resume, budget e dispatch aprovados individualmente pelo proprietário em MSVC. SCOUT-4E: scripts/scout4-certification.ps1, mínimo 40 testes. Limitações: dispatcher sequencial com callback sintético; orçamento de memória declarativo, sem identidade de reserva nem integração ao dispatcher; limite de 2 ms cooperativo, não medição real; suspensão pode exceder limite de pendentes quando fila cheia; retomada exige dependências seladas, descoberta incompleta reinicia; API de retomada booleana ainda acessível; eventos externos devem ser serializados pelo proprietário do dispatcher. Não declarar limites globais certificados. Resolver estes pontos na integração SCOUT-5 antes de certificar SCOUT-6. Nenhuma alteração de massa ou LINKS autorizada.
+
+
+## SCOUT-4E — fechamento sintético
+PASS 40/40 compiler=cl.exe conforme saída do proprietário, worlds/scout_certifications/20261219_172805_232. Logs locais não autenticados remotamente; GCC não executado. Próxima etapa SCOUT-5: integrar controlador, GEO, DOM, dependências e orçamento; corrigir excesso de pendentes na suspensão, identidade de reservas, bypass booleano e compartilhamento efetivo de recursos antes de certificação final. Preservar mod-first, massa zero e ausência de autoridade de transporte. Não antecipar LINKS.
