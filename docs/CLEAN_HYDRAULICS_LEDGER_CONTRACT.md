@@ -22,3 +22,6 @@ Não alterar DLL, baseline seco ou DOM certificada. Não implementar SCOUT, LINK
 
 ## Esclarecimento obrigatório do proprietário
 O núcleo de baixo nível conhece somente fluidos genéricos e identificadores de material; água não é tipo privilegiado nem constante do runtime. Água, óleo, lava e propriedades físicas são definidos pela camada de mods. Nenhuma mistura ou conversão implícita. LEDGER-1 PASS confirmado pelo proprietário; limites iniciais 65536 contas simultâneas e 256 materiais históricos, acumuladores verificados. Próxima etapa LEDGER-2.
+
+## LEDGER-5 — resultados informados pelo proprietário
+MSVC consolidado 9/9 PASS, execução 20261219_144754_029, GCC indisponível no executor. 3D 65536 ciclos e 4C 2048 ciclos aprovados. Benchmark 5B 94000 operações PASS: média/P99/máximo em us: reserva 0.338887/0.4/119.6; despacho 1.03237/1.6/199; entrega 0.975117/1.5/148.3; redistribuição 1.20547/1.4/102.8. Sem otimização adicional agora. Limitações: dois domínios, monothread, histórico finito sem reciclagem, idempotência de entradas/saídas externas ainda não implementada, validade geométrica booleana sem tokens reais, capacidade por material sem arbitragem física multimaterial, persistência e orçamento integrado pendentes. GCC permanece gate não executado; não afirmar certificação dual. Evidências locais aguardam publicação e checkpoint.
