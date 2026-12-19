@@ -4,8 +4,9 @@
 #include "scout_slide_step.hpp"
 #include "scout_support_world.hpp"
 #include "scout_planar_support.hpp"
+#include "scout_transition.hpp"
 namespace sandbox::clean_hydraulics {
-enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved, Supported };
+enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved, Supported, RestCandidate };
 class ScoutController {
     ScoutMotion motion_;
     double gravity_,step_,limit_,length_=0;
@@ -155,6 +156,21 @@ public:
         catch(const std::invalid_argument&){return false;}
         slide_start_=motion_;slide_dt_=dt;length_+=charge;++steps_;
         state_=ScoutControllerState::Running;return true;
+    }
+    template<class Provider> ScoutControllerState evaluate_support(Provider&& get,double rest_speed,double rest_acceleration,
+        std::uint64_t revision,std::uint64_t generation){
+        if(revision!=revision_||generation!=generation_||state_==ScoutControllerState::Stale)
+            return state_=ScoutControllerState::Stale;
+        if(state_!=ScoutControllerState::Supported)return state_;
+        const auto support=scout_support_world(get,motion_.position,slide_reach_,revision_);
+        const auto transition=scout_transition(motion_,support,gravity_,rest_speed,rest_acceleration);
+        switch(transition.state){
+        case ScoutTransition::PendingUnknown:return state_=ScoutControllerState::PendingUnknown;
+        case ScoutTransition::BallisticCandidate:return state_=ScoutControllerState::Running;
+        case ScoutTransition::RestCandidate:return state_=ScoutControllerState::RestCandidate;
+        case ScoutTransition::SlideCandidate:return state_;
+        default:return state_=ScoutControllerState::ContactUnresolved;
+        }
     }
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
