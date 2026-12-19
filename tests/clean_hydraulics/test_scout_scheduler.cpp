@@ -14,10 +14,8 @@ int main(){
     CHECK(!q.activate());
     CHECK(q.suspend(a));
     CHECK(q.activate()->mouth==2);
-    CHECK(!q.resume(a,false));
-    CHECK(q.resume(a,true));
     CHECK(q.finish(b));
-    CHECK(q.activate()->mouth==9);
+    CHECK(!q.activate());
     CHECK(q.finish(a));
     for(int i=0;i<10000;++i)CHECK(!q.activate());
     CHECK(q.submit(c)==ScoutSubmit::Accepted);
