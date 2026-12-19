@@ -89,7 +89,7 @@ public:
                 // Discovery is not sealed: retire this attempt and restart on
                 // availability event rather than resume an unauthenticated prefix.
                 deps_.invalidate(rev);destination_terminal_=true;finished_=true;
-                state_=ScoutControllerState::PendingUnknown;return ScoutWork::Complete;
+                state_=ScoutControllerState::PendingUnknown;return ScoutWork::Retry;
             }
             if(status==ScoutArbitrationState::Clear){arbitration_.reset();return ScoutWork::Continue;}
             destination_terminal_=true;finished_=true;
@@ -102,6 +102,7 @@ public:
         const auto work=advance(get,rev,gen);
         if(work==ScoutWork::Continue&&!approximate_&&controller_.committed_arc())
             arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
+        if(work==ScoutWork::Complete&&state_==ScoutControllerState::PendingUnknown)return ScoutWork::Retry;
         return work;
     }
     // A waiting discovery must be replaced by a fresh job on availability.
