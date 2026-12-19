@@ -28,6 +28,6 @@ int main(){
     ScoutJob waiting(r);work=ScoutWork::Continue;
     for(int i=0;i<10000&&work==ScoutWork::Continue;++i)
         work=waiting.advance_destination(get,dom,level,9,sinks,7,1,11);
-    CHECK(work==ScoutWork::Complete&&waiting.state()==ScoutControllerState::PendingUnknown&&!waiting.sealed());
+    CHECK(work==ScoutWork::Retry&&waiting.state()==ScoutControllerState::PendingUnknown&&!waiting.sealed());
     std::cout<<"SCOUT_JOB_DESTINATION PASS"<<std::endl;
 }
