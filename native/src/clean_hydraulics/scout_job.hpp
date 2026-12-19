@@ -11,6 +11,8 @@ class ScoutJob {
     ScoutDependencies deps_;
     ScoutControllerState state_=ScoutControllerState::Running;
     bool sealed_=false;
+    bool recovery_=false;
+    bool approximate_=false;
     static ScoutMotion initial(const ScoutRequest& r){
         if(!r.valid())throw std::invalid_argument("scout job request");
         ScoutMotion m;
@@ -21,17 +23,32 @@ class ScoutJob {
         return m;
     }
 public:
-    explicit ScoutJob(ScoutRequest r):request_(r),
+    explicit ScoutJob(ScoutRequest r,bool recovery=false):request_(r),
         controller_(initial(r),r.params.gravity,r.params.step_m,r.params.max_length_m,
-            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots){}
+            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery){}
     template<class Provider> ScoutWork advance(Provider& get,std::uint64_t rev,std::uint64_t gen){
         if(rev!=request_.revision||gen!=request_.generation){
             deps_.invalidate(rev);state_=ScoutControllerState::Stale;return ScoutWork::Complete;
         }
-        if(state_!=ScoutControllerState::Running)return ScoutWork::Complete;
+        if(sealed_)return ScoutWork::Complete;
         auto read=deps_.recording(get);
-        state_=controller_.advance(read,rev,gen,1);
-        if(state_==ScoutControllerState::Running)return ScoutWork::Continue;
+        if(state_==ScoutControllerState::Running){
+            state_=controller_.advance(read,rev,gen,1);
+            if(state_==ScoutControllerState::Running)return ScoutWork::Continue;
+            if(recovery_&&(state_==ScoutControllerState::ContactUnresolved||state_==ScoutControllerState::SlideObserved))return ScoutWork::Continue;
+        }else if(recovery_&&state_==ScoutControllerState::ContactUnresolved&&!approximate_){
+            if(controller_.begin_slide(read,request_.params.impact_retention,request_.params.friction,0.1,0.25,rev,gen)){
+                approximate_=true;state_=ScoutControllerState::Running;return ScoutWork::Continue;
+            }
+        }else if(recovery_&&state_==ScoutControllerState::SlideObserved){
+            if(controller_.confirm_slide(read,rev,gen)){
+                state_=ScoutControllerState::Supported;return ScoutWork::Continue;
+            }
+        }else if(recovery_&&state_==ScoutControllerState::Supported){
+            state_=controller_.evaluate_support(read,0.01,0.01,rev,gen);
+            if(state_==ScoutControllerState::Running)return ScoutWork::Continue;
+            // Do not extend approximate contact recovery into a certified path.
+        }else return ScoutWork::Complete;
         if(state_!=ScoutControllerState::PendingUnknown&&state_!=ScoutControllerState::Stale)
             sealed_=deps_.seal();
         return ScoutWork::Complete;
@@ -40,6 +57,7 @@ public:
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
     bool sealed()const{return sealed_;}
+    bool approximate()const{return approximate_;}
     const ScoutMotion& motion()const{return controller_.motion();}
 };
 }
