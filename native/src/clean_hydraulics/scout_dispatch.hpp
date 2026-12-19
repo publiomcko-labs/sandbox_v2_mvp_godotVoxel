@@ -44,7 +44,7 @@ public:
             const auto result=work(*current_);++done;
             if(result==ScoutWork::Suspend){queue_.suspend(*current_);current_.reset();release();}
             else if(result==ScoutWork::Retry){
-                if(!retry_||!retry_->park(*current_,retry_epoch_,retry_reservation_))++retry_rejected_;
+                if(!retry_||!retry_->park_auto(*current_,retry_epoch_,retry_reservation_))++retry_rejected_;
                 queue_.finish(*current_);current_.reset();release();
             }
             else if(result==ScoutWork::Complete){queue_.finish(*current_);current_.reset();release();}
