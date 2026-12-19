@@ -11,7 +11,7 @@
 
 ## Estado vigente (2026-12-19)
 
-GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 até 2F13 aprovadas por feedback local MSVC. Próxima ação: SCOUT-2F14 certificação consolidada; após aprovação, SCOUT-3. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
+GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. Próxima ação: SCOUT-3A. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
 
 ## Objetivo
 
@@ -264,3 +264,7 @@ Checkpoint `ba06f4ad0b20315e002cbd3e384c2eafad995a1c`, tag `checkpoint/v3-clean-
 
 ## SCOUT-2 — pré-fechamento 2F14
 SCOUT-1 e 2A–2F13 aprovadas por feedback local, sem recibos agregados ainda. Controlador balístico, primeiro impacto restrito, resposta tangencial, deslizamento certificado em plano dentro de uma raiz, repouso candidato e transição FreeBelow. Desprendimento testado na função de transição, não em trajetória integrada sobre borda real. Recuperação usa âncora livre anterior ao impacto, aproximação conservadora; não representa contato exato. Geometrias fora do escopo permanecem inconclusivas. Dependências completas e revalidação ficam em SCOUT-3/4, adaptador real e cobertura de terreno em SCOUT-5. Sem massa, links, DLL ou transporte. Executor scripts/scout2-certification.ps1 pendente de execução local; não declarar fechamento certificado antes do veredito. Próxima fase após PASS: SCOUT-3 conforme contrato.
+
+
+## SCOUT-2F14 R1 — fechamento sintético
+PASS 29/29 compiler=cl.exe conforme saída local fornecida pelo proprietário. Executor corrigido em 03ea8e40de6a28556b30a2abe830deb7ff18f215 para stderr nativo. Evidências locais worlds/scout_certifications/20261219_153637_044; recibos e logs ainda não publicados, GCC não executado. Preservar limitações do pré-fechamento: recuperação aproximada a partir de âncora livre, suporte planar intrarraiz, desprendimento sem trajetória integrada completa. Não há autorização de transporte nem integração ativa. Próxima ação SCOUT-3A: receptor/domínio certificado, exclusão da origem e primeiro encontro ao longo do caminho; depois 3B sumidouro explícito, 3C seção conservadora, 3D dependências completas, 3E consolidação. Não repetir SCOUT-2 sem alteração de dependência.
