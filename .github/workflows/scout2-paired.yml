@@ -47,6 +47,7 @@ jobs:
           ./scripts/bootstrap-windows.ps1
           if($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE){throw 'bootstrap failed'}
       - name: Paired rev7, 3 rounds, baseline then shadow each round
+        if: ${{ contains(github.event.head_commit.message, '[paired7]') }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -66,6 +67,14 @@ jobs:
               Start-Sleep -Seconds 5
             }
           }
+      - name: Replay fixture rev36 with read-only scout shadow
+        if: ${{ contains(github.event.head_commit.message, '[rev36]') }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          ./scripts/scout2-shadow-rev36.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261202_rev36_edits.json
       - name: Diagnose rev37 causal-progress gate (read-only)
         if: ${{ false }}
         continue-on-error: true
