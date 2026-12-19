@@ -55,6 +55,13 @@ jobs:
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
           ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json
+      - name: Replay fixture rev21 with read-only scout shadow
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          ./scripts/scout2-shadow-rev21.ps1 -Mode g204_on -Fixture docs/fixtures/rpl3_human_20261203_rev21_edits.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -64,4 +71,5 @@ jobs:
           path: |
             reports/generated/scout2-shadow/**/*.json
             reports/generated/scout2-shadow/**/*.txt
+            reports/generated/scout2-shadow-rev21/**/*.json
             !reports/generated/scout2-shadow/**/worlds/**
