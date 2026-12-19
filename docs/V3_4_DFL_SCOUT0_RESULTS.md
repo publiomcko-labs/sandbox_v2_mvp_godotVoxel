@@ -152,3 +152,17 @@ Bocas (valores do final do replay): `basin:99:overflow:0` e `:1` têm `downstrea
 **Observável do RPL (último truth, mesma amostra).** `basin:43` transportou 26379 L; `basin:98` recebeu 87438 L no total, vindo de `basin:99` (53938 + 117 L transportados) e do restante; os parcels em trânsito da boca 43 (20 parcels, 940 L) estão em média em (99,0; −0,47; 46,8) com y mínimo −1,63, descendo na direção de `basin:98` (centro (114,1; −1,92; 50,9)), o mesmo padrão do rev7. Não consegui fechar o balanço exato por bacia, porque `basin:98` também recebe parcels de outras origens (lago), então a conta de litros não prova sozinha que a 43 vai para a 98.
 
 **Leitura.** No rev37 há 3 de 3 receptores concordando onde o RPL informa o dono, e 1 caso (43→98) consistente com o movimento observado mas sem confirmação formal. É evidência a favor do scout, em um fixture que não passa o próprio portão causal do projeto, com 2 amostras.
+
+## SCOUT2: teste pareado do rev7 e diagnóstico do portão do rev37 (runs 50500326288 e 50502790769)
+
+**Pareado do rev7 (3 rodadas, baseline original `g21-rev7.ps1` vs `scout2-shadow.ps1`, mesma build, mesmo runner).**
+
+| Rodada | Baseline (L móveis / ticks) | Com sombra (L móveis / ticks) |
+|---|---|---|
+| 1 | 1870 / 5218 | 1870 / 5218 |
+| 2 | 1870 / 5218 | 1870 / 5218 |
+| 3 | 1851 / 5217 | 1851 / 5217 |
+
+Em todas as rodadas, o par é idêntico (owners=2, blocked100=0). O rev7 varia entre rodadas (1851 ou 1870), mas a sombra não deslocou nenhum resultado dentro do par. Cada execução levou 276 s, com e sem sombra. Isso sustenta, para o rev7 e três pares, que a sonda não interfere; não prova ausência de interferência em outros fixtures nem em outras cargas. (Numa tentativa anterior, o baseline estourou o timeout do script, `RPL2_GPU_TIMEOUT`, sem relação com a sombra; a causa não foi investigada.)
+
+**Portão do rev37 (`G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN`), diagnóstico só de leitura (`rpl3_diag_rev37.gd`).** O único dono avaliado, `rpl:basin:98`, está limpo (`clean`), sem blockers, `growth=true`, `dirty=false`, sem limite estrutural, `internal_return=0`, `false_sill=0`. O que reprova é `load_at_least_prior=false`: carga de fonte emitida 193169 L contra o piso histórico 193276 L (falta 107 L, 0,055%). Também `historical_numeric_gate=false` (picos: nodes 18221 < 32768, pages 0). O piso é uma constante histórica fixa; o total emitido depende do tempo de parede da máquina. Isso explica a falha com e sem a sombra. Não alterei o portão nem recomendo relaxá-lo sem decisão humana.
