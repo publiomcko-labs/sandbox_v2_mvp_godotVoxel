@@ -9,6 +9,8 @@ namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved, Supported, RestCandidate };
 class ScoutController {
     ScoutMotion motion_;
+    struct Arc { ScoutMotion start; double duration; };
+    std::optional<Arc> committed_arc_;
     double gravity_,step_,limit_,length_=0;
     std::uint64_t revision_,generation_;
     std::size_t max_steps_,steps_=0;
@@ -34,6 +36,7 @@ public:
     }
     template<class Provider> ScoutControllerState advance(Provider&& get,std::uint64_t revision,
         std::uint64_t generation,std::size_t budget){
+        committed_arc_.reset();
         if(revision!=revision_||generation!=generation_||state_==ScoutControllerState::Stale)
             return state_=ScoutControllerState::Stale;
         if(state_!=ScoutControllerState::Running)return state_;
@@ -89,6 +92,7 @@ public:
             }
             const auto next=pending_->result();
             if(!next)return state_=ScoutControllerState::ContactUnresolved;
+            committed_arc_=Arc{motion_,pending_->duration()};
             motion_=*next;
             // Charge the conservative arc-length bound, not the chord.
             length_+=step_;++steps_;pending_.reset();
@@ -172,6 +176,8 @@ public:
         default:return state_=ScoutControllerState::ContactUnresolved;
         }
     }
+    ScoutControllerState state()const{return state_;}
+    const auto& committed_arc()const{return committed_arc_;}
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
     double charged_length()const{return length_;}
