@@ -300,3 +300,7 @@ Candidato b165be47bc135971c0be5ec9594f5fad34f67dfb. Usuário reportou SCOUT4E PA
 
 ## SCOUT-5B — plano de integração
 5B1 adaptador GEO SDF16 real; 5B2 DOM bocas/propriedade/níveis; 5B3 snapshots/eventos; 5B4 mods genéricos; 5B5 orquestrador e orçamento compartilhado; 5B6 certificação integrada. 5C Godot/desempenho, 6 fechamento. 5B1 iniciou decoder de captura 2x2x2, teste focal pendente; ainda falta ponte real Godot e equivalência com autoridade GEO. Sem autoridade de transferência.
+
+
+### SCOUT-5B1 — PASS local report
+Runtime/source ab035bfd717866e9847219d424381d6f46a81a98; incremental MSVC build PASS; Godot SCOUT5B1 PASS, 125 roots, 375 samples, 125 varied, max error 0.00000075995922 (<0.001), edit revision guard PASS, clean close PASS. Evidence user-reported worlds/geo_certifications/20261219_180411_659, not independently fetched. Shared DOM Sdf16Capture decoder, existing GEO capture and SpatialFieldQuery bridge. Streaming recovery deferred to 5B3; actual ScoutJob provider ownership to 5B5. Next 5B2 DOM integration. No transfer authority.
