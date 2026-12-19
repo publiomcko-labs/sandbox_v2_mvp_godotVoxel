@@ -1,6 +1,6 @@
 # LEDGER-0 — contratos propostos
 Base congelada: a0fe9d1c484f6a6f20feb60cf8a01c1bc7f9f72d (DOM7).
-Status: proposta para aprovação antes de implementação.
+Status: aprovado pelo proprietário; LEDGER-1 autorizada.
 
 ## Modelo
 - Volume inteiro int64 em mL, não negativo; material e proprietário identificados explicitamente. Sem conversão implícita entre materiais.
