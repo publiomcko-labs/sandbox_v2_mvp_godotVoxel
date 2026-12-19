@@ -1,6 +1,8 @@
 #pragma once
 #include "scout_contact.hpp"
 #include "scout_trilinear_impact.hpp"
+#include "scout_slide_step.hpp"
+#include "scout_support_world.hpp"
 namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved };
 class ScoutController {
@@ -85,6 +87,16 @@ public:
     std::optional<ScoutCrossing> first_impact()const{
         if(state_!=ScoutControllerState::ContactUnresolved)return std::nullopt;
         return impact_;
+    }
+    // Diagnostic response only; never commit the zero crossing as free.
+    std::optional<ScoutMotion> impact_response(double retention)const{
+        const auto h=first_impact();
+        if(!h||h->surface.normal[1]<=0.001)return std::nullopt;
+        try{
+            auto m=scout_ballistic(motion_,gravity_,(h->free_time+h->solid_time)*0.5);
+            m.velocity=scout_impact(m.velocity,h->surface.normal,retention);
+            return m;
+        }catch(const std::invalid_argument&){return std::nullopt;}
     }
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
