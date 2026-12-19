@@ -58,6 +58,17 @@ public:
         entries_.erase(it);return true;
     }
     void observe(std::uint64_t rev){if(rev!=revision_){entries_.clear();revision_=rev;}}
+    // Remove obsolete queued work only. Active and suspended work must
+    // be retired by their resource owner before replacement.
+    std::size_t retire_queued(std::uint64_t source,std::uint64_t generation){
+        std::size_t removed=0;
+        for(auto it=entries_.begin();it!=entries_.end();){
+            if(it->first.first==source&&it->second.request.generation!=generation&&it->second.state==ScoutQueueState::Queued){
+                it=entries_.erase(it);++removed;
+            }else ++it;
+        }
+        return removed;
+    }
     std::size_t size()const{return entries_.size();}
     std::size_t active()const{return count(ScoutQueueState::Active);}
 private:
