@@ -1,0 +1,39 @@
+#pragma once
+#include "scout_mouth.hpp"
+namespace sandbox::clean_hydraulics {
+class ScoutMouthSource {
+    DomainPublication& dom_;
+    std::uint64_t source_;
+    DomainLifecycle::Token token_;
+    std::unique_ptr<BoundaryScan> boundary_;
+    std::unique_ptr<MouthScan> mouths_;
+    bool valid()const{
+        const auto t=dom_.token(source_);
+        return t&&t->authority==token_.authority&&t->revision==token_.revision&&t->generation==token_.generation;
+    }
+public:
+    ScoutMouthSource(DomainPublication& dom,std::uint64_t source,DomainLifecycle::Token token,Envelope envelope):
+        dom_(dom),source_(source),token_(token),boundary_(dom.boundary_for(source,token,envelope)){}
+    template<class Provider> BoundaryState advance(Provider&& get,std::uint64_t revision,std::size_t budget){
+        if(!dom_.observe(revision)||!valid()||!boundary_)return BoundaryState::Stale;
+        if(!budget)return BoundaryState::Pending;
+        budget=std::min<std::size_t>(budget,4096);
+        if(!mouths_){
+            const auto state=boundary_->advance(get,revision,budget);
+            if(state!=BoundaryState::Complete)return state;
+            mouths_=std::make_unique<MouthScan>(*boundary_);
+            return BoundaryState::Pending;
+        }
+        return mouths_->advance(revision,budget);
+    }
+    std::size_t size()const{
+        if(!valid()||!mouths_||!mouths_->result())return 0;
+        return mouths_->result()->size();
+    }
+    template<class Provider> std::optional<ScoutRequest> request(const Ledger& ledger,std::size_t index,
+        std::uint64_t material,std::uint64_t revision,double speed,ScoutParameters params,Provider&& get){
+        if(!dom_.observe(revision)||!valid()||!mouths_)return {};
+        return scout_mouth_request(dom_,ledger,*mouths_,index,source_,material,revision,speed,params,get);
+    }
+};
+}
