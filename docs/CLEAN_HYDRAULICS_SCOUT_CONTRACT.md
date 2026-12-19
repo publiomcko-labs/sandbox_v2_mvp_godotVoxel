@@ -41,3 +41,7 @@ PASS 36/36 compiler=cl.exe conforme saída fornecida pelo proprietário. Evidên
 
 ## SCOUT-4E — fechamento sintético
 PASS 40/40 compiler=cl.exe conforme saída do proprietário, worlds/scout_certifications/20261219_172805_232. Logs locais não autenticados remotamente; GCC não executado. Próxima etapa SCOUT-5: integrar controlador, GEO, DOM, dependências e orçamento; corrigir excesso de pendentes na suspensão, identidade de reservas, bypass booleano e compartilhamento efetivo de recursos antes de certificação final. Preservar mod-first, massa zero e ausência de autoridade de transporte. Não antecipar LINKS.
+
+
+## SCOUT-5 — arbitragem e progresso
+Ambiguidade de precedência receptor/sumidouro não equivale a ausência de destino. Refinar intervalos temporalmente em ordem crescente, preservar cursor entre frames, distinguir indisponibilidade de geometria de limite computacional e ambiguidade residual. Não publicar candidato posterior enquanto anterior for possível. Retomar por evento relevante ou orçamento disponível, sem polling infinito; esgotamento definitivo registra diagnóstico e conserva massa na origem. Testar encontro simultâneo, destinos separados, desconhecido anterior, retomada e ausência de starvation. Recuperação aproximada não autoriza transporte. Esta política é requisito de implementação, não evidência de funcionalidade já integrada.
