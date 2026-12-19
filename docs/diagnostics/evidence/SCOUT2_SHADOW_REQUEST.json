@@ -1,1 +1,1 @@
-{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v7","note":"add rev21 fixture"}
+{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v7b","note":"retry: guard saw a concurrent godot process"}
