@@ -166,3 +166,13 @@ Bocas (valores do final do replay): `basin:99:overflow:0` e `:1` têm `downstrea
 Em todas as rodadas, o par é idêntico (owners=2, blocked100=0). O rev7 varia entre rodadas (1851 ou 1870), mas a sombra não deslocou nenhum resultado dentro do par. Cada execução levou 276 s, com e sem sombra. Isso sustenta, para o rev7 e três pares, que a sonda não interfere; não prova ausência de interferência em outros fixtures nem em outras cargas. (Numa tentativa anterior, o baseline estourou o timeout do script, `RPL2_GPU_TIMEOUT`, sem relação com a sombra; a causa não foi investigada.)
 
 **Portão do rev37 (`G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN`), diagnóstico só de leitura (`rpl3_diag_rev37.gd`).** O único dono avaliado, `rpl:basin:98`, está limpo (`clean`), sem blockers, `growth=true`, `dirty=false`, sem limite estrutural, `internal_return=0`, `false_sill=0`. O que reprova é `load_at_least_prior=false`: carga de fonte emitida 193169 L contra o piso histórico 193276 L (falta 107 L, 0,055%). Também `historical_numeric_gate=false` (picos: nodes 18221 < 32768, pages 0). O piso é uma constante histórica fixa; o total emitido depende do tempo de parede da máquina. Isso explica a falha com e sem a sombra. Não alterei o portão nem recomendo relaxá-lo sem decisão humana.
+
+### Fixture rev36 (36 edições; run 50516236845)
+
+O teste (`rpl3_scout_shadow_rev36.gd`, estende `rpl3_r14_human_replay.gd`) terminou `PASS` (`R14_REPLAY_36_EDITS_233_SECONDS`, `ledger_exact=True`). 33 amostras da sombra, 0 respostas UNKNOWN, 0 scouts pendentes, cerca de 5,6 a 9,2 ms por sonda quando há scout (0,3 a 0,8 ms quando não há).
+
+Estrutura do RPL no rev36: 2 bacias (`basin:45`, `basin:46`) e 1 boca de transbordo (`basin:45:overflow:0`, `downstream_owner` vazio). O scout aponta `basin:46` (10,15 m, trânsito 10,6 s, largura mínima 2,06 m, 528 consultas SDF).
+
+**Sem comparador.** Nessa amostra final a boca do RPL emitiu e transportou 0 L (`basin:45` está em 73652 L, igual ao que recebeu), então o RPL não moveu água por ela e não existe destino observável para confrontar. O scout só roda porque a sombra trata toda bacia como cheia + 2000 L. Portanto o rev36 dá estrutura e custo, não concordância de receptor. Observação: o stderr do Godot traz `Destination block (1, 0, 0) not found when cascading edits on LOD 2` (módulo de voxel); não verifiquei se aparece sem a sombra, o teste passa mesmo assim.
+
+**Resumo dos fixtures.** rev7: concordância de receptor (destino observável 52 para 66, balanço fecha). rev21: sem bacia secundária. rev36: receptor achado, sem comparador. rev37: 3 de 3 concordando onde o RPL informa dono; portão do teste falha com e sem a sombra por 107 L.
