@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -210,7 +210,7 @@ func update(delta: float) -> void:
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
-    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]:
+    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"]:
         _dom7_preflight(job)
         return
     if job == "DOM6D3C":
@@ -368,11 +368,11 @@ func _dom7_preflight(job: String) -> void:
             _fail("invalid fixture JSON")
             return
         var expected: int = 7 if job in ["DOM7B1R7", "DOM7B2"] else 36
-        if job in ["DOM7CLEAN7", "DOM7B4A7"]:
+        if job in ["DOM7CLEAN7", "DOM7B4A7", "DOM7B4B7"]:
             expected = 4
-        elif job in ["DOM7CLEAN36", "DOM7B4A36"]:
+        elif job in ["DOM7CLEAN36", "DOM7B4A36", "DOM7B4B36"]:
             expected = 15
-        if job in ["DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
+        if job in ["DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
             _fail("derived fixture not authorized")
             return
         var spawn: Variant = data.get("cave_spawn")
@@ -403,7 +403,10 @@ func _dom7_preflight(job: String) -> void:
             previous = t
         _dom7_edits = edits
     if _dom7_index == _dom7_edits.size():
-        _dom7_discover()
+        if job in ["DOM7B4B7", "DOM7B4B36"]:
+            _dom7_matrix()
+        else:
+            _dom7_discover()
         return
     var e: Dictionary = _dom7_edits[_dom7_index]
     var c: Array = e["center"]
@@ -422,10 +425,10 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"] else 0):
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"] else 0):
         _fail("SDF equivalence or revision")
         return
-    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]:
+    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"]:
         if runtime.selected_material_id() != "earth:grass":
             _fail("unexpected brush material")
             return
@@ -459,7 +462,7 @@ func _dom7_preflight(job: String) -> void:
         if _dom7_no_effect > 0:
             _fail("historical accepted edits not reproduced; complete diagnostic collected")
             return
-        if job in ["DOM7B4A7", "DOM7B4A36"]:
+        if job in ["DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36"]:
             _reset_phase()
             return
         _pass_job()
@@ -496,3 +499,89 @@ func _dom7_discover() -> void:
         _pass_job()
     else:
         _reset_phase()
+
+var _dom7_matrix_observer = null
+var _dom7_matrix_case: int = 0
+var _dom7_matrix_active: bool = false
+var _dom7_matrix_draining: bool = false
+var _dom7_matrix_signatures: Dictionary = {}
+var _dom7_matrix_ops: int = 0
+var _dom7_matrix_calls: int = 0
+var _dom7_matrix_peak: int = 0
+var _dom7_matrix_mixed: bool = false
+
+func _dom7_matrix() -> void:
+    var q: RefCounted = runtime.geometry_query
+    var e: Dictionary = _dom7_edits.back()
+    var c: Array = e["center"]
+    var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
+    var seed_root := Vector3i(runtime.terrain.to_local(center).floor())
+    var width: int = [2,4,8][int(_dom7_matrix_case / 3.0)]
+    var budget: int = [256,2048,4096][_dom7_matrix_case % 3]
+    if q.revision != _dom7_accepted:
+        _fail("matrix revision")
+        return
+    if _dom7_matrix_observer == null:
+        player.global_position = center + Vector3(0,4,0)
+        if not _poll() or not _available(center, 25):
+            return
+        _dom7_matrix_observer = load("res://scripts/hydraulics/domain_incremental_observer.gd").new()
+    var start := Time.get_ticks_usec()
+    if _dom7_matrix_draining:
+        var d: Dictionary = _dom7_matrix_observer.drain(4096,800)
+        var us := Time.get_ticks_usec()-start
+        _dom7_matrix_peak = maxi(_dom7_matrix_peak,us)
+        if us > 2000 or d.get("authorized",true):
+            _fail("matrix cleanup budget")
+            return
+        if d.get("status") == "DRAINING":
+            return
+        if d.get("status") != "IDLE" or d.get("session_live",true):
+            _fail("matrix cleanup state")
+            return
+        _dom7_matrix_draining = false
+        _dom7_matrix_case += 1
+        _dom7_matrix_ops = 0
+        _dom7_matrix_calls = 0
+        _reset_phase()
+        if _dom7_matrix_case == 9:
+            print("DOM7B4B_TOTAL cases=9 max_us=",_dom7_matrix_peak," mixed=",_dom7_matrix_mixed)
+            _pass_job()
+        return
+    if not _dom7_matrix_active:
+        var lo := seed_root - Vector3i(int(width/2.0),0,int(width/2.0))
+        var hi := lo + Vector3i(width-1,0,width-1)
+        var b: Dictionary = _dom7_matrix_observer.begin(q,seed_root*16+Vector3i(8,8,8),lo,hi,(seed_root.y+1)*16)
+        var us := Time.get_ticks_usec()-start
+        _dom7_matrix_peak = maxi(_dom7_matrix_peak,us)
+        if b.get("status") != "PENDING" or b.get("authorized",true) or us > 2000:
+            _fail("matrix begin "+str(b))
+            return
+        _dom7_matrix_active = true
+        return
+    var r: Dictionary = _dom7_matrix_observer.advance(budget,800)
+    var us := Time.get_ticks_usec()-start
+    _dom7_matrix_peak = maxi(_dom7_matrix_peak,us)
+    var n: int = r.get("operations",-1)
+    var cap: int = r.get("capacity_ml",-1)
+    _dom7_matrix_ops += n
+    _dom7_matrix_calls += 1
+    if us > 2000 or n < 0 or n > budget or cap < 0 or cap > width*width*1000000 or r.get("authorized",true) or r.get("revision") != _dom7_accepted or int(r.get("peak_bytes",-1)) < 0 or int(r.get("peak_bytes",-1)) > 128*1024*1024:
+        _fail("matrix contract "+str(r)+" us="+str(us))
+        return
+    if r.get("status") == "PENDING":
+        if cap != 0 or _dom7_matrix_calls >= 10000:
+            _fail("matrix progress")
+        return
+    if r.get("status") != "LEVEL_REACHED" or cap <= 0 or int(r.get("reads",-1)) < 1 or int(r.get("reads",-1)) > width*width:
+        _fail("matrix terminal "+str(r))
+        return
+    var sig := [cap,r.get("leaves"),r.get("reads"),r.get("boundary"),r.get("mixed"),_dom7_matrix_ops]
+    if _dom7_matrix_signatures.has(width) and _dom7_matrix_signatures[width] != sig:
+        _fail("matrix determinism "+str(sig))
+        return
+    _dom7_matrix_signatures[width] = sig
+    _dom7_matrix_mixed = _dom7_matrix_mixed or r.get("mixed",false)
+    print("DOM7B4B_COMPLETE width=",width," budget=",budget," calls=",_dom7_matrix_calls," signature=",sig," telemetry=",r)
+    _dom7_matrix_active = false
+    _dom7_matrix_draining = true
