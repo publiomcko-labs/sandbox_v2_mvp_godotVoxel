@@ -15,12 +15,14 @@ private:
     std::map<std::uint64_t,Reservation> transit_;
     std::map<std::uint64_t,Reservation> closed_;
     std::map<std::uint64_t,Reservation> delivered_;
+    std::map<std::uint64_t,std::vector<Ledger::Transfer>> redistribution_;
     static Volume get(const std::map<LedgerAccount,Volume>& m,const LedgerAccount& k){
         auto it=m.find(k);return it==m.end()?0:it->second;
     }
     static bool stock(const LedgerAccount& k){return k.valid()&&k.kind==LedgerOwner::Stock;}
 public:
     static constexpr std::size_t reservation_limit=Ledger::history_limit/2;
+    static constexpr std::size_t redistribution_limit=4096;
     const Ledger& ledger() const{return ledger_;}
     Volume reserved(const LedgerAccount& k) const{return get(outgoing_,k);}
     Volume committed(const LedgerAccount& k) const{return ledger_.balance(k)+get(incoming_,k);}
@@ -38,7 +40,7 @@ public:
         return ledger_.input(k,v);
     }
     LedgerResult reserve(std::uint64_t id,const Reservation& r){
-        if(!id||id>std::numeric_limits<std::uint64_t>::max()/2||!stock(r.source)||!stock(r.target)||r.source==r.target||r.source.material!=r.target.material||r.volume<=0)return LedgerResult::Invalid;
+        if(!id||id>=(std::uint64_t{1}<<62)||!stock(r.source)||!stock(r.target)||r.source==r.target||r.source.material!=r.target.material||r.volume<=0)return LedgerResult::Invalid;
         if(transit_.count(id)||closed_.count(id)||delivered_.count(id))return LedgerResult::CommandConflict;
         auto old=reservations_.find(id);
         if(old!=reservations_.end()){
@@ -97,6 +99,39 @@ public:
         if(!i->second)incoming_.erase(i);
         delivered_.insert(transit_.extract(it));
         return LedgerResult::Accepted;
+    }
+    // Topology plans are explicit. No active commitments may touch a stock.
+    LedgerResult redistribute(std::uint64_t id,const std::vector<Ledger::Transfer>& plan){
+        constexpr auto high=std::uint64_t{1}<<63;
+        if(!id||id>=high||plan.empty())return LedgerResult::Invalid;
+        auto old=redistribution_.find(id);
+        if(old!=redistribution_.end())return old->second==plan?LedgerResult::Duplicate:LedgerResult::CommandConflict;
+        if(plan.size()>Ledger::batch_limit||redistribution_.size()>=redistribution_limit)return LedgerResult::ResourceLimit;
+        std::map<LedgerAccount,Volume> staged;
+        auto touch=[&](const LedgerAccount& k)->Volume&{return staged.try_emplace(k,ledger_.balance(k)).first->second;};
+        for(const auto& t:plan){
+            if(!t.from.valid()||!t.to.valid()||t.from==t.to||t.from.material!=t.to.material||t.volume<=0||
+               t.from.kind==LedgerOwner::Transit||t.to.kind==LedgerOwner::Transit)return LedgerResult::Invalid;
+            for(const auto& k:{t.from,t.to})
+                if(stock(k)&&(reserved(k)||get(incoming_,k)))return LedgerResult::Invalid;
+            auto& f=touch(t.from);auto& v=touch(t.to);
+            if(f<t.volume)return LedgerResult::Insufficient;
+            if(v>std::numeric_limits<Volume>::max()-t.volume)return LedgerResult::Overflow;
+            f-=t.volume;v+=t.volume;
+        }
+        for(const auto& [k,v]:staged){
+            if(stock(k)&&v>ledger_.balance(k)){
+                auto g=geometry_.find(k);
+                if(g==geometry_.end()||!g->second.valid)return LedgerResult::Invalid;
+                if(v>g->second.capacity)return LedgerResult::Insufficient;
+            }
+        }
+        auto it=redistribution_.emplace(id,plan).first;
+        try {
+            auto result=ledger_.transfer(high|id,plan,true);
+            if(result!=LedgerResult::Accepted)redistribution_.erase(it);
+            return result;
+        }catch(...){redistribution_.erase(it);throw;}
     }
     LedgerResult cancel(std::uint64_t id){
         auto it=reservations_.find(id);
