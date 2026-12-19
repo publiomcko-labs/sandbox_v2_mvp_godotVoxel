@@ -1,1 +1,1 @@
-{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v5","note":"path comparison scout vs RPL spill path"}
+{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v6","note":"print RPL observable truth (basin received litres, parcel groups)"}

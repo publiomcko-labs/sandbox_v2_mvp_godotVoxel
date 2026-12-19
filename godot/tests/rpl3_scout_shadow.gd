@@ -48,4 +48,42 @@ func _record_sample() -> void:
             line["polyline_tail"]=poly.slice(maxi(poly.size()-4,0))
             line["polyline_points"]=m.get("polyline",[]).size()
             print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
+    if _shadow.size()==1 or _shadow.size()%3==0:
+        print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
     print("SCOUT2_SHADOW_SAMPLE ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
+
+# RPL observable truth for the same moment: where its own parcels and litres went.
+func _rpl_truth() -> Dictionary:
+    var s:Dictionary=_snap()
+    var basins:Array=[]
+    for b:Dictionary in s.get("basins",[]):
+        basins.append({"id":b.get("id",""),"litres":b.get("litres",0),
+            "received_litres":b.get("received_litres",0),"center":b.get("center",Vector3.ZERO),
+            "bottom":b.get("bottom_m",0.0),"spill":b.get("spill_m",0.0)})
+    var openings:Array=[]
+    for o:Dictionary in s.get("openings",[]):
+        openings.append({"id":o.get("id",""),"source":o.get("source",""),
+            "downstream_owner":o.get("downstream_owner",""),
+            "emitted_litres":o.get("emitted_litres",0),
+            "transported_litres":o.get("transported_litres",0),
+            "downstream_drowned":o.get("downstream_drowned",false)})
+    var groups:Dictionary={}
+    for p:Dictionary in s.get("parcels",[]):
+        var key:String=String(p.get("source_opening",""))
+        var g:Dictionary=groups.get(key,{"count":0,"litres":0,"min_y":1.0e9,"sum":Vector3.ZERO,
+            "relay_owner":{}})
+        g["count"]=int(g["count"])+1
+        g["litres"]=int(g["litres"])+int(p.get("litres",0))
+        var pos:Vector3=p.get("position",Vector3.ZERO)
+        g["min_y"]=minf(float(g["min_y"]),pos.y)
+        g["sum"]=Vector3(g["sum"])+pos
+        var ro:String=String(p.get("relay_origin_owner",""))
+        var rd:Dictionary=g["relay_owner"]
+        rd[ro]=int(rd.get(ro,0))+int(p.get("litres",0))
+        groups[key]=g
+    for k:String in groups.keys():
+        var g:Dictionary=groups[k]
+        g["mean_position"]=Vector3(g["sum"])/float(maxi(int(g["count"]),1))
+        g.erase("sum")
+    return {"basins":basins,"openings":openings,"parcel_groups":groups,
+        "reservoir_litres":s.get("reservoir_litres",0),"parcel_litres":s.get("parcel_litres",0)}
