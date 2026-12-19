@@ -1,4 +1,5 @@
 #include "spatial_field_query.hpp"
+#include "clean_hydraulics/scout_geo.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
@@ -27,7 +28,20 @@ namespace godot {
 
     }
 
+PackedFloat32Array SpatialFieldQuery::scout_root_corners(const PackedByteArray& bytes, Vector3i origin, Vector3i root, int64_t revision, int64_t current, bool available) const {
+    using namespace sandbox::clean_hydraulics;
+    PackedFloat32Array out;
+    if(revision<0||current<0||bytes.size()!=16)return out;
+    const ScoutGeoCapture capture{{origin.x,origin.y,origin.z},static_cast<uint64_t>(revision),available,
+        std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
+    const auto f=scout_geo_cell(capture,{root.x,root.y,root.z},static_cast<uint64_t>(current));
+    if(!f.available||out.resize(8)!=OK)return PackedFloat32Array();
+    for(int i=0;i<8;++i)out.set(i,f.corners[static_cast<size_t>(i)]);
+    return out;
+}
+
 void SpatialFieldQuery::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("scout_root_corners","bytes","origin","root","revision","current","available"),&SpatialFieldQuery::scout_root_corners);
     ClassDB::bind_method(
         D_METHOD("interpolate_sdf16_grid",
                  "bytes", "size", "grid_size",
