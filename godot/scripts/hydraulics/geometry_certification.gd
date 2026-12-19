@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
+const VALID := ["SCOUT5B1", "QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -209,6 +209,9 @@ func update(delta: float) -> void:
         _fail("processing timeout" if processing else "readiness timeout")
         return
     var job := jobs[index]
+    if job == "SCOUT5B1":
+        _scout_geo_job()
+        return
     var diag = runtime.geometry_diagnostics
     if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]:
         _dom7_preflight(job)
@@ -644,4 +647,46 @@ func _dom7_export_capture() -> void:
     f.store_buffer(bytes)
     f.close()
     print("DOM7C2_CAPTURE root=",root," revision=4 bytes=",bytes.hex_encode())
+    _pass_job()
+
+func _scout_geo_job() -> void:
+    if not _poll() or not _available(origin, 9):
+        return
+    var geo = runtime.geometry_query
+    var rev: int = geo.revision
+    var base := Vector3i(runtime.terrain.to_local(origin).floor())
+    var max_error := 0.0
+    var varied := 0
+    for z in range(-2, 3):
+        for x in range(-2, 3):
+            for y in range(-2, 3):
+                var root := base + Vector3i(x, y, z)
+                var field: Dictionary = geo.capture_scout_root(root, rev)
+                var corners: PackedFloat32Array = geo.read_scout_root(root, rev)
+                if not field["available"] or corners.size() != 8:
+                    _fail("missing scout root")
+                    return
+                if corners[0] != corners[7]:
+                    varied += 1
+                var points := PackedVector3Array([Vector3(0,0,0), Vector3(0.25,0.5,0.75), Vector3(0.75,0.25,0.5)])
+                var reference: PackedFloat32Array = geo.sample_field_batch(field, points)
+                if reference.size() != points.size():
+                    _fail("missing GEO reference")
+                    return
+                for i in range(points.size()):
+                    var p := points[i]
+                    var v := lerpf(lerpf(lerpf(corners[0],corners[2],p.x),lerpf(corners[1],corners[3],p.x),p.y),lerpf(lerpf(corners[4],corners[6],p.x),lerpf(corners[5],corners[7],p.x),p.y),p.z)
+                    if not is_finite(v) or not is_finite(reference[i]):
+                        _fail("nonfinite SDF")
+                        return
+                    max_error = maxf(max_error, absf(v-reference[i]))
+    if varied == 0 or max_error > 0.001 or not geo.read_scout_root(base, rev+1).is_empty():
+        _fail("equivalence, variation or stale guard")
+        return
+    if not _edit(false):
+        return
+    if not geo.read_scout_root(base, rev).is_empty() or geo.read_scout_root(base, geo.revision).size() != 8:
+        _fail("edit revision guard")
+        return
+    print("SCOUT_GEO_REAL roots=125 samples=375 varied=", varied, " max_error=", max_error)
     _pass_job()
