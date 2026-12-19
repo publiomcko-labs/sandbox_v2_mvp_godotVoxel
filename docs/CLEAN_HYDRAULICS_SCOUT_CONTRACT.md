@@ -37,3 +37,7 @@ PASS 29/29 compiler=cl.exe conforme saída local fornecida pelo proprietário. E
 
 ## SCOUT-3E — fechamento sintético
 PASS 36/36 compiler=cl.exe conforme saída fornecida pelo proprietário. Evidências locais worlds/scout_certifications/20261219_172034_770; logs e recibos não publicados, GCC não executado. Preservar limitações SCOUT-3A–D: candidatos observacionais, fronteiras numéricas não certificadas, seção axial local, ordenação conjunta e integração obrigatória das dependências pendentes. Próxima ação SCOUT-4 conforme contrato, sem LINKS ou alteração de massa.
+
+
+## SCOUT-4E — fechamento sintético
+PASS 40/40 compiler=cl.exe conforme saída do proprietário, worlds/scout_certifications/20261219_172805_232. Logs locais não autenticados remotamente; GCC não executado. Próxima etapa SCOUT-5: integrar controlador, GEO, DOM, dependências e orçamento; corrigir excesso de pendentes na suspensão, identidade de reservas, bypass booleano e compartilhamento efetivo de recursos antes de certificação final. Preservar mod-first, massa zero e ausência de autoridade de transporte. Não antecipar LINKS.
