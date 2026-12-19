@@ -1,0 +1,5 @@
+reserve n=30000 mean_us=0.338887 p50_us=0.3 p95_us=0.3 p99_us=0.4 max_us=119.6
+dispatch n=30000 mean_us=1.03237 p50_us=0.8 p95_us=0.9 p99_us=1.6 max_us=199
+deliver n=30000 mean_us=0.975117 p50_us=0.9 p95_us=1.1 p99_us=1.5 max_us=148.3
+redistribute n=4000 mean_us=1.20547 p50_us=1 p95_us=1.1 p99_us=1.4 max_us=102.8
+LEDGER5B PASS

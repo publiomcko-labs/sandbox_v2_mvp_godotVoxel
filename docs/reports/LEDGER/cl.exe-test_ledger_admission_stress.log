@@ -1,0 +1,2 @@
+test_ledger_admission_stress.cpp
+LEDGER3D PASS cycles=65536
