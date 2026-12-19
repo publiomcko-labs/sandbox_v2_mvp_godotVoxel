@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -210,7 +210,7 @@ func update(delta: float) -> void:
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
-    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]:
+    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]:
         _dom7_preflight(job)
         return
     if job == "DOM6D3C":
@@ -368,11 +368,11 @@ func _dom7_preflight(job: String) -> void:
             _fail("invalid fixture JSON")
             return
         var expected: int = 7 if job in ["DOM7B1R7", "DOM7B2"] else 36
-        if job in ["DOM7CLEAN7", "DOM7B4A7", "DOM7B4B7", "DOM7B4C7"]:
+        if job in ["DOM7CLEAN7", "DOM7B4A7", "DOM7B4B7", "DOM7B4C7", "DOM7C2"]:
             expected = 4
         elif job in ["DOM7CLEAN36", "DOM7B4A36", "DOM7B4B36", "DOM7B4C36"]:
             expected = 15
-        if job in ["DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
+        if job in ["DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
             _fail("derived fixture not authorized")
             return
         var spawn: Variant = data.get("cave_spawn")
@@ -403,7 +403,9 @@ func _dom7_preflight(job: String) -> void:
             previous = t
         _dom7_edits = edits
     if _dom7_index == _dom7_edits.size():
-        if job in ["DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]:
+        if job == "DOM7C2":
+            _dom7_export_capture()
+        elif job in ["DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]:
             _dom7_matrix()
         else:
             _dom7_discover()
@@ -425,10 +427,10 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"] else 0):
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"] else 0):
         _fail("SDF equivalence or revision")
         return
-    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]:
+    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]:
         if runtime.selected_material_id() != "earth:grass":
             _fail("unexpected brush material")
             return
@@ -462,7 +464,7 @@ func _dom7_preflight(job: String) -> void:
         if _dom7_no_effect > 0:
             _fail("historical accepted edits not reproduced; complete diagnostic collected")
             return
-        if job in ["DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36"]:
+        if job in ["DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]:
             _reset_phase()
             return
         _pass_job()
@@ -516,7 +518,7 @@ func _dom7_matrix() -> void:
     var c: Array = e["center"]
     var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
     var seed_root := Vector3i(runtime.terrain.to_local(center).floor())
-    var perf: bool = scenario in ["DOM7B4C7", "DOM7B4C36"]
+    var perf: bool = scenario in ["DOM7B4C7", "DOM7B4C36", "DOM7C2"]
     if perf and _dom7_matrix_case == 1:
         _dom7_idle()
         return
@@ -617,3 +619,29 @@ func _dom7_idle() -> void:
     if _dom7_idle_calls == 120:
         print("DOM7B4C_TOTAL max_us=",_dom7_matrix_peak," peak_bytes=",_dom7_terminal_peak," sdf_reads=",_dom7_terminal_reads," idle_calls=",_dom7_idle_calls," idle_max_us=",_dom7_idle_peak)
         _pass_job()
+
+func _dom7_export_capture() -> void:
+    var e: Dictionary = _dom7_edits.back()
+    var c: Array = e["center"]
+    var center := Vector3(float(c[0]),float(c[1]),float(c[2]))
+    player.global_position = center + Vector3(0,4,0)
+    if not _poll() or not _available(center,8):
+        return
+    var q: RefCounted = runtime.geometry_query
+    var root := Vector3i(runtime.terrain.to_local(center).floor())
+    var field: Dictionary = q.capture_field(root,Vector3i(2,2,2))
+    if not field.get("available",false) or field.get("revision") != 4 or q.revision != 4:
+        _fail("capture revision or availability")
+        return
+    var bytes: PackedByteArray = field["bytes"]
+    if bytes.size() != 16:
+        _fail("capture size")
+        return
+    var f := FileAccess.open("res://../dom7c2-sdf.bin",FileAccess.WRITE)
+    if f == null:
+        _fail("capture output")
+        return
+    f.store_buffer(bytes)
+    f.close()
+    print("DOM7C2_CAPTURE root=",root," revision=4 bytes=",bytes.hex_encode())
+    _pass_job()
