@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -210,6 +210,9 @@ func update(delta: float) -> void:
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
+    if job in ["DOM7B1R7", "DOM7B1R36"]:
+        _dom7_preflight(job)
+        return
     if job == "DOM6D3C":
         if _dom_incremental == null:
             if not _poll() or not _available(origin, 35):
@@ -347,3 +350,68 @@ func update(delta: float) -> void:
         _fail("diagnostic status=" + str(diag.certification_status))
         return
     _pass_job()
+
+# DOM7B1: read-only historical geometry preflight; no legacy runtime.
+var _dom7_edits: Array = []
+var _dom7_index: int = 0
+
+func _dom7_preflight(job: String) -> void:
+    if _dom7_edits.is_empty():
+        var path: String = OS.get_environment("HYD_DOM7_FIXTURE")
+        if not FileAccess.file_exists(path):
+            _fail("fixture missing")
+            return
+        var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+        if not data is Dictionary:
+            _fail("invalid fixture JSON")
+            return
+        var expected: int = 7 if job == "DOM7B1R7" else 36
+        if data.get("schema") != "clean_dom_geometry_replay_v1" or data.get("seed") != 20261119 or data.get("geometry_profile") != "earth:temperate" or data.get("cave_profile") != "karst:natural" or data.get("cave_spawn") != [90, 22, 20]:
+            _fail("fixture metadata mismatch")
+            return
+        var edits: Variant = data.get("edits")
+        if not edits is Array or edits.size() != expected or runtime.geometry_query.revision != 0 or runtime.last_revision != 0:
+            _fail("fixture count or initial revision")
+            return
+        var previous: int = -1
+        for i in range(expected):
+            var e: Variant = edits[i]
+            if not e is Dictionary or e.get("revision") != i + 1 or e.get("add") != false or e.get("radius_m") != 1.5:
+                _fail("invalid edit")
+                return
+            var c: Variant = e.get("center")
+            var t: int = int(e.get("relative_usec", -1))
+            if not c is Array or c.size() != 3 or t < 0 or t < previous:
+                _fail("invalid coordinates or timing")
+                return
+            if not Vector3(float(c[0]), float(c[1]), float(c[2])).is_finite():
+                _fail("nonfinite coordinates")
+                return
+            previous = t
+        _dom7_edits = edits
+    var e: Dictionary = _dom7_edits[_dom7_index]
+    var c: Array = e["center"]
+    var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
+    player.global_position = center + Vector3(0, 4, 0)
+    if not _poll() or not _available(center, 8):
+        return
+    var q = runtime.geometry_query
+    var local: Vector3 = runtime.terrain.to_local(center)
+    if not runtime.terrain.to_global(local).is_equal_approx(center):
+        _fail("coordinate round trip")
+        return
+    var base := Vector3i(local.floor()) - Vector3i(3, 3, 3)
+    var field: Dictionary = q.capture_field(base, Vector3i(8, 8, 8))
+    if not field.get("available", false):
+        return
+    var sample: Dictionary = q.sample(center)
+    var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != 0 or runtime.last_revision != 0:
+        _fail("SDF equivalence or revision")
+        return
+    print("DOM7B1_POINT index=", _dom7_index + 1, " world=", center, " local=", local, " sdf=", sample["sdf"], " field_sdf=", values[0], " revision=", q.revision)
+    _dom7_index += 1
+    if _dom7_index == _dom7_edits.size():
+        _pass_job()
+    else:
+        _reset_phase()
