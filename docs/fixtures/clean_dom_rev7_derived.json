@@ -1,0 +1,82 @@
+{
+  "schema": "clean_dom_geometry_replay_v1",
+  "status": "clean_controlled_reconstruction",
+  "source": {
+    "path": "docs/fixtures/rpl3_human_20261203_rev7_edits.json",
+    "branch": "exp/v3-reservoir-parcels",
+    "blob_sha": "cf381bb37bf3bcad2b3b924804aeb329983a9ece",
+    "runtime_sha": "c28c09baa153b2aeaa795a2d9e93e7b9a389f497",
+    "source_zip_sha256": "0e2bec6f7bf34025e7ac36aa233d9e4b86e6a9626f94185fb2639070bb65a4da",
+    "source_f9_sha256": "93b0443576535909e5007ac40e941e1a7fe063b0eb3495b4ed2730b60c1e9fdb",
+    "derived_from": "docs/fixtures/clean_dom_rev7_geometry.json",
+    "derived_blob": "e745a45eaa155ddf8f6b07cbd5815678df550e09",
+    "diagnostic_commit": "552d1e33be1ad1c099bf1f36e7f1e421afb0f2fa"
+  },
+  "seed": 20261119,
+  "geometry_profile": "earth:temperate",
+  "cave_profile": "karst:natural",
+  "cave_spawn": [
+    90,
+    22,
+    20
+  ],
+  "coordinate_frame": "clean world coordinates; historical equivalence not claimed",
+  "material": "earth:grass",
+  "edits": [
+    {
+      "revision": 1,
+      "center": [
+        90,
+        15.02452,
+        2.735071
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "relative_usec": 0,
+      "historical_revision": 1
+    },
+    {
+      "revision": 2,
+      "center": [
+        83.83645,
+        2.608195,
+        51.47016
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "relative_usec": 8661192,
+      "historical_revision": 5
+    },
+    {
+      "revision": 3,
+      "center": [
+        81.85147,
+        2.444265,
+        50.01284
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "relative_usec": 8823302,
+      "historical_revision": 6
+    },
+    {
+      "revision": 4,
+      "center": [
+        79.83645,
+        2.277854,
+        48.53345
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "relative_usec": 9043776,
+      "historical_revision": 7
+    }
+  ],
+  "historical_observation_policy": "not an oracle; no hydraulic state imported",
+  "replay_authorized": true,
+  "excluded_historical_revisions": [
+    2,
+    3,
+    4
+  ]
+}
