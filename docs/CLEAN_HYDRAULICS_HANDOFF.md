@@ -38,7 +38,9 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] DOM-2: descoberta incremental sintética aprovada e publicada.
 - [x] DOM-3: capacidade volumétrica e exclusividade sintéticas aprovadas e publicadas.
 - [x] DOM-4: fronteiras, bocas e extensão sintéticas aprovadas e publicadas.
-- [ ] DOM-5 a DOM-7: ciclo de vida e certificação real.
+- [x] DOM-5: ciclo de vida aprovado e publicado.
+- [ ] DOM-6: certificação real A–E2B aprovada localmente; publicação e otimizações F pendentes.
+- [ ] DOM-7: fechamento histórico e contratual.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
 - [ ] Implementar links de transferência.
@@ -181,3 +183,27 @@ Checkpoint `b5396f17fcc651be267bed0ba30a76bc9438acec`. Push confirmado pelo usu�
 ## Autorização vigente — DOM-6 (substitui próxima ação anterior)
 
 DOM-5 encerrada. DOM-6A: adaptar captura SDF16 real e registrar dependências dos produtores; DOM-6B: integrar descoberta, capacidade e publicação com GeometryQuery; DOM-6C: testar edição e streaming reais, invalidação e retomada; DOM-6D: certificação automatizada isolada e medição de orçamento por frame. Reutilizar executor GEO e build incremental, sem repetir GEO1–6C integralmente. Não alterar baseline seco, não importar RPL, não implementar ledger/scout/links. Verificar contratos reais antes de definir interface nativa. DOM-7 permanece pendente. Sincronizar handoff antes de aplicar arquivos.
+
+## Estado vigente — DOM-6, checkpoint local pré-otimização (2026-12-19)
+
+Esta seção prevalece sobre as próximas ações anteriores. DOM-5 publicada e aprovada. DOM-6A–E2B implementadas e testadas localmente; **fonte DOM-6 ainda não autenticada no remoto**. Não confundir este commit documental com publicação do código. Antes de iniciar F1, preservar e publicar o checkpoint local DOM-6, sem mundos, logs, executáveis, DLLs ou ZIPs; conferir diff e SHA remoto. Sincronizar este handoff com git pull --ff-only quando a árvore permitir.
+
+- A: field_adapter.hpp, captura SDF16 e registro de dependências. B1: DomainSnapshotProbe nativo, snapshot_probe.hpp; B2: domain_observer.gd, observação sem autorização. B3 R2: equivalência real dos oito vértices (captura DOM 2³, referência GEO 3³ para halo de interpolação), 116 raízes livres, PASS. B4: controles misto (semente sólida rejeitada), sólido e conectado (2.000.000 mL, duas folhas), PASS. Não constitui publicação de reservatório fechado.
+- C1: edição real, revisão 0→1, capacidade 1.000.000→0 mL, captura antiga rejeitada. C2: streaming 360 m, UNKNOWN na descarga, recuperação de bytes e capacidade na mesma revisão, PASS. Sem publicação ativa de reservatório.
+- D1: 90 amostras de raiz única, máximo 247 µs. D2: falha 2005 µs e reinício da descoberta a cada chamada. D3A/B: IncrementalProbe persistente, orçamento temporal, wrapper Godot, testes sintéticos MSVC PASS. D3C: limite de registros e picos de limpeza identificados. D3D1–3: limpeza incremental, estados DRAINING/IDLE/BUSY, compactação de visitados, testes locais PASS. D3D4/R1: 12/12 funcionais após separar timeout de prontidão (60 s) e processamento (300 s); correção GDScript em geometry_certification.gd: var timeout_seconds: float = 300.0 if processing else TIMEOUT. R1 evidência worlds/geo_certifications/20261219_113006_318/DOM6D3C.log.
+- E1: campanha consolidada 12/12, evidência 20261219_113419_452/DOM6D3C.log, 5523 chamadas, máximo 1186 µs, zero violações, limpeza máxima 843 µs, pico de visitados 42605/65536, 120 consultas IDLE máximo 36 µs. Resultados determinísticos por largura para budgets 256/2048/4096 (capacidade mL, folhas, raízes, operações): 2 m = 3995117,54,4,10203; 4 m = 15512939,695,16,47697; 8 m = 49841552,4903,60,197425; 16 m = 120674804,9863,146,440223. Todos boundary=true, mixed=true, authorized=false, revisão 0.
+- E2A: test_probe_telemetry.cpp MSVC PASS; sintético livre 16×16: peak_bytes=1452948, retained_bytes=26124, face_tiles=393216, queue_pops=119281, classifications=256, sdf_reads=256, unique_roots=256, capacity_ops=257.
+- E2B: integração dos contadores à DLL, build incremental e Godot PASS. Evidência local 20261219_114234_293/DOM6D3C.log, largura16 budget2048, 682 chamadas, 440223 operações, 120674804 mL, 9863 folhas, 146 raízes únicas, 325272 face_tiles, 105086 queue_pops, 87533 classifications, 18218 root_requests e sdf_reads, 9864 capacity_ops. Contadores sobrepostos, não somar como operações exclusivas. Pico 5376420 bytes (~5,13 MiB), live_bytes após conclusão 2486692, após limpeza 15564, session_live=false. Máximo 1288 µs, zero violações, oito chamadas de limpeza máximo840 µs, 120 IDLE máximo41 µs, pico visitados42605, clean close. Memória contabiliza bytes solicitados pelos alocadores instrumentados, não overhead do heap/Godot nem orçamento global. Não confundir raízes únicas com decodificações efetivas; 18072 acessos repetidos candidatos a eliminação. FPS limitado ~60, não prova ganho global.
+
+### Próxima ação — DOM-6D3F (planejada, ainda não implementada)
+
+F1: cache de raízes SDF16 decodificadas dentro do snapshot imutável, sem reutilização entre revisões/capturas incompatíveis. Preservar UNKNOWN, disponibilidade, invalidação, dependências e resultados. Testes sintéticos negativos e diferenciais, medir root_requests vs sdf_reads, memória e latência real.
+F2: processamento adaptativo de faces, substituir enumeração de tiles somente quando prova conservadora de conectividade por área positiva permitir; preservar limites, fissuras, MIXED/UNKNOWN, soleiras e determinismo.
+F3: reduzir operações redundantes de fila, preservar minimax, retomada e fronteira.
+F4: certificação diferencial consolidada, comparação com E1/E2B, resultados geométricos exatos e critérios físicos inalterados; contagem de operações pode mudar por otimização. Comparar tempo acumulado e por frame em condições equivalentes, sem inferir ganho causal de uma rodada. Não relaxar 2 ms/frame, 65536 visitados ou demais contratos. F2/F3 condicionadas às evidências de F1 e ao diagnóstico de risco.
+
+Pendências: orçamento global de múltiplos domínios, cobertura completa de dependências e publicação real, custo de descoberta acumulado (E1 920 chamadas ~15,3 s a 60 FPS; E2B 682 ~11,4 s, variação entre rodadas), certificação de repouso do futuro runtime hidráulico, DOM-7 e autenticação rev36. Não avançar ledger/scout/links nem importar RPL. Não repetir GEO integral ou casos anteriores sem justificativa diferencial.
+
+### Entrega local
+
+Usuário aplica arquivos no VS Code, sem agente local. ZIPs devem conter arquivos completos e comando PowerShell na raiz: Expand-Archive -LiteralPath .\\ARQUIVO.zip -DestinationPath . -Force -ErrorAction Stop; Remove-Item -LiteralPath .\\ARQUIVO.zip -Force. Excluir ZIP somente após extração bem-sucedida. Verificar arquivo antes de disponibilizar. Build incremental conforme seção Ambiente; fechar Godot antes de linkar. Testes MSVC /std:c++20 /EHsc /W4 /WX /I native/src. Certificação real: .\\scripts\\geo-certification.ps1 -Mode DOM6D3C. Recuperar log mais recente em worlds/geo_certifications, não versionar logs/mundos. Atualizar handoff após aprovação e distinguir evidência local de fonte publicada.
