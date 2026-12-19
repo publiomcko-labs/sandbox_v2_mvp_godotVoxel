@@ -18,6 +18,8 @@ class ScoutJob {
     std::optional<ScoutArbitration> arbitration_;
     ScoutEncounterResult destination_{};
     bool destination_terminal_=false;
+    std::uint64_t destination_epoch_=0;
+    std::uint64_t destination_material_=0;
     static ScoutMotion initial(const ScoutRequest& r){
         if(!r.valid())throw std::invalid_argument("scout job request");
         ScoutMotion m;
@@ -63,7 +65,13 @@ public:
     // previously committed arc. Destination snapshots must remain stable.
     template<class Provider,class Level> ScoutWork advance_destination(Provider& get,
         DomainPublication& dom,Level&& level,std::uint64_t material,
-        const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t rev,std::uint64_t gen){
+        const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t rev,std::uint64_t gen,
+        std::uint64_t epoch=0){
+        if(!epoch||!material||(destination_epoch_&&(destination_epoch_!=epoch||destination_material_!=material))){
+            destination_={};destination_terminal_=true;finished_=true;sealed_=false;
+            deps_.invalidate(rev);state_=ScoutControllerState::Stale;return ScoutWork::Complete;
+        }
+        destination_epoch_=epoch;destination_material_=material;
         if(rev!=request_.revision||gen!=request_.generation){
             destination_={};destination_terminal_=true;
             return advance(get,rev,gen);
@@ -103,7 +111,7 @@ public:
         if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit)destination_={};
         return status;
     }
-    ScoutEncounterResult destination()const{return deps_.usable()?destination_:ScoutEncounterResult{};}
+    ScoutEncounterResult destination(std::uint64_t epoch=0)const{return epoch&&epoch==destination_epoch_&&deps_.usable()?destination_:ScoutEncounterResult{};}
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
