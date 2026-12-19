@@ -207,3 +207,19 @@ Pendências: orçamento global de múltiplos domínios, cobertura completa de de
 ### Entrega local
 
 Usuário aplica arquivos no VS Code, sem agente local. ZIPs devem conter arquivos completos e comando PowerShell na raiz: Expand-Archive -LiteralPath .\\ARQUIVO.zip -DestinationPath . -Force -ErrorAction Stop; Remove-Item -LiteralPath .\\ARQUIVO.zip -Force. Excluir ZIP somente após extração bem-sucedida. Verificar arquivo antes de disponibilizar. Build incremental conforme seção Ambiente; fechar Godot antes de linkar. Testes MSVC /std:c++20 /EHsc /W4 /WX /I native/src. Certificação real: .\\scripts\\geo-certification.ps1 -Mode DOM6D3C. Recuperar log mais recente em worlds/geo_certifications, não versionar logs/mundos. Atualizar handoff após aprovação e distinguir evidência local de fonte publicada.
+
+## DOM6 - Fechamento certificado (2026-12-19)
+
+- F4C: PASS. MSVC 30/30, Godot 3/3, real 3/3, matriz 12/12.
+- Runtime definitivo: F3B, incorporando F1, F2A e F3A.
+- F2B descartada por regressao temporal.
+- Benchmark F4B: reducao temporal de 14,85% frente a E2B.
+- Operacoes em 16x16 m: 440223 -> 242905.
+- Capacidade preservada: 120674804 ml, 9863 folhas.
+- Matriz completa: 2891 chamadas, maximo 1166 us.
+- Limpeza: maximo 758 us. Repouso: maximo 32 us.
+- Nenhuma violacao do limite de 2 ms.
+- Evidencias: docs/reports/DOM6-F4C.
+- DOM6 encerrada. Proxima etapa: DOM7.
+- Nao repetir DOM6 nem antecipar LEDGER.
+

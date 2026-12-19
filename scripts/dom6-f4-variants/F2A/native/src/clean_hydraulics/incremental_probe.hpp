@@ -1,0 +1,71 @@
+#pragma once
+#include "snapshot_probe.hpp"
+#include <chrono>
+namespace sandbox::clean_hydraulics {
+// Fixed immutable snapshot; caller must check live availability each step.
+class IncrementalProbe {
+    using Clock=std::chrono::steady_clock;
+    AllocationStats allocation_;
+    std::vector<std::uint8_t,MeteredAllocator<std::uint8_t>> bytes_;
+    std::size_t sdf_reads_=0,capacity_ops_=0;
+    Sdf16Capture capture_;
+    RecordingField recorder_;
+    DemandDiscovery discovery_;
+    std::int64_t ceiling_;
+    ProbeResult result_;
+    bool terminal_=false;
+    bool capacity_phase_=false;
+    decltype(std::declval<const DemandDiscovery&>().admitted().begin()) cursor_;
+    std::int64_t ticks_=0;
+public:
+    struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling){capture_.bytes=bytes_;result_.state=DemandState::Pending;}
+    IncrementalProbe(const IncrementalProbe&)=delete;
+    IncrementalProbe& operator=(const IncrementalProbe&)=delete;
+    const AllocationStats& allocation() const{return allocation_;}
+    const DiscoveryCounters& counters() const{return discovery_.counters();}
+    std::size_t sdf_reads() const{return sdf_reads_;}
+    std::size_t capacity_ops() const{return capacity_ops_;}
+    std::size_t seen_count() const{return discovery_.seen_count();}
+    std::size_t seen_limit() const{return discovery_.seen_limit();}
+    bool drain(std::size_t budget,std::int64_t time_us){
+        terminal_=true;result_={};result_.state=DemandState::Stale;
+        const auto start=Clock::now();
+        while(budget-- && std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){if(discovery_.drain_one())return true;}
+        return false;
+    }
+    Step advance(std::uint64_t revision,bool available,std::size_t budget,std::int64_t time_us){
+        if(!budget||budget>4096||time_us<1||time_us>2000)throw std::invalid_argument("step budget");
+        Step s; const auto start=Clock::now();
+        if(revision!=capture_.revision||!available){result_={};result_.state=revision!=capture_.revision?DemandState::Stale:DemandState::Unknown;terminal_=true;}
+        // Only this probe owns immutable bytes. Keep RecordingField's mutable-provider
+        // contradiction checks unchanged; reuse its authenticated read map here.
+        auto provider=[&](const Root& r)->FieldCell {
+            if(!available||revision!=capture_.revision||!capture_.available)return {};
+            if(const auto* reads=recorder_.reads()){
+                const auto it=reads->find(r);
+                if(it!=reads->end())return it->second;
+            }
+            return recorder_.read(r,[&](const Root& q){++sdf_reads_;return capture_.read(q,revision);});
+        };
+        while(!terminal_&&s.operations<budget&&std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){
+            const auto t=Clock::now(); ++s.operations;
+            if(!capacity_phase_){
+                auto state=discovery_.advance(provider,revision,ceiling_,1);
+                if(recorder_.failed())state=DemandState::ResourceLimit;
+                if(state==DemandState::LevelReached){capacity_phase_=true;cursor_=discovery_.admitted().begin();}
+                else if(state!=DemandState::Pending){result_.state=state;terminal_=true;}
+                s.discovery_us+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-t).count();
+            }else{
+                ++capacity_ops_;
+                if(cursor_==discovery_.admitted().end()){
+                    result_.state=DemandState::LevelReached;result_.leaves=discovery_.admitted().size();result_.capacity_ml=ticks_*1000000/4096;terminal_=true;
+                }else{const auto& k=cursor_->second;const auto n=std::int64_t(edge(k));ticks_+=n*n*n;++cursor_;}
+                s.capacity_us+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-t).count();
+            }
+        }
+        if(const auto* reads=recorder_.reads())result_.reads=reads->size();
+        result_.boundary=discovery_.touches_envelope();result_.mixed=discovery_.unresolved_mixed();s.result=result_;return s;
+    }
+};
+}

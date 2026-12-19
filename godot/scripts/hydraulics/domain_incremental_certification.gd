@@ -8,6 +8,7 @@ var over := 0
 var mixed_seen := false
 var results := {2: [3995117,54,4,true,true], 4: [15512939,695,16,true,true], 8: [49841552,4903,60,true,true], 16: [120674804,9863,146,true,true]}
 var expected_ops := {2:10203,4:47697,8:197425,16:440223}
+var signatures_ops := {}
 var idle_calls := 0
 var idle_peak := 0
 var revision := -1
@@ -31,7 +32,7 @@ func step(runtime: Node, center: Vector3) -> String:
         peak = maxi(peak, us)
         if us > 2000:
             over += 1
-            print("DOM6D3E2B_CLEANUP_OVER total_us=",us)
+            print("DOM6D3F4C_CLEANUP_OVER total_us=",us)
         if d.get("authorized", true) or cleanup_calls > 100000:
             return "FAIL cleanup contract"
         if d.get("status") == "DRAINING":
@@ -42,11 +43,11 @@ func step(runtime: Node, center: Vector3) -> String:
         if failure == "":
             if d.get("session_live",true) or int(d.get("sdf_reads",-1)) != terminal_reads or int(d.get("peak_bytes",-1)) != terminal_peak:
                 return "FAIL cleanup telemetry " + str(d)
-            print("DOM6D3E2B_DRAINED ",d)
+            print("DOM6D3F4C_DRAINED ",d)
         if failure != "":
             return failure
         return "WAIT"
-    if index == 1:
+    if index == 12:
         var idle_start := Time.get_ticks_usec()
         var idle: Dictionary = observer.drain(4096,800)
         var idle_us := Time.get_ticks_usec() - idle_start
@@ -56,15 +57,15 @@ func step(runtime: Node, center: Vector3) -> String:
             return "FAIL idle contract " + str(idle)
         if idle_calls < 120:
             return "WAIT"
-        print("DOM6D3E2B_METRICS completed=",index," calls=",total_calls," max_us=",peak," over_target=",over," cleanup_calls=",cleanup_calls," cleanup_max_us=",cleanup_peak," seen_peak=",seen_peak," idle_calls=",idle_calls," idle_max_us=",idle_peak)
+        print("DOM6D3F4C_METRICS completed=",index," calls=",total_calls," max_us=",peak," over_target=",over," cleanup_calls=",cleanup_calls," cleanup_max_us=",cleanup_peak," seen_peak=",seen_peak," idle_calls=",idle_calls," idle_max_us=",idle_peak)
         if not mixed_seen or total_calls <= 1 or over > 0 or idle_peak > 2000:
             return "FAIL coverage or frame target"
         return "PASS"
     var q: RefCounted = runtime.geometry_query
     var terrain: VoxelLodTerrain = runtime.terrain
     var root := Vector3i(terrain.to_local(center).floor()) + Vector3i(-2,-2,-2)
-    var width: int = 16
-    var budget: int = 2048
+    var width: int = [2,4,8,16][int(index / 3.0)]
+    var budget: int = [256,2048,4096][index % 3]
     if revision == -1:
         revision = q.revision
     if q.revision != revision:
@@ -79,7 +80,7 @@ func step(runtime: Node, center: Vector3) -> String:
         peak = maxi(peak,begin_us)
         if begin_us > 2000:
             over += 1
-        print("DOM6D3E2B_BEGIN width=",width," budget=",budget," total_us=",begin_us)
+        print("DOM6D3F4C_BEGIN width=",width," budget=",budget," total_us=",begin_us)
         return "WAIT"
     var r: Dictionary = observer.advance(budget, 800)
     var elapsed := Time.get_ticks_usec()-start
@@ -105,7 +106,7 @@ func step(runtime: Node, center: Vector3) -> String:
         failure = "FAIL seen limit"
         return "WAIT"
     if calls % 100 == 0 or elapsed > 2000 or status != "PENDING":
-        print("DOM6D3E2B_STEP width=",width," budget=",budget," call=",calls," total_us=",elapsed," result=",r)
+        print("DOM6D3F4C_STEP width=",width," budget=",budget," call=",calls," total_us=",elapsed," result=",r)
     if status == "PENDING":
         if capacity != 0 or calls >= 10000:
             return "FAIL incomplete or progress limit"
@@ -121,22 +122,27 @@ func step(runtime: Node, center: Vector3) -> String:
         draining = true
         failure = "FAIL historical signature " + str(signature)
         return "WAIT"
-    if operations != int(expected_ops[width]):
+    if operations > int(expected_ops[width]):
         draining = true
-        failure = "FAIL historical operations " + str(operations)
+        failure = "FAIL signature or operation reduction " + str(operations)
         return "WAIT"
+    if signatures_ops.has(width) and signatures_ops[width] != operations:
+        return "FAIL operation determinism"
+    signatures_ops[width] = operations
+    if width == 16 and operations != 242905:
+        return "FAIL selected variant operations"
     terminal_reads = int(r.get("sdf_reads",-1))
     terminal_peak = int(r.get("peak_bytes",-1))
     var face_tiles: int = r.get("face_tiles",-1)
     var queue_pops: int = r.get("queue_pops",-1)
     var capacity_ops: int = r.get("capacity_ops",-1)
-    if terminal_reads < reads or terminal_reads != int(r.get("root_requests",-1)) or terminal_peak <= 0 or terminal_peak > 128*1024*1024 or face_tiles < 0 or queue_pops < 0 or capacity_ops != int(r.get("leaves",-1))+1 or face_tiles+queue_pops+capacity_ops+1 != operations:
+    if terminal_reads != reads or int(r.get("root_requests",-1)) < terminal_reads or terminal_peak <= 0 or terminal_peak > 128*1024*1024 or face_tiles < 0 or queue_pops < 0 or int(r.get("queue_batched_entries",-1)) < 0 or int(r.get("queue_cache_hits",-1)) + int(r.get("queue_tree_checks",-1)) != queue_pops or capacity_ops != int(r.get("leaves",-1))+1 or face_tiles+queue_pops+capacity_ops+1 != operations:
         draining = true
         failure = "FAIL telemetry " + str(r)
         return "WAIT"
-    print("DOM6D3E2B_TELEMETRY ",r)
+    print("DOM6D3F4C_TELEMETRY ",r)
     results[width] = signature
-    print("DOM6D3E2B_COMPLETE width=",width," budget=",budget," calls=",calls," operations=",operations," result=",signature)
+    print("DOM6D3F4C_COMPLETE width=",width," budget=",budget," calls=",calls," operations=",operations," result=",signature)
     index += 1
     active = false
     calls = 0

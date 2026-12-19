@@ -38,7 +38,16 @@ public:
         if(!budget||budget>4096||time_us<1||time_us>2000)throw std::invalid_argument("step budget");
         Step s; const auto start=Clock::now();
         if(revision!=capture_.revision||!available){result_={};result_.state=revision!=capture_.revision?DemandState::Stale:DemandState::Unknown;terminal_=true;}
-        auto provider=[&](const Root& r){return recorder_.read(r,[&](const Root& q){++sdf_reads_;return capture_.read(q,revision);});};
+        // Only this probe owns immutable bytes. Keep RecordingField's mutable-provider
+        // contradiction checks unchanged; reuse its authenticated read map here.
+        auto provider=[&](const Root& r)->FieldCell {
+            if(!available||revision!=capture_.revision||!capture_.available)return {};
+            if(const auto* reads=recorder_.reads()){
+                const auto it=reads->find(r);
+                if(it!=reads->end())return it->second;
+            }
+            return recorder_.read(r,[&](const Root& q){++sdf_reads_;return capture_.read(q,revision);});
+        };
         while(!terminal_&&s.operations<budget&&std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){
             const auto t=Clock::now(); ++s.operations;
             if(!capacity_phase_){

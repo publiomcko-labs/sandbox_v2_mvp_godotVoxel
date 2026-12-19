@@ -17,14 +17,30 @@ class DemandDiscovery {
     CellMap admitted_;
     // Resolved maximal dyadic leaves replace historical per-tick visits.
     CellMap resolved_;
-    bool resolved(const Point& p) const {
+    bool adaptive_faces_, queue_cache_, batch_queue_;
+    // Positive-only cache: resolved leaves are immutable until draining.
+    struct QueueCache { Point lo{}; int size=0; };
+    QueueCache last_queue_cell_;
+    bool queue_resolved(const Point& p){
+        if(queue_cache_&&last_queue_cell_.size){
+            bool hit=true;
+            for(int i=0;i<3;++i)if(p[i]<last_queue_cell_.lo[i]||p[i]>=last_queue_cell_.lo[i]+last_queue_cell_.size)hit=false;
+            if(hit){++counters_.queue_cache_hits;return true;}
+        }
+        ++counters_.queue_tree_checks;
+        const auto* k=resolved_cell(p);
+        if(k&&queue_cache_)last_queue_cell_={global_lo(*k),edge(*k)};
+        return k!=nullptr;
+    }
+    const CellKey* resolved_cell(const Point& p) const {
         for(int n=16;n>=1;n/=2){
             Point lo{}; for(int i=0;i<3;++i)lo[i]=p[i]/n*n-(p[i]%n<0?n:0);
             const auto it=resolved_.find(lo);
-            if(it!=resolved_.end()&&edge(it->second)==n)return true;
+            if(it!=resolved_.end()&&edge(it->second)==n)return &it->second;
         }
-        return false;
+        return nullptr;
     }
+    bool resolved(const Point& p) const {return resolved_cell(p)!=nullptr;}
     void pop_resolved(const Point& p,const CellKey& k){
         pending_.erase(pending_.begin());seen_.erase(p);
         resolved_.emplace(global_lo(k),k);
@@ -45,7 +61,7 @@ class DemandDiscovery {
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
     }
 public:
-    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)){
+    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue){
         if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
     }
@@ -61,13 +77,40 @@ public:
                 Point p=lo;p[axis]+=face_%2?s:-1;
                 p[u]+=static_cast<std::int64_t>(tile_/static_cast<std::size_t>(s));p[v]+=static_cast<std::int64_t>(tile_%static_cast<std::size_t>(s));
                 --budget;++counters_.face_tiles;
-                if(!enqueue(p,lo[1]+s))return state_=DemandState::ResourceLimit;
+                // A whole face can be skipped only when every adjacent tick
+                // lies in one already resolved dyadic leaf, or outside the envelope.
+                // Otherwise retain the original enumeration and queue order.
+                bool skip=false;
+                if(adaptive_faces_&&tile_==0&&s>1){
+                    if(!inside(p)){boundary_=true;skip=true;}
+                    else if(const auto* neighbor=resolved_cell(p)){
+                        const auto nlo=global_lo(*neighbor);const int ns=edge(*neighbor);
+                        skip=p[u]+s<=nlo[u]+ns&&p[v]+s<=nlo[v]+ns;
+                    }
+                }
+                if(skip)tile_=static_cast<std::size_t>(s*s)-1;
+                else if(!enqueue(p,lo[1]+s))return state_=DemandState::ResourceLimit;
                 if(++tile_==static_cast<std::size_t>(s*s)){tile_=0;if(++face_==6){face_=0;expanding_.reset();}}
                 continue;
             }
             if(pending_.empty()||pending_.begin()->first>ceiling_)return state_=DemandState::LevelReached;
             const auto [cost,p]=*pending_.begin();--budget;++counters_.queue_pops;
-            if(resolved(p)){pending_.erase(pending_.begin());seen_.erase(p);continue;}
+            if(queue_resolved(p)){
+                pending_.erase(pending_.begin());seen_.erase(p);
+                // Consume only the consecutive eligible prefix in the same
+                // immutable resolved leaf. Bound work per budget unit.
+                if(batch_queue_&&queue_cache_&&last_queue_cell_.size){
+                    for(int i=1;i<16&&!pending_.empty()&&pending_.begin()->first<=ceiling_;++i){
+                        const auto q=pending_.begin()->second;
+                        bool hit=true;
+                        for(int a=0;a<3;++a)if(q[a]<last_queue_cell_.lo[a]||q[a]>=last_queue_cell_.lo[a]+last_queue_cell_.size)hit=false;
+                        if(!hit)break;
+                        pending_.erase(pending_.begin());seen_.erase(q);
+                        ++counters_.queue_batched_entries;
+                    }
+                }
+                continue;
+            }
             Root r{};for(int i=0;i<3;++i)r[i]=static_cast<std::int32_t>(root_coord(p[i]));
             ++counters_.root_requests;const auto field=provider(r);CellKey k{r,{0,0,0},0};
             for(;;){
@@ -91,6 +134,7 @@ public:
     std::size_t seen_count() const{return seen_.size()+resolved_.size();}
     std::size_t seen_limit() const{return limit_;}
     bool drain_one(){
+        last_queue_cell_={};
         if(!pending_.empty()){pending_.erase(pending_.begin());return false;}
         if(!seen_.empty()){seen_.erase(seen_.begin());return false;}
         if(!resolved_.empty()){resolved_.erase(resolved_.begin());return false;}

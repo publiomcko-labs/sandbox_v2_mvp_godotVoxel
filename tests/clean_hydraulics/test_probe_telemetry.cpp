@@ -10,7 +10,7 @@ int main(){
  do{s=p.advance(7,true,2048,1000);ops+=s.operations;}while(s.result.state==DemandState::Pending);
  assert(s.result.state==DemandState::LevelReached&&s.result.capacity_ml==256000000);
  auto d=p.counters(); assert(d.face_tiles+d.queue_pops+p.capacity_ops()+1==ops);
- assert(p.sdf_reads()==d.root_requests&&p.sdf_reads()>=s.result.reads);
+ assert(p.sdf_reads()==s.result.reads&&p.sdf_reads()<=d.root_requests);
  auto peak=p.allocation().peak;assert(peak>=p.allocation().live&&peak<128u*1024u*1024u);
  auto reads=p.sdf_reads();auto before=p.allocation().live;
  while(!p.drain(4096,1000)){} assert(p.allocation().live<before);

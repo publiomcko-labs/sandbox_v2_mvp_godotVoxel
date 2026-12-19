@@ -30,6 +30,9 @@ void add_telemetry(Dictionary& out, const sandbox::clean_hydraulics::Incremental
     out["live_bytes"]=static_cast<int64_t>(p.allocation().live);
     out["face_tiles"]=static_cast<int64_t>(c.face_tiles);
     out["queue_pops"]=static_cast<int64_t>(c.queue_pops);
+    out["queue_cache_hits"]=static_cast<int64_t>(c.queue_cache_hits);
+    out["queue_batched_entries"]=static_cast<int64_t>(c.queue_batched_entries);
+    out["queue_tree_checks"]=static_cast<int64_t>(c.queue_tree_checks);
     out["classifications"]=static_cast<int64_t>(c.classifications);
     out["root_requests"]=static_cast<int64_t>(c.root_requests);
     out["sdf_reads"]=static_cast<int64_t>(p.sdf_reads());

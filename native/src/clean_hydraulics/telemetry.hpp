@@ -14,5 +14,5 @@ template<class T> struct MeteredAllocator {
     void deallocate(T* p,std::size_t n) noexcept {if(stats)stats->live-=n*sizeof(T);std::allocator<T>{}.deallocate(p,n);}
     template<class U> bool operator==(const MeteredAllocator<U>& a)const noexcept{return stats==a.stats;}
 };
-struct DiscoveryCounters {std::size_t face_tiles=0,queue_pops=0,classifications=0,root_requests=0;};
+struct DiscoveryCounters {std::size_t face_tiles=0,queue_pops=0,classifications=0,root_requests=0,queue_cache_hits=0,queue_tree_checks=0,queue_batched_entries=0;};
 }

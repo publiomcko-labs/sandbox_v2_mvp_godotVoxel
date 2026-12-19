@@ -1,0 +1,44 @@
+{
+  "E2B": {
+    "native/src/clean_hydraulics/telemetry.hpp": "3ee07d60e58cbac4056e496eac0bcb4dc23a2d36ee8a4c2997a1d1aa9daa0543",
+    "native/src/clean_hydraulics/demand.hpp": "3346f59783f8e75438813833976b2009b2c25c843d43c7abfd75a57e244dfbe8",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "61ca7de90e810aca3aeb4f8e055dbba7b2c5f82a2b6dd8371adb9cc3f2d305a9",
+    "native/src/domain_snapshot_probe.cpp": "d043db3d69528c9cfb1516af0c77a725bbf0d6bd96544e123a6684455cbee141",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "18a2bb72903a2fbfe2981fc519c75d462ee4eaca087480d3c95b55171b5adfcd"
+  },
+  "F1": {
+    "native/src/clean_hydraulics/telemetry.hpp": "3ee07d60e58cbac4056e496eac0bcb4dc23a2d36ee8a4c2997a1d1aa9daa0543",
+    "native/src/clean_hydraulics/demand.hpp": "3346f59783f8e75438813833976b2009b2c25c843d43c7abfd75a57e244dfbe8",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "88b85f39c20ea61b84215de6feb07e9c047507a3f50507e3b5c05fe2a98fea37",
+    "native/src/domain_snapshot_probe.cpp": "d043db3d69528c9cfb1516af0c77a725bbf0d6bd96544e123a6684455cbee141",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "473affdac412be87fcc8bde887704a033c170e3b033e49e9b9d6aa1c5096b3aa"
+  },
+  "F2A": {
+    "native/src/clean_hydraulics/telemetry.hpp": "3ee07d60e58cbac4056e496eac0bcb4dc23a2d36ee8a4c2997a1d1aa9daa0543",
+    "native/src/clean_hydraulics/demand.hpp": "5ed368faa406e7dc3f88368280c31472e0e56b24183deb68a449168adc2b7562",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "88b85f39c20ea61b84215de6feb07e9c047507a3f50507e3b5c05fe2a98fea37",
+    "native/src/domain_snapshot_probe.cpp": "d043db3d69528c9cfb1516af0c77a725bbf0d6bd96544e123a6684455cbee141",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "4eb0011ab4dc3c0aeb1847fbbe1b19f964a907d8eacd9054d742ad8688317c61"
+  },
+  "F2B": {
+    "native/src/clean_hydraulics/telemetry.hpp": "3ee07d60e58cbac4056e496eac0bcb4dc23a2d36ee8a4c2997a1d1aa9daa0543",
+    "native/src/clean_hydraulics/demand.hpp": "7e754673147e258168e32a09c5d48a39b7d3d9c2d1cb9604f50d093173a6ccbf",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "88b85f39c20ea61b84215de6feb07e9c047507a3f50507e3b5c05fe2a98fea37",
+    "native/src/domain_snapshot_probe.cpp": "d043db3d69528c9cfb1516af0c77a725bbf0d6bd96544e123a6684455cbee141",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "a9cb91aed7c8afa1afd87119a6c0d8f7cbabf82b413f8682c789f3414d165541"
+  },
+  "F3A": {
+    "native/src/clean_hydraulics/telemetry.hpp": "c1a2b949135d0eb22eff0710a238926c4c5d3fcf1696f41645946380d89d61ab",
+    "native/src/clean_hydraulics/demand.hpp": "1d8fc142df8edbf1feccb3d440ad8a49d162379988dd05a2b904d7f7dcc559dd",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "88b85f39c20ea61b84215de6feb07e9c047507a3f50507e3b5c05fe2a98fea37",
+    "native/src/domain_snapshot_probe.cpp": "fb2dceb33f87a12e7c51041b13f90b4e9dfa9aeee1553eb3e4c4b3c9ac6d6dab",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "2a06e96862eae09cd445cc345179b43c85d79d3b0b3fe99ed9130d584b433942"
+  },
+  "F3B": {
+    "native/src/clean_hydraulics/telemetry.hpp": "39d0ff42a484def56ee4c872b7315716ed5e41471bd6524f56cdf0c248b0ed4b",
+    "native/src/clean_hydraulics/demand.hpp": "ebf976a3e90a636e1d59c5c6af0a365a089b3c903dc49a42d3038221f1d5d712",
+    "native/src/clean_hydraulics/incremental_probe.hpp": "88b85f39c20ea61b84215de6feb07e9c047507a3f50507e3b5c05fe2a98fea37",
+    "native/src/domain_snapshot_probe.cpp": "b8936be5f99ee9efb0f9b1b422e60382f57052e41f5a989946068c490c93c411",
+    "godot/scripts/hydraulics/domain_incremental_certification.gd": "932e0cb97fc7024c2d65934493e71ee1c24ae617831e5367df815d046d2df6db"
+  }
+}
