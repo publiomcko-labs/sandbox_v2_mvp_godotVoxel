@@ -67,7 +67,7 @@ public:
         DomainPublication& dom,Level&& level,std::uint64_t material,
         const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t rev,std::uint64_t gen,
         std::uint64_t epoch=0){
-        if(!epoch||!material||(destination_epoch_&&(destination_epoch_!=epoch||destination_material_!=material))){
+        if(!epoch||!material||(request_.material&&request_.material!=material)||(destination_epoch_&&(destination_epoch_!=epoch||destination_material_!=material))){
             destination_={};destination_terminal_=true;finished_=true;sealed_=false;
             deps_.invalidate(rev);state_=ScoutControllerState::Stale;return ScoutWork::Complete;
         }
