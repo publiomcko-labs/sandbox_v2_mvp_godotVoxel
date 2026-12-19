@@ -45,6 +45,11 @@ public:
     }
     std::optional<DomainLifecycle::Token> token(std::uint64_t id)const{const auto it=entries_.find(id);if(stale_||it==entries_.end())return {};const auto t=it->second->life.token();if(!it->second->life.usable(t))return {};return t;}
     std::optional<std::int64_t> capacity(std::uint64_t id,DomainLifecycle::Token t,std::int64_t height)const{const auto it=entries_.find(id);if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};return it->second->curve.millilitres(height);}
+    std::optional<InverseResult> level_for_volume(std::uint64_t id,DomainLifecycle::Token t,std::int64_t volume)const{
+        const auto it=entries_.find(id);
+        if(volume<0||stale_||it==entries_.end()||!it->second->life.usable(t))return {};
+        return it->second->curve.inverse(volume);
+    }
     std::optional<std::uint64_t> owner_at(const std::array<std::int64_t,3>& p,std::uint64_t rev){
         if(!observe(rev))return {};
         return ownership_.owner_at(p,rev);
