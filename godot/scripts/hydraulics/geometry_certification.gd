@@ -354,6 +354,8 @@ func update(delta: float) -> void:
 # DOM7B1: read-only historical geometry preflight; no legacy runtime.
 var _dom7_edits: Array = []
 var _dom7_index: int = 0
+var _dom7_accepted: int = 0
+var _dom7_no_effect: int = 0
 
 func _dom7_preflight(job: String) -> void:
     if _dom7_edits.is_empty():
@@ -410,7 +412,7 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_index if job in ["DOM7B2", "DOM7B3"] else 0):
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3"] else 0):
         _fail("SDF equivalence or revision")
         return
     if job in ["DOM7B2", "DOM7B3"]:
@@ -428,21 +430,25 @@ func _dom7_preflight(job: String) -> void:
             if q.revision != rev + 1 or runtime.last_revision != rev + 1 or not changed or not q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)])).is_empty():
                 _fail("accepted edit contract")
                 return
+            _dom7_accepted += 1
         elif result == "no_effect":
             if q.revision != rev or runtime.last_revision != rev or changed:
                 _fail("no-effect edit contract")
                 return
+            _dom7_no_effect += 1
             print("DOM7_REPLAY_DIVERGENCE index=", _dom7_index + 1, " reason=no_effect")
         else:
             _fail("brush rejected: " + result)
             return
         print("DOM7_REPLAY_EDIT index=", _dom7_index + 1, " result=", result, " revision=", q.revision, " changed=", changed)
-        if result == "no_effect":
-            _fail("historical accepted edit not reproduced")
-            return
+        # Continue collecting divergence evidence; strict verdict remains FAIL.
     print("DOM7B1_POINT index=", _dom7_index + 1, " world=", center, " local=", local, " sdf=", sample["sdf"], " field_sdf=", values[0], " revision=", q.revision)
     _dom7_index += 1
     if _dom7_index == _dom7_edits.size():
+        print("DOM7_REPLAY_TOTAL accepted=", _dom7_accepted, " no_effect=", _dom7_no_effect, " attempted=", _dom7_index)
+        if _dom7_no_effect > 0:
+            _fail("historical accepted edits not reproduced; complete diagnostic collected")
+            return
         _pass_job()
     else:
         _reset_phase()
