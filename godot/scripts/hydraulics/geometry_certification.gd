@@ -366,8 +366,12 @@ func _dom7_preflight(job: String) -> void:
             _fail("invalid fixture JSON")
             return
         var expected: int = 7 if job == "DOM7B1R7" else 36
-        if data.get("schema") != "clean_dom_geometry_replay_v1" or data.get("seed") != 20261119 or data.get("geometry_profile") != "earth:temperate" or data.get("cave_profile") != "karst:natural" or data.get("cave_spawn") != [90, 22, 20]:
-            _fail("fixture metadata mismatch")
+        var spawn: Variant = data.get("cave_spawn")
+        if not spawn is Array or spawn.size() != 3:
+            _fail("fixture spawn shape")
+            return
+        if data.get("schema") != "clean_dom_geometry_replay_v1" or float(data.get("seed", -1)) != 20261119.0 or data.get("geometry_profile") != "earth:temperate" or data.get("cave_profile") != "karst:natural" or float(spawn[0]) != 90.0 or float(spawn[1]) != 22.0 or float(spawn[2]) != 20.0:
+            _fail("fixture metadata mismatch: " + str(data.get("schema")) + " seed=" + str(data.get("seed")) + " geology=" + str(data.get("geometry_profile")) + " cave=" + str(data.get("cave_profile")) + " spawn=" + str(spawn))
             return
         var edits: Variant = data.get("edits")
         if not edits is Array or edits.size() != expected or runtime.geometry_query.revision != 0 or runtime.last_revision != 0:
