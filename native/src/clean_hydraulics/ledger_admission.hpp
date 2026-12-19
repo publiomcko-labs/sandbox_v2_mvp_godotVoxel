@@ -12,6 +12,8 @@ private:
     std::map<LedgerAccount,Geometry> geometry_;
     std::map<LedgerAccount,Volume> outgoing_,incoming_;
     std::map<std::uint64_t,Reservation> reservations_;
+    std::map<std::uint64_t,Reservation> transit_;
+    std::map<std::uint64_t,Reservation> closed_;
     static Volume get(const std::map<LedgerAccount,Volume>& m,const LedgerAccount& k){
         auto it=m.find(k);return it==m.end()?0:it->second;
     }
@@ -36,12 +38,13 @@ public:
     }
     LedgerResult reserve(std::uint64_t id,const Reservation& r){
         if(!id||!stock(r.source)||!stock(r.target)||r.source==r.target||r.source.material!=r.target.material||r.volume<=0)return LedgerResult::Invalid;
+        if(transit_.count(id)||closed_.count(id))return LedgerResult::CommandConflict;
         auto old=reservations_.find(id);
         if(old!=reservations_.end()){
             const auto& a=old->second;
             return a.source==r.source&&a.target==r.target&&a.volume==r.volume?LedgerResult::Duplicate:LedgerResult::CommandConflict;
         }
-        if(reservations_.size()>=reservation_limit)return LedgerResult::ResourceLimit;
+        if(reservations_.size()+transit_.size()+closed_.size()>=reservation_limit)return LedgerResult::ResourceLimit;
         auto s=geometry_.find(r.source),t=geometry_.find(r.target);
         if(s==geometry_.end()||t==geometry_.end()||!s->second.valid||!t->second.valid)return LedgerResult::Invalid;
         const auto c=committed(r.target);
@@ -56,6 +59,28 @@ public:
         }catch(...){if(oi)outgoing_.erase(o);throw;}
         return LedgerResult::Accepted;
     }
+    Volume in_transit(std::uint64_t id) const{
+        auto it=transit_.find(id);
+        if(it==transit_.end())return 0;
+        return ledger_.balance({it->second.source.material,id,LedgerOwner::Transit});
+    }
+    LedgerResult dispatch(std::uint64_t id){
+        if(transit_.count(id))return LedgerResult::Duplicate;
+        auto it=reservations_.find(id);
+        if(it==reservations_.end())return LedgerResult::Invalid;
+        const auto r=it->second;
+        auto s=geometry_.find(r.source),t=geometry_.find(r.target);
+        if(s==geometry_.end()||t==geometry_.end()||!s->second.valid||!t->second.valid||
+           committed(r.target)>t->second.capacity)return LedgerResult::Invalid;
+        const LedgerAccount owner{r.source.material,id,LedgerOwner::Transit};
+        const auto result=ledger_.transfer(id,{{r.source,owner,r.volume}});
+        if(result!=LedgerResult::Accepted)return result;
+        auto o=outgoing_.find(r.source);
+        o->second-=r.volume;
+        if(!o->second)outgoing_.erase(o);
+        transit_.insert(reservations_.extract(it));
+        return LedgerResult::Accepted;
+    }
     LedgerResult cancel(std::uint64_t id){
         auto it=reservations_.find(id);
         if(it==reservations_.end())return LedgerResult::Invalid;
@@ -64,7 +89,7 @@ public:
         o->second-=r.volume;i->second-=r.volume;
         if(!o->second)outgoing_.erase(o);
         if(!i->second)incoming_.erase(i);
-        reservations_.erase(it);
+        closed_.insert(reservations_.extract(it));
         return LedgerResult::Accepted;
     }
 };
