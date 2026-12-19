@@ -15,6 +15,7 @@ protected:
     static void _bind_methods();
 
 public:
+    PackedFloat32Array scout_root_corners(const PackedByteArray& bytes, Vector3i origin, Vector3i root, int64_t revision, int64_t current, bool available) const;
     PackedFloat32Array interpolate_sdf16_batch(
         const PackedByteArray &bytes,
         const Vector3i &size,
