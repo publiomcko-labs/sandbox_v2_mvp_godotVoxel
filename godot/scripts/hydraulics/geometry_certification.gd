@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -210,7 +210,7 @@ func update(delta: float) -> void:
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
-    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]:
+    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]:
         _dom7_preflight(job)
         return
     if job == "DOM6D3C":
@@ -368,11 +368,11 @@ func _dom7_preflight(job: String) -> void:
             _fail("invalid fixture JSON")
             return
         var expected: int = 7 if job in ["DOM7B1R7", "DOM7B2"] else 36
-        if job == "DOM7CLEAN7":
+        if job in ["DOM7CLEAN7", "DOM7B4A7"]:
             expected = 4
-        elif job == "DOM7CLEAN36":
+        elif job in ["DOM7CLEAN36", "DOM7B4A36"]:
             expected = 15
-        if job in ["DOM7CLEAN7", "DOM7CLEAN36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
+        if job in ["DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
             _fail("derived fixture not authorized")
             return
         var spawn: Variant = data.get("cave_spawn")
@@ -402,6 +402,9 @@ func _dom7_preflight(job: String) -> void:
                 return
             previous = t
         _dom7_edits = edits
+    if _dom7_index == _dom7_edits.size():
+        _dom7_discover()
+        return
     var e: Dictionary = _dom7_edits[_dom7_index]
     var c: Array = e["center"]
     var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
@@ -419,10 +422,10 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"] else 0):
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"] else 0):
         _fail("SDF equivalence or revision")
         return
-    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]:
+    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36"]:
         if runtime.selected_material_id() != "earth:grass":
             _fail("unexpected brush material")
             return
@@ -455,6 +458,40 @@ func _dom7_preflight(job: String) -> void:
         print("DOM7_REPLAY_TOTAL accepted=", _dom7_accepted, " no_effect=", _dom7_no_effect, " attempted=", _dom7_index)
         if _dom7_no_effect > 0:
             _fail("historical accepted edits not reproduced; complete diagnostic collected")
+            return
+        if job in ["DOM7B4A7", "DOM7B4A36"]:
+            _reset_phase()
+            return
+        _pass_job()
+    else:
+        _reset_phase()
+
+var _dom7_probe_index: int = 0
+var _dom7_positive: int = 0
+
+func _dom7_discover() -> void:
+    var e: Dictionary = _dom7_edits[_dom7_probe_index]
+    var c: Array = e["center"]
+    var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
+    player.global_position = center + Vector3(0, 4, 0)
+    if not _poll() or not _available(center, 8):
+        return
+    var q: RefCounted = runtime.geometry_query
+    var root := Vector3i(runtime.terrain.to_local(center).floor())
+    var observer = load("res://scripts/hydraulics/domain_observer.gd").new()
+    var result: Dictionary = observer.inspect(q, root * 16 + Vector3i(8,8,8), root, root, (root.y + 1) * 16)
+    var capacity: int = result.get("capacity_ml", -1)
+    if result.get("status") != "LEVEL_REACHED" or result.get("authorized", true) or result.get("revision") != _dom7_accepted or q.revision != _dom7_accepted or capacity < 0 or capacity > 1000000 or int(result.get("reads",-1)) != 1:
+        _fail("post-replay discovery " + str(result))
+        return
+    if capacity > 0:
+        _dom7_positive += 1
+    print("DOM7B4A_DISCOVERY index=", _dom7_probe_index + 1, " root=", root, " result=", result)
+    _dom7_probe_index += 1
+    if _dom7_probe_index == _dom7_edits.size():
+        print("DOM7B4A_TOTAL probes=", _dom7_probe_index, " positive=", _dom7_positive)
+        if _dom7_positive == 0:
+            _fail("no positive capacity coverage")
             return
         _pass_job()
     else:
