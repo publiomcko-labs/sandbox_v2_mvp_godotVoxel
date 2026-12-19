@@ -1,6 +1,7 @@
 #pragma once
 #include "scout.hpp"
 #include <map>
+#include <tuple>
 #include <optional>
 namespace sandbox::clean_hydraulics {
 enum class ScoutQueueState { Queued, Active, Suspended };
@@ -8,7 +9,7 @@ enum class ScoutSubmit { Accepted, Duplicate, Invalid, Limit };
 class ScoutResume;
 class ScoutScheduler {
     friend class ScoutResume;
-    using Key=std::pair<std::uint64_t,std::uint64_t>;
+    using Key=std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>;
     struct Entry { ScoutRequest request; ScoutQueueState state; std::uint64_t order; };
     std::map<Key,Entry> entries_;
     std::size_t active_limit_,pending_limit_;
@@ -23,7 +24,7 @@ public:
     }
     ScoutSubmit submit(const ScoutRequest& r){
         if(!r.valid()||r.revision!=revision_)return ScoutSubmit::Invalid;
-        const Key k{r.source,r.mouth};
+        const Key k{r.source,r.mouth,r.material};
         if(entries_.count(k))return ScoutSubmit::Duplicate;
         if(entries_.size()>=active_limit_+pending_limit_||
            entries_.size()-count(ScoutQueueState::Active)>=pending_limit_||
@@ -39,21 +40,21 @@ public:
         best->second.state=ScoutQueueState::Active;return best->second.request;
     }
     bool suspend(const ScoutRequest& r){
-        auto it=entries_.find({r.source,r.mouth});
+        auto it=entries_.find({r.source,r.mouth,r.material});
         if(it==entries_.end()||!matches(it->second,r)||it->second.state!=ScoutQueueState::Active)return false;
         if(entries_.size()-count(ScoutQueueState::Active)>=pending_limit_){entries_.erase(it);return false;}
         it->second.state=ScoutQueueState::Suspended;return true;
     }
 private:
     bool resume(const ScoutRequest& r,bool revalidated){
-        auto it=entries_.find({r.source,r.mouth});
+        auto it=entries_.find({r.source,r.mouth,r.material});
         if(!revalidated||it==entries_.end()||!matches(it->second,r)||
            it->second.state!=ScoutQueueState::Suspended||order_==std::numeric_limits<std::uint64_t>::max())return false;
         it->second.state=ScoutQueueState::Queued;it->second.order=++order_;return true;
     }
 public:
     bool finish(const ScoutRequest& r){
-        auto it=entries_.find({r.source,r.mouth});
+        auto it=entries_.find({r.source,r.mouth,r.material});
         if(it==entries_.end()||!matches(it->second,r))return false;
         entries_.erase(it);return true;
     }
@@ -63,7 +64,7 @@ public:
     std::size_t retire_queued(std::uint64_t source,std::uint64_t generation){
         std::size_t removed=0;
         for(auto it=entries_.begin();it!=entries_.end();){
-            if(it->first.first==source&&it->second.request.generation!=generation&&it->second.state==ScoutQueueState::Queued){
+            if(std::get<0>(it->first)==source&&it->second.request.generation!=generation&&it->second.state==ScoutQueueState::Queued){
                 it=entries_.erase(it);++removed;
             }else ++it;
         }
