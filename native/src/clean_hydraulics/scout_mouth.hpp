@@ -32,7 +32,7 @@ std::optional<ScoutRequest> scout_mouth_request(DomainPublication& dom,const Led
     ScoutRequest request;request.source=source;request.mouth=static_cast<std::uint64_t>(index)+1;
     request.revision=revision;request.generation=token->generation;request.start=m.anchor;
     request.start[m.axis]=m.plane;request.outward[m.axis]=m.direction;
-    request.speed=speed;request.params=params;
+    request.material=material;request.speed=speed;request.params=params;
     if(!request.valid())return {};
     return request;
 }
