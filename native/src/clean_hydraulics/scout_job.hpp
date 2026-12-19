@@ -77,7 +77,12 @@ public:
                     lo,hi,request_.source,material,rev,gen,sinks,level);
             },rev,gen,1);
             if(status==ScoutArbitrationState::Pending)return ScoutWork::Continue;
-            if(status==ScoutArbitrationState::Waiting)return ScoutWork::Suspend;
+            if(status==ScoutArbitrationState::Waiting){
+                // Discovery is not sealed: retire this attempt and restart on
+                // availability event rather than resume an unauthenticated prefix.
+                deps_.invalidate(rev);destination_terminal_=true;finished_=true;
+                state_=ScoutControllerState::PendingUnknown;return ScoutWork::Complete;
+            }
             if(status==ScoutArbitrationState::Clear){arbitration_.reset();return ScoutWork::Continue;}
             destination_terminal_=true;finished_=true;
             if(status==ScoutArbitrationState::Candidate&&!approximate_){
@@ -91,8 +96,14 @@ public:
             arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
         return work;
     }
-    void destination_availability_event(){if(arbitration_)arbitration_->availability_event();}
-    ScoutEncounterResult destination()const{return destination_;}
+    // A waiting discovery must be replaced by a fresh job on availability.
+    template<class Provider> DependencyState revalidate_destination(Provider& get,std::uint64_t rev,std::size_t budget){
+        if(!destination_.id)return DependencyState::Changed;
+        const auto status=deps_.revalidate(get,rev,budget);
+        if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit)destination_={};
+        return status;
+    }
+    ScoutEncounterResult destination()const{return deps_.usable()?destination_:ScoutEncounterResult{};}
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
