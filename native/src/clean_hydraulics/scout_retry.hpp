@@ -9,6 +9,7 @@ class ScoutRetry {
     std::map<Key,Entry> waiting_;
     std::uint64_t revision_;
     ScoutBudget* budget_=nullptr;
+    std::uint64_t next_reservation_=0;
     void erase(std::map<Key,Entry>::iterator it){if(budget_)budget_->release(it->second.reservation);waiting_.erase(it);}
     void clear(){while(!waiting_.empty())erase(waiting_.begin());}
 public:
@@ -25,6 +26,16 @@ public:
         try{waiting_.emplace(key,Entry{r,epoch,reservation});}
         catch(...){if(budget_)budget_->release(reservation);throw;}
         return true;
+    }
+    bool park_auto(const ScoutRequest& r,std::uint64_t epoch,std::uint64_t base){
+        // Caller allocates an exclusive 256-ID namespace for this registry.
+        if(!base||base>std::numeric_limits<std::uint64_t>::max()-255)return false;
+        for(std::size_t i=0;i<256;++i){
+            const auto id=base+(next_reservation_++%256);
+            if(park(r,epoch,id))return true;
+            if(waiting_.count({r.source,r.mouth}))return false;
+        }
+        return false;
     }
     // Explicit event only. Queue saturation retains the request for a later
     // capacity event. A changed generation requires a new source request.
