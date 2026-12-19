@@ -28,7 +28,7 @@ public:
     struct Audit { Volume incoming=0, outgoing=0, total=0; };
 private:
     std::map<LedgerAccount,Volume> accounts_;
-    std::map<std::uint64_t,std::vector<Transfer>> history_;
+    std::map<std::uint64_t,std::vector<Transfer>> history_, topology_history_;
     std::map<std::uint64_t,Audit> audit_;
     static bool fits(Volume a,Volume b){return b<=std::numeric_limits<Volume>::max()-a;}
 public:
@@ -41,12 +41,13 @@ public:
     std::size_t accounts() const {return accounts_.size();}
     // Ordered batch: intermediate balances must remain nonnegative.
     // Stage only touched accounts; commit via allocation-free node insertion.
-    LedgerResult transfer(std::uint64_t command,const std::vector<Transfer>& batch){
+    LedgerResult transfer(std::uint64_t command,const std::vector<Transfer>& batch,bool topology=false){
+        auto& history=topology?topology_history_:history_;
         if(!command||batch.empty())return LedgerResult::Invalid;
         if(batch.size()>batch_limit)return LedgerResult::ResourceLimit;
-        const auto prior=history_.find(command);
-        if(prior!=history_.end())return prior->second==batch?LedgerResult::Duplicate:LedgerResult::CommandConflict;
-        if(history_.size()>=history_limit)return LedgerResult::ResourceLimit;
+        const auto prior=history.find(command);
+        if(prior!=history.end())return prior->second==batch?LedgerResult::Duplicate:LedgerResult::CommandConflict;
+        if(history.size()>=(topology?4096:history_limit))return LedgerResult::ResourceLimit;
         std::map<LedgerAccount,Volume> staged;
         auto touch=[&](const LedgerAccount& k)->Volume&{
             return staged.try_emplace(k,balance(k)).first->second;
@@ -64,7 +65,7 @@ public:
             else if(v)++count;
         }
         if(count>account_limit)return LedgerResult::ResourceLimit;
-        history_.emplace(command,batch);
+        history.emplace(command,batch);
         while(!staged.empty()){
             auto node=staged.extract(staged.begin());
             auto it=accounts_.find(node.key());
