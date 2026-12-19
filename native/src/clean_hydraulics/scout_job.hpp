@@ -2,6 +2,7 @@
 #include "scout_controller.hpp"
 #include "scout_dependencies.hpp"
 #include "scout_dispatch.hpp"
+#include "scout_destination.hpp"
 namespace sandbox::clean_hydraulics {
 // Observational ballistic job. Contact recovery and destination arbitration
 // are separate integration gates; no transport authority is issued here.
@@ -14,6 +15,9 @@ class ScoutJob {
     bool finished_=false;
     bool recovery_=false;
     bool approximate_=false;
+    std::optional<ScoutArbitration> arbitration_;
+    ScoutEncounterResult destination_{};
+    bool destination_terminal_=false;
     static ScoutMotion initial(const ScoutRequest& r){
         if(!r.valid())throw std::invalid_argument("scout job request");
         ScoutMotion m;
@@ -55,6 +59,40 @@ public:
             sealed_=deps_.seal();
         return ScoutWork::Complete;
     }
+    // One cooperative operation: either advance geometry or arbitrate a
+    // previously committed arc. Destination snapshots must remain stable.
+    template<class Provider,class Level> ScoutWork advance_destination(Provider& get,
+        DomainPublication& dom,Level&& level,std::uint64_t material,
+        const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t rev,std::uint64_t gen){
+        if(rev!=request_.revision||gen!=request_.generation){
+            destination_={};destination_terminal_=true;
+            return advance(get,rev,gen);
+        }
+        if(destination_terminal_)return ScoutWork::Complete;
+        if(arbitration_){
+            const auto& arc=controller_.committed_arc();
+            if(!arc){destination_terminal_=true;return ScoutWork::Complete;}
+            const auto status=arbitration_->advance([&](double lo,double hi){
+                return scout_destination_interval(dom,arc->start,request_.params.gravity,
+                    lo,hi,request_.source,material,rev,gen,sinks,level);
+            },rev,gen,1);
+            if(status==ScoutArbitrationState::Pending)return ScoutWork::Continue;
+            if(status==ScoutArbitrationState::Waiting)return ScoutWork::Suspend;
+            if(status==ScoutArbitrationState::Clear){arbitration_.reset();return ScoutWork::Continue;}
+            destination_terminal_=true;finished_=true;
+            if(status==ScoutArbitrationState::Candidate&&!approximate_){
+                sealed_=deps_.seal();
+                if(sealed_)destination_=arbitration_->result();
+            }
+            return ScoutWork::Complete;
+        }
+        const auto work=advance(get,rev,gen);
+        if(work==ScoutWork::Continue&&!approximate_&&controller_.committed_arc())
+            arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
+        return work;
+    }
+    void destination_availability_event(){if(arbitration_)arbitration_->availability_event();}
+    ScoutEncounterResult destination()const{return destination_;}
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
