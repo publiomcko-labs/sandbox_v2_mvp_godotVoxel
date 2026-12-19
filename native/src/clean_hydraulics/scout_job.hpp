@@ -11,6 +11,7 @@ class ScoutJob {
     ScoutDependencies deps_;
     ScoutControllerState state_=ScoutControllerState::Running;
     bool sealed_=false;
+    bool finished_=false;
     bool recovery_=false;
     bool approximate_=false;
     static ScoutMotion initial(const ScoutRequest& r){
@@ -30,7 +31,7 @@ public:
         if(rev!=request_.revision||gen!=request_.generation){
             deps_.invalidate(rev);state_=ScoutControllerState::Stale;return ScoutWork::Complete;
         }
-        if(sealed_)return ScoutWork::Complete;
+        if(finished_)return ScoutWork::Complete;
         auto read=deps_.recording(get);
         if(state_==ScoutControllerState::Running){
             state_=controller_.advance(read,rev,gen,1);
@@ -46,9 +47,10 @@ public:
             }
         }else if(recovery_&&state_==ScoutControllerState::Supported){
             state_=controller_.evaluate_support(read,0.01,0.01,rev,gen);
-            if(state_==ScoutControllerState::Running)return ScoutWork::Continue;
             // Do not extend approximate contact recovery into a certified path.
         }else return ScoutWork::Complete;
+        state_=controller_.state();
+        finished_=true;
         if(state_!=ScoutControllerState::PendingUnknown&&state_!=ScoutControllerState::Stale)
             sealed_=deps_.seal();
         return ScoutWork::Complete;
@@ -56,7 +58,8 @@ public:
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
-    bool sealed()const{return sealed_;}
+    bool sealed()const{return sealed_&&state_!=ScoutControllerState::Stale;}
+    const auto& committed_arc()const{return controller_.committed_arc();}
     bool approximate()const{return approximate_;}
     const ScoutMotion& motion()const{return controller_.motion();}
 };
