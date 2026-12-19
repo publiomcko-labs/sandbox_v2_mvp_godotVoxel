@@ -1,0 +1,58 @@
+Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (2026-08-17 01:18:38 UTC) - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 581.57 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+HYD_CACHE enabled=true
+A3_SQLITE_READY path=C:/Dev/sandbox-self-godot-voxel-fluids/sandbox_v3_clean/worlds/geo_certifications/20261219_142537_281/test_dom7b4c36/terrain.sqlite
+A1_TERRAIN_READY seed=20261119 lod_count=4 view_distance=192
+A4_INSTANCER_READY layer=100 density=0.016
+A4_MANAGER_READY state_path=C:/Dev/sandbox-self-godot-voxel-fluids/sandbox_v3_clean/worlds/geo_certifications/20261219_142537_281/test_dom7b4c36/rocks.json restored=0
+A5_PLAYER_READY flight=18mps G=physical
+V3: G physics/flight | F rock | LMB/RMB edit | Ctrl+S flush | close window to checkpoint
+A0_VOXEL_CPP_API_OK
+HYD_GEOMETRY_READY revision=0
+HYD_AUTO_START scenario=DOM7B4C36 origin=(90.0, 22.0, 20.0)
+V3.2 material: earth:grass | keys 1-6 | LMB/RMB | Ctrl+S
+V3_RUNTIME_READY path=C:/Dev/sandbox-self-godot-voxel-fluids/sandbox_v3_clean/worlds/geo_certifications/20261219_142537_281/test_dom7b4c36 ids=["base:stone", "earth:basalt", "earth:coastal", "earth:granite", "earth:grass", "earth:limestone", "earth:sand", "earth:soil", "earth:temperate", "geology_demo:granite", "geology_demo:rock", "karst:natural", "karst:wide", "life_demo:grazer", "life_demo:lava"] state={ "terrain_revision": 0, "last_command": 0, "completed_tick": 0, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 0, "active_regions": 0, "aggregate_regions": 0, "dormant_regions": 0, "open": true }
+DOM7_REPLAY_EDIT index=1 result=accepted revision=1 changed=true
+DOM7B1_POINT index=1 world=(90.0, 15.02452, 2.735071) local=(90.0, 15.02452, 2.735071) sdf=-0.29350632429123 field_sdf=-0.29350632429123 revision=1
+DOM7_REPLAY_EDIT index=2 result=accepted revision=2 changed=true
+DOM7B1_POINT index=2 world=(82.61155, 2.616447, 51.11536) local=(82.61155, 2.616447, 51.11536) sdf=1.13950657844543 field_sdf=1.13950657844543 revision=2
+DOM7_REPLAY_EDIT index=3 result=accepted revision=3 changed=true
+DOM7B1_POINT index=3 world=(80.8014, 2.069017, 50.11871) local=(80.8014, 2.069017, 50.11871) sdf=0.27437424659729 field_sdf=0.27437424659729 revision=3
+DOM7_REPLAY_EDIT index=4 result=accepted revision=4 changed=true
+DOM7B1_POINT index=4 world=(78.8014, 1.464171, 49.01752) local=(78.8014, 1.464171, 49.01752) sdf=-0.52736443281174 field_sdf=-0.52736455202103 revision=4
+DOM7_REPLAY_EDIT index=5 result=accepted revision=5 changed=true
+DOM7B1_POINT index=5 world=(76.8014, 0.859325, 47.91634) local=(76.8014, 0.859325, 47.91634) sdf=-0.9612193107605 field_sdf=-0.96121942996979 revision=5
+A4_NATIVE_REMOVAL_TRANSFORM local=(73.82493, 1.558921, 47.087) parent=(0.0, 0.0, 0.0)
+DOM7_REPLAY_EDIT index=6 result=accepted revision=6 changed=true
+DOM7B1_POINT index=6 world=(74.8014, 0.254478, 46.81516) local=(74.8014, 0.254478, 46.81516) sdf=-0.96048218011856 field_sdf=-0.96048218011856 revision=6
+A4_ROCK_PROMOTED id=x7382_y156_z4709 pos=(73.82493, 1.558921, 47.087)
+DOM7_REPLAY_EDIT index=7 result=accepted revision=7 changed=true
+DOM7B1_POINT index=7 world=(87.78151, 2.726299, 38.53769) local=(87.78151, 2.726299, 38.53769) sdf=0.75467187166214 field_sdf=0.75467187166214 revision=7
+DOM7_REPLAY_EDIT index=8 result=accepted revision=8 changed=true
+DOM7B1_POINT index=8 world=(85.78151, 2.135918, 37.57578) local=(85.78151, 2.135918, 37.57578) sdf=-0.7672700881958 field_sdf=-0.7672700881958 revision=8
+DOM7_REPLAY_EDIT index=9 result=accepted revision=9 changed=true
+DOM7B1_POINT index=9 world=(83.78151, 1.545536, 36.61387) local=(83.78151, 1.545536, 36.61387) sdf=-1.53655862808228 field_sdf=-1.53655862808228 revision=9
+DOM7_REPLAY_EDIT index=10 result=accepted revision=10 changed=true
+DOM7B1_POINT index=10 world=(81.78151, 0.955155, 35.65195) local=(81.78151, 0.955155, 35.65195) sdf=-1.5819251537323 field_sdf=-1.58192527294159 revision=10
+DOM7_REPLAY_EDIT index=11 result=accepted revision=11 changed=true
+DOM7B1_POINT index=11 world=(79.78151, 0.364775, 34.69004) local=(79.78151, 0.364775, 34.69004) sdf=-2.36600637435913 field_sdf=-2.36600637435913 revision=11
+DOM7_REPLAY_EDIT index=12 result=accepted revision=12 changed=true
+DOM7B1_POINT index=12 world=(77.7815, -0.225607, 33.72813) local=(77.7815, -0.225607, 33.72813) sdf=-1.5714476108551 field_sdf=-1.5714476108551 revision=12
+DOM7_REPLAY_EDIT index=13 result=accepted revision=13 changed=true
+DOM7B1_POINT index=13 world=(75.7815, -0.815988, 32.76622) local=(75.7815, -0.815988, 32.76622) sdf=-1.40896439552307 field_sdf=-1.40896439552307 revision=13
+DOM7_REPLAY_EDIT index=14 result=accepted revision=14 changed=true
+DOM7B1_POINT index=14 world=(73.7815, -1.406369, 31.8043) local=(73.7815, -1.406369, 31.8043) sdf=-1.17526853084564 field_sdf=-1.17526853084564 revision=14
+DOM7_REPLAY_EDIT index=15 result=accepted revision=15 changed=true
+DOM7B1_POINT index=15 world=(71.7815, -1.99675, 30.84239) local=(71.7815, -1.99675, 30.84239) sdf=-1.08238482475281 field_sdf=-1.08238482475281 revision=15
+DOM7_REPLAY_TOTAL accepted=15 no_effect=0 attempted=15
+DOM7B4B_COMPLETE width=8 budget=2048 calls=127 signature=[10467285, 3030, 20, true, true, 53146] telemetry={ "status": "LEVEL_REACHED", "authorized": false, "leaves": 3030, "reads": 20, "capacity_ml": 10467285, "boundary": true, "mixed": true, "operations": 1313, "discovery_us": 0, "capacity_us": 7, "seen_count": 5622, "seen_limit": 65536, "peak_bytes": 1161708, "live_bytes": 764012, "face_tiles": 38445, "queue_pops": 11669, "queue_cache_hits": 157, "queue_batched_entries": 6102, "queue_tree_checks": 11512, "classifications": 27206, "root_requests": 5622, "sdf_reads": 20, "capacity_ops": 3031, "capture_us": 59, "total_us": 331, "revision": 15 }
+A0_FRAMES samples=290 delta_max_ms=146.775666666667
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-self-godot-voxel-fluids/sandbox_v3_clean/worlds/geo_certifications/20261219_142537_281/test_dom7b4c36/rocks.json
+HYD_GEO5 cache=true elapsed_s=5.014716 fps=59.6245131329471 avg_ms=17.2736978818284 max_ms=146.775666666667 static_ram_mb=203.341108322144 video_ram_mb=112.826983451843 position=(71.7815, 2.00325, 30.84239)
+DOM7B4C_TOTAL max_us=1156 peak_bytes=1161708 sdf_reads=20 idle_calls=120 idle_max_us=33
+HYD_AUTO_CASE scenario=DOM7B4C36 status=PASS
+HYD_AUTO_SUMMARY scenario=DOM7B4C36 status=PASS reason=all phases approved
+V3: flushing terrain and rock stores...
+A4_SAVE_PASS rocks=1 path=C:/Dev/sandbox-self-godot-voxel-fluids/sandbox_v3_clean/worlds/geo_certifications/20261219_142537_281/test_dom7b4c36/rocks.json
+V3_RUNTIME_CLEAN_CLOSE_PASS state={ "terrain_revision": 15, "last_command": 15, "completed_tick": 67, "backlog_ticks": 0, "queued_events": 0, "checkpoint_generation": 1, "active_regions": 27, "aggregate_regions": 98, "dormant_regions": 218, "open": false }
