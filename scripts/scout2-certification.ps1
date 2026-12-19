@@ -12,6 +12,7 @@ foreach ($test in $tests) {
     $exe = Join-Path $out ($test.BaseName + '.exe')
     $obj = Join-Path $out ($test.BaseName + '.obj')
     $log = Join-Path $out ($test.BaseName + '.log')
+    $ErrorActionPreference = 'Continue'
     & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 /WX /I native/src $test.FullName "/Fe:$exe" "/Fo:$obj" *> $log
     $build = $LASTEXITCODE
     $run = -1
@@ -19,6 +20,7 @@ foreach ($test in $tests) {
         & $exe *>> $log
         $run = $LASTEXITCODE
     }
+    $ErrorActionPreference = 'Stop'
     $status = if ($build -eq 0 -and $run -eq 0) { 'PASS' } else { 'FAIL' }
     $results += [pscustomobject]@{test=$test.BaseName;build=$build;run=$run;status=$status}
     Write-Host "$($test.BaseName) $status"
