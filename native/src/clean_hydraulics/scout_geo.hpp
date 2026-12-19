@@ -18,7 +18,7 @@ inline FieldCell scout_geo_cell(const ScoutGeoCapture& capture,
     for(std::size_t i=0;i<8;++i){
         const int raw=int(capture.bytes[2*i])+256*int(capture.bytes[2*i+1]);
         const int signed_raw=raw>=32768?raw-65536:raw;
-        result.corners[i]=std::max(float(signed_raw)/32767.0f,-1.0f)*500.0f;
+        result.corners[i]=std::max(float(signed_raw)/32767.0f,-1.0f)*(1.0f/0.002f);
     }
     result.available=true;return result;
 }
