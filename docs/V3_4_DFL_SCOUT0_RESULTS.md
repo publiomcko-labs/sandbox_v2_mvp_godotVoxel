@@ -65,3 +65,36 @@ Não verificado / premissas:
 4. A pergunta de receptor do `Graph` ainda usa caixas alinhadas aos eixos, não os domínios molhados certificados da RPL. Isso é trabalho da fase 2.
 
 Fase 2 (não iniciada): converter bacias e bocas da RPL (`rpl2_basins.hpp`: `Basin`, `G21PrismBox`, geometria de boca com `throat`/`sill_m`) para `Basin`/`Mouth` do SCOUT, trocar `receiver_at` por consulta ao domínio real, e comparar em modo sombra (sem alterar o runtime da RPL) receptor, tempo de chegada e consultas na fixture rev7. Exige expor o estado via `V3WorldSession` e recompilar a extensão nativa no runner.
+
+## SCOUT2 fase 2c: modo sombra no terreno real (rev7)
+
+Estado: `PROPOSED / NOT_AUTHORIZED`. Aceite humano: `NOT_ISSUED`. O RPL não foi alterado; o scout só lê.
+
+**O que foi feito.** `V3WorldSession::scout_shadow_probe(world)` (novo, somente leitura) lê bacias e aberturas do RPL vivo, monta um `scout::Graph` pela ponte (`scout_rpl_bridge.hpp`, domínio molhado exato do certificado do RPL), liga o terreno real (`RevisionedVoxelProbe` preso à revisão) e devolve por boca: receptor, caminho, trânsito, largura mínima e consultas ao SDF. O teste `godot/tests/rpl3_scout_shadow.gd` estende o rev7 sem alterá-lo e chama a sonda a cada 4 amostras. Workflow: `.github/workflows/scout2-shadow.yml` (runner DESKTOP-SAFGO15, mesmo grupo de concorrência dos fluxos CI-OPT-1).
+
+**Medições (fixture rev7, run 50414041215, revisão 7).**
+
+| Item | Valor |
+|---|---|
+| Bacias finitas lidas | 2 (`rpl:basin:52`, `rpl:basin:66`) |
+| Boca escaneada | `rpl:basin:52:overflow:0` |
+| Receptor encontrado pelo scout | `rpl:basin:66` |
+| Passos / consultas SDF | 108 passos, 958 consultas |
+| Comprimento / trânsito / largura mínima | 16,30 m / 22,4 s / 1,5 m |
+| Respostas UNKNOWN | 0 |
+| Tempo da sonda | cerca de 8,3 ms por chamada (na thread principal) |
+| Scouts não resolvidos | 0 |
+
+Para comparação: o RPL tem 44 pontos de `certified_path` nessa boca e, no G21, 42179 consultas SDF no último tick.
+
+**Não comparável / não verificado.**
+- `downstream_owner` do RPL está vazio nessa boca, então não existe receptor do RPL para confrontar (`receiver_match` não se aplica). O scout achou `basin:66`, coerente com haver 2 donos no rev7, mas isso NÃO é concordância verificada com o RPL.
+- O caminho do scout (29 pontos) não foi comparado ponto a ponto com o `certified_path` (44 pontos); falta exportar o JSON (o proxy do ambiente bloqueia o download de artefatos, só os logs são legíveis).
+- A boca `rpl:lake-opening:4` pertence ao lago estático (`hydro:static_water`), que não é bacia finita do RPL; não foi escaneada.
+- No shadow, toda bacia é tratada como cheia com 2000 L de excedente, para que as bocas fiquem acima da soleira. Nível e receptor reais podem diferir.
+- Capacidade de canal e largura usam a lei provisória (placeholder) do protótipo.
+- Premissas do SDF (sinal, halo, chaves de bloco) seguem apenas inferidas; o fato de o scout ter pousado numa bacia real sugere sinal correto, mas não prova.
+
+**Não interferência.** Rev7 com a sombra: observações 1851 L móveis / 5217 ticks (run 50412985888) e 1831 L / 5216 ticks (run 50414041215); o baseline sem sombra deu 1851 L / 5217 ticks (run 50338295825) e a própria sombra reproduziu esse valor numa execução. O rev7 varia entre execuções (tempo de relógio); a sombra não demonstrou efeito, mas isso não substitui um teste pareado.
+
+**Defeitos encontrados no caminho.** (1) Os headers do Windows definem `small`/`large` como macros: renomeei variáveis em `scout_link.hpp`. (2) O laço da sombra checava scouts pendentes antes do primeiro `step()` e nunca rodava: corrigido.
