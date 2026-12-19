@@ -249,3 +249,9 @@ func capture_scout_root(root: Vector3i, expected_revision: int) -> Dictionary:
     if expected_revision != revision:
         return {"available": false, "origin": root, "size": Vector3i(2, 2, 2), "revision": revision, "bytes": PackedByteArray()}
     return capture_field(root, Vector3i(2, 2, 2))
+
+func read_scout_root(root: Vector3i, expected_revision: int) -> PackedFloat32Array:
+    var capture := capture_scout_root(root, expected_revision)
+    if not capture.get("available", false) or revision != expected_revision:
+        return PackedFloat32Array()
+    return _native.scout_root_corners(capture["bytes"], capture["origin"], root, capture["revision"], revision, true)
