@@ -21,7 +21,8 @@ struct ShadowMouth {
     std::size_t sdf_queries = 0, steps = 0;
     std::vector<Vec3> polyline;
     std::size_t rpl_path_points = 0;
-    std::string note;
+    std::string note, law_kind;
+    double law_area_m2 = 0, law_coefficient = 0, law_max_lps = 0, pred_law_lps = 0;
     double rpl_head_above_sill_m = 0, pred_weir_lps = 0, pred_channel_lps = 0, pred_rate_lps = 0,
            weir_width_m = 0;
     double rpl_len_m = 0, end_dist_m = -1, scout_to_rpl_mean = -1, scout_to_rpl_max = -1,
@@ -29,6 +30,14 @@ struct ShadowMouth {
     Vec3 rpl_end{}, scout_end{};
     double basin_top_y = 0, shadow_surface_y = 0, throat_y = 0, outward_norm = 0;
     Vec3 throat{}, outward{};
+};
+struct SweepMouth {
+    std::string id, receiver;
+    double transit_s = 0, length_m = 0;
+};
+struct SweepRow {
+    double friction = 0, retention = 0;
+    std::vector<SweepMouth> mouths;
 };
 struct ShadowReport {
     bool ok = false;
@@ -39,6 +48,7 @@ struct ShadowReport {
                 unknown_answers = 0, total_steps = 0;
     double elapsed_ms = 0;
     std::vector<ShadowMouth> mouths;
+    std::vector<SweepRow> sweep;
 };
 
 // Wet-domain membership from the RPL certificate: nearest slice at or above the
@@ -144,6 +154,10 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
             in.outward = o.geometry.outward;
             in.sill_y_m = o.geometry.sill_m;
             in.weir_width_m = std::max(0.1, o.geometry.weir_width_m);
+            in.orifice = o.geometry.kind == sandbox::rpl::OpeningKind::Orifice;
+            in.area_m2 = o.geometry.area_m2;
+            in.coefficient = o.geometry.coefficient;
+            in.max_lps = o.geometry.max_lps;
             in.has_live_receiver = !o.geometry.downstream_owner.empty();
             in.rpl_receiver = o.geometry.downstream_owner;
             openings.push_back(std::move(in));
@@ -165,6 +179,28 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
         rep.unresolved_scouts = graph.pending_scouts();
         rep.forwarded_queries = terrain.forwarded();
         rep.unknown_answers = terrain.unknown_answers();
+        {
+            const double frictions[] = {1.5, 0.5, 0.2, 0.05, 0.05, 0.0};
+            const double retentions[] = {0.5, 0.5, 0.5, 0.5, 0.9, 0.9};
+            for (int k = 0; k < 6; ++k) {
+                GraphParams g2 = gp;
+                g2.scout.slide_friction_per_s = frictions[k];
+                g2.scout.impact_retention = retentions[k];
+                Graph gr(terrain.view(), g2, nullptr);
+                load_rpl(gr, basins, openings, true);
+                for (std::size_t i = 0; i < max_steps; ++i) {
+                    gr.step(0.05);
+                    if (gr.pending_scouts() == 0) break;
+                }
+                SweepRow row;
+                row.friction = frictions[k];
+                row.retention = retentions[k];
+                for (const RplOpeningIn& o : openings)
+                    if (const Link* l = gr.link_for_mouth(o.id))
+                        row.mouths.push_back({o.id, l->receiver, l->transit_s, l->path.length_m});
+                rep.sweep.push_back(std::move(row));
+            }
+        }
         terrain.unbind();
         rep.total_steps = graph.scout_steps();
         for (const RplOpeningIn& o : openings) {
@@ -216,8 +252,19 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
                     m.rpl_head_above_sill_m = rh->second - o.sill_y_m;
                     const double h = std::max(0.0, m.rpl_head_above_sill_m);
                     m.pred_weir_lps = 1000.0 * Mouth{}.cw * o.weir_width_m * std::pow(h, 1.5);
+                    Mouth law;
+                    law.weir_width_m = o.weir_width_m;
+                    law.orifice = o.orifice;
+                    law.area_m2 = o.area_m2;
+                    law.coefficient = o.coefficient;
+                    law.max_lps = o.max_lps;
+                    m.pred_law_lps = law.law_lps(h);
                     m.pred_channel_lps = l->channel_cap_lps;
-                    m.pred_rate_lps = std::min(m.pred_weir_lps, m.pred_channel_lps);
+                    m.pred_rate_lps = std::min(m.pred_law_lps, m.pred_channel_lps);
+                    m.law_kind = o.orifice ? "orifice" : "weir";
+                    m.law_area_m2 = o.area_m2;
+                    m.law_coefficient = o.coefficient;
+                    m.law_max_lps = o.max_lps;
                 }
                 if (!m.polyline.empty()) m.scout_end = m.polyline.back();
                 if (!rpl_poly.empty() && !m.polyline.empty()) {

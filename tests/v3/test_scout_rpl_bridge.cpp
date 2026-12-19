@@ -105,5 +105,36 @@ int main() {
         const Link* l = g.link_for_mouth("MA");
         CHECK(!l || l->receiver != "A");
     }
+    // 4. RPL-parity orifice law: Q = min(max_lps, coef*A*sqrt(2 g h)); weir law kept as default.
+    {
+        Mouth w;
+        w.weir_width_m = 0.75;
+        CHECK(std::abs(w.law_lps(0.165) - 1000.0 * 1.7 * 0.75 * std::pow(0.165, 1.5)) < 1e-9);
+        Mouth o;
+        o.orifice = true;
+        o.area_m2 = 0.358;
+        o.coefficient = 0.62;
+        const double expect = 1000.0 * 0.62 * 0.358 * std::sqrt(2.0 * 9.81 * 0.165);
+        CHECK(std::abs(o.law_lps(0.165) - expect) < 1e-9);
+        CHECK(expect > 395.0 && expect < 405.0);
+        o.max_lps = 100.0;
+        CHECK(o.law_lps(0.165) == 100.0);
+        CHECK(o.law_lps(0.0) == 0.0 && o.law_lps(-1.0) == 0.0);
+        // The bridge copies the RPL law parameters onto the mouth.
+        Graph g(terrain(), gp, nullptr);
+        std::vector<RplBasinIn> bs = {basin_in("A", 8, {-18, 8, -10}, {-2, 12, 10}, 4500, true),
+                                      basin_in("B", 6, {0, 6, -10}, {7, 9, 10}, 0, true)};
+        RplOpeningIn oi = opening("MA", "A", {0.05, 10.02, 0}, {2, 0, 0}, 10.0);
+        oi.orifice = true;
+        oi.area_m2 = 0.358;
+        oi.max_lps = 1400.0;
+        load_rpl(g, bs, {oi});
+        for (int i = 0; i < 400; ++i) {
+            g.step(0.05);
+            CHECK(g.audit().exact());
+        }
+        const Link* l = g.link_for_mouth("MA");
+        CHECK(l && l->receiver == "B" && l->debited > 0);
+    }
     std::cout << "SCOUT2_BRIDGE_CORE_PASS\n";
 }

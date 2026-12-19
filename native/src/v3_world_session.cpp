@@ -1323,6 +1323,11 @@ Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
         e["steps"]=static_cast<int64_t>(m.steps);
         e["rpl_path_points"]=static_cast<int64_t>(m.rpl_path_points);
         e["note"]=String::utf8(m.note.c_str());
+        e["law_kind"]=String::utf8(m.law_kind.c_str());
+        e["law_area_m2"]=m.law_area_m2;
+        e["law_coefficient"]=m.law_coefficient;
+        e["law_max_lps"]=m.law_max_lps;
+        e["pred_law_lps"]=m.pred_law_lps;
         e["rpl_head_above_sill_m"]=m.rpl_head_above_sill_m;
         e["pred_weir_lps"]=m.pred_weir_lps;
         e["pred_channel_lps"]=m.pred_channel_lps;
@@ -1347,6 +1352,24 @@ Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
         mouths.push_back(e);
     }
     d["mouths"]=mouths;
+    Array sweep;
+    for(const auto& row:rep.sweep){
+        Dictionary r;
+        r["friction"]=row.friction;
+        r["retention"]=row.retention;
+        Array ms;
+        for(const auto& m:row.mouths){
+            Dictionary e;
+            e["id"]=String::utf8(m.id.c_str());
+            e["receiver"]=String::utf8(m.receiver.c_str());
+            e["transit_s"]=m.transit_s;
+            e["length_m"]=m.length_m;
+            ms.push_back(e);
+        }
+        r["mouths"]=ms;
+        sweep.push_back(r);
+    }
+    d["sweep"]=sweep;
     return d;
 }
 PackedFloat32Array V3WorldSession::rpl3_batch_probe(

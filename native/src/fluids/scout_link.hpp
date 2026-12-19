@@ -380,6 +380,15 @@ struct Mouth {
     Id id, basin;
     Vec3 position{}, outward{};  // lip point in free air and exit direction
     double sill_head_m = 0, weir_width_m = 1, cw = 1.7;
+    // Optional RPL-parity orifice law: Q = min(max_lps, coef * area * sqrt(2 g h)).
+    bool orifice = false;
+    double area_m2 = 0, coefficient = 0.62, max_lps = inf;
+    double law_lps(double h) const {
+        if (h <= 0) return 0;
+        const double q = orifice ? 1000.0 * coefficient * area_m2 * std::sqrt(2.0 * 9.81 * h)
+                                 : 1000.0 * cw * weir_width_m * std::pow(h, 1.5);
+        return std::min(q, max_lps);
+    }
 };
 
 // ------------------------------------------------------------------ links
@@ -655,8 +664,7 @@ private:
             l.merge_candidate = !l.sink && recv_surf >= sill_abs - 1e-9;
             const double h = src.surface_y() - std::max(sill_abs, recv_surf);
             if (h <= 0) continue;
-            const double q = std::min(1000.0 * m.cw * m.weir_width_m * std::pow(h, 1.5),
-                                      l.channel_cap_lps);
+            const double q = std::min(m.law_lps(h), l.channel_cap_lps);
             const double f = q * dt + l.residual;
             Litres whole = static_cast<Litres>(std::floor(f));
             const Litres avail = std::max<Litres>(0, src.total() - src.volume_at_head(m.sill_head_m));

@@ -24,6 +24,8 @@ struct RplOpeningIn {
     Id id, source;
     Vec3 throat{}, outward{};
     double sill_y_m = 0, weir_width_m = 1;
+    bool orifice = false;                      // RPL OpeningKind::Orifice
+    double area_m2 = 0, coefficient = 0.62, max_lps = 1.0e30;
     bool has_live_receiver = false;            // RPL already resolved a receiver
     Id rpl_receiver;                           // its downstream_owner, for comparison
 };
@@ -77,6 +79,10 @@ inline BridgeReport load_rpl(Graph& g, const std::vector<RplBasinIn>& basins,
         m.outward = Vec3{o.outward.x / n, o.outward.y / n, o.outward.z / n};
         m.sill_head_m = o.sill_y_m - it->second.floor_y_m;
         m.weir_width_m = o.weir_width_m;
+        m.orifice = o.orifice;
+        m.area_m2 = o.area_m2;
+        m.coefficient = o.coefficient;
+        m.max_lps = o.max_lps;
         g.add_mouth(m);
         ++r.mouths;
     }

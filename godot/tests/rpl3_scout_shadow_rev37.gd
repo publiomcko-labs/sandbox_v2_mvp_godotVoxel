@@ -50,6 +50,9 @@ func _rpl_truth() -> Dictionary:
         g["litres"]=int(g["litres"])+int(p.get("litres",0))
         var pos:Vector3=p.get("position",Vector3.ZERO)
         g["min_y"]=minf(float(g["min_y"]),pos.y)
+        var spd:float=Vector3(p.get("velocity",Vector3.ZERO)).length()
+        g["speed_sum"]=float(g.get("speed_sum",0.0))+spd*float(p.get("litres",0))
+        g["speed_max"]=maxf(float(g.get("speed_max",0.0)),spd)
         g["sum"]=Vector3(g["sum"])+pos
         var ro:String=String(p.get("relay_origin_owner",""))
         var rd:Dictionary=g["relay_owner"]
@@ -59,6 +62,8 @@ func _rpl_truth() -> Dictionary:
         var g:Dictionary=groups[k]
         g["mean_position"]=Vector3(g["sum"])/float(maxi(int(g["count"]),1))
         g.erase("sum")
+        g["speed_mean_lw"]=float(g.get("speed_sum",0.0))/maxf(float(g.get("litres",1)),1.0)
+        g.erase("speed_sum")
     return {"basins":basins,"openings":openings,"parcel_groups":groups,
         "reservoir_litres":s.get("reservoir_litres",0),"parcel_litres":s.get("parcel_litres",0)}
 
@@ -78,11 +83,13 @@ func _series_line(r:Dictionary) -> String:
             continue
         ms.append([m.get("id",""),m.get("scout_receiver",""),
             snappedf(float(m.get("rpl_head_above_sill_m",0)),0.0001),
-            snappedf(float(m.get("pred_weir_lps",0)),0.01),
+            snappedf(float(m.get("pred_law_lps",0)),0.01),
             snappedf(float(m.get("pred_channel_lps",0)),0.01),
             snappedf(float(m.get("pred_rate_lps",0)),0.01),
             snappedf(float(m.get("transit_s",0)),0.01),
-            snappedf(float(m.get("weir_width_m",0)),0.001)])
+            m.get("law_kind",""),snappedf(float(m.get("law_area_m2",0)),0.0001),
+            snappedf(float(m.get("law_coefficient",0)),0.0001),
+            snappedf(float(m.get("law_max_lps",0)),0.1)])
     return JSON.stringify({"sim_s":snappedf(float(_snap().get("g20_simulated_seconds",0)),0.001),
         "ops":ops,"basins":bs,"mouths":ms})
 
@@ -112,6 +119,9 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
     print("SCOUT2_SERIES ",_series_line(r))
+    if _sample_count%15==1:
+        print("SCOUT2_SWEEP ",JSON.stringify(r.get("sweep",[])))
+        print("SCOUT2_PARCELS ",JSON.stringify(_rpl_truth().get("parcel_groups",{})))
     print("SCOUT2_SHADOW_SAMPLE phase=",phase," ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
     return out
 
