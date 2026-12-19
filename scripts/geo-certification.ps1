@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C')]
+    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C','DOM7B1R7','DOM7B1R36')]
     [string]$Mode = 'quick'
 )
 $ErrorActionPreference = 'Stop'
@@ -13,6 +13,11 @@ $env:V3_GEOLOGY_PROFILE = 'earth:temperate'
 $env:V3_CAVE_PROFILE = 'karst:natural'
 $env:V3_WORLD_SEED = '20261119'
 $env:V3_CAVE_SPAWN = '34,11,50'
+if ($Mode -in @('DOM7B1R7','DOM7B1R36')) {
+    $env:V3_CAVE_SPAWN = '90,22,20'
+    $fixture = if ($Mode -eq 'DOM7B1R7') { 'clean_dom_rev7_geometry.json' } else { 'clean_dom_rev36_geometry.json' }
+    $env:HYD_DOM7_FIXTURE = Join-Path $root "docs\fixtures\$fixture"
+}
 $env:HYD_EDIT_DIAGNOSTICS = '0'
 $perf = $Mode -in @('performance','GEO5')
 $scenario = $Mode.ToUpperInvariant()
@@ -61,5 +66,5 @@ try {
 } finally {
     if ($results.Count) { $results | Export-Csv (Join-Path $dir 'verdict.csv') -NoTypeInformation }
     if ($metrics.Count) { $metrics | Export-Csv (Join-Path $dir 'memory_cpu.csv') -NoTypeInformation }
-    foreach ($key in @('HYD_CERTIFICATION','HYD_BENCHMARK','HYD_CACHE','HYD_EDIT_DIAGNOSTICS','V3_WORLD_ROOT','V3_WORLD_ID','V3_MOD_ROOT','V3_GEOLOGY_PROFILE','V3_CAVE_PROFILE','V3_WORLD_SEED','V3_CAVE_SPAWN')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+    foreach ($key in @('HYD_DOM7_FIXTURE','HYD_CERTIFICATION','HYD_BENCHMARK','HYD_CACHE','HYD_EDIT_DIAGNOSTICS','V3_WORLD_ROOT','V3_WORLD_ID','V3_MOD_ROOT','V3_GEOLOGY_PROFILE','V3_CAVE_PROFILE','V3_WORLD_SEED','V3_CAVE_SPAWN')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
 }
