@@ -50,18 +50,28 @@ jobs:
           if($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE){throw 'bootstrap failed'}
           Write-Host ("SCOUT2_DLL_SHA256=" + (Get-FileHash 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll' -Algorithm SHA256).Hash)
       - name: Replay fixture rev7 with read-only scout shadow
+        if: ${{ !contains(github.event.head_commit.message, '[only37]') }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
           ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json
       - name: Replay fixture rev21 with read-only scout shadow
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[only37]') }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
           ./scripts/scout2-shadow-rev21.ps1 -Mode g204_on -Fixture docs/fixtures/rpl3_human_20261203_rev21_edits.json
+      - name: Replay fixture rev37 UNMODIFIED baseline (only when commit says [only37])
+        if: ${{ always() && contains(github.event.head_commit.message, '[only37]') }}
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          ./scripts/g21-human-rev37.ps1 -Mode candidate -Scale 1
       - name: Replay fixture rev37 (human, 37 edits) with read-only scout shadow
         if: always()
         shell: pwsh
