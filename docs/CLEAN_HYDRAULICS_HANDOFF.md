@@ -39,7 +39,7 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] DOM-3: capacidade volumétrica e exclusividade sintéticas aprovadas e publicadas.
 - [x] DOM-4: fronteiras, bocas e extensão sintéticas aprovadas e publicadas.
 - [x] DOM-5: ciclo de vida aprovado e publicado.
-- [ ] DOM-6: certificação real A–E2B aprovada localmente; publicação e otimizações F pendentes.
+- [ ] DOM-6: certificação real A–E2B aprovada localmente e publicada; otimizações F pendentes.
 - [ ] DOM-7: fechamento histórico e contratual.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
@@ -186,7 +186,7 @@ DOM-5 encerrada. DOM-6A: adaptar captura SDF16 real e registrar dependências do
 
 ## Estado vigente — DOM-6, checkpoint local pré-otimização (2026-12-19)
 
-Esta seção prevalece sobre as próximas ações anteriores. DOM-5 publicada e aprovada. DOM-6A–E2B implementadas e testadas localmente; **fonte DOM-6 ainda não autenticada no remoto**. Não confundir este commit documental com publicação do código. Antes de iniciar F1, preservar e publicar o checkpoint local DOM-6, sem mundos, logs, executáveis, DLLs ou ZIPs; conferir diff e SHA remoto. Sincronizar este handoff com git pull --ff-only quando a árvore permitir.
+Esta seção prevalece sobre as próximas ações anteriores. DOM-5 publicada e aprovada. DOM-6A–E2B implementadas e testadas localmente; **fonte DOM-6 publicada e autenticada no remoto** no commit `8f83d4abac45b575f208af0cf29c8d40b64fb94f`, tag `checkpoint/v3-clean-dom6-preoptimization-20261219`. Comparação remota confirmou identidade entre tag, commit e branch antes desta atualização documental; 36 arquivos de fonte/testes/scripts, nenhum artefato temporário. Evidências de execução permanecem locais. Checkpoint preservado; F1 é a próxima etapa. Sincronizar este handoff com git pull --ff-only quando a árvore permitir.
 
 - A: field_adapter.hpp, captura SDF16 e registro de dependências. B1: DomainSnapshotProbe nativo, snapshot_probe.hpp; B2: domain_observer.gd, observação sem autorização. B3 R2: equivalência real dos oito vértices (captura DOM 2³, referência GEO 3³ para halo de interpolação), 116 raízes livres, PASS. B4: controles misto (semente sólida rejeitada), sólido e conectado (2.000.000 mL, duas folhas), PASS. Não constitui publicação de reservatório fechado.
 - C1: edição real, revisão 0→1, capacidade 1.000.000→0 mL, captura antiga rejeitada. C2: streaming 360 m, UNKNOWN na descarga, recuperação de bytes e capacidade na mesma revisão, PASS. Sem publicação ativa de reservatório.
