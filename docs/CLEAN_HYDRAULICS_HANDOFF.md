@@ -1,3 +1,7 @@
+## SCOUT-5B2 — focal certification (2026-12-19)
+
+User-reported MSVC 56/56 PASS, evidence `worlds/scout_certifications/20261219_181219_507`, source `1f281e4f7f4f15bad7dd1b99487adaff649bc83d`. Local evidence not independently authenticated. DOM/ledger levels, source-bound mouth scans, queue admission, material identity and ledger destination adapter passed. No transport authority. Remaining: stable mouth identity, exact conservative level rounding, mixed-material occupancy, shared resource accounting, automatic epochs and real runtime ownership. Next SCOUT-5B3 snapshots/events/invalidation; preserve mod-first generic fluid contract.
+
 # V3 Clean Hydraulics — Handoff
 
 ## Ambiente
