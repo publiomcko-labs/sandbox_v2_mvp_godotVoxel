@@ -36,6 +36,7 @@ public:
         return s;
     }
     bool usable()const{return !failed_&&sealed_&&deps_.state()==DependencyState::Ready&&life_.usable(life_.token());}
+    std::uint64_t revision()const{return revision_;}
     std::size_t size()const{return deps_.size();}
 };
 }
