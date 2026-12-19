@@ -98,3 +98,17 @@ Para comparação: o RPL tem 44 pontos de `certified_path` nessa boca e, no G21,
 **Não interferência.** Rev7 com a sombra: observações 1851 L móveis / 5217 ticks (run 50412985888) e 1831 L / 5216 ticks (run 50414041215); o baseline sem sombra deu 1851 L / 5217 ticks (run 50338295825) e a própria sombra reproduziu esse valor numa execução. O rev7 varia entre execuções (tempo de relógio); a sombra não demonstrou efeito, mas isso não substitui um teste pareado.
 
 **Defeitos encontrados no caminho.** (1) Os headers do Windows definem `small`/`large` como macros: renomeei variáveis em `scout_link.hpp`. (2) O laço da sombra checava scouts pendentes antes do primeiro `step()` e nunca rodava: corrigido.
+
+### Comparação de caminho (run 50480273334, rev7, mesma boca `rpl:basin:52:overflow:0`)
+
+| Medida | RPL (`spill_paths`) | Scout |
+|---|---|---|
+| Pontos / comprimento | 44 / 16,5 m | 29 / 16,3 m |
+| Ponto final | (96,62; 0,16; 47,20) | (108,38; −2,61; 47,88) |
+| Distância entre os finais | 12,1 m | |
+| Distância média / máxima, pontos do scout até a polilinha do RPL | | 5,26 m / 12,08 m |
+| Distância média / máxima, pontos do RPL até a polilinha do scout | | 3,32 m / 8,56 m |
+
+**Leitura (honesta).** Os caminhos divergem. O caminho do RPL fica em y≈0,16 (altura da soleira) e termina a cerca de 3,4 m da boca em planta, portanto parece ser a rota de transbordo dentro do domínio molhado, não uma descida até o receptor. O scout desce 2,9 m e anda cerca de 13 m para leste. Por isso essa comparação NÃO prova nem refuta o scout: mede grandezas de natureza diferente. A divergência de 12 m no fim é um dado, não um erro confirmado.
+
+**Ainda aberto.** Confrontar o receptor do scout (`rpl:basin:66`) com o destino real dos parcels que o RPL emite dessa boca (campo `source_opening` dos parcels no snapshot, onde acabam), pois é o único comportamento observável do RPL equivalente a "receptor". O teste pareado (com e sem sombra) também continua pendente. Os valores de 1851 L / 5217 ticks desta run coincidem com o baseline.
