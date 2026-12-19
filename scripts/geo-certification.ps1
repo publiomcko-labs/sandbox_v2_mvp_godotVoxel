@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C','DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3')]
+    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C','DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3','DOM7CLEAN7','DOM7CLEAN36')]
     [string]$Mode = 'quick'
 )
 $ErrorActionPreference = 'Stop'
@@ -13,9 +13,11 @@ $env:V3_GEOLOGY_PROFILE = 'earth:temperate'
 $env:V3_CAVE_PROFILE = 'karst:natural'
 $env:V3_WORLD_SEED = '20261119'
 $env:V3_CAVE_SPAWN = '34,11,50'
-if ($Mode -in @('DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3')) {
+if ($Mode -in @('DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3','DOM7CLEAN7','DOM7CLEAN36')) {
     $env:V3_CAVE_SPAWN = '90,22,20'
     $fixture = if ($Mode -in @('DOM7B1R7','DOM7B2')) { 'clean_dom_rev7_geometry.json' } else { 'clean_dom_rev36_geometry.json' }
+    if ($Mode -eq 'DOM7CLEAN7') { $fixture = 'clean_dom_rev7_derived.json' }
+    if ($Mode -eq 'DOM7CLEAN36') { $fixture = 'clean_dom_rev36_derived.json' }
     $env:HYD_DOM7_FIXTURE = Join-Path $root "docs\fixtures\$fixture"
 }
 $env:HYD_EDIT_DIAGNOSTICS = '0'
