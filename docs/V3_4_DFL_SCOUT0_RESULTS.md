@@ -112,3 +112,20 @@ Para comparação: o RPL tem 44 pontos de `certified_path` nessa boca e, no G21,
 **Leitura (honesta).** Os caminhos divergem. O caminho do RPL fica em y≈0,16 (altura da soleira) e termina a cerca de 3,4 m da boca em planta, portanto parece ser a rota de transbordo dentro do domínio molhado, não uma descida até o receptor. O scout desce 2,9 m e anda cerca de 13 m para leste. Por isso essa comparação NÃO prova nem refuta o scout: mede grandezas de natureza diferente. A divergência de 12 m no fim é um dado, não um erro confirmado.
 
 **Ainda aberto.** Confrontar o receptor do scout (`rpl:basin:66`) com o destino real dos parcels que o RPL emite dessa boca (campo `source_opening` dos parcels no snapshot, onde acabam), pois é o único comportamento observável do RPL equivalente a "receptor". O teste pareado (com e sem sombra) também continua pendente. Os valores de 1851 L / 5217 ticks desta run coincidem com o baseline.
+
+### Receptor do scout vs destino observável do RPL (run 50485618379, rev7, uma amostra)
+
+O RPL não preenche `downstream_owner`, mas o comportamento dele é observável nos litros e nos parcels:
+
+| Dado do RPL | Valor |
+|---|---|
+| Litros transportados pela boca `rpl:basin:52:overflow:0` | 28979 L |
+| Litros recebidos por `rpl:basin:66` | 27328 L |
+| Litros ainda em parcels emitidos dessa boca (114 parcels) | 1651 L |
+| Soma recebido + em trânsito | 27328 + 1651 = 28979 L (fecha exatamente com o transportado) |
+| Centro de `rpl:basin:66` / soleira | (114,16; −2,61; 50,77) / −2,19 |
+| Posição média dos parcels em trânsito / y mínimo | (102,3; −1,22; 46,7) / −2,32 |
+
+**Leitura.** Nessa amostra, todo o transporte contabilizado da boca 52 chegou à bacia 66 ou está a caminho dela, e os parcels em trânsito estão descendo para leste em direção ao centro da 66. O scout apontou `rpl:basin:66` como receptor, com final em (108,38; −2,61; 47,88), na mesma cota do fundo da 66 e a cerca de 6,6 m do centro dela. Isso é **concordância de receptor** para esta boca e esta amostra, e só isso: é uma boca, um fixture, uma amostra. Não valida trânsito (22,4 s) nem taxa, e a concordância não mede a trajetória exata dos parcels (que não foi registrada ponto a ponto). Caveat: o scout rodou com a bacia 52 tratada como cheia + 2000 L; o resultado é de receptor, não de volume.
+
+**Pendente.** Teste pareado com e sem sombra; mais bocas e fixtures (rev21, rev36, rev37); comparar trânsito e taxa com o RPL em vez de só o receptor; escrever a evidência em JSON legível (artefatos bloqueados pelo proxy).
