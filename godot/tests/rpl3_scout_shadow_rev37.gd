@@ -1,6 +1,6 @@
 extends "res://tests/rpl3_g21_human_rev37.gd"
 # SCOUT2 shadow on the 37-edit human replay: read-only scout replay, throttled by wall clock.
-const SHADOW_PERIOD_MS:int=15000
+const SHADOW_PERIOD_MS:int=3000
 var _shadow:Array=[]
 var _sample_count:int=0
 var _last_shadow_ms:int=-1000000
@@ -62,6 +62,30 @@ func _rpl_truth() -> Dictionary:
     return {"basins":basins,"openings":openings,"parcel_groups":groups,
         "reservoir_litres":s.get("reservoir_litres",0),"parcel_litres":s.get("parcel_litres",0)}
 
+func _series_line(r:Dictionary) -> String:
+    var t:Dictionary=_rpl_truth()
+    var ops:Array=[]
+    for o:Dictionary in t.get("openings",[]):
+        if String(o.get("source","")).begins_with("hydro"):
+            continue
+        ops.append([o.get("id",""),o.get("transported_litres",0),o.get("emitted_litres",0)])
+    var bs:Array=[]
+    for b:Dictionary in t.get("basins",[]):
+        bs.append([b.get("id",""),b.get("litres",0),b.get("received_litres",0)])
+    var ms:Array=[]
+    for m:Dictionary in r.get("mouths",[]):
+        if not bool(m.get("linked",false)):
+            continue
+        ms.append([m.get("id",""),m.get("scout_receiver",""),
+            snappedf(float(m.get("rpl_head_above_sill_m",0)),0.0001),
+            snappedf(float(m.get("pred_weir_lps",0)),0.01),
+            snappedf(float(m.get("pred_channel_lps",0)),0.01),
+            snappedf(float(m.get("pred_rate_lps",0)),0.01),
+            snappedf(float(m.get("transit_s",0)),0.01),
+            snappedf(float(m.get("weir_width_m",0)),0.001)])
+    return JSON.stringify({"sim_s":snappedf(float(_snap().get("g20_simulated_seconds",0)),0.001),
+        "ops":ops,"basins":bs,"mouths":ms})
+
 func _human_sample(s:Dictionary,phase:String)->Dictionary:
     var out:Dictionary=super._human_sample(s,phase)
     var now:int=Time.get_ticks_msec()
@@ -87,6 +111,7 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         line["polyline_tail"]=poly.slice(maxi(poly.size()-3,0))
         print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
+    print("SCOUT2_SERIES ",_series_line(r))
     print("SCOUT2_SHADOW_SAMPLE phase=",phase," ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
     return out
 

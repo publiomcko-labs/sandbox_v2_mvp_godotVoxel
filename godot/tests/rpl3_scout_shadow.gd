@@ -2,7 +2,7 @@ extends "res://tests/rpl3_g21_rev7.gd"
 # SCOUT2 shadow: runs the unchanged rev7 replay and, every few samples, asks the
 # native session for a READ-ONLY scout replay of the live RPL basins/openings.
 # The scout never writes to the RPL; results are only recorded in the report.
-const SHADOW_EVERY:int=4
+const SHADOW_EVERY:int=1
 var _shadow:Array=[]
 var _sample_count:int=0
 
@@ -25,10 +25,34 @@ func _shadow_summary(r:Dictionary) -> Dictionary:
         "sdf_queries":r.get("sdf_queries",0),"unknown_answers":r.get("unknown_answers",0),
         "scout_steps":r.get("scout_steps",0),"elapsed_ms":r.get("elapsed_ms",0.0)}
 
+func _series_line(r:Dictionary) -> String:
+    var t:Dictionary=_rpl_truth()
+    var ops:Array=[]
+    for o:Dictionary in t.get("openings",[]):
+        if String(o.get("source","")).begins_with("hydro"):
+            continue
+        ops.append([o.get("id",""),o.get("transported_litres",0),o.get("emitted_litres",0)])
+    var bs:Array=[]
+    for b:Dictionary in t.get("basins",[]):
+        bs.append([b.get("id",""),b.get("litres",0),b.get("received_litres",0)])
+    var ms:Array=[]
+    for m:Dictionary in r.get("mouths",[]):
+        if not bool(m.get("linked",false)):
+            continue
+        ms.append([m.get("id",""),m.get("scout_receiver",""),
+            snappedf(float(m.get("rpl_head_above_sill_m",0)),0.0001),
+            snappedf(float(m.get("pred_weir_lps",0)),0.01),
+            snappedf(float(m.get("pred_channel_lps",0)),0.01),
+            snappedf(float(m.get("pred_rate_lps",0)),0.01),
+            snappedf(float(m.get("transit_s",0)),0.01),
+            snappedf(float(m.get("weir_width_m",0)),0.001)])
+    return JSON.stringify({"sim_s":snappedf(float(_snap().get("g20_simulated_seconds",0)),0.001),
+        "ops":ops,"basins":bs,"mouths":ms})
+
 func _record_sample() -> void:
     super._record_sample()
     _sample_count+=1
-    if _sample_count%SHADOW_EVERY!=1:
+    if SHADOW_EVERY>1 and _sample_count%SHADOW_EVERY!=1:
         return
     var t0:int=Time.get_ticks_usec()
     var r:Dictionary=runtime.session.scout_shadow_probe(runtime.world)
@@ -50,6 +74,7 @@ func _record_sample() -> void:
             print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     if _shadow.size()==1 or _shadow.size()%3==0:
         print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
+    print("SCOUT2_SERIES ",_series_line(r))
     print("SCOUT2_SHADOW_SAMPLE ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
 
 # RPL observable truth for the same moment: where its own parcels and litres went.

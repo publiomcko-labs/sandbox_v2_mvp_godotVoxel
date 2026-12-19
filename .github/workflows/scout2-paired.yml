@@ -67,6 +67,25 @@ jobs:
               Start-Sleep -Seconds 5
             }
           }
+      - name: Series rev7 and rev37 (rate and transit vs RPL)
+        if: ${{ contains(github.event.head_commit.message, '[series]') }}
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $ErrorActionPreference='Continue'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          function Show-Run($tag,$root){
+            $dir=Get-ChildItem $root -Directory -Recurse -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'stdout.txt') } | Sort-Object LastWriteTime | Select-Object -Last 1
+            if(-not $dir){ Write-Host "${tag}_NO_RUN_DIR"; return }
+            Get-Content (Join-Path $dir.FullName 'stdout.txt') | Select-String 'SCOUT2_SERIES|SCOUT2_SHADOW_MOUTH' | ForEach-Object { Write-Host "${tag}_OUT $($_.Line)" }
+            $meta=Join-Path $dir.FullName 'metadata.json'
+            if(Test-Path $meta){ $m=Get-Content $meta -Raw | ConvertFrom-Json; Write-Host "${tag}_META status=$($m.status) reason=$($m.reason)" }
+          }
+          try{ ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json } catch { Write-Host "SER7_SCRIPT_ERROR $($_.Exception.Message)" }
+          Show-Run 'SER7' 'reports/generated/scout2-shadow'
+          try{ ./scripts/scout2-shadow-rev37.ps1 -Mode candidate -Scale 1 } catch { Write-Host "SER37_SCRIPT_ERROR $($_.Exception.Message)" }
+          Show-Run 'SER37' 'reports/generated/scout2-shadow-rev37'
       - name: Replay fixture rev36 with read-only scout shadow
         if: ${{ contains(github.event.head_commit.message, '[rev36]') }}
         shell: pwsh

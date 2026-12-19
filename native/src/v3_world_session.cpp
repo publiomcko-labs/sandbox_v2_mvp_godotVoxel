@@ -1323,6 +1323,11 @@ Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
         e["steps"]=static_cast<int64_t>(m.steps);
         e["rpl_path_points"]=static_cast<int64_t>(m.rpl_path_points);
         e["note"]=String::utf8(m.note.c_str());
+        e["rpl_head_above_sill_m"]=m.rpl_head_above_sill_m;
+        e["pred_weir_lps"]=m.pred_weir_lps;
+        e["pred_channel_lps"]=m.pred_channel_lps;
+        e["pred_rate_lps"]=m.pred_rate_lps;
+        e["weir_width_m"]=m.weir_width_m;
         e["rpl_len_m"]=m.rpl_len_m;
         e["end_dist_m"]=m.end_dist_m;
         e["scout_to_rpl_mean"]=m.scout_to_rpl_mean;

@@ -22,6 +22,8 @@ struct ShadowMouth {
     std::vector<Vec3> polyline;
     std::size_t rpl_path_points = 0;
     std::string note;
+    double rpl_head_above_sill_m = 0, pred_weir_lps = 0, pred_channel_lps = 0, pred_rate_lps = 0,
+           weir_width_m = 0;
     double rpl_len_m = 0, end_dist_m = -1, scout_to_rpl_mean = -1, scout_to_rpl_max = -1,
            rpl_to_scout_mean = -1, rpl_to_scout_max = -1;
     Vec3 rpl_end{}, scout_end{};
@@ -113,6 +115,7 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
     try {
         const auto& core = sim.core();
         std::vector<RplBasinIn> basins;
+        std::map<Id, double> real_head;
         for (const auto& [id, b] : sim.basins()) {
             const auto& res = core.reservoir(id);
             if (res.kind != sandbox::rpl::ReservoirKind::Finite || b.geometry.capacity.size() < 2) {
@@ -128,6 +131,7 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
             // mouth below the rim is above its sill and gets a scout.
             in.litres = in.capacity.back().litres;
             in.excess = 2000;
+            real_head[id] = res.head();
             in.contains = make_domain_test(b.geometry, res.head());
             basins.push_back(std::move(in));
         }
@@ -169,6 +173,7 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
             m.source = o.source;
             m.rpl_receiver = o.rpl_receiver;
             m.sill_m = o.sill_y_m;
+            m.weir_width_m = o.weir_width_m;
             m.throat = o.throat;
             m.outward = o.outward;
             m.throat_y = o.throat.y;
@@ -207,6 +212,13 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
                 m.sdf_queries = l->path.sdf_queries;
                 m.steps = l->path.steps;
                 m.polyline = l->path.polyline;
+                if (const auto rh = real_head.find(o.source); rh != real_head.end()) {
+                    m.rpl_head_above_sill_m = rh->second - o.sill_y_m;
+                    const double h = std::max(0.0, m.rpl_head_above_sill_m);
+                    m.pred_weir_lps = 1000.0 * Mouth{}.cw * o.weir_width_m * std::pow(h, 1.5);
+                    m.pred_channel_lps = l->channel_cap_lps;
+                    m.pred_rate_lps = std::min(m.pred_weir_lps, m.pred_channel_lps);
+                }
                 if (!m.polyline.empty()) m.scout_end = m.polyline.back();
                 if (!rpl_poly.empty() && !m.polyline.empty()) {
                     const Vec3 e{m.scout_end.x - m.rpl_end.x, m.scout_end.y - m.rpl_end.y,
