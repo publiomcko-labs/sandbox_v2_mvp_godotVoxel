@@ -1,0 +1,54 @@
+#pragma once
+#include "capacity.hpp"
+#include "discovery.hpp"
+namespace sandbox::clean_hydraulics {
+using BoundaryPoint=std::array<std::int64_t,3>;
+enum class BoundaryKind { Solid, Mixed, Unknown, SearchLimit, FreeExterior };
+enum class BoundaryState { Pending, Complete, Unknown, Stale, ResourceLimit };
+struct BoundaryTile {
+    BoundaryPoint inside; int axis, direction; BoundaryKind kind;
+    bool operator==(const BoundaryTile&) const = default;
+};
+// Snapshot of certified, disjoint FREE leaves. Each tile has area 1/256 m2.
+// FreeExterior is adjacency only, never an outlet proof.
+class BoundaryScan {
+    std::vector<CellKey> cells_;
+    std::set<std::pair<BoundaryPoint,int>> index_;
+    Envelope envelope_; std::uint64_t revision_; std::size_t limit_;
+    std::size_t cell_=0, face_=0,tile_=0;
+    std::vector<BoundaryTile> result_;
+    BoundaryState state_=BoundaryState::Pending;
+    static std::int64_t floor_div(std::int64_t x,int s){return x/s-(x%s<0?1:0);}
+    bool member(const BoundaryPoint& p)const{
+        for(int s=1;s<=16;s*=2){BoundaryPoint lo{};for(int i=0;i<3;++i)lo[i]=floor_div(p[i],s)*s;if(index_.count({lo,s}))return true;}return false;
+    }
+public:
+    BoundaryScan(std::vector<CellKey> cells,Envelope e,std::uint64_t revision,std::size_t limit=262144):cells_(std::move(cells)),envelope_(e),revision_(revision),limit_(limit){
+        if(!limit||limit>1048576)throw std::invalid_argument("boundary limit");
+        for(int i=0;i<3;++i)if(e.lo[i]>e.hi[i])throw std::invalid_argument("envelope");
+        const CapacityCurve validation(cells_,revision);(void)validation;
+        for(const auto& k:cells_){if(!e.contains(k.root))throw std::invalid_argument("outside envelope");index_.emplace(global_lo(k),edge(k));}
+        std::sort(cells_.begin(),cells_.end(),[](const CellKey& a,const CellKey& b){return global_lo(a)<global_lo(b);});
+    }
+    template<class Provider> BoundaryState advance(Provider&& provider,std::uint64_t current,std::size_t budget){
+        if(current!=revision_||state_==BoundaryState::Stale)return state_=BoundaryState::Stale;
+        if(state_==BoundaryState::ResourceLimit)return state_;
+        while(budget&&cell_<cells_.size()){
+            --budget;const auto& k=cells_[cell_];const int s=edge(k),axis=static_cast<int>(face_/2),dir=face_%2?1:-1,u=(axis+1)%3,v=(axis+2)%3;
+            auto p=global_lo(k);p[axis]+=dir>0?s-1:0;p[u]+=static_cast<std::int64_t>(tile_/static_cast<std::size_t>(s));p[v]+=static_cast<std::int64_t>(tile_%static_cast<std::size_t>(s));auto q=p;q[axis]+=dir;
+            if(!member(q)){
+                BoundaryKind kind=BoundaryKind::SearchLimit;Root r{};bool inside=true;Box box;
+                for(int i=0;i<3;++i){const auto root=floor_div(q[i],16);if(root<envelope_.lo[i]||root>envelope_.hi[i]){inside=false;break;}r[i]=static_cast<std::int32_t>(root);box.lo[i]=static_cast<int>(q[i]-root*16);box.hi[i]=box.lo[i]+1;}
+                if(inside){const auto b=classify(provider(r),box,revision_);if(b.state==Geometry::Unknown)return state_=BoundaryState::Unknown;kind=b.state==Geometry::Free?BoundaryKind::FreeExterior:b.state==Geometry::Solid?BoundaryKind::Solid:BoundaryKind::Mixed;}
+                if(result_.size()==limit_)return state_=BoundaryState::ResourceLimit;
+                result_.push_back({p,axis,dir,kind});
+            }
+            if(++tile_==static_cast<std::size_t>(s*s)){tile_=0;if(++face_==6){face_=0;++cell_;}}
+        }
+        return state_=cell_==cells_.size()?BoundaryState::Complete:BoundaryState::Pending;
+    }
+    const std::vector<BoundaryTile>* result()const{return state_==BoundaryState::Complete?&result_:nullptr;}
+    std::size_t processed_external()const{return result_.size();}
+    std::uint64_t revision()const{return revision_;}
+};
+}
