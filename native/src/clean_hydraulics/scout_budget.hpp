@@ -1,0 +1,46 @@
+#pragma once
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+namespace sandbox::clean_hydraulics {
+// Single-threaded cooperative accounting. Reservations are estimates supplied
+// by producers, not allocator instrumentation. Share one instance with DOM.
+class ScoutBudget {
+public:
+    using Clock=std::chrono::steady_clock;
+    struct Metrics { std::size_t bytes=0,peak_bytes=0,active=0,pending=0,operations=0; };
+private:
+    std::size_t bytes_limit_,active_limit_,pending_limit_,ops_limit_;
+    Metrics m_{};
+    Clock::time_point start_{};
+    bool frame_=false;
+public:
+    explicit ScoutBudget(std::size_t bytes=128u*1024u*1024u,std::size_t active=16,
+        std::size_t pending=256,std::size_t ops=4096):
+        bytes_limit_(bytes),active_limit_(active),pending_limit_(pending),ops_limit_(ops){
+        if(!bytes||bytes>128u*1024u*1024u||!active||active>16||!pending||pending>256||!ops||ops>4096)
+            throw std::invalid_argument("shared budget limits");
+    }
+    ScoutBudget(const ScoutBudget&)=delete;
+    ScoutBudget& operator=(const ScoutBudget&)=delete;
+    bool reserve(std::size_t bytes,bool active){
+        auto& n=active?m_.active:m_.pending;
+        if(!bytes||bytes>bytes_limit_-m_.bytes||n>=(active?active_limit_:pending_limit_))return false;
+        ++n;m_.bytes+=bytes;m_.peak_bytes=std::max(m_.peak_bytes,m_.bytes);return true;
+    }
+    bool release(std::size_t bytes,bool active){
+        auto& n=active?m_.active:m_.pending;
+        if(!n||!bytes||bytes>m_.bytes)return false;
+        --n;m_.bytes-=bytes;return true;
+    }
+    void begin_frame(Clock::time_point now){start_=now;m_.operations=0;frame_=true;}
+    bool consume(std::size_t ops,Clock::time_point now){
+        if(!frame_||!ops||ops>ops_limit_-m_.operations||now<start_||
+            now-start_>=std::chrono::milliseconds(2))return false;
+        m_.operations+=ops;return true;
+    }
+    const Metrics& metrics()const{return m_;}
+};
+}
