@@ -5,7 +5,9 @@
 namespace sandbox::clean_hydraulics {
 enum class ScoutQueueState { Queued, Active, Suspended };
 enum class ScoutSubmit { Accepted, Duplicate, Invalid, Limit };
+class ScoutResume;
 class ScoutScheduler {
+    friend class ScoutResume;
     using Key=std::pair<std::uint64_t,std::uint64_t>;
     struct Entry { ScoutRequest request; ScoutQueueState state; std::uint64_t order; };
     std::map<Key,Entry> entries_;
@@ -39,14 +41,17 @@ public:
     bool suspend(const ScoutRequest& r){
         auto it=entries_.find({r.source,r.mouth});
         if(it==entries_.end()||!matches(it->second,r)||it->second.state!=ScoutQueueState::Active)return false;
+        if(entries_.size()-count(ScoutQueueState::Active)>=pending_limit_){entries_.erase(it);return false;}
         it->second.state=ScoutQueueState::Suspended;return true;
     }
+private:
     bool resume(const ScoutRequest& r,bool revalidated){
         auto it=entries_.find({r.source,r.mouth});
         if(!revalidated||it==entries_.end()||!matches(it->second,r)||
            it->second.state!=ScoutQueueState::Suspended||order_==std::numeric_limits<std::uint64_t>::max())return false;
         it->second.state=ScoutQueueState::Queued;it->second.order=++order_;return true;
     }
+public:
     bool finish(const ScoutRequest& r){
         auto it=entries_.find({r.source,r.mouth});
         if(it==entries_.end()||!matches(it->second,r))return false;
