@@ -115,7 +115,7 @@ func capture_field(
     if bytes.size() != count * 2:
         return result
 
-    if not _is_region_available(bounds):
+    if not _is_region_available(bounds) or result["revision"] != revision:
         return result
 
     result["available"] = true
@@ -242,3 +242,10 @@ func get_statistics() -> Dictionary:
         "free": free_queries,
         "revision": revision
     }
+
+
+# Shared GEO capture entry point for one native root. No independent SDF cache.
+func capture_scout_root(root: Vector3i, expected_revision: int) -> Dictionary:
+    if expected_revision != revision:
+        return {"available": false, "origin": root, "size": Vector3i(2, 2, 2), "revision": revision, "bytes": PackedByteArray()}
+    return capture_field(root, Vector3i(2, 2, 2))
