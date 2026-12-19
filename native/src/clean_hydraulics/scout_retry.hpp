@@ -4,7 +4,7 @@
 #include <map>
 namespace sandbox::clean_hydraulics {
 class ScoutRetry {
-    using Key=std::pair<std::uint64_t,std::uint64_t>;
+    using Key=std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>;
     struct Entry { ScoutRequest request; std::uint64_t epoch; std::uint64_t reservation; };
     std::map<Key,Entry> waiting_;
     std::uint64_t revision_;
@@ -20,7 +20,7 @@ public:
     ScoutRetry& operator=(const ScoutRetry&)=delete;
     bool park(const ScoutRequest& r,std::uint64_t epoch,std::uint64_t reservation=0){
         if(!r.valid()||r.revision!=revision_||!epoch||waiting_.size()>=256)return false;
-        const Key key{r.source,r.mouth};
+        const Key key{r.source,r.mouth,r.material};
         if(waiting_.count(key))return false;
         if(budget_&&!budget_->reserve(reservation,512,false))return false;
         try{waiting_.emplace(key,Entry{r,epoch,reservation});}
@@ -33,16 +33,16 @@ public:
         for(std::size_t i=0;i<256;++i){
             const auto id=base+(next_reservation_++%256);
             if(park(r,epoch,id))return true;
-            if(waiting_.count({r.source,r.mouth}))return false;
+            if(waiting_.count({r.source,r.mouth,r.material}))return false;
         }
         return false;
     }
     // Explicit event only. Queue saturation retains the request for a later
     // capacity event. A changed generation requires a new source request.
     bool wake(ScoutScheduler& queue,std::uint64_t source,std::uint64_t mouth,
-        std::uint64_t rev,std::uint64_t generation,std::uint64_t epoch){
+        std::uint64_t rev,std::uint64_t generation,std::uint64_t epoch,std::uint64_t material=0){
         if(rev!=revision_||!epoch)return false;
-        auto it=waiting_.find({source,mouth});
+        auto it=waiting_.find({source,mouth,material});
         if(it==waiting_.end())return false;
         if(it->second.request.generation!=generation){erase(it);return false;}
         if(epoch<=it->second.epoch)return false;
