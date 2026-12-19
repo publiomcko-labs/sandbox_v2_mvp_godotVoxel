@@ -284,3 +284,7 @@ Scheduler, resume, budget e dispatch aprovados individualmente pelo proprietári
 
 ## SCOUT-4E — fechamento sintético
 PASS 40/40 compiler=cl.exe conforme saída do proprietário, worlds/scout_certifications/20261219_172805_232. Logs locais não autenticados remotamente; GCC não executado. Próxima etapa SCOUT-5: integrar controlador, GEO, DOM, dependências e orçamento; corrigir excesso de pendentes na suspensão, identidade de reservas, bypass booleano e compartilhamento efetivo de recursos antes de certificação final. Preservar mod-first, massa zero e ausência de autoridade de transporte. Não antecipar LINKS.
+
+
+## SCOUT-5A — baseline intermediário
+42/42 MSVC PASS informado pelo proprietário, worlds/scout_certifications/20261219_173616_440. Scheduler com descarte na saturação, retomada privada, reservas identificadas, dispatcher com reserva ativa e ScoutJob balístico registrado. Recuperação opcional ainda sem focal integrado. Diretriz do proprietário: agrupar entregas por funcionalidade, executar focais afetados, reutilizar binários com dependências intactas e reservar certificação integral para fechamento de etapa. Próximo bloco: recuperação observacional e arbitragem de destinos, sem autoridade de transporte. Logs locais não autenticados remotamente.
