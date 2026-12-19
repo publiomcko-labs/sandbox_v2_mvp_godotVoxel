@@ -288,3 +288,7 @@ PASS 40/40 compiler=cl.exe conforme saída do proprietário, worlds/scout_certif
 
 ## SCOUT-5A — baseline intermediário
 42/42 MSVC PASS informado pelo proprietário, worlds/scout_certifications/20261219_173616_440. Scheduler com descarte na saturação, retomada privada, reservas identificadas, dispatcher com reserva ativa e ScoutJob balístico registrado. Recuperação opcional ainda sem focal integrado. Diretriz do proprietário: agrupar entregas por funcionalidade, executar focais afetados, reutilizar binários com dependências intactas e reservar certificação integral para fechamento de etapa. Próximo bloco: recuperação observacional e arbitragem de destinos, sem autoridade de transporte. Logs locais não autenticados remotamente.
+
+
+## SCOUT-5A — continuidade prioritária
+Baseline 42/42 preservado. Correções de sincronização terminal e exposição de arco em 1dc4ce847fd20f642917558260408984e5cf866f ainda não testadas. Incorporar arbitragem progressiva do contrato c4aff61be02855b302de6717b2a1dce8b312907f dentro da integração de destinos da própria 5A: precedência temporal, refinamento incremental, retomada por eventos, diagnóstico residual e conservação. Não criar fase independente. Retomar implementação restante da 5A, agrupar focais e só então solicitar execução local. 5B GEO/DOM real, 5C cenários e desempenho, 6 certificação final. Não antecipar LINKS.
