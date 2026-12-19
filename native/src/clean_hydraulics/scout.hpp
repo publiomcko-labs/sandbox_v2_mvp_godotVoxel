@@ -20,6 +20,7 @@ struct ScoutRequest {
     std::array<double,3> outward{};
     double speed=0;
     ScoutParameters params{};
+    std::uint64_t material=0; // zero reserved for legacy synthetic probes
     bool valid() const {
         if(!source||!mouth||!generation||!params.valid()||!std::isfinite(speed)||speed<0||speed>100)return false;
         constexpr auto lo=std::int64_t(std::numeric_limits<std::int32_t>::min())*16+1;
