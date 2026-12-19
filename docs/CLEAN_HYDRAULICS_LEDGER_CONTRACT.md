@@ -19,3 +19,6 @@ Status: aprovado pelo proprietário; LEDGER-1 autorizada.
 5. LEDGER-5: campanha C++20 GCC/MSVC estrita, testes focais, sequências pseudoaleatórias com seed fixa, limites e relatório. Zero discrepância de massa, zero saldo negativo, zero mutação em rejeição. Medir custo de transação; não afirmar orçamento global antes da integração.
 
 Não alterar DLL, baseline seco ou DOM certificada. Não implementar SCOUT, LINKS, leis de vazão ou visualização. Limites de contas, tamanho de lote e histórico de idempotência devem ser definidos antes da implementação correspondente; sem descarte silencioso. Publicação ativa de domínios, eventos reais completos, orçamento concorrente e persistência continuam gates posteriores.
+
+## Esclarecimento obrigatório do proprietário
+O núcleo de baixo nível conhece somente fluidos genéricos e identificadores de material; água não é tipo privilegiado nem constante do runtime. Água, óleo, lava e propriedades físicas são definidos pela camada de mods. Nenhuma mistura ou conversão implícita. LEDGER-1 PASS confirmado pelo proprietário; limites iniciais 65536 contas simultâneas e 256 materiais históricos, acumuladores verificados. Próxima etapa LEDGER-2.
