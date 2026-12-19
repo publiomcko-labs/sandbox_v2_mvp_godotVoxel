@@ -36,7 +36,8 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] DOM-0: contratos aprovados.
 - [x] DOM-1: núcleo geométrico sintético aprovado e publicado.
 - [x] DOM-2: descoberta incremental sintética aprovada e publicada.
-- [ ] DOM-3 a DOM-7: capacidade e certificação de reservatórios.
+- [x] DOM-3: capacidade volumétrica e exclusividade sintéticas aprovadas e publicadas.
+- [ ] DOM-4 a DOM-7: fronteiras, ciclo de vida e certificação real.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
 - [ ] Implementar links de transferência.
@@ -99,7 +100,7 @@ GEO-6C.1: separação de diagnósticos aprovada pela repetição GEO6B2. GEO-6C.
 
 ## Contratos arquiteturais — Clean Hydraulics
 
-DOM-0 aprovada pelo usuário e DOM-1 publicada; a autorização atual permite DOM-3 incremental, não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
+DOM-0 aprovada pelo usuário e DOM-1 publicada; a autorização atual permite DOM-4 incremental, não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
 
 - Reservatório estacionário: ID, material, domínio conectado certificado, revisão, curva monotônica C(h), inversa e bocas/soleiras. AABB apenas broad phase; não prova pertencimento. Domínios não podem duplicar capacidade. Repouso sem consultas SDF recorrentes.
 - Certificação incremental 3D, com orçamento, fronteira e dependências completas; distinguir piso aberto, poço, saída, limite de busca e UNKNOWN. Não inferir continuidade por amostras pontuais. SDF <= 0 sólido conforme GEO; usar provas conservadoras por célula/segmento, subdivisão e limites do interpolante, não presumir SDF 1-Lipschitz.
@@ -151,6 +152,14 @@ DOM-2A: expansão minimax por seis faces e fila persistente. DOM-2B: classifica�
 
 Limitações: classificação de fronteira ainda não incremental/autônoma; soleiras e poços reais pendentes. DemandDiscovery admite somente folhas inteiramente abaixo do teto, enumera faces em tiles de 1/16 m e pode executar até cinco classificações por operação. Teto de busca não implica fechamento. Capacidade parcial de folhas deve ser tratada conservadoramente em DOM-3, sem extrapolar domínio admitido. Orçamento global, disponibilidade de folhas previamente admitidas na mesma revisão e publicação transacional ainda pendentes DOM-5/6. Sem alteração DLL/Godot, sem importação RPL.
 
+## DOM-3 — fechamento funcional publicado
+
+Checkpoint `488b900fe082343a87ab5a1ba0515b34f9361bf4`, push confirmado pelo usuário. DOM3 FULL PASS (12/12) em MSVC conforme log local; GCC estrito 12/12 conforme execução anterior. DOM-1/2 preservadas. Componentes capacity.hpp, ownership.hpp, capacity_bounds.hpp; testes test_capacity.cpp, test_inverse.cpp, test_ownership.cpp, test_capacity_contract.cpp; executor scripts/dom3-certification.ps1.
+
+DOM-3A: C(h) conservadora sobre células FREE certificadas, interseção parcial vertical, soma antes da quantização em mL, rejeição de sobreposição. DOM-3B: inversa discreta, menor nível admissível, estados explícitos de vazio/excedente, sem extrapolação. DOM-3C: pertencimento e exclusividade entre resoluções, rejeição atômica de conflitos, revisão global. DOM-3D: limites inferior certificado e superior potencial condicionado ao envelope; somente inferior autoriza capacidade. Limite superior pode incluir regiões desconhecidas ou desconectadas. Testes sintéticos de caixas/degraus, monotonicidade, subdivisão, quantização e contratos integrados.
+
+Limitações: resolução vertical 1/16 m, capacidade linear em número de células, inversa O(N log H), limite de 262144 células; pressupõe certificação FREE anterior. Precisão irregular e desempenho global ainda não certificados. Merge/split, transferência de propriedade, streaming e publicação transacional pendentes. Sem DLL/Godot, ledger ou transporte.
+
 ## Próxima ação
 
-DOM-3: capacidade C(h) monotônica, inversa conservadora, pertencimento e exclusividade, aritmética verificada e quantização em mL apenas no total. Validar caixas/degraus analíticos, superfícies parciais e ausência de dupla contagem; distinguir capacidade inferior certificada de limite superior condicionado ao envelope. Não implementar ledger, transporte ou soleiras nesta etapa. Sincronizar handoff via git pull --ff-only antes de novos arquivos.
+DOM-4: fronteiras persistentes e bocas/soleiras certificadas; distinguir saída física de limite de busca e UNKNOWN. Certificar conexão por área positiva, caminho e elevação conservadora; extensão na mesma revisão preserva domínio/capacidade anterior. Propor DOM-4A fronteira incremental, DOM-4B bocas e intervalos de soleira, DOM-4C extensão e conexões, DOM-4D certificação consolidada. Testar múltiplas saídas, boca fechada, rebaixamento, conexão lateral e controles negativos. Não antecipar ledger, scout, links ou integração Godot. Sincronizar handoff via git pull --ff-only antes de novos arquivos.
