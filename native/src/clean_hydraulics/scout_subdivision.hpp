@@ -5,7 +5,7 @@ namespace sandbox::clean_hydraulics {
 class ScoutArcProof {
     struct Interval { double begin,end; unsigned depth; };
     TickPoint anchor_;
-    std::array<double,3> v_,a_;
+    std::array<double,3> v_,a_,offset_;
     std::uint64_t revision_;
     std::vector<Interval> work_;
     std::optional<ScoutEnvelopeProof> proof_;
@@ -24,20 +24,20 @@ class ScoutArcProof {
         TickPoint start=anchor_;
         std::array<double,3> velocity{};
         for(std::size_t i=0;i<3;++i){
-            const double offset=v_[i]*x.begin+0.5*a_[i]*x.begin*x.begin;
+            const double offset=offset_[i]+v_[i]*x.begin+0.5*a_[i]*x.begin*x.begin;
             start[i]+=static_cast<std::int64_t>(std::round(offset*16));
             velocity[i]=v_[i]+a_[i]*x.begin;
         }
         return ballistic_envelope(start,velocity,a_,x.end-x.begin,0.0625);
     }
 public:
-    ScoutArcProof(TickPoint anchor,std::array<double,3> v,std::array<double,3> a,double dt,std::uint64_t revision)
-        :anchor_(anchor),v_(v),a_(a),revision_(revision){
+    ScoutArcProof(TickPoint anchor,std::array<double,3> v,std::array<double,3> a,double dt,std::uint64_t revision,std::array<double,3> offset={})
+        :anchor_(anchor),v_(v),a_(a),offset_(offset),revision_(revision){
         if(!std::isfinite(dt)||dt<=0||dt>1)throw std::invalid_argument("arc duration");
         constexpr auto lo=std::int64_t(std::numeric_limits<std::int32_t>::min())*16+1;
         constexpr auto hi=std::int64_t(std::numeric_limits<std::int32_t>::max())*16+15;
         for(std::size_t i=0;i<3;++i)
-            if(anchor[i]<lo||anchor[i]>hi||!std::isfinite(v[i])||!std::isfinite(a[i])
+            if(anchor[i]<lo||anchor[i]>hi||!std::isfinite(offset_[i])||std::abs(offset_[i])>0.03125||!std::isfinite(v[i])||!std::isfinite(a[i])
                 ||std::abs(v[i])>100||std::abs(a[i])>100||std::abs(v[i]+a[i]*dt)>100)
                 throw std::invalid_argument("arc input");
         work_.reserve(13);work_.push_back({0,dt,0});
