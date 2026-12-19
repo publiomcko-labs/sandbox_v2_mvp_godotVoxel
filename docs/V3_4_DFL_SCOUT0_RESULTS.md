@@ -129,3 +129,9 @@ O RPL não preenche `downstream_owner`, mas o comportamento dele é observável 
 **Leitura.** Nessa amostra, todo o transporte contabilizado da boca 52 chegou à bacia 66 ou está a caminho dela, e os parcels em trânsito estão descendo para leste em direção ao centro da 66. O scout apontou `rpl:basin:66` como receptor, com final em (108,38; −2,61; 47,88), na mesma cota do fundo da 66 e a cerca de 6,6 m do centro dela. Isso é **concordância de receptor** para esta boca e esta amostra, e só isso: é uma boca, um fixture, uma amostra. Não valida trânsito (22,4 s) nem taxa, e a concordância não mede a trajetória exata dos parcels (que não foi registrada ponto a ponto). Caveat: o scout rodou com a bacia 52 tratada como cheia + 2000 L; o resultado é de receptor, não de volume.
 
 **Pendente.** Teste pareado com e sem sombra; mais bocas e fixtures (rev21, rev36, rev37); comparar trânsito e taxa com o RPL em vez de só o receptor; escrever a evidência em JSON legível (artefatos bloqueados pelo proxy).
+
+### Fixture rev21 (run 50487928257, modo `g204_on`)
+
+Resultado: caso nulo. No rev21 o RPL termina com 1 dono (`owners=1`, 469 L móveis, 2820 ticks): só o lago estático, sem bacia secundária. A sombra lê 1 abertura (a do lago, fonte não finita) e 0 bocas carregadas, sem erro, em cerca de 0,3 ms. Não houve scout, portanto nada a comparar. Serve só como prova de que a sombra não quebra nem custa nada quando não há bacia secundária.
+
+Variação do rev7 entre execuções com a sombra: 1851 L/5217 ticks, 1831 L/5216, 1830 L/5212. O baseline sem sombra deu 1851/5217. A diferença entre execuções existe, mas a sombra não tem como ser distinguida dela sem um teste pareado; segue pendente. Os fixtures rev36 e rev37 usam outros testes/launchers (`g21-human-rev37.ps1`) e não foram rodados.
