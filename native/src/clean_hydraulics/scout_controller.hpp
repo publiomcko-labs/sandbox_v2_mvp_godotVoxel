@@ -4,7 +4,7 @@
 #include "scout_slide_step.hpp"
 #include "scout_support_world.hpp"
 namespace sandbox::clean_hydraulics {
-enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved };
+enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved };
 class ScoutController {
     ScoutMotion motion_;
     double gravity_,step_,limit_,length_=0;
@@ -12,6 +12,8 @@ class ScoutController {
     std::size_t max_steps_,steps_=0;
     std::optional<ScoutStep> pending_;
     std::optional<ScoutContactBracket> contact_;
+    std::optional<ScoutSlideStep> slide_;
+    double slide_charge_=0;
     double contact_duration_=0;
     bool contact_ready_=false;
     std::optional<ScoutCrossing> impact_;
@@ -33,6 +35,14 @@ public:
         budget=std::min(budget,std::size_t(4096));
         while(budget){
             --budget;
+            if(slide_){
+                const auto p=slide_->advance(get,revision_,1);
+                if(p==PathState::Pending)continue;
+                if(p==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                if(p==PathState::Stale)return state_=ScoutControllerState::Stale;
+                if(p!=PathState::Free)return state_=ScoutControllerState::ContactUnresolved;
+                return state_=ScoutControllerState::SlideObserved;
+            }
             if(contact_ready_){
                 const auto b=contact_->bracket();
                 if(b&&(*b)[0]>0&&(*b)[1]<contact_duration_){
@@ -97,6 +107,30 @@ public:
             m.velocity=scout_impact(m.velocity,h->surface.normal,retention);
             return m;
         }catch(const std::invalid_argument&){return std::nullopt;}
+    }
+    // Explicit diagnostic slide request; no physical commit until support
+    // continuity is proved. Charge attempted distance and step on admission.
+    template<class Provider> bool begin_slide(Provider&& get,double retention,double friction,double dt,double reach,
+        std::uint64_t revision,std::uint64_t generation){
+        if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
+        if(state_!=ScoutControllerState::ContactUnresolved||slide_||steps_>=max_steps_)return false;
+        const auto h=first_impact();const auto b=contact_interval();const auto response=impact_response(retention);
+        if(!h||!b||!response||(*b)[0]<=0||!std::isfinite(dt)||dt<=0||dt>1)return false;
+        try{
+            auto m=scout_ballistic(motion_,gravity_,(*b)[0]);
+            const auto support=scout_support_world(get,m.position,reach,revision_);
+            if(support.state==ScoutSupportState::Unknown){state_=ScoutControllerState::PendingUnknown;return false;}
+            if(support.state!=ScoutSupportState::Candidate||scout_dot(support.normal,h->surface.normal)<0.999999)return false;
+            m.velocity=scout_tangent(response->velocity,support.normal);
+            slide_charge_=step_+scout_norm(m.velocity)*dt+0.5*gravity_*dt*dt;
+            if(slide_charge_>limit_-length_)return false;
+            slide_.emplace(m,support.normal,gravity_,friction,dt,revision_);
+            length_+=slide_charge_;++steps_;state_=ScoutControllerState::Running;return true;
+        }catch(const std::invalid_argument&){return false;}
+    }
+    std::optional<ScoutMotion> observed_slide()const{
+        if(state_!=ScoutControllerState::SlideObserved||!slide_)return std::nullopt;
+        return slide_->result();
     }
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
