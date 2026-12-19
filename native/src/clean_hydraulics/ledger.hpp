@@ -28,10 +28,13 @@ public:
     struct Audit { Volume incoming=0, outgoing=0, total=0; };
 private:
     std::map<LedgerAccount,Volume> accounts_;
+    std::uint64_t version_=1;
+    void changed(){if(version_!=0){if(version_==std::numeric_limits<std::uint64_t>::max())version_=0;else ++version_;}}
     std::map<std::uint64_t,std::vector<Transfer>> history_, topology_history_;
     std::map<std::uint64_t,Audit> audit_;
     static bool fits(Volume a,Volume b){return b<=std::numeric_limits<Volume>::max()-a;}
 public:
+    std::uint64_t version()const{return version_;}
     Volume balance(const LedgerAccount& k) const {
         const auto it=accounts_.find(k);return it==accounts_.end()?0:it->second;
     }
@@ -73,7 +76,7 @@ public:
                 if(node.mapped())it->second=node.mapped();else accounts_.erase(it);
             }else if(node.mapped())accounts_.insert(std::move(node));
         }
-        return LedgerResult::Accepted;
+        changed();return LedgerResult::Accepted;
     }
     LedgerResult input(const LedgerAccount& k,Volume v){
         if(!k.valid()||v<=0)return LedgerResult::Invalid;
@@ -85,7 +88,7 @@ public:
         try {accounts_.try_emplace(k,old).first->second=old+v;}
         catch(...){if(inserted)audit_.erase(it);throw;}
         it->second.incoming+=v;it->second.total+=v;
-        return LedgerResult::Accepted;
+        changed();return LedgerResult::Accepted;
     }
     LedgerResult output(const LedgerAccount& k,Volume v){
         if(!k.valid()||v<=0)return LedgerResult::Invalid;
@@ -95,7 +98,7 @@ public:
         if(!fits(a.outgoing,v))return LedgerResult::Overflow;
         it->second-=v;a.outgoing+=v;a.total-=v;
         if(it->second==0)accounts_.erase(it);
-        return LedgerResult::Accepted;
+        changed();return LedgerResult::Accepted;
     }
 };
 }
