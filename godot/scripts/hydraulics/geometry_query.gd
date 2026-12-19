@@ -255,3 +255,7 @@ func read_scout_root(root: Vector3i, expected_revision: int) -> PackedFloat32Arr
     if not capture.get("available", false) or revision != expected_revision:
         return PackedFloat32Array()
     return _native.scout_root_corners(capture["bytes"], capture["origin"], root, capture["revision"], revision, true)
+
+# Availability is independent of geometry revision; no SDF copy is needed.
+func scout_root_available(root: Vector3i) -> bool:
+    return _is_region_available(AABB(Vector3(root), Vector3(2, 2, 2)))
