@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -365,7 +365,7 @@ func _dom7_preflight(job: String) -> void:
         if not data is Dictionary:
             _fail("invalid fixture JSON")
             return
-        var expected: int = 7 if job == "DOM7B1R7" else 36
+        var expected: int = 7 if job in ["DOM7B1R7", "DOM7B2"] else 36
         var spawn: Variant = data.get("cave_spawn")
         if not spawn is Array or spawn.size() != 3:
             _fail("fixture spawn shape")
@@ -410,9 +410,36 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != 0 or runtime.last_revision != 0:
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_index if job in ["DOM7B2", "DOM7B3"] else 0):
         _fail("SDF equivalence or revision")
         return
+    if job in ["DOM7B2", "DOM7B3"]:
+        if runtime.selected_material_id() != "earth:grass":
+            _fail("unexpected brush material")
+            return
+        var rev: int = q.revision
+        var result: String = runtime.submit_brush(center, false, 1.5)
+        var after: Dictionary = q.capture_field(base, Vector3i(8, 8, 8))
+        if not after.get("available", false):
+            _fail("post-edit capture unavailable")
+            return
+        var changed: bool = field["bytes"] != after["bytes"]
+        if result == "accepted":
+            if q.revision != rev + 1 or runtime.last_revision != rev + 1 or not changed or not q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)])).is_empty():
+                _fail("accepted edit contract")
+                return
+        elif result == "no_effect":
+            if q.revision != rev or runtime.last_revision != rev or changed:
+                _fail("no-effect edit contract")
+                return
+            print("DOM7_REPLAY_DIVERGENCE index=", _dom7_index + 1, " reason=no_effect")
+        else:
+            _fail("brush rejected: " + result)
+            return
+        print("DOM7_REPLAY_EDIT index=", _dom7_index + 1, " result=", result, " revision=", q.revision, " changed=", changed)
+        if result == "no_effect":
+            _fail("historical accepted edit not reproduced")
+            return
     print("DOM7B1_POINT index=", _dom7_index + 1, " world=", center, " local=", local, " sdf=", sample["sdf"], " field_sdf=", values[0], " revision=", q.revision)
     _dom7_index += 1
     if _dom7_index == _dom7_edits.size():
