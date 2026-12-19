@@ -29,3 +29,7 @@ Aceite: zero caminho falsamente livre nos controles, zero avanço em UNKNOWN, ze
 
 ## SCOUT-1 fechamento parcial
 A–D aprovados por feedback local. C corrigido em d7d8778 (extremos quadráticos); D abf671b4 subdivisão limitada. Sem logs agregados ou GCC. Provas não autorizam transporte; retomada após UNKNOWN exige revalidação externa ainda pendente. SCOUT-2 inicia cinemática sem integração ativa.
+
+
+## SCOUT-2F14 R1 — fechamento sintético
+PASS 29/29 compiler=cl.exe conforme saída local fornecida pelo proprietário. Executor corrigido em 03ea8e40de6a28556b30a2abe830deb7ff18f215 para stderr nativo. Evidências locais worlds/scout_certifications/20261219_153637_044; recibos e logs ainda não publicados, GCC não executado. Preservar limitações do pré-fechamento: recuperação aproximada a partir de âncora livre, suporte planar intrarraiz, desprendimento sem trajetória integrada completa. Não há autorização de transporte nem integração ativa. Próxima ação SCOUT-3A: receptor/domínio certificado, exclusão da origem e primeiro encontro ao longo do caminho; depois 3B sumidouro explícito, 3C seção conservadora, 3D dependências completas, 3E consolidação. Não repetir SCOUT-2 sem alteração de dependência.
