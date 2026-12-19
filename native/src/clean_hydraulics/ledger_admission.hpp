@@ -14,7 +14,7 @@ private:
     std::map<std::uint64_t,Reservation> reservations_;
     std::map<std::uint64_t,Reservation> transit_;
     std::map<std::uint64_t,Reservation> closed_;
-    std::map<std::uint64_t,Reservation> delivered_;
+    std::map<std::uint64_t,Reservation> delivered_, parked_;
     std::map<std::uint64_t,std::vector<Ledger::Transfer>> redistribution_;
     static Volume get(const std::map<LedgerAccount,Volume>& m,const LedgerAccount& k){
         auto it=m.find(k);return it==m.end()?0:it->second;
@@ -41,13 +41,13 @@ public:
     }
     LedgerResult reserve(std::uint64_t id,const Reservation& r){
         if(!id||id>=(std::uint64_t{1}<<62)||!stock(r.source)||!stock(r.target)||r.source==r.target||r.source.material!=r.target.material||r.volume<=0)return LedgerResult::Invalid;
-        if(transit_.count(id)||closed_.count(id)||delivered_.count(id))return LedgerResult::CommandConflict;
+        if(transit_.count(id)||closed_.count(id)||delivered_.count(id)||parked_.count(id))return LedgerResult::CommandConflict;
         auto old=reservations_.find(id);
         if(old!=reservations_.end()){
             const auto& a=old->second;
             return a.source==r.source&&a.target==r.target&&a.volume==r.volume?LedgerResult::Duplicate:LedgerResult::CommandConflict;
         }
-        if(reservations_.size()+transit_.size()+closed_.size()+delivered_.size()>=reservation_limit)return LedgerResult::ResourceLimit;
+        if(reservations_.size()+transit_.size()+closed_.size()+delivered_.size()+parked_.size()>=reservation_limit)return LedgerResult::ResourceLimit;
         auto s=geometry_.find(r.source),t=geometry_.find(r.target);
         if(s==geometry_.end()||t==geometry_.end()||!s->second.valid||!t->second.valid)return LedgerResult::Invalid;
         const auto c=committed(r.target);
@@ -132,6 +132,25 @@ public:
             if(result!=LedgerResult::Accepted)redistribution_.erase(it);
             return result;
         }catch(...){redistribution_.erase(it);throw;}
+    }
+    // Explicit recovery of a blocked transit into pending ownership.
+    // Uses the reserved delivery command slot; never returns fluid implicitly.
+    LedgerResult park(std::uint64_t id){
+        if(parked_.count(id))return LedgerResult::Duplicate;
+        auto it=transit_.find(id);
+        if(it==transit_.end())return LedgerResult::Invalid;
+        const auto r=it->second;
+        auto g=geometry_.find(r.target);
+        if(g!=geometry_.end()&&g->second.valid&&committed(r.target)<=g->second.capacity)return LedgerResult::Invalid;
+        const LedgerAccount owner{r.source.material,id,LedgerOwner::Transit};
+        const LedgerAccount pending{r.source.material,id,LedgerOwner::Pending};
+        const auto result=ledger_.transfer(id*2+1,{{owner,pending,r.volume}});
+        if(result!=LedgerResult::Accepted)return result;
+        auto i=incoming_.find(r.target);
+        i->second-=r.volume;
+        if(!i->second)incoming_.erase(i);
+        parked_.insert(transit_.extract(it));
+        return LedgerResult::Accepted;
     }
     LedgerResult cancel(std::uint64_t id){
         auto it=reservations_.find(id);
