@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2')]
+    [ValidateSet('quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C')]
     [string]$Mode = 'quick'
 )
 $ErrorActionPreference = 'Stop'

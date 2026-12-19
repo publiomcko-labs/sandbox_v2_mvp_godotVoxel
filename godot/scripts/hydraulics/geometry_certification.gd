@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -20,6 +20,11 @@ var edit_count := 0
 var unloaded_count := 0
 var known_count := 0
 var initial_samples: Dictionary = {}
+var _dom_stream = null
+var _dom_perf = null
+var _dom_scale = null
+var _dom_incremental = null
+var _dom_processing_start := 0
 
 func configure(target: Node3D, coordinator: Node) -> void:
     scenario = OS.get_environment("HYD_CERTIFICATION").to_upper()
@@ -197,11 +202,121 @@ func update(delta: float) -> void:
     if not enabled or finished:
         return
     elapsed += delta
-    if Time.get_ticks_msec() - phase_start > TIMEOUT * 1000:
-        _fail("readiness timeout")
+    var processing := jobs[index] == "DOM6D3C" and _dom_incremental != null
+    var timeout_start := _dom_processing_start if processing else phase_start
+    var timeout_seconds: float = 300.0 if processing else TIMEOUT
+    if Time.get_ticks_msec() - timeout_start > timeout_seconds * 1000:
+        _fail("processing timeout" if processing else "readiness timeout")
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
+    if job == "DOM6D3C":
+        if _dom_incremental == null:
+            if not _poll() or not _available(origin, 35):
+                return
+            _dom_incremental = load("res://scripts/hydraulics/domain_incremental_certification.gd").new()
+            _dom_processing_start = Time.get_ticks_msec()
+        var result: String = _dom_incremental.step(runtime, origin)
+        if result == "WAIT":
+            return
+        if result != "PASS":
+            _fail(result)
+            return
+        _dom_incremental = null
+        _pass_job()
+        return
+    if job == "DOM6D2":
+        if _dom_scale == null:
+            if not _poll() or not _available(origin, 35):
+                return
+            _dom_scale = load("res://scripts/hydraulics/domain_scale_certification.gd").new()
+        var result: String = _dom_scale.step(runtime, origin)
+        if result == "WAIT":
+            return
+        if result != "PASS":
+            _fail(result)
+            return
+        _dom_scale = null
+        _pass_job()
+        return
+    if job == "DOM6D":
+        if _dom_perf == null:
+            if not _poll() or not _available(origin, 9):
+                return
+            _dom_perf = load("res://scripts/hydraulics/domain_perf_certification.gd").new()
+        var result: String = _dom_perf.step(runtime, origin)
+        if result == "WAIT":
+            return
+        if result != "PASS":
+            _fail(result)
+            return
+        _dom_perf = null
+        _pass_job()
+        return
+    if job == "DOM6C2":
+        if phase == 0:
+            if not _poll() or not _available(origin, 9):
+                return
+            _dom_stream = load("res://scripts/hydraulics/domain_stream_certification.gd").new()
+            var result: String = _dom_stream.baseline(runtime, origin)
+            if result != "PASS":
+                _fail(result)
+                return
+            _advance()
+        elif phase == 1:
+            if _move(true):
+                _advance()
+        elif phase == 2 or phase == 4:
+            if not _poll():
+                return
+            var result: String = _dom_stream.check(runtime, phase == 4)
+            if result == "WAIT":
+                return
+            if result != "PASS":
+                _fail(result)
+                return
+            if phase == 4:
+                _dom_stream = null
+                _pass_job()
+            else:
+                _advance()
+        elif phase == 3:
+            if _move(false):
+                _advance()
+        return
+    if job == "DOM6C1":
+        if not _poll() or not _available(origin, 9):
+            return
+        var probe = load("res://scripts/hydraulics/domain_edit_certification.gd").new()
+        var result: Dictionary = probe.run(runtime, origin)
+        print("DOM6C1_REAL ", result)
+        if result.get("status") == "PASS":
+            _pass_job()
+        else:
+            _fail(str(result))
+        return
+    if job == "DOM6B4":
+        if not _poll() or not _available(origin, 9):
+            return
+        var probe = load("res://scripts/hydraulics/domain_coverage_certification.gd").new()
+        var result: Dictionary = probe.run(runtime, origin)
+        print("DOM6B4_REAL ", result)
+        if result.get("status") == "PASS":
+            _pass_job()
+        else:
+            _fail(str(result))
+        return
+    if job == "DOM6B3":
+        if not _poll() or not _available(origin, 9):
+            return
+        var probe = load("res://scripts/hydraulics/domain_real_certification.gd").new()
+        var result: Dictionary = probe.run(runtime, origin)
+        print("DOM6B3_REAL ", result)
+        if result.get("status") == "PASS":
+            _pass_job()
+        else:
+            _fail(str(result))
+        return
     if job == "GEO3" or job == "GEO6B2":
         _streaming_job(job == "GEO6B2")
         return

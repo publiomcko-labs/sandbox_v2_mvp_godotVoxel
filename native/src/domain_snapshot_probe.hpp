@@ -1,0 +1,22 @@
+#pragma once
+#include <godot_cpp/classes/ref_counted.hpp>
+#include "clean_hydraulics/incremental_probe.hpp"
+#include <memory>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
+namespace godot {
+class DomainSnapshotProbe : public RefCounted {
+    GDCLASS(DomainSnapshotProbe, RefCounted)
+    std::unique_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
+    bool draining_ = false;
+protected:
+    static void _bind_methods();
+public:
+    Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks);
+    Dictionary step_session(int64_t revision, bool available, int64_t budget, int64_t time_us);
+    void cancel_session();
+    Dictionary drain_session(int64_t budget, int64_t time_us);
+    Dictionary inspect(const PackedByteArray& bytes, Vector3i origin, Vector3i size, bool available, int64_t revision, int64_t current, Vector3i seed_ticks, Vector3i envelope_lo, Vector3i envelope_hi, int64_t ceiling_ticks, int64_t budget) const;
+};
+}

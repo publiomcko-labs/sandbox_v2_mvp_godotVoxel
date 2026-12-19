@@ -1,6 +1,7 @@
 #include "world_bootstrap.hpp"
 #include "v3_world_session.hpp"
 #include "spatial_field_query.hpp"
+#include "domain_snapshot_probe.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
@@ -12,6 +13,7 @@ static void initialize_sandbox(ModuleInitializationLevel level) {
         GDREGISTER_CLASS(WorldBootstrap);
         GDREGISTER_CLASS(V3WorldSession);
         GDREGISTER_CLASS(SpatialFieldQuery);
+        GDREGISTER_CLASS(DomainSnapshotProbe);
     }
 }
 
