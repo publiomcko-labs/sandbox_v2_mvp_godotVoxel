@@ -1,3 +1,7 @@
+# Estado vigente prioritário — pausa SCOUT / abertura GEO-7 (2026-12-19)
+
+Autorização do proprietário: pausar SCOUT e resolver infraestrutura de disponibilidade em GEO-7 antes de retomar. Fonte focal aprovada: `83efd9e4b5ba1ed53c79400de036a952410ad86d`. SCOUT-5B3.1–5B3.5 e 5B3.6.2 PASS informados pelo proprietário; logs não autenticados independentemente. Não constitui certificação integrada. GEO-7 é a única frente autorizada agora; ver `docs/CLEAN_HYDRAULICS_GEO7_PLAN.md`. Não avançar SCOUT, LINKS ou transporte. Retomar SCOUT-5B3.6 após aprovação GEO-7. Preservar mod-first, checkpoints anteriores e baseline seco.
+
 ## SCOUT-5B2 — focal certification (2026-12-19)
 
 User-reported MSVC 56/56 PASS, evidence `worlds/scout_certifications/20261219_181219_507`, source `1f281e4f7f4f15bad7dd1b99487adaff649bc83d`. Local evidence not independently authenticated. DOM/ledger levels, source-bound mouth scans, queue admission, material identity and ledger destination adapter passed. No transport authority. Remaining: stable mouth identity, exact conservative level rounding, mixed-material occupancy, shared resource accounting, automatic epochs and real runtime ownership. Next SCOUT-5B3 snapshots/events/invalidation; preserve mod-first generic fluid contract.
