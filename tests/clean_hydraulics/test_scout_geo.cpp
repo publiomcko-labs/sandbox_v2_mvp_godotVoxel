@@ -8,7 +8,9 @@ int main(){
     ScoutGeoCapture c{root,7,true,bytes};
     const auto f=scout_geo_cell(c,root,7);
     CHECK(f.available&&f.revision==7);
-    CHECK(f.corners[0]==-(1.0f/0.002f)&&f.corners[1]==-(1.0f/0.002f)&&f.corners[2]==0&&f.corners[3]==(1.0f/0.002f));
+    const auto shared=Sdf16Capture{root,{2,2,2},7,true,bytes}.read(root,7);
+    CHECK(f.corners==shared.corners);
+    CHECK(f.corners[0]==-500.0f&&f.corners[1]==-500.0f&&f.corners[2]==0&&f.corners[3]==500.0f);
     CHECK(f.corners[4]>0&&f.corners[5]<0&&f.corners[6]>250&&f.corners[7]<-250);
     CHECK(classify(f,Box{},7).state==Geometry::Mixed);
     CHECK(!scout_geo_cell(c,root,8).available);
