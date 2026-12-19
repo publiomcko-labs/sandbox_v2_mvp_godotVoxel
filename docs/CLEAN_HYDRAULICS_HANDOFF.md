@@ -37,7 +37,8 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] DOM-1: núcleo geométrico sintético aprovado e publicado.
 - [x] DOM-2: descoberta incremental sintética aprovada e publicada.
 - [x] DOM-3: capacidade volumétrica e exclusividade sintéticas aprovadas e publicadas.
-- [ ] DOM-4 a DOM-7: fronteiras, ciclo de vida e certificação real.
+- [x] DOM-4: fronteiras, bocas e extensão sintéticas aprovadas e publicadas.
+- [ ] DOM-5 a DOM-7: ciclo de vida e certificação real.
 - [ ] Implementar armazenamento volumétrico e conservação de massa.
 - [ ] Implementar explorador gravitacional.
 - [ ] Implementar links de transferência.
@@ -100,7 +101,7 @@ GEO-6C.1: separação de diagnósticos aprovada pela repetição GEO6B2. GEO-6C.
 
 ## Contratos arquiteturais — Clean Hydraulics
 
-DOM-0 aprovada pelo usuário e DOM-1 publicada; a autorização atual permite DOM-4 incremental, não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
+DOM-0 aprovada pelo usuário e DOM-1 publicada; a autorização atual permite DOM-5 incremental, não autoriza importar RPL nem executar modo sombra. Referências históricas: branch exp/v3-scout-transfer-links, docs/V3_4_DFL_SCOUT_TRANSFER_PROPOSAL.md e docs/V3_4_DFL_SCOUT0_RESULTS.md, scout_link.hpp, scout_terrain_adapter.hpp e respectivos testes. SCOUT0/1 são evidência sintética, não certificação de terreno real.
 
 - Reservatório estacionário: ID, material, domínio conectado certificado, revisão, curva monotônica C(h), inversa e bocas/soleiras. AABB apenas broad phase; não prova pertencimento. Domínios não podem duplicar capacidade. Repouso sem consultas SDF recorrentes.
 - Certificação incremental 3D, com orçamento, fronteira e dependências completas; distinguir piso aberto, poço, saída, limite de busca e UNKNOWN. Não inferir continuidade por amostras pontuais. SDF <= 0 sólido conforme GEO; usar provas conservadoras por célula/segmento, subdivisão e limites do interpolante, não presumir SDF 1-Lipschitz.
@@ -160,6 +161,14 @@ DOM-3A: C(h) conservadora sobre células FREE certificadas, interseção parcial
 
 Limitações: resolução vertical 1/16 m, capacidade linear em número de células, inversa O(N log H), limite de 262144 células; pressupõe certificação FREE anterior. Precisão irregular e desempenho global ainda não certificados. Merge/split, transferência de propriedade, streaming e publicação transacional pendentes. Sem DLL/Godot, ledger ou transporte.
 
+## DOM-4 — fechamento funcional publicado
+
+Checkpoint `093f166b5ca077557f90df405a23682faf3c2ffa`, push confirmado pelo usuário e extension.hpp recuperado pelo SHA remoto. DOM4 FULL PASS (16/16) em MSVC conforme log local; GCC estrito 16/16 conforme execução anterior. DOM-1/2/3 preservadas. Componentes boundary.hpp, mouth.hpp, extension.hpp; testes test_boundary.cpp, test_mouth.cpp, test_extension.cpp, test_boundary_contract.cpp; executor scripts/dom4-certification.ps1.
+
+DOM-4A: fronteiras externas incrementais, exclusão de faces internas, resolução de área 1/256 m², distinção de limite/UNKNOWN/MIXED. DOM-4B: agrupamento de faces livres coplanares de mesma orientação, área e intervalo geométrico de soleira. DOM-4C: extensão por faces conectadas, preservação de capacidade anterior na mesma revisão, prova de segmentos exteriores fornecidos pelo chamador. DOM-4D: integração sintética, múltiplas saídas, fechamento e rebaixamento de soleiras em geometrias distintas, conexão lateral e controles negativos.
+
+Limitações: preparação dos índices não incremental; boca geométrica não prova transbordamento efetivo; extensão exige ordem conectada; trajetória fornecida externamente não garante permanência fora do domínio nem descoberta autônoma do destino. Edição dinâmica e streaming ainda não certificados. Não autorizar transporte com essas provas isoladas. Sem DLL/Godot ou ledger.
+
 ## Próxima ação
 
-DOM-4: fronteiras persistentes e bocas/soleiras certificadas; distinguir saída física de limite de busca e UNKNOWN. Certificar conexão por área positiva, caminho e elevação conservadora; extensão na mesma revisão preserva domínio/capacidade anterior. Propor DOM-4A fronteira incremental, DOM-4B bocas e intervalos de soleira, DOM-4C extensão e conexões, DOM-4D certificação consolidada. Testar múltiplas saídas, boca fechada, rebaixamento, conexão lateral e controles negativos. Não antecipar ledger, scout, links ou integração Godot. Sincronizar handoff via git pull --ff-only antes de novos arquivos.
+DOM-5: ciclo de vida e invalidação global por revisão, disponibilidade independente de revisão, suspensão/retomada e publicação transacional. Proposta de divisão: DOM-5A estados e tokens de validade; DOM-5B dependências e revalidação por disponibilidade, inclusive certificados previamente concluídos; DOM-5C publicação atômica, dormência e reativação, exclusividade e limites de recursos; DOM-5D certificação integrada. Garantir nenhuma publicação obsoleta, nenhuma progressão por UNKNOWN, equivalência após retomada na mesma revisão e reinício seguro após edição. Repouso sem consultas SDF recorrentes, com eventos de disponibilidade ou guarda explícita antes de uso; não presumir que revisão constante implica disponibilidade. Não implementar redistribuição de massa, ledger, scout ou links. Adaptador real reservado à DOM-6. Sincronizar handoff via git pull --ff-only antes de novos arquivos.
