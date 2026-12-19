@@ -1,5 +1,6 @@
 #pragma once
 #include "scout_contact.hpp"
+#include "scout_trilinear_impact.hpp"
 namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved };
 class ScoutController {
@@ -9,6 +10,9 @@ class ScoutController {
     std::size_t max_steps_,steps_=0;
     std::optional<ScoutStep> pending_;
     std::optional<ScoutContactBracket> contact_;
+    double contact_duration_=0;
+    bool contact_ready_=false;
+    std::optional<ScoutCrossing> impact_;
     ScoutControllerState state_=ScoutControllerState::Running;
 public:
     ScoutController(ScoutMotion initial,double gravity,double step,double limit,
@@ -27,12 +31,28 @@ public:
         budget=std::min(budget,std::size_t(4096));
         while(budget){
             --budget;
+            if(contact_ready_){
+                const auto b=contact_->bracket();
+                if(b&&(*b)[0]>0&&(*b)[1]<contact_duration_){
+                    const auto end=scout_ballistic(motion_,gravity_,contact_duration_);
+                    auto local=motion_;
+                    std::array<std::int32_t,3> root{};
+                    for(std::size_t i=0;i<3;++i){
+                        root[i]=static_cast<std::int32_t>(std::floor(end.position[i]));
+                        local.position[i]-=root[i];
+                    }
+                    const auto f=get(root);
+                    if(classify(f,Box{},revision_).state==Geometry::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                    impact_=scout_trilinear_impact(f,local,gravity_,(*b)[0],contact_duration_,revision_);
+                }
+                return state_=ScoutControllerState::ContactUnresolved;
+            }
             if(contact_){
                 const auto c=contact_->advance(get,revision_,1);
                 if(c==PathState::Pending)continue;
                 if(c==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
                 if(c==PathState::Stale)return state_=ScoutControllerState::Stale;
-                return state_=ScoutControllerState::ContactUnresolved;
+                contact_ready_=true;continue;
             }
             if(!pending_){
                 if(steps_>=max_steps_||step_>limit_-length_)
@@ -46,7 +66,8 @@ public:
             if(s==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
             if(s==PathState::Stale)return state_=ScoutControllerState::Stale;
             if(s!=PathState::Free){
-                contact_.emplace(motion_,gravity_,pending_->duration(),revision_);
+                contact_duration_=pending_->duration();
+                contact_.emplace(motion_,gravity_,contact_duration_,revision_);
                 pending_.reset();continue;
             }
             const auto next=pending_->result();
@@ -60,6 +81,10 @@ public:
     std::optional<std::array<double,2>> contact_interval()const{
         if(state_!=ScoutControllerState::ContactUnresolved||!contact_)return std::nullopt;
         return contact_->bracket();
+    }
+    std::optional<ScoutCrossing> first_impact()const{
+        if(state_!=ScoutControllerState::ContactUnresolved)return std::nullopt;
+        return impact_;
     }
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
