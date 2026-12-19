@@ -1,5 +1,5 @@
 #pragma once
-#include "scout_step.hpp"
+#include "scout_contact.hpp"
 namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved };
 class ScoutController {
@@ -8,6 +8,7 @@ class ScoutController {
     std::uint64_t revision_,generation_;
     std::size_t max_steps_,steps_=0;
     std::optional<ScoutStep> pending_;
+    std::optional<ScoutContactBracket> contact_;
     ScoutControllerState state_=ScoutControllerState::Running;
 public:
     ScoutController(ScoutMotion initial,double gravity,double step,double limit,
@@ -26,6 +27,13 @@ public:
         budget=std::min(budget,std::size_t(4096));
         while(budget){
             --budget;
+            if(contact_){
+                const auto c=contact_->advance(get,revision_,1);
+                if(c==PathState::Pending)continue;
+                if(c==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                if(c==PathState::Stale)return state_=ScoutControllerState::Stale;
+                return state_=ScoutControllerState::ContactUnresolved;
+            }
             if(!pending_){
                 if(steps_>=max_steps_||step_>limit_-length_)
                     return state_=ScoutControllerState::ResourceLimit;
@@ -37,7 +45,10 @@ public:
             if(s==PathState::Pending)continue;
             if(s==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
             if(s==PathState::Stale)return state_=ScoutControllerState::Stale;
-            if(s!=PathState::Free)return state_=ScoutControllerState::ContactUnresolved;
+            if(s!=PathState::Free){
+                contact_.emplace(motion_,gravity_,pending_->duration(),revision_);
+                pending_.reset();continue;
+            }
             const auto next=pending_->result();
             if(!next)return state_=ScoutControllerState::ContactUnresolved;
             motion_=*next;
@@ -45,6 +56,10 @@ public:
             length_+=step_;++steps_;pending_.reset();
         }
         return state_;
+    }
+    std::optional<std::array<double,2>> contact_interval()const{
+        if(state_!=ScoutControllerState::ContactUnresolved||!contact_)return std::nullopt;
+        return contact_->bracket();
     }
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
