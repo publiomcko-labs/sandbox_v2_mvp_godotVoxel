@@ -11,7 +11,7 @@
 
 ## Estado vigente (2026-12-19)
 
-GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. SCOUT-3A–D: sete focais PASS informados pelo proprietário. SCOUT-3E PASS 36/36 MSVC. Próxima ação: SCOUT-4, agendamento por eventos, suspensão/revalidação, limites e telemetria. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
+GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. SCOUT-3A–D: sete focais PASS informados pelo proprietário. SCOUT-3E PASS 36/36 MSVC. SCOUT-4A–D PASS focal informado pelo proprietário. Próxima ação: SCOUT-4E, certificação agregada de 40 casos. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
 
 ## Objetivo
 
@@ -276,3 +276,7 @@ Sete testes MSVC aprovados por feedback local: receiver, receiver_segment, recei
 
 ## SCOUT-3E — fechamento sintético
 PASS 36/36 compiler=cl.exe conforme saída fornecida pelo proprietário. Evidências locais worlds/scout_certifications/20261219_172034_770; logs e recibos não publicados, GCC não executado. Preservar limitações SCOUT-3A–D: candidatos observacionais, fronteiras numéricas não certificadas, seção axial local, ordenação conjunta e integração obrigatória das dependências pendentes. Próxima ação SCOUT-4 conforme contrato, sem LINKS ou alteração de massa.
+
+
+## SCOUT-4A–D — fechamento focal
+Scheduler, resume, budget e dispatch aprovados individualmente pelo proprietário em MSVC. SCOUT-4E: scripts/scout4-certification.ps1, mínimo 40 testes. Limitações: dispatcher sequencial com callback sintético; orçamento de memória declarativo, sem identidade de reserva nem integração ao dispatcher; limite de 2 ms cooperativo, não medição real; suspensão pode exceder limite de pendentes quando fila cheia; retomada exige dependências seladas, descoberta incompleta reinicia; API de retomada booleana ainda acessível; eventos externos devem ser serializados pelo proprietário do dispatcher. Não declarar limites globais certificados. Resolver estes pontos na integração SCOUT-5 antes de certificar SCOUT-6. Nenhuma alteração de massa ou LINKS autorizada.
