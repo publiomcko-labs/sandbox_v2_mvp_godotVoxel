@@ -1,6 +1,7 @@
 #pragma once
 #include "dependencies.hpp"
 #include "ownership.hpp"
+#include "mouth.hpp"
 #include <memory>
 namespace sandbox::clean_hydraulics {
 // Single-threaded registry; reservations survive suspension. Revision change
@@ -10,7 +11,8 @@ class DomainPublication {
         DomainLifecycle life;
         Dependencies deps;
         CapacityCurve curve;
-        Entry(std::uint64_t rev,const std::vector<CellKey>& cells):life(rev),deps(rev),curve(cells,rev){}
+        std::vector<CellKey> leaves;
+        Entry(std::uint64_t rev,const std::vector<CellKey>& cells):life(rev),deps(rev),curve(cells,rev),leaves(cells){}
     };
     std::uint64_t revision_;
     DomainOwnership ownership_;
@@ -45,6 +47,11 @@ public:
     }
     std::optional<DomainLifecycle::Token> token(std::uint64_t id)const{const auto it=entries_.find(id);if(stale_||it==entries_.end())return {};const auto t=it->second->life.token();if(!it->second->life.usable(t))return {};return t;}
     std::optional<std::int64_t> capacity(std::uint64_t id,DomainLifecycle::Token t,std::int64_t height)const{const auto it=entries_.find(id);if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};return it->second->curve.millilitres(height);}
+    std::unique_ptr<BoundaryScan> boundary_for(std::uint64_t id,DomainLifecycle::Token t,Envelope envelope)const{
+        const auto it=entries_.find(id);
+        if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};
+        return std::make_unique<BoundaryScan>(it->second->leaves,envelope,t.revision);
+    }
     std::optional<InverseResult> level_for_volume(std::uint64_t id,DomainLifecycle::Token t,std::int64_t volume)const{
         const auto it=entries_.find(id);
         if(volume<0||stale_||it==entries_.end()||!it->second->life.usable(t))return {};
