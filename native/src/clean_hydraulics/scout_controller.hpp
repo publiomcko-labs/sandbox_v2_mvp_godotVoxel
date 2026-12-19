@@ -1,0 +1,53 @@
+#pragma once
+#include "scout_step.hpp"
+namespace sandbox::clean_hydraulics {
+enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved };
+class ScoutController {
+    ScoutMotion motion_;
+    double gravity_,step_,limit_,length_=0;
+    std::uint64_t revision_,generation_;
+    std::size_t max_steps_,steps_=0;
+    std::optional<ScoutStep> pending_;
+    ScoutControllerState state_=ScoutControllerState::Running;
+public:
+    ScoutController(ScoutMotion initial,double gravity,double step,double limit,
+        std::size_t max_steps,std::uint64_t revision,std::uint64_t generation)
+        :motion_(initial),gravity_(gravity),step_(step),limit_(limit),revision_(revision),
+         generation_(generation),max_steps_(max_steps){
+        if(!generation||!max_steps||max_steps>20000||!std::isfinite(limit)||limit<step||limit>400)
+            throw std::invalid_argument("controller limits");
+        (void)ScoutStep(initial,gravity,step,revision);
+    }
+    template<class Provider> ScoutControllerState advance(Provider&& get,std::uint64_t revision,
+        std::uint64_t generation,std::size_t budget){
+        if(revision!=revision_||generation!=generation_||state_==ScoutControllerState::Stale)
+            return state_=ScoutControllerState::Stale;
+        if(state_!=ScoutControllerState::Running)return state_;
+        budget=std::min(budget,std::size_t(4096));
+        while(budget){
+            --budget;
+            if(!pending_){
+                if(steps_>=max_steps_||step_>limit_-length_)
+                    return state_=ScoutControllerState::ResourceLimit;
+                try{pending_.emplace(motion_,gravity_,step_,revision_);}
+                catch(const std::invalid_argument&){return state_=ScoutControllerState::ResourceLimit;}
+                continue;
+            }
+            const auto s=pending_->advance(get,revision_,1);
+            if(s==PathState::Pending)continue;
+            if(s==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
+            if(s==PathState::Stale)return state_=ScoutControllerState::Stale;
+            if(s!=PathState::Free)return state_=ScoutControllerState::ContactUnresolved;
+            const auto next=pending_->result();
+            if(!next)return state_=ScoutControllerState::ContactUnresolved;
+            motion_=*next;
+            // Charge the conservative arc-length bound, not the chord.
+            length_+=step_;++steps_;pending_.reset();
+        }
+        return state_;
+    }
+    const ScoutMotion& motion()const{return motion_;}
+    std::size_t steps()const{return steps_;}
+    double charged_length()const{return length_;}
+};
+}
