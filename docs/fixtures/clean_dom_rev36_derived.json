@@ -1,0 +1,246 @@
+{
+  "schema": "clean_dom_geometry_replay_v1",
+  "status": "clean_controlled_reconstruction",
+  "source": {
+    "path": "docs/fixtures/rpl3_human_20261202_rev36_edits.json",
+    "branch": "exp/v3-reservoir-parcels",
+    "blob_sha": "ad3693571cb4bc3988b75ce917fea4d73deb894f",
+    "runtime_sha": "e2d6738eb4b4c42cc4d5b9428edba4605412d8e3",
+    "source_zip_sha256": "1005b22a7eb80c4237682c69b4662f967d7d7bfea2de2a410abaabac59ea18a9",
+    "derived_from": "docs/fixtures/clean_dom_rev36_geometry.json",
+    "derived_blob": "89b7d67713ea0f7dc3553871fa2c7e2887b8d4a9",
+    "diagnostic_commit": "552d1e33be1ad1c099bf1f36e7f1e421afb0f2fa"
+  },
+  "seed": 20261119,
+  "geometry_profile": "earth:temperate",
+  "cave_profile": "karst:natural",
+  "cave_spawn": [
+    90,
+    22,
+    20
+  ],
+  "coordinate_frame": "clean world coordinates; historical equivalence not claimed",
+  "material": "earth:grass",
+  "edits": [
+    {
+      "revision": 1,
+      "center": [
+        90,
+        15.02452,
+        2.735071
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 0,
+      "historical_revision": 1
+    },
+    {
+      "revision": 2,
+      "center": [
+        82.61155,
+        2.616447,
+        51.11536
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 8360570,
+      "historical_revision": 6
+    },
+    {
+      "revision": 3,
+      "center": [
+        80.8014,
+        2.069017,
+        50.11871
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 8754275,
+      "historical_revision": 7
+    },
+    {
+      "revision": 4,
+      "center": [
+        78.8014,
+        1.464171,
+        49.01752
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 8825237,
+      "historical_revision": 8
+    },
+    {
+      "revision": 5,
+      "center": [
+        76.8014,
+        0.859325,
+        47.91634
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 9292796,
+      "historical_revision": 9
+    },
+    {
+      "revision": 6,
+      "center": [
+        74.8014,
+        0.254478,
+        46.81516
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 9409076,
+      "historical_revision": 10
+    },
+    {
+      "revision": 7,
+      "center": [
+        87.78151,
+        2.726299,
+        38.53769
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 53283231,
+      "historical_revision": 20
+    },
+    {
+      "revision": 8,
+      "center": [
+        85.78151,
+        2.135918,
+        37.57578
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 53399345,
+      "historical_revision": 21
+    },
+    {
+      "revision": 9,
+      "center": [
+        83.78151,
+        1.545536,
+        36.61387
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 53700027,
+      "historical_revision": 22
+    },
+    {
+      "revision": 10,
+      "center": [
+        81.78151,
+        0.955155,
+        35.65195
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 53818664,
+      "historical_revision": 23
+    },
+    {
+      "revision": 11,
+      "center": [
+        79.78151,
+        0.364775,
+        34.69004
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 54169946,
+      "historical_revision": 24
+    },
+    {
+      "revision": 12,
+      "center": [
+        77.7815,
+        -0.225607,
+        33.72813
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 54305403,
+      "historical_revision": 25
+    },
+    {
+      "revision": 13,
+      "center": [
+        75.7815,
+        -0.815988,
+        32.76622
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 54499858,
+      "historical_revision": 26
+    },
+    {
+      "revision": 14,
+      "center": [
+        73.7815,
+        -1.406369,
+        31.8043
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 54617757,
+      "historical_revision": 27
+    },
+    {
+      "revision": 15,
+      "center": [
+        71.7815,
+        -1.99675,
+        30.84239
+      ],
+      "radius_m": 1.5,
+      "add": false,
+      "material": "earth:grass",
+      "relative_usec": 54733617,
+      "historical_revision": 28
+    }
+  ],
+  "historical_observation_policy": "not an oracle; no hydraulic state imported",
+  "replay_authorized": true,
+  "excluded_historical_revisions": [
+    2,
+    3,
+    4,
+    5,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36
+  ]
+}
