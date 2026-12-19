@@ -113,6 +113,7 @@ public:
         return status;
     }
     ScoutEncounterResult destination(std::uint64_t epoch=0)const{return epoch&&epoch==destination_epoch_&&deps_.usable()?destination_:ScoutEncounterResult{};}
+    const ScoutRequest& request()const{return request_;}
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
