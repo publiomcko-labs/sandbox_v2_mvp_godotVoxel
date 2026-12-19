@@ -135,3 +135,20 @@ O RPL não preenche `downstream_owner`, mas o comportamento dele é observável 
 Resultado: caso nulo. No rev21 o RPL termina com 1 dono (`owners=1`, 469 L móveis, 2820 ticks): só o lago estático, sem bacia secundária. A sombra lê 1 abertura (a do lago, fonte não finita) e 0 bocas carregadas, sem erro, em cerca de 0,3 ms. Não houve scout, portanto nada a comparar. Serve só como prova de que a sombra não quebra nem custa nada quando não há bacia secundária.
 
 Variação do rev7 entre execuções com a sombra: 1851 L/5217 ticks, 1831 L/5216, 1830 L/5212. O baseline sem sombra deu 1851/5217. A diferença entre execuções existe, mas a sombra não tem como ser distinguida dela sem um teste pareado; segue pendente. Os fixtures rev36 e rev37 usam outros testes/launchers (`g21-human-rev37.ps1`) e não foram rodados.
+
+### Fixture rev37 (37 edições humanas; runs 50494640712 e 50496695781)
+
+**Portão pré-existente.** O teste `rpl3_g21_human_rev37.gd` termina em `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` mesmo SEM a sombra: na run 50496695781 rodei o rev37 original (`scripts/g21-human-rev37.ps1`, `[only37]`) e ele falhou com o mesmo motivo antes de qualquer chamada do scout. (Atenção: o passo do workflow aparece como `success` na API porque usa `continue-on-error`; o log mostra a falha.) A causa desse portão não foi investigada. Consequência: o rev37 só rodou até essa falha, então só 2 amostras da sombra (fase `original`, antes do ponto de falha) e nenhuma na extensão posterior. Não há teste pareado que comprove ausência de interferência; só sei que a falha ocorre com e sem a sombra.
+
+**Amostras da sombra (revisão 37).**
+
+| Amostra | Bacias | Bocas carregadas / ligadas | Receptor do RPL informado | Scout concorda | Consultas SDF | UNKNOWN | Tempo |
+|---|---|---|---|---|---|---|---|
+| 1 | 3 | 3 / 3 | 2 | 2 | 599 | 0 | 4,9 ms |
+| 2 | 3 | 4 / 4 | 3 | 3 | 554 | 0 | 7,4 ms |
+
+Bocas (valores do final do replay): `basin:99:overflow:0` e `:1` têm `downstream_owner` = `basin:98` no RPL e o scout também aponta `basin:98` (caminhos curtíssimos, 0,35 m e 0,06 m, bocas praticamente coladas ao receptor, concordância trivial). `basin:43:overflow:0` (RPL sem `downstream_owner`): o scout aponta `basin:98` (9,2 m, trânsito 8,2 s, largura 2,0 m, 430 consultas). Em amostras anteriores a mesma estrutura apareceu com outros ids (`basin:71` para `basin:74`, 15,5 m, 876 consultas), pois os ids mudam durante o replay.
+
+**Observável do RPL (último truth, mesma amostra).** `basin:43` transportou 26379 L; `basin:98` recebeu 87438 L no total, vindo de `basin:99` (53938 + 117 L transportados) e do restante; os parcels em trânsito da boca 43 (20 parcels, 940 L) estão em média em (99,0; −0,47; 46,8) com y mínimo −1,63, descendo na direção de `basin:98` (centro (114,1; −1,92; 50,9)), o mesmo padrão do rev7. Não consegui fechar o balanço exato por bacia, porque `basin:98` também recebe parcels de outras origens (lago), então a conta de litros não prova sozinha que a 43 vai para a 98.
+
+**Leitura.** No rev37 há 3 de 3 receptores concordando onde o RPL informa o dono, e 1 caso (43→98) consistente com o movimento observado mas sem confirmação formal. É evidência a favor do scout, em um fixture que não passa o próprio portão causal do projeto, com 2 amostras.
