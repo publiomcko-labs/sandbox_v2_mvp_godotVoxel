@@ -1,0 +1,69 @@
+name: SCOUT2 paired rev7 and rev37 gate diagnostic
+on:
+  push:
+    branches: [exp/v3-scout-transfer-links]
+    paths:
+      - 'docs/diagnostics/evidence/SCOUT2_PAIRED_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sandbox-v3-native-ci-opt1
+  cancel-in-progress: false
+jobs:
+  paired:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Guards and pinned toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU runner required'}
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-scout-transfer-links'){throw 'Wrong branch'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+          if($d.AvailableFreeSpace -lt 8GB){throw 'Runner disk below 8GiB floor'}
+          $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'
+          if(!(Test-Path (Join-Path $venv 'Scripts/scons.exe'))){throw 'Pinned venv with scons missing'}
+      - name: Build native
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'
+          $env:PATH=(Join-Path $venv 'Scripts')+';'+$env:PATH
+          ./scripts/bootstrap-windows.ps1
+          if($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE){throw 'bootstrap failed'}
+      - name: Paired rev7, 3 rounds, baseline then shadow each round
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          $fx='docs/fixtures/rpl3_human_20261203_rev7_edits.json'
+          foreach($round in 1..3){
+            Write-Host "PAIRED_ROUND $round baseline"
+            ./scripts/g21-rev7.ps1 -Mode candidate -Fixture $fx 2>&1 | Select-String 'G21_REV7_OBSERVATION' | ForEach-Object { Write-Host "PAIRED_BASELINE round=$round $($_.Line)" }
+            Write-Host "PAIRED_ROUND $round shadow"
+            ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture $fx 2>&1 | Select-String 'G21_REV7_OBSERVATION' | ForEach-Object { Write-Host "PAIRED_SHADOW round=$round $($_.Line)" }
+          }
+      - name: Diagnose rev37 causal-progress gate (read-only)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          ./scripts/scout2-diag-rev37.ps1 -Mode candidate -Scale 1
