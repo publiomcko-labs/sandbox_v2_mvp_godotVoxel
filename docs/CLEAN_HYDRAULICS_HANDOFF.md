@@ -11,7 +11,7 @@
 
 ## Estado vigente (2026-12-19)
 
-GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. Próxima ação: SCOUT-3A. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
+GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. SCOUT-1 e SCOUT-2 encerradas no escopo sintético MSVC 29/29. SCOUT-3A–D: sete focais PASS informados pelo proprietário. Próxima ação: SCOUT-3E, certificação agregada 36 casos mínimos. Não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
 
 ## Objetivo
 
@@ -268,3 +268,7 @@ SCOUT-1 e 2A–2F13 aprovadas por feedback local, sem recibos agregados ainda. C
 
 ## SCOUT-2F14 R1 — fechamento sintético
 PASS 29/29 compiler=cl.exe conforme saída local fornecida pelo proprietário. Executor corrigido em 03ea8e40de6a28556b30a2abe830deb7ff18f215 para stderr nativo. Evidências locais worlds/scout_certifications/20261219_153637_044; recibos e logs ainda não publicados, GCC não executado. Preservar limitações do pré-fechamento: recuperação aproximada a partir de âncora livre, suporte planar intrarraiz, desprendimento sem trajetória integrada completa. Não há autorização de transporte nem integração ativa. Próxima ação SCOUT-3A: receptor/domínio certificado, exclusão da origem e primeiro encontro ao longo do caminho; depois 3B sumidouro explícito, 3C seção conservadora, 3D dependências completas, 3E consolidação. Não repetir SCOUT-2 sem alteração de dependência.
+
+
+## SCOUT-3A–D — fechamento focal
+Sete testes MSVC aprovados por feedback local: receiver, receiver_segment, receiver_arc (R1 ff47efb4), receiver_slide, sink, section, dependencies. Candidatos observacionais; certificação contínua robusta nas fronteiras, ordenação conjunta receptor/sumidouro, seção perpendicular e gargalo global, integração obrigatória do provedor de dependências e autorização externa real permanecem pendentes. Seção local axial não prova vazão. SCOUT-3E usa scripts/scout3-certification.ps1, mínimo 36 casos; aguardar veredito antes de SCOUT-4. Nenhuma DLL ou massa alterada.
