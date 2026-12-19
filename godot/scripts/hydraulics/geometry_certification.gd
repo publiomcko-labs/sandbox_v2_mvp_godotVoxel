@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3"]
+const VALID := ["QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -210,7 +210,7 @@ func update(delta: float) -> void:
         return
     var job := jobs[index]
     var diag = runtime.geometry_diagnostics
-    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3"]:
+    if job in ["DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]:
         _dom7_preflight(job)
         return
     if job == "DOM6D3C":
@@ -368,6 +368,13 @@ func _dom7_preflight(job: String) -> void:
             _fail("invalid fixture JSON")
             return
         var expected: int = 7 if job in ["DOM7B1R7", "DOM7B2"] else 36
+        if job == "DOM7CLEAN7":
+            expected = 4
+        elif job == "DOM7CLEAN36":
+            expected = 15
+        if job in ["DOM7CLEAN7", "DOM7CLEAN36"] and (data.get("status") != "clean_controlled_reconstruction" or data.get("replay_authorized") != true):
+            _fail("derived fixture not authorized")
+            return
         var spawn: Variant = data.get("cave_spawn")
         if not spawn is Array or spawn.size() != 3:
             _fail("fixture spawn shape")
@@ -412,10 +419,10 @@ func _dom7_preflight(job: String) -> void:
         return
     var sample: Dictionary = q.sample(center)
     var values: PackedFloat32Array = q.sample_field_batch(field, PackedVector3Array([local - Vector3(base)]))
-    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3"] else 0):
+    if sample.get("sdf") == null or values.size() != 1 or not is_finite(values[0]) or absf(values[0] - float(sample["sdf"])) > 0.002 or q.revision != runtime.last_revision or q.revision != (_dom7_accepted if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"] else 0):
         _fail("SDF equivalence or revision")
         return
-    if job in ["DOM7B2", "DOM7B3"]:
+    if job in ["DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36"]:
         if runtime.selected_material_id() != "earth:grass":
             _fail("unexpected brush material")
             return
