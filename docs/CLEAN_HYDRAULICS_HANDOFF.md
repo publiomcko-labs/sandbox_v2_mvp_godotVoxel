@@ -172,3 +172,12 @@ Limitações: preparação dos índices não incremental; boca geométrica não 
 ## Próxima ação
 
 DOM-5: ciclo de vida e invalidação global por revisão, disponibilidade independente de revisão, suspensão/retomada e publicação transacional. Proposta de divisão: DOM-5A estados e tokens de validade; DOM-5B dependências e revalidação por disponibilidade, inclusive certificados previamente concluídos; DOM-5C publicação atômica, dormência e reativação, exclusividade e limites de recursos; DOM-5D certificação integrada. Garantir nenhuma publicação obsoleta, nenhuma progressão por UNKNOWN, equivalência após retomada na mesma revisão e reinício seguro após edição. Repouso sem consultas SDF recorrentes, com eventos de disponibilidade ou guarda explícita antes de uso; não presumir que revisão constante implica disponibilidade. Não implementar redistribuição de massa, ledger, scout ou links. Adaptador real reservado à DOM-6. Sincronizar handoff via git pull --ff-only antes de novos arquivos.
+
+
+## DOM-5 — fechamento publicado
+
+Checkpoint `b5396f17fcc651be267bed0ba30a76bc9438acec`. Push confirmado pelo usuário; publication.hpp recuperado pelo SHA remoto. Log MSVC DOM5 FULL PASS (20/20), incluindo as 16 certificações anteriores. DOM-5A lifecycle.hpp, DOM-5B dependencies.hpp, DOM-5C publication.hpp, DOM-5D test_lifecycle_contract.cpp e scripts/dom5-certification.ps1. Estados, tokens, invalidação por revisão, suspensão por disponibilidade, revalidação incremental e exclusividade espacial em publicação monothread. Limitações: dependências e eventos fornecidos pelo chamador; publicação inicial síncrona, sem orçamento temporal comprovado; integração real pendente. Sem ledger ou transporte.
+
+## Autorização vigente — DOM-6 (substitui próxima ação anterior)
+
+DOM-5 encerrada. DOM-6A: adaptar captura SDF16 real e registrar dependências dos produtores; DOM-6B: integrar descoberta, capacidade e publicação com GeometryQuery; DOM-6C: testar edição e streaming reais, invalidação e retomada; DOM-6D: certificação automatizada isolada e medição de orçamento por frame. Reutilizar executor GEO e build incremental, sem repetir GEO1–6C integralmente. Não alterar baseline seco, não importar RPL, não implementar ledger/scout/links. Verificar contratos reais antes de definir interface nativa. DOM-7 permanece pendente. Sincronizar handoff antes de aplicar arquivos.
