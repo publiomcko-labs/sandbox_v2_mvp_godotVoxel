@@ -1,1 +1,1 @@
-{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v8","note":"add rev37"}
+{"schema":"scout2_shadow_request_v1","stage":"shadow_probe_v8b","note":"retry: a Godot process appeared on the runner after the guard"}
