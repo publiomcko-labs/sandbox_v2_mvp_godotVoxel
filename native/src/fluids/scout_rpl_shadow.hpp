@@ -22,6 +22,9 @@ struct ShadowMouth {
     std::vector<Vec3> polyline;
     std::size_t rpl_path_points = 0;
     std::string note;
+    double rpl_len_m = 0, end_dist_m = -1, scout_to_rpl_mean = -1, scout_to_rpl_max = -1,
+           rpl_to_scout_mean = -1, rpl_to_scout_max = -1;
+    Vec3 rpl_end{}, scout_end{};
     double basin_top_y = 0, shadow_surface_y = 0, throat_y = 0, outward_norm = 0;
     Vec3 throat{}, outward{};
 };
@@ -75,6 +78,30 @@ inline std::function<bool(Vec3)> make_domain_test(const sandbox::fluids::DomainC
     return [cells, cell, lo](Vec3 p) {
         return p.y >= lo - 1e-6 && cells.count({std::llround(p.x / cell), std::llround(p.z / cell)}) != 0;
     };
+}
+
+
+inline double point_seg_dist(Vec3 p, Vec3 a, Vec3 b) {
+    const Vec3 ab{b.x - a.x, b.y - a.y, b.z - a.z}, ap{p.x - a.x, p.y - a.y, p.z - a.z};
+    const double L2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+    double t = L2 > 0 ? (ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / L2 : 0;
+    t = std::min(1.0, std::max(0.0, t));
+    const double dx = p.x - (a.x + ab.x * t), dy = p.y - (a.y + ab.y * t), dz = p.z - (a.z + ab.z * t);
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+// Mean and max distance of every point in `from` to the polyline `to`.
+inline void polyline_dist(const std::vector<Vec3>& from, const std::vector<Vec3>& to, double& mean, double& mx) {
+    mean = mx = -1;
+    if (from.empty() || to.size() < 2) return;
+    double sum = 0;
+    mx = 0;
+    for (const Vec3& p : from) {
+        double d = 1e18;
+        for (std::size_t i = 0; i + 1 < to.size(); ++i) d = std::min(d, point_seg_dist(p, to[i], to[i + 1]));
+        sum += d;
+        mx = std::max(mx, d);
+    }
+    mean = sum / static_cast<double>(from.size());
 }
 
 inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
@@ -158,8 +185,17 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
                 else if (!(m.outward_norm > 1e-9)) m.note = "ZERO_OUTWARD";
                 else if (m.shadow_surface_y <= o.sill_y_m) m.note = "SHADOW_SURFACE_BELOW_SILL";
             }
-            if (const auto p = sim.spill_paths().find(o.id); p != sim.spill_paths().end())
+            std::vector<Vec3> rpl_poly;
+            if (const auto p = sim.spill_paths().find(o.id); p != sim.spill_paths().end()) {
                 m.rpl_path_points = p->second.size();
+                for (const auto& a : p->second) rpl_poly.push_back(Vec3{a[0], a[1], a[2]});
+                for (std::size_t i = 0; i + 1 < rpl_poly.size(); ++i) {
+                    const Vec3 d{rpl_poly[i + 1].x - rpl_poly[i].x, rpl_poly[i + 1].y - rpl_poly[i].y,
+                                 rpl_poly[i + 1].z - rpl_poly[i].z};
+                    m.rpl_len_m += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+                }
+                if (!rpl_poly.empty()) m.rpl_end = rpl_poly.back();
+            }
             if (const Link* l = graph.link_for_mouth(o.id)) {
                 m.linked = true;
                 m.scout_receiver = l->receiver;
@@ -171,6 +207,14 @@ inline ShadowReport run_shadow(const sandbox::rpl::ReservoirSystem& sim,
                 m.sdf_queries = l->path.sdf_queries;
                 m.steps = l->path.steps;
                 m.polyline = l->path.polyline;
+                if (!m.polyline.empty()) m.scout_end = m.polyline.back();
+                if (!rpl_poly.empty() && !m.polyline.empty()) {
+                    const Vec3 e{m.scout_end.x - m.rpl_end.x, m.scout_end.y - m.rpl_end.y,
+                                 m.scout_end.z - m.rpl_end.z};
+                    m.end_dist_m = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+                    polyline_dist(m.polyline, rpl_poly, m.scout_to_rpl_mean, m.scout_to_rpl_max);
+                    polyline_dist(rpl_poly, m.polyline, m.rpl_to_scout_mean, m.rpl_to_scout_max);
+                }
                 m.receiver_match = !m.rpl_receiver.empty() && m.rpl_receiver == m.scout_receiver;
             } else {
                 m.scout_state = "NOT_LINKED";
