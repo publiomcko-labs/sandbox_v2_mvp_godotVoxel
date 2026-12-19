@@ -19,5 +19,17 @@ int main(){
     CHECK(!retry.wake(q,1,1,7,2,13)&&retry.size()==0);
     CHECK(retry.park(r,13));retry.observe(8);
     CHECK(retry.size()==0&&!retry.wake(q,1,1,7,1,14));
+    ScoutBudget budget(1024,1,1);
+    {
+        ScoutRetry shared(7,budget);
+        CHECK(shared.park(r,11,100)&&budget.metrics().pending==1&&budget.metrics().bytes==512);
+        CHECK(!shared.park(other,11,101));
+        CHECK(shared.wake(q,1,1,7,1,12)&&budget.metrics().pending==0);
+        CHECK(q.finish(r));
+        CHECK(shared.park(r,12,100));
+        shared.observe(8);CHECK(budget.metrics().bytes==0);
+    }
+    {ScoutRetry shared(7,budget);CHECK(shared.park(r,11,100));}
+    CHECK(budget.metrics().bytes==0&&budget.metrics().pending==0);
     std::cout<<"SCOUT_RETRY PASS"<<std::endl;
 }
