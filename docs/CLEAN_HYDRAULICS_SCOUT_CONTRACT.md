@@ -1,6 +1,6 @@
 # SCOUT-0 — contrato proposto
 Base LEDGER: ba06f4ad0b20315e002cbd3e384c2eafad995a1c.
-Status: proposta para aceite antes de SCOUT-1.
+Status: SCOUT-0 aprovado pelo proprietário; SCOUT-1A–D PASS informado pelo executor local MSVC.
 
 ## Escopo
 Explorador genérico de massa zero, por evento de boca certificada/revisão/receptor. Não possui saldo, não debita LEDGER, não cria reservatório nem link. Mods fornecem parâmetros físicos validados; nenhuma identidade de fluido hardcoded. Sem oceano implícito. Resultado observacional até integração.
@@ -26,3 +26,6 @@ SCOUT-5: adaptador real GEO/DOM, executor automatizado isolado, fixtures Clean e
 SCOUT-6: certificação consolidada e checkpoint; integração física posterior.
 
 Aceite: zero caminho falsamente livre nos controles, zero avanço em UNKNOWN, zero resultado utilizável obsoleto, zero alteração de massa, mesmos resultados para budgets distintos, limites e métricas explícitos. Não repetir GEO/DOM/LEDGER sem dependência alterada. Testes C++20 MSVC e GCC quando disponível; não afirmar dual sem execução. Nenhuma mudança DLL até adaptador real.
+
+## SCOUT-1 fechamento parcial
+A–D aprovados por feedback local. C corrigido em d7d8778 (extremos quadráticos); D abf671b4 subdivisão limitada. Sem logs agregados ou GCC. Provas não autorizam transporte; retomada após UNKNOWN exige revalidação externa ainda pendente. SCOUT-2 inicia cinemática sem integração ativa.
