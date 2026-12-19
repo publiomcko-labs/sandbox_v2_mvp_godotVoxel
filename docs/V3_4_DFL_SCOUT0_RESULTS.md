@@ -179,6 +179,8 @@ Estrutura do RPL no rev36: 2 bacias (`basin:45`, `basin:46`) e 1 boca de transbo
 
 ## SCOUT2 etapa 2: taxa e trânsito do scout contra o RPL (run 50520474624; rev7 e rev37)
 
+> **CORREÇÃO (etapa 3, run 50523640355).** A conclusão abaixo de que "o scout subestima a taxa em cerca de 4,7 vezes" está ERRADA. Usei `transported_litres`, que é `emitted_litres + relay_litres`; cerca de 94 a 97% disso é **relay** (deslocamento: o volume que entra na bacia empurra o mesmo volume para fora pela abertura, sem passar pela lei de vertedouro). A descarga autônoma do RPL (`emitted_litres`) é muito menor. Veja a etapa 3. A parte de trânsito (tempo 3,8 s pela lei de Little) continua válida e foi confirmada com a velocidade medida dos parcels.
+
 Método: a cada amostra (2 a 3 s de parede) registrei, por abertura do RPL, `transported_litres` e, por bacia, `received_litres`, com o tempo simulado; o scout calcula a taxa que teria na altura real da água do RPL (`rpl_head_above_sill`), com a lei provisória `Q = min(1000·cw·W·h^1,5 ; capacidade do canal)`, `cw=1,7`, `W=0,75 m` (largura de vertedouro do RPL para essa abertura). Taxa observada = variação de `transported_litres` por segundo simulado. Rev7: 47 amostras úteis; rev37: 28 (boca 43) e 43 (bocas de 99). O rev37 falha o portão de sempre (107 L), mas gera a série.
 
 **Taxa em regime.** O RPL estabiliza a água na boca 52 (rev7) e na 43 (rev37) com carga h = 0,165 m sobre a soleira e vazão observada ≈ 400 L/s (396 a 403 L/s em todas as janelas). A lei do scout dá 85,5 L/s para a mesma carga: **o scout subestima a taxa em cerca de 4,7 vezes**, nos dois fixtures. Em regime, vazão de saída = vazão de entrada (a água que a bacia recebe do lago), então o equilíbrio do scout ficaria numa carga bem maior: h = (400/(1700·0,75))^(2/3) ≈ 0,46 m contra 0,165 m do RPL. A largura efetiva implícita pelo dado do RPL é 400/(1700·0,165^1,5) ≈ 3,5 m, e não 0,75 m. No início da subida (carga 0,09 a 0,14 m) o RPL emite 0 a 64 L/s e o scout prevê 36 a 69 L/s, ordem de grandeza compatível, mas o RPL passa por uma rampa que o modelo de vertedouro não reproduz.
@@ -186,3 +188,33 @@ Método: a cada amostra (2 a 3 s de parede) registrei, por abertura do RPL, `tra
 **Trânsito.** Rev7, boca 52 para 66: litros em trânsito ≈ 1455 L (transportado 29760 menos recebido 28305; a 66 só recebe dessa boca), taxa média 387 L/s, logo pela lei de Little o tempo médio de trânsito do RPL ≈ 3,8 s. O scout dá 21,9 s para o mesmo caminho: **cerca de 5,8 vezes mais lento**. Dos 16,3 m de caminho, o RPL implica ≈ 4,3 m/s; o scout implica ≈ 0,74 m/s. No rev37 a boca 43 para 98 não permite o mesmo cálculo, porque a 98 recebe também de 99 e do lago (recebido 93521 L contra 30639 L transportados pela 43); as bocas 99 para 98 têm caminhos de 0,02 a 0,35 m, sem informação.
 
 **Leitura.** O receptor concorda, mas taxa e tempo do scout, tal como estão, NÃO reproduzem o RPL: a lei de vertedouro/canal e a velocidade de deslizamento são provisórias (parâmetros do protótipo, nunca calibrados). Se o modo substituto fosse ligado hoje, a bacia de origem esvaziaria cerca de 4,7 vezes mais devagar e a água chegaria cerca de 5,8 vezes mais devagar. A taxa observada de 400 L/s é uma única condição de regime (carga 0,165 m): um ponto de calibração, não uma curva; a dependência com h (expoente) não foi medida. Limitação adicional: a vazão observada vem de `transported_litres` (litros emitidos como parcels), não de uma medição independente na bacia receptora.
+
+## SCOUT2 etapa 3: lei de vazão e velocidade (run 50523640355; rev7 e rev37)
+
+Mudanças: `Mouth::law_lps` (lei de orifício estilo RPL opcional, com teste de unidade; padrão continua o vertedouro), ponte copiando tipo/área/coeficiente/`max_lps` da abertura do RPL, varredura de atrito e retenção de impacto no scout, e velocidade dos parcels do RPL registrada. Aberturas de transbordo do RPL nos dois fixtures são do tipo **vertedouro** (coeficiente 0,62, largura 0,75 m, `max_lps` 1400 a 14000), não orifício.
+
+**Descarga autônoma × relay.** Na carga de regime (0,165 m sobre a soleira):
+
+| Fixture, abertura | Emitido autônomo (RPL) | Lei do scout (1,7·W·h^1,5) | Parte de relay no total transportado |
+|---|---|---|---|
+| rev7, 52 | 10 a 11 L/s | 85,5 L/s | 97,2% |
+| rev37, 43 | 23 a 25 L/s | 85,5 L/s | 93,7% |
+| rev37, 99 (0) | 13 a 15 L/s | 85,5 L/s | 96,3% |
+
+A taxa autônoma observada é de 8,5 vezes (rev7) a 3,5 vezes (rev37) menor que a lei de vertedouro do scout, e difere entre fixtures com a mesma carga, então não é função só da carga (a lei do RPL inclui coeficiente 0,62, a carga a jusante e orçamentos de emissão que o scout não modela; nem com o coeficiente 0,62, que daria 53 L/s, bate). Além disso, a água que o RPL realmente passa para a bacia de baixo (cerca de 400 L/s, igual à entrada que a bacia de cima recebe do lago) vai por relay: o RPL mantém a bacia no nível da soleira e repassa a entrada. O scout, com lei de vertedouro, subiria a bacia até a carga em que saída = entrada (≈0,46 m contra 0,165 m). São comportamentos físicos diferentes, não um parâmetro mal calibrado; decidir qual vale é decisão de projeto.
+
+**Trânsito.** Velocidade medida dos parcels emitidos pela abertura (média ponderada por litros): rev7, 52: 3,95 m/s (máx. 5,95), compatível com a lei de Little (3,9 s para ≈16 m); rev37, 43: 2,57 m/s (máx. 5,48). Varredura do scout (transit s / comprimento m):
+
+| Atrito, retenção | rev7, 52 para 66 | rev37, 43 para 98 |
+|---|---|---|
+| 1,5; 0,5 (padrão atual) | 22,7 s / 16,6 m | 8,5 s / 9,7 m |
+| 0,5; 0,5 | 9,0 s / 19,6 m | 4,2 s / 10,0 m |
+| 0,2; 0,5 | 6,9 s / 20,6 m | 3,4 s / 9,9 m |
+| 0,05; 0,5 | 6,5 s / 22,9 m | 3,1 s / 9,9 m |
+| 0,05; 0,9 | 5,8 s / 23,5 m | 2,5 s / 9,8 m |
+| 0,0; 0,9 | 5,8 s / 25,0 m | 2,4 s / 9,8 m |
+| Referência RPL (Little ou comprimento/velocidade) | ≈3,9 s | ≈3,8 s (9,7 m a 2,57 m/s) |
+
+O receptor é o mesmo em todas as combinações. O padrão atual (1,5) é de 2,2 a 5,8 vezes lento demais. Nenhuma combinação acerta os dois fixtures: atrito 0,5 dá 9,0 s no rev7 (2,3 vezes alto) e 4,2 s no rev37 (+10%); atrito 0 a 0,05 dá o contrário. Com atrito baixo o caminho do rev7 também alonga (de 16,6 para 23 a 25 m), o que indica que o atrito muda a trajetória, não só o tempo. Uma calibração com dois pontos de dados não é conclusiva; seria preciso mais bocas.
+
+**Conclusão da etapa 3.** O receptor é robusto. Tempo de trânsito pode ser aproximado com atrito baixo (0,2 a 0,5, erro de cerca de 10% a 130%), mas não de forma única. A taxa de transferência não tem calibração válida: o RPL nesses fixtures transfere por relay, e o modelo de taxa do scout é outra física. Antes do modo substituto é preciso decidir entre (a) imitar o relay do RPL no scout (o link repassa a entrada da bacia de cima em vez de aplicar lei de vertedouro) ou (b) aceitar a física de vertedouro e comparar o comportamento de nível, sem esperar igualdade com o RPL.
