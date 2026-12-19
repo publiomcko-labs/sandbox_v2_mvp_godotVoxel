@@ -4,6 +4,7 @@
 #include <limits>
 #include <map>
 #include <tuple>
+#include <vector>
 namespace sandbox::clean_hydraulics {
 enum class LedgerOwner : std::uint8_t { Stock, Transit, Pending };
 struct LedgerAccount {
@@ -12,18 +13,22 @@ struct LedgerAccount {
     bool operator<(const LedgerAccount& b) const {
         return std::tie(material,kind,owner)<std::tie(b.material,b.kind,b.owner);
     }
+    bool operator==(const LedgerAccount&) const = default;
     bool valid() const {
         return material&&owner&&(kind==LedgerOwner::Stock||kind==LedgerOwner::Transit||kind==LedgerOwner::Pending);
     }
 };
-enum class LedgerResult { Accepted, Invalid, Insufficient, Overflow, ResourceLimit };
+enum class LedgerResult { Accepted, Invalid, Insufficient, Overflow, ResourceLimit, Duplicate, CommandConflict };
 class Ledger {
 public:
     using Volume=std::int64_t;
     static constexpr std::size_t account_limit=65536, material_limit=256;
+    struct Transfer { LedgerAccount from, to; Volume volume; bool operator==(const Transfer&) const = default; };
+    static constexpr std::size_t batch_limit=256, history_limit=65536;
     struct Audit { Volume incoming=0, outgoing=0, total=0; };
 private:
     std::map<LedgerAccount,Volume> accounts_;
+    std::map<std::uint64_t,std::vector<Transfer>> history_;
     std::map<std::uint64_t,Audit> audit_;
     static bool fits(Volume a,Volume b){return b<=std::numeric_limits<Volume>::max()-a;}
 public:
@@ -34,6 +39,41 @@ public:
         const auto it=audit_.find(material);return it==audit_.end()?Audit{}:it->second;
     }
     std::size_t accounts() const {return accounts_.size();}
+    // Ordered batch: intermediate balances must remain nonnegative.
+    // Stage only touched accounts; commit via allocation-free node insertion.
+    LedgerResult transfer(std::uint64_t command,const std::vector<Transfer>& batch){
+        if(!command||batch.empty())return LedgerResult::Invalid;
+        if(batch.size()>batch_limit)return LedgerResult::ResourceLimit;
+        const auto prior=history_.find(command);
+        if(prior!=history_.end())return prior->second==batch?LedgerResult::Duplicate:LedgerResult::CommandConflict;
+        if(history_.size()>=history_limit)return LedgerResult::ResourceLimit;
+        std::map<LedgerAccount,Volume> staged;
+        auto touch=[&](const LedgerAccount& k)->Volume&{
+            return staged.try_emplace(k,balance(k)).first->second;
+        };
+        for(const auto& t:batch){
+            if(!t.from.valid()||!t.to.valid()||t.from.material!=t.to.material||t.from==t.to||t.volume<=0)return LedgerResult::Invalid;
+            auto& from=touch(t.from);auto& to=touch(t.to);
+            if(from<t.volume)return LedgerResult::Insufficient;
+            if(!fits(to,t.volume))return LedgerResult::Overflow;
+            from-=t.volume;to+=t.volume;
+        }
+        auto count=accounts_.size();
+        for(const auto& [k,v]:staged){
+            if(accounts_.count(k)){if(!v)--count;}
+            else if(v)++count;
+        }
+        if(count>account_limit)return LedgerResult::ResourceLimit;
+        history_.emplace(command,batch);
+        while(!staged.empty()){
+            auto node=staged.extract(staged.begin());
+            auto it=accounts_.find(node.key());
+            if(it!=accounts_.end()){
+                if(node.mapped())it->second=node.mapped();else accounts_.erase(it);
+            }else if(node.mapped())accounts_.insert(std::move(node));
+        }
+        return LedgerResult::Accepted;
+    }
     LedgerResult input(const LedgerAccount& k,Volume v){
         if(!k.valid()||v<=0)return LedgerResult::Invalid;
         const auto old=balance(k);const auto a=audit(k.material);
