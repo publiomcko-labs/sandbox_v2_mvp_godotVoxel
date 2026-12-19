@@ -1,0 +1,92 @@
+extends "res://tests/rpl3_g21_human_rev37.gd"
+# SCOUT2 shadow on the 37-edit human replay: read-only scout replay, throttled by wall clock.
+const SHADOW_PERIOD_MS:int=15000
+var _shadow:Array=[]
+var _sample_count:int=0
+var _last_shadow_ms:int=-1000000
+var _last_phase:String=""
+
+func _shadow_summary(r:Dictionary) -> Dictionary:
+    var matched:int=0
+    var compared:int=0
+    var linked:int=0
+    for m:Dictionary in r.get("mouths",[]):
+        if bool(m.get("linked",false)):
+            linked+=1
+        if String(m.get("rpl_receiver","")) != "":
+            compared+=1
+            if bool(m.get("receiver_match",false)):
+                matched+=1
+    return {"ok":r.get("ok",false),"error":r.get("error",""),
+        "revision":r.get("revision",0),"basins":r.get("basins",0),
+        "mouths_total":r.get("mouths_total",0),"mouths_loaded":r.get("mouths_loaded",0),
+        "linked":linked,"rpl_receiver_compared":compared,"receiver_match":matched,
+        "unresolved_scouts":r.get("unresolved_scouts",0),
+        "sdf_queries":r.get("sdf_queries",0),"unknown_answers":r.get("unknown_answers",0),
+        "scout_steps":r.get("scout_steps",0),"elapsed_ms":r.get("elapsed_ms",0.0)}
+
+
+# RPL observable truth for the same moment: where its own parcels and litres went.
+func _rpl_truth() -> Dictionary:
+    var s:Dictionary=_snap()
+    var basins:Array=[]
+    for b:Dictionary in s.get("basins",[]):
+        basins.append({"id":b.get("id",""),"litres":b.get("litres",0),
+            "received_litres":b.get("received_litres",0),"center":b.get("center",Vector3.ZERO),
+            "bottom":b.get("bottom_m",0.0),"spill":b.get("spill_m",0.0)})
+    var openings:Array=[]
+    for o:Dictionary in s.get("openings",[]):
+        openings.append({"id":o.get("id",""),"source":o.get("source",""),
+            "downstream_owner":o.get("downstream_owner",""),
+            "emitted_litres":o.get("emitted_litres",0),
+            "transported_litres":o.get("transported_litres",0),
+            "downstream_drowned":o.get("downstream_drowned",false)})
+    var groups:Dictionary={}
+    for p:Dictionary in s.get("parcels",[]):
+        var key:String=String(p.get("source_opening",""))
+        var g:Dictionary=groups.get(key,{"count":0,"litres":0,"min_y":1.0e9,"sum":Vector3.ZERO,
+            "relay_owner":{}})
+        g["count"]=int(g["count"])+1
+        g["litres"]=int(g["litres"])+int(p.get("litres",0))
+        var pos:Vector3=p.get("position",Vector3.ZERO)
+        g["min_y"]=minf(float(g["min_y"]),pos.y)
+        g["sum"]=Vector3(g["sum"])+pos
+        var ro:String=String(p.get("relay_origin_owner",""))
+        var rd:Dictionary=g["relay_owner"]
+        rd[ro]=int(rd.get(ro,0))+int(p.get("litres",0))
+        groups[key]=g
+    for k:String in groups.keys():
+        var g:Dictionary=groups[k]
+        g["mean_position"]=Vector3(g["sum"])/float(maxi(int(g["count"]),1))
+        g.erase("sum")
+    return {"basins":basins,"openings":openings,"parcel_groups":groups,
+        "reservoir_litres":s.get("reservoir_litres",0),"parcel_litres":s.get("parcel_litres",0)}
+
+func _human_sample(s:Dictionary,phase:String)->Dictionary:
+    var out:Dictionary=super._human_sample(s,phase)
+    var now:int=Time.get_ticks_msec()
+    if now-_last_shadow_ms<SHADOW_PERIOD_MS and phase==_last_phase:
+        return out
+    _last_shadow_ms=now
+    _last_phase=phase
+    _sample_count+=1
+    var t0:int=Time.get_ticks_usec()
+    var r:Dictionary=runtime.session.scout_shadow_probe(runtime.world)
+    var wall_ms:float=float(Time.get_ticks_usec()-t0)/1000.0
+    var entry:Dictionary=_shadow_summary(r)
+    entry["wall_ms"]=wall_ms
+    entry["phase"]=phase
+    entry["sample_index"]=_sample_count
+    _shadow.append(entry)
+    report["scout_shadow"]=_shadow
+    for m:Dictionary in r.get("mouths",[]):
+        var line:Dictionary=m.duplicate()
+        var poly:Array=m.get("polyline",[])
+        line.erase("polyline")
+        line["polyline_points"]=poly.size()
+        line["polyline_tail"]=poly.slice(maxi(poly.size()-3,0))
+        print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
+    print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
+    print("SCOUT2_SHADOW_SAMPLE phase=",phase," ",JSON.stringify(_shadow_summary(r))," wall_ms=",wall_ms)
+    return out
+

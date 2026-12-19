@@ -13,7 +13,7 @@ concurrency:
 jobs:
   shadow:
     runs-on: [self-hosted, Windows, X64, interactive-gpu]
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +62,14 @@ jobs:
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
           ./scripts/scout2-shadow-rev21.ps1 -Mode g204_on -Fixture docs/fixtures/rpl3_human_20261203_rev21_edits.json
+      - name: Replay fixture rev37 (human, 37 edits) with read-only scout shadow
+        if: always()
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          ./scripts/scout2-shadow-rev37.ps1 -Mode candidate -Scale 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
