@@ -74,7 +74,16 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
-          ./scripts/scout2-shadow-rev36.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261202_rev36_edits.json
+          try{ ./scripts/scout2-shadow-rev36.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261202_rev36_edits.json } catch { Write-Host "REV36_SCRIPT_ERROR $($_.Exception.Message)" }
+          $dir=Get-ChildItem reports/generated/scout2-shadow-rev36 -Directory -Recurse -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'stdout.txt') } | Sort-Object LastWriteTime | Select-Object -Last 1
+          if($dir){
+            Write-Host "REV36_RUN_DIR $($dir.FullName)"
+            Get-Content (Join-Path $dir.FullName 'stdout.txt') | Select-String 'SCOUT2_|R14_|RPL2_REAL' | ForEach-Object { Write-Host "REV36_OUT $($_.Line)" }
+            $meta=Join-Path $dir.FullName 'metadata.json'
+            if(Test-Path $meta){ $m=Get-Content $meta -Raw | ConvertFrom-Json; Write-Host "REV36_META status=$($m.status) reason=$($m.reason) ledger_exact=$($m.final.ledger_exact)" }
+            $err=Join-Path $dir.FullName 'stderr.txt'
+            if(Test-Path $err){ Get-Content $err | Select-Object -Last 8 | ForEach-Object { Write-Host "REV36_ERR $_" } }
+          } else { Write-Host 'REV36_NO_RUN_DIR' }
       - name: Diagnose rev37 causal-progress gate (read-only)
         if: ${{ false }}
         continue-on-error: true
