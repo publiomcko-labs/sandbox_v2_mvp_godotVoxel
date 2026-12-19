@@ -223,3 +223,14 @@ Usuário aplica arquivos no VS Code, sem agente local. ZIPs devem conter arquivo
 - DOM6 encerrada. Proxima etapa: DOM7.
 - Nao repetir DOM6 nem antecipar LEDGER.
 
+
+
+## DOM7D — consolidação (2026-12-19)
+
+DOM7A–C aprovadas no escopo abaixo; esta seção substitui próximas ações anteriores.
+- B1: 43 pontos reais, equivalência SDF direta/captura. Replay histórico estrito B2/B3 não reproduz 24/43 edições (no_effect); não constitui equivalência histórica. Por decisão do proprietário, fixtures Clean derivadas substituem a referência histórica: Clean7 4/4, Clean36 15/15, sem importar RPL.
+- B4A: 19/19 sondagens positivas. B4B: 18/18, larguras 2/4/8 m, camada vertical 1 m, budgets 256/2048/4096, determinismo integral. Capacidades 8x8: 51086914 e 10467285 mL.
+- B4C: PASS 2/2, logs 20261219_142523_930 e 20261219_142537_281. Máximos 1121/1156 us, picos instrumentados 5396580/1161708 bytes, leituras 64/20, 120 chamadas IDLE por cenário, máximos 30/33 us. Limpeza e encerramento limpo.
+- C1: teste nativo sintético de integração SDF16/discovery/publication, PASS confirmado pelo proprietário. C2A: captura real Clean7, run 20261219_143134_609, raiz (79,2,48), revisão 4, bytes 1e0041003900490020003e003d004900, PASS. C2B: teste nativo com esses bytes, commit 001fad840642fdaa52932cb7daa5279d172cdf57, DOM7C2B PASS confirmado pelo proprietário.
+- Limitações explícitas: publicação testada offline, eventos simulados em C2B, não integrada ao runtime ativo; publicação inicial síncrona, dependências/eventos completos a cargo do chamador. Não certifica reservatório fechado, domínio vertical arbitrário, orçamento global concorrente nem redistribuição de massa. Não autorizar transporte. Preservar essas pendências como gates de integração posteriores.
+- DOM7D: evidências locais ainda precisam ser preservadas no remoto e checkpoint autenticado. Não repetir GEO/DOM6/DOM7 aprovadas. Próxima fase após checkpoint: LEDGER-0, contratos de contabilidade inteira por material, proprietário único, overflow, transações atômicas e conservação; sem scout/links nesta fase inicial.
