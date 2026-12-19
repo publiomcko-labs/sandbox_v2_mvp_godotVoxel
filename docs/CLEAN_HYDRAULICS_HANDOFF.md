@@ -9,6 +9,10 @@
 - Ambiente local: `C:\Dev\sandbox-self-godot-voxel-fluids\sandbox_v3_clean`.
 - Windows, PowerShell, VS Code, Godot customizado com Voxel Tools e extensão C++.
 
+## Estado vigente (2026-12-19)
+
+GEO, DOM e LEDGER encerradas nos respectivos escopos certificados. Próxima ação: SCOUT-0, contratos do explorador gravitacional de massa zero; não implementar LINKS ou integração antecipadamente. Consultar o fechamento LEDGER no final deste documento. Seções antigas de próximas ações são históricas, não autorizações vigentes. Fluxo prioritário: publicação remota pelo ChatGPT, sincronização e execução local pelo proprietário, feedback e atualização documental.
+
 ## Objetivo
 
 Desenvolver incrementalmente uma arquitetura hidráulica independente sobre a V3.3c, sem interferência dos mecanismos hidráulicos experimentais anteriores.
@@ -16,6 +20,20 @@ Desenvolver incrementalmente uma arquitetura hidráulica independente sobre a V3
 Arquitetura pretendida: reservatórios estacionários, exploradores gravitacionais sem massa, links de transferência com conservação volumétrica e representação visual desacoplada.
 
 ## Método de trabalho
+
+### Fluxo prioritário vigente — desenvolvimento remoto e validação local
+
+1. ChatGPT consulta a branch exclusiva, verifica o handoff e implementa diretamente no GitHub pelo conector disponível, com commits focais e testes/scripts completos.
+2. ChatGPT informa commits, arquivos, comandos PowerShell copiáveis e resultado esperado. Usuário sincroniza com `git pull --ff-only origin exp/v3-clean-hydraulics`, executa localmente no VS Code/PowerShell e devolve logs ou veredito.
+3. ChatGPT analisa feedback, corrige no remoto ou avança somente após aceite; atualiza handoff e publica evidências/checkpoints quando aplicável. Não declarar teste executado sem evidência. Não utilizar agente local.
+4. Verificar efetivamente o conector antes de concluir indisponibilidade. Não usar main, force push ou modificar checkpoints históricos. Preferir testes C++ isolados quando suficientes, build incremental apenas quando necessário, automatizar campanhas repetíveis.
+
+### Alternativas preservadas (quando publicação remota não for viável)
+
+- Entregar alteração pequena como função completa, caminho e âncora Ctrl+F, ou comando preciso para aplicação manual.
+- Para múltiplos arquivos, entregar ZIP verificado com arquivos completos, caminhos relativos à raiz e scripts necessários para acoplar/substituir localmente. Comando obrigatório na raiz: `try { Expand-Archive -LiteralPath .\ARQUIVO.zip -DestinationPath . -Force -ErrorAction Stop; Remove-Item -LiteralPath .\ARQUIVO.zip -Force } catch { throw }`. Remover ZIP somente após extração bem-sucedida. Usuário executa e fornece feedback; publicar fonte e evidências posteriormente.
+
+### Procedimento histórico (preservado, subordinado ao fluxo prioritário)
 
 - ChatGPT consulta o repositório, planeja e fornece trechos exatos de código, arquivos e instruções de alteração.
 - Usuário aplica as alterações manualmente no VS Code e executa os testes locais.
@@ -39,9 +57,9 @@ Arquitetura pretendida: reservatórios estacionários, exploradores gravitaciona
 - [x] DOM-3: capacidade volumétrica e exclusividade sintéticas aprovadas e publicadas.
 - [x] DOM-4: fronteiras, bocas e extensão sintéticas aprovadas e publicadas.
 - [x] DOM-5: ciclo de vida aprovado e publicado.
-- [ ] DOM-6: certificação real A–E2B aprovada localmente e publicada; otimizações F pendentes.
-- [ ] DOM-7: fechamento histórico e contratual.
-- [ ] Implementar armazenamento volumétrico e conservação de massa.
+- [x] DOM-6: certificação real e otimizações F encerradas no escopo certificado.
+- [x] DOM-7: fechamento contratual e fixtures Clean certificados no escopo documentado.
+- [x] LEDGER: núcleo contábil certificado MSVC 9/9 e benchmark 5B; GCC e gates de integração pendentes.
 - [ ] Implementar explorador gravitacional.
 - [ ] Implementar links de transferência.
 - [ ] Implementar representação visual.
@@ -238,3 +256,7 @@ DOM7A–C aprovadas no escopo abaixo; esta seção substitui próximas ações a
 ## Estado vigente — DOM7 encerrada
 
 Checkpoint remoto `a0fe9d1c484f6a6f20feb60cf8a01c1bc7f9f72d`, tag `checkpoint/v3-clean-dom7-certified-20261219`, autenticado por comparação remota identical (0 ahead/behind) antes desta atualização. 16 logs publicados em docs/reports/DOM7. C1 e C2B PASS confirmados pelo proprietário, sem recibos nativos independentes publicados. Normalização LF/CRLF avisada pelo Git; não se afirma identidade binária dos logs locais. Próxima ação LEDGER-0: definir contratos e critérios antes de implementar. Preservar checkpoint e gates de integração pendentes; não antecipar scout/links.
+
+## LEDGER — fechamento certificado MSVC e próxima ação vigente
+
+Checkpoint `ba06f4ad0b20315e002cbd3e384c2eafad995a1c`, tag `checkpoint/v3-clean-ledger-certified-20261219`, autenticado por comparação remota identical (0 ahead/behind) antes desta atualização. Evidências remotas docs/reports/LEDGER: verdict.txt MSVC 9/9 PASS, results.csv nove casos, source.txt HEAD 97a7aa36db20487f2db0a79578c54454650c01a2 (apenas arquivos não rastreados listados), ledger5b.log PASS. Contratos e resultados: docs/CLEAN_HYDRAULICS_LEDGER_CONTRACT.md. Núcleo ledger.hpp e ledger_admission.hpp, nove testes e executor scripts/ledger-certification.ps1. Benchmark 94000 operações, médias reserva/despacho/entrega/redistribuição 0.338887/1.03237/0.975117/1.20547 us, P99 0.4/1.6/1.5/1.4 us; sem otimização adicional agora. GCC não executado. Limitações: histórico finito, idempotência externa pendente, validade booleana sem tokens geométricos, capacidade por material sem arbitragem física multimaterial, monothread, persistência e orçamento global pendentes. Núcleo conhece fluidos genéricos, nunca água como tipo privilegiado; mods definem materiais e propriedades. Próxima ação SCOUT-0: contratos, inventário seletivo de protótipo histórico, prova conservadora de caminho, UNKNOWN, revisão/disponibilidade, orçamento e determinismo; massa zero e sem débito/links. Não repetir certificações aprovadas sem dependência alterada. Novo aceite humano após integração substitui exigência de equivalência histórica estrita.
