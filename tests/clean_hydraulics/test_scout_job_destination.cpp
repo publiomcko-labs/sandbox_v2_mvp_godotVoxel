@@ -14,17 +14,20 @@ int main(){
     std::vector<ScoutSinkDeclaration> sinks;
     ScoutJob job(r);ScoutWork work=ScoutWork::Continue;
     for(int i=0;i<10000&&work==ScoutWork::Continue;++i)
-        work=job.advance_destination(get,dom,level,9,sinks,7,1);
+        work=job.advance_destination(get,dom,level,9,sinks,7,1,11);
     CHECK(work==ScoutWork::Complete&&job.sealed()&&job.steps()<20);
-    CHECK(job.destination().id==0);
+    CHECK(job.destination(11).id==0);
     CHECK(job.revalidate_destination(get,7,4096)==DependencyState::Ready);
-    CHECK(job.destination().kind==ScoutEncounter::Receiver&&job.destination().id==2);
-    job.advance_destination(get,dom,level,9,sinks,8,1);
-    CHECK(job.destination().id==0);
+    CHECK(job.destination(11).kind==ScoutEncounter::Receiver&&job.destination(11).id==2);
+    CHECK(job.destination(12).id==0&&job.destination().id==0);
+    job.advance_destination(get,dom,level,9,sinks,7,1,12);
+    CHECK(job.state()==ScoutControllerState::Stale&&job.destination(11).id==0);
+    job.advance_destination(get,dom,level,9,sinks,8,1,11);
+    CHECK(job.destination(11).id==0);
     dom.suspend(2,7);
     ScoutJob waiting(r);work=ScoutWork::Continue;
     for(int i=0;i<10000&&work==ScoutWork::Continue;++i)
-        work=waiting.advance_destination(get,dom,level,9,sinks,7,1);
+        work=waiting.advance_destination(get,dom,level,9,sinks,7,1,11);
     CHECK(work==ScoutWork::Complete&&waiting.state()==ScoutControllerState::PendingUnknown&&!waiting.sealed());
     std::cout<<"SCOUT_JOB_DESTINATION PASS"<<std::endl;
 }
