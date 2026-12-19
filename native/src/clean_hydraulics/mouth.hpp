@@ -40,6 +40,7 @@ public:
         }
         return state_=BoundaryState::Pending;
     }
+    std::uint64_t revision()const{return revision_;}
     const std::vector<Mouth>* result()const{return state_==BoundaryState::Complete?&mouths_:nullptr;}
 };
 }
