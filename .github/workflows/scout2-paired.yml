@@ -53,13 +53,21 @@ jobs:
           $env:G20_RUNTIME_SHA='${{ github.sha }}'
           $fx='docs/fixtures/rpl3_human_20261203_rev7_edits.json'
           foreach($round in 1..3){
-            Write-Host "PAIRED_ROUND $round baseline"
-            ./scripts/g21-rev7.ps1 -Mode candidate -Fixture $fx 2>&1 | Select-String 'G21_REV7_OBSERVATION' | ForEach-Object { Write-Host "PAIRED_BASELINE round=$round $($_.Line)" }
-            Write-Host "PAIRED_ROUND $round shadow"
-            ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture $fx 2>&1 | Select-String 'G21_REV7_OBSERVATION' | ForEach-Object { Write-Host "PAIRED_SHADOW round=$round $($_.Line)" }
+            foreach($kind in @('baseline','shadow')){
+              $script=if($kind -eq 'baseline'){'./scripts/g21-rev7.ps1'}else{'./scripts/scout2-shadow.ps1'}
+              $t0=Get-Date
+              try{
+                $lines=@(& $script -Mode candidate -Fixture $fx 2>&1 | ForEach-Object { "$_" })
+                $obs=@($lines | Where-Object { $_ -match 'G21_REV7_OBSERVATION' })
+                Write-Host "PAIRED_RESULT kind=$kind round=$round secs=$([int]((Get-Date)-$t0).TotalSeconds) $($obs -join ' ')"
+              }catch{
+                Write-Host "PAIRED_ERROR kind=$kind round=$round secs=$([int]((Get-Date)-$t0).TotalSeconds) $($_.Exception.Message -replace '\s+',' ')"
+              }
+              Start-Sleep -Seconds 5
+            }
           }
       - name: Diagnose rev37 causal-progress gate (read-only)
-        if: always()
+        if: ${{ false }}
         continue-on-error: true
         shell: pwsh
         timeout-minutes: 30
