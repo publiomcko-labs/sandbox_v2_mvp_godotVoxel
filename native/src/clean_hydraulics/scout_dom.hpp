@@ -1,5 +1,6 @@
 #pragma once
 #include "publication.hpp"
+#include "ledger.hpp"
 namespace sandbox::clean_hydraulics {
 // Volume provider must supply the authoritative material-specific stock,
 // not transit, pending, or another material's volume.
@@ -16,5 +17,12 @@ std::optional<std::int64_t> scout_dom_level(DomainPublication& dom,
     // inverse rounds upward to a tick; subtract one for a conservative
     // submerged level unless the volume exactly matches that capacity.
     return level->height-(level->capacity_ml>*stock?1:0);
+}
+// Read-only adapter; stock includes reserved fluid until dispatch.
+inline std::optional<std::int64_t> scout_ledger_level(DomainPublication& dom,
+    const Ledger& ledger,std::uint64_t id,std::uint64_t material,std::uint64_t revision){
+    return scout_dom_level(dom,id,material,revision,[&](std::uint64_t owner,std::uint64_t mat){
+        return std::optional<std::int64_t>{ledger.balance({mat,owner,LedgerOwner::Stock})};
+    });
 }
 }
