@@ -10,6 +10,7 @@ template<class LevelProvider> ScoutReceiverResult scout_receiver_arc(DomainPubli
     if(!source||!std::isfinite(dt)||dt<=0||dt>1)return {ScoutReceiverState::Unresolved,0,0};
     try{
         const auto end=scout_ballistic(start,gravity,dt);
+        const auto at=[&](double t){return t==0?start:scout_ballistic(start,gravity,t);};
         std::vector<double> cuts{0,dt};
         const double turn=start.velocity[1]/gravity;
         if(turn>0&&turn<dt)cuts.push_back(turn);
@@ -34,7 +35,7 @@ template<class LevelProvider> ScoutReceiverResult scout_receiver_arc(DomainPubli
         std::sort(cuts.begin(),cuts.end());
         cuts.erase(std::unique(cuts.begin(),cuts.end()),cuts.end());
         for(std::size_t j=0;j<cuts.size();++j){
-            auto hit=scout_receiver(dom,{scout_ballistic(start,gravity,cuts[j])},source,revision,level);
+            auto hit=scout_receiver(dom,{at(cuts[j])},source,revision,level);
             if(hit.state!=ScoutReceiverState::None){hit.sample=j;return hit;}
             if(j+1==cuts.size())break;
             const auto m=scout_ballistic(start,gravity,(cuts[j]+cuts[j+1])*0.5);
@@ -46,8 +47,8 @@ template<class LevelProvider> ScoutReceiverResult scout_receiver_arc(DomainPubli
             if(!token)return {ScoutReceiverState::PendingUnknown,0,j};
             const auto h=level(*id,*token);
             if(!h)return {ScoutReceiverState::PendingUnknown,0,j};
-            const double low=16*std::min(scout_ballistic(start,gravity,cuts[j]).position[1],
-                scout_ballistic(start,gravity,cuts[j+1]).position[1]);
+            const double low=16*std::min(at(cuts[j]).position[1],
+                at(cuts[j+1]).position[1]);
             if(low<double(*h)||m.position[1]*16<=double(*h))return {ScoutReceiverState::Candidate,*id,j};
         }
         return {};
