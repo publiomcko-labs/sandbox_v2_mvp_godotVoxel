@@ -296,3 +296,7 @@ Baseline 42/42 preservado. Correções de sincronização terminal e exposição
 
 ## SCOUT-5A — checkpoint funcional sintético aprovado
 Candidato b165be47bc135971c0be5ec9594f5fad34f67dfb. Usuário reportou SCOUT4E PASS cases=48/48 compiler=cl.exe (executor reutilizado), evidência local worlds/scout_certifications/20261219_175332_754. 42 anteriores + 6 novos. Logs não autenticados remotamente. Próxima etapa SCOUT-5B: integração GEO/DOM real, snapshots e eventos reais, orçamento compartilhado, preservar mod-first e nenhuma autoridade de transferência. Limitações: arbitragem numérica conservadora não prova instante exato; descoberta indisponível reinicia, não retoma prefixo não certificado; reservas estimadas, IDs por namespace externo; recuperação de contato aproximada não autoriza destino; cobertura integrada real e desempenho ainda pendentes. SCOUT-5C cenários Godot e desempenho; SCOUT-6 certificação final. Validar focais por funcionalidade e regressão completa apenas no fechamento.
+
+
+## SCOUT-5B — plano de integração
+5B1 adaptador GEO SDF16 real; 5B2 DOM bocas/propriedade/níveis; 5B3 snapshots/eventos; 5B4 mods genéricos; 5B5 orquestrador e orçamento compartilhado; 5B6 certificação integrada. 5C Godot/desempenho, 6 fechamento. 5B1 iniciou decoder de captura 2x2x2, teste focal pendente; ainda falta ponte real Godot e equivalência com autoridade GEO. Sem autoridade de transferência.
