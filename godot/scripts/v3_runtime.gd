@@ -36,6 +36,20 @@ var _geo7_enabled := false
 signal geometry_root_invalidated(root: Vector3i)
 signal geometry_global_invalidated
 
+# Registration is allowed only at an acknowledged observation boundary.
+func geo7_register_dependency(root: Vector3i) -> bool:
+    if not _geo7_enabled or _geo7_invalidation.capture_generation() == 0:
+        return false
+    return _geo7_index.register_root(root)
+
+func geo7_unregister_dependency(root: Vector3i) -> bool:
+    if not _geo7_enabled or _geo7_invalidation.capture_generation() == 0:
+        return false
+    return _geo7_index.unregister_root(root)
+
+func geo7_observation_generation() -> int:
+    return _geo7_invalidation.capture_generation() if _geo7_enabled else 0
+
 func _geo7_invalidate_root(root: Vector3i) -> bool:
     geometry_root_invalidated.emit(root)
     return true
