@@ -93,6 +93,23 @@ func _series_line(r:Dictionary) -> String:
     return JSON.stringify({"sim_s":snappedf(float(_snap().get("g20_simulated_seconds",0)),0.001),
         "ops":ops,"basins":bs,"mouths":ms})
 
+func _twin_line() -> String:
+    var tw:Dictionary=runtime.session.scout_twin_step(runtime.world)
+    var bs:Array=[]
+    for b:Dictionary in tw.get("basins",[]):
+        bs.append([b.get("id",""),b.get("headwater",false),int(b.get("twin_litres",0)),
+            int(b.get("twin_excess",0)),snappedf(float(b.get("twin_surface_y",0)),0.0001),
+            int(b.get("rpl_litres",0)),snappedf(float(b.get("rpl_surface_y",0)),0.0001)])
+    var ls:Array=[]
+    for l:Dictionary in tw.get("links",[]):
+        ls.append([l.get("mouth",""),l.get("receiver",""),int(l.get("debited",0)),
+            int(l.get("delivered",0)),int(l.get("in_transit",0))])
+    return JSON.stringify({"ok":tw.get("ok",false),"error":tw.get("error",""),
+        "sim_s":snappedf(float(tw.get("sim_s",0)),0.001),"twin_now_s":snappedf(float(tw.get("twin_now_s",0)),0.001),
+        "rebuilt":tw.get("rebuilt",false),"ledger_exact":tw.get("ledger_exact",true),
+        "injected":int(tw.get("injected_total",0)),"step_ms":snappedf(float(tw.get("step_ms",0)),0.01),
+        "basins":bs,"links":ls})
+
 func _human_sample(s:Dictionary,phase:String)->Dictionary:
     var out:Dictionary=super._human_sample(s,phase)
     var now:int=Time.get_ticks_msec()
@@ -118,6 +135,7 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         line["polyline_tail"]=poly.slice(maxi(poly.size()-3,0))
         print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
+    print("SCOUT2_TWIN ",_twin_line())
     print("SCOUT2_SERIES ",_series_line(r))
     if _sample_count%15==1:
         print("SCOUT2_SWEEP ",JSON.stringify(r.get("sweep",[])))

@@ -19,6 +19,7 @@
 #include "experimental/r9g_g2d_full_cell_witness.hpp"
 #include "fluids/g20_halo_demand.hpp"
 #include "fluids/scout_rpl_shadow.hpp"
+#include "fluids/scout_rpl_twin.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -678,6 +679,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("rpl3_surface_cells","owner"), &V3WorldSession::rpl3_surface_cells);
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("scout_shadow_probe","world"), &V3WorldSession::scout_shadow_probe);
+    ClassDB::bind_method(D_METHOD("scout_twin_step","world"), &V3WorldSession::scout_twin_step);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
@@ -1279,6 +1281,57 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         d["error"]=last_error_;
         return d;
     }
+}
+Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
+    // Shadow twin: persistent scout graph fed only by RPL inflow; never writes to the RPL.
+    static std::map<const void*,sandbox::scout::Twin> twins;
+    Dictionary d;
+    d["ok"]=false;
+    if(!rpl2_enabled()||!world||!state_->bound_world||
+       state_->bound_world!=world->get_instance_id()){
+        d["error"]="rpl2 not enabled or world not bound";
+        return d;
+    }
+    const auto rev=state_->core->revision();
+    RevisionedVoxelProbe probe(world,rev);
+    const auto rep=sandbox::scout::twin_step(twins[this],*state_->rpl,probe,rev);
+    d["ok"]=rep.ok;
+    d["error"]=String::utf8(rep.error.c_str());
+    d["rebuilt"]=rep.rebuilt;
+    d["ledger_exact"]=rep.ledger_exact;
+    d["sim_s"]=rep.sim_s;
+    d["dt_s"]=rep.dt_s;
+    d["twin_now_s"]=rep.twin_now_s;
+    d["step_ms"]=rep.step_ms;
+    d["sdf_queries"]=static_cast<int64_t>(rep.sdf_queries);
+    d["injected_total"]=rep.injected_total;
+    Array bs;
+    for(const auto& b:rep.basins){
+        Dictionary e;
+        e["id"]=String::utf8(b.id.c_str());
+        e["headwater"]=b.headwater;
+        e["twin_litres"]=b.twin_litres;
+        e["twin_excess"]=b.twin_excess;
+        e["twin_surface_y"]=b.twin_surface_y;
+        e["rpl_litres"]=b.rpl_litres;
+        e["rpl_surface_y"]=b.rpl_surface_y;
+        bs.push_back(e);
+    }
+    d["basins"]=bs;
+    Array ls;
+    for(const auto& l:rep.links){
+        Dictionary e;
+        e["mouth"]=String::utf8(l.mouth.c_str());
+        e["receiver"]=String::utf8(l.receiver.c_str());
+        e["debited"]=l.debited;
+        e["delivered"]=l.delivered;
+        e["in_transit"]=l.in_transit;
+        e["transit_s"]=l.transit_s;
+        e["channel_cap_lps"]=l.channel_cap_lps;
+        ls.push_back(e);
+    }
+    d["links"]=ls;
+    return d;
 }
 Dictionary V3WorldSession::scout_shadow_probe(WorldBootstrap *world) const {
     Dictionary d;

@@ -78,7 +78,7 @@ jobs:
           function Show-Run($tag,$root){
             $dir=Get-ChildItem $root -Directory -Recurse -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'stdout.txt') } | Sort-Object LastWriteTime | Select-Object -Last 1
             if(-not $dir){ Write-Host "${tag}_NO_RUN_DIR"; return }
-            Get-Content (Join-Path $dir.FullName 'stdout.txt') | Select-String 'SCOUT2_SERIES|SCOUT2_SWEEP|SCOUT2_PARCELS' | ForEach-Object { Write-Host "${tag}_OUT $($_.Line)" }
+            Get-Content (Join-Path $dir.FullName 'stdout.txt') | Select-String 'SCOUT2_SERIES|SCOUT2_TWIN|SCOUT2_PARCELS' | ForEach-Object { Write-Host "${tag}_OUT $($_.Line)" }
             $meta=Join-Path $dir.FullName 'metadata.json'
             if(Test-Path $meta){ $m=Get-Content $meta -Raw | ConvertFrom-Json; Write-Host "${tag}_META status=$($m.status) reason=$($m.reason)" }
           }
