@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <vector>
 namespace sandbox::clean_hydraulics {
@@ -32,6 +33,7 @@ private:
     void changed(){if(version_!=0){if(version_==std::numeric_limits<std::uint64_t>::max())version_=0;else ++version_;}}
     std::map<std::uint64_t,std::vector<Transfer>> history_, topology_history_;
     std::map<std::uint64_t,Audit> audit_;
+    std::map<std::uint64_t,std::pair<LedgerAccount,Volume>> input_history_;
     static bool fits(Volume a,Volume b){return b<=std::numeric_limits<Volume>::max()-a;}
 public:
     std::uint64_t version()const{return version_;}
@@ -83,6 +85,22 @@ public:
             }else if(node.mapped())accounts_.insert(std::move(node));
         }
         changed();return LedgerResult::Accepted;
+    }
+    std::optional<LedgerResult> input_receipt(std::uint64_t command,const LedgerAccount& k,Volume v)const{
+        const auto it=input_history_.find(command);
+        if(it==input_history_.end())return {};
+        return it->second==std::make_pair(k,v)?LedgerResult::Duplicate:LedgerResult::CommandConflict;
+    }
+    LedgerResult input_once(std::uint64_t command,const LedgerAccount& k,Volume v){
+        if(!command||!k.valid()||v<=0)return LedgerResult::Invalid;
+        if(const auto prior=input_receipt(command,k,v))return *prior;
+        if(input_history_.size()>=history_limit)return LedgerResult::ResourceLimit;
+        auto it=input_history_.emplace(command,std::make_pair(k,v)).first;
+        try{
+            const auto result=input(k,v);
+            if(result!=LedgerResult::Accepted)input_history_.erase(it);
+            return result;
+        }catch(...){input_history_.erase(it);throw;}
     }
     LedgerResult input(const LedgerAccount& k,Volume v){
         if(!k.valid()||v<=0)return LedgerResult::Invalid;
