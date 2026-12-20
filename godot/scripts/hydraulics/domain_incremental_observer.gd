@@ -6,14 +6,18 @@ var _size: Vector3i
 var _revision: int
 var _generation: int = -1
 var _bytes: PackedByteArray
+var _clean := true
 
 func cancel() -> void:
-    _native.cancel_session()
+    if not _clean:
+        _native.cancel_session()
     _geometry = null
     _bytes = PackedByteArray()
 
 func drain(budget: int = 4096, time_us: int = 800) -> Dictionary:
-    return _native.drain_session(budget, time_us)
+    var result: Dictionary = _native.drain_session(budget, time_us)
+    _clean = result.get("status") == "IDLE"
+    return result
 
 func _fail(status: String) -> Dictionary:
     cancel()
@@ -21,9 +25,10 @@ func _fail(status: String) -> Dictionary:
 
 func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> Dictionary:
     cancel()
-    var cleanup: Dictionary = drain()
-    if cleanup.get("status") != "IDLE":
-        return {"status": "BUSY", "authorized": false}
+    if not _clean:
+        var cleanup: Dictionary = drain()
+        if cleanup.get("status") != "IDLE":
+            return {"status": "BUSY", "authorized": false}
     if not is_instance_valid(geometry):
         return _fail("INVALID")
     for axis in range(3):
@@ -46,6 +51,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
     if _generation == 0:
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
+    _clean = false
     var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling)
     if result.get("status") != "PENDING":
         cancel()
