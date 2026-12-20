@@ -11,11 +11,17 @@ var _tool: VoxelToolLodTerrain
 var revision: int = 0
 var _native := SpatialFieldQuery.new()
 var _geo7_gate: RefCounted
+var _geo7_binding_fault := false
 
 func configure_geo7_gate(gate: RefCounted) -> void:
+    if _geo7_gate != null and gate != _geo7_gate:
+        _geo7_binding_fault = true
+        return
     _geo7_gate = gate
 
 func _capture_generation() -> int:
+    if _geo7_binding_fault:
+        return 0
     return -1 if _geo7_gate == null else _geo7_gate.capture_generation()
 
 func _generation_matches(generation: int) -> bool:
@@ -28,6 +34,9 @@ var free_queries: int = 0
 
 
 func configure(terrain: VoxelLodTerrain, initial_revision: int) -> bool:
+    if _geo7_gate != null and _terrain != null:
+        _geo7_binding_fault = true
+        return false
     _terrain = terrain
     revision = initial_revision
 
