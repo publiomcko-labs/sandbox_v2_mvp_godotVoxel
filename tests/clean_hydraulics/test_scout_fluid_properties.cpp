@@ -1,5 +1,6 @@
 #include "clean_hydraulics/fluid_properties.hpp"
 #include <limits>
+#include <initializer_list>
 #include <iostream>
 using namespace sandbox::clean_hydraulics;
 #define CHECK(x) do{if(!(x)){std::cerr<<"FAIL "<<__LINE__<<std::endl;return 1;}}while(false)
