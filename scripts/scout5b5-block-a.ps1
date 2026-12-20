@@ -1,0 +1,27 @@
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '..')
+$out = Join-Path $PWD ("worlds/scout_certifications/block_a_" + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+git rev-parse HEAD | Set-Content "$out/source.txt"
+git status --porcelain | Add-Content "$out/source.txt"
+Write-Host "EVIDENCE=$out"
+$ErrorActionPreference = 'Continue'
+& scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+$build = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($build -ne 0) { Write-Host "R5_BLOCK_A FAIL native=$build"; exit 1 }
+Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+$godot = (Resolve-Path .tools/godot.exe).Path
+$log = Join-Path $out 'runtime.log'
+$err = Join-Path $out 'runtime.stderr.log'
+$p = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_r5_producers.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+if (-not $p.WaitForExit(240000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
+Get-Content $log | Where-Object { $_ -match 'R5_A|CLOSE|SAVE' }
+$ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'R5_A_MATRIX PASS' -Quiet)
+foreach ($case in @('A1','A2','A3','A4','A5','A6','A7_DRAIN')) {
+    $ok = $ok -and (Select-String -Path $log -SimpleMatch "R5_A $case PASS" -Quiet)
+}
+$verdict = if ($ok) { 'R5_BLOCK_A PASS candidate' } else { "R5_BLOCK_A FAIL exit=$run" }
+$verdict | Set-Content "$out/verdict.txt"
+Write-Host $verdict
+if (-not $ok) { exit 1 }
