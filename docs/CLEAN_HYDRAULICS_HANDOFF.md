@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4 — PASS
+Owner reportou 8/8 focais PASS em MSVC /W4 /WX: orchestrator, budget, geo_lease, mouth_identity, mouth_source, retry, dispatch_resources, availability. Base documental fc8ff0cc. R4 encerrada no escopo Core; logs brutos não autenticados independentemente. Próxima entrega consolidada R5: integração runtime Godot, produtores reais DOM/LEDGER, registro de materiais, orçamento compartilhado, eventos e fechamento com drain obrigatório. Sem LINKS ou autoridade de massa.
+
 ## SCOUT-5B5 R4 — fechamento consolidado
 R4C.2C.2B.1 recuperação PASS reportada. Entrega única R4: scan owned com APIs advance_owned_scan/submit_owned/wake_owned, owner separado do job, verificação GEO7 antes/depois, retenção da reserva de scan até drain_scan e retirada dos trabalhos admitidos, wake cobrado, begin_close irreversível cancela fila/retry/resultados, close_ready exige ausência de leases; destruição com raízes externas pendentes é violação fatal de contrato. Runtime R5 deve manter sessão viva e drenar antes de destruir, inclusive em falhas. Testes orchestrator/budget/geo_lease/mouth_identity/mouth_source/retry/dispatch_resources/availability pendentes. Contabilidade estimada, sem garantia hard real-time, sem autoridade de massa. Próximas entregas agrupadas R5 integração e R6 certificação, sem subdivisões operacionais salvo impedimento relevante.
 
