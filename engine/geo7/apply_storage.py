@@ -21,7 +21,7 @@ c = "storage/voxel_data_map.cpp"
 d = "storage/voxel_data.h"
 v = "storage/voxel_data.cpp"
 replace(h, '#include "voxel_format.h"', '#include "voxel_format.h"\n#include "geo7_availability_journal.hpp"\n#include <optional>')
-replace(h, 'VoxelDataMap();', '''using GeoJournal = geo7::Journal<>;
+replace(h, '\tVoxelDataMap();', '''\tusing GeoJournal = geo7::Journal<>;
     void attach_geo_journal(GeoJournal *journal) { _geo_journal = journal; }
     VoxelDataMap();''')
 replace(h, 'pre_delete(it->second);', 'auto geo_guard = geo_mutation(bpos);\n\t\t\tpre_delete(it->second);')
@@ -48,7 +48,7 @@ for anchor in ['_lod_count = p_lod_count;', '_bounds_in_voxels = bounds;', '_gen
     replace(v, anchor, 'VoxelDataMap::GeoJournal::Mutation geo_guard(_geo_journal, {0,0,0}, true);\n\t'+anchor)
 replace(v, 'void VoxelData::reset_maps_no_settings_lock() {', 'void VoxelData::reset_maps_no_settings_lock() {\n\tVoxelDataMap::GeoJournal::Mutation geo_guard(_geo_journal, {0,0,0}, true);')
 replace(v, 'blocks_box.for_each_cell_zxy([&lod](const Vector3i bpos) {', 'blocks_box.for_each_cell_zxy([&lod, this, lod_index](const Vector3i bpos) {')
-replace(v, '\\t\\t\\tblock->clear_voxels();', '\\t\\t\\tstd::optional<VoxelDataMap::GeoJournal::Mutation> geo_guard;\\n\\t\\t\\tif (lod_index == 0 && block->has_voxels()) geo_guard.emplace(_geo_journal, VoxelDataMap::GeoJournal::Block{bpos.x,bpos.y,bpos.z});\\n\\t\\t\\tblock->clear_voxels();')
+replace(v, '\t\t\tblock->clear_voxels();', '\t\t\tstd::optional<VoxelDataMap::GeoJournal::Mutation> geo_guard;\n\t\t\tif (lod_index == 0 && block->has_voxels()) geo_guard.emplace(_geo_journal, VoxelDataMap::GeoJournal::Block{bpos.x,bpos.y,bpos.z});\n\t\t\tblock->clear_voxels();')
 journal = root / "storage/geo7_availability_journal.hpp"
 if journal.exists():
     raise RuntimeError("Journal already exists")
