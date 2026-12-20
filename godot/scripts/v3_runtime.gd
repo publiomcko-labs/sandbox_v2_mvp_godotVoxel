@@ -56,6 +56,81 @@ func geo7_unregister_dependency(root: Vector3i) -> bool:
 
 var _dom_dependency_lease := preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
 var _dom_next_owner: int = 1
+var _scout_observer: RefCounted
+var _scout_owner: int = 0
+var _scout_generation: int = 0
+var _scout_revision: int = 0
+var _scout_roots: Dictionary = {}
+var _scout_order: Array[Vector3i] = []
+var _scout_running := false
+var _scout_result: Dictionary = {}
+
+func geo7_request_scout(source: int, mouth: int, material: int, seed: Vector3i, outward: Vector3, speed: float) -> bool:
+    if not _geo7_enabled or _scout_owner != 0 or _dom_next_owner >= 4611686018427387904:
+        return false
+    var generation := geo7_observation_generation()
+    if generation <= 0 or not ClassDB.class_exists("ScoutObserver"):
+        return false
+    _scout_observer = ClassDB.instantiate("ScoutObserver")
+    _scout_revision = geometry_query.revision
+    if not _scout_observer.begin(source, mouth, material, _scout_revision, generation, seed, outward, speed):
+        _scout_observer = null
+        return false
+    _scout_owner = _dom_next_owner
+    _dom_next_owner += 1
+    _scout_generation = generation
+    _scout_running = true
+    _scout_result = {"status": "PENDING", "authorized": false}
+    return true
+
+func _geo7_scout_retain(owner: int, root: Vector3i, generation: int) -> bool:
+    if not _scout_running or owner != _scout_owner or generation != _scout_generation or geo7_observation_generation() != generation:
+        return false
+    if _scout_roots.has(root):
+        return true
+    if _scout_order.size() >= 32768 or not geo7_register_owned_dependency(owner, root, generation):
+        return false
+    _scout_roots[root] = true
+    _scout_order.append(root)
+    return true
+
+func geo7_cancel_scout() -> void:
+    _scout_running = false
+    _scout_result = {"status": "CANCELLED", "authorized": false}
+
+func geo7_scout_result() -> Dictionary:
+    var result := _scout_result.duplicate()
+    if _scout_generation != geo7_observation_generation() or _scout_revision != geometry_query.revision:
+        result = {"status": "STALE", "authorized": false}
+    return result
+
+func _geo7_scout_worker(ops: int, us: int) -> int:
+    if _scout_owner == 0 or ops <= 0 or us <= 0:
+        return 0
+    if _scout_running:
+        if geo7_observation_generation() != _scout_generation or geometry_query.revision != _scout_revision:
+            _scout_result = {"status": "STALE", "authorized": false}
+            _scout_running = false
+        else:
+            _scout_result = _scout_observer.step(_scout_revision, _scout_generation, geometry_query.capture_scout_root, geo7_observation_generation, _geo7_scout_retain, _scout_owner)
+            _scout_running = _scout_result.get("status") == "PENDING"
+            return ops
+    var deadline := Time.get_ticks_usec() + us
+    var used := 0
+    while used < ops and Time.get_ticks_usec() < deadline and not _scout_order.is_empty():
+        var root: Vector3i = _scout_order.back()
+        if not geo7_unregister_owned_dependency(_scout_owner, root):
+            break
+        _scout_order.pop_back()
+        _scout_roots.erase(root)
+        used += 1
+    if _scout_order.is_empty() and used < ops and Time.get_ticks_usec() < deadline:
+        _scout_observer.cancel()
+        _scout_observer = null
+        _scout_owner = 0
+        used += 1
+    return used
+
 
 var _geo7_dom_observer := preload("res://scripts/hydraulics/domain_incremental_observer.gd").new()
 var _geo7_dom_request: Dictionary = {}
@@ -360,6 +435,8 @@ func _process(_delta: float) -> void:
         _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256)
     if _geo7_enabled and not _geo7_dom_request.is_empty():
         _geometry_frame_budget.advance(_geo7_dom_worker, 256)
+    if _geo7_enabled and _scout_owner != 0:
+        _geometry_frame_budget.advance(_geo7_scout_worker, 256)
     _geometry_frame_budget.end_frame()
 
     geometry_benchmark.update(_delta)
