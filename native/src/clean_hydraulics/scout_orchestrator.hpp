@@ -21,6 +21,7 @@ class ScoutOrchestrator {
     ScoutBudget* budget_=nullptr;
     std::uint64_t active_reservation_=0;
     bool reserved_=false,scan_reserved_=false;
+    bool charge(std::size_t ops){return !budget_||budget_->consume(ops,ScoutBudget::Clock::now());}
     std::map<std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>,std::uint64_t> pending_reservations_;
     static auto key(const ScoutRequest& r){return std::make_tuple(r.source,r.mouth,r.material);}
     bool reserve_pending(const ScoutRequest& r){
@@ -92,12 +93,19 @@ public:
     }
     template<class Provider> BoundaryState advance_scan(Provider& get,std::size_t budget){
         if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_)return BoundaryState::Stale;
+        if(!budget)return BoundaryState::Pending;
+        if(budget_){
+            budget=std::min<std::size_t>(budget,256);
+            while(budget&&!charge(budget))budget/=2;
+            if(!budget)return BoundaryState::Pending;
+        }
         return scan_->advance(get,revision_,budget);
     }
     template<class Provider,class FluidLookup>
     ScoutSubmit submit(std::size_t index,std::uint64_t material,double speed,
         ScoutParameters params,Provider& get,FluidLookup&& fluid){
         if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||!material)return ScoutSubmit::Invalid;
+        if(!charge(1))return ScoutSubmit::Limit;
         const auto properties=fluid(material);
         if(!properties||!properties->valid())return ScoutSubmit::Invalid;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
