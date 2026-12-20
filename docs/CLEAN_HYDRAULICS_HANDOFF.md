@@ -1,3 +1,7 @@
+## GEO7-E8 — 2026-12-20
+
+Owner reports focal PASS ee361822; real E2 PASS evidence 20261220_120154_223, max 1302 us, generation 3427 -> 29771, clean close tick444 backlog0. Shared cooperative budget primitive 831b4eb0 and runtime integration 7eafefca: 2000 us/4096 ops, GEO7 cap256. DOM/SCOUT consumers not yet connected; no preemptive guarantee. Next E9: audit gate identity/rebinding and actual dependency ownership before connecting consumers. Archive E7 patch and binary receipt still pending.
+
 ## GEO7-E7 — 2026-12-20
 
 Owner-reported PASS: native B1, synthetic E7 identity/reset and C5 (E6 32768 roots, 4096 hits, 17 calls, max 685 us), generated seven-file patch git apply --check, incremental engine build 118.42 s. Real E2 evidence 20261220_115715_415 PASS, generation 3427 -> 29771, stale rejected/fresh accepted, max profile 1507 us, clean close tick444 backlog0. Identity process-local, sticky consumer rejection; real storage replacement not directly exercised. Patch generated locally, not yet archived remotely; raw receipts and binary hash not independently authenticated. Next shared cooperative budget and real DOM/SCOUT dependency ownership; no ledger authority or water-specific low-level behavior. SCOUT remains paused until integration contract is ready.
