@@ -33,6 +33,12 @@ var _geo7_feed := preload("res://scripts/hydraulics/geometry_change_feed.gd").ne
 var _geo7_index := preload("res://scripts/hydraulics/geometry_dependency_index.gd").new()
 var _geo7_invalidation := preload("res://scripts/hydraulics/geometry_invalidation.gd").new()
 var _geo7_enabled := false
+var _geo7_profile_frames := 0
+var _geo7_profile_ops := 0
+var _geo7_profile_idle := 0
+var _geo7_profile_idle_us := 0
+var _geo7_profile_busy_us := 0
+var _geo7_profile_max := 0
 signal geometry_root_invalidated(root: Vector3i)
 signal geometry_global_invalidated
 
@@ -249,7 +255,28 @@ func _process(_delta: float) -> void:
         return
 
     if _geo7_enabled:
-        _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
+        if OS.get_environment("HYD_GEO7_PROFILE") == "1":
+            var started := Time.get_ticks_usec()
+            var ops: int = _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
+            var elapsed := Time.get_ticks_usec() - started
+            _geo7_profile_frames += 1
+            _geo7_profile_ops += ops
+            _geo7_profile_max = maxi(_geo7_profile_max, elapsed)
+            if ops == 0:
+                _geo7_profile_idle += 1
+                _geo7_profile_idle_us += elapsed
+            else:
+                _geo7_profile_busy_us += elapsed
+            if _geo7_profile_frames == 120:
+                print("GEO7_PROFILE frames=120 idle=", _geo7_profile_idle, " ops=", _geo7_profile_ops, " idle_us=", _geo7_profile_idle_us, " busy_us=", _geo7_profile_busy_us, " max_us=", _geo7_profile_max)
+                _geo7_profile_frames = 0
+                _geo7_profile_ops = 0
+                _geo7_profile_idle = 0
+                _geo7_profile_idle_us = 0
+                _geo7_profile_busy_us = 0
+                _geo7_profile_max = 0
+        else:
+            _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
