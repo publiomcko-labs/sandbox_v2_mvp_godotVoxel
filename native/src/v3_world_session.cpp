@@ -1,5 +1,6 @@
 #include "content_registry/fluid_binding.hpp"
 #include "v3_world_session.hpp"
+#include "clean_hydraulics/scout_session.hpp"
 #include "world_bootstrap.hpp"
 #include <godot_cpp/classes/voxel_lod_terrain.hpp>
 #include <godot_cpp/classes/voxel_stream.hpp>
@@ -108,6 +109,7 @@ struct V3WorldSession::State {
     ct::Json caves;
     std::unique_ptr<sc::WorldCore<>> core;
     uint64_t bound_world=0;
+    std::unique_ptr<sandbox::clean_hydraulics::ScoutSession> hydraulics;
 };
 V3WorldSession::V3WorldSession()=default;
 V3WorldSession::~V3WorldSession()=default;
@@ -125,6 +127,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_fluid_properties","id"), &V3WorldSession::get_fluid_properties);
     ClassDB::bind_method(D_METHOD("get_content_ids"), &V3WorldSession::get_content_ids);
     ClassDB::bind_method(D_METHOD("get_record_json","id"), &V3WorldSession::get_record_json);
+    ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
+    ClassDB::bind_method(D_METHOD("observe_scout_session","generation"), &V3WorldSession::observe_scout_session);
     ClassDB::bind_method(D_METHOD("get_state"), &V3WorldSession::get_state);
     ClassDB::bind_method(D_METHOD("submit","world","command","center","add","radius"), &V3WorldSession::submit);
     ClassDB::bind_method(D_METHOD("peek_terrain_event"), &V3WorldSession::peek_terrain_event);
@@ -177,6 +181,7 @@ bool V3WorldSession::open_impl(const String &first_party,const String &external,
                     c.pending_ns<=limit && next->store.header().generation<limit,
                     "checkpoint exceeds signed Godot API range");
         next->core=std::make_unique<sc::WorldCore<>>(next->adapter,c);
+        next->hydraulics=std::make_unique<sandbox::clean_hydraulics::ScoutSession>(next->core->revision());
         state_=std::move(next);
         last_error_=String();
         return true;
@@ -238,6 +243,20 @@ String V3WorldSession::get_record_json(const String &id) const {
     const auto &r=state_->snapshot->records[it->second];
     const auto value=ct::Json{{"id",r.id},{"type",r.type},{"data",r.data}}.dump();
     return String::utf8(value.c_str());
+}
+Dictionary V3WorldSession::get_scout_session_state() const {
+    Dictionary d;
+    if(!state_||!state_->hydraulics)return d;
+    const auto& h=*state_->hydraulics;
+    d["revision"]=static_cast<int64_t>(h.revision());
+    d["accounts"]=static_cast<int64_t>(h.ledger().accounts());
+    d["close_ready"]=h.close_ready();
+    d["authorized"]=false;
+    return d;
+}
+bool V3WorldSession::observe_scout_session(int64_t generation){
+    if(!state_||!state_->store.is_open()||!state_->bound_world||generation<0)return false;
+    return state_->hydraulics->observe(state_->core->revision(),static_cast<uint64_t>(generation));
 }
 Dictionary V3WorldSession::get_state() const {
     Dictionary d;
@@ -311,6 +330,8 @@ int64_t V3WorldSession::advance_ticks(int64_t elapsed_ns,int64_t budget) {
 bool V3WorldSession::finish(bool terrain_saved,bool rocks_saved) {
     try {
         ct::require(state_ && state_->bound_world,"unbound session");
+        state_->hydraulics->begin_close();
+        ct::require(state_->hydraulics->close_ready(),"scout cleanup pending");
         state_->store.finish(state_->core->checkpoint(),terrain_saved,rocks_saved);
         last_error_=String();
         return true;
