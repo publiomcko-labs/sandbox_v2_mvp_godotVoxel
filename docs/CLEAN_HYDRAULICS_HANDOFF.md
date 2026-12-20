@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.2C.2A — lease do job
+R4C.2C.1 PASS reportado após pull. Integra advance_owned e drain_owned, mantém reserva ativa até retirada de raízes, bloqueia novo job durante cleanup, teste UNKNOWN e release falho. Focal pendente. Contrato exige drain antes de destruir sessão; ainda falta tornar fechamento obrigatório no binding real, proteger mistura de caminhos legado/owned, leases de scan/admissão e memória de identidade. R4C.2C.2B fecha contratos restantes antes de R5. Sem massa.
+
 ## SCOUT-5B5 R4C.2C.1 — contrato de lease GEO7
 R4C.2B três focais PASS reportados. Novo ScoutGeoLease registra antes de ler inclusive UNKNOWN, deduplica raízes, limita 32768, bloqueia leitura após retirement, drena incrementalmente e preserva registro se release falhar. Focal sintético pendente. Lease exige proprietário externo que mantenha objeto até drained; ainda não ligado ao orquestrador, não é RAII de callbacks externos. R4C.2C.2 deve ligar ciclo de vida e orçamento incluindo identidade; R5 consumidor real. Sem massa.
 
