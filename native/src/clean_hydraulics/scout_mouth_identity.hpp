@@ -28,6 +28,19 @@ public:
         const auto id=next_+1;
         ids_.emplace(key,id);next_=id;return id;
     }
+    // Explicit retirement only: caller must retire all references first.
+    // Preserve the monotonic ID counter even when reclaiming storage.
+    void retire_all(){ids_.clear();}
+    template<class Current> std::size_t retire_stale(Current&& current,std::size_t limit){
+        std::size_t removed=0,visited=0;
+        for(auto it=ids_.begin();it!=ids_.end()&&visited<limit;){
+            ++visited;
+            if(!current(std::get<0>(it->first),std::get<1>(it->first),std::get<2>(it->first))){
+                it=ids_.erase(it);++removed;
+            }else ++it;
+        }
+        return removed;
+    }
     std::size_t size()const{return ids_.size();}
 };
 }
