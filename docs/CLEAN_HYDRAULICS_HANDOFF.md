@@ -1,3 +1,6 @@
+## GEO7 E9.4 focal closure (owner reported)
+MSVC 62/62 PASS evidence 20261220_132649_084; incremental extension build PASS; E8 and DOM lease PASS; ScoutObserver focal PASS after fixture correction e5ca9d25 (first controller operation initializes segment, no read required). Native adapter 5227a0ec, owned read 79a387b7, bridge 3192524a/e6099fd7/344daa54, runtime 72248c00. Raw receipts not independently authenticated. E9.5 must validate real runtime requests, shared budget, cleanup, stale rejection and no ledger authority. Single sessions, cooperative timing, permanent fault cleanup and native retirement cost remain limitations. SCOUT remains paused pending integrated qualification.
+
 ## GEO7-E9 DOM dependency groundwork
 Owner reports focal PASS 10908f75. Gate rebinding protection 9122a9a4; owned index d8e50f29; DOM generation check f8c87dea; runtime API e1bf079b; lease a76c671e; shared budget scheduling b376f5a0. This certifies synthetic lease only; native observer lifecycle not connected to lease, permanent fault cleanup and legacy reference isolation pending. Do not claim operational DOM or SCOUT integration. Next: isolate legacy refs and connect DOM observer lifecycle before SCOUT.
 
