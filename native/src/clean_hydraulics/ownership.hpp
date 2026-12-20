@@ -14,6 +14,8 @@ class DomainOwnership {
     std::uint64_t revision_;
     std::size_t limit_;
     bool stale_=false;
+    std::map<Key,Id> staged_;
+    Id staging_owner_=0;
     static bool overlap(const Key& a,const Key& b){
         for(int i=0;i<3;++i)if(a.first[i]+a.second<=b.first[i]||b.first[i]+b.second<=a.first[i])return false;
         return true;
@@ -23,9 +25,37 @@ public:
         if(!limit||limit>262144)throw std::invalid_argument("ownership limit");
     }
     bool valid(std::uint64_t current){if(current!=revision_)stale_=true;return !stale_;}
+    void cancel_claim(){staged_.clear();staging_owner_=0;}
+    bool begin_claim(Id owner,std::size_t count,std::uint64_t current){
+        if(!valid(current)||staging_owner_||!owner||!count||count>limit_-cells_.size())return false;
+        staging_owner_=owner;return true;
+    }
+    ClaimState stage_cell(const CellKey& k,std::uint64_t current){
+        if(!valid(current))return ClaimState::Stale;
+        if(!staging_owner_)return ClaimState::Invalid;
+        if(staged_.size()>=limit_-cells_.size())return ClaimState::ResourceLimit;
+        Key key;
+        try{key={global_lo(k),edge(k)};}catch(const std::invalid_argument&){return ClaimState::Invalid;}
+        const auto conflict=[&](const auto& index){
+            for(int l=0;l<=k.level;++l){
+                auto p=k;p.level=l;const int n=16>>l;
+                for(auto& v:p.offset)v=(v/n)*n;
+                if(index.count({global_lo(p),n}))return true;
+            }
+            for(auto it=index.lower_bound({key.first,0});it!=index.end()&&it->first.first[0]<key.first[0]+key.second;++it)
+                if(overlap(key,it->first))return true;
+            return false;
+        };
+        if(conflict(cells_)||conflict(staged_))return ClaimState::Conflict;
+        staged_.emplace(key,staging_owner_);return ClaimState::Accepted;
+    }
+    bool commit_claim(std::uint64_t current){
+        if(!valid(current)||!staging_owner_||staged_.empty())return false;
+        cells_.merge(staged_);staging_owner_=0;return true;
+    }
     ClaimState claim(Id owner,const std::vector<CellKey>& leaves,std::uint64_t current){
         if(!valid(current))return ClaimState::Stale;
-        if(!owner||leaves.empty())return ClaimState::Invalid;
+        if(staging_owner_||!owner||leaves.empty())return ClaimState::Invalid;
         if(leaves.size()>limit_-cells_.size())return ClaimState::ResourceLimit;
         std::map<Key,Id> staged;
         for(const auto& k:leaves){
