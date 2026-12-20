@@ -44,8 +44,9 @@ public:
     // Structural gate only: small publications, live proof revalidation,
     // no stock creation. Large publication requires incremental staging.
     template<class Provider,class Current>
-    ClaimState publish_probe(std::uint64_t id,const IncrementalProbe& probe,
+    ClaimState publish_probe(std::uint64_t& id,const IncrementalProbe& probe,
         std::uint64_t revision,std::uint64_t generation,Provider&& get,Current&& current){
+        id=0;
         if(!generation||current()!=generation||!observe(revision,generation))return ClaimState::Stale;
         std::vector<CellKey> cells;
         std::map<DependencyRoot,FieldCell> reads;
@@ -55,8 +56,11 @@ public:
             auto field=get(root);
             return current()==generation?field:FieldCell{};
         };
-        const auto result=dom_->publish(id,cells,reads,checked,revision);
+        const auto allocated=allocate_domain();
+        if(!allocated)return ClaimState::ResourceLimit;
+        const auto result=dom_->publish(allocated,cells,reads,checked,revision);
         if(current()!=generation){observe(revision,current());return ClaimState::Stale;}
+        if(result==ClaimState::Accepted)id=allocated;
         return result;
     }
     // Explicit external input, never invoked by scout observation.
