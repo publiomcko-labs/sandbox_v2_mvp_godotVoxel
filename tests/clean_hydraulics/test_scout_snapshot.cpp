@@ -24,6 +24,15 @@ int main(){
     CHECK(ledger.output({9,2,LedgerOwner::Stock},1)==LedgerResult::Accepted);
     CHECK(snapshot.sync(7)>epoch&&snapshot.destination(job,7).id==0);
     CHECK(snapshot.advance(job,get,{},7)==ScoutWork::Complete&&job.state()==ScoutControllerState::Stale);
+    CHECK(snapshot.observe_geometry(7,42));
+    const auto bound=snapshot.sync(7);
+    CHECK(bound>epoch&&snapshot.observe_geometry(7,42)&&snapshot.sync(7)==bound);
+    CHECK(!snapshot.observe_geometry(7,0)&&snapshot.sync(7)==0);
+    CHECK(!snapshot.observe_geometry(7,0)&&snapshot.destination(job,7).id==0);
+    CHECK(snapshot.observe_geometry(7,42)&&snapshot.sync(7)>bound);
+    const auto recovered=snapshot.sync(7);
+    CHECK(snapshot.observe_geometry(7,43)&&snapshot.sync(7)>recovered);
+    CHECK(!snapshot.observe_geometry(6,44));
     const auto next=snapshot.sync(7);dom.suspend(2,7);
     CHECK(snapshot.sync(7)>next);
     CHECK(snapshot.sync(8)==0);
