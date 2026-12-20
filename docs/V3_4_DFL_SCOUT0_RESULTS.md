@@ -243,3 +243,20 @@ O RPL antigo **não é fonte da verdade**: tem problemas de nível, busca de boc
 Critérios próprios do gêmeo daqui em diante: ledger exato; nível da fonte converge para o ponto em que a lei da boca iguala a entrada (sem excesso crescendo indefinidamente); sem oscilação; receptor coerente com a geometria do terreno; custo por passo limitado.
 
 Mudança: `GraphParams::channel_cap_enabled` (padrão `true`, testes antigos intactos); o gêmeo usa `false`, então a taxa vem só da lei de vertedouro da boca. Testes locais SCOUT0/1/2 passam (-Werror). Execução na runner pendente.
+
+## SCOUT2 etapa 4b: bacia 99 e extrapolação de 300 s do gêmeo — run 50626690334
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`. Sombra apenas; o RPL não é referência (ver "Correção de critério").
+
+Método: o gêmeo B segue além do fim da fixture (rev7 a partir de 255 s; rev37 a partir de 275 s), alimentando cada cabeceira com a vazão média dos últimos 30 s (rev7: bacia 52 ≈ 400,7 L/s; rev37: bacia 43 ≈ 400 L/s, bacia 99 ≈ 0,25 L/s). Ledger exato em todas as linhas (17 rev7, 16 rev37). Fixtures: rev7 PASS; rev37 mantém o portão conhecido `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado).
+
+Resultados:
+1. **Convergência com saída livre.** Enquanto o receptor está abaixo da soleira (≈0,16 m), a fonte converge: rev37 bacia 43 estaciona em y=0,616 m com excesso ≈2 108 L e entrega ≈400 L/s entre 60 e 120 s; rev7 bacia 52 fica em 0,58–0,66 m até ~60 s.
+2. **Submersão.** Quando o nível do receptor passa da soleira (rev7 ~80–100 s; rev37 ~120–140 s), o carga efetiva passa a ser a diferença de níveis, a taxa cai para ≈200 L/s e a fonte volta a subir linearmente (~20 mm/s) junto com o receptor. Os dois sobem em bloco, com diferença quase constante (≈0,49 m na rev37).
+3. **Causa da subida ilimitada:** o receptor do gêmeo é um tanque fechado (sem bocas próprias e sem extensão do reservatório — `PENDING_EXTENSION` só acumula `excess` com área de topo fixa). Com entrada de 400 L/s e nenhuma saída, o sistema enche; isso é limite do modelo de teste, não evidência contra a lei de vertedouro.
+4. **Bacia 99:** não drena até a soleira; drena até igualar o nível do receptor (98): estabiliza em y≈−1,84 m, 17,3 mil L, com a taxa líquida ≈0 (vasos comunicantes), recebendo ≈0,25 L/s. Isso corrige a explicação anterior ("esvazia até a soleira").
+5. Custo: passo do gêmeo ≤ 8,5 ms (etapa 4), extrapolação sem erros.
+
+Limites: duas fixtures; vazão de entrada extrapolada como constante; receptor sem saída; submersão usa só a diferença de níveis (sem perda de energia); sem extensão automática de bacia.
+
+Próximo passo sugerido (decisão humana): dar ao receptor uma saída/extensão real (ou sink) para testar o estado estacionário completo da cadeia fonte→receptor→saída.
