@@ -58,6 +58,23 @@ public:
         if(current()!=generation){observe(revision,current());return ClaimState::Stale;}
         return result;
     }
+    // Explicit external input, never invoked by scout observation.
+    template<class FluidLookup>
+    LedgerResult admit_stock(std::uint64_t owner,std::uint64_t material,std::int64_t volume,
+        FluidLookup&& fluid){
+        if(closing_||!generation_||volume<=0||!material||!owner)return LedgerResult::Invalid;
+        const auto properties=fluid(material);
+        const auto token=dom_->token(owner);
+        if(!properties||!properties->valid()||!token||ledger_.has_other_stock(owner,material))
+            return LedgerResult::Invalid;
+        const auto balance=ledger_.balance({material,owner,LedgerOwner::Stock});
+        if(volume>std::numeric_limits<std::int64_t>::max()-balance)return LedgerResult::Overflow;
+        const auto level=dom_->level_for_volume(owner,*token,balance+volume);
+        if(!level)return LedgerResult::Invalid;
+        const auto capacity=dom_->capacity(owner,*token,level->height);
+        if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
+        return ledger_.input({material,owner,LedgerOwner::Stock},volume);
+    }
     void begin_close(){closing_=true;scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
 };
