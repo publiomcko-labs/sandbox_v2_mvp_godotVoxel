@@ -106,6 +106,31 @@ int main(){
         CHECK(!bounded.observe(7,0));
         CHECK(budget.metrics().active==0&&budget.metrics().bytes==0);
     }
+    {
+        ScoutOrchestrator owned(dom,ledger,7);
+        CHECK(owned.observe(7,generation));
+        CHECK(owned.begin_mouth_scan(1,envelope));
+        CHECK(owned.advance_scan(get,4096)==BoundaryState::Pending);
+        CHECK(owned.advance_scan(get,4096)==BoundaryState::Complete);
+        std::size_t i=0;
+        for(;i<6;++i)if(owned.submit(i,5,1,{},get,fluid)==ScoutSubmit::Accepted)break;
+        CHECK(i<6);
+        std::size_t retained=0,released=0;
+        auto capture=[&](const DependencyRoot& r){
+            return ScoutGeoCapture{r,7,false,{},generation};
+        };
+        auto retain=[&](std::uint64_t owner,const DependencyRoot&,std::uint64_t gen){
+            ++retained;return owner==77&&gen==generation;
+        };
+        for(int n=0;n<100&&owned.pending();++n)owned.advance_owned(capture,current,retain,sinks,7,77);
+        CHECK(retained>0&&owned.cleanup_pending());
+        CHECK(!owned.advance_owned(capture,current,retain,sinks,7,77));
+        CHECK(owned.drain_owned([](std::uint64_t,const DependencyRoot&){return false;},1)==0);
+        CHECK(owned.cleanup_pending());
+        auto release=[&](std::uint64_t owner,const DependencyRoot&){++released;return owner==77;};
+        while(owned.cleanup_pending())CHECK(owned.drain_owned(release,1)==1);
+        CHECK(released==retained);
+    }
     CHECK(!session.observe(8,generation));
     CHECK(!session.begin_mouth_scan(1,envelope));
     std::cout<<"SCOUT_ORCHESTRATOR PASS"<<std::endl;
