@@ -1,3 +1,9 @@
+## R5.1–R5.3 — structural stabilization (2026-12-20)
+
+Owner-reported PASS at source 282e95ce: initial Core 18/19, orchestrator line 66 recovered by preserving DOM generation independently of GEO7 availability generation (e0cd7c86). Recovery Core 4/4, incremental Native build successful, existing Godot checks 3/3. Consolidated coverage 19 distinct Core cases and 3 Godot cases. Evidence: worlds/scout_certifications/20261220_180953_727. Raw receipts not independently authenticated.
+
+This is structural stabilization, not integrated operational certification. Next gate: exercise the persistent V3WorldSession through real GEO7 capture, incremental DOM publication, pinned fluid stock admission, owned mouth scan, zero-mass scout and dependency retirement/close. Verify no mass mutation from scout and fail-closed invalidation. Do not claim R5.1–R5.3 complete until this gate passes. Preserve R5.4–R5.5 event/budget scheduling and R5.6 functional closure as subsequent work. No LINKS or transport authority.
+
 ## R5 entrega estrutural — fundação parcial
 Inspeção confirmou DOM runtime apenas observacional GDScript, sem publicação persistente; LEDGER sem produtor de estoque ativo. Criado ScoutSession dono de DOM/LEDGER/budget/orchestrator, integrado à State de V3WorldSession, revisão monotônica e gate finish. Sem estoque fictício. Binding diagnóstico e observe explícito. Ainda falta ponte de publicação certificada DOM, admissão de estoque autorizada e conexão de fluid lookup ao submit real; não declarar R5.1–3 concluída. Focal scout_session e build incremental pendentes. Preservado observador anterior.
 
