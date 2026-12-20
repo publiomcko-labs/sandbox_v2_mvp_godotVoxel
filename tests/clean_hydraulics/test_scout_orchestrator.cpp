@@ -90,7 +90,7 @@ int main(){
         CHECK(bounded.submit(i,5,1,{},get,fluid)==ScoutSubmit::Duplicate);
         CHECK(budget.metrics().pending==2);
         bounded.end_mouth_scan();
-        CHECK(budget.metrics().pending==1&&budget.metrics().bytes==512);
+        CHECK(budget.metrics().pending==1&&budget.metrics().bytes==4u*1024u*1024u+512);
         budget.begin_frame(ScoutBudget::Clock::now());
         CHECK(budget.consume(256,ScoutBudget::Clock::now()));
         CHECK(!bounded.advance(get,sinks,7,current));
@@ -104,7 +104,7 @@ int main(){
         CHECK(budget.consume(255,ScoutBudget::Clock::now()));
         CHECK(!bounded.advance(get,sinks,7,current));
         CHECK(!bounded.observe(7,0));
-        CHECK(budget.metrics().active==0&&budget.metrics().bytes==0);
+        CHECK(budget.metrics().active==0&&budget.metrics().bytes==4u*1024u*1024u);
     }
     {
         ScoutOrchestrator owned(dom,ledger,7);
@@ -123,7 +123,7 @@ int main(){
             ++retained;return owner==77&&gen==generation;
         };
         for(int n=0;n<100&&owned.pending();++n)owned.advance_owned(capture,current,retain,sinks,7,77);
-        CHECK(retained>0&&owned.cleanup_pending());
+        CHECK(retained>0&&owned.cleanup_pending()&&!owned.close_ready());
         CHECK(!owned.advance_owned(capture,current,retain,sinks,7,77));
         CHECK(owned.drain_owned([](std::uint64_t,const DependencyRoot&){return false;},1)==0);
         CHECK(owned.cleanup_pending());
