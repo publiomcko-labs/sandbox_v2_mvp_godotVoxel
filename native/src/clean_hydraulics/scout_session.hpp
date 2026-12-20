@@ -15,6 +15,7 @@ class ScoutSession {
     std::uint64_t next_domain_=1;
     bool transitioning_=false;
     std::uint64_t staged_id_=0;
+    std::shared_ptr<const IncrementalProbe> export_probe_;
     std::unique_ptr<IncrementalProbe::Export> export_;
     void build(){
         dom_=std::make_unique<DomainPublication>(revision_);
@@ -32,7 +33,7 @@ public:
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(revision!=revision_||generation!=generation_||transitioning_){
-            transitioning_=true;staged_id_=0;export_.reset();dom_->cancel_publication();
+            transitioning_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();
             scout_->begin_close();
             if(!scout_->close_ready())return false;
             scout_.reset();dom_.reset();revision_=revision;build();generation_=generation;transitioning_=false;
@@ -65,12 +66,13 @@ public:
         if(result==ClaimState::Accepted)id=allocated;
         return result;
     }
-    ClaimState begin_probe_publication(const IncrementalProbe& probe,std::uint64_t revision,std::uint64_t generation){
+    ClaimState begin_probe_publication(std::shared_ptr<const IncrementalProbe> probe,std::uint64_t revision,std::uint64_t generation){
         if(!observe(revision,generation))return ClaimState::Stale;
-        if(staged_id_)return ClaimState::Invalid;
+        if(staged_id_||!probe)return ClaimState::Invalid;
         const auto id=allocate_domain();
         if(!id)return ClaimState::ResourceLimit;
-        export_=std::make_unique<IncrementalProbe::Export>(probe);
+        export_probe_=std::move(probe);
+        export_=std::make_unique<IncrementalProbe::Export>(*export_probe_);
         staged_id_=id;
         return ClaimState::Accepted;
     }
@@ -84,9 +86,9 @@ public:
         if(export_){
             const auto status=export_->advance(revision_,limit);
             if(status==DependencyState::Pending)return status;
-            if(status!=DependencyState::Ready){export_.reset();staged_id_=0;return status;}
+            if(status!=DependencyState::Ready){export_.reset();export_probe_.reset();staged_id_=0;return status;}
             const auto claim=dom_->begin_publication(staged_id_,std::move(export_->cells),std::move(export_->reads),revision_);
-            export_.reset();
+            export_.reset();export_probe_.reset();
             if(claim!=ClaimState::Accepted){staged_id_=0;return DependencyState::Changed;}
             return DependencyState::Pending;
         }
@@ -121,7 +123,7 @@ public:
         if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
         return ledger_.input_once(command,account,volume);
     }
-    void begin_close(){closing_=true;staged_id_=0;export_.reset();dom_->cancel_publication();scout_->begin_close();}
+    void begin_close(){closing_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
 };
 }
