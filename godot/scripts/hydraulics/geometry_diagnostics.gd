@@ -371,6 +371,9 @@ func benchmark_array(origin: Vector3) -> void:
 
 var _streaming_baseline: Dictionary = {}
 
+var _geo6b2_control_batch := PackedFloat32Array()
+var _geo6b2_control_grid := PackedFloat32Array()
+
 func certify_field_invalidation(origin: Vector3) -> void:
     certification_status = "FAIL"
 
@@ -415,6 +418,8 @@ func certify_field_invalidation(origin: Vector3) -> void:
                 print("HYD_GEO6B2_FAIL invalid grid control")
                 return
 
+        _geo6b2_control_batch = control.duplicate()
+        _geo6b2_control_grid = grid_control.duplicate()
         _test_field = field
         _test_unloaded = false
         certification_status = "CAPTURED"
@@ -476,13 +481,24 @@ func certify_field_invalidation(origin: Vector3) -> void:
         fresh, grid_size, grid_origin, Vector3.ONE
     )
 
+    var geo7: bool = OS.get_environment("HYD_GEO7") == "1"
     var consistent: bool = (
         fresh["available"]
-        and batch.size() == 2
-        and grid.size() == 8
-        and batch == fresh_batch
-        and grid == fresh_grid
+        and fresh_batch.size() == 2
+        and fresh_grid.size() == 8
+        and fresh["bytes"] == _test_field["bytes"]
+        and fresh_batch == _geo6b2_control_batch
+        and fresh_grid == _geo6b2_control_grid
     )
+    if geo7 and _test_unloaded:
+        consistent = consistent and rejected and int(fresh["generation"]) > int(_test_field["generation"])
+    else:
+        consistent = consistent and batch == fresh_batch and grid == fresh_grid
+    print("HYD_GEO6B2_GENERATION geo7=", geo7,
+        " old=", _test_field.get("generation", -1),
+        " fresh=", fresh.get("generation", -1),
+        " rejected=", rejected,
+        " bytes_equal=", fresh["bytes"] == _test_field["bytes"])
 
     var phase := "RECOVERY" if _test_unloaded else "STABLE"
 
