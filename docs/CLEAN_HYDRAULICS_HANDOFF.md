@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4B — reservas pendentes
+R4A três focais PASS reportados. R4B reserva scan 8MiB estimados, fila 512B por request e retry via ScoutBudget existente; namespace exclusivo de 514 IDs a partir da reserva base, liberar em ativação, invalidação e destruição. Focal ampliado pendente. Transferência retry->fila exige capacidade temporária adicional, fail closed; identidade e alocação real não contabilizadas, scan ainda não consome orçamento temporal compartilhado. R4C deve tratar esses limites e leases GEO7; sem massa.
+
 ## SCOUT-5B5 R4A — orçamento ativo
 R3 três focais PASS reportados. R4A integra ScoutBudget opcional externo ao orquestrador, reserva ativa de 8MiB estimados, operação por chamada, retenção até consumo e liberação em cancelamento/destruição. Focal saturação compartilhada e release pendente. R4 subdividida: B reservas pendentes/retry/scan e C leases GEO7 e integração de orçamento temporal; estimativa não é medição de heap, caminho legado sintético permanece. R5 binding real posterior. Sem massa.
 
