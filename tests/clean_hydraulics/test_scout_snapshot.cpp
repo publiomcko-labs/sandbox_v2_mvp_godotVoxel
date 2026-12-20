@@ -33,6 +33,15 @@ int main(){
     const auto recovered=snapshot.sync(7);
     CHECK(snapshot.observe_geometry(7,43)&&snapshot.sync(7)>recovered);
     CHECK(!snapshot.observe_geometry(6,44));
+    ScoutJob interrupted(r);
+    int samples=0;
+    auto gate=[&]()->std::uint64_t{return ++samples==1?43:0;};
+    CHECK(snapshot.advance_observed(interrupted,get,{},7,gate)==ScoutWork::Complete);
+    CHECK(interrupted.state()==ScoutControllerState::Stale&&snapshot.sync(7)==0);
+    CHECK(snapshot.observe_geometry(7,43));
+    auto ready=[]()->std::uint64_t{return 43;};
+    CHECK(snapshot.advance_observed(interrupted,get,{},7,ready)==ScoutWork::Complete);
+    CHECK(interrupted.state()==ScoutControllerState::Stale);
     const auto next=snapshot.sync(7);dom.suspend(2,7);
     CHECK(snapshot.sync(7)>next);
     CHECK(snapshot.sync(8)==0);
