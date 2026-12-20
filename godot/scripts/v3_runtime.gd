@@ -199,6 +199,8 @@ func _geo7_session_worker(ops: int, us: int) -> int:
         _session_scan_ready = false
         _session_job_pending = false
     if _session_retiring:
+        if not closing:
+            session.observe_scout_session(0)
         var retired := session.drain_scout_session(geo7_unregister_owned_dependency, 1, closing)
         if retired.get("ready", false):
             _session_scan_owner = 0
@@ -556,7 +558,7 @@ func _process(_delta: float) -> void:
         else:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
-    if _scout_publication_live and not geo7_dom_dependencies_ready():
+    if _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
         session.observe_scout_session(0)
         _scout_publication_live = false
     if _geo7_enabled and not _dom_dependency_lease.idle():
@@ -565,7 +567,7 @@ func _process(_delta: float) -> void:
         _geometry_frame_budget.advance(_geo7_dom_worker, 256)
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
-    if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring):
+    if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
         _geometry_frame_budget.advance(_geo7_session_worker, 1)
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
