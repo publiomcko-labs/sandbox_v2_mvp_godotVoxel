@@ -23,5 +23,12 @@ int main(){
     ScoutJob unknown(r);auto missing=[](const DependencyRoot&){return FieldCell{};};
     for(int i=0;i<1000&&unknown.state()==ScoutControllerState::Running;++i)unknown.advance(missing,7,1);
     CHECK(unknown.state()==ScoutControllerState::PendingUnknown&&!unknown.sealed()&&unknown.steps()==0);
+    ScoutJob retired(r);
+    std::size_t reads=0;
+    auto tracked=[&](const DependencyRoot&){++reads;FieldCell f;f.available=true;f.revision=7;f.corners.fill(1);return f;};
+    CHECK(retired.advance(tracked,7,2)==ScoutWork::Complete);
+    CHECK(retired.state()==ScoutControllerState::Stale&&!retired.sealed());
+    CHECK(retired.advance(tracked,7,1)==ScoutWork::Complete);
+    CHECK(retired.state()==ScoutControllerState::Stale&&!retired.sealed()&&reads==0);
     std::cout<<"SCOUT5A_JOB PASS"<<std::endl;
 }
