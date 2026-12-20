@@ -1,3 +1,6 @@
+## SCOUT-5B5 R2 — dispatch cooperativo
+R1 focal PASS reportado. R2 acbcefc1 adiciona job único, avanço observacional por operação, revalidação incremental antes de expor destino, consumo único e descarte por epoch/gate. UNKNOWN na revalidação encerra tentativa sem polling; retry/eventos R3. Ainda sem leases externos, orçamento global ou binding real; nenhuma autoridade de massa. Focal ampliado test_scout_orchestrator e regressões snapshot/job_destination pendentes. Não requer DLL nesta rodada.
+
 ## SCOUT-5B5 R1 — fundação de admissão
 5B4 R5 PASS 78 Core + 3 Godot reportado pelo proprietário; recibos brutos não autenticados. R1 ScoutOrchestrator possui identidade, scan e fila; referencia DOM/LEDGER e snapshot, exige geração GEO7 válida, propriedades fluidas válidas via lookup e boca certificada. Invalida fila e scan em mudança de epoch. Focal test_scout_orchestrator pendente. Ainda não há dispatch, leases, binding real ou orçamento global; fila não executa jobs. Próximos R2 dispatch e lifecycle, R3 eventos/retry, R4 orçamento e leases compartilhados, R5 binding de sessão/runtime, R6 certificação. Sem LINKS ou massa.
 
