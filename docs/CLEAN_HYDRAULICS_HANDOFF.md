@@ -1,3 +1,11 @@
+## R5 — protocolo operacional congelado
+
+A: produtores GEO7 real, DOM incremental e LEDGER: publicação válida, capacidade, identidade, fluidos pinned, admissão idempotente, rejeição de desconhecido/obsoleto. B: ciclo scout real, boca, lançamento, destino, invalidação, drain, massa invariável. C (R5.4–5.5): eventos, orçamento compartilhado, progresso sem starvation, ausência de polling ocioso, cancelamento e fechamento. D (R5.6): fechamento integrado positivo/negativo/concorrente e regressões afetadas.
+
+Por bloco: congelar matriz antes de implementar; entregar código, testes e script juntos; revisão estática; uma validação local consolidada; máximo duas rodadas de recuperação focal. Após duas falhas, interromper para diagnóstico causal e revisão do plano. Não ampliar escopo durante recuperação. Reutilizar evidências não afetadas. Não avançar com bloqueadores. Registrar resultados reais, distinguir relato do proprietário de autenticação independente. LINKS, transporte, redistribuição, renderização e benchmarks extensivos excluídos.
+
+Bloco A matriz obrigatória: A1 captura GEO7 real e geração válida; A2 publicação incremental com token invisível até Ready e capacidade comparada ao produtor; A3 fluido pinned válido e estoque aceito dentro da capacidade; A4 repetição idempotente e conflito de comando; A5 rejeição de fluido inválido, excesso e mistura; A6 invalidação por revisão/geração, sem nova admissão em token antigo, conservação do estoque existente; A7 drain e fechamento sem dependências residuais. Teste integrado Godot obrigatório; focais sintéticos não substituem A1–A7. Estado: planejamento congelado, implementação/teste integrado pendentes.
+
 ## R5.1–R5.3 — structural stabilization (2026-12-20)
 
 Owner-reported PASS at source 282e95ce: initial Core 18/19, orchestrator line 66 recovered by preserving DOM generation independently of GEO7 availability generation (e0cd7c86). Recovery Core 4/4, incremental Native build successful, existing Godot checks 3/3. Consolidated coverage 19 distinct Core cases and 3 Godot cases. Evidence: worlds/scout_certifications/20261220_180953_727. Raw receipts not independently authenticated.
