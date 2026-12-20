@@ -8,12 +8,12 @@
 namespace godot {
 class DomainSnapshotProbe : public RefCounted {
     GDCLASS(DomainSnapshotProbe, RefCounted)
-    std::unique_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
+    std::shared_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
     bool draining_ = false;
 protected:
     static void _bind_methods();
 public:
-    const sandbox::clean_hydraulics::IncrementalProbe* publication_probe() const { return session_.get(); }
+    std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> publication_probe() const { return session_; }
     Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks);
     Dictionary step_session(int64_t revision, bool available, int64_t budget, int64_t time_us);
     void cancel_session();
