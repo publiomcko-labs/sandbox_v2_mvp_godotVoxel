@@ -25,7 +25,7 @@ class ScoutOrchestrator {
     std::uint64_t active_reservation_=0;
     bool reserved_=false,scan_reserved_=false,identity_reserved_=false;
     bool owned_call_=false;
-    std::uint64_t lease_owner_=0;
+    std::uint64_t lease_owner_=0,scan_owner_=0;
     bool charge(std::size_t ops){return !budget_||budget_->consume(ops,ScoutBudget::Clock::now());}
     std::map<std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>,std::uint64_t> pending_reservations_;
     static auto key(const ScoutRequest& r){return std::make_tuple(r.source,r.mouth,r.material);}
@@ -136,7 +136,7 @@ public:
     template<class Provider,class Generation>
     bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
         std::uint64_t revision,Generation&& current){
-        if(!observe(revision,current())||completed_||(lease_&&!job_)||(lease_owner_&&!owned_call_))return false;
+        if(!observe(revision,current())||completed_||(lease_&&!job_)||((lease_owner_||scan_lease_)&&!owned_call_))return false;
         if(!job_&&!queue_.size())return false;
         if(budget_&&!budget_->consume(1,ScoutBudget::Clock::now()))return false;
         if(!job_){
@@ -180,7 +180,7 @@ public:
     template<class Capture,class Generation,class Retain>
     bool advance_owned(Capture&& capture,Generation&& current,Retain&& retain,
         const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t revision,std::uint64_t owner){
-        if(!observe(revision,current())||completed_||!owner)return false;
+        if(!observe(revision,current())||completed_||!owner||owner==scan_owner_)return false;
         if((!job_&&lease_)||(job_&&lease_owner_!=owner))return false;
         auto get=[&](const DependencyRoot& root){
             if(!lease_){lease_=std::make_unique<ScoutGeoLease>(owner,revision,generation_);lease_owner_=owner;}
@@ -206,10 +206,11 @@ public:
     // until every admitted attempt has retired or been consumed.
     bool begin_owned_scan(std::uint64_t source,Envelope envelope,std::uint64_t owner){
         if(!owner||owner==lease_owner_||!begin_mouth_scan(source,envelope))return false;
-        try{scan_lease_=std::make_unique<ScoutGeoLease>(owner,revision_,generation_);}
+        try{scan_lease_=std::make_unique<ScoutGeoLease>(owner,revision_,generation_);scan_owner_=owner;}
         catch(...){end_mouth_scan();throw;}
         return true;
     }
+private:
     template<class Capture,class Current,class Retain,class Work>
     auto with_owned_scan(Capture&& capture,Current&& current,Retain&& retain,Work&& work){
         auto get=[&](const DependencyRoot& root){
@@ -220,6 +221,27 @@ public:
         try{auto result=work(get);owned_scan_call_=false;return result;}
         catch(...){owned_scan_call_=false;throw;}
     }
+public:
+    template<class Capture,class Current,class Retain>
+    BoundaryState advance_owned_scan(Capture&& capture,Current&& current,Retain&& retain,std::size_t limit){
+        if(!observe(revision_,current())||!scan_lease_||!scan_)return BoundaryState::Stale;
+        const auto result=with_owned_scan(capture,current,retain,[&](auto& get){return advance_scan(get,limit);});
+        return observe(revision_,current())&&scan_?result:BoundaryState::Stale;
+    }
+    template<class Capture,class Current,class Retain,class Fluid>
+    ScoutSubmit submit_owned(std::size_t index,std::uint64_t material,double speed,ScoutParameters params,
+        Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
+        if(!observe(revision_,current())||!scan_lease_||!scan_)return ScoutSubmit::Invalid;
+        const auto result=with_owned_scan(capture,current,retain,[&](auto& get){return submit(index,material,speed,params,get,fluid);});
+        return observe(revision_,current())&&scan_?result:ScoutSubmit::Invalid;
+    }
+    template<class Capture,class Current,class Retain,class Fluid>
+    bool wake_owned(std::size_t index,std::uint64_t material,double speed,ScoutParameters params,
+        Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
+        if(!observe(revision_,current())||!scan_lease_||!scan_)return false;
+        const auto result=with_owned_scan(capture,current,retain,[&](auto& get){return wake(index,material,speed,params,get,fluid);});
+        return observe(revision_,current())&&scan_&&result;
+    }
     template<class Release> std::size_t drain_scan(Release&& release,std::size_t limit){
         if(!scan_lease_||scan_||job_||completed_||queue_.size())return 0;
         scan_lease_->retire();
@@ -228,7 +250,7 @@ public:
             if(!scan_lease_->drain(release,1))break;
             ++count;
         }
-        if(scan_lease_->drained()){scan_lease_.reset();end_mouth_scan();}
+        if(scan_lease_->drained()){scan_lease_.reset();scan_owner_=0;end_mouth_scan();}
         return count;
     }
     void begin_close(){
