@@ -25,6 +25,17 @@ int main(){
     CHECK(level(1)==36&&level(2)==36);
     CHECK(!scout_ledger_level(dom,ledger.ledger(),2,6,7));
     CHECK(ledger.ledger().audit(5).total==500000);
+    Ledger mixed;
+    CHECK(mixed.input({5,1,LedgerOwner::Stock},500000)==LedgerResult::Accepted);
+    CHECK(mixed.input({6,2,LedgerOwner::Stock},100000)==LedgerResult::Accepted);
+    CHECK(scout_ledger_level(dom,mixed,1,5,7)==40);
+    CHECK(mixed.input({6,1,LedgerOwner::Transit},100000)==LedgerResult::Accepted);
+    CHECK(scout_ledger_level(dom,mixed,1,5,7)==40);
+    CHECK(mixed.input({6,1,LedgerOwner::Stock},100000)==LedgerResult::Accepted);
+    CHECK(!scout_ledger_level(dom,mixed,1,5,7)&&!scout_ledger_level(dom,mixed,1,6,7));
+    CHECK(mixed.output({6,1,LedgerOwner::Stock},100000)==LedgerResult::Accepted);
+    CHECK(scout_ledger_level(dom,mixed,1,5,7)==40);
+    CHECK(mixed.audit(6).total==200000);
     dom.suspend(2,7);CHECK(!level(2));
     std::cout<<"SCOUT_LEDGER_LEVEL PASS"<<std::endl;
 }
