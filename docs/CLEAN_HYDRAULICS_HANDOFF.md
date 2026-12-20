@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.2B — identidade e manutenção incremental
+R4C.2A três focais PASS reportados. R4C.2B adiciona retirada explícita sem reciclar IDs, cursor progressivo e manutenção limitada a 256 registros por chamada, cobrada do orçamento, somente sem referências pendentes e usando tokens DOM. GEO7 availability isolada preserva identidade. Revisão diferente limpa registro após retirada dos trabalhos. Focais pendentes. Limites: manutenção exige quiescência, chamada explícita, registro ainda não contabilizado em bytes compartilhados; leases GEO7 e contabilização restante R4C.2C. Sem massa.
+
 ## SCOUT-5B5 R4C.2A — transferência de reserva
 R4C.1 três focais PASS reportados. R4C.2A transfere reserva retry->fila sem duplicar capacidade, mantém espera em saturação, rollback se adoção falhar, request fresco. Focais retry/orchestrator/dispatch_resources pendentes. Identidade e leases GEO7 permanecem R4C.2B/C; sem massa.
 
