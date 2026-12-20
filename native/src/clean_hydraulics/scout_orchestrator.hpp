@@ -3,6 +3,7 @@
 #include "scout_mouth_source.hpp"
 #include "scout_scheduler.hpp"
 #include "fluid_properties.hpp"
+#include "scout_geo_lease.hpp"
 namespace sandbox::clean_hydraulics {
 // Admission foundation: borrow authoritative producers, own identity and queue.
 // No public raw-request submission; only certified mouth scans can enqueue.
@@ -18,6 +19,7 @@ class ScoutOrchestrator {
     std::unique_ptr<ScoutJob> job_;
     std::unique_ptr<ScoutJob> completed_;
     bool validating_=false;
+    std::unique_ptr<ScoutGeoLease> lease_;
     ScoutBudget* budget_=nullptr;
     std::uint64_t active_reservation_=0;
     bool reserved_=false,scan_reserved_=false;
@@ -49,6 +51,8 @@ class ScoutOrchestrator {
         else retry_->park(r,epoch_);
     }
     void release_active(){
+        if(lease_&&!lease_->drained()){lease_->retire();return;}
+        lease_.reset();
         if(reserved_){budget_->release(active_reservation_);reserved_=false;}
     }
     void retire_job(){job_.reset();release_active();}
@@ -124,7 +128,7 @@ public:
     template<class Provider,class Generation>
     bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
         std::uint64_t revision,Generation&& current){
-        if(!observe(revision,current())||completed_)return false;
+        if(!observe(revision,current())||completed_||(lease_&&!job_))return false;
         if(!job_&&!queue_.size())return false;
         if(budget_&&!budget_->consume(1,ScoutBudget::Clock::now()))return false;
         if(!job_){
@@ -163,6 +167,31 @@ public:
         }
         return true;
     }
+    // Runtime owns the unique owner ID and must drain before destroying
+    // this session. No new owned job can start while retirement is pending.
+    template<class Capture,class Generation,class Retain>
+    bool advance_owned(Capture&& capture,Generation&& current,Retain&& retain,
+        const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t revision,std::uint64_t owner){
+        if(!observe(revision,current())||completed_||!owner)return false;
+        if(!job_&&lease_)return false;
+        auto get=[&](const DependencyRoot& root){
+            if(!lease_)lease_=std::make_unique<ScoutGeoLease>(owner,revision,generation_);
+            return lease_->read(capture,current,retain,root);
+        };
+        return advance(get,sinks,revision,current);
+    }
+    template<class Release> std::size_t drain_owned(Release&& release,std::size_t limit){
+        if(!lease_||job_||completed_)return 0;
+        lease_->retire();
+        std::size_t count=0;
+        while(count<std::min<std::size_t>(limit,256)&&!lease_->drained()&&charge(1)){
+            if(!lease_->drain(release,1))break;
+            ++count;
+        }
+        if(lease_->drained())release_active();
+        return count;
+    }
+    bool cleanup_pending()const{return lease_&&!job_&&!completed_;}
     template<class Generation>
     ScoutEncounterResult take_destination(std::uint64_t revision,Generation&& current){
         if(!observe(revision,current())||!completed_)return {};
