@@ -98,6 +98,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 openings.push_back(std::move(in));
             }
             GraphParams gp;
+            gp.channel_cap_enabled = false;  // twin: mouth weir law only, no placeholder cap
             tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, nullptr);
             const BridgeReport br = load_rpl(*tw.graph, basins, openings, true);
             rep.mouths_loaded = br.mouths;

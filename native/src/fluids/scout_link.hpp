@@ -416,6 +416,7 @@ struct GraphParams {
     std::size_t scout_budget_steps = 512;  // per step(), shared by all scouts
     double exit_velocity_coeff = 0.97, min_exit_mps = 0.3;
     double channel_cw = 1.7, channel_depth_m = 0.15;  // placeholder capacity law
+    bool channel_cap_enabled = true;  // false: rate comes only from the mouth law
     double receiver_tol_m = 0.05;
 };
 // Result of the one-time local certification of a new pit: the empty basin and
@@ -642,7 +643,7 @@ private:
         l.state = state;
         l.path = r;
         l.transit_s = r.transit_s;
-        if (std::isfinite(r.min_width_m))
+        if (params_.channel_cap_enabled && std::isfinite(r.min_width_m))
             l.channel_cap_lps = 1000.0 * params_.channel_cw * r.min_width_m *
                                 std::pow(params_.channel_depth_m, 1.5);
         mouth_link_[mouth] = l.id;

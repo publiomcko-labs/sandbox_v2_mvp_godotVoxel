@@ -235,3 +235,11 @@ Resultados:
 - Limites: fixtures únicas; rebuild zera o estado do gêmeo; sem modo substituição real; parâmetros de canal não calibrados.
 
 Próximo passo proposto (precisa de decisão humana): substituir o teto de canal placeholder por um derivado da geometria do caminho (ou removê-lo e deixar só a lei da boca) e repetir o comparativo de níveis.
+
+### Correção de critério (decisão do usuário, 2026-12-20)
+
+O RPL antigo **não é fonte da verdade**: tem problemas de nível, busca de boca, saída de boca e erros de exploração. Portanto "o gêmeo difere do RPL" não é defeito; as comparações acima com níveis do RPL são apenas contexto. O RPL passa a ser usado só como gerador de entrada (litros recebidos nas cabeceiras) e de topologia.
+
+Critérios próprios do gêmeo daqui em diante: ledger exato; nível da fonte converge para o ponto em que a lei da boca iguala a entrada (sem excesso crescendo indefinidamente); sem oscilação; receptor coerente com a geometria do terreno; custo por passo limitado.
+
+Mudança: `GraphParams::channel_cap_enabled` (padrão `true`, testes antigos intactos); o gêmeo usa `false`, então a taxa vem só da lei de vertedouro da boca. Testes locais SCOUT0/1/2 passam (-Werror). Execução na runner pendente.
