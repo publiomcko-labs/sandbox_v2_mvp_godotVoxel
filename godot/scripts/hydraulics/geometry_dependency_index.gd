@@ -4,6 +4,9 @@ const MAX_ROOTS := 32768
 var _block_size := 0
 var _roots: Dictionary = {}
 var _blocks: Dictionary = {}
+const MAX_OWNED_REFS := 65536
+var _owners: Dictionary = {}
+var _owned_refs := 0
 
 func configure(block_size: int) -> bool:
 	if block_size < 2 or not _roots.is_empty():
@@ -57,6 +60,32 @@ func roots_for_block(block: Vector3i) -> Array:
 func all_roots() -> Array:
 	return _roots.keys()
 
+func register_owned_root(owner: int, root: Vector3i) -> bool:
+	if owner <= 0:
+		return false
+	if _owners.has(owner) and _owners[owner].has(root):
+		return true
+	if _owned_refs >= MAX_OWNED_REFS or not register_root(root):
+		return false
+	if not _owners.has(owner):
+		_owners[owner] = {}
+	_owners[owner][root] = true
+	_owned_refs += 1
+	return true
+
+func unregister_owned_root(owner: int, root: Vector3i) -> bool:
+	if not _owners.has(owner) or not _owners[owner].has(root):
+		return false
+	if not unregister_root(root):
+		return false
+	_owners[owner].erase(root)
+	if _owners[owner].is_empty():
+		_owners.erase(owner)
+	_owned_refs -= 1
+	return true
+
 func clear() -> void:
+	_owners.clear()
+	_owned_refs = 0
 	_roots.clear()
 	_blocks.clear()
