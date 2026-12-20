@@ -54,6 +54,24 @@ func geo7_unregister_dependency(root: Vector3i) -> bool:
         return false
     return _geo7_index.unregister_root(root)
 
+var _dom_dependency_lease := preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
+var _dom_next_owner: int = 1
+
+func geo7_begin_dom_dependencies(lo: Vector3i, size: Vector3i) -> bool:
+    if not _geo7_enabled or not _dom_dependency_lease.idle() or _dom_next_owner >= 4611686018427387904:
+        return false
+    var generation := geo7_observation_generation()
+    if not _dom_dependency_lease.begin(self, _dom_next_owner, generation, lo, size):
+        return false
+    _dom_next_owner += 1
+    return true
+
+func geo7_dom_dependencies_ready() -> bool:
+    return _dom_dependency_lease.ready()
+
+func geo7_cancel_dom_dependencies() -> void:
+    _dom_dependency_lease.cancel()
+
 func geo7_register_owned_dependency(owner: int, root: Vector3i, generation: int) -> bool:
     if not _geo7_enabled or generation <= 0 or _geo7_invalidation.capture_generation() != generation:
         return false
@@ -293,6 +311,8 @@ func _process(_delta: float) -> void:
         else:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
+    if _geo7_enabled and not _dom_dependency_lease.idle():
+        _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256)
     _geometry_frame_budget.end_frame()
 
     geometry_benchmark.update(_delta)
