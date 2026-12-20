@@ -1,3 +1,6 @@
+## GEO7-E9 DOM dependency groundwork
+Owner reports focal PASS 10908f75. Gate rebinding protection 9122a9a4; owned index d8e50f29; DOM generation check f8c87dea; runtime API e1bf079b; lease a76c671e; shared budget scheduling b376f5a0. This certifies synthetic lease only; native observer lifecycle not connected to lease, permanent fault cleanup and legacy reference isolation pending. Do not claim operational DOM or SCOUT integration. Next: isolate legacy refs and connect DOM observer lifecycle before SCOUT.
+
 ## GEO7-E8 — 2026-12-20
 
 Owner reports focal PASS ee361822; real E2 PASS evidence 20261220_120154_223, max 1302 us, generation 3427 -> 29771, clean close tick444 backlog0. Shared cooperative budget primitive 831b4eb0 and runtime integration 7eafefca: 2000 us/4096 ops, GEO7 cap256. DOM/SCOUT consumers not yet connected; no preemptive guarantee. Next E9: audit gate identity/rebinding and actual dependency ownership before connecting consumers. Archive E7 patch and binary receipt still pending.
