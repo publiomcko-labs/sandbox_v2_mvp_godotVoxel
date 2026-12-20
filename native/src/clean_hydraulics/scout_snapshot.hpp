@@ -64,7 +64,7 @@ public:
     }
     template<class Provider> ScoutWork advance(ScoutJob& job,Provider& get,
         const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t revision){
-        return scout_ledger_destination(job,get,dom_,ledger_,sinks,revision,sync(revision),geo_bound_?geo_generation_:0);
+        return scout_ledger_destination(job,get,dom_,ledger_,sinks,revision,sync(revision));
     }
     ScoutEncounterResult destination(const ScoutJob& job,std::uint64_t revision){
         return job.destination(sync(revision));
