@@ -38,6 +38,12 @@ public:
     Volume balance(const LedgerAccount& k) const {
         const auto it=accounts_.find(k);return it==accounts_.end()?0:it->second;
     }
+    // Bounded by material_limit, not by the number of stock accounts.
+    bool has_other_stock(std::uint64_t owner,std::uint64_t material) const {
+        for(const auto& entry:audit_)
+            if(entry.first!=material&&balance({entry.first,owner,LedgerOwner::Stock})>0)return true;
+        return false;
+    }
     Audit audit(std::uint64_t material) const {
         const auto it=audit_.find(material);return it==audit_.end()?Audit{}:it->second;
     }
