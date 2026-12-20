@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["SCOUT5B1", "QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
+const VALID := ["GEO7E1", "SCOUT5B1", "QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -209,6 +209,9 @@ func update(delta: float) -> void:
         _fail("processing timeout" if processing else "readiness timeout")
         return
     var job := jobs[index]
+    if job == "GEO7E1":
+        _geo7_real_job()
+        return
     if job == "SCOUT5B1":
         _scout_geo_job()
         return
@@ -690,3 +693,71 @@ func _scout_geo_job() -> void:
         return
     print("SCOUT_GEO_REAL roots=125 samples=375 varied=", varied, " max_error=", max_error)
     _pass_job()
+
+# Real terrain observation, with stationary waits at both endpoints.
+var _geo7_root := Vector3i.ZERO
+var _geo7_field: Dictionary = {}
+var _geo7_hits := 0
+var _geo7_global_hits := 0
+func _geo7_on_root(root: Vector3i) -> void:
+    if root == _geo7_root:
+        _geo7_hits += 1
+func _geo7_on_global() -> void:
+    _geo7_global_hits += 1
+func _geo7_real_job() -> void:
+    if OS.get_environment("HYD_GEO7") != "1":
+        _fail("GEO7 gate disabled")
+        return
+    var q = runtime.geometry_query
+    match phase:
+        0:
+            if not _poll() or runtime.geo7_observation_generation() == 0 or not _available(origin, 9):
+                return
+            _geo7_root = Vector3i(runtime.terrain.to_local(origin).floor())
+            _geo7_field = q.capture_scout_root(_geo7_root, q.revision)
+            if not _geo7_field.get("available", false):
+                return
+            if q.read_scout_root(_geo7_root, q.revision).size() != 8:
+                _fail("native root read")
+                return
+            if not runtime.geo7_register_dependency(_geo7_root):
+                return
+            runtime.geometry_root_invalidated.connect(_geo7_on_root)
+            runtime.geometry_global_invalidated.connect(_geo7_on_global)
+            print("GEO7_REAL baseline generation=", _geo7_field.generation, " root=", _geo7_root)
+            _advance()
+        1:
+            if _move(true):
+                _advance()
+        2:
+            if not _poll() or runtime.geo7_observation_generation() == 0 or _available(origin, 2):
+                return
+            if _geo7_hits == 0 and _geo7_global_hits == 0:
+                _fail("missing unload invalidation")
+                return
+            if q.capture_scout_root(_geo7_root, q.revision).get("available", false):
+                _fail("unloaded capture accepted")
+                return
+            print("GEO7_REAL unload hits=", _geo7_hits, " global=", _geo7_global_hits)
+            _geo7_hits = 0
+            _geo7_global_hits = 0
+            _advance()
+        3:
+            if _move(false):
+                _advance()
+        4:
+            if not _poll() or runtime.geo7_observation_generation() == 0 or not _available(origin, 9):
+                return
+            var recovered: Dictionary = q.capture_scout_root(_geo7_root, q.revision)
+            if not recovered.get("available", false):
+                return
+            if recovered.revision != _geo7_field.revision or recovered.bytes != _geo7_field.bytes or recovered.generation <= _geo7_field.generation:
+                _fail("recovery identity")
+                return
+            if _geo7_hits == 0 and _geo7_global_hits == 0:
+                _fail("missing reload invalidation")
+                return
+            if not runtime.geo7_unregister_dependency(_geo7_root):
+                return
+            print("GEO7_REAL recovery generation=", recovered.generation, " hits=", _geo7_hits, " global=", _geo7_global_hits)
+            _pass_job()
