@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4A — orçamento ativo
+R3 três focais PASS reportados. R4A integra ScoutBudget opcional externo ao orquestrador, reserva ativa de 8MiB estimados, operação por chamada, retenção até consumo e liberação em cancelamento/destruição. Focal saturação compartilhada e release pendente. R4 subdividida: B reservas pendentes/retry/scan e C leases GEO7 e integração de orçamento temporal; estimativa não é medição de heap, caminho legado sintético permanece. R5 binding real posterior. Sem massa.
+
 ## SCOUT-5B5 R3 — retry orientado a eventos
 R2 três focais PASS reportados. R3 integra ScoutRetry ao orquestrador: UNKNOWN estaciona, idle não consulta, wake exige epoch posterior e reconstrução de lançamento via scan certificado e lookup de fluido. Retry não reutiliza prefixo nem request antigo; mudança de revisão limpa espera. Focal ampliado pendente. Limites: consumidor GEO7 real, reservas compartilhadas, descarte de identidades antigas sem evento e wake automático ainda pendentes R4/R5; sem LINKS ou massa.
 
