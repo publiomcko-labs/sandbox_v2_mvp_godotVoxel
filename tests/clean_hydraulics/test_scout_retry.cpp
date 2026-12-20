@@ -31,5 +31,24 @@ int main(){
     }
     {ScoutRetry shared(7,budget);CHECK(shared.park(r,11,100));}
     CHECK(budget.metrics().bytes==0&&budget.metrics().pending==0);
+    {
+        ScoutRetry shared(7,budget);
+        CHECK(shared.park(r,11,100));
+        std::uint64_t adopted=0;
+        auto adopt=[&](std::uint64_t id){adopted=id;return true;};
+        CHECK(!shared.wake_transfer(q,r,11,adopt));
+        CHECK(q.submit(other)==ScoutSubmit::Accepted);
+        CHECK(!shared.wake_transfer(q,r,12,adopt)&&shared.size()==1);
+        CHECK(q.finish(other));
+        CHECK(!shared.wake_transfer(q,r,12,[](std::uint64_t){return false;}));
+        CHECK(q.size()==0&&shared.size()==1);
+        auto fresh=r;fresh.speed=5;
+        CHECK(shared.wake_transfer(q,fresh,12,adopt));
+        CHECK(adopted==100&&shared.size()==0&&budget.metrics().pending==1);
+        const auto activated=q.activate();
+        CHECK(activated&&activated->speed==5);
+        CHECK(q.finish(fresh)&&budget.release(adopted));
+        CHECK(budget.metrics().bytes==0);
+    }
     std::cout<<"SCOUT_RETRY PASS"<<std::endl;
 }
