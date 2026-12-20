@@ -1,3 +1,7 @@
+## 2026-12-20 — GEO7-A design audit complete
+
+See docs/CLEAN_HYDRAULICS_GEO7_A_AUDIT.md. Next: isolated source-only engine setup, then GEO7-B native journal patch. No engine build until D; SCOUT paused. Design approval is not runtime certification.
+
 # Estado vigente prioritário — pausa SCOUT / abertura GEO-7 (2026-12-19)
 
 Autorização do proprietário: pausar SCOUT e resolver infraestrutura de disponibilidade em GEO-7 antes de retomar. Fonte focal aprovada: `83efd9e4b5ba1ed53c79400de036a952410ad86d`. SCOUT-5B3.1–5B3.5 e 5B3.6.2 PASS informados pelo proprietário; logs não autenticados independentemente. Não constitui certificação integrada. GEO-7 é a única frente autorizada agora; ver `docs/CLEAN_HYDRAULICS_GEO7_PLAN.md`. Não avançar SCOUT, LINKS ou transporte. Retomar SCOUT-5B3.6 após aprovação GEO-7. Preservar mod-first, checkpoints anteriores e baseline seco.
