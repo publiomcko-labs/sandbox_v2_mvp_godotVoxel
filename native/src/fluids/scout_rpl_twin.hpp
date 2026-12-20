@@ -26,7 +26,8 @@ struct TwinReport {
     bool ok = false, rebuilt = false, ledger_exact = true;
     std::string error;
     double sim_s = 0, dt_s = 0, twin_now_s = 0, step_ms = 0;
-    std::size_t sdf_queries = 0;
+    std::size_t sdf_queries = 0, mouths_loaded = 0, pending = 0, openings_total = 0;
+    std::string rebuild_reason;
     double injected_total = 0;
     std::vector<TwinBasinRow> basins;
     std::vector<TwinLinkRow> links;
@@ -41,6 +42,7 @@ struct Twin {
     std::set<std::string> headwater;
     std::vector<std::string> basin_ids;
     double injected_total = 0;
+    std::string signature;
 };
 
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
@@ -51,8 +53,19 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         const auto& core = sim.core();
         const double sim_s = sim.simulated_seconds();
         rep.sim_s = sim_s;
-        const bool stale = !tw.graph || tw.revision != revision || sim_s < tw.last_sim_s ||
-                           sim_s - tw.last_sim_s > 30.0;
+        std::string sig;
+        for (const auto& [id, b] : sim.basins()) sig += id + ";";
+        sig += "|";
+        for (const auto& [oid, o] : core.openings()) sig += oid + ";";
+        std::string why;
+        if (!tw.graph) why = "first";
+        else if (tw.revision != revision) why = "revision";
+        else if (sim_s < tw.last_sim_s) why = "time_back";
+        else if (sim_s - tw.last_sim_s > 30.0) why = "time_gap";
+        else if (tw.signature != sig) why = "topology";
+        const bool stale = !why.empty();
+        rep.rebuild_reason = why;
+        rep.openings_total = core.openings().size();
         if (!tw.terrain) tw.terrain = std::make_unique<AuthorityTerrain>();
         tw.terrain->bind(&authority, revision);
         if (stale) {
@@ -86,7 +99,9 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             }
             GraphParams gp;
             tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, nullptr);
-            load_rpl(*tw.graph, basins, openings, true);
+            const BridgeReport br = load_rpl(*tw.graph, basins, openings, true);
+            rep.mouths_loaded = br.mouths;
+            tw.signature = sig;
             for (std::size_t i = 0; i < 600; ++i) {
                 tw.graph->step(0.05);
                 if (tw.graph->pending_scouts() == 0) break;
@@ -128,6 +143,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             tw.last_sim_s = sim_s;
         }
         rep.sdf_queries = tw.graph->sdf_queries();
+        rep.pending = tw.graph->pending_scouts();
         rep.twin_now_s = tw.graph->now();
         rep.injected_total = tw.injected_total;
         rep.ledger_exact = tw.graph->audit().exact();

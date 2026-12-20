@@ -106,7 +106,7 @@ func _twin_line() -> String:
             int(l.get("delivered",0)),int(l.get("in_transit",0))])
     return JSON.stringify({"ok":tw.get("ok",false),"error":tw.get("error",""),
         "sim_s":snappedf(float(tw.get("sim_s",0)),0.001),"twin_now_s":snappedf(float(tw.get("twin_now_s",0)),0.001),
-        "rebuilt":tw.get("rebuilt",false),"ledger_exact":tw.get("ledger_exact",true),
+        "rebuilt":tw.get("rebuilt",false),"why":tw.get("rebuild_reason",""),"mouths":tw.get("mouths_loaded",0),"pending":tw.get("pending",0),"openings":tw.get("openings_total",0),"ledger_exact":tw.get("ledger_exact",true),
         "injected":int(tw.get("injected_total",0)),"step_ms":snappedf(float(tw.get("step_ms",0)),0.01),
         "basins":bs,"links":ls})
 

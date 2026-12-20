@@ -1298,6 +1298,10 @@ Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
     d["ok"]=rep.ok;
     d["error"]=String::utf8(rep.error.c_str());
     d["rebuilt"]=rep.rebuilt;
+    d["rebuild_reason"]=String::utf8(rep.rebuild_reason.c_str());
+    d["mouths_loaded"]=static_cast<int64_t>(rep.mouths_loaded);
+    d["pending"]=static_cast<int64_t>(rep.pending);
+    d["openings_total"]=static_cast<int64_t>(rep.openings_total);
     d["ledger_exact"]=rep.ledger_exact;
     d["sim_s"]=rep.sim_s;
     d["dt_s"]=rep.dt_s;
