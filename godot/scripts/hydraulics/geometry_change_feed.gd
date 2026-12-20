@@ -24,7 +24,13 @@ func poll() -> Dictionary:
 	if not _valid_state(state) or int(state.generation) < _generation:
 		_fault = true
 		return {}
-	if state.writing or not state.pending:
+	if state.writing:
+		return {}
+	if not state.pending:
+		if _generation == 0:
+			_generation = int(state.generation)
+		elif int(state.generation) != _generation:
+			_fault = true
 		return {}
 	var batch: Dictionary = _terrain.call("geo7_drain_data_changes", MAX_BATCH)
 	if not _valid_state(batch) or int(batch.generation) < int(state.generation) or typeof(batch.get("global")) != TYPE_BOOL or typeof(batch.get("blocks")) != TYPE_ARRAY:
