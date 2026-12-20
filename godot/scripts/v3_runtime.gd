@@ -99,7 +99,7 @@ func geo7_cancel_scout() -> void:
     _scout_result = {"status": "CANCELLED", "authorized": false}
 
 func geo7_observer_diagnostics() -> Dictionary:
-    return {"dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle(), "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
+    return {"dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
 
 func geo7_scout_result() -> Dictionary:
     var result := _scout_result.duplicate()
@@ -138,10 +138,11 @@ func _geo7_scout_worker(ops: int, us: int) -> int:
 var _geo7_dom_observer := preload("res://scripts/hydraulics/domain_incremental_observer.gd").new()
 var _geo7_dom_request: Dictionary = {}
 var _geo7_dom_started := false
+var _geo7_dom_draining := false
 var _geo7_dom_result: Dictionary = {}
 
 func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
-    if not _geo7_dom_request.is_empty():
+    if not _geo7_dom_request.is_empty() or _geo7_dom_draining:
         return false
     for axis in range(3):
         if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
@@ -155,12 +156,17 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) 
 
 func geo7_cancel_dom_request() -> void:
     _geo7_dom_observer.cancel()
+    _geo7_dom_draining = true
     geo7_cancel_dom_dependencies()
     _geo7_dom_request.clear()
     _geo7_dom_started = false
     _geo7_dom_result = {"status": "CANCELLED", "authorized": false}
 
 func _geo7_dom_worker(ops: int, us: int) -> int:
+    if _geo7_dom_draining:
+        var cleanup: Dictionary = _geo7_dom_observer.drain(ops, us)
+        _geo7_dom_draining = cleanup.get("status") != "IDLE"
+        return ops
     if _geo7_dom_request.is_empty():
         return 0
     if not geo7_dom_dependencies_ready():
@@ -174,6 +180,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
         _geo7_dom_result = _geo7_dom_observer.advance(ops, us)
     _geo7_dom_result["authorized"] = false
     if _geo7_dom_result.get("status") != "PENDING":
+        _geo7_dom_draining = true
         geo7_cancel_dom_dependencies()
         _geo7_dom_request.clear()
         _geo7_dom_started = false
@@ -438,7 +445,7 @@ func _process(_delta: float) -> void:
 
     if _geo7_enabled and not _dom_dependency_lease.idle():
         _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256)
-    if _geo7_enabled and not _geo7_dom_request.is_empty():
+    if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
         _geometry_frame_budget.advance(_geo7_dom_worker, 256)
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
