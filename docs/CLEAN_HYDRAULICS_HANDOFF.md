@@ -1,3 +1,6 @@
+## SCOUT-5B4 R5 — fechamento consolidado
+R4 quatro focais PASS reportados. R5 script scout5b4-certification.ps1 inventário explícito 78 Core (64 SCOUT + DOM/capacity/publication e LEDGER), 3 Godot, logs e hash DLL. Build incremental antes do gate para incorporar headers R4; sem build frio. Aprovação local pendente. Escopo MSVC e interfaces observacionais; GCC, orçamento global, binding obrigatório do ScoutObserver e admissão multimaterial continuam pendentes. Próxima 5B5 após PASS.
+
 ## SCOUT-5B4 R4 — arredondamento conservador
 R3 build incremental e SCOUT_FLUID_BINDING PASS liquids=2 reportados. R4 corrige igualdade ao piso em mL: folha finest 244.140625mL, estoque 244 não certifica tick superior. CapacityCurve required_millilitres usa ceil inteiro, publication exige token, scout valida altura final. Capacidade de admissão e inverse históricos preservados; excesso continua fail closed. Focais scout_dom, ledger_level, ledger_destination, snapshot pendentes. Próximo R5 fechamento, incluir novo focal e binding Godot; sem LINKS.
 
