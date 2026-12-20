@@ -1,3 +1,6 @@
+## SCOUT-5B4 R2 — contrato genérico de propriedades
+R1 três focais PASS reportados. R2 a4305428/e3c9cfce compartilha FluidProperties entre loader e hidráulica, preserva schema density/viscosity e limites positivos finitos <=100000. Não deriva atrito de contato de viscosidade sem modelo físico; parâmetros numéricos permanecem independentes. Focal test_scout_fluid_properties pendente; loader alterado requer validação de registro e build incremental no fechamento R3. Próximo R3 identidade e binding de registros reais; sem massa ou LINKS. R6 histórico inventário 63 preservado; novo fechamento 5B4 terá inventário atualizado.
+
 ## SCOUT-5B4 R1 — ocupação multimaterial conservadora
 Auditoria: loader registra liquid density/viscosity; ScoutParameters ainda defaults; LedgerAdmission capacidade por material. R1 adiciona consulta bounded por material_limit e bloqueia nível SCOUT quando estoque de outro material ocupa mesmo domínio; trânsito e outros donos não contam. Não altera admissão nem massa; não certifica mistura/estratificação, custo global ou integração mod runtime. Focais ledger_level, ledger_destination, snapshot pendentes. Próximo R2 contrato de parâmetros e identidade do registro de mods, depois arredondamento e fechamento. Sem rebuild DLL.
 
