@@ -1,6 +1,7 @@
 extends RefCounted
 # Main-thread coordinator. Consumers must not mutate the index during a batch.
 const MAX_OPS := 256
+const MAX_US := 2000
 var _feed: RefCounted
 var _index: RefCounted
 var _batch: Dictionary = {}
@@ -18,12 +19,13 @@ func configure(feed: RefCounted, index: RefCounted) -> void:
 	_block_cursor = 0
 	_fault = false
 
-func advance(invalidate: Callable, invalidate_global: Callable, budget: int = MAX_OPS) -> int:
+func advance(invalidate: Callable, invalidate_global: Callable, budget: int = MAX_OPS, time_budget_us: int = MAX_US) -> int:
 	if _fault or _feed == null or _index == null or not invalidate.is_valid() or not invalidate_global.is_valid():
 		return 0
 	var remaining := clampi(budget, 0, MAX_OPS)
 	var used := 0
-	while remaining > 0:
+	var deadline := Time.get_ticks_usec() + clampi(time_budget_us, 0, MAX_US)
+	while remaining > 0 and Time.get_ticks_usec() < deadline:
 		if _batch.is_empty():
 			_batch = _feed.poll()
 			if _batch.is_empty():
