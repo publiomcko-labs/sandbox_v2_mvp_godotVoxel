@@ -852,9 +852,28 @@ func _geo7_stationary_job() -> void:
             print("GEO7_E9 observed ", d)
             _e9_generation = generation
             _e9_revision = q.revision
+            if OS.get_environment("HYD_GEO7_E9_FAULT") == "1":
+                runtime._geo7_invalidation._fault = true
+                phase = 7
+                return
             if not _edit(false):
                 return
             phase = 6
+        7:
+            var d: Dictionary = runtime.geo7_observer_diagnostics()
+            if generation != 0:
+                _fail("E9 fault gate reopened")
+                return
+            if runtime.geo7_register_owned_dependency(4611686018427387903, _geo7_root, _e9_generation):
+                _fail("E9 fault admitted dependency")
+                return
+            if not d.dom_idle or not d.scout_idle:
+                return
+            if d.indexed_roots != 1 or d.scout_result.get("status") != "STALE" or d.dom_result.get("status") != "STALE":
+                _fail("E9 fault retirement " + str(d))
+                return
+            print("GEO7_E9 fault retirement PASS ", d)
+            _pass_job()
         6:
             var d: Dictionary = runtime.geo7_observer_diagnostics()
             if not d.dom_idle or not d.scout_idle:
