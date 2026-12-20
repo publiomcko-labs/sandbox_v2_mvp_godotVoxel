@@ -367,7 +367,7 @@ int64_t V3WorldSession::begin_scout_publication(DomainSnapshotProbe* probe,int64
     using namespace sandbox::clean_hydraulics;
     if(!probe||!probe->publication_probe()||generation<=0||!observe_scout_session(generation))
         return static_cast<int64_t>(ClaimState::Invalid);
-    return static_cast<int64_t>(state_->hydraulics->begin_probe_publication(*probe->publication_probe(),state_->core->revision(),static_cast<uint64_t>(generation)));
+    return static_cast<int64_t>(state_->hydraulics->begin_probe_publication(probe->publication_probe(),state_->core->revision(),static_cast<uint64_t>(generation)));
 }
 int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t material,int64_t volume,int64_t generation){
     using namespace sandbox::clean_hydraulics;
