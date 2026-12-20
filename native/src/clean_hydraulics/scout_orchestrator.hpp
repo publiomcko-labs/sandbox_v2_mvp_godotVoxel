@@ -134,7 +134,7 @@ public:
     template<class Provider,class Generation>
     bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
         std::uint64_t revision,Generation&& current){
-        if(!observe(revision,current())||completed_||(lease_&&!job_)||(lease_&&!owned_call_))return false;
+        if(!observe(revision,current())||completed_||(lease_&&!job_)||(lease_owner_&&!owned_call_))return false;
         if(!job_&&!queue_.size())return false;
         if(budget_&&!budget_->consume(1,ScoutBudget::Clock::now()))return false;
         if(!job_){
@@ -179,14 +179,15 @@ public:
     bool advance_owned(Capture&& capture,Generation&& current,Retain&& retain,
         const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t revision,std::uint64_t owner){
         if(!observe(revision,current())||completed_||!owner)return false;
-        if((!job_&&lease_)||(job_&&!lease_)||(lease_&&lease_owner_!=owner))return false;
+        if((!job_&&lease_)||(job_&&lease_owner_!=owner))return false;
         auto get=[&](const DependencyRoot& root){
             if(!lease_){lease_=std::make_unique<ScoutGeoLease>(owner,revision,generation_);lease_owner_=owner;}
             return lease_->read(capture,current,retain,root);
         };
         owned_call_=true;
-        try{const bool result=advance(get,sinks,revision,current);owned_call_=false;return result;}
-        catch(...){owned_call_=false;throw;}
+        lease_owner_=owner;
+        try{const bool result=advance(get,sinks,revision,current);owned_call_=false;if(!job_&&!lease_)lease_owner_=0;return result;}
+        catch(...){owned_call_=false;if(!job_&&!lease_)lease_owner_=0;throw;}
     }
     template<class Release> std::size_t drain_owned(Release&& release,std::size_t limit){
         if(!lease_||job_||completed_)return 0;
