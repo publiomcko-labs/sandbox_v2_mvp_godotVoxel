@@ -18,10 +18,25 @@ class ScoutOrchestrator {
     std::unique_ptr<ScoutJob> job_;
     std::unique_ptr<ScoutJob> completed_;
     bool validating_=false;
+    ScoutBudget* budget_=nullptr;
+    std::uint64_t active_reservation_=0;
+    bool reserved_=false;
+    void release_active(){
+        if(reserved_){budget_->release(active_reservation_);reserved_=false;}
+    }
+    void retire_job(){job_.reset();release_active();}
     std::uint64_t generation_=0,epoch_=0;
 public:
     ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision):
         dom_(dom),ledger_(ledger),revision_(revision),snapshot_(dom,ledger,revision),queue_(revision),retry_(revision){}
+    // Reservation ID is allocated by the shared session resource owner.
+    ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision,
+        ScoutBudget& budget,std::uint64_t reservation):
+        ScoutOrchestrator(dom,ledger,revision){
+        if(!reservation)throw std::invalid_argument("scout reservation");
+        budget_=&budget;active_reservation_=reservation;
+    }
+    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();}
     ScoutOrchestrator(const ScoutOrchestrator&)=delete;
     ScoutOrchestrator& operator=(const ScoutOrchestrator&)=delete;
     bool observe(std::uint64_t revision,std::uint64_t generation){
@@ -30,7 +45,7 @@ public:
         const auto epoch=valid?snapshot_.sync(revision):0;
         if(revision!=revision_||generation!=generation_||epoch!=epoch_||!epoch){
             // Retire jobs before clearing their queue entries.
-            job_.reset();completed_.reset();validating_=false;
+            completed_.reset();retire_job();validating_=false;
             scan_.reset();
             queue_.observe(revision_==0?1:0);
             queue_.observe(revision_);
@@ -65,10 +80,17 @@ public:
     bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
         std::uint64_t revision,Generation&& current){
         if(!observe(revision,current())||completed_)return false;
+        if(!job_&&!queue_.size())return false;
+        if(budget_&&!budget_->consume(1,ScoutBudget::Clock::now()))return false;
         if(!job_){
+            // Conservative accounting estimate, not allocator measurement.
+            constexpr std::size_t bytes=8u*1024u*1024u;
+            if(budget_&&!budget_->reserve(active_reservation_,bytes,true))return false;
+            reserved_=budget_!=nullptr;
             const auto request=queue_.activate();
-            if(!request)return false;
-            job_=std::make_unique<ScoutJob>(*request);
+            if(!request){release_active();return false;}
+            try{job_=std::make_unique<ScoutJob>(*request);}
+            catch(...){queue_.finish(*request);release_active();throw;}
         }
         if(validating_){
             const auto status=job_->revalidate_destination(get,revision,1);
@@ -78,7 +100,7 @@ public:
                 queue_.finish(job_->request());completed_=std::move(job_);validating_=false;
             }else if(status==DependencyState::Unknown||status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit){
                 if(status==DependencyState::Unknown)retry_.park(job_->request(),epoch_);
-                queue_.finish(job_->request());job_.reset();validating_=false;
+                queue_.finish(job_->request());retire_job();validating_=false;
             }
             return true;
         }
@@ -90,7 +112,7 @@ public:
                 validating_=true;
             }else{
                 if(work==ScoutWork::Retry)retry_.park(job_->request(),epoch_);
-                queue_.finish(job_->request());job_.reset();
+                queue_.finish(job_->request());retire_job();
             }
         }
         return true;
@@ -99,7 +121,7 @@ public:
     ScoutEncounterResult take_destination(std::uint64_t revision,Generation&& current){
         if(!observe(revision,current())||!completed_)return {};
         const auto result=snapshot_.destination(*completed_,revision);
-        completed_.reset();return result;
+        completed_.reset();release_active();return result;
     }
     // Only an explicit availability event may restart parked work.
     // Rebuild the launch from a fresh certified scan, never reuse its prefix.
