@@ -1,3 +1,6 @@
+## SCOUT-5B3.6 R4B.1 — latch nativo do gate
+R4A PASS reportado pelo proprietário. Auditoria identificou que ScoutObserver podia retornar STALE pelo callback GEO7 sem invalidar internamente o job. 911e98b7 encaminha divergência/zero ao job antes e após avanço; 59364ff9 estende focal Godot para retorno da geração antiga sem revival nem leitura. Build incremental e focal Godot pendentes. R4B.1 não integra ScoutSnapshot com produtores DOM/LEDGER reais, que ainda não existem no observador runtime; essa integração e retry permanecem pendentes. Sem alteração do coordenador ou autoridade de massa.
+
 ## SCOUT-5B3.6 R4A — ponte de epoch GEO7 no núcleo
 R3 focais PASS reportados pelo proprietário. R4A 364a823f adiciona ScoutSnapshot::observe_geometry(revision,generation), separa geração GEO7 da geração DOM e invalida epoch ao entrar/sair de gate zero ou mudar geração. sync retorna zero enquanto gated; repetição de geração não incrementa epoch. Focal f2e0e3b0 cobre transições e revisão regressiva. Ainda não ligado ao runtime: ScoutObserver real não possui DomainPublication/Ledger; não inventar produtores nem declarar integração real. Próximo R4B: ligar consumidor ao coordenador e definir ownership de snapshot e retry com produtores reais; preservar gate GEO7 e massa zero. Focal MSVC pendente; sem build DLL necessário. Evidências R3 não autenticadas independentemente.
 
