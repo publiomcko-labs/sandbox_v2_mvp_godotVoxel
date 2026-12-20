@@ -1,3 +1,7 @@
+## GEO7-D — 2026-12-20
+
+Owner logs: patch applied 7 files, diff --check only CRLF warnings; ANGLE and D3D12 installed. R1 -j12 C1060 after 10:12.33; automatic pagefile and reboot increased commit headroom; R2 -j8 linked successfully in 11:25.64, cache preserved. AccessKit dependency warning, not certified for accessibility. Editor 189449216 bytes SHA256 0E0D34F1CC7BF0E7FE6798D0D00530900455268538484983071ED9A75F4510F4, console launcher 301056 bytes. Base version ed1daf0bf. Original editor preserved. Next verify actual API and existing extension compatibility, then real streaming certification E. Logs/hash owner-reported, not independently authenticated. SCOUT paused.
+
 ## GEO7-C — 2026-12-20
 
 Owner reports synthetic C5 focal PASS at 637612a2. No raw evidence authenticated. C1–C5 adapter/index/invalidation/capture gate and opt-in WorldCore wiring published. DOM/SCOUT consumers not connected; no transport authority. Remaining risks: synchronous index enumeration, callback cost, storage identity, real API/build compatibility. Next D1 apply pinned storage patch in isolated engine and inspect diff; D2 dependencies and build; E real streaming and regression certification. Preserve original editor. SCOUT paused. Local restricted refspec requires explicit fetch refs/heads/exp/v3-clean-hydraulics:refs/remotes/origin/exp/v3-clean-hydraulics then merge --ff-only.
