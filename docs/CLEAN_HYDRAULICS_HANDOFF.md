@@ -1,3 +1,6 @@
+## SCOUT-5B4 R3 — recuperação focal
+Build incremental PASS reportado; focal FAIL liquids=0 sem erro de abertura. Auditoria confirmou base first-party contém exclusivamente content/stone.json; fixture external vazia não fornecia líquidos. Corrigido somente teste para instalar dois líquidos distintos em mod data-only isolado, exigir ambos e IDs distintos. Reusar DLL, repetir apenas test_scout_fluid_binding.gd. R3 ainda pendente.
+
 ## SCOUT-5B4 R3 — binding de líquidos no registro da sessão
 R2 focal PASS reportado. R3 012a8854/98d518de/56df30d5 expõe get_fluid_id/get_fluid_properties em V3WorldSession, usando snapshot imutável existente, índice lexical +1, zero inválido, tipo liquid obrigatório. IDs locais à sessão/pins, não persistir isoladamente. Focal Godot test_scout_fluid_binding usa mods reais e fixture isolada, build incremental e execução pendentes. Ainda não conecta ScoutObserver ao registro; admissão obrigatória e lifecycle em 5B5. Próximo R4 arredondamento. Sem massa ou LINKS.
 
