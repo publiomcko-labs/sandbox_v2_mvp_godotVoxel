@@ -41,6 +41,8 @@ public:
     Dictionary get_fluid_properties(int64_t id) const;
     String get_record_json(const String &id) const;
     Dictionary get_state() const;
+    Dictionary get_scout_session_state() const;
+    bool observe_scout_session(int64_t generation);
     String submit(WorldBootstrap *world, int64_t command, const Vector3 &center,
                   bool add, double radius);
     Dictionary peek_terrain_event() const;
