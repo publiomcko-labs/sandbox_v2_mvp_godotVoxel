@@ -72,7 +72,7 @@ public:
         if(!probe.publication_data(cells,reads,revision,65536))return ClaimState::ResourceLimit;
         const auto id=allocate_domain();
         if(!id)return ClaimState::ResourceLimit;
-        const auto status=dom_->begin_publication(id,cells,reads,revision);
+        const auto status=dom_->begin_publication(id,std::move(cells),std::move(reads),revision);
         if(status==ClaimState::Accepted)staged_id_=id;
         return status;
     }
