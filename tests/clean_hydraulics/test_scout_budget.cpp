@@ -19,5 +19,11 @@ int main(){
     CHECK(!b.consume(1,t+std::chrono::milliseconds(2)));
     CHECK(b.consume(1,t+std::chrono::microseconds(1999)));
     CHECK(b.metrics().peak_bytes==100);
+    CHECK(b.reserve_storage(4,70));
+    CHECK(b.metrics().bytes==100&&b.metrics().pending==1&&b.metrics().active==0);
+    CHECK(!b.reserve_storage(3,1)&&!b.reserve(4,1,true));
+    CHECK(!b.reserve_storage(5,1)&&!b.release(4));
+    CHECK(b.release_storage(4)&&!b.release_storage(4));
+    CHECK(b.metrics().bytes==30);
     std::cout<<"SCOUT4C PASS"<<std::endl;
 }
