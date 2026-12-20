@@ -1,3 +1,7 @@
+## GEO7-C — 2026-12-20
+
+Owner reports synthetic C5 focal PASS at 637612a2. No raw evidence authenticated. C1–C5 adapter/index/invalidation/capture gate and opt-in WorldCore wiring published. DOM/SCOUT consumers not connected; no transport authority. Remaining risks: synchronous index enumeration, callback cost, storage identity, real API/build compatibility. Next D1 apply pinned storage patch in isolated engine and inspect diff; D2 dependencies and build; E real streaming and regression certification. Preserve original editor. SCOUT paused. Local restricted refspec requires explicit fetch refs/heads/exp/v3-clean-hydraulics:refs/remotes/origin/exp/v3-clean-hydraulics then merge --ff-only.
+
 ## GEO7-B4 — 2026-12-20
 
 User reports pinned-source `--check` PASS for B2/B3 applicator at `7d98f460`. No engine build or actual patch application yet. Structural preflight only; native integration certification remains pending. Next C: single-consumer runtime adapter, dependency reverse index and fail-closed capture gate. D: apply patch/build isolated engine; E: integrated certification. SCOUT paused.
