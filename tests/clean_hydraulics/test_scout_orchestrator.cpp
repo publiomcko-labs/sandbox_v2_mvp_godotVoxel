@@ -70,6 +70,28 @@ int main(){
     CHECK(session.advance_scan(get,1)==BoundaryState::Stale);
     CHECK(session.observe(7,generation)&&session.pending()==0);
     CHECK(session.begin_mouth_scan(1,envelope));
+    {
+        ScoutBudget budget(8u*1024u*1024u,1,4,1);
+        ScoutOrchestrator bounded(dom,ledger,7,budget,42);
+        CHECK(bounded.observe(7,generation));
+        CHECK(bounded.begin_mouth_scan(1,envelope));
+        CHECK(bounded.advance_scan(get,4096)==BoundaryState::Pending);
+        CHECK(bounded.advance_scan(get,4096)==BoundaryState::Complete);
+        std::size_t i=0;
+        for(;i<6;++i)if(bounded.submit(i,5,1,{},get,fluid)==ScoutSubmit::Accepted)break;
+        CHECK(i<6);
+        CHECK(!bounded.advance(get,sinks,7,current));
+        CHECK(budget.reserve(99,1,true));
+        budget.begin_frame(ScoutBudget::Clock::now());
+        CHECK(!bounded.advance(get,sinks,7,current)&&!bounded.active());
+        CHECK(budget.release(99));
+        budget.begin_frame(ScoutBudget::Clock::now());
+        CHECK(bounded.advance(get,sinks,7,current)&&bounded.active());
+        CHECK(budget.metrics().active==1&&budget.metrics().operations==1);
+        CHECK(!bounded.advance(get,sinks,7,current));
+        CHECK(!bounded.observe(7,0));
+        CHECK(budget.metrics().active==0&&budget.metrics().bytes==0);
+    }
     CHECK(!session.observe(8,generation));
     CHECK(!session.begin_mouth_scan(1,envelope));
     std::cout<<"SCOUT_ORCHESTRATOR PASS"<<std::endl;
