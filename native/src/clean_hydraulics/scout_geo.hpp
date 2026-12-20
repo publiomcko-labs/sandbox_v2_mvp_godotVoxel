@@ -36,4 +36,16 @@ FieldCell scout_geo7_read(CaptureProvider&& capture,GenerationProvider&& generat
     return generation()==expected?result:unknown;
 }
 
+ // Register before reading, including reads that ultimately return Unknown.
+ // The runtime owns the registration lifetime and incremental cleanup.
+template<class CaptureProvider,class GenerationProvider,class RegisterProvider>
+FieldCell scout_geo7_owned_read(CaptureProvider&& capture,GenerationProvider&& generation,
+    RegisterProvider&& retain,const DependencyRoot& root,std::uint64_t revision,
+    std::uint64_t expected,std::uint64_t owner){
+    FieldCell unknown;unknown.revision=revision;
+    if(!owner||!expected||generation()!=expected)return unknown;
+    if(!retain(owner,root,expected)||generation()!=expected)return unknown;
+    return scout_geo7_read(capture,generation,root,revision,expected);
+}
+
 }
