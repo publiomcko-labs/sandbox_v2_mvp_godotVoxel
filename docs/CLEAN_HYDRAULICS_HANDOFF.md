@@ -1,3 +1,7 @@
+## 2026-12-20 — GEO7 source setup PASS (user-reported)
+
+Local setup R3 reported GEO7_SETUP PASS at C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7. Godot ed1daf0, Voxel Tools 2ac9f5f, Python 3.14.6 (deviation from lock), SCons 4.10.0, pywin32 312, MSVC 2022 detected. Log setup-20261220-090348.log. No compilation; ANGLE/D3D12 deferred to D. Next GEO7-B journal implementation and focal tests. SCOUT paused. Evidence user-reported, not independently authenticated.
+
 ## 2026-12-20 — GEO7-A design audit complete
 
 See docs/CLEAN_HYDRAULICS_GEO7_A_AUDIT.md. Next: isolated source-only engine setup, then GEO7-B native journal patch. No engine build until D; SCOUT paused. Design approval is not runtime certification.
