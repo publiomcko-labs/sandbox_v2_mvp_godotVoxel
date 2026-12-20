@@ -12,6 +12,8 @@ class ScoutSession {
     std::uint64_t revision_;
     bool closing_=false;
     std::uint64_t generation_=0;
+    std::uint64_t next_domain_=1;
+    bool transitioning_=false;
     void build(){
         dom_=std::make_unique<DomainPublication>(revision_);
         scout_=std::make_unique<ScoutOrchestrator>(*dom_,ledger_,revision_,budget_,1);
@@ -27,18 +29,17 @@ public:
     std::uint64_t revision()const{return revision_;}
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
-        if(revision!=revision_){
+        if(revision!=revision_||generation!=generation_||transitioning_){
+            transitioning_=true;
             scout_->begin_close();
             if(!scout_->close_ready())return false;
-            scout_.reset();dom_.reset();revision_=revision;build();
-        }
-        if(generation!=generation_){
-            // No reuse of a publication across availability epochs.
-            scout_->begin_close();
-            if(!scout_->close_ready())return false;
-            scout_.reset();dom_.reset();build();generation_=generation;
+            scout_.reset();dom_.reset();revision_=revision;build();generation_=generation;transitioning_=false;
         }
         return scout_->observe(revision,generation);
+    }
+    std::uint64_t allocate_domain(){
+        if(closing_||transitioning_||!generation_||next_domain_==std::numeric_limits<std::uint64_t>::max())return 0;
+        return next_domain_++;
     }
     // Structural gate only: small publications, live proof revalidation,
     // no stock creation. Large publication requires incremental staging.
@@ -62,7 +63,7 @@ public:
     template<class FluidLookup>
     LedgerResult admit_stock(std::uint64_t owner,std::uint64_t material,std::int64_t volume,
         FluidLookup&& fluid){
-        if(closing_||!generation_||volume<=0||!material||!owner)return LedgerResult::Invalid;
+        if(closing_||transitioning_||!generation_||volume<=0||!material||!owner)return LedgerResult::Invalid;
         const auto properties=fluid(material);
         const auto token=dom_->token(owner);
         if(!properties||!properties->valid()||!token||ledger_.has_other_stock(owner,material))
@@ -70,7 +71,7 @@ public:
         const auto balance=ledger_.balance({material,owner,LedgerOwner::Stock});
         if(volume>std::numeric_limits<std::int64_t>::max()-balance)return LedgerResult::Overflow;
         const auto level=dom_->level_for_volume(owner,*token,balance+volume);
-        if(!level)return LedgerResult::Invalid;
+        if(!level||level->state!=InverseState::Fit)return LedgerResult::Invalid;
         const auto capacity=dom_->capacity(owner,*token,level->height);
         if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
         return ledger_.input({material,owner,LedgerOwner::Stock},volume);
