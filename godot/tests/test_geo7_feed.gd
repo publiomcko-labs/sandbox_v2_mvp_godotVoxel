@@ -2,11 +2,12 @@ extends SceneTree
 
 class FakeTerrain extends RefCounted:
 	var generation := 1
+	var identity := 1
 	var writing := false
 	var global_dirty := false
 	var blocks: Array = []
 	func geo7_data_state() -> Dictionary:
-		return {"generation": generation, "writing": writing, "pending": global_dirty or not blocks.is_empty(), "exhausted": false}
+		return {"identity": identity, "generation": generation, "writing": writing, "pending": global_dirty or not blocks.is_empty(), "exhausted": false}
 	func geo7_drain_data_changes(limit: int) -> Dictionary:
 		var out: Array = []
 		var global := false
