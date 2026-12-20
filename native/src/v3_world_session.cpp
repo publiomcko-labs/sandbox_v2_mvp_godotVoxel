@@ -680,6 +680,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("scout_shadow_probe","world"), &V3WorldSession::scout_shadow_probe);
     ClassDB::bind_method(D_METHOD("scout_twin_step","world"), &V3WorldSession::scout_twin_step);
+    ClassDB::bind_method(D_METHOD("scout_twin_extrapolate","world","seconds","every_s"), &V3WorldSession::scout_twin_extrapolate);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
     ClassDB::bind_method(D_METHOD("dfl4_enable_domains","enabled"), &V3WorldSession::dfl4_enable_domains);
@@ -1282,6 +1283,56 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
         return d;
     }
 }
+namespace {
+std::map<const void*,sandbox::scout::Twin>& twins_b(){
+    static std::map<const void*,sandbox::scout::Twin> m;
+    return m;
+}
+std::set<const void*>& twins_b_frozen(){
+    static std::set<const void*> s;
+    return s;
+}
+}
+Dictionary V3WorldSession::scout_twin_extrapolate(WorldBootstrap *world,double seconds,double every_s){
+    Dictionary d;
+    d["ok"]=false;
+    if(!rpl2_enabled()||!world||!state_->bound_world||state_->bound_world!=world->get_instance_id()){
+        d["error"]="rpl2 not enabled or world not bound";
+        return d;
+    }
+    if(twins_b_frozen().count(this)){ d["error"]="already_extrapolated"; return d; }
+    twins_b_frozen().insert(this);
+    const auto rev=state_->core->revision();
+    RevisionedVoxelProbe probe(world,rev);
+    const auto rep=sandbox::scout::twin_extrapolate(twins_b()[this],probe,rev,seconds,every_s);
+    d["ok"]=rep.ok;
+    d["error"]=String::utf8(rep.error.c_str());
+    Dictionary rates;
+    for(const auto& [id,r]:rep.rate_lps) rates[String::utf8(id.c_str())]=r;
+    d["rate_lps"]=rates;
+    Array rows;
+    for(const auto& r:rep.rows){
+        Dictionary e;
+        e["t_s"]=r.t_s;
+        e["ledger_exact"]=r.ledger_exact;
+        e["delivered_total"]=r.delivered_total;
+        e["in_transit_total"]=r.in_transit_total;
+        Array bs;
+        for(const auto& b:r.basins){
+            Array a;
+            a.push_back(String::utf8(b.id.c_str()));
+            a.push_back(b.headwater);
+            a.push_back(b.twin_litres);
+            a.push_back(b.twin_excess);
+            a.push_back(b.twin_surface_y);
+            bs.push_back(a);
+        }
+        e["basins"]=bs;
+        rows.push_back(e);
+    }
+    d["rows"]=rows;
+    return d;
+}
 Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
     // Shadow twin: persistent scout graph fed only by RPL inflow; never writes to the RPL.
     static std::map<const void*,sandbox::scout::Twin> twins;
@@ -1295,6 +1346,9 @@ Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
     const auto rev=state_->core->revision();
     RevisionedVoxelProbe probe(world,rev);
     const auto rep=sandbox::scout::twin_step(twins[this],*state_->rpl,probe,rev);
+    {   // twin B: same inputs, used only for offline extrapolation (frozen once extrapolated)
+        if(!twins_b_frozen().count(this)) (void)sandbox::scout::twin_step(twins_b()[this],*state_->rpl,probe,rev);
+    }
     d["ok"]=rep.ok;
     d["error"]=String::utf8(rep.error.c_str());
     d["rebuilt"]=rep.rebuilt;

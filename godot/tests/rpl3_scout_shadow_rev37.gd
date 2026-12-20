@@ -93,6 +93,24 @@ func _series_line(r:Dictionary) -> String:
     return JSON.stringify({"sim_s":snappedf(float(_snap().get("g20_simulated_seconds",0)),0.001),
         "ops":ops,"basins":bs,"mouths":ms})
 
+const EXTRAP_AFTER_S:float=275.0
+
+var _extrap_done:bool=false
+func _maybe_extrap(sim_s:float) -> void:
+    if _extrap_done or sim_s<EXTRAP_AFTER_S:
+        return
+    _extrap_done=true
+    var e:Dictionary=runtime.session.scout_twin_extrapolate(runtime.world,300.0,20.0)
+    var rows:Array=[]
+    for r:Dictionary in e.get("rows",[]):
+        var bs:Array=[]
+        for b:Array in r.get("basins",[]):
+            bs.append([b[0],b[1],int(b[2]),int(b[3]),snappedf(float(b[4]),0.0001)])
+        rows.append({"t":r.get("t_s",0),"exact":r.get("ledger_exact",true),
+            "dlv":int(r.get("delivered_total",0)),"transit":int(r.get("in_transit_total",0)),"basins":bs})
+    print("SCOUT2_EXTRAP ",JSON.stringify({"ok":e.get("ok",false),"error":e.get("error",""),
+        "rate_lps":e.get("rate_lps",{}),"rows":rows}))
+
 func _twin_line() -> String:
     var tw:Dictionary=runtime.session.scout_twin_step(runtime.world)
     var bs:Array=[]
@@ -136,6 +154,7 @@ func _human_sample(s:Dictionary,phase:String)->Dictionary:
         print("SCOUT2_SHADOW_MOUTH ",JSON.stringify(line))
     print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
     print("SCOUT2_TWIN ",_twin_line())
+    _maybe_extrap(float(_snap().get("g20_simulated_seconds",0)))
     print("SCOUT2_SERIES ",_series_line(r))
     if _sample_count%15==1:
         print("SCOUT2_SWEEP ",JSON.stringify(r.get("sweep",[])))

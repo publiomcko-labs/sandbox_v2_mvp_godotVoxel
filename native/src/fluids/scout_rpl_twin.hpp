@@ -43,6 +43,8 @@ struct Twin {
     std::vector<std::string> basin_ids;
     double injected_total = 0;
     std::string signature;
+    // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
+    std::map<std::string, std::vector<std::pair<double, double>>> hist;
 };
 
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
@@ -122,6 +124,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             tw.revision = revision;
             tw.last_sim_s = sim_s;
             tw.injected_total = 0;
+            tw.hist.clear();
         } else {
             rep.dt_s = sim_s - tw.last_sim_s;
             // Inject exactly the litres the RPL says each headwater received since last call.
@@ -134,6 +137,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     tw.injected_total += d;
                 }
                 tw.last_received[id] = now_r;
+                tw.hist[id].emplace_back(sim_s, now_r);
             }
             double left = rep.dt_s;
             while (left > 1e-9) {
@@ -180,6 +184,85 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         tw.graph.reset();
     }
     rep.step_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return rep;
+}
+
+// Offline extrapolation (shadow only): keep stepping the twin AFTER the RPL fixture ended,
+// feeding every headwater with its own recent mean inflow (last `window_s` seconds), so we
+// can see whether levels converge. Mutates the twin only; never touches the RPL.
+struct ExtrapRow {
+    double t_s = 0;
+    bool ledger_exact = true;
+    std::vector<TwinBasinRow> basins;
+    double delivered_total = 0, in_transit_total = 0;
+};
+struct ExtrapReport {
+    bool ok = false;
+    std::string error;
+    std::map<std::string, double> rate_lps;
+    std::vector<ExtrapRow> rows;
+};
+inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& authority,
+                                     std::uint64_t revision, double seconds, double report_every_s,
+                                     double window_s = 30.0) {
+    ExtrapReport rep;
+    try {
+        if (!tw.graph) { rep.error = "no_graph"; return rep; }
+        tw.terrain->bind(&authority, revision);
+        for (const auto& id : tw.headwater) {
+            const auto& h = tw.hist[id];
+            double r = 0;
+            if (h.size() >= 2) {
+                std::size_t i = h.size() - 1;
+                while (i > 0 && h.back().first - h[i - 1].first <= window_s) --i;
+                const double dt = h.back().first - h[i].first;
+                if (dt > 1e-6) r = (h.back().second - h[i].second) / dt;
+            }
+            rep.rate_lps[id] = std::max(0.0, r);
+        }
+        std::map<std::string, double> carry;
+        double t = 0, next_report = 0;
+        const double dt = 0.1;
+        while (t < seconds + 1e-9) {
+            if (t >= next_report - 1e-9) {
+                ExtrapRow row;
+                row.t_s = t;
+                row.ledger_exact = tw.graph->audit().exact();
+                for (const auto& id : tw.basin_ids) {
+                    const auto& b = tw.graph->basin(id);
+                    TwinBasinRow br;
+                    br.id = id;
+                    br.headwater = tw.headwater.count(id) != 0;
+                    br.twin_litres = static_cast<double>(b.litres);
+                    br.twin_excess = static_cast<double>(b.excess);
+                    br.twin_surface_y = b.surface_y();
+                    row.basins.push_back(br);
+                }
+                for (const auto& [lid, l] : tw.graph->links()) {
+                    row.delivered_total += static_cast<double>(l.delivered);
+                    for (const auto& p : l.queue) row.in_transit_total += static_cast<double>(p.litres);
+                }
+                rep.rows.push_back(std::move(row));
+                next_report += report_every_s;
+            }
+            if (t >= seconds) break;
+            for (const auto& [id, r] : rep.rate_lps) {
+                carry[id] += r * dt;
+                const double whole = std::floor(carry[id]);
+                if (whole >= 1) {
+                    tw.graph->inject(id, static_cast<Litres>(whole));
+                    carry[id] -= whole;
+                }
+            }
+            tw.graph->step(dt);
+            t += dt;
+        }
+        rep.ok = true;
+        tw.terrain->unbind();
+    } catch (const std::exception& e) {
+        rep.error = e.what();
+        if (tw.terrain) tw.terrain->unbind();
+    }
     return rep;
 }
 
