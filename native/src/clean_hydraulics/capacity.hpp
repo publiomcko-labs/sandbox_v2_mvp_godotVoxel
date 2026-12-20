@@ -46,6 +46,10 @@ public:
             total+=v;
         }return total;
     }
+    // Minimum integer stock sufficient to fill the exact geometric volume.
+    std::int64_t required_millilitres(std::int64_t height)const{
+        return (cubic_ticks(height)*1000000+4095)/4096;
+    }
     std::int64_t millilitres(std::int64_t height)const{
         const auto n=cubic_ticks(height);
         // Constructor limit bounds n <= 262144*4096, hence product fits int64.
