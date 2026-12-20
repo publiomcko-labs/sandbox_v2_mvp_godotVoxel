@@ -129,6 +129,9 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_content_ids"), &V3WorldSession::get_content_ids);
     ClassDB::bind_method(D_METHOD("get_record_json","id"), &V3WorldSession::get_record_json);
     ClassDB::bind_method(D_METHOD("advance_scout_publication","capture","current","limit"), &V3WorldSession::advance_scout_publication);
+    ClassDB::bind_method(D_METHOD("begin_scout_scan","source","lo","hi","owner","generation"), &V3WorldSession::begin_scout_scan);
+    ClassDB::bind_method(D_METHOD("step_scout_scan","capture","current","retain","limit"), &V3WorldSession::step_scout_scan);
+    ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
@@ -272,6 +275,56 @@ Dictionary V3WorldSession::advance_scout_publication(Callable capture,Callable c
     uint64_t id=0;
     const auto status=h.advance_probe_publication(id,read,gen,size_t(limit));
     out["status"]=int(status);out["domain"]=int64_t(id);return out;
+}
+namespace {
+struct ScoutCallbacks {
+    Callable capture,current,retain;
+    uint64_t revision;
+    PackedByteArray bytes;
+    uint64_t generation(){const int64_t g=current.call();return g>0?uint64_t(g):0;}
+    sandbox::clean_hydraulics::ScoutGeoCapture read(const sandbox::clean_hydraulics::DependencyRoot& root){
+        const Dictionary d=capture.call(Vector3i(root[0],root[1],root[2]),int64_t(revision));
+        bytes=d.get("bytes",PackedByteArray());
+        const Vector3i origin=d.get("origin",Vector3i());
+        const int64_t rev=d.get("revision",-1),g=d.get("generation",0);
+        const bool available=d.get("available",false);
+        return {{origin.x,origin.y,origin.z},uint64_t(rev),available&&rev>=0,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size())),g>0?uint64_t(g):0};
+    }
+    bool register_root(uint64_t owner,const sandbox::clean_hydraulics::DependencyRoot& root,uint64_t gen){
+        return bool(retain.call(int64_t(owner),Vector3i(root[0],root[1],root[2]),int64_t(gen)));
+    }
+};
+}
+bool V3WorldSession::begin_scout_scan(int64_t source,Vector3i lo,Vector3i hi,int64_t owner,int64_t generation){
+    using namespace sandbox::clean_hydraulics;
+    if(source<=0||owner<=0||generation<=0||!observe_scout_session(generation))return false;
+    for(int axis=0;axis<3;++axis)if(hi[axis]<lo[axis]||int64_t(hi[axis])-lo[axis]>30)return false;
+    return state_->hydraulics->scout().begin_owned_scan(uint64_t(source),Envelope{{lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z}},uint64_t(owner));
+}
+Dictionary V3WorldSession::step_scout_scan(Callable capture,Callable current,Callable retain,int64_t limit){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["authorized"]=false;out["status"]=int(BoundaryState::Stale);
+    if(!state_||!capture.is_valid()||!current.is_valid()||!retain.is_valid()||limit<1||limit>256)return out;
+    ScoutCallbacks cb{capture,current,retain,state_->core->revision(),{}};
+    if(!observe_scout_session(int64_t(cb.generation())))return out;
+    auto& h=*state_->hydraulics;
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    out["status"]=int(h.scout().advance_owned_scan([&](const auto& root){return cb.read(root);},
+        [&]{return cb.generation();},[&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},size_t(limit)));
+    return out;
+}
+int64_t V3WorldSession::submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain){
+    using namespace sandbox::clean_hydraulics;
+    if(!state_||index<0||material<=0||!capture.is_valid()||!current.is_valid()||!retain.is_valid())return int64_t(ScoutSubmit::Invalid);
+    ScoutCallbacks cb{capture,current,retain,state_->core->revision(),{}};
+    if(!observe_scout_session(int64_t(cb.generation())))return int64_t(ScoutSubmit::Invalid);
+    auto& h=*state_->hydraulics;
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    return int64_t(h.scout().submit_owned(size_t(index),uint64_t(material),speed,ScoutParameters{},
+        [&](const auto& root){return cb.read(root);},[&]{return cb.generation();},
+        [&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},
+        [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
 }
 int64_t V3WorldSession::begin_scout_publication(DomainSnapshotProbe* probe,int64_t generation){
     using namespace sandbox::clean_hydraulics;
