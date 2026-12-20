@@ -1,3 +1,7 @@
+## GEO7-B1 — 2026-12-20
+
+User-reported MSVC focal certification: `GEO7_B1 PASS compiler=cl.exe`. Evidence `worlds/geo7_certifications/20261220_091952_968` (local, not independently authenticated). B2/B3 applicator published but not applied or compiled. Next: pinned-source anchor validation and patch check, then B4 integration certification preparation. SCOUT remains paused.
+
 ## 2026-12-20 — GEO7 source setup PASS (user-reported)
 
 Local setup R3 reported GEO7_SETUP PASS at C:\Dev\sandbox-self-godot-voxel-fluids\godot_geo7. Godot ed1daf0, Voxel Tools 2ac9f5f, Python 3.14.6 (deviation from lock), SCons 4.10.0, pywin32 312, MSVC 2022 detected. Log setup-20261220-090348.log. No compilation; ANGLE/D3D12 deferred to D. Next GEO7-B journal implementation and focal tests. SCOUT paused. Evidence user-reported, not independently authenticated.
