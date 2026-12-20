@@ -128,6 +128,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_fluid_properties","id"), &V3WorldSession::get_fluid_properties);
     ClassDB::bind_method(D_METHOD("get_content_ids"), &V3WorldSession::get_content_ids);
     ClassDB::bind_method(D_METHOD("get_record_json","id"), &V3WorldSession::get_record_json);
+    ClassDB::bind_method(D_METHOD("advance_scout_publication","capture","current","limit"), &V3WorldSession::advance_scout_publication);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
@@ -246,6 +247,31 @@ String V3WorldSession::get_record_json(const String &id) const {
     const auto &r=state_->snapshot->records[it->second];
     const auto value=ct::Json{{"id",r.id},{"type",r.type},{"data",r.data}}.dump();
     return String::utf8(value.c_str());
+}
+Dictionary V3WorldSession::advance_scout_publication(Callable capture,Callable current,int64_t limit){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["authorized"]=false;out["status"]=int(DependencyState::Changed);out["domain"]=int64_t(0);
+    if(!state_||!state_->store.is_open()||!state_->bound_world||!capture.is_valid()||!current.is_valid()||limit<1||limit>256)return out;
+    auto gen=[&]()->uint64_t{const int64_t g=current.call();return g>0?uint64_t(g):0;};
+    const auto revision=state_->core->revision();
+    auto& h=*state_->hydraulics;
+    if(!h.observe(revision,gen())){out["status"]=int(DependencyState::Stale);return out;}
+    auto read=[&](const DependencyRoot& root){
+        const Dictionary d=capture.call(Vector3i(root[0],root[1],root[2]),int64_t(revision));
+        const PackedByteArray bytes=d.get("bytes",PackedByteArray());
+        const Vector3i origin=d.get("origin",Vector3i());
+        const int64_t rev=d.get("revision",-1),g=d.get("generation",0);
+        const bool available=d.get("available",false);
+        if(rev<0||g<=0||uint64_t(g)!=gen())return FieldCell{};
+        return scout_geo_cell(ScoutGeoCapture{{origin.x,origin.y,origin.z},uint64_t(rev),available,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size())),uint64_t(g)},root,revision);
+    };
+    // Explicit slice for structural integration. Shared runtime frame ownership
+    // and dependency lease scheduling are required before operational use.
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    uint64_t id=0;
+    const auto status=h.advance_probe_publication(id,read,gen,size_t(limit));
+    out["status"]=int(status);out["domain"]=int64_t(id);return out;
 }
 int64_t V3WorldSession::begin_scout_publication(DomainSnapshotProbe* probe,int64_t generation){
     using namespace sandbox::clean_hydraulics;
