@@ -54,6 +54,16 @@ func geo7_unregister_dependency(root: Vector3i) -> bool:
         return false
     return _geo7_index.unregister_root(root)
 
+func geo7_register_owned_dependency(owner: int, root: Vector3i, generation: int) -> bool:
+    if not _geo7_enabled or generation <= 0 or _geo7_invalidation.capture_generation() != generation:
+        return false
+    return _geo7_index.register_owned_root(owner, root)
+
+func geo7_unregister_owned_dependency(owner: int, root: Vector3i) -> bool:
+    if not _geo7_enabled or _geo7_invalidation.capture_generation() == 0:
+        return false
+    return _geo7_index.unregister_owned_root(owner, root)
+
 func geo7_observation_generation() -> int:
     return _geo7_invalidation.capture_generation() if _geo7_enabled else 0
 
