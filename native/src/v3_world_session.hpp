@@ -47,6 +47,8 @@ public:
     Dictionary get_scout_session_state() const;
     bool observe_scout_session(int64_t generation);
     Dictionary advance_scout_publication(Callable capture,Callable current,int64_t limit);
+    Dictionary step_scout_job(Callable capture,Callable current,Callable retain,int64_t owner);
+    Dictionary drain_scout_session(Callable release,int64_t limit,bool retire);
     bool begin_scout_scan(int64_t source,Vector3i lo,Vector3i hi,int64_t owner,int64_t generation);
     Dictionary step_scout_scan(Callable capture,Callable current,Callable retain,int64_t limit);
     int64_t submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain);
