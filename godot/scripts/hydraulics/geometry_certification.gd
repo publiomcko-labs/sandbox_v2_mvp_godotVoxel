@@ -849,7 +849,11 @@ func _geo7_stationary_job() -> void:
                 if d.dom_idle or d.scout_idle:
                     _fail("E9 simultaneous active window missed " + str(d))
                 return
-            print("GEO7_E9 observed ", d)
+            if OS.get_environment("HYD_GEO7_E9_ACTIVE") == "1":
+                _e9_overlap_frames += 1
+                if _e9_overlap_frames < 8:
+                    return
+            print("GEO7_E9 observed overlap_frames=", _e9_overlap_frames, " ", d)
             _e9_generation = generation
             _e9_revision = q.revision
             if OS.get_environment("HYD_GEO7_E9_FAULT") == "1":
@@ -893,6 +897,9 @@ func _geo7_stationary_job() -> void:
                 _fail("E9 stale DOM result " + str(d))
                 return
             print("GEO7_E9 cleanup PASS generation=", generation, " revision=", q.revision, " ", d)
+            if OS.get_environment("HYD_GEO7_E9_ACTIVE") == "1" and d.overruns > 0:
+                _fail("E9 shared budget overrun " + str(d))
+                return
             _geo7_boundary_field = q.capture_scout_root(_geo7_root, q.revision)
             if not _geo7_boundary_field.get("available", false):
                 _fail("E9 post-edit baseline")
@@ -945,3 +952,5 @@ var _e9_revision := -1
 
 func dom_stale_required() -> bool:
     return OS.get_environment("HYD_GEO7_E9") == "1"
+
+var _e9_overlap_frames := 0
