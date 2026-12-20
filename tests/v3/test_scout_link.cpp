@@ -434,6 +434,47 @@ int main() {
         std::cout << "terminal sink: h=" << h << " h_eq=" << h_eq << " sink=" << g.sink("SEA").received
                   << "\n";
     }
+    // 13. Three-basin chain A -> B -> C -> ocean under constant inflow: steady state.
+    // Every mouth passes the inflow (weir law, no channel cap), levels settle at the analytic
+    // head h_eq = (Q/(1000*cw*W))^(2/3) above each sill, the ledger stays exact.
+    {
+        const World w = cascade_world();
+        GraphParams gp;
+        gp.channel_cap_enabled = false;
+        BasinFactory base = cascade_factory();
+        BasinFactory wide = [base](Vec3 end) -> std::optional<Certified> {
+            auto c = base(end);
+            if (c) c->basin.top_area_m2 = 100;
+            return c;
+        };
+        Graph g(view(w), gp, wide);
+        Basin a = lake_a(6000);
+        a.top_area_m2 = 100;
+        g.add_basin(a);
+        g.add_mouth(mouth("MA", "A", {0.05, 10.02, 0}, 2.0));
+        g.add_sink(ocean());
+        const double q = 400.0, dt = 0.1;
+        double carry = 0;
+        Litres sink_mark = 0;
+        for (int i = 0; i < 12000; ++i) {  // 1200 s
+            if (i == 9000) sink_mark = g.sink("OCEAN").received;
+            carry += q * dt;
+            const Litres whole = static_cast<Litres>(std::floor(carry));
+            carry -= static_cast<double>(whole);
+            if (whole > 0) g.inject("A", whole);
+            g.step(dt);
+            CHECK(g.audit().exact());
+        }
+        const double rate = static_cast<double>(g.sink("OCEAN").received - sink_mark) / 300.0;
+        const double h_eq = std::pow(q / (1000.0 * 1.7 * 1.0), 2.0 / 3.0);
+        CHECK(std::abs(rate - q) < 4.0);  // last 300 s: ocean receives the inflow (1 %)
+        CHECK(std::abs(g.basin("A").surface_y() - (8 + 2.0 + h_eq)) < 0.05);  // A sits on the certified curve (2 m2): 0.02 m injection sawtooth
+        CHECK(std::abs(g.basin("B").surface_y() - (6 + 1.5 + h_eq)) < 0.02);
+        CHECK(std::abs(g.basin("C").surface_y() - (2 + 1.5 + h_eq)) < 0.02);
+        std::cout << "chain steady: rate=" << rate << " yA=" << g.basin("A").surface_y()
+                  << " yB=" << g.basin("B").surface_y() << " yC=" << g.basin("C").surface_y()
+                  << " h_eq=" << h_eq << "\n";
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }

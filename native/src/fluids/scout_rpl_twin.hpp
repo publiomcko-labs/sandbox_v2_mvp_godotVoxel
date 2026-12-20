@@ -243,12 +243,14 @@ inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& au
         tw.terrain->bind(&authority, revision);
         for (const auto& id : tw.headwater) {
             const auto& h = tw.hist[id];
+            // Peak sustained inflow: the largest mean rate over any window of >= window_s seconds
+            // since the last rebuild (a trailing window can be 0 when the source just stopped).
             double r = 0;
-            if (h.size() >= 2) {
-                std::size_t i = h.size() - 1;
-                while (i > 0 && h.back().first - h[i - 1].first <= window_s) --i;
-                const double dt = h.back().first - h[i].first;
-                if (dt > 1e-6) r = (h.back().second - h[i].second) / dt;
+            for (std::size_t j = 0; j < h.size(); ++j) {
+                std::size_t i = j;
+                while (i > 0 && h[j].first - h[i - 1].first <= window_s) --i;
+                const double dtw = h[j].first - h[i].first;
+                if (dtw >= window_s * 0.5) r = std::max(r, (h[j].second - h[i].second) / dtw);
             }
             rep.rate_lps[id] = std::max(0.0, r);
         }
