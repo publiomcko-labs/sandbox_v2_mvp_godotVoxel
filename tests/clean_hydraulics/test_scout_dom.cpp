@@ -18,6 +18,15 @@ int main(){
     CHECK(!scout_dom_level(dom,2,2,7,stock));
     auto excess=[](std::uint64_t,std::uint64_t){return std::optional<std::int64_t>{1000001};};
     CHECK(!scout_dom_level(dom,1,2,7,excess));
+    // One finest leaf has exact volume 244.140625 mL.
+    const DependencyRoot fine_root{4,2,3};
+    const CellKey fine{fine_root,{0,0,0},4};
+    CHECK(dom.publish(3,{fine},{{fine_root,f}},get,7)==ClaimState::Accepted);
+    const auto token=dom.token(3);
+    CHECK(token&&dom.capacity(3,*token,33)==244);
+    CHECK(dom.required_capacity(3,*token,33)==245);
+    auto floor_stock=[](std::uint64_t,std::uint64_t){return std::optional<std::int64_t>{244};};
+    CHECK(scout_dom_level(dom,3,2,7,floor_stock)==32);
     dom.suspend(1,7);
     CHECK(!scout_dom_level(dom,1,2,7,stock));
     CHECK(dom.resume(1,get,7,1)==DependencyState::Ready);
