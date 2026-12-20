@@ -29,6 +29,20 @@ var saving := false
 var closing := false
 var last_revision := 0
 var geometry_query := GEOMETRY_QUERY.new()
+var _geo7_feed := preload("res://scripts/hydraulics/geometry_change_feed.gd").new()
+var _geo7_index := preload("res://scripts/hydraulics/geometry_dependency_index.gd").new()
+var _geo7_invalidation := preload("res://scripts/hydraulics/geometry_invalidation.gd").new()
+var _geo7_enabled := false
+signal geometry_root_invalidated(root: Vector3i)
+signal geometry_global_invalidated
+
+func _geo7_invalidate_root(root: Vector3i) -> bool:
+    geometry_root_invalidated.emit(root)
+    return true
+
+func _geo7_invalidate_global() -> bool:
+    geometry_global_invalidated.emit()
+    return true
 const GEOMETRY_DIAGNOSTICS := preload("res://scripts/hydraulics/geometry_diagnostics.gd")
 var geometry_diagnostics := GEOMETRY_DIAGNOSTICS.new()
 var _edit_diagnostics := OS.get_environment("HYD_EDIT_DIAGNOSTICS") == "1"
@@ -175,6 +189,18 @@ func _ready() -> void:
         _fatal("geometry diagnostics initialization failed")
         return
 
+    _geo7_enabled = OS.get_environment("HYD_GEO7") == "1"
+    if _geo7_enabled:
+        if not terrain.has_method("geo7_data_state") or not terrain.has_method("geo7_drain_data_changes"):
+            _fatal("GEO7 native interface missing")
+            return
+        if not _geo7_index.configure(terrain.get_data_block_size()):
+            _fatal("GEO7 dependency index initialization failed")
+            return
+        _geo7_feed.configure(terrain)
+        _geo7_invalidation.configure(_geo7_feed, _geo7_index)
+        geometry_query.configure_geo7_gate(_geo7_invalidation)
+
     terrain_edited.connect(geometry_query.on_terrain_edited)
 
     print("HYD_GEOMETRY_READY revision=", last_revision)
@@ -207,6 +233,9 @@ func _set_status(message: String) -> void:
 func _process(_delta: float) -> void:
     if not running or closing:
         return
+
+    if _geo7_enabled:
+        _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
