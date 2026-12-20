@@ -98,6 +98,9 @@ func geo7_cancel_scout() -> void:
     _scout_running = false
     _scout_result = {"status": "CANCELLED", "authorized": false}
 
+func geo7_observer_diagnostics() -> Dictionary:
+    return {"dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle(), "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
+
 func geo7_scout_result() -> Dictionary:
     var result := _scout_result.duplicate()
     if _scout_generation != geo7_observation_generation() or _scout_revision != geometry_query.revision:
