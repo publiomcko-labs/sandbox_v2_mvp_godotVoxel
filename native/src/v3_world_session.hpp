@@ -9,6 +9,7 @@
 
 namespace godot {
 class WorldBootstrap;
+class DomainSnapshotProbe;
 class V3WorldSession : public RefCounted {
     GDCLASS(V3WorldSession, RefCounted)
     struct State;
@@ -43,6 +44,8 @@ public:
     Dictionary get_state() const;
     Dictionary get_scout_session_state() const;
     bool observe_scout_session(int64_t generation);
+    int64_t begin_scout_publication(DomainSnapshotProbe* probe,int64_t generation);
+    int64_t admit_scout_stock(int64_t owner,int64_t material,int64_t volume,int64_t generation);
     String submit(WorldBootstrap *world, int64_t command, const Vector3 &center,
                   bool add, double radius);
     Dictionary peek_terrain_event() const;
