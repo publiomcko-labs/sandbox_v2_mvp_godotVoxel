@@ -1,0 +1,45 @@
+#include "clean_hydraulics/scout_orchestrator.hpp"
+#include <iostream>
+using namespace sandbox::clean_hydraulics;
+#define CHECK(x) do{if(!(x)){std::cerr<<"FAIL "<<__LINE__<<std::endl;return 1;}}while(false)
+int main(){
+    DomainPublication dom(7);Ledger ledger;
+    FieldCell f;f.available=true;f.revision=7;f.corners.fill(10);
+    const DependencyRoot root{0,0,0};const CellKey cell{root,{0,0,0},0};
+    auto get=[&](const DependencyRoot&){return f;};
+    auto fluid=[](std::uint64_t id)->std::optional<FluidProperties>{
+        if(id==5)return FluidProperties{850,0.2};
+        return {};
+    };
+    CHECK(dom.publish(1,{cell},{{root,f}},get,7)==ClaimState::Accepted);
+    CHECK(ledger.input({5,1,LedgerOwner::Stock},500000)==LedgerResult::Accepted);
+    ScoutOrchestrator session(dom,ledger,7);
+    const Envelope envelope{{-1,-1,-1},{1,1,1}};
+    CHECK(!session.begin_mouth_scan(1,envelope));
+    CHECK(session.observe(7,3));
+    CHECK(session.begin_mouth_scan(1,envelope));
+    CHECK(!session.begin_mouth_scan(1,envelope));
+    CHECK(session.advance_scan(get,4096)==BoundaryState::Pending);
+    CHECK(session.advance_scan(get,4096)==BoundaryState::Complete);
+    std::size_t count=0;
+    for(std::size_t i=0;i<6;++i){
+        CHECK(session.submit(i,6,1,{},get,fluid)==ScoutSubmit::Invalid);
+        if(session.submit(i,5,1,{},get,fluid)==ScoutSubmit::Accepted){
+            ++count;
+            CHECK(session.submit(i,5,1,{},get,fluid)==ScoutSubmit::Duplicate);
+        }
+    }
+    CHECK(count>0&&session.pending()==count);
+    CHECK(session.observe(7,3)&&session.pending()==count);
+    CHECK(!session.observe(7,0)&&session.pending()==0);
+    CHECK(session.advance_scan(get,1)==BoundaryState::Stale);
+    CHECK(session.observe(7,3)&&session.pending()==0);
+    CHECK(session.begin_mouth_scan(1,envelope));
+    CHECK(ledger.input({5,1,LedgerOwner::Stock},1)==LedgerResult::Accepted);
+    CHECK(session.advance_scan(get,1)==BoundaryState::Stale);
+    CHECK(session.observe(7,3)&&session.pending()==0);
+    CHECK(session.begin_mouth_scan(1,envelope));
+    CHECK(!session.observe(8,3));
+    CHECK(!session.begin_mouth_scan(1,envelope));
+    std::cout<<"SCOUT_ORCHESTRATOR PASS"<<std::endl;
+}
