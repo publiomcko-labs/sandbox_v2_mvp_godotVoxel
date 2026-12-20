@@ -34,8 +34,9 @@ public:
         controller_(initial(r),r.params.gravity,r.params.step_m,r.params.max_length_m,
             r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery){}
     template<class Provider> ScoutWork advance(Provider& get,std::uint64_t rev,std::uint64_t gen){
-        if(rev!=request_.revision||gen!=request_.generation){
-            deps_.invalidate(rev);state_=ScoutControllerState::Stale;return ScoutWork::Complete;
+        if(state_==ScoutControllerState::Stale||rev!=request_.revision||gen!=request_.generation){
+            deps_.invalidate(rev);state_=ScoutControllerState::Stale;finished_=true;sealed_=false;
+            destination_={};destination_terminal_=true;return ScoutWork::Complete;
         }
         if(finished_)return ScoutWork::Complete;
         auto read=deps_.recording(get);
