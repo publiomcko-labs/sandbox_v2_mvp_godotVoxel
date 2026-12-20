@@ -74,7 +74,7 @@ public:
             if(!job_)return true;
             if(status==DependencyState::Ready){
                 queue_.finish(job_->request());completed_=std::move(job_);validating_=false;
-            }else if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit){
+            }else if(status==DependencyState::Unknown||status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit){
                 queue_.finish(job_->request());job_.reset();validating_=false;
             }
             return true;
