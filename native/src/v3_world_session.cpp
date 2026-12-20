@@ -129,6 +129,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_content_ids"), &V3WorldSession::get_content_ids);
     ClassDB::bind_method(D_METHOD("get_record_json","id"), &V3WorldSession::get_record_json);
     ClassDB::bind_method(D_METHOD("advance_scout_publication","capture","current","limit"), &V3WorldSession::advance_scout_publication);
+    ClassDB::bind_method(D_METHOD("step_scout_job","capture","current","retain","owner"), &V3WorldSession::step_scout_job);
+    ClassDB::bind_method(D_METHOD("drain_scout_session","release","limit","retire"), &V3WorldSession::drain_scout_session);
     ClassDB::bind_method(D_METHOD("begin_scout_scan","source","lo","hi","owner","generation"), &V3WorldSession::begin_scout_scan);
     ClassDB::bind_method(D_METHOD("step_scout_scan","capture","current","retain","limit"), &V3WorldSession::step_scout_scan);
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
@@ -295,6 +297,41 @@ struct ScoutCallbacks {
         return bool(retain.call(int64_t(owner),Vector3i(root[0],root[1],root[2]),int64_t(gen)));
     }
 };
+}
+Dictionary V3WorldSession::step_scout_job(Callable capture,Callable current,Callable retain,int64_t owner){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["authorized"]=false;out["status"]="INVALID";
+    if(!state_||owner<=0||!capture.is_valid()||!current.is_valid()||!retain.is_valid())return out;
+    ScoutCallbacks cb{capture,current,retain,state_->core->revision(),{}};
+    if(!observe_scout_session(int64_t(cb.generation()))){out["status"]="STALE";return out;}
+    auto& h=*state_->hydraulics;
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    auto& scout=h.scout();
+    const bool worked=scout.advance_owned([&](const auto& root){return cb.read(root);},
+        [&]{return cb.generation();},[&](auto id,const auto& root,auto gen){return cb.register_root(id,root,gen);},
+        {},cb.revision,uint64_t(owner));
+    out["status"]=worked?"PENDING":"IDLE";
+    if(scout.result_ready()){
+        scout.take_destination(cb.revision,[&]{return cb.generation();});
+        out["status"]="OBSERVED";
+    }
+    out["active"]=scout.active();out["pending"]=int64_t(scout.pending());
+    out["cleanup"]=scout.cleanup_pending();out["waiting"]=int64_t(scout.waiting());
+    return out;
+}
+Dictionary V3WorldSession::drain_scout_session(Callable release,int64_t limit,bool retire){
+    Dictionary out;out["ready"]=false;out["used"]=int64_t(0);
+    if(!state_||!release.is_valid()||limit<1||limit>256)return out;
+    auto& h=*state_->hydraulics;
+    if(retire)h.begin_close();
+    h.budget().begin_frame(sandbox::clean_hydraulics::ScoutBudget::Clock::now());
+    auto unregister=[&](uint64_t owner,const auto& root){
+        return bool(release.call(int64_t(owner),Vector3i(root[0],root[1],root[2])));
+    };
+    auto& scout=h.scout();
+    const auto used=scout.drain_owned(unregister,size_t(limit));
+    const auto scan_used=scout.drain_scan(unregister,size_t(limit)-used);
+    out["used"]=int64_t(used+scan_used);out["ready"]=h.close_ready();return out;
 }
 bool V3WorldSession::begin_scout_scan(int64_t source,Vector3i lo,Vector3i hi,int64_t owner,int64_t generation){
     using namespace sandbox::clean_hydraulics;
