@@ -57,7 +57,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         cancel()
     return result
 
-func advance(budget: int = 4096, time_us: int = 1000) -> Dictionary:
+func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3WorldSession = null) -> Dictionary:
     if not is_instance_valid(_geometry):
         return _fail("INVALID")
     if _geometry.revision != _revision:
@@ -84,6 +84,8 @@ func advance(budget: int = 4096, time_us: int = 1000) -> Dictionary:
     result["capture_us"] = capture_us
     result["total_us"] = Time.get_ticks_usec() - started
     result["revision"] = _revision
+    if result.get("status") == "LEVEL_REACHED" and publication_session != null:
+        result["publication_staged"] = publication_session.begin_scout_publication(_native, _generation) == 0
     if result.get("status") != "PENDING":
         cancel()
     return result
