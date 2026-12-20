@@ -1,3 +1,6 @@
+## SCOUT-5B4 R4 — arredondamento conservador
+R3 build incremental e SCOUT_FLUID_BINDING PASS liquids=2 reportados. R4 corrige igualdade ao piso em mL: folha finest 244.140625mL, estoque 244 não certifica tick superior. CapacityCurve required_millilitres usa ceil inteiro, publication exige token, scout valida altura final. Capacidade de admissão e inverse históricos preservados; excesso continua fail closed. Focais scout_dom, ledger_level, ledger_destination, snapshot pendentes. Próximo R5 fechamento, incluir novo focal e binding Godot; sem LINKS.
+
 ## SCOUT-5B4 R3 — recuperação focal
 Build incremental PASS reportado; focal FAIL liquids=0 sem erro de abertura. Auditoria confirmou base first-party contém exclusivamente content/stone.json; fixture external vazia não fornecia líquidos. Corrigido somente teste para instalar dois líquidos distintos em mod data-only isolado, exigir ambos e IDs distintos. Reusar DLL, repetir apenas test_scout_fluid_binding.gd. R3 ainda pendente.
 
