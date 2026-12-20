@@ -1,3 +1,7 @@
+## GEO7-D5/D6 — 2026-12-20
+
+Owner supplied extension API dump matches both geo7_data_state and geo7_drain_data_changes; new console editor runs synthetic GEO7_C5 PASS in existing project. Preliminary startup only, not proof of native DLL method execution or real streaming. D build/API scope complete. Next E: deterministic native producer/consumer real terrain tests, extension method execution, stationary streaming, invalidation and regression/performance. Preserve original executable and DLL; SCOUT paused. Evidence owner-reported.
+
 ## GEO7-D — 2026-12-20
 
 Owner logs: patch applied 7 files, diff --check only CRLF warnings; ANGLE and D3D12 installed. R1 -j12 C1060 after 10:12.33; automatic pagefile and reboot increased commit headroom; R2 -j8 linked successfully in 11:25.64, cache preserved. AccessKit dependency warning, not certified for accessibility. Editor 189449216 bytes SHA256 0E0D34F1CC7BF0E7FE6798D0D00530900455268538484983071ED9A75F4510F4, console launcher 301056 bytes. Base version ed1daf0bf. Original editor preserved. Next verify actual API and existing extension compatibility, then real streaming certification E. Logs/hash owner-reported, not independently authenticated. SCOUT paused.
