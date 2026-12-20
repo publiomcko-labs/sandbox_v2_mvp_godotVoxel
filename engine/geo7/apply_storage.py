@@ -47,6 +47,8 @@ replace(v, 'VoxelData::VoxelData() {}', 'VoxelData::VoxelData() { _lods[0].map.a
 for anchor in ['_lod_count = p_lod_count;', '_bounds_in_voxels = bounds;', '_generator = generator;', '_format = format;', '_stream = stream;', '_streaming_enabled = enabled;', '_full_load_completed = complete;']:
     replace(v, anchor, 'VoxelDataMap::GeoJournal::Mutation geo_guard(_geo_journal, {0,0,0}, true);\n\t'+anchor)
 replace(v, 'void VoxelData::reset_maps_no_settings_lock() {', 'void VoxelData::reset_maps_no_settings_lock() {\n\tVoxelDataMap::GeoJournal::Mutation geo_guard(_geo_journal, {0,0,0}, true);')
+replace(v, 'blocks_box.for_each_cell_zxy([&lod](const Vector3i bpos) {', 'blocks_box.for_each_cell_zxy([&lod, this, lod_index](const Vector3i bpos) {')
+replace(v, '\\t\\t\\tblock->clear_voxels();', '\\t\\t\\tstd::optional<VoxelDataMap::GeoJournal::Mutation> geo_guard;\\n\\t\\t\\tif (lod_index == 0 && block->has_voxels()) geo_guard.emplace(_geo_journal, VoxelDataMap::GeoJournal::Block{bpos.x,bpos.y,bpos.z});\\n\\t\\t\\tblock->clear_voxels();')
 journal = root / "storage/geo7_availability_journal.hpp"
 if journal.exists():
     raise RuntimeError("Journal already exists")
