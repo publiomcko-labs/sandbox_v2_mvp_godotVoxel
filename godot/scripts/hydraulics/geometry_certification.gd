@@ -812,7 +812,11 @@ func _geo7_stationary_job() -> void:
                     for y in range(0, 12):
                         var candidate := Vector3i(runtime.terrain.to_local(origin).floor()) + Vector3i(0,y,0)
                         var corners: PackedFloat32Array = q.read_scout_root(candidate, q.revision)
-                        if corners.size() == 8 and corners.min() > 0.1:
+                        var free := corners.size() == 8
+                        for corner in corners:
+                            if not is_finite(corner) or corner <= 0.1:
+                                free = false
+                        if free:
                             seed = candidate * 16 + Vector3i(8,8,8)
                             lo = candidate - Vector3i(4,0,4)
                             hi = candidate + Vector3i(4,4,4)
