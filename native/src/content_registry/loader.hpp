@@ -1,5 +1,6 @@
 #pragma once
 #include "manifest.hpp"
+#include "../clean_hydraulics/fluid_properties.hpp"
 #include "sha256.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -161,7 +162,8 @@ inline Registry initial_registry() {
     });
     r.add("liquid", [](const Json &j) {
         fields(j, {"density","viscosity"});
-        positive(j.at("density"), 100000); positive(j.at("viscosity"), 100000);
+        const clean_hydraulics::FluidProperties properties{positive(j.at("density"),100000),positive(j.at("viscosity"),100000)};
+        require(properties.valid(),"invalid liquid properties");
         return std::vector<Reference>{};
     });
     r.add("entity_archetype", [](const Json &j) {
