@@ -1,3 +1,4 @@
+#include "content_registry/fluid_binding.hpp"
 #include "v3_world_session.hpp"
 #include "world_bootstrap.hpp"
 #include <godot_cpp/classes/voxel_lod_terrain.hpp>
@@ -120,6 +121,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("bind_world","world"), &V3WorldSession::bind_world);
     ClassDB::bind_method(D_METHOD("get_last_error"), &V3WorldSession::get_last_error);
     ClassDB::bind_method(D_METHOD("get_world_path"), &V3WorldSession::get_world_path);
+    ClassDB::bind_method(D_METHOD("get_fluid_id","id"), &V3WorldSession::get_fluid_id);
+    ClassDB::bind_method(D_METHOD("get_fluid_properties","id"), &V3WorldSession::get_fluid_properties);
     ClassDB::bind_method(D_METHOD("get_content_ids"), &V3WorldSession::get_content_ids);
     ClassDB::bind_method(D_METHOD("get_record_json","id"), &V3WorldSession::get_record_json);
     ClassDB::bind_method(D_METHOD("get_state"), &V3WorldSession::get_state);
@@ -213,6 +216,16 @@ String V3WorldSession::get_geology_json() const {
 }
 String V3WorldSession::get_last_error() const {return last_error_;}
 String V3WorldSession::get_world_path() const {return state_?gd_path(state_->store.path()):String();}
+int64_t V3WorldSession::get_fluid_id(const String &id) const {
+    return state_?static_cast<int64_t>(ct::fluid_id(*state_->snapshot,narrow(id))):0;
+}
+Dictionary V3WorldSession::get_fluid_properties(int64_t id) const {
+    Dictionary out;
+    if(!state_||id<=0)return out;
+    const auto p=ct::fluid_properties(*state_->snapshot,static_cast<uint64_t>(id));
+    if(p){out["density"]=p->density;out["viscosity"]=p->viscosity;}
+    return out;
+}
 Array V3WorldSession::get_content_ids() const {
     Array a;
     if(state_) for(const auto &r:state_->snapshot->records) a.push_back(String::utf8(r.id.c_str()));
