@@ -40,10 +40,14 @@ $godot = (Resolve-Path .tools/godot.exe).Path
 $godotPassed = 0
 foreach ($case in @('test_scout_observer','test_scout_observer_states')) {
     $log = Join-Path $out "$case.log"
-    $ErrorActionPreference = 'Continue'
-    & $godot --headless --path godot --script "res://tests/$case.gd" *> $log
-    $run = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
+    $err = Join-Path $out "$case.stderr.log"
+    $process = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',"res://tests/$case.gd") -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+    if (-not $process.WaitForExit(120000)) {
+        $process.Kill()
+        $process.WaitForExit()
+        $run = -1
+    } else { $run = $process.ExitCode }
+    Write-Host "$case exit=$run"
     $marker = if ($case -eq 'test_scout_observer') { 'GEO7_E9_SCOUT PASS' } else { 'SCOUT5B36_R2 PASS' }
     if ($run -eq 0 -and (Select-String -Path $log -SimpleMatch $marker -Quiet)) { $godotPassed++ }
 }
