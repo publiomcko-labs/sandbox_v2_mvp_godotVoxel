@@ -51,6 +51,11 @@ public:
     }
     std::optional<DomainLifecycle::Token> token(std::uint64_t id)const{const auto it=entries_.find(id);if(stale_||it==entries_.end())return {};const auto t=it->second->life.token();if(!it->second->life.usable(t))return {};return t;}
     std::optional<std::int64_t> capacity(std::uint64_t id,DomainLifecycle::Token t,std::int64_t height)const{const auto it=entries_.find(id);if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};return it->second->curve.millilitres(height);}
+    std::optional<std::int64_t> required_capacity(std::uint64_t id,DomainLifecycle::Token t,std::int64_t height)const{
+        const auto it=entries_.find(id);
+        if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};
+        return it->second->curve.required_millilitres(height);
+    }
     std::unique_ptr<BoundaryScan> boundary_for(std::uint64_t id,DomainLifecycle::Token t,Envelope envelope)const{
         const auto it=entries_.find(id);
         if(stale_||it==entries_.end()||!it->second->life.usable(t))return {};
