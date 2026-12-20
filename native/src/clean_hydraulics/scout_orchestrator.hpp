@@ -4,6 +4,7 @@
 #include "scout_scheduler.hpp"
 #include "fluid_properties.hpp"
 #include "scout_geo_lease.hpp"
+#include <exception>
 namespace sandbox::clean_hydraulics {
 // Admission foundation: borrow authoritative producers, own identity and queue.
 // No public raw-request submission; only certified mouth scans can enqueue.
@@ -71,7 +72,7 @@ public:
         budget_=&budget;active_reservation_=reservation;
         retry_=std::make_unique<ScoutRetry>(revision,budget);
     }
-    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();end_mouth_scan();clear_pending();if(identity_reserved_)budget_->release_storage(active_reservation_+514);}
+    ~ScoutOrchestrator(){if((lease_&&lease_->size())||(scan_lease_&&scan_lease_->size()))std::terminate();if(lease_)lease_->retire();scan_lease_.reset();job_.reset();completed_.reset();release_active();end_mouth_scan();clear_pending();if(identity_reserved_)budget_->release_storage(active_reservation_+514);}
     ScoutOrchestrator(const ScoutOrchestrator&)=delete;
     ScoutOrchestrator& operator=(const ScoutOrchestrator&)=delete;
     bool observe(std::uint64_t revision,std::uint64_t generation){
