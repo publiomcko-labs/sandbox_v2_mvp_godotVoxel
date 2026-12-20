@@ -4,6 +4,7 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector3.hpp>
+#include <godot_cpp/variant/callable.hpp>
 #include <memory>
 #include <cstdint>
 
@@ -44,6 +45,7 @@ public:
     Dictionary get_state() const;
     Dictionary get_scout_session_state() const;
     bool observe_scout_session(int64_t generation);
+    Dictionary advance_scout_publication(Callable capture,Callable current,int64_t limit);
     int64_t begin_scout_publication(DomainSnapshotProbe* probe,int64_t generation);
     int64_t admit_scout_stock(int64_t owner,int64_t material,int64_t volume,int64_t generation);
     String submit(WorldBootstrap *world, int64_t command, const Vector3 &center,
