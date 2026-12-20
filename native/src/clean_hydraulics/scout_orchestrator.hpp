@@ -78,6 +78,7 @@ public:
             queue_.observe(revision_==0?1:0);
             queue_.observe(revision_);
         }
+        if(revision!=revision_)identity_.retire_all();
         generation_=generation;epoch_=epoch;
         return revision==revision_&&epoch!=0;
     }
@@ -182,6 +183,17 @@ public:
         return retry_->wake_transfer(queue_,*request,epoch_,[&](std::uint64_t id){
             return pending_reservations_.emplace(key(*request),id).second;
         });
+    }
+    // Explicit maintenance, only with no outstanding references. GEO7
+    // availability changes alone do not retire DOM mouth identities.
+    std::size_t reclaim_identities(std::size_t limit){
+        if(scan_||job_||completed_||queue_.size()||retry_->size()||!epoch_)return 0;
+        limit=std::min<std::size_t>(limit,256);
+        if(!limit||!charge(limit))return 0;
+        return identity_.retire_stale([&](std::uint64_t source,std::uint64_t revision,std::uint64_t generation){
+            const auto token=dom_.token(source);
+            return token&&token->revision==revision&&token->generation==generation;
+        },limit);
     }
     std::size_t waiting()const{return retry_->size();}
     bool active()const{return bool(job_);}
