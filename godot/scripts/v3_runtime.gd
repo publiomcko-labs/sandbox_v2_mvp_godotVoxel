@@ -33,6 +33,7 @@ var _geo7_feed := preload("res://scripts/hydraulics/geometry_change_feed.gd").ne
 var _geo7_index := preload("res://scripts/hydraulics/geometry_dependency_index.gd").new()
 var _geo7_invalidation := preload("res://scripts/hydraulics/geometry_invalidation.gd").new()
 var _geo7_enabled := false
+var _geometry_frame_budget := preload("res://scripts/hydraulics/geometry_frame_budget.gd").new()
 var _geo7_profile_frames := 0
 var _geo7_profile_ops := 0
 var _geo7_profile_idle := 0
@@ -250,14 +251,18 @@ func _set_status(message: String) -> void:
         status.text = message
     print(message)
 
+func _geo7_budget_worker(ops: int, us: int) -> int:
+    return _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global, ops, us)
+
 func _process(_delta: float) -> void:
     if not running or closing:
         return
 
+    _geometry_frame_budget.begin_frame()
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
             var started := Time.get_ticks_usec()
-            var ops: int = _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
+            var ops: int = _geometry_frame_budget.advance(_geo7_budget_worker, 256)
             var elapsed := Time.get_ticks_usec() - started
             _geo7_profile_frames += 1
             _geo7_profile_ops += ops
@@ -276,7 +281,9 @@ func _process(_delta: float) -> void:
                 _geo7_profile_busy_us = 0
                 _geo7_profile_max = 0
         else:
-            _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global)
+            _geometry_frame_budget.advance(_geo7_budget_worker, 256)
+
+    _geometry_frame_budget.end_frame()
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
