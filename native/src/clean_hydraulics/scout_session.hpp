@@ -15,6 +15,7 @@ class ScoutSession {
     std::uint64_t next_domain_=1;
     bool transitioning_=false;
     std::uint64_t staged_id_=0;
+    std::unique_ptr<IncrementalProbe::Export> export_;
     void build(){
         dom_=std::make_unique<DomainPublication>(revision_);
         scout_=std::make_unique<ScoutOrchestrator>(*dom_,ledger_,revision_,budget_,1);
@@ -31,7 +32,7 @@ public:
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(revision!=revision_||generation!=generation_||transitioning_){
-            transitioning_=true;staged_id_=0;dom_->cancel_publication();
+            transitioning_=true;staged_id_=0;export_.reset();dom_->cancel_publication();
             scout_->begin_close();
             if(!scout_->close_ready())return false;
             scout_.reset();dom_.reset();revision_=revision;build();generation_=generation;transitioning_=false;
@@ -67,14 +68,11 @@ public:
     ClaimState begin_probe_publication(const IncrementalProbe& probe,std::uint64_t revision,std::uint64_t generation){
         if(!observe(revision,generation))return ClaimState::Stale;
         if(staged_id_)return ClaimState::Invalid;
-        std::vector<CellKey> cells;
-        std::map<DependencyRoot,FieldCell> reads;
-        if(!probe.publication_data(cells,reads,revision,65536))return ClaimState::ResourceLimit;
         const auto id=allocate_domain();
         if(!id)return ClaimState::ResourceLimit;
-        const auto status=dom_->begin_publication(id,std::move(cells),std::move(reads),revision);
-        if(status==ClaimState::Accepted)staged_id_=id;
-        return status;
+        export_=std::make_unique<IncrementalProbe::Export>(probe);
+        staged_id_=id;
+        return ClaimState::Accepted;
     }
     template<class Provider,class Current>
     DependencyState advance_probe_publication(std::uint64_t& id,Provider&& get,Current&& current,std::size_t limit){
@@ -83,6 +81,15 @@ public:
         if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
         limit=std::min<std::size_t>(limit,256);
         if(!limit||!budget_.consume(limit,ScoutBudget::Clock::now()))return DependencyState::Pending;
+        if(export_){
+            const auto status=export_->advance(revision_,limit);
+            if(status==DependencyState::Pending)return status;
+            if(status!=DependencyState::Ready){export_.reset();staged_id_=0;return status;}
+            const auto claim=dom_->begin_publication(staged_id_,std::move(export_->cells),std::move(export_->reads),revision_);
+            export_.reset();
+            if(claim!=ClaimState::Accepted){staged_id_=0;return DependencyState::Changed;}
+            return DependencyState::Pending;
+        }
         auto checked=[&](const DependencyRoot& root){
             if(current()!=generation_)return FieldCell{};
             const auto field=get(root);
@@ -114,7 +121,7 @@ public:
         if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
         return ledger_.input_once(command,account,volume);
     }
-    void begin_close(){closing_=true;staged_id_=0;dom_->cancel_publication();scout_->begin_close();}
+    void begin_close(){closing_=true;staged_id_=0;export_.reset();dom_->cancel_publication();scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
 };
 }
