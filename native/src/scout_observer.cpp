@@ -39,7 +39,11 @@ Dictionary ScoutObserver::step(int64_t revision,int64_t generation,Callable capt
         return scout_geo7_owned_read(snap,gen,reg,root,uint64_t(revision),uint64_t(generation),uint64_t(owner));
     };
     const auto work=job_->advance(read,uint64_t(revision),uint64_t(generation));
-    out["status"]=gen()!=uint64_t(generation)?"STALE":work==ScoutWork::Continue?"PENDING":"COMPLETE";
+    const auto state=job_->state();
+    out["status"]=gen()!=uint64_t(generation)||state==ScoutControllerState::Stale?"STALE":
+        state==ScoutControllerState::PendingUnknown?"UNKNOWN":
+        state==ScoutControllerState::ResourceLimit?"RESOURCE_LIMIT":
+        work==ScoutWork::Continue?"PENDING":"COMPLETE";
     out["state"]=int(job_->state());out["roots"]=int64_t(job_->roots());out["steps"]=int64_t(job_->steps());
     return out;
 }
