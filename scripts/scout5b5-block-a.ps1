@@ -1,3 +1,4 @@
+param([Parameter(Mandatory=$true)][string]$GodotExe, [switch]$ReuseNative)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $out = Join-Path $PWD ("worlds/scout_certifications/block_a_" + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
@@ -5,13 +6,16 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 git rev-parse HEAD | Set-Content "$out/source.txt"
 git status --porcelain | Add-Content "$out/source.txt"
 Write-Host "EVIDENCE=$out"
+$godot = (Resolve-Path $GodotExe).Path
+Get-FileHash $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
+if (-not $ReuseNative) {
 $ErrorActionPreference = 'Continue'
 & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
 $build = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($build -ne 0) { Write-Host "R5_BLOCK_A FAIL native=$build"; exit 1 }
+ } else { Write-Host "Reusing existing Native DLL; verify source and prior build receipt." }
 Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-$godot = (Resolve-Path .tools/godot.exe).Path
 $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
 $p = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_r5_producers.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
