@@ -3,6 +3,7 @@
 // driven ONLY by the RPL's own external inflow into headwater basins. It never writes
 // to the RPL. Purpose: compare the scout transfer physics (weir, no relay) against
 // the RPL level behaviour over time. Option 2 of the design: keep weir physics.
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -43,6 +44,10 @@ struct Twin {
     std::vector<std::string> basin_ids;
     double injected_total = 0;
     std::string signature;
+    // Test aid (twin B only): terminal basins (receivers with no outgoing link) get a virtual
+    // weir mouth at their full level that drains into one unbounded Sink.
+    bool terminal_sink = false;
+    std::vector<std::string> sink_basins;
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
 };
@@ -113,6 +118,33 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             std::set<std::string> receivers;
             for (const auto& [lid, l] : tw.graph->links())
                 if (!l.sink) receivers.insert(l.receiver);
+            tw.sink_basins.clear();
+            if (tw.terminal_sink) {
+                bool added = false;
+                for (const auto& id : tw.basin_ids) {
+                    if (!receivers.count(id)) continue;
+                    bool owns = false;
+                    for (const auto& [lid, l] : tw.graph->links())
+                        if (l.mouth.rfind(id + ":", 0) == 0) owns = true;
+                    if (owns) continue;
+                    if (!added) {
+                        Sink sk;
+                        sk.id = "twin:sink";
+                        tw.graph->add_sink(std::move(sk));
+                        added = true;
+                    }
+                    Mouth m;
+                    m.id = "twin:sinkmouth:" + id;
+                    m.basin = id;
+                    m.sill_head_m = tw.graph->basin(id).max_head_m();
+                    m.weir_width_m = 0.75;
+                    m.cw = 1.7;
+                    tw.graph->add_mouth(std::move(m));
+                    tw.graph->connect("twin:sinkmouth:" + id, "twin:sink", true, 5.0,
+                                      std::numeric_limits<double>::infinity());
+                    tw.sink_basins.push_back(id);
+                }
+            }
             tw.headwater.clear();
             for (const auto& id : tw.basin_ids)
                 if (!receivers.count(id)) tw.headwater.insert(id);
@@ -194,7 +226,7 @@ struct ExtrapRow {
     double t_s = 0;
     bool ledger_exact = true;
     std::vector<TwinBasinRow> basins;
-    double delivered_total = 0, in_transit_total = 0;
+    double delivered_total = 0, in_transit_total = 0, sink_received = 0;
 };
 struct ExtrapReport {
     bool ok = false;
@@ -238,6 +270,8 @@ inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& au
                     br.twin_surface_y = b.surface_y();
                     row.basins.push_back(br);
                 }
+                if (!tw.sink_basins.empty())
+                    row.sink_received = static_cast<double>(tw.graph->sink("twin:sink").received);
                 for (const auto& [lid, l] : tw.graph->links()) {
                     row.delivered_total += static_cast<double>(l.delivered);
                     for (const auto& p : l.queue) row.in_transit_total += static_cast<double>(p.litres);

@@ -65,7 +65,7 @@ func _maybe_extrap(sim_s:float) -> void:
         for b:Array in r.get("basins",[]):
             bs.append([b[0],b[1],int(b[2]),int(b[3]),snappedf(float(b[4]),0.0001)])
         rows.append({"t":r.get("t_s",0),"exact":r.get("ledger_exact",true),
-            "dlv":int(r.get("delivered_total",0)),"transit":int(r.get("in_transit_total",0)),"basins":bs})
+            "dlv":int(r.get("delivered_total",0)),"sink":int(r.get("sink_received",0)),"transit":int(r.get("in_transit_total",0)),"basins":bs})
     print("SCOUT2_EXTRAP ",JSON.stringify({"ok":e.get("ok",false),"error":e.get("error",""),
         "rate_lps":e.get("rate_lps",{}),"rows":rows}))
 

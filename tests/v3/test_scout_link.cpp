@@ -397,6 +397,43 @@ int main() {
         CHECK(std::abs(g.basin("R").surface_y() - 2.15) < 0.02);
         CHECK(g.basin("R").excess > 0);
     }
+    // 12. Terminal sink: a full basin with a virtual weir mouth at its full level, linked to an
+    // unbounded sink, converges where Q_law(h) = inflow; the ledger stays exact.
+    {
+        World w;
+        Basin s;
+        s.id = "S";
+        s.capacity = Capacity({{0, 0}, {1, 2000}, {2, 4000}, {3, 6000}});
+        s.floor_y_m = 6;
+        s.litres = 6000;
+        s.top_area_m2 = 100;  // wide lake: injection sawtooth stays far below the tolerance
+        GraphParams gp;
+        Graph g(view(w), gp, nullptr);
+        g.add_basin(s);
+        Mouth m;
+        m.id = "OUT";
+        m.basin = "S";
+        m.sill_head_m = g.basin("S").max_head_m();
+        m.weir_width_m = 0.75;
+        g.add_mouth(m);
+        g.add_sink(Sink{"SEA", {0, 0, 0}, {1, 1, 1}, 0});
+        g.connect("OUT", "SEA", true, 5.0, inf);
+        double carry = 0;
+        for (int i = 0; i < 6000; ++i) {  // 600 s at 400 L/s
+            carry += 400.0 * 0.1;
+            const Litres whole = static_cast<Litres>(std::floor(carry));
+            carry -= static_cast<double>(whole);
+            if (whole > 0) g.inject("S", whole);
+            g.step(0.1);
+            CHECK(g.audit().exact());
+        }
+        const double h_eq = std::pow(400.0 / (1000.0 * 1.7 * 0.75), 2.0 / 3.0);
+        const double h = g.basin("S").surface_y() - (6 + g.basin("S").max_head_m());
+        CHECK(std::abs(h - h_eq) < 0.01);
+        CHECK(g.sink("SEA").received > 150000);
+        std::cout << "terminal sink: h=" << h << " h_eq=" << h_eq << " sink=" << g.sink("SEA").received
+                  << "\n";
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }

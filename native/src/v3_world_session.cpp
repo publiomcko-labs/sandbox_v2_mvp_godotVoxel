@@ -1317,6 +1317,7 @@ Dictionary V3WorldSession::scout_twin_extrapolate(WorldBootstrap *world,double s
         e["ledger_exact"]=r.ledger_exact;
         e["delivered_total"]=r.delivered_total;
         e["in_transit_total"]=r.in_transit_total;
+        e["sink_received"]=r.sink_received;
         Array bs;
         for(const auto& b:r.basins){
             Array a;
@@ -1347,7 +1348,7 @@ Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
     RevisionedVoxelProbe probe(world,rev);
     const auto rep=sandbox::scout::twin_step(twins[this],*state_->rpl,probe,rev);
     {   // twin B: same inputs, used only for offline extrapolation (frozen once extrapolated)
-        if(!twins_b_frozen().count(this)) (void)sandbox::scout::twin_step(twins_b()[this],*state_->rpl,probe,rev);
+        if(!twins_b_frozen().count(this)) { twins_b()[this].terminal_sink=true; } if(!twins_b_frozen().count(this)) (void)sandbox::scout::twin_step(twins_b()[this],*state_->rpl,probe,rev);
     }
     d["ok"]=rep.ok;
     d["error"]=String::utf8(rep.error.c_str());
