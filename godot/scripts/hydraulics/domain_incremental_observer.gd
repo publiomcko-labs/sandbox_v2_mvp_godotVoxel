@@ -4,6 +4,7 @@ var _geometry: RefCounted
 var _origin: Vector3i
 var _size: Vector3i
 var _revision: int
+var _generation: int = -1
 var _bytes: PackedByteArray
 
 func cancel() -> void:
@@ -41,6 +42,9 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return _fail("UNKNOWN")
     if field.get("origin") != _origin or field.get("size") != _size:
         return _fail("INVALID")
+    _generation = int(field.get("generation", -1))
+    if _generation == 0:
+        return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling)
     if result.get("status") != "PENDING":
@@ -58,12 +62,19 @@ func advance(budget: int = 4096, time_us: int = 1000) -> Dictionary:
         return _fail("STALE")
     if not field.get("available", false):
         return _fail("UNKNOWN")
+    if int(field.get("generation", -1)) != _generation:
+        return _fail("STALE")
     if field.get("origin") != _origin or field.get("size") != _size or field.get("bytes") != _bytes:
         return _fail("STALE")
     var capture_us := Time.get_ticks_usec() - started
-    var result: Dictionary = _native.step_session(_revision, true, budget, time_us)
+    if capture_us >= time_us:
+        return {"status": "PENDING", "authorized": false, "capture_us": capture_us, "total_us": capture_us}
+    var result: Dictionary = _native.step_session(_revision, true, budget, time_us - capture_us)
     if _geometry.revision != _revision:
         return _fail("STALE")
+    if not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    result["generation"] = _generation
     result["capture_us"] = capture_us
     result["total_us"] = Time.get_ticks_usec() - started
     result["revision"] = _revision
