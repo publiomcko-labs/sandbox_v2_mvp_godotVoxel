@@ -18,17 +18,20 @@ class CapacityCurve {
     std::map<std::int64_t,std::int64_t> events_;
     std::int64_t area_=0,ticks_=0,previous_=0;
     bool building_=false;
+    bool sealed_=false;
     std::size_t count_=0;
 public:
     // Incremental path requires externally validated disjoint ownership.
     explicit CapacityCurve(std::uint64_t revision):revision_(revision),building_(true){}
     bool stage_validated_cell(const CellKey& k){
-        if(!building_||count_>=262144)return false;
+        if(!building_||sealed_||count_>=262144)return false;
         const auto y=global_lo(k)[1],n=std::int64_t(edge(k));
         events_[y]+=n*n;events_[y+n]-=n*n;++count_;return true;
     }
     bool advance_build(std::size_t budget){
         if(!building_)return true;
+        if(!budget)return false;
+        sealed_=true;
         while(budget--&&!events_.empty()){
             const auto it=events_.begin();
             const auto height=it->first;
