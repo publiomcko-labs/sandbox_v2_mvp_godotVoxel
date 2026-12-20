@@ -1,3 +1,7 @@
+## GEO7-E5 — 2026-12-20
+
+Preliminary performance PASS from owner logs 20261220_112900_964 (gate OFF) and 20261220_113424_437 (gate ON), each cache off/on, 150s, 1498 ticks, zero backlog, clean close. Typical 59.97 FPS; sampled static RAM peaks cache off 206.79/206.77 MB, cache on 241.17/239.98 MB. FPS capped, no CPU or coordinator timing, no populated dependency stress; native journal exists in both modes. Do not infer full overhead certification. Next audit E2 dispatch/markers, bounded coordinator work, identity/reset and instrumentation before SCOUT resumes. No rebuild or repeated historical benchmarks required yet.
+
 ## GEO7-E4-R1 — 2026-12-20
 
 Functional coverage 9/9 across FULL and focal recovery. Fixture-only correction f0b96920. Owner logs OFF 20261220_112510_455 PASS, ON 20261220_112606_510 PASS, old generation 3331 fresh 29691, stale rejected, bytes equal, interpolation consistent, clean close. Eight unaffected FULL cases retained. Next paired performance OFF/ON on same custom engine. Raw source receipts not independently authenticated. SCOUT remains paused.
