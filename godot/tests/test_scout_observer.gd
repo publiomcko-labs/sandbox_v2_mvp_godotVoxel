@@ -26,9 +26,17 @@ func _initialize() -> void:
         ok = observer.begin(1, 1, 1, 3, 7, Vector3i(8, 8, 8), Vector3.RIGHT, 1.0)
     print("SCOUT begin=", ok)
     if ok:
-        var result: Dictionary = observer.step(3, 7, capture, current, retain, 1)
+        var result: Dictionary = {}
+        for operation in range(256):
+            result = observer.step(3, 7, capture, current, retain, 1)
+            if result.get("authorized", true) or result.get("status") != "PENDING":
+                ok = false
+                break
+            if reads > 0:
+                print("SCOUT first_read_operation=", operation + 1)
+                break
         print("SCOUT first=", result, " reads=", reads, " roots=", roots.size())
-        ok = reads > 0 and not result.get("authorized", true) and result.get("status") == "PENDING"
+        ok = ok and reads > 0 and roots.size() > 0 and not result.get("authorized", true) and result.get("status") == "PENDING"
         generation = 8
         var before := reads
         result = observer.step(3, 7, capture, current, retain, 1)
