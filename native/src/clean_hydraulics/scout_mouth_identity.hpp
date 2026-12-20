@@ -10,6 +10,7 @@ class ScoutMouthIdentity {
     using Key=std::tuple<std::uint64_t,std::uint64_t,std::uint64_t,int,int,BoundaryPoint>;
     std::map<Key,std::uint64_t> ids_;
     std::uint64_t next_=0;
+    std::optional<Key> cursor_;
     std::size_t limit_;
 public:
     explicit ScoutMouthIdentity(std::size_t limit=32768):limit_(limit){
@@ -30,15 +31,18 @@ public:
     }
     // Explicit retirement only: caller must retire all references first.
     // Preserve the monotonic ID counter even when reclaiming storage.
-    void retire_all(){ids_.clear();}
+    void retire_all(){ids_.clear();cursor_.reset();}
     template<class Current> std::size_t retire_stale(Current&& current,std::size_t limit){
         std::size_t removed=0,visited=0;
-        for(auto it=ids_.begin();it!=ids_.end()&&visited<limit;){
+        auto it=cursor_?ids_.upper_bound(*cursor_):ids_.begin();
+        for(;it!=ids_.end()&&visited<limit;){
+            cursor_=it->first;
             ++visited;
             if(!current(std::get<0>(it->first),std::get<1>(it->first),std::get<2>(it->first))){
                 it=ids_.erase(it);++removed;
             }else ++it;
         }
+        if(it==ids_.end())cursor_.reset();
         return removed;
     }
     std::size_t size()const{return ids_.size();}
