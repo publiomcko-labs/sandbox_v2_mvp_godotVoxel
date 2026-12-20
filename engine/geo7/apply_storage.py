@@ -49,6 +49,41 @@ for anchor in ['_lod_count = p_lod_count;', '_bounds_in_voxels = bounds;', '_gen
 replace(v, 'void VoxelData::reset_maps_no_settings_lock() {', 'void VoxelData::reset_maps_no_settings_lock() {\n\tVoxelDataMap::GeoJournal::Mutation geo_guard(_geo_journal, {0,0,0}, true);')
 replace(v, 'blocks_box.for_each_cell_zxy([&lod](const Vector3i bpos) {', 'blocks_box.for_each_cell_zxy([&lod, this, lod_index](const Vector3i bpos) {')
 replace(v, '\t\t\tblock->clear_voxels();', '\t\t\tstd::optional<VoxelDataMap::GeoJournal::Mutation> geo_guard;\n\t\t\tif (lod_index == 0 && block->has_voxels()) geo_guard.emplace(_geo_journal, VoxelDataMap::GeoJournal::Block{bpos.x,bpos.y,bpos.z});\n\t\t\tblock->clear_voxels();')
+# B3: main-thread observation API; no callbacks under native locks.
+replace(d, '\tVoxelData();', '\tVoxelData();\n\tVoxelDataMap::GeoJournal &geo_journal() { return _geo_journal; }')
+th = "terrain/variable_lod/voxel_lod_terrain.h"
+tc = "terrain/variable_lod/voxel_lod_terrain.cpp"
+replace(th, '\tunsigned int get_data_block_size() const;', '\tunsigned int get_data_block_size() const;\n\tDictionary geo7_data_state() const;\n\tDictionary geo7_drain_data_changes(int limit);')
+replace(tc, 'void VoxelLodTerrain::_bind_methods() {', '''Dictionary VoxelLodTerrain::geo7_data_state() const {
+    const auto s = _data->geo_journal().state();
+    Dictionary result;
+    result["generation"] = s.generation <= INT64_MAX ? static_cast<int64_t>(s.generation) : int64_t(0);
+    result["writing"] = s.writing;
+    result["pending"] = s.pending;
+    result["exhausted"] = s.exhausted || s.generation > INT64_MAX;
+    return result;
+}
+
+Dictionary VoxelLodTerrain::geo7_drain_data_changes(int limit) {
+    VoxelDataMap::GeoJournal::Batch batch;
+    _data->geo_journal().drain(batch, static_cast<size_t>(limit < 0 ? 0 : limit));
+    Array blocks;
+    for (size_t i = 0; i < batch.count; ++i) {
+        const auto b = batch.blocks[i];
+        blocks.push_back(Vector3i(b.x, b.y, b.z));
+    }
+    Dictionary result;
+    result["generation"] = batch.state.generation <= INT64_MAX ? static_cast<int64_t>(batch.state.generation) : int64_t(0);
+    result["writing"] = batch.state.writing;
+    result["pending"] = batch.state.pending;
+    result["exhausted"] = batch.state.exhausted || batch.state.generation > INT64_MAX;
+    result["global"] = batch.global;
+    result["blocks"] = blocks;
+    return result;
+}
+
+void VoxelLodTerrain::_bind_methods() {''')
+replace(tc, 'ClassDB::bind_method(D_METHOD("get_data_block_size"), &Self::get_data_block_size);', 'ClassDB::bind_method(D_METHOD("get_data_block_size"), &Self::get_data_block_size);\n\tClassDB::bind_method(D_METHOD("geo7_data_state"), &Self::geo7_data_state);\n\tClassDB::bind_method(D_METHOD("geo7_drain_data_changes", "limit"), &Self::geo7_drain_data_changes);')
 journal = root / "storage/geo7_availability_journal.hpp"
 if journal.exists():
     raise RuntimeError("Journal already exists")
