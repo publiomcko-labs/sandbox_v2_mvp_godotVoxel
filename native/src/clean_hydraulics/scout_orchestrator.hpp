@@ -19,7 +19,8 @@ class ScoutOrchestrator {
     std::unique_ptr<ScoutJob> job_;
     std::unique_ptr<ScoutJob> completed_;
     bool validating_=false;
-    std::unique_ptr<ScoutGeoLease> lease_;
+    std::unique_ptr<ScoutGeoLease> lease_,scan_lease_;
+    bool closing_=false,owned_scan_call_=false;
     ScoutBudget* budget_=nullptr;
     std::uint64_t active_reservation_=0;
     bool reserved_=false,scan_reserved_=false,identity_reserved_=false;
@@ -74,6 +75,7 @@ public:
     ScoutOrchestrator(const ScoutOrchestrator&)=delete;
     ScoutOrchestrator& operator=(const ScoutOrchestrator&)=delete;
     bool observe(std::uint64_t revision,std::uint64_t generation){
+        if(closing_)return false;
         retry_->observe(revision);
         const bool valid=snapshot_.observe_geometry(revision,generation);
         const auto epoch=valid?snapshot_.sync(revision):0;
@@ -89,7 +91,7 @@ public:
         return revision==revision_&&epoch!=0;
     }
     bool begin_mouth_scan(std::uint64_t source,Envelope envelope){
-        if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_)return false;
+        if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_||scan_lease_||closing_)return false;
         const auto token=dom_.token(source);
         if(!token)return false;
         if(budget_&&!identity_reserved_){
@@ -103,7 +105,7 @@ public:
         return true;
     }
     template<class Provider> BoundaryState advance_scan(Provider& get,std::size_t budget){
-        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_)return BoundaryState::Stale;
+        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||(scan_lease_&&!owned_scan_call_))return BoundaryState::Stale;
         if(!budget)return BoundaryState::Pending;
         if(budget_){
             budget=std::min<std::size_t>(budget,256);
@@ -115,7 +117,7 @@ public:
     template<class Provider,class FluidLookup>
     ScoutSubmit submit(std::size_t index,std::uint64_t material,double speed,
         ScoutParameters params,Provider& get,FluidLookup&& fluid){
-        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||!material)return ScoutSubmit::Invalid;
+        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||!material||(scan_lease_&&!owned_scan_call_))return ScoutSubmit::Invalid;
         if(!charge(1))return ScoutSubmit::Limit;
         const auto properties=fluid(material);
         if(!properties||!properties->valid())return ScoutSubmit::Invalid;
@@ -200,7 +202,43 @@ public:
         if(lease_->drained())release_active();
         return count;
     }
-    bool close_ready()const{return !lease_&&!job_&&!completed_&&!scan_&&!queue_.size()&&!retry_->size();}
+    // Owned scan covers discovery and launch admission. Keep its roots
+    // until every admitted attempt has retired or been consumed.
+    bool begin_owned_scan(std::uint64_t source,Envelope envelope,std::uint64_t owner){
+        if(!owner||owner==lease_owner_||!begin_mouth_scan(source,envelope))return false;
+        try{scan_lease_=std::make_unique<ScoutGeoLease>(owner,revision_,generation_);}
+        catch(...){end_mouth_scan();throw;}
+        return true;
+    }
+    template<class Capture,class Current,class Retain,class Work>
+    auto with_owned_scan(Capture&& capture,Current&& current,Retain&& retain,Work&& work){
+        auto get=[&](const DependencyRoot& root){
+            if(!scan_lease_||!scan_)return FieldCell{};
+            return scan_lease_->read(capture,current,retain,root);
+        };
+        owned_scan_call_=true;
+        try{auto result=work(get);owned_scan_call_=false;return result;}
+        catch(...){owned_scan_call_=false;throw;}
+    }
+    template<class Release> std::size_t drain_scan(Release&& release,std::size_t limit){
+        if(!scan_lease_||scan_||job_||completed_||queue_.size())return 0;
+        scan_lease_->retire();
+        std::size_t count=0;
+        while(count<std::min<std::size_t>(limit,256)&&!scan_lease_->drained()&&charge(1)){
+            if(!scan_lease_->drain(release,1))break;
+            ++count;
+        }
+        if(scan_lease_->drained()){scan_lease_.reset();end_mouth_scan();}
+        return count;
+    }
+    void begin_close(){
+        closing_=true;completed_.reset();retire_job();validating_=false;
+        end_mouth_scan();clear_pending();
+        queue_.observe(revision_==0?1:0);
+        retry_->observe(revision_==0?1:0);
+        epoch_=0;
+    }
+    bool close_ready()const{return !scan_lease_&&!lease_&&!job_&&!completed_&&!scan_&&!queue_.size()&&!retry_->size();}
     bool cleanup_pending()const{return lease_&&!job_&&!completed_;}
     template<class Generation>
     ScoutEncounterResult take_destination(std::uint64_t revision,Generation&& current){
@@ -213,7 +251,8 @@ public:
     template<class Provider,class FluidLookup>
     bool wake(std::size_t index,std::uint64_t material,double speed,ScoutParameters params,
         Provider& get,FluidLookup&& fluid){
-        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||!material)return false;
+        if(!scan_||!epoch_||snapshot_.sync(revision_)!=epoch_||!material||(scan_lease_&&!owned_scan_call_))return false;
+        if(!charge(1))return false;
         const auto properties=fluid(material);
         if(!properties||!properties->valid())return false;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
@@ -226,7 +265,7 @@ public:
     // Explicit maintenance, only with no outstanding references. GEO7
     // availability changes alone do not retire DOM mouth identities.
     std::size_t reclaim_identities(std::size_t limit){
-        if(scan_||job_||completed_||queue_.size()||retry_->size()||!epoch_)return 0;
+        if(scan_||scan_lease_||lease_||job_||completed_||queue_.size()||retry_->size()||!epoch_)return 0;
         limit=std::min<std::size_t>(limit,256);
         if(!limit||!charge(limit))return 0;
         return identity_.retire_stale([&](std::uint64_t source,std::uint64_t revision,std::uint64_t generation){
@@ -237,7 +276,7 @@ public:
     std::size_t waiting()const{return retry_->size();}
     bool active()const{return bool(job_);}
     bool result_ready()const{return bool(completed_);}
-    void end_mouth_scan(){scan_.reset();if(scan_reserved_){budget_->release(active_reservation_+1);scan_reserved_=false;}}
+    void end_mouth_scan(){scan_.reset();if(scan_lease_){scan_lease_->retire();return;}if(scan_reserved_){budget_->release(active_reservation_+1);scan_reserved_=false;}}
     std::size_t pending()const{return queue_.size();}
 };
 }
