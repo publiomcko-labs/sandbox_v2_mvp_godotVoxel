@@ -805,7 +805,23 @@ func _geo7_stationary_job() -> void:
                 return
             if OS.get_environment("HYD_GEO7_E9") == "1":
                 var seed := _geo7_root * 16 + Vector3i(8,8,8)
-                if not runtime.geo7_request_dom(seed, _geo7_root, _geo7_root + Vector3i(2,2,2), seed.y + 32):
+                var lo := _geo7_root
+                var hi := _geo7_root + Vector3i(2,2,2)
+                if OS.get_environment("HYD_GEO7_E9_ACTIVE") == "1":
+                    var found := false
+                    for y in range(0, 12):
+                        var candidate := Vector3i(runtime.terrain.to_local(origin).floor()) + Vector3i(0,y,0)
+                        var corners: PackedFloat32Array = q.read_scout_root(candidate, q.revision)
+                        if corners.size() == 8 and corners.min() > 0.1:
+                            seed = candidate * 16 + Vector3i(8,8,8)
+                            lo = candidate - Vector3i(4,0,4)
+                            hi = candidate + Vector3i(4,4,4)
+                            found = true
+                            break
+                    if not found:
+                        _fail("E9 no free seed")
+                        return
+                if not runtime.geo7_request_dom(seed, lo, hi, seed.y + 32):
                     _fail("E9 DOM admission")
                     return
                 if not runtime.geo7_request_scout(1, 1, 1, seed, Vector3.RIGHT, 1.0):
@@ -828,6 +844,10 @@ func _geo7_stationary_job() -> void:
             if not _e9_scout_seen or not _e9_dom_seen:
                 if _e9_wait_frames > 600:
                     _fail("E9 missing observer work " + str(d))
+                return
+            if OS.get_environment("HYD_GEO7_E9_ACTIVE") == "1" and (not d.dom_started or dom.get("status") != "PENDING" or scout.get("status") != "PENDING"):
+                if d.dom_idle or d.scout_idle:
+                    _fail("E9 simultaneous active window missed " + str(d))
                 return
             print("GEO7_E9 observed ", d)
             _e9_generation = generation
@@ -857,6 +877,12 @@ func _geo7_stationary_job() -> void:
             _geo7_boundary_field = q.capture_scout_root(_geo7_root, q.revision)
             if not _geo7_boundary_field.get("available", false):
                 _fail("E9 post-edit baseline")
+                return
+            if OS.get_environment("HYD_GEO7_E9_ACTIVE") == "1":
+                if not runtime.geo7_unregister_dependency(_geo7_root):
+                    _fail("E9 legacy cleanup")
+                    return
+                _pass_job()
                 return
             phase = 1
         1:
