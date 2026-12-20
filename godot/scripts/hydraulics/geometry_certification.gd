@@ -850,6 +850,9 @@ func _geo7_stationary_job() -> void:
             if d.indexed_roots != 1:
                 _fail("E9 dependency leak " + str(d))
                 return
+            if dom_stale_required() and d.dom_result.get("status") != "STALE":
+                _fail("E9 stale DOM result " + str(d))
+                return
             print("GEO7_E9 cleanup PASS generation=", generation, " revision=", q.revision, " ", d)
             _geo7_boundary_field = q.capture_scout_root(_geo7_root, q.revision)
             if not _geo7_boundary_field.get("available", false):
@@ -894,3 +897,6 @@ var _e9_dom_seen := false
 var _e9_generation := 0
 
 var _e9_revision := -1
+
+func dom_stale_required() -> bool:
+    return OS.get_environment("HYD_GEO7_E9") == "1"
