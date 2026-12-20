@@ -803,8 +803,45 @@ func _geo7_stationary_job() -> void:
                 return
             if not runtime.geo7_register_dependency(_geo7_root):
                 return
+            if OS.get_environment("HYD_GEO7_E9") == "1":
+                var seed := _geo7_root * 16 + Vector3i(8,8,8)
+                if not runtime.geo7_request_dom(seed, _geo7_root, _geo7_root + Vector3i(2,2,2), seed.y + 32):
+                    _fail("E9 DOM admission")
+                    return
+                if not runtime.geo7_request_scout(1, 1, 1, seed, Vector3.RIGHT, 1.0):
+                    _fail("E9 SCOUT admission")
+                    return
+                phase = 5
+                return
             print("GEO7_E2 idle_frames=", _geo7_idle_frames, " generation=", generation, " boundary_root=", _geo7_root, " block_size=", b)
             _advance()
+        5:
+            var d: Dictionary = runtime.geo7_observer_diagnostics()
+            var scout: Dictionary = d.scout_result
+            var dom: Dictionary = d.dom_result
+            if scout.get("authorized", true) or dom.get("authorized", true):
+                _fail("E9 authority")
+                return
+            _e9_wait_frames += 1
+            _e9_scout_seen = _e9_scout_seen or int(scout.get("roots", 0)) > 0
+            _e9_dom_seen = _e9_dom_seen or d.dom_started
+            if not _e9_scout_seen or not _e9_dom_seen:
+                if _e9_wait_frames > 600:
+                    _fail("E9 missing observer work " + str(d))
+                return
+            print("GEO7_E9 observed ", d)
+            runtime.geo7_cancel_scout()
+            runtime.geo7_cancel_dom_request()
+            phase = 6
+        6:
+            var d: Dictionary = runtime.geo7_observer_diagnostics()
+            if not d.dom_idle or not d.scout_idle:
+                return
+            if d.indexed_roots != 1:
+                _fail("E9 dependency leak " + str(d))
+                return
+            print("GEO7_E9 cleanup PASS ", d)
+            phase = 1
         1:
             if _move(true):
                 _advance()
@@ -835,3 +872,7 @@ func _geo7_stationary_job() -> void:
                 return
             print("GEO7_E2 stale_rejected=true fresh_accepted=true generation=", fresh.generation)
             _pass_job()
+
+var _e9_wait_frames := 0
+var _e9_scout_seen := false
+var _e9_dom_seen := false
