@@ -38,7 +38,10 @@ Dictionary ScoutObserver::step(int64_t revision,int64_t generation,Callable capt
         };
         return scout_geo7_owned_read(snap,gen,reg,root,uint64_t(revision),uint64_t(generation),uint64_t(owner));
     };
-    const auto work=job_->advance(read,uint64_t(revision),uint64_t(generation));
+    // Latch gate failure into the job itself, not only the returned dictionary.
+    const auto observed=gen();
+    const auto work=job_->advance(read,uint64_t(revision),observed==uint64_t(generation)?observed:0);
+    if(gen()!=uint64_t(generation))job_->advance(read,uint64_t(revision),0);
     const auto state=job_->state();
     out["status"]=gen()!=uint64_t(generation)||state==ScoutControllerState::Stale?"STALE":
         state==ScoutControllerState::PendingUnknown?"UNKNOWN":
