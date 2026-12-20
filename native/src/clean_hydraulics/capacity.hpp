@@ -15,7 +15,31 @@ class CapacityCurve {
     struct Knot {std::int64_t height,ticks,area;};
     std::vector<Knot> knots_;
     std::uint64_t revision_;
+    std::map<std::int64_t,std::int64_t> events_;
+    std::int64_t area_=0,ticks_=0,previous_=0;
+    bool building_=false;
+    std::size_t count_=0;
 public:
+    // Incremental path requires externally validated disjoint ownership.
+    explicit CapacityCurve(std::uint64_t revision):revision_(revision),building_(true){}
+    bool stage_validated_cell(const CellKey& k){
+        if(!building_||count_>=262144)return false;
+        const auto y=global_lo(k)[1],n=std::int64_t(edge(k));
+        events_[y]+=n*n;events_[y+n]-=n*n;++count_;return true;
+    }
+    bool advance_build(std::size_t budget){
+        if(!building_)return true;
+        while(budget--&&!events_.empty()){
+            const auto it=events_.begin();
+            const auto height=it->first;
+            if(!knots_.empty())ticks_+=area_*(height-previous_);
+            area_+=it->second;
+            knots_.push_back({height,ticks_,area_});previous_=height;
+            events_.erase(it);
+        }
+        if(events_.empty()){building_=false;return true;}
+        return false;
+    }
     CapacityCurve(std::vector<CellKey> cells,std::uint64_t revision):revision_(revision){
         if(cells.size()>262144)throw std::invalid_argument("capacity cell limit");
         // Dyadic aligned cells overlap only if equal or ancestor/descendant.
@@ -39,6 +63,7 @@ public:
         }
     }
     InverseResult inverse(std::int64_t volume)const {
+        if(building_)throw std::logic_error("capacity not certified");
         if(volume<0)throw std::invalid_argument("negative volume");
         if(knots_.empty())return {InverseState::Empty,0,0,volume};
         auto lo=knots_.front().height,hi=knots_.back().height;
@@ -51,6 +76,7 @@ public:
     }
     std::uint64_t revision()const{return revision_;}
     std::int64_t cubic_ticks(std::int64_t height)const{
+        if(building_)throw std::logic_error("capacity not certified");
         const auto it=std::upper_bound(knots_.begin(),knots_.end(),height,
             [](std::int64_t h,const Knot& k){return h<k.height;});
         if(it==knots_.begin())return 0;
