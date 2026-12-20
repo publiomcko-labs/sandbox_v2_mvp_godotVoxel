@@ -14,6 +14,7 @@ class ScoutSession {
     std::uint64_t generation_=0;
     std::uint64_t next_domain_=1;
     bool transitioning_=false;
+    std::uint64_t staged_id_=0;
     void build(){
         dom_=std::make_unique<DomainPublication>(revision_);
         scout_=std::make_unique<ScoutOrchestrator>(*dom_,ledger_,revision_,budget_,1);
@@ -30,7 +31,7 @@ public:
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(revision!=revision_||generation!=generation_||transitioning_){
-            transitioning_=true;
+            transitioning_=true;staged_id_=0;dom_->cancel_publication();
             scout_->begin_close();
             if(!scout_->close_ready())return false;
             scout_.reset();dom_.reset();revision_=revision;build();generation_=generation;transitioning_=false;
@@ -63,6 +64,36 @@ public:
         if(result==ClaimState::Accepted)id=allocated;
         return result;
     }
+    ClaimState begin_probe_publication(const IncrementalProbe& probe,std::uint64_t revision,std::uint64_t generation){
+        if(!observe(revision,generation))return ClaimState::Stale;
+        if(staged_id_)return ClaimState::Invalid;
+        std::vector<CellKey> cells;
+        std::map<DependencyRoot,FieldCell> reads;
+        if(!probe.publication_data(cells,reads,revision,65536))return ClaimState::ResourceLimit;
+        const auto id=allocate_domain();
+        if(!id)return ClaimState::ResourceLimit;
+        const auto status=dom_->begin_publication(id,cells,reads,revision);
+        if(status==ClaimState::Accepted)staged_id_=id;
+        return status;
+    }
+    template<class Provider,class Current>
+    DependencyState advance_probe_publication(std::uint64_t& id,Provider&& get,Current&& current,std::size_t limit){
+        id=0;
+        if(!staged_id_||closing_||transitioning_)return DependencyState::Changed;
+        if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
+        limit=std::min<std::size_t>(limit,256);
+        if(!limit||!budget_.consume(limit,ScoutBudget::Clock::now()))return DependencyState::Pending;
+        auto checked=[&](const DependencyRoot& root){
+            if(current()!=generation_)return FieldCell{};
+            const auto field=get(root);
+            return current()==generation_?field:FieldCell{};
+        };
+        const auto status=dom_->advance_publication(checked,revision_,limit);
+        if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
+        if(status==DependencyState::Ready)id=staged_id_;
+        if(status!=DependencyState::Pending)staged_id_=0;
+        return status;
+    }
     // Explicit external input, never invoked by scout observation.
     template<class FluidLookup>
     LedgerResult admit_stock(std::uint64_t owner,std::uint64_t material,std::int64_t volume,
@@ -80,7 +111,7 @@ public:
         if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
         return ledger_.input({material,owner,LedgerOwner::Stock},volume);
     }
-    void begin_close(){closing_=true;scout_->begin_close();}
+    void begin_close(){closing_=true;staged_id_=0;dom_->cancel_publication();scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
 };
 }
