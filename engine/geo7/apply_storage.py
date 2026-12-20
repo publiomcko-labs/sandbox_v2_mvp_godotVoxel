@@ -58,6 +58,7 @@ replace(tc, 'void VoxelLodTerrain::_bind_methods() {', '''Dictionary VoxelLodTer
     const auto s = _data->geo_journal().state();
     Dictionary result;
     result["generation"] = s.generation <= INT64_MAX ? static_cast<int64_t>(s.generation) : int64_t(0);
+    result["identity"] = static_cast<int64_t>(s.identity);
     result["writing"] = s.writing;
     result["pending"] = s.pending;
     result["exhausted"] = s.exhausted || s.generation > INT64_MAX;
@@ -74,6 +75,7 @@ Dictionary VoxelLodTerrain::geo7_drain_data_changes(int limit) {
     }
     Dictionary result;
     result["generation"] = batch.state.generation <= INT64_MAX ? static_cast<int64_t>(batch.state.generation) : int64_t(0);
+    result["identity"] = static_cast<int64_t>(batch.state.identity);
     result["writing"] = batch.state.writing;
     result["pending"] = batch.state.pending;
     result["exhausted"] = batch.state.exhausted || batch.state.generation > INT64_MAX;
