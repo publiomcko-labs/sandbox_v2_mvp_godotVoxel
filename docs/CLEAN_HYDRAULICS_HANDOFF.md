@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.1 — orçamento temporal dos scans
+R4B quatro focais PASS reportados. R4C.1 cobra fatias de scan de até 256 operações, reduz fatia quando orçamento insuficiente e cobra admissão/wake. Sem frame disponível não avança scan. Focal ampliado pendente. Cobrança conservadora por fatia e por admissão, não mede custo interno nem garante deadline rígido. R4C.2 permanece: identidade, transferência retry/fila e leases GEO7, integração real posterior. Sem massa.
+
 ## SCOUT-5B5 R4B — reservas pendentes
 R4A três focais PASS reportados. R4B reserva scan 8MiB estimados, fila 512B por request e retry via ScoutBudget existente; namespace exclusivo de 514 IDs a partir da reserva base, liberar em ativação, invalidação e destruição. Focal ampliado pendente. Transferência retry->fila exige capacidade temporária adicional, fail closed; identidade e alocação real não contabilizadas, scan ainda não consome orçamento temporal compartilhado. R4C deve tratar esses limites e leases GEO7; sem massa.
 
