@@ -14,6 +14,9 @@ class ScoutOrchestrator {
     ScoutMouthIdentity identity_;
     ScoutScheduler queue_;
     std::unique_ptr<ScoutMouthSource> scan_;
+    std::unique_ptr<ScoutJob> job_;
+    std::unique_ptr<ScoutJob> completed_;
+    bool validating_=false;
     std::uint64_t generation_=0,epoch_=0;
 public:
     ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision):
@@ -24,7 +27,8 @@ public:
         const bool valid=snapshot_.observe_geometry(revision,generation);
         const auto epoch=valid?snapshot_.sync(revision):0;
         if(revision!=revision_||generation!=generation_||epoch!=epoch_||!epoch){
-            // At this stage the queue owns no active jobs or GEO7 leases.
+            // Retire jobs before clearing their queue entries.
+            job_.reset();completed_.reset();validating_=false;
             scan_.reset();
             queue_.observe(revision_==0?1:0);
             queue_.observe(revision_);
@@ -53,6 +57,48 @@ public:
         if(!request||snapshot_.sync(revision_)!=epoch_)return ScoutSubmit::Invalid;
         return queue_.submit(*request);
     }
+    // Exactly one cooperative operation per call. A completed observation
+    // is retained until consumed; no transport authority is granted.
+    template<class Provider,class Generation>
+    bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
+        std::uint64_t revision,Generation&& current){
+        if(!observe(revision,current())||completed_)return false;
+        if(!job_){
+            const auto request=queue_.activate();
+            if(!request)return false;
+            job_=std::make_unique<ScoutJob>(*request);
+        }
+        if(validating_){
+            const auto status=job_->revalidate_destination(get,revision,1);
+            if(!observe(revision,current()))return true;
+            if(!job_)return true;
+            if(status==DependencyState::Ready){
+                queue_.finish(job_->request());completed_=std::move(job_);validating_=false;
+            }else if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit){
+                queue_.finish(job_->request());job_.reset();validating_=false;
+            }
+            return true;
+        }
+        const auto work=snapshot_.advance_observed(*job_,get,sinks,revision,current);
+        if(!observe(revision,current())||!job_)return true;
+        if(work!=ScoutWork::Continue){
+            if(work==ScoutWork::Complete&&job_->sealed()){
+                // Candidate is not exposed until its dependency set is revalidated.
+                validating_=true;
+            }else{
+                queue_.finish(job_->request());job_.reset();
+            }
+        }
+        return true;
+    }
+    template<class Generation>
+    ScoutEncounterResult take_destination(std::uint64_t revision,Generation&& current){
+        if(!observe(revision,current())||!completed_)return {};
+        const auto result=snapshot_.destination(*completed_,revision);
+        completed_.reset();return result;
+    }
+    bool active()const{return bool(job_);}
+    bool result_ready()const{return bool(completed_);}
     void end_mouth_scan(){scan_.reset();}
     std::size_t pending()const{return queue_.size();}
 };
