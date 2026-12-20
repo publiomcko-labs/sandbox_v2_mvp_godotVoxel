@@ -21,6 +21,8 @@ std::optional<std::int64_t> scout_dom_level(DomainPublication& dom,
 // Read-only adapter; stock includes reserved fluid until dispatch.
 inline std::optional<std::int64_t> scout_ledger_level(DomainPublication& dom,
     const Ledger& ledger,std::uint64_t id,std::uint64_t material,std::uint64_t revision){
+    // No material-specific surface proof for mixed occupancy yet.
+    if(ledger.has_other_stock(id,material))return {};
     return scout_dom_level(dom,id,material,revision,[&](std::uint64_t owner,std::uint64_t mat){
         return std::optional<std::int64_t>{ledger.balance({mat,owner,LedgerOwner::Stock})};
     });
