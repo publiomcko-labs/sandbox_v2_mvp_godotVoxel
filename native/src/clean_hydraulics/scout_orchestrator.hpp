@@ -13,14 +13,40 @@ class ScoutOrchestrator {
     ScoutSnapshot snapshot_;
     ScoutMouthIdentity identity_;
     ScoutScheduler queue_;
-    ScoutRetry retry_;
+    std::unique_ptr<ScoutRetry> retry_;
     std::unique_ptr<ScoutMouthSource> scan_;
     std::unique_ptr<ScoutJob> job_;
     std::unique_ptr<ScoutJob> completed_;
     bool validating_=false;
     ScoutBudget* budget_=nullptr;
     std::uint64_t active_reservation_=0;
-    bool reserved_=false;
+    bool reserved_=false,scan_reserved_=false;
+    std::map<std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>,std::uint64_t> pending_reservations_;
+    static auto key(const ScoutRequest& r){return std::make_tuple(r.source,r.mouth,r.material);}
+    bool reserve_pending(const ScoutRequest& r){
+        if(!budget_)return true;
+        if(pending_reservations_.count(key(r)))return false;
+        for(std::uint64_t i=2;i<258;++i){
+            const auto id=active_reservation_+i;
+            if(!budget_->reserve(id,512,false))continue;
+            try{pending_reservations_.emplace(key(r),id);}
+            catch(...){budget_->release(id);throw;}
+            return true;
+        }
+        return false;
+    }
+    void release_pending(const ScoutRequest& r){
+        const auto it=pending_reservations_.find(key(r));
+        if(it!=pending_reservations_.end()){budget_->release(it->second);pending_reservations_.erase(it);}
+    }
+    void clear_pending(){
+        for(const auto& entry:pending_reservations_)budget_->release(entry.second);
+        pending_reservations_.clear();
+    }
+    void park(const ScoutRequest& r){
+        if(budget_)retry_->park_auto(r,epoch_,active_reservation_+258);
+        else retry_->park(r,epoch_);
+    }
     void release_active(){
         if(reserved_){budget_->release(active_reservation_);reserved_=false;}
     }
@@ -28,25 +54,26 @@ class ScoutOrchestrator {
     std::uint64_t generation_=0,epoch_=0;
 public:
     ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision):
-        dom_(dom),ledger_(ledger),revision_(revision),snapshot_(dom,ledger,revision),queue_(revision),retry_(revision){}
+        dom_(dom),ledger_(ledger),revision_(revision),snapshot_(dom,ledger,revision),queue_(revision),retry_(std::make_unique<ScoutRetry>(revision)){}
     // Reservation ID is allocated by the shared session resource owner.
     ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision,
         ScoutBudget& budget,std::uint64_t reservation):
         ScoutOrchestrator(dom,ledger,revision){
-        if(!reservation)throw std::invalid_argument("scout reservation");
+        if(!reservation||reservation>std::numeric_limits<std::uint64_t>::max()-513)throw std::invalid_argument("scout reservation");
         budget_=&budget;active_reservation_=reservation;
+        retry_=std::make_unique<ScoutRetry>(revision,budget);
     }
-    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();}
+    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();end_mouth_scan();clear_pending();}
     ScoutOrchestrator(const ScoutOrchestrator&)=delete;
     ScoutOrchestrator& operator=(const ScoutOrchestrator&)=delete;
     bool observe(std::uint64_t revision,std::uint64_t generation){
-        retry_.observe(revision);
+        retry_->observe(revision);
         const bool valid=snapshot_.observe_geometry(revision,generation);
         const auto epoch=valid?snapshot_.sync(revision):0;
         if(revision!=revision_||generation!=generation_||epoch!=epoch_||!epoch){
             // Retire jobs before clearing their queue entries.
             completed_.reset();retire_job();validating_=false;
-            scan_.reset();
+            end_mouth_scan();clear_pending();
             queue_.observe(revision_==0?1:0);
             queue_.observe(revision_);
         }
@@ -57,7 +84,10 @@ public:
         if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_)return false;
         const auto token=dom_.token(source);
         if(!token)return false;
-        scan_=std::make_unique<ScoutMouthSource>(dom_,source,*token,envelope,&identity_);
+        if(budget_&&!budget_->reserve(active_reservation_+1,8u*1024u*1024u,false))return false;
+        scan_reserved_=budget_!=nullptr;
+        try{scan_=std::make_unique<ScoutMouthSource>(dom_,source,*token,envelope,&identity_);}
+        catch(...){end_mouth_scan();throw;}
         return true;
     }
     template<class Provider> BoundaryState advance_scan(Provider& get,std::size_t budget){
@@ -72,7 +102,12 @@ public:
         if(!properties||!properties->valid())return ScoutSubmit::Invalid;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
         if(!request||snapshot_.sync(revision_)!=epoch_)return ScoutSubmit::Invalid;
-        return queue_.submit(*request);
+        if(!reserve_pending(*request))return ScoutSubmit::Limit;
+        try{
+            const auto status=queue_.submit(*request);
+            if(status!=ScoutSubmit::Accepted)release_pending(*request);
+            return status;
+        }catch(...){release_pending(*request);throw;}
     }
     // Exactly one cooperative operation per call. A completed observation
     // is retained until consumed; no transport authority is granted.
@@ -89,6 +124,7 @@ public:
             reserved_=budget_!=nullptr;
             const auto request=queue_.activate();
             if(!request){release_active();return false;}
+            release_pending(*request);
             try{job_=std::make_unique<ScoutJob>(*request);}
             catch(...){queue_.finish(*request);release_active();throw;}
         }
@@ -99,7 +135,7 @@ public:
             if(status==DependencyState::Ready){
                 queue_.finish(job_->request());completed_=std::move(job_);validating_=false;
             }else if(status==DependencyState::Unknown||status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit){
-                if(status==DependencyState::Unknown)retry_.park(job_->request(),epoch_);
+                if(status==DependencyState::Unknown)park(job_->request());
                 queue_.finish(job_->request());retire_job();validating_=false;
             }
             return true;
@@ -111,7 +147,7 @@ public:
                 // Candidate is not exposed until its dependency set is revalidated.
                 validating_=true;
             }else{
-                if(work==ScoutWork::Retry)retry_.park(job_->request(),epoch_);
+                if(work==ScoutWork::Retry)park(job_->request());
                 queue_.finish(job_->request());retire_job();
             }
         }
@@ -133,12 +169,16 @@ public:
         if(!properties||!properties->valid())return false;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
         if(!request||snapshot_.sync(revision_)!=epoch_)return false;
-        return retry_.wake_revalidated(queue_,*request,epoch_);
+        if(!reserve_pending(*request))return false;
+        try{
+            if(retry_->wake_revalidated(queue_,*request,epoch_))return true;
+            release_pending(*request);return false;
+        }catch(...){release_pending(*request);throw;}
     }
-    std::size_t waiting()const{return retry_.size();}
+    std::size_t waiting()const{return retry_->size();}
     bool active()const{return bool(job_);}
     bool result_ready()const{return bool(completed_);}
-    void end_mouth_scan(){scan_.reset();}
+    void end_mouth_scan(){scan_.reset();if(scan_reserved_){budget_->release(active_reservation_+1);scan_reserved_=false;}}
     std::size_t pending()const{return queue_.size();}
 };
 }
