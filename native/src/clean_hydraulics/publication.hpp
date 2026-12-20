@@ -20,6 +20,7 @@ class DomainPublication {
     bool stale_=false;
     std::unique_ptr<Entry> staged_;
     std::uint64_t staged_id_=0;
+    std::size_t staged_cursor_=0;
     std::uint64_t version_=1;
     void changed(){if(version_){if(version_==std::numeric_limits<std::uint64_t>::max())version_=0;else ++version_;}}
 public:
@@ -29,7 +30,7 @@ public:
         if(rev!=revision_&&!stale_){cancel_publication();stale_=true;changed();ownership_.valid(rev);for(auto& e:entries_)e.second->deps.invalidate(e.second->life,rev);}
         return !stale_;
     }
-    void cancel_publication(){staged_.reset();staged_id_=0;}
+    void cancel_publication(){ownership_.cancel_claim();staged_.reset();staged_id_=0;staged_cursor_=0;}
     bool publication_pending()const{return bool(staged_);}
     // Preparation and ownership commit remain synchronous; live reads are sliced.
     ClaimState begin_publication(std::uint64_t id,const std::vector<CellKey>& cells,
@@ -42,11 +43,20 @@ public:
         for(const auto& k:cells){const auto it=reads.find(k.root);if(it==reads.end()||classify(it->second,box_of(k),rev).state!=Geometry::Free)return ClaimState::Invalid;}
         for(const auto& r:reads)if(!e->deps.record(r.first,r.second))return ClaimState::Invalid;
         if(!e->deps.seal())return ClaimState::Invalid;
-        staged_=std::move(e);staged_id_=id;return ClaimState::Accepted;
+        if(!ownership_.begin_claim(id,cells.size(),rev))return ClaimState::ResourceLimit;
+        staged_=std::move(e);staged_id_=id;staged_cursor_=0;return ClaimState::Accepted;
     }
     template<class Provider> DependencyState advance_publication(Provider&& get,std::uint64_t rev,std::size_t budget){
         if(!observe(rev))return DependencyState::Stale;
         if(!staged_)return DependencyState::Changed;
+        if(!budget)return DependencyState::Pending;
+        while(staged_cursor_<staged_->leaves.size()&&budget){
+            --budget;
+            const auto claim=ownership_.stage_cell(staged_->leaves[staged_cursor_],rev);
+            if(claim!=ClaimState::Accepted){cancel_publication();return claim==ClaimState::ResourceLimit?DependencyState::Limit:DependencyState::Changed;}
+            ++staged_cursor_;
+        }
+        if(!budget)return DependencyState::Pending;
         const auto state=staged_->deps.advance(get,staged_->life,rev,budget);
         if(state!=DependencyState::Ready){
             if(state!=DependencyState::Pending)cancel_publication();
@@ -55,12 +65,11 @@ public:
         if(!staged_->life.certify(staged_->life.token())){cancel_publication();return DependencyState::Changed;}
         const auto id=staged_id_;
         auto it=entries_.emplace(id,std::move(staged_)).first;
-        staged_id_=0;
+        staged_id_=0;staged_cursor_=0;
         try{
-            const auto claim=ownership_.claim(id,it->second->leaves,rev);
-            if(claim!=ClaimState::Accepted){entries_.erase(it);return claim==ClaimState::ResourceLimit?DependencyState::Limit:DependencyState::Changed;}
+            if(!ownership_.commit_claim(rev)){entries_.erase(it);ownership_.cancel_claim();return DependencyState::Changed;}
             changed();return DependencyState::Ready;
-        }catch(...){entries_.erase(it);throw;}
+        }catch(...){entries_.erase(it);ownership_.cancel_claim();throw;}
     }
     // Caller supplies completed geometry and its complete read set.
     template<class Provider> ClaimState publish(std::uint64_t id,const std::vector<CellKey>& cells,const std::map<DependencyRoot,FieldCell>& reads,Provider&& get,std::uint64_t rev){
