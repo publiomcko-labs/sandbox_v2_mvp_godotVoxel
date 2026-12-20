@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('GEO7E1','SCOUT5B1','quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C','DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3','DOM7CLEAN7','DOM7CLEAN36','DOM7B4A7','DOM7B4A36','DOM7B4B7','DOM7B4B36','DOM7B4C7','DOM7B4C36','DOM7C2')]
+    [ValidateSet('GEO7E2','GEO7E1','SCOUT5B1','quick','full','performance','GEO1','GEO2','GEO3','GEO3B','GEO4A','GEO4B','GEO5','GEO6A','GEO6B','GEO6B2','DOM6B3','DOM6B4','DOM6C1','DOM6C2','DOM6D','DOM6D2','DOM6D3C','DOM7B1R7','DOM7B1R36','DOM7B2','DOM7B3','DOM7CLEAN7','DOM7CLEAN36','DOM7B4A7','DOM7B4A36','DOM7B4B7','DOM7B4B36','DOM7B4C7','DOM7B4C36','DOM7C2')]
     [string]$Mode = 'quick',
     [string]$GodotExe = '',
     [switch]$EnableGeo7
@@ -7,16 +7,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $GodotExe) {
-    $GodotExe = if (($Mode -eq 'GEO7E1') -or $EnableGeo7) { Join-Path $root '..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe' } else { Join-Path $root '.tools\godot.exe' }
+    $GodotExe = if (($Mode -in @('GEO7E1','GEO7E2')) -or $EnableGeo7) { Join-Path $root '..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe' } else { Join-Path $root '.tools\godot.exe' }
 }
 $GodotExe = (Resolve-Path -LiteralPath $GodotExe).Path
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
 $dir = Join-Path $root "worlds\geo_certifications\$stamp"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $engineHash = (Get-FileHash -LiteralPath $GodotExe -Algorithm SHA256).Hash
-@("source=$(git -C $root rev-parse HEAD)", "engine=$GodotExe", "engine_sha256=$engineHash", "mode=$Mode", "geo7=$($EnableGeo7 -or ($Mode -eq 'GEO7E1'))") | Set-Content (Join-Path $dir 'source.txt')
+@("source=$(git -C $root rev-parse HEAD)", "engine=$GodotExe", "engine_sha256=$engineHash", "mode=$Mode", "geo7=$($EnableGeo7 -or ($Mode -in @('GEO7E1','GEO7E2')))") | Set-Content (Join-Path $dir 'source.txt')
 $previousGeo7 = $env:HYD_GEO7
-$env:HYD_GEO7 = if (($Mode -eq 'GEO7E1') -or $EnableGeo7) { '1' } else { '0' }
+$env:HYD_GEO7 = if (($Mode -in @('GEO7E1','GEO7E2')) -or $EnableGeo7) { '1' } else { '0' }
 $env:V3_WORLD_ROOT = $dir
 $env:V3_MOD_ROOT = "$root\examples\v3\mods"
 $env:V3_GEOLOGY_PROFILE = 'earth:temperate'
