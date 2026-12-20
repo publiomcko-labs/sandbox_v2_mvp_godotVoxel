@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.2C.2B.1 — armazenamento e isolamento
+R4C.2C.2A PASS reportado. Reserva persistente estimada 4MiB para identidade, sem consumir slot de job; namespace exclusivo agora 515 IDs. Proteção de owner e caminho owned, close_ready consultável. Focal pendente. Ainda falta lease scan/admissão e fechamento obrigatório no runtime; estimativa não é medição de heap. Sem massa.
+
 ## SCOUT-5B5 R4C.2C.2A — lease do job
 R4C.2C.1 PASS reportado após pull. Integra advance_owned e drain_owned, mantém reserva ativa até retirada de raízes, bloqueia novo job durante cleanup, teste UNKNOWN e release falho. Focal pendente. Contrato exige drain antes de destruir sessão; ainda falta tornar fechamento obrigatório no binding real, proteger mistura de caminhos legado/owned, leases de scan/admissão e memória de identidade. R4C.2C.2B fecha contratos restantes antes de R5. Sem massa.
 
