@@ -1,3 +1,6 @@
+## SCOUT-5B4 R3 — binding de líquidos no registro da sessão
+R2 focal PASS reportado. R3 012a8854/98d518de/56df30d5 expõe get_fluid_id/get_fluid_properties em V3WorldSession, usando snapshot imutável existente, índice lexical +1, zero inválido, tipo liquid obrigatório. IDs locais à sessão/pins, não persistir isoladamente. Focal Godot test_scout_fluid_binding usa mods reais e fixture isolada, build incremental e execução pendentes. Ainda não conecta ScoutObserver ao registro; admissão obrigatória e lifecycle em 5B5. Próximo R4 arredondamento. Sem massa ou LINKS.
+
 ## SCOUT-5B4 R2 — contrato genérico de propriedades
 R1 três focais PASS reportados. R2 a4305428/e3c9cfce compartilha FluidProperties entre loader e hidráulica, preserva schema density/viscosity e limites positivos finitos <=100000. Não deriva atrito de contato de viscosidade sem modelo físico; parâmetros numéricos permanecem independentes. Focal test_scout_fluid_properties pendente; loader alterado requer validação de registro e build incremental no fechamento R3. Próximo R3 identidade e binding de registros reais; sem massa ou LINKS. R6 histórico inventário 63 preservado; novo fechamento 5B4 terá inventário atualizado.
 
