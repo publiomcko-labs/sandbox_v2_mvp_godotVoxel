@@ -1,3 +1,29 @@
+# V3 Clean Hydraulics — handoff operacional consolidado (2026-12-20)
+
+## Autoridade e ponto de retomada
+Este bloco é a única referência operacional vigente; o histórico integral abaixo é preservado como evidência, não como autorização. Branch de trabalho: `exp/v3-clean-hydraulics`. Checkpoint imutável: `checkpoint/v3-clean-geo7-e9-certified-20261220`. Base V3.3c 1872e5d, baseline seco b1ef9bc. GEO7-E9.5 encerrou o gate focal que motivou a pausa do SCOUT. Retomar planejamento SCOUT-5B3.6/5B4; não iniciar LINKS, transporte ou VISUAL. Esta consolidação é exclusivamente documental.
+
+## Estado e evidências
+- GEO1–6C e DOM0–7 aprovados nos escopos documentados. DOM6 F4C: MSVC 30/30, Godot 3/3, real 3/3, matriz 12/12; máximo 1166 us. DOM7 não certifica publicação ativa ou domínio vertical arbitrário.
+- LEDGER: MSVC 9/9, benchmark 5B; GCC, persistência, idempotência externa, tokens geométricos, ocupação multimaterial e orçamento global pendentes.
+- SCOUT2/3/4: MSVC 29/36/40 casos; 5A 48/48; 5B1 integração SDF real 125 raízes/375 amostras; 5B2 56/56. 5B3.1–5B3.5 e 5B3.6.2 PASS reportados, fonte focal 83efd9e4b5ba1ed53c79400de036a952410ad86d. Não equivalem a fechamento integrado.
+- GEO7 E9.4 MSVC 62/62 reportado. E9.5: edição real 20261220_135022_978 e falha permanente injetada 20261220_135031_426, 8 frames simultaneamente pendentes em cada cenário, 406 raízes, ambos STALE/idle, raiz independente preservada, picos 1908/1893 us, zero violações, backlog zero. Streaming anterior 20261220_133946_065 preservado. d9ee3663 reserva 200 us dentro do limite externo de 2 ms. Recibos locais recentes não autenticados independentemente.
+- Pendências GEO7: arquivar patch do engine e hash/recibos; estresse prolongado, limite global de memória, substituição real de storage e invalidação simultânea por streaming não certificados. Orçamento cooperativo, não hard real-time. Não repetir campanhas aprovadas sem dependência alterada.
+
+## Plano de retomada SCOUT
+1. Inventariar implementação e testes de 5B3.6 versus GEO7 E9.5: scout_observer, scout_snapshot, scout_epoch, scout_availability, scout_dependencies, scout_resume/retry, DOM lease, SpatialFieldQuery e coordenação runtime. Mapear requisitos satisfeitos, parciais e ausentes antes de editar. Reutilizar ownership/index/gate GEO7; não criar segunda autoridade de disponibilidade.
+2. Fechar lacunas efetivas de 5B3.6: identidade de captura e boca, revisão/geração independentes, dependências completas, rejeição fail-closed, retomada por evento, isolamento de proprietários e limpeza incremental. Diferenciar edição, streaming, reset e falha permanente; não declarar cobertura não demonstrada.
+3. 5B4: auditar registro de conteúdo e parâmetros de mods; identidade genérica de material, validação de propriedades, ocupação multimaterial e arredondamento conservador nos limites DOM/LEDGER. Sem identidade água hardcoded, sem débito ou autoridade de transporte. Detalhar contratos e focais antes de implementar.
+4. 5B5: orquestrador real, epochs automáticos, reservas identificadas, recursos compartilhados DOM/SCOUT, ausência de starvation/polling infinito, lifecycle e telemetria. Limites propostos no contrato (2 ms/4096 operações por chamada, 128 MiB, 16 ativos/256 pendentes) não são garantias certificadas; verificar escopo e aplicação real.
+5. 5B6 integração funcional; 5C cenários Godot e desempenho; 6 certificação consolidada e checkpoint. LINKS somente após aceite explícito posterior. Preservar arbitragem temporal, UNKNOWN bloqueante, provas conservadoras, determinismo entre budgets e massa zero. Nenhum candidato observacional autoriza transferência.
+
+## Fluxo operacional
+ChatGPT publica commits focais na branch de trabalho; proprietário sincroniza e executa localmente, sem agente local. Verificar conector antes de declarar indisponibilidade. Para refspec restrito: git fetch origin refs/heads/exp/v3-clean-hydraulics:refs/remotes/origin/exp/v3-clean-hydraulics; git merge --ff-only origin/exp/v3-clean-hydraulics (na branch correta, árvore limpa). Agrupar por funcionalidade, focais afetados, regressão integral no fechamento, reutilizar binários e build incremental; fechar Godot antes de linkar DLL. Não repetir bootstrap. Atualizar handoff e distinguir fonte publicada de execução reportada. Preservar terreno, persistência, baseline seco e checkpoints; não importar RPL/Hybrid/ED-DFL. Voxel Tools é autoridade geométrica. Consultar CLEAN_HYDRAULICS_SCOUT_CONTRACT.md, CLEAN_HYDRAULICS_LEDGER_CONTRACT.md e CLEAN_HYDRAULICS_GEO7_PLAN.md. Próxima entrega: inventário causal e plano focal 5B3.6/5B4; nenhuma alteração runtime nesta consolidação.
+
+---
+
+# Histórico integral — somente referência, instruções antigas superadas
+
 ## GEO7 E9.5 focal integrated closure — owner reported PASS
 Evidence 20261220_135022_978 (real edit) and 20261220_135031_426 (injected permanent coordinator fault): eight simultaneous pending frames each, 406 indexed roots before retirement, both STALE and idle after, one independent root preserved, peaks 1908/1893 us, zero overruns, 39/38 active frames, clean close ticks49/51 backlog0. Prior 20261220_134852_611 failed only budget (2057us, eight overruns); d9ee3663 reserves 200us within unchanged 2ms external limit. Earlier streaming PASS 20261220_133946_065 retained. E9.5 focal gate closed; resume SCOUT5B3/5B4 planning, observation only, generic mod-defined fluids. No claim of prolonged stress, hard real-time, global memory cap, actual storage replacement or simultaneous streaming invalidation; raw receipts not independently authenticated. Engine patch archive/hash and broader stress remain outstanding. Do not repeat approved campaigns.
 
