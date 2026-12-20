@@ -1,3 +1,7 @@
+## GEO7-B4 — 2026-12-20
+
+User reports pinned-source `--check` PASS for B2/B3 applicator at `7d98f460`. No engine build or actual patch application yet. Structural preflight only; native integration certification remains pending. Next C: single-consumer runtime adapter, dependency reverse index and fail-closed capture gate. D: apply patch/build isolated engine; E: integrated certification. SCOUT paused.
+
 ## GEO7-B1 — 2026-12-20
 
 User-reported MSVC focal certification: `GEO7_B1 PASS compiler=cl.exe`. Evidence `worlds/geo7_certifications/20261220_091952_968` (local, not independently authenticated). B2/B3 applicator published but not applied or compiled. Next: pinned-source anchor validation and patch check, then B4 integration certification preparation. SCOUT remains paused.
