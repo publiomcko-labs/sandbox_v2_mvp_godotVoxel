@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.2C.1 — contrato de lease GEO7
+R4C.2B três focais PASS reportados. Novo ScoutGeoLease registra antes de ler inclusive UNKNOWN, deduplica raízes, limita 32768, bloqueia leitura após retirement, drena incrementalmente e preserva registro se release falhar. Focal sintético pendente. Lease exige proprietário externo que mantenha objeto até drained; ainda não ligado ao orquestrador, não é RAII de callbacks externos. R4C.2C.2 deve ligar ciclo de vida e orçamento incluindo identidade; R5 consumidor real. Sem massa.
+
 ## SCOUT-5B5 R4C.2B — identidade e manutenção incremental
 R4C.2A três focais PASS reportados. R4C.2B adiciona retirada explícita sem reciclar IDs, cursor progressivo e manutenção limitada a 256 registros por chamada, cobrada do orçamento, somente sem referências pendentes e usando tokens DOM. GEO7 availability isolada preserva identidade. Revisão diferente limpa registro após retirada dos trabalhos. Focais pendentes. Limites: manutenção exige quiescência, chamada explícita, registro ainda não contabilizado em bytes compartilhados; leases GEO7 e contabilização restante R4C.2C. Sem massa.
 
