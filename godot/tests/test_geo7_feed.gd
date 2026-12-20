@@ -92,7 +92,41 @@ func _initialize() -> void:
 	coordinator.advance(invalidate, invalidate_global, 1)
 	check(globals == 2 and coordinator.capture_generation() == 9 and hits.size() == 513, "global supersedes regional")
 	check(index.unregister_root(root), "E3 release")
-	terrain.generation = 10
+	# E6: full index, selective invalidation and cooperative deadline.
+	hits.clear()
+	var memory_before := Performance.get_monitor(Performance.MEMORY_STATIC)
+	for z in range(32):
+		for x in range(32):
+			for y in range(32):
+				check(index.register_root(Vector3i(x,y,z)), "E6 register")
+	check(not index.register_root(Vector3i(100,100,100)), "E6 cap")
+	var memory_delta := Performance.get_monitor(Performance.MEMORY_STATIC) - memory_before
+	var expected: Array = index.roots_for_block(Vector3i.ZERO)
+	check(expected.size() == 4096, "E6 expected block")
+	terrain.generation = 11
+	terrain.blocks.append(Vector3i.ZERO)
+	check(coordinator.advance(invalidate, invalidate_global, 256, 0) == 0, "E6 zero time")
+	check(coordinator.capture_generation() == 0, "E6 pending")
+	var max_us := 0
+	var calls := 0
+	while coordinator.capture_generation() == 0 and calls < 10000:
+		var started := Time.get_ticks_usec()
+		var ops: int = coordinator.advance(invalidate, invalidate_global)
+		max_us = maxi(max_us, Time.get_ticks_usec() - started)
+		check(ops <= 256, "E6 ops")
+		calls += 1
+	check(coordinator.capture_generation() == 11, "E6 recovery")
+	check(hits.size() == expected.size(), "E6 count")
+	var unique := {}
+	for hit in hits:
+		unique[hit] = true
+	for item in expected:
+		check(unique.has(item), "E6 selective")
+	check(unique.size() == expected.size(), "E6 unique")
+	print("GEO7_E6 roots=32768 hits=", hits.size(), " calls=", calls, " max_us=", max_us, " index_bytes_delta=", memory_delta)
+	index.clear()
+	check(index.all_roots().is_empty(), "E6 clear")
+	terrain.generation = 12
 	coordinator.advance(invalidate, invalidate_global)
 	check(coordinator.capture_generation() == 0, "unaccounted generation")
 	print("GEO7_C5 ", "FAIL" if failed else "PASS")
