@@ -1,0 +1,33 @@
+extends RefCounted
+const MAX_US := 2000
+const MAX_OPS := 4096
+var _deadline := 0
+var _remaining := 0
+var _active := false
+
+func begin_frame() -> void:
+	_deadline = Time.get_ticks_usec() + MAX_US
+	_remaining = MAX_OPS
+	_active = true
+
+func remaining_us() -> int:
+	return maxi(0, _deadline - Time.get_ticks_usec()) if _active else 0
+
+func remaining_ops() -> int:
+	return _remaining if _active else 0
+
+func advance(worker: Callable, cap: int) -> int:
+	var ops := mini(maxi(0, cap), remaining_ops())
+	var us := remaining_us()
+	if ops == 0 or us == 0 or not worker.is_valid():
+		return 0
+	var used: int = worker.call(ops, us)
+	if used < 0 or used > ops:
+		_remaining = 0
+		_active = false
+		return -1
+	_remaining -= used
+	return used
+
+func end_frame() -> void:
+	_active = false
