@@ -3,7 +3,7 @@ extends RefCounted
 const SPEED := 18.0
 const DISTANCE := 360.0
 const TIMEOUT := 60.0
-const VALID := ["GEO7E1", "SCOUT5B1", "QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
+const VALID := ["GEO7E2", "GEO7E1", "SCOUT5B1", "QUICK", "FULL", "GEO1", "GEO2", "GEO3", "GEO3B", "GEO4A", "GEO4B", "GEO6A", "GEO6B", "GEO6B2", "DOM6B3", "DOM6B4", "DOM6C1", "DOM6C2", "DOM6D", "DOM6D2", "DOM6D3C", "DOM7B1R7", "DOM7B1R36", "DOM7B2", "DOM7B3", "DOM7CLEAN7", "DOM7CLEAN36", "DOM7B4A7", "DOM7B4A36", "DOM7B4B7", "DOM7B4B36", "DOM7B4C7", "DOM7B4C36", "DOM7C2"]
 var enabled := false
 var finished := false
 var player: Node3D
@@ -215,6 +215,9 @@ func update(delta: float) -> void:
         _fail("processing timeout" if processing else "readiness timeout")
         return
     var job := jobs[index]
+    if job == "GEO7E2":
+        _geo7_stationary_job()
+        return
     if job == "GEO7E1":
         _geo7_real_job()
         return
@@ -766,4 +769,69 @@ func _geo7_real_job() -> void:
             if not runtime.geo7_unregister_dependency(_geo7_root):
                 return
             print("GEO7_REAL recovery generation=", recovered.generation, " hits=", _geo7_hits, " global=", _geo7_global_hits)
+            _pass_job()
+
+var _geo7_idle_frames := 0
+var _geo7_idle_generation := 0
+var _geo7_boundary_field: Dictionary = {}
+func _geo7_stationary_job() -> void:
+    if OS.get_environment("HYD_GEO7") != "1":
+        _fail("GEO7 gate disabled")
+        return
+    var q = runtime.geometry_query
+    var generation: int = runtime.geo7_observation_generation()
+    match phase:
+        0:
+            if generation == 0 or not _available(origin, 25):
+                _geo7_idle_frames = 0
+                return
+            if generation != _geo7_idle_generation:
+                _geo7_idle_generation = generation
+                _geo7_idle_frames = 0
+                return
+            _geo7_idle_frames += 1
+            if _geo7_idle_frames < 120:
+                return
+            var b: int = runtime.terrain.get_data_block_size()
+            var p: Vector3 = runtime.terrain.to_local(origin)
+            _geo7_root = Vector3i(floori(p.x / b) * b - 1, floori(p.y / b) * b - 1, floori(p.z / b) * b - 1)
+            _geo7_boundary_field = q.capture_scout_root(_geo7_root, q.revision)
+            if not _geo7_boundary_field.get("available", false):
+                return
+            if q.sample_field_batch(_geo7_boundary_field, PackedVector3Array([Vector3(0.5, 0.5, 0.5)])).size() != 1:
+                _fail("boundary interpolation")
+                return
+            if not runtime.geo7_register_dependency(_geo7_root):
+                return
+            print("GEO7_E2 idle_frames=", _geo7_idle_frames, " generation=", generation, " boundary_root=", _geo7_root, " block_size=", b)
+            _advance()
+        1:
+            if _move(true):
+                _advance()
+        2:
+            if generation == 0 or q.scout_root_available(_geo7_root):
+                return
+            _advance()
+        3:
+            if _move(false):
+                _advance()
+        4:
+            if generation == 0 or not q.scout_root_available(_geo7_root):
+                return
+            var fresh: Dictionary = q.capture_scout_root(_geo7_root, q.revision)
+            if not fresh.get("available", false):
+                return
+            var points := PackedVector3Array([Vector3(0.5, 0.5, 0.5)])
+            if fresh.bytes != _geo7_boundary_field.bytes or fresh.revision != _geo7_boundary_field.revision or fresh.generation <= _geo7_boundary_field.generation:
+                _fail("boundary recovery identity")
+                return
+            if not q.sample_field_batch(_geo7_boundary_field, points).is_empty() or not q.sample_field_grid(_geo7_boundary_field, Vector3i.ONE, Vector3.ZERO, Vector3.ONE).is_empty():
+                _fail("stale capture accepted")
+                return
+            if q.sample_field_batch(fresh, points).size() != 1:
+                _fail("fresh capture rejected")
+                return
+            if not runtime.geo7_unregister_dependency(_geo7_root):
+                return
+            print("GEO7_E2 stale_rejected=true fresh_accepted=true generation=", fresh.generation)
             _pass_job()
