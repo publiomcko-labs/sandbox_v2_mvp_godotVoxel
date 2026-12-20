@@ -1,3 +1,6 @@
+## R5 entrega estrutural — fundação parcial
+Inspeção confirmou DOM runtime apenas observacional GDScript, sem publicação persistente; LEDGER sem produtor de estoque ativo. Criado ScoutSession dono de DOM/LEDGER/budget/orchestrator, integrado à State de V3WorldSession, revisão monotônica e gate finish. Sem estoque fictício. Binding diagnóstico e observe explícito. Ainda falta ponte de publicação certificada DOM, admissão de estoque autorizada e conexão de fluid lookup ao submit real; não declarar R5.1–3 concluída. Focal scout_session e build incremental pendentes. Preservado observador anterior.
+
 ## SCOUT-5B5 R4 — PASS
 Owner reportou 8/8 focais PASS em MSVC /W4 /WX: orchestrator, budget, geo_lease, mouth_identity, mouth_source, retry, dispatch_resources, availability. Base documental fc8ff0cc. R4 encerrada no escopo Core; logs brutos não autenticados independentemente. Próxima entrega consolidada R5: integração runtime Godot, produtores reais DOM/LEDGER, registro de materiais, orçamento compartilhado, eventos e fechamento com drain obrigatório. Sem LINKS ou autoridade de massa.
 
