@@ -1,5 +1,7 @@
 #pragma once
 #include "snapshot_probe.hpp"
+#include "dependencies.hpp"
+#include <optional>
 #include <chrono>
 namespace sandbox::clean_hydraulics {
 // Fixed immutable snapshot; caller must check live availability each step.
@@ -28,6 +30,35 @@ public:
     std::size_t capacity_ops() const{return capacity_ops_;}
     std::size_t seen_count() const{return discovery_.seen_count();}
     std::size_t seen_limit() const{return discovery_.seen_limit();}
+    // Cooperative export. The caller retains the immutable terminal probe
+    // until export completes; draining invalidates the export immediately.
+    class Export {
+        const IncrementalProbe& probe_;
+        decltype(std::declval<const DemandDiscovery&>().admitted().begin()) cell_;
+        std::optional<decltype(std::declval<const RecordingField&>().reads()->begin())> read_;
+        bool ready_=false;
+    public:
+        std::vector<CellKey> cells;
+        std::map<DependencyRoot,FieldCell> reads;
+        explicit Export(const IncrementalProbe& probe):probe_(probe),cell_(probe.discovery_.admitted().begin()){
+            if(const auto* source=probe.recorder_.reads())read_=source->begin();
+        }
+        DependencyState advance(std::uint64_t revision,std::size_t budget){
+            if(!probe_.terminal_||probe_.result_.state!=DemandState::LevelReached||
+                revision!=probe_.capture_.revision)return DependencyState::Stale;
+            const auto* source=probe_.recorder_.reads();
+            if(!source||!read_||source->empty()||!probe_.result_.leaves)return DependencyState::Changed;
+            if(ready_)return DependencyState::Ready;
+            while(budget&&cell_!=probe_.discovery_.admitted().end()){
+                cells.push_back(cell_->second);++cell_;--budget;
+            }
+            while(budget&&*read_!=source->end()){
+                reads.emplace((*read_)->first,(*read_)->second);++*read_;--budget;
+            }
+            ready_=cell_==probe_.discovery_.admitted().end()&&*read_==source->end();
+            return ready_?DependencyState::Ready:DependencyState::Pending;
+        }
+    };
     // Bounded export for structural publication; never export a partial discovery.
     bool publication_data(std::vector<CellKey>& cells,std::map<DependencyRoot,FieldCell>& reads,
         std::uint64_t revision,std::size_t limit)const{
