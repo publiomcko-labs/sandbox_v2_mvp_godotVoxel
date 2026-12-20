@@ -22,7 +22,9 @@ class ScoutOrchestrator {
     std::unique_ptr<ScoutGeoLease> lease_;
     ScoutBudget* budget_=nullptr;
     std::uint64_t active_reservation_=0;
-    bool reserved_=false,scan_reserved_=false;
+    bool reserved_=false,scan_reserved_=false,identity_reserved_=false;
+    bool owned_call_=false;
+    std::uint64_t lease_owner_=0;
     bool charge(std::size_t ops){return !budget_||budget_->consume(ops,ScoutBudget::Clock::now());}
     std::map<std::tuple<std::uint64_t,std::uint64_t,std::uint64_t>,std::uint64_t> pending_reservations_;
     static auto key(const ScoutRequest& r){return std::make_tuple(r.source,r.mouth,r.material);}
@@ -52,7 +54,7 @@ class ScoutOrchestrator {
     }
     void release_active(){
         if(lease_&&!lease_->drained()){lease_->retire();return;}
-        lease_.reset();
+        lease_.reset();lease_owner_=0;
         if(reserved_){budget_->release(active_reservation_);reserved_=false;}
     }
     void retire_job(){job_.reset();release_active();}
@@ -64,11 +66,11 @@ public:
     ScoutOrchestrator(DomainPublication& dom,const Ledger& ledger,std::uint64_t revision,
         ScoutBudget& budget,std::uint64_t reservation):
         ScoutOrchestrator(dom,ledger,revision){
-        if(!reservation||reservation>std::numeric_limits<std::uint64_t>::max()-513)throw std::invalid_argument("scout reservation");
+        if(!reservation||reservation>std::numeric_limits<std::uint64_t>::max()-514)throw std::invalid_argument("scout reservation");
         budget_=&budget;active_reservation_=reservation;
         retry_=std::make_unique<ScoutRetry>(revision,budget);
     }
-    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();end_mouth_scan();clear_pending();}
+    ~ScoutOrchestrator(){job_.reset();completed_.reset();release_active();end_mouth_scan();clear_pending();if(identity_reserved_)budget_->release_storage(active_reservation_+514);}
     ScoutOrchestrator(const ScoutOrchestrator&)=delete;
     ScoutOrchestrator& operator=(const ScoutOrchestrator&)=delete;
     bool observe(std::uint64_t revision,std::uint64_t generation){
@@ -90,6 +92,10 @@ public:
         if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_)return false;
         const auto token=dom_.token(source);
         if(!token)return false;
+        if(budget_&&!identity_reserved_){
+            if(!budget_->reserve_storage(active_reservation_+514,4u*1024u*1024u))return false;
+            identity_reserved_=true;
+        }
         if(budget_&&!budget_->reserve(active_reservation_+1,8u*1024u*1024u,false))return false;
         scan_reserved_=budget_!=nullptr;
         try{scan_=std::make_unique<ScoutMouthSource>(dom_,source,*token,envelope,&identity_);}
@@ -128,7 +134,7 @@ public:
     template<class Provider,class Generation>
     bool advance(Provider& get,const std::vector<ScoutSinkDeclaration>& sinks,
         std::uint64_t revision,Generation&& current){
-        if(!observe(revision,current())||completed_||(lease_&&!job_))return false;
+        if(!observe(revision,current())||completed_||(lease_&&!job_)||(lease_&&!owned_call_))return false;
         if(!job_&&!queue_.size())return false;
         if(budget_&&!budget_->consume(1,ScoutBudget::Clock::now()))return false;
         if(!job_){
@@ -173,12 +179,14 @@ public:
     bool advance_owned(Capture&& capture,Generation&& current,Retain&& retain,
         const std::vector<ScoutSinkDeclaration>& sinks,std::uint64_t revision,std::uint64_t owner){
         if(!observe(revision,current())||completed_||!owner)return false;
-        if(!job_&&lease_)return false;
+        if((!job_&&lease_)||(job_&&!lease_)||(lease_&&lease_owner_!=owner))return false;
         auto get=[&](const DependencyRoot& root){
-            if(!lease_)lease_=std::make_unique<ScoutGeoLease>(owner,revision,generation_);
+            if(!lease_){lease_=std::make_unique<ScoutGeoLease>(owner,revision,generation_);lease_owner_=owner;}
             return lease_->read(capture,current,retain,root);
         };
-        return advance(get,sinks,revision,current);
+        owned_call_=true;
+        try{const bool result=advance(get,sinks,revision,current);owned_call_=false;return result;}
+        catch(...){owned_call_=false;throw;}
     }
     template<class Release> std::size_t drain_owned(Release&& release,std::size_t limit){
         if(!lease_||job_||completed_)return 0;
@@ -191,6 +199,7 @@ public:
         if(lease_->drained())release_active();
         return count;
     }
+    bool close_ready()const{return !lease_&&!job_&&!completed_&&!scan_&&!queue_.size()&&!retry_->size();}
     bool cleanup_pending()const{return lease_&&!job_&&!completed_;}
     template<class Generation>
     ScoutEncounterResult take_destination(std::uint64_t revision,Generation&& current){
