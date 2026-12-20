@@ -178,11 +178,10 @@ public:
         if(!properties||!properties->valid())return false;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
         if(!request||snapshot_.sync(revision_)!=epoch_)return false;
-        if(!reserve_pending(*request))return false;
-        try{
-            if(retry_->wake_revalidated(queue_,*request,epoch_))return true;
-            release_pending(*request);return false;
-        }catch(...){release_pending(*request);throw;}
+        if(!budget_)return retry_->wake_revalidated(queue_,*request,epoch_);
+        return retry_->wake_transfer(queue_,*request,epoch_,[&](std::uint64_t id){
+            return pending_reservations_.emplace(key(*request),id).second;
+        });
     }
     std::size_t waiting()const{return retry_->size();}
     bool active()const{return bool(job_);}
