@@ -98,8 +98,14 @@ func geo7_cancel_scout() -> void:
     _scout_running = false
     _scout_result = {"status": "CANCELLED", "authorized": false}
 
+var _e9_peak_us := 0
+var _e9_peak_bytes := 0
+var _e9_active_frames := 0
+var _e9_idle_frames := 0
+var _e9_overruns := 0
+
 func geo7_observer_diagnostics() -> Dictionary:
-    return {"dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
+    return {"peak_us": _e9_peak_us, "peak_static_bytes": _e9_peak_bytes, "active_frames": _e9_active_frames, "idle_frames": _e9_idle_frames, "overruns": _e9_overruns, "dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
 
 func geo7_scout_result() -> Dictionary:
     var result := _scout_result.duplicate()
@@ -418,6 +424,8 @@ func _process(_delta: float) -> void:
     if not running or closing:
         return
 
+    var e9_started := Time.get_ticks_usec()
+    var e9_active := not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     _geometry_frame_budget.begin_frame()
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -450,6 +458,16 @@ func _process(_delta: float) -> void:
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
     _geometry_frame_budget.end_frame()
+    if OS.get_environment("HYD_GEO7_E9") == "1":
+        var e9_us := Time.get_ticks_usec() - e9_started
+        _e9_peak_us = maxi(_e9_peak_us, e9_us)
+        _e9_peak_bytes = maxi(_e9_peak_bytes, int(Performance.get_monitor(Performance.MEMORY_STATIC)))
+        if e9_active:
+            _e9_active_frames += 1
+        else:
+            _e9_idle_frames += 1
+        if e9_us > 2000:
+            _e9_overruns += 1
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
