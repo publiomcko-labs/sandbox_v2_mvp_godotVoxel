@@ -42,6 +42,10 @@ func _initialize() -> void:
         result = observer.step(3, 7, capture, current, retain, 1)
         print("SCOUT stale=", result, " reads_before=", before, " reads_after=", reads)
         ok = ok and reads == before and result.get("status") == "STALE" and not result.get("authorized", true)
+        generation = 7
+        result = observer.step(3, 7, capture, current, retain, 1)
+        print("SCOUT restored_gate=", result)
+        ok = ok and reads == before and result.get("status") == "STALE" and not result.get("authorized", true)
         observer.cancel()
     print("GEO7_E9_SCOUT ", "PASS" if ok else "FAIL")
     quit(0 if ok else 1)
