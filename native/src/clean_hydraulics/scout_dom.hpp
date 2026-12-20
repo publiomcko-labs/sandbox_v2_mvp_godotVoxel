@@ -14,9 +14,14 @@ std::optional<std::int64_t> scout_dom_level(DomainPublication& dom,
     if(!stock||*stock<=0)return {};
     const auto level=dom.level_for_volume(id,*token,*stock);
     if(!level||level->state!=InverseState::Fit)return {};
-    // inverse rounds upward to a tick; subtract one for a conservative
-    // submerged level unless the volume exactly matches that capacity.
-    return level->height-(level->capacity_ml>*stock?1:0);
+    // Admission capacity floors fractional mL; equality to that floor
+    // is not proof that the exact geometric volume is filled.
+    const auto required=dom.required_capacity(id,*token,level->height);
+    if(!required)return {};
+    const auto height=level->height-(*required>*stock?1:0);
+    const auto proof=dom.required_capacity(id,*token,height);
+    if(!proof||*proof>*stock)return {};
+    return height;
 }
 // Read-only adapter; stock includes reserved fluid until dispatch.
 inline std::optional<std::int64_t> scout_ledger_level(DomainPublication& dom,
