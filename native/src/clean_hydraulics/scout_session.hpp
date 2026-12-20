@@ -1,5 +1,6 @@
 #pragma once
 #include "scout_orchestrator.hpp"
+#include "incremental_probe.hpp"
 namespace sandbox::clean_hydraulics {
 // One owner per world session. Stock survives geometry revision changes;
 // domain publications and scout attempts do not.
@@ -10,6 +11,7 @@ class ScoutSession {
     std::unique_ptr<ScoutOrchestrator> scout_;
     std::uint64_t revision_;
     bool closing_=false;
+    std::uint64_t generation_=0;
     void build(){
         dom_=std::make_unique<DomainPublication>(revision_);
         scout_=std::make_unique<ScoutOrchestrator>(*dom_,ledger_,revision_,budget_,1);
@@ -30,7 +32,31 @@ public:
             if(!scout_->close_ready())return false;
             scout_.reset();dom_.reset();revision_=revision;build();
         }
+        if(generation!=generation_){
+            // No reuse of a publication across availability epochs.
+            scout_->begin_close();
+            if(!scout_->close_ready())return false;
+            scout_.reset();dom_.reset();build();generation_=generation;
+        }
         return scout_->observe(revision,generation);
+    }
+    // Structural gate only: small publications, live proof revalidation,
+    // no stock creation. Large publication requires incremental staging.
+    template<class Provider,class Current>
+    ClaimState publish_probe(std::uint64_t id,const IncrementalProbe& probe,
+        std::uint64_t revision,std::uint64_t generation,Provider&& get,Current&& current){
+        if(!generation||current()!=generation||!observe(revision,generation))return ClaimState::Stale;
+        std::vector<CellKey> cells;
+        std::map<DependencyRoot,FieldCell> reads;
+        if(!probe.publication_data(cells,reads,revision,64))return ClaimState::ResourceLimit;
+        auto checked=[&](const DependencyRoot& root){
+            if(current()!=generation)return FieldCell{};
+            auto field=get(root);
+            return current()==generation?field:FieldCell{};
+        };
+        const auto result=dom_->publish(id,cells,reads,checked,revision);
+        if(current()!=generation){observe(revision,current());return ClaimState::Stale;}
+        return result;
     }
     void begin_close(){closing_=true;scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
