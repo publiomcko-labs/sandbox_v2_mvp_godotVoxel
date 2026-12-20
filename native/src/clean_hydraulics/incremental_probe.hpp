@@ -28,6 +28,19 @@ public:
     std::size_t capacity_ops() const{return capacity_ops_;}
     std::size_t seen_count() const{return discovery_.seen_count();}
     std::size_t seen_limit() const{return discovery_.seen_limit();}
+    // Bounded export for structural publication; never export a partial discovery.
+    bool publication_data(std::vector<CellKey>& cells,std::map<DependencyRoot,FieldCell>& reads,
+        std::uint64_t revision,std::size_t limit)const{
+        if(!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||
+            !limit||result_.leaves>limit||result_.reads>limit||!result_.leaves)return false;
+        const auto* recorded=recorder_.reads();
+        if(!recorded||recorded->empty())return false;
+        std::vector<CellKey> next;
+        std::map<DependencyRoot,FieldCell> proof;
+        for(const auto& item:discovery_.admitted())next.push_back(item.second);
+        for(const auto& item:*recorded)proof.emplace(item.first,item.second);
+        cells.swap(next);reads.swap(proof);return true;
+    }
     bool drain(std::size_t budget,std::int64_t time_us){
         terminal_=true;result_={};result_.state=DemandState::Stale;
         const auto start=Clock::now();
