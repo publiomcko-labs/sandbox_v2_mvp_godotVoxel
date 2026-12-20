@@ -122,7 +122,8 @@ public:
         if(!charge(1))return ScoutSubmit::Limit;
         const auto properties=fluid(material);
         if(!properties||!properties->valid())return ScoutSubmit::Invalid;
-        const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
+        auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
+        if(request)request->generation=generation_;
         if(!request||snapshot_.sync(revision_)!=epoch_)return ScoutSubmit::Invalid;
         if(budget_&&pending_reservations_.count(key(*request)))return ScoutSubmit::Duplicate;
         if(!reserve_pending(*request))return ScoutSubmit::Limit;
@@ -278,7 +279,8 @@ public:
         if(!charge(1))return false;
         const auto properties=fluid(material);
         if(!properties||!properties->valid())return false;
-        const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
+        auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
+        if(request)request->generation=generation_;
         if(!request||snapshot_.sync(revision_)!=epoch_)return false;
         if(!budget_)return retry_->wake_revalidated(queue_,*request,epoch_);
         return retry_->wake_transfer(queue_,*request,epoch_,[&](std::uint64_t id){
