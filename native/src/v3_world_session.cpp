@@ -136,6 +136,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
+    ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
     ClassDB::bind_method(D_METHOD("observe_scout_session","generation"), &V3WorldSession::observe_scout_session);
     ClassDB::bind_method(D_METHOD("get_state"), &V3WorldSession::get_state);
@@ -377,6 +378,21 @@ int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t 
         return static_cast<int64_t>(LedgerResult::Invalid);
     return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
+}
+Dictionary V3WorldSession::inspect_scout_stock(int64_t owner,int64_t material) const {
+    Dictionary d;
+    if(!state_||!state_->hydraulics||owner<=0||material<=0)return d;
+    auto& h=*state_->hydraulics;
+    const auto o=static_cast<uint64_t>(owner),m=static_cast<uint64_t>(material);
+    const auto audit=h.ledger().audit(m);
+    d["balance_ml"]=h.ledger().balance({m,o,sandbox::clean_hydraulics::LedgerOwner::Stock});
+    d["incoming_ml"]=audit.incoming;
+    d["outgoing_ml"]=audit.outgoing;
+    d["total_ml"]=audit.total;
+    d["ledger_version"]=static_cast<int64_t>(h.ledger().version());
+    d["domain_valid"]=bool(h.domains().token(o));
+    d["authorized"]=false;
+    return d;
 }
 Dictionary V3WorldSession::get_scout_session_state() const {
     Dictionary d;
