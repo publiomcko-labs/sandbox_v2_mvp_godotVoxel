@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4 — fechamento consolidado
+R4C.2C.2B.1 recuperação PASS reportada. Entrega única R4: scan owned com APIs advance_owned_scan/submit_owned/wake_owned, owner separado do job, verificação GEO7 antes/depois, retenção da reserva de scan até drain_scan e retirada dos trabalhos admitidos, wake cobrado, begin_close irreversível cancela fila/retry/resultados, close_ready exige ausência de leases; destruição com raízes externas pendentes é violação fatal de contrato. Runtime R5 deve manter sessão viva e drenar antes de destruir, inclusive em falhas. Testes orchestrator/budget/geo_lease/mouth_identity/mouth_source/retry/dispatch_resources/availability pendentes. Contabilidade estimada, sem garantia hard real-time, sem autoridade de massa. Próximas entregas agrupadas R5 integração e R6 certificação, sem subdivisões operacionais salvo impedimento relevante.
+
 ## R4C.2C.2B.1 — recuperação focal
 Owner reportou FAIL 126 orchestrator. Diagnóstico estático: guard job sem lease bloqueia avanço antes da primeira leitura. Corrigido binding de owner antes de advance, mantendo rejeição de caminho legado e owner diferente. Critério focal preservado; reexecutar orchestrator e focais restantes. Ainda não certificado.
 
