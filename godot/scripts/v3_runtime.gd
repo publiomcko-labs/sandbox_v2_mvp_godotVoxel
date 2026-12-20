@@ -158,6 +158,69 @@ var _geo7_dom_result: Dictionary = {}
 var _scout_publication_enabled := OS.get_environment("HYD_SCOUT_SESSION") == "1"
 var _scout_publication_pending := false
 var _scout_publication_live := false
+var _session_scan_owner := 0
+var _session_job_owner := 0
+var _session_scan_pending := false
+var _session_scan_ready := false
+var _session_job_pending := false
+var _session_retiring := false
+var _session_scout_result: Dictionary = {}
+
+func geo7_session_admit_stock(material: int, volume: int) -> bool:
+    if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0:
+        return false
+    return session.admit_scout_stock(int(_geo7_dom_result.get("domain", 0)), material, volume, geo7_observation_generation()) == 0
+
+func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
+    if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
+        return false
+    if not session.begin_scout_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi, _dom_next_owner, geo7_observation_generation()):
+        return false
+    _session_scan_owner = _dom_next_owner
+    _session_job_owner = _dom_next_owner + 1
+    _dom_next_owner += 2
+    _session_scan_pending = true
+    return true
+
+func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
+    if not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
+        return false
+    var accepted := session.submit_scout_mouth(index, material, speed, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency) == 0
+    if accepted:
+        _session_job_pending = true
+    return accepted
+
+func _geo7_session_worker(ops: int, us: int) -> int:
+    if ops <= 0 or us <= 0 or _session_scan_owner == 0:
+        return 0
+    if not _scout_publication_live or closing:
+        _session_retiring = true
+        _session_scan_pending = false
+        _session_scan_ready = false
+        _session_job_pending = false
+    if _session_retiring:
+        var retired := session.drain_scout_session(geo7_unregister_owned_dependency, 1, closing)
+        if retired.get("ready", false):
+            _session_scan_owner = 0
+            _session_job_owner = 0
+            _session_retiring = false
+        return 1
+    if _session_scan_pending:
+        var result := session.step_scout_scan(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, 1)
+        var state := int(result.get("status", -1))
+        _session_scan_pending = state == 0
+        _session_scan_ready = state == 1
+        if not _session_scan_pending and not _session_scan_ready:
+            session.observe_scout_session(0)
+            _session_retiring = true
+        return 1
+    if _session_job_pending:
+        _session_scout_result = session.step_scout_job(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, _session_job_owner)
+        if _session_scout_result.get("cleanup", false):
+            session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
+        _session_job_pending = bool(_session_scout_result.get("active", false)) or int(_session_scout_result.get("pending", 0)) > 0 or bool(_session_scout_result.get("cleanup", false))
+        return 1
+    return 0
 
 func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
     if not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
@@ -502,6 +565,8 @@ func _process(_delta: float) -> void:
         _geometry_frame_budget.advance(_geo7_dom_worker, 256)
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
+    if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring):
+        _geometry_frame_budget.advance(_geo7_session_worker, 1)
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
         var e9_us := Time.get_ticks_usec() - e9_started
@@ -658,6 +723,18 @@ func _save_async() -> void:
     if not closing:
         _set_status("V3_FLUSH_PASS: stores flushed; close window for clean checkpoint")
         return
+    if _scout_publication_enabled:
+        geo7_cancel_dom_request()
+        var cleanup_deadline := Time.get_ticks_msec() + 60000
+        while _session_scan_owner != 0 or not _dom_dependency_lease.idle() or _geo7_dom_draining:
+            if Time.get_ticks_msec() >= cleanup_deadline:
+                _save_failure("hydraulic cleanup timeout")
+                return
+            _geo7_session_worker(1, 800)
+            _dom_dependency_lease.advance(256, 800)
+            if _geo7_dom_draining:
+                _geo7_dom_worker(256, 800)
+            await get_tree().process_frame
     running = false
     world.queue_free()
     await get_tree().process_frame
