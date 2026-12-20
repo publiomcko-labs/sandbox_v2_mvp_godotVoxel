@@ -218,3 +218,20 @@ A taxa autônoma observada é de 8,5 vezes (rev7) a 3,5 vezes (rev37) menor que 
 O receptor é o mesmo em todas as combinações. O padrão atual (1,5) é de 2,2 a 5,8 vezes lento demais. Nenhuma combinação acerta os dois fixtures: atrito 0,5 dá 9,0 s no rev7 (2,3 vezes alto) e 4,2 s no rev37 (+10%); atrito 0 a 0,05 dá o contrário. Com atrito baixo o caminho do rev7 também alonga (de 16,6 para 23 a 25 m), o que indica que o atrito muda a trajetória, não só o tempo. Uma calibração com dois pontos de dados não é conclusiva; seria preciso mais bocas.
 
 **Conclusão da etapa 3.** O receptor é robusto. Tempo de trânsito pode ser aproximado com atrito baixo (0,2 a 0,5, erro de cerca de 10% a 130%), mas não de forma única. A taxa de transferência não tem calibração válida: o RPL nesses fixtures transfere por relay, e o modelo de taxa do scout é outra física. Antes do modo substituto é preciso decidir entre (a) imitar o relay do RPL no scout (o link repassa a entrada da bacia de cima em vez de aplicar lei de vertedouro) ou (b) aceitar a física de vertedouro e comparar o comportamento de nível, sem esperar igualdade com o RPL.
+
+## SCOUT2 etapa 4: gêmeo com física de vertedouro (sem repasse) — run 50614989472
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`. Somente sombra: o gêmeo nunca escreve no RPL.
+
+Decisão do usuário: o repasse (relay) do RPL existe para simplificar a criação de partículas e não faz sentido no link; o link usa lei de vertedouro e comparamos o comportamento dos níveis, sem esperar igualdade com o RPL.
+
+Método: grafo persistente alimentado só pelo delta de `received_litres` das bacias de cabeceira do RPL; reconstrói quando revisão/topologia mudam (reinicia o estado); passo dt = Δtempo de simulação.
+
+Resultados:
+- Ledger exato em todas as amostras (rev7: 130, rev37: 70), sem erros; `step_ms` máx. 7,8 ms (rev7) e 5,9 ms (rev37).
+- rev7 (bacia 52 → 66, após o último rebuild em 201,5 s): o gêmeo sobe a fonte de 0,325 m para 1,72 m em 268 s (RPL fica em 0,325 m), com excesso acumulando (13 186 L). O link debitou 7 707 L em ~66 s (≈117 L/s) contra ~400 L/s de entrada. A bacia 66 do gêmeo ficou com ~3 000 L contra 28 244 L no RPL.
+- Causa identificada no código: `Link::channel_cap_lps` usa o placeholder `channel_cw=1,7`, `channel_depth_m=0,15`, largura mínima 1,5 m → ≈148 L/s, que limita a taxa antes da lei de vertedouro (que a ~1 m de carga daria >1 000 L/s). Ou seja, o nível alto do gêmeo vem do teto de canal placeholder, não da física do vertedouro.
+- rev37 (43/99 → 98): o gêmeo só ganhou links em ~282 s (5 mouths após rebuilds por topologia), então a janela de comparação é curta: bacias ainda alinhadas ao RPL (b43 0,324/0,324; b98 −1,843/−1,843; b99 −1,588 vs −1,585), links com poucos litros em trânsito.
+- Limites: fixtures únicas; rebuild zera o estado do gêmeo; sem modo substituição real; parâmetros de canal não calibrados.
+
+Próximo passo proposto (precisa de decisão humana): substituir o teto de canal placeholder por um derivado da geometria do caminho (ou removê-lo e deixar só a lei da boca) e repetir o comparativo de níveis.
