@@ -10,13 +10,23 @@ int main(){
     CHECK(dom.publish(1,{cell},{{root,f}},get,7)==ClaimState::Accepted);
     CHECK(ledger.input({5,1,LedgerOwner::Stock},500000)==LedgerResult::Accepted);
     const auto token=dom.token(1);CHECK(token);
-    ScoutMouthSource source(dom,1,*token,{{-1,-1,-1},{1,1,1}});
+    ScoutMouthIdentity ids;
+    ScoutMouthSource source(dom,1,*token,{{-1,-1,-1},{1,1,1}},&ids);
+    ScoutMouthSource repeat(dom,1,*token,{{-1,-1,-1},{1,1,1}},&ids);
     CHECK(source.advance(get,7,4096)==BoundaryState::Pending);
     CHECK(source.advance(get,7,4096)==BoundaryState::Complete);
     CHECK(source.size()==6);
     std::size_t count=0;
     for(std::size_t i=0;i<source.size();++i)if(source.request(ledger,i,5,7,1,ScoutParameters{},get))++count;
     CHECK(count>0);
+    CHECK(repeat.advance(get,7,4096)==BoundaryState::Pending);
+    CHECK(repeat.advance(get,7,4096)==BoundaryState::Complete);
+    for(std::size_t i=source.size();i>0;--i){
+        const auto a=source.request(ledger,i-1,5,7,1,ScoutParameters{},get);
+        const auto b=repeat.request(ledger,i-1,5,7,1,ScoutParameters{},get);
+        CHECK(bool(a)==bool(b));
+        if(a)CHECK(a->mouth==b->mouth);
+    }
     dom.suspend(1,7);CHECK(source.size()==0);
     CHECK(dom.resume(1,get,7,1)==DependencyState::Ready);
     CHECK(source.advance(get,7,4096)==BoundaryState::Stale);
