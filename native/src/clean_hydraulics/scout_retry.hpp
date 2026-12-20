@@ -61,6 +61,24 @@ public:
         if(status!=ScoutSubmit::Limit)erase(it);
         return status==ScoutSubmit::Accepted;
     }
+    // Transfer ownership of the existing reservation only on successful enqueue.
+    // The receiver must release it when its queue entry retires.
+    template<class Adopt>
+    bool wake_transfer(ScoutScheduler& queue,const ScoutRequest& fresh,std::uint64_t epoch,Adopt&& adopt){
+        if(!budget_||!fresh.valid()||fresh.revision!=revision_||!epoch)return false;
+        auto it=waiting_.find({fresh.source,fresh.mouth,fresh.material});
+        if(it==waiting_.end())return false;
+        if(it->second.request.generation!=fresh.generation){erase(it);return false;}
+        if(epoch<=it->second.epoch)return false;
+        const auto status=queue.submit(fresh);
+        if(status==ScoutSubmit::Accepted){
+            try{if(!adopt(it->second.reservation)){queue.finish(fresh);return false;}}
+            catch(...){queue.finish(fresh);throw;}
+            waiting_.erase(it);return true;
+        }
+        if(status!=ScoutSubmit::Limit)erase(it);
+        return false;
+    }
     void observe(std::uint64_t rev){if(rev!=revision_){clear();revision_=rev;}}
     std::size_t size()const{return waiting_.size();}
 };
