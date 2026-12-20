@@ -31,9 +31,20 @@ int main(){
     }
     CHECK(count>0&&session.pending()==count);
     CHECK(session.observe(7,3)&&session.pending()==count);
+    std::uint64_t generation=3;
+    auto current=[&](){return generation;};
+    const std::vector<ScoutSinkDeclaration> sinks;
+    CHECK(session.advance(get,sinks,7,current));
+    CHECK(session.active());
+    generation=0;
+    CHECK(!session.advance(get,sinks,7,current));
+    CHECK(!session.active()&&!session.result_ready());
     CHECK(!session.observe(7,0)&&session.pending()==0);
+    CHECK(!session.take_destination(7,current).id);
     CHECK(session.advance_scan(get,1)==BoundaryState::Stale);
+    generation=3;
     CHECK(session.observe(7,3)&&session.pending()==0);
+    CHECK(!session.advance(get,sinks,7,current));
     CHECK(session.begin_mouth_scan(1,envelope));
     CHECK(ledger.input({5,1,LedgerOwner::Stock},1)==LedgerResult::Accepted);
     CHECK(session.advance_scan(get,1)==BoundaryState::Stale);
