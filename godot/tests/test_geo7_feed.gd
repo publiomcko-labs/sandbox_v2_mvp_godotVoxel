@@ -130,5 +130,33 @@ func _initialize() -> void:
 	terrain.generation = 12
 	coordinator.advance(invalidate, invalidate_global)
 	check(coordinator.capture_generation() == 0, "unaccounted generation")
+	# E7: independent consumers isolate sticky identity faults.
+	for mode in ["replacement", "missing", "reconfigure", "reset"]:
+		var t := FakeTerrain.new()
+		var f := preload("res://scripts/hydraulics/geometry_change_feed.gd").new()
+		f.configure(t)
+		f.poll()
+		check(f.capture_generation() == 1, "E7 initial " + mode)
+		match mode:
+			"replacement":
+				t.identity = 2
+			"missing":
+				t.identity = 0
+			"reconfigure":
+				f.configure(FakeTerrain.new())
+			"reset":
+				t.generation = 3
+				t.global_dirty = true
+				check(f.capture_generation() == 0, "E7 reset pending")
+				var reset_batch: Dictionary = f.poll()
+				check(reset_batch.get("global", false), "E7 reset global")
+				check(f.acknowledge(3), "E7 reset ack")
+				check(f.capture_generation() == 3, "E7 reset recovery")
+				continue
+		check(f.capture_generation() == 0, "E7 reject " + mode)
+		t.identity = 1
+		f.poll()
+		check(f.capture_generation() == 0, "E7 sticky " + mode)
+	print("GEO7_E7 identity/reset ", "FAIL" if failed else "PASS")
 	print("GEO7_C5 ", "FAIL" if failed else "PASS")
 	quit(1 if failed else 0)
