@@ -72,7 +72,27 @@ func _initialize() -> void:
 	coordinator.advance(invalidate, invalidate_global)
 	check(globals == 1 and coordinator.capture_generation() == 5, "global")
 	check(index.unregister_root(root) and index.all_roots().is_empty(), "unregister")
-	terrain.generation = 6
+	# E3: bounded backlog, global reset and idle behavior.
+	for i in range(120):
+		check(coordinator.advance(invalidate, invalidate_global, 1) == 0, "idle work")
+	check(index.register_root(root), "E3 register")
+	hits.clear()
+	terrain.generation = 7
+	for i in range(513):
+		terrain.blocks.append(Vector3i.ZERO)
+	var cycles := 0
+	while coordinator.capture_generation() == 0 and cycles < 1600:
+		check(coordinator.advance(invalidate, invalidate_global, 1) <= 1, "budget")
+		cycles += 1
+	check(hits.size() == 513 and coordinator.capture_generation() == 7, "multi batch")
+	terrain.generation = 9
+	terrain.global_dirty = true
+	terrain.blocks.append(Vector3i.ZERO)
+	check(coordinator.capture_generation() == 0, "reset pending")
+	coordinator.advance(invalidate, invalidate_global, 1)
+	check(globals == 2 and coordinator.capture_generation() == 9 and hits.size() == 513, "global supersedes regional")
+	check(index.unregister_root(root), "E3 release")
+	terrain.generation = 10
 	coordinator.advance(invalidate, invalidate_global)
 	check(coordinator.capture_generation() == 0, "unaccounted generation")
 	print("GEO7_C5 ", "FAIL" if failed else "PASS")
