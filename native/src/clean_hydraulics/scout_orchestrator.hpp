@@ -102,6 +102,7 @@ public:
         if(!properties||!properties->valid())return ScoutSubmit::Invalid;
         const auto request=scan_->request(ledger_,index,material,revision_,speed,params,get);
         if(!request||snapshot_.sync(revision_)!=epoch_)return ScoutSubmit::Invalid;
+        if(budget_&&pending_reservations_.count(key(*request)))return ScoutSubmit::Duplicate;
         if(!reserve_pending(*request))return ScoutSubmit::Limit;
         try{
             const auto status=queue_.submit(*request);
