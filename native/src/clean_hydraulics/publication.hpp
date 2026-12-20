@@ -36,16 +36,16 @@ public:
     }
     void cancel_publication(){staged_reads_.clear();staged_sealed_=false;ownership_.cancel_claim();staged_.reset();staged_id_=0;staged_cursor_=0;staged_curve_ready_=false;}
     bool publication_pending()const{return bool(staged_);}
-    // Preparation and ownership commit remain synchronous; live reads are sliced.
-    ClaimState begin_publication(std::uint64_t id,const std::vector<CellKey>& cells,
-        const std::map<DependencyRoot,FieldCell>& reads,std::uint64_t rev){
+    // Input buffers transfer ownership; proof and capacity preparation are sliced.
+    ClaimState begin_publication(std::uint64_t id,std::vector<CellKey> cells,
+        std::map<DependencyRoot,FieldCell> reads,std::uint64_t rev){
         if(!observe(rev))return ClaimState::Stale;
         if(staged_||!id||cells.empty()||entries_.count(id))return ClaimState::Invalid;
         if(entries_.size()>=16||reads.size()>32768)return ClaimState::ResourceLimit;
         std::unique_ptr<Entry> e;
-        try{e=std::make_unique<Entry>(rev);e->leaves=cells;}catch(const std::invalid_argument&){return ClaimState::Invalid;}
-        if(!ownership_.begin_claim(id,cells.size(),rev))return ClaimState::ResourceLimit;
-        staged_reads_=reads;staged_sealed_=false;
+        try{e=std::make_unique<Entry>(rev);e->leaves=std::move(cells);}catch(const std::invalid_argument&){return ClaimState::Invalid;}
+        if(!ownership_.begin_claim(id,e->leaves.size(),rev))return ClaimState::ResourceLimit;
+        staged_reads_=std::move(reads);staged_sealed_=false;
         staged_=std::move(e);staged_id_=id;staged_cursor_=0;staged_curve_ready_=false;return ClaimState::Accepted;
     }
     template<class Provider> DependencyState advance_publication(Provider&& get,std::uint64_t rev,std::size_t budget){
