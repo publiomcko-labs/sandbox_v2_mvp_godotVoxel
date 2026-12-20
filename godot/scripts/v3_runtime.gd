@@ -155,9 +155,12 @@ var _geo7_dom_revision := -1
 var _geo7_dom_generation := 0
 var _geo7_dom_draining := false
 var _geo7_dom_result: Dictionary = {}
+var _scout_publication_enabled := OS.get_environment("HYD_SCOUT_SESSION") == "1"
+var _scout_publication_pending := false
+var _scout_publication_live := false
 
 func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
-    if not _geo7_dom_request.is_empty() or _geo7_dom_draining:
+    if not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
         return false
     for axis in range(3):
         if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
@@ -172,6 +175,10 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) 
     return true
 
 func geo7_cancel_dom_request() -> void:
+    _scout_publication_pending = false
+    _scout_publication_live = false
+    if _scout_publication_enabled:
+        session.observe_scout_session(0)
     _geo7_dom_observer.cancel()
     _geo7_dom_draining = true
     geo7_cancel_dom_dependencies()
@@ -180,6 +187,23 @@ func geo7_cancel_dom_request() -> void:
     _geo7_dom_result = {"status": "CANCELLED", "authorized": false}
 
 func _geo7_dom_worker(ops: int, us: int) -> int:
+    if _scout_publication_pending:
+        if not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision:
+            geo7_cancel_dom_request()
+            _geo7_dom_result = {"status": "STALE", "authorized": false}
+            return 0
+        var publication := session.advance_scout_publication(geometry_query.capture_scout_root, geo7_observation_generation, 1)
+        if int(publication.get("status", 3)) != 0:
+            _scout_publication_pending = false
+            _scout_publication_live = int(publication.get("status", 3)) == 1
+            _geo7_dom_result["domain"] = int(publication.get("domain", 0))
+            _geo7_dom_result["publication_status"] = int(publication.get("status", 3))
+            if not _scout_publication_live:
+                geo7_cancel_dom_dependencies()
+            _geo7_dom_request.clear()
+            _geo7_dom_started = false
+            _geo7_dom_draining = true
+        return 1
     if _geo7_dom_draining:
         var cleanup: Dictionary = _geo7_dom_observer.drain(ops, us)
         _geo7_dom_draining = cleanup.get("status") != "IDLE"
@@ -198,8 +222,11 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
         _geo7_dom_result = _geo7_dom_observer.begin(geometry_query, _geo7_dom_request.seed, _geo7_dom_request.lo, _geo7_dom_request.hi, _geo7_dom_request.ceiling)
         _geo7_dom_started = true
     else:
-        _geo7_dom_result = _geo7_dom_observer.advance(ops, us)
+        _geo7_dom_result = _geo7_dom_observer.advance(ops, us, session if _scout_publication_enabled else null)
     _geo7_dom_result["authorized"] = false
+    if _geo7_dom_result.get("publication_staged", false):
+        _scout_publication_pending = true
+        return ops
     if _geo7_dom_result.get("status") != "PENDING":
         _geo7_dom_draining = true
         geo7_cancel_dom_dependencies()
@@ -466,6 +493,9 @@ func _process(_delta: float) -> void:
         else:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
+    if _scout_publication_live and not geo7_dom_dependencies_ready():
+        session.observe_scout_session(0)
+        _scout_publication_live = false
     if _geo7_enabled and not _dom_dependency_lease.idle():
         _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256)
     if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
