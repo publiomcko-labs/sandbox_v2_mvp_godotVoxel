@@ -1,3 +1,6 @@
+## SCOUT-5B3.6 R2 — focal de estados publicado, execução pendente
+Novo godot/tests/test_scout_observer_states.gd: captura sintética indisponível e campo livre até limite natural, autorização sempre falsa, estados terminais estáveis sem novas leituras. Reutilizar DLL R1, executar .\\.tools\\godot.exe --headless --path godot --script res://tests/test_scout_observer_states.gd; exigir SCOUT5B36_R2 PASS e exit 0. Não constitui teste de streaming real nem certificação integrada. Próximo após aceite: identidade de boca e snapshot/retry real. Nenhuma mudança runtime nesta entrega.
+
 ## SCOUT-5B3.6 R1 — focal e build PASS reportados
 Proprietário confirmou SCOUT5A_JOB PASS e build incremental MSVC da DLL (register_types.cpp, scout_observer.cpp, link concluído; godot-cpp reutilizado). D9025 C++17 substituído por C++20, não impeditivo. Evidência textual fornecida pelo proprietário, sem recibo independente. Próximo: focal Godot de estados UNKNOWN/RESOURCE_LIMIT e continuidade de identidade/snapshot/retry; não repetir build sem alteração de fonte nativa. R1 não constitui fechamento integrado.
 
