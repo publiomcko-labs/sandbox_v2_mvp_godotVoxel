@@ -45,6 +45,7 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     if(budget<1||budget>4096||time_us<1||time_us>2000)return out;
     const auto start=std::chrono::steady_clock::now();
     if(session_ && !draining_)return out;
+    if(session_ && session_.use_count()>1){out["status"]="DRAINING";out["session_live"]=true;return out;}
     if(session_){
         const bool done=session_->drain(static_cast<size_t>(budget),time_us);
         add_telemetry(out,*session_);
@@ -67,7 +68,7 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
     if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
     try {
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
-        session_=std::make_unique<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks);
+        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks);
         out["status"]="PENDING";
     }catch(const std::exception&){cancel_session();}
     return out;
