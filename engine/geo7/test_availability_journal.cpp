@@ -8,6 +8,15 @@ int main() {
  J::Batch b;
  auto initial=j.state();
  assert(J::usable(initial,initial));
+ J other;
+ assert(initial.identity != 0 && other.state().identity != 0);
+ assert(initial.generation == other.state().generation);
+ assert(!J::usable(initial,other.state()));
+ { J::Mutation reset(other,{0,0,0},true); assert(!J::usable(other.state(),other.state())); }
+ J::Batch reset_batch;
+ other.drain(reset_batch,2);
+ assert(reset_batch.global && reset_batch.state.identity == other.state().identity);
+ assert(!J::usable(initial,other.state()));
  { J::Mutation m(j,{1,2,3}); assert(j.state().writing); j.drain(b,2); assert(b.count==0); }
  assert(!J::usable(initial,j.state()));
  { J::Mutation m(j,{1,2,3}); }
