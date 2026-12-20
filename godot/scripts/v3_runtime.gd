@@ -57,6 +57,51 @@ func geo7_unregister_dependency(root: Vector3i) -> bool:
 var _dom_dependency_lease := preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
 var _dom_next_owner: int = 1
 
+var _geo7_dom_observer := preload("res://scripts/hydraulics/domain_incremental_observer.gd").new()
+var _geo7_dom_request: Dictionary = {}
+var _geo7_dom_started := false
+var _geo7_dom_result: Dictionary = {}
+
+func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+    if not _geo7_dom_request.is_empty():
+        return false
+    for axis in range(3):
+        if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
+            return false
+    if not geo7_begin_dom_dependencies(lo, hi - lo + Vector3i.ONE):
+        return false
+    _geo7_dom_request = {"seed": seed, "lo": lo, "hi": hi, "ceiling": ceiling}
+    _geo7_dom_started = false
+    _geo7_dom_result = {"status": "PENDING", "authorized": false}
+    return true
+
+func geo7_cancel_dom_request() -> void:
+    _geo7_dom_observer.cancel()
+    geo7_cancel_dom_dependencies()
+    _geo7_dom_request.clear()
+    _geo7_dom_started = false
+    _geo7_dom_result = {"status": "CANCELLED", "authorized": false}
+
+func _geo7_dom_worker(ops: int, us: int) -> int:
+    if _geo7_dom_request.is_empty():
+        return 0
+    if not geo7_dom_dependencies_ready():
+        if _dom_dependency_lease.idle() or _geo7_dom_started:
+            geo7_cancel_dom_request()
+        return 0
+    if not _geo7_dom_started:
+        _geo7_dom_result = _geo7_dom_observer.begin(geometry_query, _geo7_dom_request.seed, _geo7_dom_request.lo, _geo7_dom_request.hi, _geo7_dom_request.ceiling)
+        _geo7_dom_started = true
+    else:
+        _geo7_dom_result = _geo7_dom_observer.advance(ops, us)
+    _geo7_dom_result["authorized"] = false
+    if _geo7_dom_result.get("status") != "PENDING":
+        geo7_cancel_dom_dependencies()
+        _geo7_dom_request.clear()
+        _geo7_dom_started = false
+    # Conservative charge: native work does not expose exact shared op accounting.
+    return ops
+
 func geo7_begin_dom_dependencies(lo: Vector3i, size: Vector3i) -> bool:
     if not _geo7_enabled or not _dom_dependency_lease.idle() or _dom_next_owner >= 4611686018427387904:
         return false
@@ -313,6 +358,8 @@ func _process(_delta: float) -> void:
 
     if _geo7_enabled and not _dom_dependency_lease.idle():
         _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256)
+    if _geo7_enabled and not _geo7_dom_request.is_empty():
+        _geometry_frame_budget.advance(_geo7_dom_worker, 256)
     _geometry_frame_budget.end_frame()
 
     geometry_benchmark.update(_delta)
