@@ -831,6 +831,7 @@ func _geo7_stationary_job() -> void:
                 return
             print("GEO7_E9 observed ", d)
             _e9_generation = generation
+            _e9_revision = q.revision
             if not _edit(false):
                 return
             phase = 6
@@ -838,7 +839,10 @@ func _geo7_stationary_job() -> void:
             var d: Dictionary = runtime.geo7_observer_diagnostics()
             if not d.dom_idle or not d.scout_idle:
                 return
-            if generation == 0 or generation == _e9_generation:
+            if generation == 0:
+                return
+            if generation == _e9_generation and q.revision == _e9_revision:
+                _fail("E9 neither revision nor generation changed " + str(d))
                 return
             if d.scout_result.get("status") != "STALE" or d.dom_result.get("authorized", true):
                 _fail("E9 stale observation " + str(d))
@@ -846,7 +850,7 @@ func _geo7_stationary_job() -> void:
             if d.indexed_roots != 1:
                 _fail("E9 dependency leak " + str(d))
                 return
-            print("GEO7_E9 cleanup PASS ", d)
+            print("GEO7_E9 cleanup PASS generation=", generation, " revision=", q.revision, " ", d)
             _geo7_boundary_field = q.capture_scout_root(_geo7_root, q.revision)
             if not _geo7_boundary_field.get("available", false):
                 _fail("E9 post-edit baseline")
@@ -888,3 +892,5 @@ var _e9_scout_seen := false
 var _e9_dom_seen := false
 
 var _e9_generation := 0
+
+var _e9_revision := -1
