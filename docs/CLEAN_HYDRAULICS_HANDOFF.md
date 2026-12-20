@@ -1,3 +1,6 @@
+## R4C.2C.2B.1 — recuperação focal
+Owner reportou FAIL 126 orchestrator. Diagnóstico estático: guard job sem lease bloqueia avanço antes da primeira leitura. Corrigido binding de owner antes de advance, mantendo rejeição de caminho legado e owner diferente. Critério focal preservado; reexecutar orchestrator e focais restantes. Ainda não certificado.
+
 ## SCOUT-5B5 R4C.2C.2B.1 — armazenamento e isolamento
 R4C.2C.2A PASS reportado. Reserva persistente estimada 4MiB para identidade, sem consumir slot de job; namespace exclusivo agora 515 IDs. Proteção de owner e caminho owned, close_ready consultável. Focal pendente. Ainda falta lease scan/admissão e fechamento obrigatório no runtime; estimativa não é medição de heap. Sem massa.
 
