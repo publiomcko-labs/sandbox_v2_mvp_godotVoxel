@@ -1,3 +1,7 @@
+## GEO7-E2 — 2026-12-20
+
+Owner-reported runner PASS at worlds/geo_certifications/20261220_111534_022, candidate 9292698e. Stationary generation, cross-block root recovery, stale batch/grid rejection and fresh batch acceptance scenario passed with clean exit. Only summary supplied; detailed markers and source hash not independently authenticated. Cross-block selective notification and idle CPU cost not established by E2. Next E3 overflow/global/reset and bounded consumer controls, then affected regressions and performance. SCOUT remains paused.
+
 ## GEO7-E1 R3 — 2026-12-20
 
 Owner-reported PASS evidence worlds/geo_certifications/20261220_111314_999, source 6064a27e. Real native root read, selective unload/reload hits 1 each, global 0, generation 1259 -> 29291, revision 0 and identical SDF bytes, clean process exit. Initial E1 functional pass but native shutdown crash (20261220_105403_643). GEO3 controls disabled (20261220_105549_317) and enabled (20261220_111120_019) both PASS. R3 explicitly disconnects certification signals before shutdown; causal attribution remains provisional, repeatability not yet established. Engine/DLL unchanged. Next E2 stationary idle and cross-block dependencies, stale capture rejection, overflow/reset controls, bounded processing and affected regressions. SCOUT remains paused; E1 is not full GEO7 certification.
