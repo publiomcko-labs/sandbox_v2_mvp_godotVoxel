@@ -16,6 +16,7 @@ private:
     std::size_t bytes_limit_,active_limit_,pending_limit_,ops_limit_;
     Metrics m_{};
     std::map<std::uint64_t,std::pair<std::size_t,bool>> reservations_;
+    std::map<std::uint64_t,std::size_t> storage_;
     Clock::time_point start_{};
     bool frame_=false;
 public:
@@ -28,11 +29,20 @@ public:
     ScoutBudget(const ScoutBudget&)=delete;
     ScoutBudget& operator=(const ScoutBudget&)=delete;
     bool reserve(std::uint64_t id,std::size_t bytes,bool active){
-        if(!id||reservations_.count(id))return false;
+        if(!id||reservations_.count(id)||storage_.count(id))return false;
         auto& n=active?m_.active:m_.pending;
         if(!bytes||bytes>bytes_limit_-m_.bytes||n>=(active?active_limit_:pending_limit_))return false;
         reservations_.emplace(id,std::make_pair(bytes,active));
         ++n;m_.bytes+=bytes;m_.peak_bytes=std::max(m_.peak_bytes,m_.bytes);return true;
+    }
+    bool reserve_storage(std::uint64_t id,std::size_t bytes){
+        if(!id||!bytes||reservations_.count(id)||storage_.count(id)||bytes>bytes_limit_-m_.bytes)return false;
+        storage_.emplace(id,bytes);m_.bytes+=bytes;m_.peak_bytes=std::max(m_.peak_bytes,m_.bytes);return true;
+    }
+    bool release_storage(std::uint64_t id){
+        const auto it=storage_.find(id);
+        if(it==storage_.end())return false;
+        m_.bytes-=it->second;storage_.erase(it);return true;
     }
     bool release(std::uint64_t id){
         const auto it=reservations_.find(id);
