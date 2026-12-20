@@ -1,3 +1,6 @@
+## SCOUT-5B5 R4C.2A — transferência de reserva
+R4C.1 três focais PASS reportados. R4C.2A transfere reserva retry->fila sem duplicar capacidade, mantém espera em saturação, rollback se adoção falhar, request fresco. Focais retry/orchestrator/dispatch_resources pendentes. Identidade e leases GEO7 permanecem R4C.2B/C; sem massa.
+
 ## SCOUT-5B5 R4C.1 — orçamento temporal dos scans
 R4B quatro focais PASS reportados. R4C.1 cobra fatias de scan de até 256 operações, reduz fatia quando orçamento insuficiente e cobra admissão/wake. Sem frame disponível não avança scan. Focal ampliado pendente. Cobrança conservadora por fatia e por admissão, não mede custo interno nem garante deadline rígido. R4C.2 permanece: identidade, transferência retry/fila e leases GEO7, integração real posterior. Sem massa.
 
