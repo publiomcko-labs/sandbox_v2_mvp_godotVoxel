@@ -201,7 +201,9 @@ func geo7_register_owned_dependency(owner: int, root: Vector3i, generation: int)
     return _geo7_index.register_owned_root(owner, root)
 
 func geo7_unregister_owned_dependency(owner: int, root: Vector3i) -> bool:
-    if not _geo7_enabled or _geo7_invalidation.capture_generation() == 0:
+    # Retirement only: no new observation can be authorized by releasing a root.
+    # Coordinator cursors hold copied root lists; retired owners need no notification.
+    if not _geo7_enabled:
         return false
     return _geo7_index.unregister_owned_root(owner, root)
 
