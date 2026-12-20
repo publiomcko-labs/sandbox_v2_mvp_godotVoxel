@@ -260,3 +260,18 @@ Resultados:
 Limites: duas fixtures; vazão de entrada extrapolada como constante; receptor sem saída; submersão usa só a diferença de níveis (sem perda de energia); sem extensão automática de bacia.
 
 Próximo passo sugerido (decisão humana): dar ao receptor uma saída/extensão real (ou sink) para testar o estado estacionário completo da cadeia fonte→receptor→saída.
+
+## SCOUT2 etapa 4c: sink terminal virtual — run 50654032105
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`. Sombra apenas; RPL não é referência.
+
+Método: no gêmeo B (só extrapolação), todo receptor sem saída própria ganha uma boca virtual (soleira no nível cheio, largura 0,75 m, lei de vertedouro) ligada a um `Sink` sem capacidade (trânsito 5 s). Gêmeo A inalterado. Teste analítico local (`test_scout_link.cpp`, grupo 12): bacia cheia com entrada de 400 L/s converge para h=0,4610 m contra h_eq=0,4617 m, ledger exato (GCC/clang `-Werror`, ASan/UBSan).
+
+Resultados:
+- **rev7 (52 → 66 → sink), 300 s: regime estacionário atingido.** Fonte estaciona em y=0,6179 m (excesso 2 141 L) a partir de ~60 s e não muda mais; receptor estaciona em y=−2,932 m (excesso 4 622 L). Taxa do sink = 8 014 L por 20 s = 400,7 L/s, igual à entrada extrapolada (400,7 L/s). Carga de equilíbrio da fonte 0,4627 m (analítica 0,4627 m para 400,7 L/s). Ledger exato em todas as 16 linhas. Sem a submersão runaway da etapa 4b.
+- **rev37: inconclusivo.** Nesta execução a topologia foi outra (bacias 15, 46, 47) e a vazão média das cabeceiras nos 30 s finais foi 0 L/s, então a extrapolação não tem entrada para testar o equilíbrio; só mostra drenagem lenta (sink 3 696 L em 300 s, ledger exato). A rev37 muda de topologia entre execuções e continua com o portão conhecido `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado). Não conclui nada sobre a lei.
+- rev7 PASS.
+
+Limites: sink é simplificação (não testa extensão de reservatório nem bocas próprias do receptor); entrada extrapolada constante; duas fixtures, uma válida.
+
+Próximo passo sugerido: janela de taxa por cabeceira que ignore trechos com inflow 0 (ou usar a taxa máxima sustentada) e uma terceira fixture com cadeia de 3 bacias para o regime estacionário completo.
