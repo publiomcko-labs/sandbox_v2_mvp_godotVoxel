@@ -1,3 +1,7 @@
+## GEO7-E6.2 — 2026-12-20
+
+Owner-reported focal PASS: 32768 roots, 4096 selective hits, 17 calls, max 727 us, index static memory delta 28066580 bytes. E6.1 real E2 profile evidence 20261220_114235_677: max 837 us, stale rejected, fresh accepted, generation 3427 -> 29771, clean close. Deadline cooperative (64f6be35), stress fixture ca9369ff. No hard deadline guarantee, shared DOM/SCOUT budget or full process memory proof. Next audit storage identity/reset and versioned patch reproducibility, then real consumer integration. SCOUT remains paused. Raw receipts not independently authenticated.
+
 ## GEO7-E5 — 2026-12-20
 
 Preliminary performance PASS from owner logs 20261220_112900_964 (gate OFF) and 20261220_113424_437 (gate ON), each cache off/on, 150s, 1498 ticks, zero backlog, clean close. Typical 59.97 FPS; sampled static RAM peaks cache off 206.79/206.77 MB, cache on 241.17/239.98 MB. FPS capped, no CPU or coordinator timing, no populated dependency stress; native journal exists in both modes. Do not infer full overhead certification. Next audit E2 dispatch/markers, bounded coordinator work, identity/reset and instrumentation before SCOUT resumes. No rebuild or repeated historical benchmarks required yet.
