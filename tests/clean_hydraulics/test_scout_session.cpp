@@ -3,6 +3,13 @@
 using namespace sandbox::clean_hydraulics;
 #define CHECK(x) do{if(!(x)){std::cerr<<"FAIL "<<__LINE__<<std::endl;return 1;}}while(false)
 int main(){
+    Ledger ledger;
+    const LedgerAccount account{1,2,LedgerOwner::Stock};
+    CHECK(ledger.input_once(1,account,500)==LedgerResult::Accepted);
+    const auto version=ledger.version();
+    CHECK(ledger.input_once(1,account,500)==LedgerResult::Duplicate);
+    CHECK(ledger.input_once(1,account,501)==LedgerResult::CommandConflict);
+    CHECK(ledger.balance(account)==500&&ledger.version()==version);
     ScoutSession s(7);
     CHECK(s.ledger().accounts()==0&&s.domains().size()==0);
     CHECK(!s.observe(7,0));
