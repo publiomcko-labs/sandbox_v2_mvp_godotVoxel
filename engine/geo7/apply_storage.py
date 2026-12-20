@@ -88,6 +88,9 @@ journal = root / "storage/geo7_availability_journal.hpp"
 if journal.exists():
     raise RuntimeError("Journal already exists")
 changes[journal] = Path(__file__).with_name("availability_journal.hpp").read_text(encoding="utf-8")
-for p, s in changes.items():
-    p.write_text(s, encoding="utf-8", newline="\n")
-print("GEO7_B2_APPLIED", len(changes))
+if "--check" in sys.argv[2:]:
+    print("GEO7_PATCH_CHECK PASS", len(changes))
+else:
+    for p, s in changes.items():
+        p.write_text(s, encoding="utf-8", newline="\n")
+    print("GEO7_PATCH_APPLIED", len(changes))
