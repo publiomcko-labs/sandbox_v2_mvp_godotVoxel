@@ -1,3 +1,6 @@
+## SCOUT-5B5 R1 — fundação de admissão
+5B4 R5 PASS 78 Core + 3 Godot reportado pelo proprietário; recibos brutos não autenticados. R1 ScoutOrchestrator possui identidade, scan e fila; referencia DOM/LEDGER e snapshot, exige geração GEO7 válida, propriedades fluidas válidas via lookup e boca certificada. Invalida fila e scan em mudança de epoch. Focal test_scout_orchestrator pendente. Ainda não há dispatch, leases, binding real ou orçamento global; fila não executa jobs. Próximos R2 dispatch e lifecycle, R3 eventos/retry, R4 orçamento e leases compartilhados, R5 binding de sessão/runtime, R6 certificação. Sem LINKS ou massa.
+
 ## SCOUT-5B4 R5 — fechamento consolidado
 R4 quatro focais PASS reportados. R5 script scout5b4-certification.ps1 inventário explícito 78 Core (64 SCOUT + DOM/capacity/publication e LEDGER), 3 Godot, logs e hash DLL. Build incremental antes do gate para incorporar headers R4; sem build frio. Aprovação local pendente. Escopo MSVC e interfaces observacionais; GCC, orçamento global, binding obrigatório do ScoutObserver e admissão multimaterial continuam pendentes. Próxima 5B5 após PASS.
 
