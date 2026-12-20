@@ -312,7 +312,9 @@ Dictionary V3WorldSession::step_scout_job(Callable capture,Callable current,Call
         {},cb.revision,uint64_t(owner));
     out["status"]=worked?"PENDING":"IDLE";
     if(scout.result_ready()){
-        scout.take_destination(cb.revision,[&]{return cb.generation();});
+        const auto destination=scout.take_destination(cb.revision,[&]{return cb.generation();});
+        out["destination_id"]=int64_t(destination.id);
+        out["destination_kind"]=int(destination.kind);
         out["status"]="OBSERVED";
     }
     out["active"]=scout.active();out["pending"]=int64_t(scout.pending());
