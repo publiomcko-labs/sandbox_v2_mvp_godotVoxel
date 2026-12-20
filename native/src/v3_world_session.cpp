@@ -135,7 +135,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("step_scout_scan","capture","current","retain","limit"), &V3WorldSession::step_scout_scan);
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
-    ClassDB::bind_method(D_METHOD("admit_scout_stock","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
+    ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
     ClassDB::bind_method(D_METHOD("observe_scout_session","generation"), &V3WorldSession::observe_scout_session);
     ClassDB::bind_method(D_METHOD("get_state"), &V3WorldSession::get_state);
@@ -369,11 +369,11 @@ int64_t V3WorldSession::begin_scout_publication(DomainSnapshotProbe* probe,int64
         return static_cast<int64_t>(ClaimState::Invalid);
     return static_cast<int64_t>(state_->hydraulics->begin_probe_publication(*probe->publication_probe(),state_->core->revision(),static_cast<uint64_t>(generation)));
 }
-int64_t V3WorldSession::admit_scout_stock(int64_t owner,int64_t material,int64_t volume,int64_t generation){
+int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t material,int64_t volume,int64_t generation){
     using namespace sandbox::clean_hydraulics;
-    if(owner<=0||material<=0||volume<=0||generation<=0||!observe_scout_session(generation))
+    if(command<=0||owner<=0||material<=0||volume<=0||generation<=0||!observe_scout_session(generation))
         return static_cast<int64_t>(LedgerResult::Invalid);
-    return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
+    return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
 }
 Dictionary V3WorldSession::get_scout_session_state() const {
