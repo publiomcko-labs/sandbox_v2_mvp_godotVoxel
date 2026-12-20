@@ -37,6 +37,8 @@ public:
     String get_last_error() const;
     String get_world_path() const;
     Array get_content_ids() const;
+    int64_t get_fluid_id(const String &id) const;
+    Dictionary get_fluid_properties(int64_t id) const;
     String get_record_json(const String &id) const;
     Dictionary get_state() const;
     String submit(WorldBootstrap *world, int64_t command, const Vector3 &center,
