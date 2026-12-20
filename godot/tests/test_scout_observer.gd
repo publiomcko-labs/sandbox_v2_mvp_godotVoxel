@@ -1,0 +1,35 @@
+extends SceneTree
+var generation := 7
+var reads := 0
+var roots: Dictionary = {}
+func current() -> int:
+    return generation
+func retain(owner: int, root: Vector3i, expected: int) -> bool:
+    if owner != 1 or expected != generation:
+        return false
+    roots[root] = true
+    return true
+func capture(root: Vector3i, revision: int) -> Dictionary:
+    if not roots.has(root):
+        return {}
+    reads += 1
+    var bytes := PackedByteArray()
+    bytes.resize(16)
+    for i in range(8):
+        bytes.encode_s16(i * 2, 32767)
+    return {"origin": root, "revision": revision, "generation": generation, "available": true, "bytes": bytes}
+func _initialize() -> void:
+    var observer = ClassDB.instantiate("ScoutObserver")
+    var ok: bool = observer != null
+    if ok:
+        ok = observer.begin(1, 1, 1, 3, 7, Vector3i(8, 8, 8), Vector3.RIGHT, 1.0)
+    if ok:
+        var result: Dictionary = observer.step(3, 7, capture, current, retain, 1)
+        ok = reads > 0 and not result.get("authorized", true) and result.get("status") == "PENDING"
+        generation = 8
+        var before := reads
+        result = observer.step(3, 7, capture, current, retain, 1)
+        ok = ok and reads == before and result.get("status") == "STALE" and not result.get("authorized", true)
+        observer.cancel()
+    print("GEO7_E9_SCOUT ", "PASS" if ok else "FAIL")
+    quit(0 if ok else 1)
