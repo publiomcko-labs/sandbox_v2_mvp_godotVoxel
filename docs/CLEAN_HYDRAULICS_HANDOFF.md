@@ -1,3 +1,6 @@
+## SCOUT-5B3.6 R4B.2A — avanço de snapshot com gate externo
+R4B.1 PASS reportado pelo proprietário. 18888fbf adiciona advance_observed ao ScoutSnapshot: amostra callback de geração antes/depois da operação, retira job se geração mudar, sem contador GEO paralelo; sync_producers privado. b795f662 focal interrupção durante avanço e rejeição de revival. Teste MSVC pendente. Integração ainda no núcleo com DOM/LEDGER reais em fixture, não no Godot: publicação ativa de domínios e ledger de sessão são dependências do futuro orquestrador 5B5. Não simular produtores no runtime nem declarar integração concluída. Próximo: fechar retry por evento no núcleo e explicitar gate de integração 5B5; sem LINKS. Sem rebuild DLL para este focal.
+
 ## SCOUT-5B3.6 R4B.1 — latch nativo do gate
 R4A PASS reportado pelo proprietário. Auditoria identificou que ScoutObserver podia retornar STALE pelo callback GEO7 sem invalidar internamente o job. 911e98b7 encaminha divergência/zero ao job antes e após avanço; 59364ff9 estende focal Godot para retorno da geração antiga sem revival nem leitura. Build incremental e focal Godot pendentes. R4B.1 não integra ScoutSnapshot com produtores DOM/LEDGER reais, que ainda não existem no observador runtime; essa integração e retry permanecem pendentes. Sem alteração do coordenador ou autoridade de massa.
 
