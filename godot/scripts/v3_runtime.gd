@@ -104,8 +104,15 @@ var _e9_active_frames := 0
 var _e9_idle_frames := 0
 var _e9_overruns := 0
 
+func geo7_dom_result() -> Dictionary:
+    if _geo7_dom_result.is_empty():
+        return {"status": "IDLE", "authorized": false}
+    if _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation():
+        return {"status": "STALE", "authorized": false}
+    return _geo7_dom_result.duplicate(true)
+
 func geo7_observer_diagnostics() -> Dictionary:
-    return {"peak_us": _e9_peak_us, "peak_static_bytes": _e9_peak_bytes, "active_frames": _e9_active_frames, "idle_frames": _e9_idle_frames, "overruns": _e9_overruns, "dom_result": _geo7_dom_result.duplicate(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
+    return {"peak_us": _e9_peak_us, "peak_static_bytes": _e9_peak_bytes, "active_frames": _e9_active_frames, "idle_frames": _e9_idle_frames, "overruns": _e9_overruns, "dom_result": geo7_dom_result(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
 
 func geo7_scout_result() -> Dictionary:
     var result := _scout_result.duplicate()
@@ -144,6 +151,8 @@ func _geo7_scout_worker(ops: int, us: int) -> int:
 var _geo7_dom_observer := preload("res://scripts/hydraulics/domain_incremental_observer.gd").new()
 var _geo7_dom_request: Dictionary = {}
 var _geo7_dom_started := false
+var _geo7_dom_revision := -1
+var _geo7_dom_generation := 0
 var _geo7_dom_draining := false
 var _geo7_dom_result: Dictionary = {}
 
@@ -155,6 +164,8 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) 
             return false
     if not geo7_begin_dom_dependencies(lo, hi - lo + Vector3i.ONE):
         return false
+    _geo7_dom_revision = geometry_query.revision
+    _geo7_dom_generation = geo7_observation_generation()
     _geo7_dom_request = {"seed": seed, "lo": lo, "hi": hi, "ceiling": ceiling}
     _geo7_dom_started = false
     _geo7_dom_result = {"status": "PENDING", "authorized": false}
@@ -174,6 +185,10 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
         _geo7_dom_draining = cleanup.get("status") != "IDLE"
         return ops
     if _geo7_dom_request.is_empty():
+        return 0
+    if _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation():
+        geo7_cancel_dom_request()
+        _geo7_dom_result = {"status": "STALE", "authorized": false}
         return 0
     if not geo7_dom_dependencies_ready():
         if _dom_dependency_lease.idle() or _geo7_dom_started:
