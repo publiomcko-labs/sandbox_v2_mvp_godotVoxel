@@ -166,10 +166,10 @@ var _session_job_pending := false
 var _session_retiring := false
 var _session_scout_result: Dictionary = {}
 
-func geo7_session_admit_stock(material: int, volume: int) -> bool:
+func geo7_session_admit_stock(command: int, material: int, volume: int) -> bool:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0:
         return false
-    return session.admit_scout_stock(int(_geo7_dom_result.get("domain", 0)), material, volume, geo7_observation_generation()) == 0
+    return session.admit_scout_stock(command, int(_geo7_dom_result.get("domain", 0)), material, volume, geo7_observation_generation()) == 0
 
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
