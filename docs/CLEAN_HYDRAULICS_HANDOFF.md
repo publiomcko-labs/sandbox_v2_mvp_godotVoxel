@@ -1,3 +1,6 @@
+## SCOUT-5B3.6 R3 — identidade de boca, focal pendente
+R2 PASS reportado pelo proprietário, sem recibo independente. R3 introduz registro exato limitado por sessão (source/revision/generation/axis/direction/anchor canônico), IDs não reciclados, falha fechada na saturação; ScoutMouthSource aceita registro compartilhado. Caminho legado scan-local permanece para fixtures; integração obrigatória do registro e lifetime no orquestrador ainda pendente. Não garante identidade entre edições ou envelopes diferentes; não usar como certificado geométrico. Focais test_scout_mouth_identity e test_scout_mouth_source publicados, não executados. Sem mudança DLL necessária para estes focais. Próximo: validar e integrar snapshots/epochs/retry, distinguir geração DOM e GEO7. Sem LINKS.
+
 ## SCOUT-5B3.6 R2 — focal de estados publicado, execução pendente
 Novo godot/tests/test_scout_observer_states.gd: captura sintética indisponível e campo livre até limite natural, autorização sempre falsa, estados terminais estáveis sem novas leituras. Reutilizar DLL R1, executar .\\.tools\\godot.exe --headless --path godot --script res://tests/test_scout_observer_states.gd; exigir SCOUT5B36_R2 PASS e exit 0. Não constitui teste de streaming real nem certificação integrada. Próximo após aceite: identidade de boca e snapshot/retry real. Nenhuma mudança runtime nesta entrega.
 
