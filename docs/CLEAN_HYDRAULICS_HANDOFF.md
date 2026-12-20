@@ -1,3 +1,7 @@
+## GEO7-E4-R1 — 2026-12-20
+
+Functional coverage 9/9 across FULL and focal recovery. Fixture-only correction f0b96920. Owner logs OFF 20261220_112510_455 PASS, ON 20261220_112606_510 PASS, old generation 3331 fresh 29691, stale rejected, bytes equal, interpolation consistent, clean close. Eight unaffected FULL cases retained. Next paired performance OFF/ON on same custom engine. Raw source receipts not independently authenticated. SCOUT remains paused.
+
 ## GEO7-E3 — 2026-12-20
 
 Owner reports PASS for expanded synthetic consumer focal 38f751e (513 events, budget one, idle, global reset, fail closed). Raw log not supplied. Next E4 affected regressions and paired performance with same custom engine GEO7 off/on. Operation count does not certify wall-clock or memory bounds. SCOUT remains paused.
