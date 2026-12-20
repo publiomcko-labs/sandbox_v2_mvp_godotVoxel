@@ -90,7 +90,22 @@ journal = root / "storage/geo7_availability_journal.hpp"
 if journal.exists():
     raise RuntimeError("Journal already exists")
 changes[journal] = Path(__file__).with_name("availability_journal.hpp").read_text(encoding="utf-8")
-if "--check" in sys.argv[2:]:
+if "--emit-patch" in sys.argv[2:]:
+    import difflib
+    patch = []
+    for p, content in sorted(changes.items()):
+        name = p.relative_to(root).as_posix()
+        before = p.read_text(encoding="utf-8") if p.exists() else ""
+        if not p.exists():
+            patch.append(f"diff --git a/{name} b/{name}\nnew file mode 100644\n")
+        patch.extend(difflib.unified_diff(before.splitlines(keepends=True),
+            content.splitlines(keepends=True), fromfile=f"a/{name}" if p.exists() else "/dev/null",
+            tofile=f"b/{name}"))
+    output = Path(sys.argv[sys.argv.index("--emit-patch") + 1]).resolve()
+    output.write_text("".join(patch), encoding="utf-8", newline="\n")
+    subprocess.run(["git", "-C", str(root), "apply", "--check", str(output)], check=True)
+    print("GEO7_PATCH_CHECK PASS", len(changes), output)
+elif "--check" in sys.argv[2:]:
     print("GEO7_PATCH_CHECK PASS", len(changes))
 else:
     for p, s in changes.items():
