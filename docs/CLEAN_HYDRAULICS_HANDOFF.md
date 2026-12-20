@@ -1,3 +1,6 @@
+## SCOUT-5B5 R3 — retry orientado a eventos
+R2 três focais PASS reportados. R3 integra ScoutRetry ao orquestrador: UNKNOWN estaciona, idle não consulta, wake exige epoch posterior e reconstrução de lançamento via scan certificado e lookup de fluido. Retry não reutiliza prefixo nem request antigo; mudança de revisão limpa espera. Focal ampliado pendente. Limites: consumidor GEO7 real, reservas compartilhadas, descarte de identidades antigas sem evento e wake automático ainda pendentes R4/R5; sem LINKS ou massa.
+
 ## SCOUT-5B5 R2 — dispatch cooperativo
 R1 focal PASS reportado. R2 acbcefc1 adiciona job único, avanço observacional por operação, revalidação incremental antes de expor destino, consumo único e descarte por epoch/gate. UNKNOWN na revalidação encerra tentativa sem polling; retry/eventos R3. Ainda sem leases externos, orçamento global ou binding real; nenhuma autoridade de massa. Focal ampliado test_scout_orchestrator e regressões snapshot/job_destination pendentes. Não requer DLL nesta rodada.
 
