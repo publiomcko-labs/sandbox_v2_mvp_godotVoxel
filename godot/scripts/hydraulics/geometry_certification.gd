@@ -63,6 +63,12 @@ func _advance() -> void:
 
 func _finish(success: bool, reason: String) -> void:
     finished = true
+    if scenario == "GEO7E1":
+        if runtime.geometry_root_invalidated.is_connected(_geo7_on_root):
+            runtime.geometry_root_invalidated.disconnect(_geo7_on_root)
+        if runtime.geometry_global_invalidated.is_connected(_geo7_on_global):
+            runtime.geometry_global_invalidated.disconnect(_geo7_on_global)
+        print("GEO7_REAL signals disconnected")
     print("HYD_AUTO_SUMMARY scenario=", scenario, " status=", "PASS" if success else "FAIL", " reason=", reason)
     runtime.call_deferred("request_close")
 
