@@ -10,6 +10,16 @@ var _terrain: VoxelLodTerrain
 var _tool: VoxelToolLodTerrain
 var revision: int = 0
 var _native := SpatialFieldQuery.new()
+var _geo7_gate: RefCounted
+
+func configure_geo7_gate(gate: RefCounted) -> void:
+    _geo7_gate = gate
+
+func _capture_generation() -> int:
+    return -1 if _geo7_gate == null else _geo7_gate.capture_generation()
+
+func _generation_matches(generation: int) -> bool:
+    return generation != 0 and generation == _capture_generation()
 
 var total_queries: int = 0
 var unknown_queries: int = 0
@@ -61,7 +71,9 @@ func capture_field(
     local_origin: Vector3i,
     size: Vector3i
 ) -> Dictionary:
+    var generation := _capture_generation()
     var result := {
+        "generation": generation,
         "available": false,
         "origin": local_origin,
         "size": size,
@@ -69,7 +81,7 @@ func capture_field(
         "bytes": PackedByteArray()
     }
 
-    if size.x < 2 or size.y < 2 or size.z < 2:
+    if generation == 0 or size.x < 2 or size.y < 2 or size.z < 2:
         return result
 
     const MAX_VALUES := 10000000
@@ -115,7 +127,7 @@ func capture_field(
     if bytes.size() != count * 2:
         return result
 
-    if not _is_region_available(bounds) or result["revision"] != revision:
+    if not _is_region_available(bounds) or result["revision"] != revision or not _generation_matches(generation):
         return result
 
     result["available"] = true
@@ -130,7 +142,7 @@ func sample_field_batch(
     if not field.get("available", false):
         return PackedFloat32Array()
 
-    if field.get("revision", -1) != revision:
+    if field.get("revision", -1) != revision or not _generation_matches(field.get("generation", -1)):
         return PackedFloat32Array()
 
     var origin: Vector3i = field["origin"]
@@ -141,11 +153,12 @@ func sample_field_batch(
     ):
         return PackedFloat32Array()
 
-    return _native.interpolate_sdf16_batch(
+    var values := _native.interpolate_sdf16_batch(
         field["bytes"],
         size,
         local_points
     )
+    return values if _generation_matches(field.get("generation", -1)) else PackedFloat32Array()
 
 
 func sample_field_grid(
@@ -157,7 +170,7 @@ func sample_field_grid(
     if not field.get("available", false):
         return PackedFloat32Array()
 
-    if field.get("revision", -1) != revision:
+    if field.get("revision", -1) != revision or not _generation_matches(field.get("generation", -1)):
         return PackedFloat32Array()
 
     var field_origin: Vector3i = field["origin"]
@@ -168,17 +181,21 @@ func sample_field_grid(
     ):
         return PackedFloat32Array()
 
-    return _native.interpolate_sdf16_grid(
+    var values := _native.interpolate_sdf16_grid(
         field["bytes"],
         size,
         grid_size,
         origin,
         step
     )
+    return values if _generation_matches(field.get("generation", -1)) else PackedFloat32Array()
 
 
 func sample(world_position: Vector3) -> Dictionary:
     total_queries += 1
+    var generation := _capture_generation()
+    if generation == 0:
+        return _unknown()
 
     if not is_instance_valid(_terrain) or _tool == null:
         return _unknown()
@@ -197,7 +214,7 @@ func sample(world_position: Vector3) -> Dictionary:
 
     var sdf := _tool.get_voxel_f_interpolated(local_position)
 
-    if not is_finite(sdf):
+    if not is_finite(sdf) or not _generation_matches(generation):
         return _unknown()
 
     var state: int
@@ -254,8 +271,10 @@ func read_scout_root(root: Vector3i, expected_revision: int) -> PackedFloat32Arr
     var capture := capture_scout_root(root, expected_revision)
     if not capture.get("available", false) or revision != expected_revision:
         return PackedFloat32Array()
-    return _native.scout_root_corners(capture["bytes"], capture["origin"], root, capture["revision"], revision, true)
+    var corners := _native.scout_root_corners(capture["bytes"], capture["origin"], root, capture["revision"], revision, true)
+    return corners if _generation_matches(capture.get("generation", -1)) else PackedFloat32Array()
 
 # Availability is independent of geometry revision; no SDF copy is needed.
 func scout_root_available(root: Vector3i) -> bool:
-    return _is_region_available(AABB(Vector3(root), Vector3(2, 2, 2)))
+    var generation := _capture_generation()
+    return generation != 0 and _is_region_available(AABB(Vector3(root), Vector3(2, 2, 2))) and _generation_matches(generation)
