@@ -95,12 +95,13 @@ public:
                 // field on the destination root; concave field along gravity
                 // implies its minimum is at an endpoint.
                 const double dt=std::min(0.01,step_/(scout_norm(motion_.velocity)+gravity_));
+                const double charge=scout_norm(motion_.velocity)*dt+0.5*gravity_*dt*dt;
                 const auto next=scout_ballistic(motion_,gravity_,dt);
                 std::array<std::int32_t,3> root{};
                 for(std::size_t i=0;i<3;++i){
                     const double k=std::floor(motion_.position[i]);
                     if(k<double(std::numeric_limits<std::int32_t>::min())||k>double(std::numeric_limits<std::int32_t>::max())||
-                       next.position[i]<k||next.position[i]>=k+1)return state_=ScoutControllerState::ContactUnresolved;
+                       next.position[i]<k||next.position[i]>=k+1){edge_launch_=false;return state_;}
                     root[i]=static_cast<std::int32_t>(k);
                 }
                 const auto f=get(root);
@@ -114,9 +115,15 @@ public:
                 auto value=[&](const ScoutMotion& m){
                     double a=c;for(std::size_t i=0;i<3;++i)a+=g[i]*(m.position[i]-root[i]);return a;
                 };
-                if(value(motion_)<=0.001001||value(next)<=0.001001)return state_=ScoutControllerState::ContactUnresolved;
-                committed_arc_=Arc{motion_,dt};motion_=next;length_+=step_;++steps_;
-                edge_launch_=false;return state_;
+                if(value(motion_)<=0.001001||value(next)<=0.001001){
+                    // Hand back to the ordinary collision/contact pipeline
+                    // without committing the rejected candidate.
+                    edge_launch_=false;return state_;
+                }
+                if(charge>limit_-length_)return state_=ScoutControllerState::ResourceLimit;
+                committed_arc_=Arc{motion_,dt};motion_=next;length_+=charge;++steps_;
+                // Continue only while the exact local affine proof applies.
+                return state_;
             }
             if(!pending_){
                 if(steps_>=max_steps_||step_>limit_-length_)
