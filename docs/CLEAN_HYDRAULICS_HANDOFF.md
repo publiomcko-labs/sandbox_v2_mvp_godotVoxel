@@ -51,6 +51,8 @@ Step 2O supported destination probe e8380a3b, isolated focal ab535639 and runner
 
 Step 2P supported sink arbitration focal 5ebc7e00, runner b9c0e6d6: owner 5c5_slide-sink_20261221_200952_768 PASS ordering unavailable stale unauthorized material overlap multiple. Console evidence only. Next numerical boundary and bounded-work audit; rest/terminal reason and production opt-in remain open. No transport authority.
 
+Step 2Q workload focal 943d2176, runner dceb7f18: owner 5c5_slide-budget_20261221_201103_880 PASS 10000 samples, p99 24.7us, peak 304us, signed boundaries and declaration/interval caps. Empty DOM and 256 nonoverlapping declarations; not worst-case integrated frame certification or exhaustive numerical proof. Console evidence only. Next audit seam continuity and rest/terminal reason before production opt-in. No transport authority.
+
 Design constraint for step 2: existing contact bracket certifies only its lower free prefix, not exact physical impact. The current impact response changes velocity at that prefix using a later crossing estimate; do not relabel this as certified. Existing planar support certificate requires the full slide and vertical probe inside one affine root. Cross-root support and edge departure therefore need explicit proof, with UNKNOWN fail-closed; no approximate-to-certified promotion by flag change. Keep receiver arbitration disabled for any path containing an uncertified gap. No new runtime approval claimed.
 
 ## 5C.5-B — analytic V1–V6 and V1 real PASS (2026-12-21)
