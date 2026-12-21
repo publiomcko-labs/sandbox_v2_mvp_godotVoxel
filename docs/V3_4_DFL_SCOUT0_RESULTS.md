@@ -275,3 +275,15 @@ Resultados:
 Limites: sink é simplificação (não testa extensão de reservatório nem bocas próprias do receptor); entrada extrapolada constante; duas fixtures, uma válida.
 
 Próximo passo sugerido: janela de taxa por cabeceira que ignore trechos com inflow 0 (ou usar a taxa máxima sustentada) e uma terceira fixture com cadeia de 3 bacias para o regime estacionário completo.
+
+## SCOUT2 etapa 4d: cadeia de 3 bacias e entrada de pico — run 50679766445
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`.
+
+**Teste de cadeia A→B→C→oceano (sintético, `test_scout_link.cpp` grupo 13):** entrada constante de 400 L/s em A durante 1 200 s, scouts criam os links, sem teto de canal. Oceano recebe 400 L/s nos últimos 300 s; níveis estacionários B=7,881 m e C=3,881 m (carga analítica 0,3811 m sobre cada soleira); A=10,361 m (0,02 m abaixo do teórico por serrilhado de injeção — a bacia A está na curva certificada de 2 m²; tolerância 0,05 m). Ledger exato em todos os passos; GCC/clang `-Werror`, ASan/UBSan OK.
+
+**Extrapolação com taxa de pico sustentado (janela ≥15 s):**
+- rev7: taxa 402,1 L/s; fonte estaciona em y=0,619 m (excesso 2 152 L) e receptor em y=−2,931 m; sink recebe 24,1 mil L por 60 s ≈ 402 L/s (entrada). Ledger exato. Reproduz a etapa 4c.
+- rev37: ainda inconclusivo. Nesta execução as cabeceiras (bacias 15 e 47) têm `received_litres` = 0 durante toda a janela, então não há entrada para extrapolar (taxa 0 L/s mesmo com pico); apenas drenagem lenta (sink 3,7 mil L em 300 s), ledger exato. Limite da fixture/observável (o RPL entrega água às bacias de outra forma que não `received_litres` nessas cabeceiras, ou a topologia desta execução não tem a cabeceira com vazão), não do modelo. rev37 mantém o portão `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado); rev7 PASS.
+
+Conclusão parcial: a lei de vertedouro + trânsito inteiro + sink produz regime estacionário correto em teste analítico (1 e 3 bacias) e na rev7. Falta um caso real com entrada não nula e cadeia de 3 bacias.
