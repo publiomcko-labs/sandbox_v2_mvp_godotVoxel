@@ -1,3 +1,7 @@
+## Block C CLOSED — scoped R5.4–R5.5 qualification
+
+Owner-reported block_c_20261221_143946_239 at d6fb911f: C1–C6 PASS first run, B6_ACTIVE PASS, clean close PASS. Peak 1865us, zero overruns across 6239 frames, 91 cleanup dispatches, zero accounting faults, peak charged 270, stock 2000000mL unchanged, revision 0->1, zero residual indexed roots/backlog/events. Concurrent session charge increased 1070 and observer charge 30720 over 120 frames; observer charge is conservative allocation, not exact native work. C2 scoped to session dispatch and lease charge during stable idle, not absence of all GEO7 polling. C3 scoped to external scheduler accounting; no exact global native op proof. C4 demonstrates concurrent dispatch in focal scenario, not universal starvation freedom. Logs owner-reported, not independently authenticated. Preserve A/B/C evidence. Next D R5.6 integrated positive/negative/concurrent closure and affected regressions; freeze matrix before implementation. No LINKS or transport authority.
+
 ## Current continuation — C implementation
 
 A and B closed on owner-reported evidence. C matrix frozen at d99b82b1. Implement event-driven hydraulic invalidation, idle dispatch elimination, shared accounting and concurrent progress; preserve GEO7 invalidation priority and 2ms gate. C not yet validated. D remains blocked.
