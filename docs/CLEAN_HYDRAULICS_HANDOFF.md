@@ -1,3 +1,7 @@
+## B4 causal focal — no-destination receipt PASS
+
+Owner-reported MSVC focal at 36f08dac, evidence worlds/scout_certifications/b4_diag_20261221_135908_535: 1302 operations, peak same-step 493, active/pending/waiting zero, receipt=1, destination=0, B4_NO_DESTINATION PASS. Baseline c32797e9: 1233 operations, receipt=0. Sealed terminal paths now undergo dependency revalidation without requiring positive destination ID. Real step-98 latency remains unresolved; no integrated rerun authorized yet. Evidence not independently authenticated.
+
 # Block B — recovery budget exhausted; causal review required
 
 Owner-reported run at c4413ba6, evidence worlds/scout_certifications/block_b_20261221_135011_002. B1/B2/B3/B5/B6/B7 PASS; B4 FAIL. Six certified mouths, mouth 0 accepted. Job frames 600: steps 68 roots 54; 1200 through 3000 and timeout: steps 98 roots 80, active=true pending=1 cleanup=false waiting=0 status=PENDING, no observation. Real edit revision 0->1, domain invalid, 2000000 mL conserved, ledger version 2 unchanged. B7 drain PASS, clean-close not established by failed run. Both focal recoveries consumed. Stop integrated retries; preserve passed evidence subject to impact analysis. Next causal review must distinguish controller substeps, arbitration cursor/reinitialization, dependency revalidation and scheduling starvation. Reproduce deterministic stall before correction; verify no-destination terminal semantics separately from positive destination. No timeout inflation, no C/D or transport authority. Evidence not independently authenticated.
