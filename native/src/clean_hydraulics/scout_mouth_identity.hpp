@@ -45,6 +45,12 @@ public:
         if(it==ids_.end())cursor_.reset();
         return removed;
     }
+    struct Anchor {int axis;int direction;BoundaryPoint point;};
+    std::optional<Anchor> anchor(std::uint64_t source,std::uint64_t revision,std::uint64_t generation,std::uint64_t id)const{
+        for(const auto& entry:ids_)if(entry.second==id&&std::get<0>(entry.first)==source&&std::get<1>(entry.first)==revision&&std::get<2>(entry.first)==generation)
+            return Anchor{std::get<3>(entry.first),std::get<4>(entry.first),std::get<5>(entry.first)};
+        return {};
+    }
     std::size_t size()const{return ids_.size();}
 };
 }
