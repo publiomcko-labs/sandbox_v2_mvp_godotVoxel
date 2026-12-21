@@ -22,10 +22,10 @@ $p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_com
 if (-not $p.WaitForExit(720000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
 Get-Content $log | Where-Object { $_ -match 'I_CLOSURE|CLOSE|SAVE' }
 $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'I_CLOSURE_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|V3_RUNTIME_FAIL' -Quiet))
-foreach ($case in @('P1','P1_STOCK','P2','R1','R2','R3','R4','P5')) {
+foreach ($case in @('P1','P1_STOCK','P2','R1','R2','R3','R_WAIT','R_BYTES','R4','R_RESUME','I_EDIT','I_STALE','I_STOCK','P5')) {
     $ok = $ok -and (Select-String -Path $log -SimpleMatch "I_CLOSURE $case PASS" -Quiet)
 }
 $verdict = if ($ok) { 'I_CLOSURE_MATRIX PASS candidate' } else { "I_CLOSURE_MATRIX FAIL exit=$run" }
 $verdict | Set-Content "$out/verdict.txt"
 Write-Host $verdict
-if (-not $ok) { exit 1 }
+if (-not $ok) { Get-Content $err; exit 1 }
