@@ -20,8 +20,8 @@ int main(){
         const auto old=job.motion();const auto steps=job.steps();
         const auto work=job.advance(terrain,7,1);
         CHECK(!job.approximate()&&job.steps()<=100&&job.roots()<=r.params.max_roots);
-        if(job.steps()!=steps){
-            CHECK(job.steps()==steps+1);
+        CHECK(job.steps()==steps||job.steps()==steps+1);
+        if(job.motion().position!=old.position||job.motion().velocity!=old.velocity){
             if(job.committed_arc()){
                 const auto a=*job.committed_arc();
                 CHECK(a.start.position==old.position&&a.start.velocity==old.velocity);
@@ -31,6 +31,8 @@ int main(){
             }else if(job.committed_slide()){
                 CHECK(job.committed_slide()->start.position==old.position);++slides;
             }else CHECK(false);
+        }else if(job.steps()!=steps){
+            CHECK(job.state()==ScoutControllerState::Running&&!job.committed_arc()&&!job.committed_slide());
         }
         if(work==ScoutWork::Complete){done=true;break;}
     }
