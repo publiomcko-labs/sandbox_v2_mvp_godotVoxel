@@ -1,3 +1,7 @@
+## 5B6.4 owned restoration preparation
+
+98e4bdf6 reverse identity index; fb206975 scan source accessor; 30ddbc43 single launch validation and owned restore; 60efe167 session owned restore with generation checks. Not yet locally tested. Export still bounded to 256 intents but not sliced; real event bridge and owned focal pending. Do not claim 2ms certification. Next inspect GEO7 event semantics and distinguish availability-only from global geometry invalidation; recertification must retain dependencies before publishing. No transport.
+
 ## 5B6.4 parked intent restoration focal PASS
 
 Owner evidence 5b6_restore_20261221_160654_179 at de4a5bb0: scan complete six mouths, waiting=1 active=0 pending=0, R1_R2_R3_SAME_EPOCH PASS reads=1, SCOUT5B6_RESTORE PASS first execution. Core explicit recovery retains intent, recertifies original source, rejects wrong anchor, enqueues once and preserves stock. Revision invalidation clears authority. Owner log not independently authenticated. Remaining: owned callback restoration, bounded incremental anchor lookup/export (current reverse lookup scans identity registry and restore repeats request validation), event authentication and GEO7 bridge, integrated budget and cleanup certification. No runtime approval or transport authority. Preserve prior recertification evidence.
