@@ -356,6 +356,7 @@ func _geo7_retained_worker(ops: int, us: int) -> int:
 
 func geo7_cancel_dom_request() -> void:
     if _recovery_phase != 0:
+        print("R_RECOVERY_CANCEL phase=", _recovery_phase, " generation=", geo7_observation_generation(), " event=", _recovery_event, " stack=", get_stack())
         session.abort_scout_recovery()
     _recovery_phase = 0
     _recovery_event = 0
@@ -993,6 +994,11 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
             _recovery_domains.pop_front()
             if _recovery_domains.is_empty():
                 _recovery_phase = 5
+        elif status == 2:
+            # Unknown is not a changed certificate. Await a new acknowledged
+            # generation without dispatching further geometry reads.
+            print("R_RECOVERY_WAIT_UNKNOWN generation=", _geo7_dom_generation)
+            _recovery_phase = 1
         elif status != 0:
             print("R_RECOVERY_CANCEL recertify status=", status)
             geo7_cancel_dom_request()
