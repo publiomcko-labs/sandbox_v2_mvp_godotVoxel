@@ -14,6 +14,8 @@ class ScoutSession {
     std::uint64_t generation_=0;
     std::uint64_t next_domain_=1;
     bool transitioning_=false;
+    bool recovering_=false;
+    std::uint64_t recovery_generation_=0;
     std::uint64_t staged_id_=0;
     std::shared_ptr<const IncrementalProbe> export_probe_;
     std::unique_ptr<IncrementalProbe::Export> export_;
@@ -33,6 +35,8 @@ public:
     bool domain_visible()const{return !closing_&&!transitioning_&&generation_!=0;}
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
+        if(recovering_&&revision==revision_)return false;
+        if(recovering_){recovering_=false;recovery_generation_=0;}
         if(revision!=revision_||generation!=generation_||transitioning_){
             transitioning_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();
             scout_->begin_close();
@@ -40,6 +44,38 @@ public:
             scout_.reset();dom_.reset();revision_=revision;build();generation_=generation;transitioning_=false;
         }
         return scout_->observe(revision,generation);
+    }
+    // Explicit availability-only transition. Caller must authenticate the event
+    // and drain old owned leases. Ordinary observe remains destructive.
+    bool begin_availability_recovery(std::uint64_t revision,std::uint64_t generation){
+        if(closing_||transitioning_||recovering_||revision!=revision_||!generation||generation==generation_)return false;
+        recovering_=true;transitioning_=true;recovery_generation_=generation;
+        staged_id_=0;export_.reset();export_probe_.reset();
+        dom_->suspend_all(revision_);
+        scout_->begin_close();
+        return true;
+    }
+    bool finish_availability_recovery(std::uint64_t revision,std::uint64_t generation){
+        if(closing_||!recovering_||revision!=revision_||generation!=recovery_generation_||!scout_->close_ready())return false;
+        scout_.reset();
+        scout_=std::make_unique<ScoutOrchestrator>(*dom_,ledger_,revision_,budget_,1);
+        generation_=generation;recovering_=false;transitioning_=false;recovery_generation_=0;
+        return scout_->observe(revision,generation);
+    }
+    // Recertification compares the complete original read set; changed
+    // geometry cannot reactivate an old stock account's domain.
+    template<class Provider,class Current>
+    DependencyState recertify_domain(std::uint64_t owner,Provider&& get,Current&& current,std::size_t limit){
+        if(!domain_visible()||current()!=generation_)return DependencyState::Stale;
+        limit=std::min<std::size_t>(limit,256);
+        if(!limit||!budget_.consume(limit,ScoutBudget::Clock::now()))return DependencyState::Pending;
+        auto checked=[&](const DependencyRoot& root){
+            if(current()!=generation_)return FieldCell{};
+            auto f=get(root);return current()==generation_?f:FieldCell{};
+        };
+        auto state=dom_->resume(owner,checked,revision_,limit);
+        if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
+        return state;
     }
     std::uint64_t allocate_domain(){
         if(closing_||transitioning_||!generation_||next_domain_==std::numeric_limits<std::uint64_t>::max())return 0;
