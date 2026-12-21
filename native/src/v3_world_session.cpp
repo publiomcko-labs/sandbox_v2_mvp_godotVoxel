@@ -331,6 +331,7 @@ Dictionary V3WorldSession::step_scout_job(Callable capture,Callable current,Call
     out["arbitration_ops"]=int64_t(scout.job_arbitration_ops());
     out["revalidation_ops"]=int64_t(scout.job_revalidation_ops());
     out["validating"]=scout.job_validating();
+    out["velocity"]=Vector3(m->velocity[0],m->velocity[1],m->velocity[2]);
     out["steps"]=int64_t(scout.job_steps());out["roots"]=int64_t(scout.job_roots());
     out["active"]=scout.active();out["pending"]=int64_t(scout.pending());
     out["cleanup"]=scout.cleanup_pending();out["waiting"]=int64_t(scout.waiting());
