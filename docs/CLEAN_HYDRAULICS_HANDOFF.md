@@ -15,7 +15,9 @@ Execution order:
 
 Keep R3.2 performance optimization freeze. Required correctness and budget-contract fixes are in scope; speculative speed tuning is not. Nominal 2ms scheduler budget, owner policy <=2% active overruns, p99 <=3ms, peak <=4ms, zero functional/conservation/budget-contract faults; conservative existing <=1% gate may be retained. Consolidate implementation and affected tests per block; at most two focal recovery rounds before causal replanning. Owner runs local tests; publish commands and evidence, do not claim execution or independent authentication absent proof.
 
-Current next action: step 1 causal focal and step 2 design/implementation, not another ballistic validation. Runtime unchanged since read-only velocity telemetry fix 16085d16.
+Current next action: execute the causal focal locally before qualifying runtime changes. Test commit 6acb74a8 and runner 14bd4704 are published; neither has been compiled or executed. From repository root in an MSVC developer PowerShell run ` .\scripts\scout5c5-causal.ps1` (without leading space); return the EVIDENCE path and diagnostic log. Expected C5_CAUSAL PASS: default ContactUnresolved with zero committed steps, diagnostic one supported approximate slide and terminal idempotence. Fixture derives from existing controller-supported plane control. Runtime unchanged since read-only velocity telemetry fix 16085d16.
+
+Design constraint for step 2: existing contact bracket certifies only its lower free prefix, not exact physical impact. The current impact response changes velocity at that prefix using a later crossing estimate; do not relabel this as certified. Existing planar support certificate requires the full slide and vertical probe inside one affine root. Cross-root support and edge departure therefore need explicit proof, with UNKNOWN fail-closed; no approximate-to-certified promotion by flag change. Keep receiver arbitration disabled for any path containing an uncertified gap. No new runtime approval claimed.
 
 ## 5C.5-B — analytic V1–V6 and V1 real PASS (2026-12-21)
 
