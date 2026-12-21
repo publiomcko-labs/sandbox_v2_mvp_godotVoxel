@@ -1,3 +1,7 @@
+## 5B6.4 owned restoration preparation regression PASS
+
+Owner logs at 4d595cf9: 5b6_recertify_20261221_161121_038 PASS; 5b6_restore_20261221_161126_822 PASS, six mouths, waiting=1 active=0 pending=0, reads=1. Two existing focals preserved. Owned restoration itself not exercised by these tests. Next real GEO7 event semantics, owned recertification and restoration, integrated budget and cleanup. Logs not independently authenticated.
+
 ## 5B6.4 owned restoration preparation
 
 98e4bdf6 reverse identity index; fb206975 scan source accessor; 30ddbc43 single launch validation and owned restore; 60efe167 session owned restore with generation checks. Not yet locally tested. Export still bounded to 256 intents but not sliced; real event bridge and owned focal pending. Do not claim 2ms certification. Next inspect GEO7 event semantics and distinguish availability-only from global geometry invalidation; recertification must retain dependencies before publishing. No transport.
