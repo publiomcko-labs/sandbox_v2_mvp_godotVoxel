@@ -186,10 +186,16 @@ func _geo7_owner_ready(owner: int) -> bool:
 func geo7_session_admit_owner(command: int, owner: int, material: int, volume: int) -> int:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0:
         return 1
-    if not _geo7_owner_ready(owner):
+    if _recovery_phase != 0 or not _geo7_owner_ready(owner):
         return 1
     return session.admit_scout_stock(command, owner, material, volume, geo7_observation_generation())
 
+var _recovery_phase := 0
+var _recovery_event := 0
+var _recovery_domains: Array = []
+var _recovery_mouth := 0
+var _recovery_scan_lo := Vector3i.ZERO
+var _recovery_scan_hi := Vector3i.ZERO
 var _session_scan_result: Dictionary = {}
 var _session_last_observation: Dictionary = {}
 
@@ -206,6 +212,8 @@ func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bo
         return false
     if not session.begin_scout_scan(owner, lo, hi, _dom_next_owner, geo7_observation_generation()):
         return false
+    _recovery_scan_lo = lo
+    _recovery_scan_hi = hi
     _session_scan_owner = _dom_next_owner
     _session_job_owner = _dom_next_owner + 1
     _dom_next_owner += 2
@@ -216,7 +224,7 @@ func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bo
     return true
 
 func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
-    if not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
+    if _recovery_phase != 0 or not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
         return false
     var accepted := session.submit_scout_mouth(index, material, speed, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency) == 0
     if accepted:
@@ -347,6 +355,11 @@ func _geo7_retained_worker(ops: int, us: int) -> int:
     return 0
 
 func geo7_cancel_dom_request() -> void:
+    if _recovery_phase != 0:
+        session.abort_scout_recovery()
+    _recovery_phase = 0
+    _recovery_event = 0
+    _recovery_domains.clear()
     for lease in _retained_domains.values():
         lease.cancel()
     _scout_publication_pending = false
@@ -673,6 +686,8 @@ func _geo7_budget_worker(ops: int, us: int) -> int:
     var used: int = _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global, ops, us)
     var event: Dictionary = _geo7_invalidation.take_acknowledged_event()
     if not event.is_empty():
+        if not bool(event.global):
+            _recovery_event = int(event.generation)
         geometry_generation_acknowledged.emit(int(event.generation), bool(event.global))
     return used
 
@@ -707,10 +722,23 @@ func _process(_delta: float) -> void:
         else:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
-    if _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
+    if _recovery_phase > 1 and (_geo7_dom_revision != geometry_query.revision or geo7_observation_generation() != _geo7_dom_generation):
+        geo7_cancel_dom_request()
+    if _recovery_phase == 0 and _scout_publication_live and int(_session_scout_result.get("waiting", 0)) > 0 and not _session_job_pending and _geo7_dom_revision == geometry_query.revision and _geo7_dom_generation != geo7_observation_generation():
+        if geo7_observation_generation() == 0:
+            # Gate closed: preserve leases, but do not dispatch any hydraulic reads.
+            _recovery_phase = 1
+        elif _recovery_event == geo7_observation_generation():
+            _recovery_phase = 1
+    if _recovery_phase == 1:
+        if _recovery_event > _geo7_dom_generation and _recovery_event == geo7_observation_generation():
+            _geometry_frame_budget.advance(_geo7_recovery_worker, 1)
+    elif _recovery_phase != 0:
+        _geometry_frame_budget.advance(_geo7_recovery_worker, 1)
+    if _recovery_phase == 0 and _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
         geo7_cancel_dom_request()
         _geo7_dom_result = {"status": "STALE", "authorized": false}
-    if _scout_publication_live and _geo7_retained_needs_work():
+    if _recovery_phase == 0 and _scout_publication_live and _geo7_retained_needs_work():
         geo7_cancel_dom_request()
         _geo7_dom_result = {"status": "STALE", "authorized": false}
     # GEO7 invalidation retains priority. Rotate only the remaining workers.
@@ -718,7 +746,7 @@ func _process(_delta: float) -> void:
         var slot := (_c_cursor + offset) % 4
         match slot:
             0:
-                if _geo7_enabled and not _dom_dependency_lease.idle() and not geo7_dom_dependencies_ready():
+                if _recovery_phase == 0 and _geo7_enabled and not _dom_dependency_lease.idle() and not geo7_dom_dependencies_ready():
                     _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_dom_dependency_lease.advance, 256))
             1:
                 if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
@@ -727,10 +755,10 @@ func _process(_delta: float) -> void:
                 if _geo7_enabled and _scout_owner != 0:
                     _c_observer_ops += _c_charge(_geometry_frame_budget.advance(_geo7_scout_worker, 256))
             3:
-                if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
+                if _recovery_phase == 0 and _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
                     _c_session_dispatches += 1
                     _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
-    if _geo7_retained_needs_work():
+    if _recovery_phase == 0 and _geo7_retained_needs_work():
         _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_geo7_retained_worker, 256))
     _c_cursor = (_c_cursor + 1) % 4
     _c_peak_charged = maxi(_c_peak_charged, 4096 - _geometry_frame_budget.remaining_ops())
@@ -911,3 +939,69 @@ func _save_async() -> void:
         return
     print("V3_RUNTIME_CLEAN_CLOSE_PASS state=", session.get_state())
     get_tree().quit(0)
+
+# One recovery operation per shared-budget dispatch. No geometry reads while
+# waiting for an acknowledged event. Global changes and edits cancel recovery.
+func _geo7_recovery_worker(ops: int, us: int) -> int:
+    if ops < 1 or us < 300 or closing:
+        return 0
+    if _recovery_phase == 1:
+        if not session.begin_scout_recovery(geo7_observation_generation):
+            geo7_cancel_dom_request()
+            return 1
+        if not _dom_dependency_lease.rebind_generation(_recovery_event):
+            geo7_cancel_dom_request()
+            return 1
+        for lease in _retained_domains.values():
+            if not lease.rebind_generation(_recovery_event):
+                geo7_cancel_dom_request()
+                return 1
+        _geo7_dom_generation = _recovery_event
+        _recovery_domains = _retained_domains.keys()
+        _recovery_domains.append(int(_geo7_dom_result.get("domain", 0)))
+        _session_scan_ready = false
+        _recovery_phase = 2
+    elif _recovery_phase == 2:
+        var retired := session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
+        if retired.get("ready", false):
+            _session_scan_owner = 0
+            _session_job_owner = 0
+            _recovery_phase = 3
+    elif _recovery_phase == 3:
+        if not session.finish_scout_recovery(geo7_observation_generation):
+            geo7_cancel_dom_request()
+        else:
+            _recovery_phase = 4
+    elif _recovery_phase == 4:
+        var status: int = session.recertify_scout_domain(int(_recovery_domains[0]), geometry_query.capture_scout_root, geo7_observation_generation, 1)
+        if status == 1:
+            _recovery_domains.pop_front()
+            if _recovery_domains.is_empty():
+                _recovery_phase = 5
+        elif status != 0:
+            geo7_cancel_dom_request()
+    elif _recovery_phase == 5:
+        var source := int(session.get_scout_session_state().get("recovery_source", 0))
+        if not geo7_session_begin_owner_scan(source, _recovery_scan_lo, _recovery_scan_hi):
+            geo7_cancel_dom_request()
+        else:
+            _recovery_phase = 6
+    elif _recovery_phase == 6:
+        _geo7_session_worker(1, us)
+        if _session_scan_ready:
+            _recovery_mouth = 0
+            _recovery_phase = 7
+        elif not _session_scan_pending:
+            geo7_cancel_dom_request()
+    elif _recovery_phase == 7:
+        if _recovery_mouth >= int(_session_scan_result.get("mouth_count", 0)):
+            geo7_cancel_dom_request()
+        elif session.restore_scout_intent(0, _recovery_mouth, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency) == 0:
+            if int(session.get_scout_session_state().get("recovery_intents", 0)) == 0:
+                _recovery_phase = 0
+                _session_job_pending = true
+            else:
+                _recovery_mouth = 0
+        else:
+            _recovery_mouth += 1
+    return 1
