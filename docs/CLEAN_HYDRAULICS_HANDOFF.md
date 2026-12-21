@@ -1,3 +1,7 @@
+## 5B6.3 scoped PASS
+
+Owner-reported evidence 5b6_trajectory_20261221_151416_442 at 08aa42db: P1/P1_STOCK/P2/P3/P4/P5 PASS first run. Two vertically separated real GEO7 domains, six mouths, index 2 submitted, OBSERVED destination_id=2 kind=1 authorized=false, both stock snapshots unchanged. Peak 1862us, zero overruns across 6142 frames, zero residual indexed roots/backlog/events, clean close. Mouth orientation inferred from deterministic fixture ordering, not separately exposed in receipt. Bounded free-volume domains, not closed natural reservoirs; terminal counters reset, not proof of exact path operation count. Logs owner-reported, not independently authenticated. Next 5B6.4 availability recovery: inspect native retry and runtime event bridge, freeze matrix, preserve fail-closed behavior and stocks. No LINKS or transport.
+
 ## 5B6.3 frozen matrix
 
 P1 two real GEO7 domains vertically separated by a free gap, same revision/generation, stocked same material; P2 source-owned completed scan, downward mouth selected by certified orientation (fixture expects six rectangular faces, sorted axis/direction index 2); P3 terminal OBSERVED receiver id equals second domain, kind Receiver, authorized=false; P4 ledger unchanged; P5 measured shared 2ms and complete retirement/close. This is a bounded free-volume receiver fixture, not a closed natural reservoir certification. No transport. One integrated validation, max two focal recovery rounds. Preserve 5B6.1/.2.
