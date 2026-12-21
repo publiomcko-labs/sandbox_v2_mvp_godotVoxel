@@ -38,6 +38,10 @@ int main(){
         if((ops+1)%10000==0)std::cout<<"ops="<<ops+1<<" steps="<<steps<<" roots="<<scout.job_roots()<<" stall="<<stall<<std::endl;
     }
     std::cout<<"B4_DIAG ops="<<ops<<" peak_same_step="<<peak<<" active="<<scout.active()<<" pending="<<scout.pending()<<" waiting="<<scout.waiting()<<" receipt="<<scout.result_ready()<<std::endl;
-    if(scout.result_ready()){const auto d=scout.take_destination(7,current);std::cout<<"destination="<<d.id<<std::endl;}
+    if(!scout.result_ready())return 6;
+    const auto d=scout.take_destination(7,current);
+    if(d.id!=0||d.kind!=ScoutEncounter::Clear)return 7;
+    if(scout.result_ready()||scout.active()||scout.pending())return 8;
+    std::cout<<"destination="<<d.id<<" B4_NO_DESTINATION PASS"<<std::endl;
     std::cout<<"B4_DIAG_COMPLETE"<<std::endl;
 }
