@@ -319,6 +319,12 @@ Dictionary V3WorldSession::step_scout_job(Callable capture,Callable current,Call
         out["destination_kind"]=int(destination.kind);
         out["status"]="OBSERVED";
     }
+    out["worked"]=worked;
+    out["geometry_ops"]=int64_t(scout.job_geometry_ops());
+    out["contact_ops"]=int64_t(scout.job_contact_ops());
+    out["arbitration_ops"]=int64_t(scout.job_arbitration_ops());
+    out["revalidation_ops"]=int64_t(scout.job_revalidation_ops());
+    out["validating"]=scout.job_validating();
     out["steps"]=int64_t(scout.job_steps());out["roots"]=int64_t(scout.job_roots());
     out["active"]=scout.active();out["pending"]=int64_t(scout.pending());
     out["cleanup"]=scout.cleanup_pending();out["waiting"]=int64_t(scout.waiting());
