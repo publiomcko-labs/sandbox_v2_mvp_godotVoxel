@@ -1,3 +1,7 @@
+## 5B6.2 scoped PASS
+
+Owner-reported evidence 5b6_multidomain_20261221_151142_533 at 30cedbb9: M1/M2_STOCK/M2/M3/M4/M5/M6 PASS first run; two live domains each 2000000mL capacity, stock 2000000+1000mL preserved, ledger version 3, revision 1, peak 556us, zero overruns across 474 frames, zero indexed roots/backlog/events, clean close. M2 explicit owner excess rejection and source scan admission, not positive explicit owner stock addition; M5 edit followed by explicit cancel, not isolated event-only retirement proof. No full scan/job in this fixture; affected full-cycle regression remains for 5B6.5. Owner logs not independently authenticated. Next 5B6.3 real positive trajectory to second domain, no transport. Preserve prior evidence.
+
 ## 5B6.2 frozen matrix
 
 M1 two distinct live DOM publications in same revision/generation, atomic visibility; M2 explicit owner admission and source selection, legacy latest-domain API preserved; M3 independent retained leases and bounded maximum two domains initially; M4 reject third request and unknown owner; M5 real edit invalidates both and preserves stocks; M6 shared budget and complete retirement/close. Serial publication only, no publication during scan/job; conservative global invalidation, no transport. One consolidated real validation, maximum two focal recovery rounds.
