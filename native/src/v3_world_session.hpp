@@ -45,6 +45,7 @@ public:
     String get_record_json(const String &id) const;
     Dictionary get_state() const;
     Dictionary get_scout_session_state() const;
+    Dictionary inspect_scout_domain(int64_t owner,int64_t height) const;
     Dictionary inspect_scout_stock(int64_t owner,int64_t material) const;
     bool observe_scout_session(int64_t generation);
     Dictionary advance_scout_publication(Callable capture,Callable current,int64_t limit);
