@@ -308,12 +308,16 @@ public:
     }
     template<class Provider,class Fluid>
     ScoutSubmit restore_intent(const RecoveryIntent& intent,std::size_t index,Provider& get,Fluid&& fluid){
-        if(!scan_||intent.request.revision!=revision_||!scan_->matches_anchor(index,intent.anchor))return ScoutSubmit::Invalid;
+        if(!scan_||scan_->source()!=intent.request.source||intent.request.revision!=revision_||!scan_->matches_anchor(index,intent.anchor))return ScoutSubmit::Invalid;
         const auto token=dom_.token(intent.request.source);
         if(!token||token->generation==intent.request.generation)return ScoutSubmit::Invalid;
-        auto fresh=scan_->request(ledger_,index,intent.request.material,revision_,intent.request.speed,intent.request.params,get);
-        if(!fresh||fresh->source!=intent.request.source)return ScoutSubmit::Invalid;
         return submit(index,intent.request.material,intent.request.speed,intent.request.params,get,fluid);
+    }
+    template<class Capture,class Current,class Retain,class Fluid>
+    ScoutSubmit restore_owned(const RecoveryIntent& intent,std::size_t index,Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
+        if(!observe(revision_,current())||!scan_lease_||!scan_)return ScoutSubmit::Invalid;
+        const auto result=with_owned_scan(capture,current,retain,[&](auto& get){return restore_intent(intent,index,get,fluid);});
+        return observe(revision_,current())&&scan_?result:ScoutSubmit::Invalid;
     }
     std::size_t waiting()const{return retry_->size();}
     std::size_t job_geometry_ops()const{return job_?job_->geometry_ops():0;}
