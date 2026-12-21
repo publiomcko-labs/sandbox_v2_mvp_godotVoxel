@@ -1,3 +1,13 @@
+## 5C.5-B — analytic V1–V6 and V1 real PASS (2026-12-21)
+
+Owner local evidence (not independently authenticated):
+- 5c5_gravity_20261221_183329_539: six cases, 120 ballistic steps PASS.
+- 5c5_contact_20261221_183440_386: V2 slope, V3 drag, V4 impact PASS.
+- 5c5_support_20261221_183647_333: V3 rest, V5 blocked, V6 resumed candidate and UNKNOWN controls PASS; fixture type fix ee78f712.
+- 5c5_real_gravity_20261221_184014_493 at 16085d16: six actual position/velocity samples, five gravity estimates 9.809995546–9.810003140 m/s², receiver 2 unauthorized, stocks unchanged, peak 1800 us, 286 active frames, zero overruns, zero indexed roots, clean close. Native change read-only velocity telemetry; initial misplaced insertion fixed before PASS.
+- Real gravity inferred from speed squared versus vertical displacement, not direct physical clock instrumentation. Synthetic support loss switches providers, not a continuous integrated edge crossing. V2–V6 real contact trajectory remains open.
+- Next: controlled real terrain slope/contact fixture, continuous slide and support-loss trace, then composite V7 and depression V8; no LINKS authority, preserve R3.2 freeze.
+
 ## 5C.5-A visual replay — PASS
 
 Owner run 5c5_visual_20261221_183033_516 candidate e9c3db68, matrix PASS and owner explicitly confirmed visible motion. Six sampled positions steps0–5, x0 z18 y22 to20.75 in 0.25m increments, receiver2 unauthorized, stocks unchanged, peak2104us 1/287 overruns, zero residual roots and clean close. Replay outside measured hydraulic interval. This proves sampled downward displacement, not acceleration, velocity, contact or full internal trace. Next 5C.5-B V1–V6: inspect actual motion integration and time/velocity semantics, qualify gravity and contact with deterministic controls and real terrain; no physics changes before causal diagnosis. Owner logs not independently authenticated. Optimization freeze unchanged.
