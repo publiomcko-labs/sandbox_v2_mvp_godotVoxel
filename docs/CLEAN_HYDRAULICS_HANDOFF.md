@@ -1,3 +1,7 @@
+## 5B6.4 owned restoration focal PASS
+
+Owner evidence 5b6_owned_restore_20261221_161930_323 at 91e08b97: SCOUT5B6_OWNED_RESTORE PASS after fixture correction (generation-tagged ScoutGeoCapture rather than FieldCell). Six mouths, waiting=1 active=0 pending=0, idle reads=1. Owned scan restoration and revision-triggered dependency drain passed. No runtime change in correction. Owner log not independently authenticated. Native bridge compilation, event gate focal and real GEO7 integrated recovery/budget remain pending; no transport authority.
+
 ## 5B6.4 owned restoration preparation regression PASS
 
 Owner logs at 4d595cf9: 5b6_recertify_20261221_161121_038 PASS; 5b6_restore_20261221_161126_822 PASS, six mouths, waiting=1 active=0 pending=0, reads=1. Two existing focals preserved. Owned restoration itself not exercised by these tests. Next real GEO7 event semantics, owned recertification and restoration, integrated budget and cleanup. Logs not independently authenticated.
