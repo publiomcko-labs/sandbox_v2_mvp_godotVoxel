@@ -1,3 +1,7 @@
+## 5C.1 scan batching R1 — focal PASS
+
+Owner run 5c1_fast_20261221_174721_460 at d66fe498 (runtime dd466793): all gates PASS, setup1540ms, first drain15ms, scan7101ms/426 frames, prelaunch7651ms, flight552ms, total8205ms versus baseline95035ms (11.58x, -91.37%). Six mouths, receiver2, stocks unchanged, six visual samples, peak1928us, 503 active frames, zero overruns, clean close. Cooperative scan batching max32 single native calls with existing shared deadline and 300us tail. No native changes. Scoped focal acceptance only; recovery/concurrency regression and native algorithm profiling pending. Owner logs not independently authenticated; human visual confirmation pending. Next inspect boundary and mouth grouping work counts and repeated native-call overhead before further changes. No transport authority.
+
 ## 5C.1 fast fixture — PASS, latency bottleneck
 
 Owner run 5c1_fast_20261221_174315_539 at 8a3c6f69: all gates PASS, setup 1441ms, first drain 15ms, prelaunch hydraulic 94482ms, launch-to-receipt 552ms, hydraulic total 95035ms, six visual samples, peak1720us, 5709 active frames, zero overruns, clean close. Earlier fast attempts failed on streaming generation and observer drain respectively; fixed by 250ms quiet window and actual drain readiness. Prelaunch latency dominates; mouth scan suspected, exact attribution requires per-stage timing and op counts. No runtime changes or transport authority. Owner logs not independently authenticated; human visual confirmation pending.
