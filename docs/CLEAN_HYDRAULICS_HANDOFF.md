@@ -1,3 +1,7 @@
+## 5B6.4 recertification focal PASS
+
+Owner evidence 5b6_recertify_20261221_152744_370 at 93627962: SCOUT5B6_RECERTIFY PASS first execution. Explicit availability recovery suspends all DOM certificates, retains accounting identity, recertifies unchanged complete dependency proof, rejects changed proof and old tokens, preserves stock through revision invalidation. Core only; no runtime bridge or parked intent recovery certified. Owner log not independently authenticated. Next: bounded parked intent preservation and fresh mouth identity matching, then real GEO7 event bridge. No transport. Local update workaround: git fetch origin refs/heads/exp/v3-clean-hydraulics; git merge --ff-only FETCH_HEAD.
+
 ## 5B6.4 causal diagnostic PASS
 
 Owner evidence 5b6_retry_diag_20261221_152048_057 at 6fbc564c: completed scan six mouths, waiting=1 active=0 pending=0, one unknown read and no further reads during 120 idle calls, same epoch wake rejected, generation transition waiting=0, stock preserved. Initial fixture failed scan due missing budget begin_frame, corrected. Loss reproduced, not recovery certified. Next design must distinguish availability from geometry changes and preserve fail-closed domain authority; no blind reuse of stale IDs or stock reassignment. Logs not independently authenticated.
