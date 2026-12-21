@@ -190,6 +190,7 @@ func geo7_session_admit_owner(command: int, owner: int, material: int, volume: i
         return 1
     return session.admit_scout_stock(command, owner, material, volume, geo7_observation_generation())
 
+var _recovery_unknown_generation := 0
 var _recovery_phase := 0
 var _recovery_event := 0
 var _recovery_domains: Array = []
@@ -200,7 +201,7 @@ var _session_scan_result: Dictionary = {}
 var _session_last_observation: Dictionary = {}
 
 func geo7_session_diagnostics() -> Dictionary:
-    return {"recovery_phase": _recovery_phase, "recovery_event": _recovery_event, "scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
+    return {"unknown_generation": _recovery_unknown_generation, "recovery_phase": _recovery_phase, "recovery_event": _recovery_event, "scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
 
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     return geo7_session_begin_owner_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi)
@@ -359,6 +360,7 @@ func geo7_cancel_dom_request() -> void:
         print("R_RECOVERY_CANCEL phase=", _recovery_phase, " generation=", geo7_observation_generation(), " event=", _recovery_event, " stack=", get_stack())
         session.abort_scout_recovery()
     _recovery_phase = 0
+    _recovery_unknown_generation = 0
     _recovery_event = 0
     _recovery_domains.clear()
     for lease in _retained_domains.values():
@@ -788,6 +790,7 @@ func _process(_delta: float) -> void:
             _e9_idle_frames += 1
         if e9_us > 2000:
             _e9_overruns += 1
+            print("R_BUDGET_OVERRUN phase=", _recovery_phase, " generation=", geo7_observation_generation(), " charged=", _c_peak_charged)
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
@@ -997,6 +1000,7 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
         elif status == 2:
             # Unknown is not a changed certificate. Await a new acknowledged
             # generation without dispatching further geometry reads.
+            _recovery_unknown_generation = _geo7_dom_generation
             print("R_RECOVERY_WAIT_UNKNOWN generation=", _geo7_dom_generation)
             _recovery_phase = 1
         elif status != 0:
