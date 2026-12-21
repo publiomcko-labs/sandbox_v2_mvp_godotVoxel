@@ -1,5 +1,6 @@
 #pragma once
 #include "scout_contact.hpp"
+#include "scout_contact_approach.hpp"
 #include "scout_trilinear_impact.hpp"
 #include "scout_slide_step.hpp"
 #include "scout_support_world.hpp"
@@ -108,6 +109,42 @@ public:
     std::optional<ScoutCrossing> first_impact()const{
         if(state_!=ScoutControllerState::ContactUnresolved)return std::nullopt;
         return impact_;
+    }
+    // Explicit restricted shell transition. The earlier half of the free
+    // bracket is already covered by the prefix proof. The affine monotone
+    // certificate extends it without a spatial jump. Publish the ballistic
+    // arc separately, before any supported motion or receiver arbitration.
+    template<class Provider> bool commit_contact_approach(Provider&& get,double retention,double friction,double reach,
+        std::uint64_t revision,std::uint64_t generation){
+        committed_arc_.reset();
+        if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
+        const auto b=contact_interval();
+        if(!b||(*b)[0]<=0||slide_||!std::isfinite(friction)||friction<0||friction>100||
+           !std::isfinite(reach)||reach<=0||reach>0.25)return false;
+        if(steps_>=max_steps_||step_>limit_-length_){state_=ScoutControllerState::ResourceLimit;return false;}
+        try{
+            const auto end=scout_ballistic(motion_,gravity_,contact_duration_);
+            auto local=motion_;
+            std::array<std::int32_t,3> root{};
+            for(std::size_t i=0;i<3;++i){
+                const double k=std::floor(end.position[i]);
+                if(k<double(std::numeric_limits<std::int32_t>::min())||k>double(std::numeric_limits<std::int32_t>::max()))return false;
+                root[i]=static_cast<std::int32_t>(k);local.position[i]-=k;
+            }
+            ++geometry_ops_;++contact_ops_;
+            const auto f=get(root);
+            if(classify(f,Box{},revision_).state==Geometry::Unknown){state_=ScoutControllerState::PendingUnknown;return false;}
+            const auto approach=scout_contact_approach(f,local,gravity_,retention,(*b)[0]*0.5,contact_duration_,revision_);
+            if(!approach||approach->clearance>=reach)return false;
+            auto next=scout_ballistic(motion_,gravity_,approach->time);
+            next.velocity=approach->tangent.velocity;
+            committed_arc_=Arc{motion_,approach->time};
+            motion_=next;slide_normal_=approach->crossing.surface.normal;
+            slide_friction_=friction;slide_reach_=reach;
+            length_+=step_;++steps_;
+            contact_.reset();impact_.reset();contact_ready_=false;
+            state_=ScoutControllerState::Supported;return true;
+        }catch(const std::invalid_argument&){return false;}
     }
     // Diagnostic response only; never commit the zero crossing as free.
     std::optional<ScoutMotion> impact_response(double retention)const{
