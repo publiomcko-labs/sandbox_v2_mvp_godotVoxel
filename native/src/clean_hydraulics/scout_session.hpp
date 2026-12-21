@@ -15,6 +15,7 @@ class ScoutSession {
     std::uint64_t next_domain_=1;
     bool transitioning_=false;
     bool recovering_=false;
+    std::vector<ScoutOrchestrator::RecoveryIntent> intents_;
     std::uint64_t recovery_generation_=0;
     std::uint64_t staged_id_=0;
     std::shared_ptr<const IncrementalProbe> export_probe_;
@@ -37,6 +38,7 @@ public:
         if(closing_||revision<revision_)return false;
         if(recovering_&&revision==revision_)return false;
         if(recovering_){recovering_=false;recovery_generation_=0;}
+        if(revision!=revision_||generation!=generation_)intents_.clear();
         if(revision!=revision_||generation!=generation_||transitioning_){
             transitioning_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();
             scout_->begin_close();
@@ -49,6 +51,7 @@ public:
     // and drain old owned leases. Ordinary observe remains destructive.
     bool begin_availability_recovery(std::uint64_t revision,std::uint64_t generation){
         if(closing_||transitioning_||recovering_||revision!=revision_||!generation||generation==generation_)return false;
+        intents_=scout_->recovery_intents();
         recovering_=true;transitioning_=true;recovery_generation_=generation;
         staged_id_=0;export_.reset();export_probe_.reset();
         dom_->suspend_all(revision_);
@@ -76,6 +79,14 @@ public:
         auto state=dom_->resume(owner,checked,revision_,limit);
         if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
         return state;
+    }
+    std::size_t recovery_intent_count()const{return intents_.size();}
+    template<class Provider,class Fluid>
+    ScoutSubmit restore_intent(std::size_t intent,std::size_t mouth,Provider& get,Fluid&& fluid){
+        if(!domain_visible()||intent>=intents_.size())return ScoutSubmit::Invalid;
+        const auto status=scout_->restore_intent(intents_[intent],mouth,get,fluid);
+        if(status==ScoutSubmit::Accepted)intents_.erase(intents_.begin()+intent);
+        return status;
     }
     std::uint64_t allocate_domain(){
         if(closing_||transitioning_||!generation_||next_domain_==std::numeric_limits<std::uint64_t>::max())return 0;
@@ -160,7 +171,7 @@ public:
         if(!capacity||*capacity<balance+volume)return LedgerResult::Invalid;
         return ledger_.input_once(command,account,volume);
     }
-    void begin_close(){closing_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();scout_->begin_close();}
+    void begin_close(){intents_.clear();closing_=true;staged_id_=0;export_.reset();export_probe_.reset();dom_->cancel_publication();scout_->begin_close();}
     bool close_ready()const{return scout_->close_ready();}
 };
 }
