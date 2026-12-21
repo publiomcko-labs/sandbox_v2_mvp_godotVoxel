@@ -41,6 +41,7 @@ var _geo7_profile_idle_us := 0
 var _geo7_profile_busy_us := 0
 var _geo7_profile_max := 0
 signal geometry_root_invalidated(root: Vector3i)
+signal geometry_generation_acknowledged(generation: int, global_change: bool)
 signal geometry_global_invalidated
 
 # Registration is allowed only at an acknowledged observation boundary.
@@ -669,7 +670,11 @@ func _set_status(message: String) -> void:
     print(message)
 
 func _geo7_budget_worker(ops: int, us: int) -> int:
-    return _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global, ops, us)
+    var used: int = _geo7_invalidation.advance(_geo7_invalidate_root, _geo7_invalidate_global, ops, us)
+    var event: Dictionary = _geo7_invalidation.take_acknowledged_event()
+    if not event.is_empty():
+        geometry_generation_acknowledged.emit(int(event.generation), bool(event.global))
+    return used
 
 func _process(_delta: float) -> void:
     if not running or closing:
