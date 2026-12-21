@@ -31,19 +31,33 @@ func _run() -> void:
         return
     runtime.player.set_process(false)
     runtime.player.set_physics_process(false)
-    runtime.player.global_position = Vector3(10, 32, 15)
-    var lo := Vector3i(8, 30, 14)
+    # Reuse the certified real GEO7 stationary viewer, rather than teleporting
+    # to an unqualified region. Poll availability at the certification cadence.
+    var origin: Vector3 = runtime.player.global_position
+    var lo := Vector3i(runtime.terrain.to_local(origin).floor())
     var hi := lo + Vector3i(1, 0, 0)
     var deadline := Time.get_ticks_msec() + 60000
     var field: Dictionary = {}
+    var generation := 0
+    var stable := 0
     while Time.get_ticks_msec() < deadline:
         await process_frame
-        field = runtime.geometry_query.capture_field(lo, Vector3i(3,2,2))
-        if field.get("available", false) and runtime.geo7_observation_generation() > 0:
+        var current: int = runtime.geo7_observation_generation()
+        if current <= 0 or current != generation:
+            generation = current
+            stable = 0
+            continue
+        stable += 1
+        if stable < 120:
+            continue
+        field = runtime.geometry_query.capture_scout_root(lo, runtime.geometry_query.revision)
+        if field.get("available", false):
             break
-    var ok := _check(field.get("available", false) and runtime.geo7_observation_generation() > 0, "A1")
+        await create_timer(0.25).timeout
+    print("R5_A capture origin=", origin, " root=", lo, " generation=", generation, " stable_frames=", stable, " available=", field.get("available", false), " diag=", runtime.geo7_observer_diagnostics())
+    var ok := _check(field.get("available", false) and generation > 0, "A1")
     if ok:
-        ok = runtime.geo7_request_dom(lo * 16, lo, hi, (lo.y + 1) * 16)
+        ok = runtime.geo7_request_dom(lo * 16 + Vector3i(8,8,8), lo, hi, (lo.y + 1) * 16)
     var result: Dictionary = {}
     deadline = Time.get_ticks_msec() + 60000
     while ok and Time.get_ticks_msec() < deadline:
