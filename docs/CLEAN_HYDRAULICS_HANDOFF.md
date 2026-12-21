@@ -1,3 +1,7 @@
+## 5B6.2 frozen matrix
+
+M1 two distinct live DOM publications in same revision/generation, atomic visibility; M2 explicit owner admission and source selection, legacy latest-domain API preserved; M3 independent retained leases and bounded maximum two domains initially; M4 reject third request and unknown owner; M5 real edit invalidates both and preserves stocks; M6 shared budget and complete retirement/close. Serial publication only, no publication during scan/job; conservative global invalidation, no transport. One consolidated real validation, maximum two focal recovery rounds.
+
 ## 5B6.1 PASS — receiver core prerequisite
 
 Owner-reported MSVC SCOUT5B6_RECEIVER PASS, evidence 5b6_receiver_20261221_150113_449, candidate 014c40bb. Two distinct domains, unknown empty receiver, positive same-material receiver candidate, stock conservation and revision invalidation passed. Synthetic point-level receiver proof only; no real trajectory or transport authority. Next 5B6.2: bounded multi-domain runtime publication, distinct dependency ownership, atomic visibility, source-specific admission, shared budget, fail-closed invalidation and complete drain. Preserve single-domain API compatibility and A–D evidence. Freeze acceptance matrix before runtime changes. Evidence not independently authenticated.
