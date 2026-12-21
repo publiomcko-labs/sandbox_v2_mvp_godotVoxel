@@ -1,3 +1,7 @@
+## 5B6.4 event bridge focal PASS
+
+Owner evidence 5b6_event_bridge_20261221_162100_960 at d8c6340c: incremental Native build and SCOUT5B6_EVENT_GATE PASS candidate. Simulated feed verifies acknowledged event coalescing, global dominance and single consumption. Does not exercise runtime recovery state machine or real streaming. Owner evidence not independently authenticated. Reuse DLL for subsequent Godot-only tests if native source unchanged. Remaining: real GEO7 integrated recovery, revision cancellation, shared budget and clean retirement. No transport authority.
+
 ## 5B6.4 owned restoration focal PASS
 
 Owner evidence 5b6_owned_restore_20261221_161930_323 at 91e08b97: SCOUT5B6_OWNED_RESTORE PASS after fixture correction (generation-tagged ScoutGeoCapture rather than FieldCell). Six mouths, waiting=1 active=0 pending=0, idle reads=1. Owned scan restoration and revision-triggered dependency drain passed. No runtime change in correction. Owner log not independently authenticated. Native bridge compilation, event gate focal and real GEO7 integrated recovery/budget remain pending; no transport authority.
