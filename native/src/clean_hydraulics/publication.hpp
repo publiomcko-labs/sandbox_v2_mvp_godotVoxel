@@ -104,6 +104,12 @@ public:
         auto it=entries_.emplace(id,std::move(e)).first;
         try{const auto s=ownership_.claim(id,cells,rev);if(s!=ClaimState::Accepted)entries_.erase(it);else changed();return s;}catch(...){entries_.erase(it);throw;}
     }
+    // At most 16 published entries; hide all tokens before any recertification.
+    void suspend_all(std::uint64_t rev){
+        cancel_publication();
+        if(!observe(rev))return;
+        for(auto& entry:entries_)suspend(entry.first,rev);
+    }
     void suspend(std::uint64_t id,std::uint64_t rev){if(!observe(rev))return;const auto it=entries_.find(id);if(it!=entries_.end()){auto& e=*it->second;const auto before=e.life.token().generation;e.deps.invalidate(e.life,rev);if(before!=e.life.token().generation)changed();}}
     template<class Provider> DependencyState resume(std::uint64_t id,Provider&& get,std::uint64_t rev,std::size_t budget){
         if(!observe(rev))return DependencyState::Stale;
