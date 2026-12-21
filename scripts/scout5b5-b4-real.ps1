@@ -22,7 +22,7 @@ $p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_com
 if (-not $p.WaitForExit(300000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
 Get-Content $log | Where-Object { $_ -match 'R5_B|CLOSE|SAVE' }
 $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'R5_B4_FOCAL PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|V3_RUNTIME_FAIL' -Quiet))
-foreach ($case in @('B1','B2','B3','B4','B5','B7')) {
+foreach ($case in @('B1','B2','B3','B4','B5','B7','B_BUDGET')) {
     $ok = $ok -and (Select-String -Path $log -SimpleMatch "R5_B $case PASS" -Quiet)
 }
 $verdict = if ($ok) { 'R5_B4_REAL PASS candidate' } else { "R5_B4_REAL FAIL exit=$run" }
