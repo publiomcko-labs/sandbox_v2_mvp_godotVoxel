@@ -181,7 +181,7 @@ var _session_scan_result: Dictionary = {}
 var _session_last_observation: Dictionary = {}
 
 func geo7_session_diagnostics() -> Dictionary:
-    return {"scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
+    return {"scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
 
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
