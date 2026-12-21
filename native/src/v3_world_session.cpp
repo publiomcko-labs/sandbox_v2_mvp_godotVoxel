@@ -139,6 +139,11 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
     ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
+    ClassDB::bind_method(D_METHOD("begin_scout_recovery","current"), &V3WorldSession::begin_scout_recovery);
+    ClassDB::bind_method(D_METHOD("finish_scout_recovery","current"), &V3WorldSession::finish_scout_recovery);
+    ClassDB::bind_method(D_METHOD("abort_scout_recovery"), &V3WorldSession::abort_scout_recovery);
+    ClassDB::bind_method(D_METHOD("recertify_scout_domain","owner","capture","current","limit"), &V3WorldSession::recertify_scout_domain);
+    ClassDB::bind_method(D_METHOD("restore_scout_intent","intent","mouth","capture","current","retain"), &V3WorldSession::restore_scout_intent);
     ClassDB::bind_method(D_METHOD("observe_scout_session","generation"), &V3WorldSession::observe_scout_session);
     ClassDB::bind_method(D_METHOD("get_state"), &V3WorldSession::get_state);
     ClassDB::bind_method(D_METHOD("submit","world","command","center","add","radius"), &V3WorldSession::submit);
@@ -425,9 +430,42 @@ Dictionary V3WorldSession::get_scout_session_state() const {
     const auto& h=*state_->hydraulics;
     d["revision"]=static_cast<int64_t>(h.revision());
     d["accounts"]=static_cast<int64_t>(h.ledger().accounts());
+    d["recovery_intents"]=int64_t(h.recovery_intent_count());
+    d["recovery_source"]=int64_t(h.recovery_source(0));
     d["close_ready"]=h.close_ready();
     d["authorized"]=false;
     return d;
+}
+bool V3WorldSession::begin_scout_recovery(Callable current){
+    if(!state_||!state_->hydraulics||!current.is_valid())return false;
+    ScoutCallbacks cb{Callable{},current,Callable{},state_->core->revision(),{}};
+    return state_->hydraulics->begin_availability_recovery(state_->core->revision(),cb.generation());
+}
+bool V3WorldSession::finish_scout_recovery(Callable current){
+    if(!state_||!state_->hydraulics||!current.is_valid())return false;
+    ScoutCallbacks cb{Callable{},current,Callable{},state_->core->revision(),{}};
+    return state_->hydraulics->finish_availability_recovery(state_->core->revision(),cb.generation());
+}
+void V3WorldSession::abort_scout_recovery(){
+    if(state_&&state_->hydraulics)state_->hydraulics->abort_availability_recovery();
+}
+int64_t V3WorldSession::recertify_scout_domain(int64_t owner,Callable capture,Callable current,int64_t limit){
+    using namespace sandbox::clean_hydraulics;
+    if(!state_||!state_->hydraulics||owner<=0||limit<1||limit>256||!capture.is_valid()||!current.is_valid())return int64_t(DependencyState::Stale);
+    ScoutCallbacks cb{capture,current,Callable{},state_->core->revision(),{}};
+    auto& h=*state_->hydraulics;
+    if(h.revision()!=state_->core->revision())return int64_t(DependencyState::Stale);
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    return int64_t(h.recertify_domain(uint64_t(owner),[&](const auto& root){return cb.read(root);},[&]{return cb.generation();},size_t(limit)));
+}
+int64_t V3WorldSession::restore_scout_intent(int64_t intent,int64_t mouth,Callable capture,Callable current,Callable retain){
+    using namespace sandbox::clean_hydraulics;
+    if(!state_||!state_->hydraulics||intent<0||mouth<0||!capture.is_valid()||!current.is_valid()||!retain.is_valid())return int64_t(ScoutSubmit::Invalid);
+    ScoutCallbacks cb{capture,current,retain,state_->core->revision(),{}};
+    auto& h=*state_->hydraulics;
+    if(h.revision()!=state_->core->revision())return int64_t(ScoutSubmit::Invalid);
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    return int64_t(h.restore_owned_intent(size_t(intent),size_t(mouth),[&](const auto& root){return cb.read(root);},[&]{return cb.generation();},[&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},[&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
 }
 bool V3WorldSession::observe_scout_session(int64_t generation){
     if(!state_||!state_->store.is_open()||!state_->bound_world||generation<0)return false;
