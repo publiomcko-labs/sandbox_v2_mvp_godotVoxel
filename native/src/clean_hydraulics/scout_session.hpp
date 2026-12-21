@@ -88,6 +88,14 @@ public:
         if(status==ScoutSubmit::Accepted)intents_.erase(intents_.begin()+intent);
         return status;
     }
+    template<class Capture,class Current,class Retain,class Fluid>
+    ScoutSubmit restore_owned_intent(std::size_t intent,std::size_t mouth,Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
+        if(!domain_visible()||intent>=intents_.size()||current()!=generation_)return ScoutSubmit::Invalid;
+        const auto status=scout_->restore_owned(intents_[intent],mouth,capture,current,retain,fluid);
+        if(current()!=generation_){observe(revision_,current());return ScoutSubmit::Invalid;}
+        if(status==ScoutSubmit::Accepted)intents_.erase(intents_.begin()+intent);
+        return status;
+    }
     std::uint64_t allocate_domain(){
         if(closing_||transitioning_||!generation_||next_domain_==std::numeric_limits<std::uint64_t>::max())return 0;
         return next_domain_++;
