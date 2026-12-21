@@ -1,3 +1,7 @@
+## Block B CLOSED — scoped functional and temporal qualification
+
+Owner-reported b4_real_20261221_142309_669 at 95c2be84: final reserve full contact path B1/B2/B3/B4/B5/B7/B_BUDGET PASS, destination_id=0 kind=0 authorized=false, peak 1907us, 0 overruns across 8076 frames, clean close with zero backlog/events. Combined with b_impact_20261221_141711_610 (active invalidation, peak 1747us, zero overruns) and historical B6, B1-B7 and scheduler impact gates are closed. Preserve A/B evidence. No hard real-time guarantee, resolved destination or transport authority; owner-reported logs not independently authenticated. Next: Block C R5.4–R5.5 events and shared budget, freeze its acceptance matrix before implementation; do not repeat unaffected A/B tests or advance D prematurely.
+
 ## B impact recovery R1 PASS
 
 Owner-reported b_impact_20261221_141711_610 at a6bd5575: B_BATCH peak 13, B6_ACTIVE revision 0->1 and unchanged 2000000mL stock/ledger version 2, B7 PASS, shared peak 1747us, zero overruns across 5979 frames, clean close PASS. Preserve all results. Remaining narrow qualification: B4 terminal completion under final 300us reserve, with E9 timing enabled through full contact path. No hard real-time guarantee or independent authentication. Do not repeat B6 or other unaffected tests. C remains gated on this final focal.
