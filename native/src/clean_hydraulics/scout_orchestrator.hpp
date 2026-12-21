@@ -20,6 +20,7 @@ class ScoutOrchestrator {
     std::unique_ptr<ScoutJob> job_;
     std::unique_ptr<ScoutJob> completed_;
     bool validating_=false;
+    bool continuity_=true;
     std::unique_ptr<ScoutGeoLease> lease_,scan_lease_;
     bool closing_=false,owned_scan_call_=false;
     ScoutBudget* budget_=nullptr;
@@ -91,6 +92,11 @@ public:
         generation_=generation;epoch_=epoch;
         return revision==revision_&&epoch!=0;
     }
+    // Session policy may only change before any scan, admission or retained work.
+    bool configure_continuity(bool enabled){
+        if(closing_||scan_||scan_lease_||job_||completed_||lease_||queue_.size()||retry_->size())return false;
+        continuity_=enabled;return true;
+    }
     std::size_t mouth_count() const {return scan_?scan_->size():0;}
     bool begin_mouth_scan(std::uint64_t source,Envelope envelope){
         if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_||scan_lease_||closing_)return false;
@@ -149,7 +155,7 @@ public:
             const auto request=queue_.activate();
             if(!request){release_active();return false;}
             release_pending(*request);
-            try{job_=std::make_unique<ScoutJob>(*request);}
+            try{job_=std::make_unique<ScoutJob>(*request,false,continuity_);}
             catch(...){queue_.finish(*request);release_active();throw;}
         }
         if(validating_){
