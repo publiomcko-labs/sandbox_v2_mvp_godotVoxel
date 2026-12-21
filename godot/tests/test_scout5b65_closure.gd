@@ -203,7 +203,7 @@ func _run() -> void:
     ok = _check(resumed, "R_RESUME") and ok
     # Invalidate the restored active job through the real terrain edit event.
     var revision_before: int = runtime.last_revision
-    var edit := runtime.submit_brush(origin, true, 1.0) if resumed else ""
+    var edit: String = runtime.submit_brush(origin, true, 1.0) if resumed else ""
     ok = _check(edit == "accepted" and runtime.last_revision == revision_before + 1, "I_EDIT") and ok
     deadline = Time.get_ticks_msec() + 30000
     while (not runtime.geo7_observer_diagnostics().get("dom_idle", false) or runtime.geo7_session_diagnostics().get("owner", 0) != 0) and Time.get_ticks_msec() < deadline:
