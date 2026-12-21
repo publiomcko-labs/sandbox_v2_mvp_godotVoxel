@@ -1,3 +1,7 @@
+## 5B6.4 actual SDF unload diagnostic: R_RESUME FAIL
+
+Owner evidence 5b6_recovery_sdf_20261221_163814_810 at b1c1144b. Real unload at generation 6841 phase 2, reload with identical SDF bytes at generation 8021, revision 0 throughout. R3/R_BYTES/R4/P5 PASS, R_RESUME FAIL: phase 0 owner 0 scan_ready false after reload. Peak 1733us zero overruns, clean close. Exact cancellation branch not yet identified; inspect global event policy, lease rebind and recertification UNKNOWN paths before modifying runtime. Preserve stock and revision fail-closed contracts; do not treat global event as local without evidence. Owner log not independently authenticated.
+
 ## 5B6.4 real edit during recovery PASS
 
 Owner evidence 5b6_recovery_edit_20261221_163353_402 at 6a8ccba6, reused Native DLL. R_EDIT_MATRIX PASS first run. Real accepted edit during phase 6, generation 3721, owner 5, scan pending; revision 0 -> 1. Automatic cancellation without explicit cancel, intents cleared, stale domain rejected, stocks unchanged, zero indexed roots/backlog/events, peak 1851us, 6078 active +197 idle frames, zero overruns, clean close. Remaining actual SDF unavailability/recovery and later-phase local retarget coverage; no transport authority. Owner log not independently authenticated.
