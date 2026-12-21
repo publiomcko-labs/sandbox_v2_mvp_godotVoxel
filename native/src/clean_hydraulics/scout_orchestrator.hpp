@@ -298,6 +298,8 @@ public:
         },limit);
     }
     std::size_t waiting()const{return retry_->size();}
+    std::size_t job_steps()const{return job_?job_->steps():0;}
+    std::size_t job_roots()const{return job_?job_->roots():0;}
     bool active()const{return bool(job_);}
     bool result_ready()const{return bool(completed_);}
     void end_mouth_scan(){scan_.reset();if(scan_lease_){scan_lease_->retire();return;}if(scan_reserved_){budget_->release(active_reservation_+1);scan_reserved_=false;}}
