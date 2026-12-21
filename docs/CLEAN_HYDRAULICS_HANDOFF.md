@@ -1,3 +1,7 @@
+## 5B6.1 PASS — receiver core prerequisite
+
+Owner-reported MSVC SCOUT5B6_RECEIVER PASS, evidence 5b6_receiver_20261221_150113_449, candidate 014c40bb. Two distinct domains, unknown empty receiver, positive same-material receiver candidate, stock conservation and revision invalidation passed. Synthetic point-level receiver proof only; no real trajectory or transport authority. Next 5B6.2: bounded multi-domain runtime publication, distinct dependency ownership, atomic visibility, source-specific admission, shared budget, fail-closed invalidation and complete drain. Preserve single-domain API compatibility and A–D evidence. Freeze acceptance matrix before runtime changes. Evidence not independently authenticated.
+
 ## 5B6 continuation — positive receiver prerequisite
 
 A/B/C/D evidence retained. Real runtime currently admits only one live DOM request; native session supports multiple publications. First focal test_scout5b6_receiver.cpp verifies two domains, unknown empty receiver, positive same-material receiver candidate, conserved stocks and revision invalidation. This is synthetic core prerequisite, not a real trajectory or closed reservoir proof. Next implement bounded multi-domain runtime publication/leases and real positive trajectory fixture, then retry/availability and affected regressions; 5C performance and 6 final remain pending. No LINKS or transport. Run scripts/scout5b6-receiver.ps1 in MSVC developer shell. Not executed remotely.
