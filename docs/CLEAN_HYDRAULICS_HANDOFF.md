@@ -1,3 +1,10 @@
+
+## R5 Block A — preliminary real producer acceptance (2026-12-21)
+
+Owner-reported evidence: `worlds/scout_certifications/block_a_20261221_090810_433`, source candidate `545dfe52`. Correct launch: sibling godot_geo7/godot/bin/godot.windows.editor.x86_64.exe, gl_compatibility, reused successful Native DLL. A1–A7 implemented matrix PASS candidate; clean close PASS, backlog/events zero. Generation 3433, revision 0, domain 1, 2 leaves, 2 reads, 2000000 mL, boundary=true, mixed=false. A3–A5 stock receipts and unchanged balance checks passed. A6 explicit cancellation only; A7 drain passed. Recovery budget 2/2 used for fixture/launch. No hydraulic runtime regression demonstrated. Evidence is owner-reported, not independently authenticated.
+
+Do not repeat passed matrix or build without affected source changes. Block A remains open against frozen criteria: independently compare published capacity with producer capacity, verify no token visibility before Ready, exercise real terrain revision/generation invalidation with conserved stock and rejected stale admission. Boundary=true is not proof of a closed reservoir. Plan a bounded complementary certification before B; no scout cycle or transport authorization yet.
+
 ## R5 — protocolo operacional congelado
 
 A: produtores GEO7 real, DOM incremental e LEDGER: publicação válida, capacidade, identidade, fluidos pinned, admissão idempotente, rejeição de desconhecido/obsoleto. B: ciclo scout real, boca, lançamento, destino, invalidação, drain, massa invariável. C (R5.4–5.5): eventos, orçamento compartilhado, progresso sem starvation, ausência de polling ocioso, cancelamento e fechamento. D (R5.6): fechamento integrado positivo/negativo/concorrente e regressões afetadas.
