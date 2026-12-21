@@ -246,9 +246,8 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
         _session_scan_ready = false
         _session_job_pending = false
     if _session_retiring:
-        if not closing:
-            session.observe_scout_session(0)
         var retired := session.drain_scout_session(geo7_unregister_owned_dependency, 1, closing)
+        _c_cleanup_ops += 1
         if retired.get("ready", false):
             _session_scan_owner = 0
             _session_job_owner = 0
@@ -385,6 +384,8 @@ func geo7_observation_generation() -> int:
     return _geo7_invalidation.capture_generation() if _geo7_enabled else 0
 
 var _c_cursor := 0
+var _c_budget_faults := 0
+var _c_peak_charged := 0
 var _c_lease_ops := 0
 var _c_dom_ops := 0
 var _c_observer_ops := 0
@@ -393,8 +394,14 @@ var _c_session_dispatches := 0
 var _c_session_ops := 0
 var _c_cleanup_ops := 0
 
+func _c_charge(used: int) -> int:
+    if used < 0:
+        _c_budget_faults += 1
+        return 0
+    return used
+
 func geo7_c_diagnostics() -> Dictionary:
-    return {"events": _c_events, "session_dispatches": _c_session_dispatches, "session_ops": _c_session_ops, "cleanup_ops": _c_cleanup_ops, "lease_ops": _c_lease_ops, "dom_ops": _c_dom_ops, "observer_ops": _c_observer_ops}
+    return {"events": _c_events, "session_dispatches": _c_session_dispatches, "session_ops": _c_session_ops, "cleanup_ops": _c_cleanup_ops, "lease_ops": _c_lease_ops, "dom_ops": _c_dom_ops, "observer_ops": _c_observer_ops, "budget_faults": _c_budget_faults, "peak_charged": _c_peak_charged}
 
 func _geo7_hydraulic_event() -> void:
     if not _scout_publication_enabled or not (_scout_publication_live or _scout_publication_pending):
@@ -646,7 +653,7 @@ func _process(_delta: float) -> void:
         match slot:
             0:
                 if _geo7_enabled and not _dom_dependency_lease.idle() and not geo7_dom_dependencies_ready():
-                    _c_lease_ops += maxi(0, _geometry_frame_budget.advance(_dom_dependency_lease.advance, 256))
+                    _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_dom_dependency_lease.advance, 256))
             1:
                 if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
                     _c_dom_ops += maxi(0, _geometry_frame_budget.advance(_geo7_dom_worker, 256))
@@ -658,6 +665,7 @@ func _process(_delta: float) -> void:
                     _c_session_dispatches += 1
                     _c_session_ops += maxi(0, _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
     _c_cursor = (_c_cursor + 1) % 4
+    _c_peak_charged = maxi(_c_peak_charged, 4096 - _geometry_frame_budget.remaining_ops())
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
         var e9_us := Time.get_ticks_usec() - e9_started
