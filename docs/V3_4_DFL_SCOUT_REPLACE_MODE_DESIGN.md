@@ -1,0 +1,133 @@
+# V3.4 DFL — Modo substituição: bacias + links por taxa + fita cosmética
+
+Status: `PROPOSED / NOT_AUTHORIZED` · `HOLD_HUMAN_FLOW_REVIEW` · aceite humano `NOT_ISSUED`
+Branch: `exp/v3-scout-transfer-links` (única onde isto pode ser implementado)
+Autor: Claude (sessão de 2026-12-17..21). Só desenho; nenhum código de substituição existe.
+
+## 0. Decisões já tomadas pelo usuário
+
+1. O fluido antigo (RPL: parcelas, relay, turnos de dono) **não é fonte da verdade** — tem problemas de nível, busca de boca, saída de boca e erros de exploração.
+2. O **repasse (relay) do RPL não entra no link**; o link usa física de vertedouro.
+3. Na branch experimental é permitido **remover** a feature antiga para colocar a nova (2026-12-21). Este desenho respeita isso, mas remove só no fim, depois de A/B (seção 8).
+4. Godot simultâneo na runner é permitido nos workflows `scout2-*`.
+
+## 1. Objetivo e não-objetivos
+
+Objetivo: água parada vive em **bacias** (litros inteiros); transbordo e vazão são **transferências por taxa** entre bacias por **links**, achados uma única vez por um **scout** de custo limitado; o que o jogador vê em movimento é uma **fita** puramente visual.
+
+Não-objetivos desta fase: dinâmica de ondas/turbulência, pressão entre vasos além de vasos comunicantes, lava/outros fluidos (mesmo mecanismo depois), multiplayer, otimização de GPU da fita.
+
+## 2. Papéis (como acordado)
+
+| Papel | Dono do estado | Já existe? |
+|---|---|---|
+| Bacia | litros, `excess`, curva de capacidade, nível | `Basin` em `scout_link.hpp` (testado) |
+| Link | taxa `Q = lei_da_boca(h)`, fila de trânsito em litros inteiros, ledger | `Link/Graph` (testado, 3 fixtures sintéticas + rev7 + rev37 em sombra) |
+| Scout | achar receptor/sink/pit uma vez; invalidar por edição | `Scout` + adaptador SDF real (`scout_terrain_adapter.hpp`) |
+| Fita | só visual, sem estado de jogo | **não existe** |
+| Certificador de poço novo | curva de capacidade + bocas de um poço recém-achado | **não existe** (hoje só o RPL faz) |
+| Fonte de água | injeta litros (editor, fonte, chuva) | **não existe** fora do RPL |
+
+## 3. O que o código atual já prova (sombra, runner real)
+
+- Ledger `injetado = bacias + trânsito + sinks` exato em todas as amostras (rev7, rev21, rev36, rev37, extrapolação de 300 s).
+- Regime estacionário correto (saída = entrada; carga = `(Q/(1000·cw·W))^(2/3)`) em 1 e 3 bacias analíticas, rev7 (2 bacias) e rev37 (3 bacias, 2 cabeceiras), com sink terminal.
+- Custo: probe ≈ 8–15 ms por boca na primeira vez; passo do gêmeo ≤ 8,5 ms; 0 respostas UNKNOWN nas fixtures.
+- Defeitos achados e corrigidos: link `Unresolved` nunca refeito (agora `retry_unresolved`), receptor sem saída enche sem limite (precisa de saída/extensão/sink), teto de canal placeholder falseava a taxa (opcional, desligado no gêmeo).
+- Fatos do RPL que orientam o desenho: ~94–97% do transporte do RPL era **relay** (deslocamento), a emissão autônoma era só 10–25 L/s por boca; velocidade média das parcelas 2,6–4,0 m/s; tempo de trânsito de referência ≈ 3,8 s (o scout com atrito padrão dá 8–22 s: **atrito de deslize não calibrado**, ver 9).
+
+## 4. Arquitetura alvo
+
+```
+ Fontes (edição/jarra/chuva)         Terreno (SdfAuthority, revisão, halo)
+          │ litros                              │ SDF, block_key
+          ▼                                     ▼
+   ┌─────────────┐   scout 1x    ┌────────────────────────────┐
+   │ BasinStore  │◄─────────────►│ LinkGraph (scout_link.hpp) │
+   │ litros/excess│  taxa+fila    │  mouths, links, sinks      │
+   └──────┬──────┘               └───────────┬────────────────┘
+          │ nível                             │ polilinha + vazão
+          ▼                                   ▼
+   Superfície da bacia (render)         Fita (render, sem estado)
+```
+
+Módulos novos (todos puros C++ em `native/src/fluids/`, sem Godot): `scout_world.hpp` (BasinStore + LinkGraph + fontes + persistência), `scout_certifier.hpp` (poço → curva + bocas), `scout_ribbon.hpp` (amostragem da fita). Ponte Godot: `V3WorldSession::scout_step/scout_snapshot/scout_edit/...` em arquivo separado (`v3_scout_session.cpp`) para não inchar `v3_world_session.cpp`.
+
+## 5. Laço por tick (orçamento)
+
+1. `on_terrain_edit(block_keys)` → invalida links cujos blocos de caminho foram tocados; poços tocados são re-certificados (seção 6).
+2. `inject(fonte → bacia)` com litros inteiros e resto fracionário guardado.
+3. `Graph::step(dt)`: `retry_unresolved` → `schedule` (novos scouts p/ bocas com carga>0) → `run_scouts` (orçamento fixo de passos por tick, ex. 512) → `transfer` → `deliver`.
+4. Publica `scout_snapshot` (bacias: nível, litros, excesso; links: id, estado, polilinha, vazão instantânea, litros em trânsito).
+
+Custo esperado: O(bocas ativas) por tick, sem busca contínua; SDF só em scouts novos. Limite duro de scouts por tick; UNKNOWN pausa o scout sem débito.
+
+## 6. Pontos difíceis (onde o desenho precisa de decisão)
+
+### 6.1 Certificador de poço (maior peça nova)
+Hoje `Certified{basin, mouths}` vem de uma fábrica injetada; no jogo real não há fábrica sem o RPL. Precisa: dado um ponto de pouso, achar o poço (flood-fill vertical no SDF), construir curva `{altura, litros}`, achar a(s) boca(s) = pontos mais baixos da borda, largura, e a caixa de domínio. **Fase inicial:** reaproveitar o código de certificado do RPL (`rpl3_adaptive_certificate.hpp`, `g20_reservoir_certificate.hpp`) como biblioteca atrás de uma interface `PitCertifier`; **fase final:** reescrever mais simples. Critério: mesma curva (±1 %) que o RPL nas fixtures rev7/rev37.
+
+### 6.2 Edições de terreno e conservação
+- Escavar abaixo da superfície: capacidade aumenta; litros ficam, nível cai (ok).
+- Aterrar/colocar sólido dentro de água: o volume deslocado precisa ir para algum lado. Proposta: sai como `excess` da própria bacia (sobe o nível) e, se passar da soleira, vaza pelo link normal. Nunca destruir litros sem registro no ledger (`displaced → excess`).
+- Furar a parede de uma bacia (nova boca mais baixa): re-certificar; os litros acima da nova soleira viram `excess` e escoam pelo link novo.
+- Unir duas bacias (nível igual): `merge_candidate` já existe no grafo; falta o merge de verdade (curvas somadas).
+
+### 6.3 Receptor cheio sem saída
+Enche e vai para `excess` sem limite (visto na etapa 4b). Regra proposta: um receptor cheio **estende** (re-certifica com o novo nível: a "extensão agendada" que você descreveu) e, quando o nível chega à soleira da própria boca, ganha link novo. Sink só em borda do mundo/mar. Precisa de teste em 3+ bacias reais.
+
+### 6.4 Atrito/tempo de trânsito
+Scout com atrito padrão dá 8–22 s contra ≈3,8 s do RPL, e nenhum atrito único serve nas duas fixtures. Como o RPL não é verdade, a calibração será **por critério visual/humano**: o tempo de trânsito afeta só atraso da água, não a vazão em regime. Decisão humana (seção 10).
+
+### 6.5 Muitas bocas por bacia
+rev37 tem 4 bocas numa bacia (bocas `g:1`, `g:2` e duas `overflow`). Vasos comunicantes funcionam (nivelam em ≈ receptor). Regra de agrupamento de bocas na mesma soleira fica para a implementação.
+
+## 7. Fita (cosmética)
+
+- Entrada: polilinha do link (já guardada em `Link::path.polyline`), vazão instantânea Q, estado.
+- Saída: geometria/partículas puramente visuais; **nenhum litro, nenhuma colisão, nenhum efeito sobre o ledger**.
+- Largura ∝ `sqrt(Q)`; velocidade ao longo do caminho = comprimento/`transit_s`; some quando `Q=0` e a fila esvazia (`Draining`).
+- LOD: só links dentro do halo da câmera; teto de partículas por link; fita nunca consulta o SDF (usa a polilinha).
+- Desligável (`SCOUT_RIBBON=0`) sem alterar a simulação.
+
+## 8. Plano em fases (cada uma termina com teste e uma run na runner)
+
+| Fase | Entrega | Prova |
+|---|---|---|
+| R0 | `SCOUT_SUBSTITUTE=1` (padrão desligado) + `scout_snapshot` na sessão; RPL continua rodando | sombra idêntica à atual |
+| R1 | Em modo substituição o RPL **não emite parcelas** nas bocas resolvidas; litros transferem só pelos links; bacias ainda vêm do RPL | ledger exato; rev7/rev37 com nível estacionário; custo/tick menor que o RPL |
+| R2 | Fontes de água próprias (sem `received_litres` do RPL) | entrada nula quando fonte para; sem drift |
+| R3 | `PitCertifier` próprio (ou RPL como biblioteca) + extensão de receptor cheio | curvas ±1 % vs RPL; cadeia de 3+ bacias real |
+| R4 | Edições: escavar, aterrar, furar parede, merge | testes de conservação por edição; fixtures de edição rev36/rev37 |
+| R5 | Fita (render) + painel de diagnóstico | revisão humana no jogo |
+| R6 | **Remoção** de parcelas/relay/owner turns/absorvedores do RPL, atrás de revisão humana | build limpo; testes antigos que dependem do RPL removidos ou migrados |
+
+Regra: nada de R6 sem aceite humano; R0–R5 mantêm o caminho antigo atrás do flag para A/B. Portões `G21_HUMAN_*` não são relaxados; testes que dependem do RPL antigo (ex.: `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` na rev37) passam a ter critério próprio de substituição **definido por decisão humana**, não por mim.
+
+## 9. Invariantes e testes obrigatórios
+
+1. Ledger: `injetado = em_bacias + em_trânsito + em_sinks` a cada tick (já testado).
+2. Litros inteiros; nenhum litro criado/destruído por edição sem entrada no ledger.
+3. Determinismo: mesma sequência de edições + fontes ⇒ mesmo estado (hoje o scout é determinístico; a ordem de links usa `std::map`).
+4. Regime estacionário analítico (1, 3 bacias; já testado) e em fixtures reais.
+5. Edição: invalidação só dos links cujos blocos mudaram; nenhum link órfão com litros.
+6. Persistência: salvar `{bacias, excess, fila de trânsito, fontes}`; links recalculáveis (scout) ao carregar; round-trip exato.
+7. UNKNOWN: pausa sem débito; retoma ao carregar o chunk.
+8. Orçamento: passos de scout por tick limitados; teste de pior caso (muitas bocas ao mesmo tempo).
+
+## 10. Decisões que precisam do humano
+
+1. **Escopo de R1:** manter bacias do RPL como ponte (rápido, menos risco) ou ir direto ao certificador próprio?
+2. **Critério de aceite substituto** dos portões `G21_HUMAN_*` (o atual mede progresso causal do RPL antigo).
+3. **Tempo de trânsito visual:** o alvo (≈4 s do RPL, ou mais lento/rápido) e se a fita deve ter velocidade independente do trânsito.
+4. **Aterrar dentro d'água:** deslocamento vira `excess` (proposto) ou empurra água para a bacia vizinha?
+5. **Extensão de receptor cheio:** automática (proposto) ou só com limite máximo de nível?
+6. **Remoção (R6):** apagar o RPL do repositório ou deixar em pasta `legacy/` fora do build?
+
+## 11. Riscos
+
+- O certificador de poço pode ser tão complexo quanto o RPL de certificado (mitigação: R1 reutiliza o do RPL).
+- Atrito/trânsito sem referência confiável (mitigação: decisão visual humana).
+- Várias bocas por soleira e merge de bacias não provados em terreno real.
+- A rev37 muda de topologia entre execuções; comparações só por invariantes, não por ids.
+- Teste automático só cobre sombra; a aceitação final é humana, no jogo.
