@@ -177,6 +177,12 @@ func geo7_session_admit_stock_result(command: int, material: int, volume: int) -
         return 1
     return session.admit_scout_stock(command, int(_geo7_dom_result.get("domain", 0)), material, volume, geo7_observation_generation())
 
+var _session_scan_result: Dictionary = {}
+var _session_last_observation: Dictionary = {}
+
+func geo7_session_diagnostics() -> Dictionary:
+    return {"scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
+
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
         return false
@@ -185,6 +191,8 @@ func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     _session_scan_owner = _dom_next_owner
     _session_job_owner = _dom_next_owner + 1
     _dom_next_owner += 2
+    _session_scan_result.clear()
+    _session_last_observation.clear()
     _session_scan_pending = true
     return true
 
@@ -215,6 +223,7 @@ func _geo7_session_worker(ops: int, us: int) -> int:
         return 1
     if _session_scan_pending:
         var result := session.step_scout_scan(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, 1)
+        _session_scan_result = result
         var state := int(result.get("status", -1))
         _session_scan_pending = state == 0
         _session_scan_ready = state == 1
@@ -224,6 +233,8 @@ func _geo7_session_worker(ops: int, us: int) -> int:
         return 1
     if _session_job_pending:
         _session_scout_result = session.step_scout_job(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, _session_job_owner)
+        if _session_scout_result.get("status") == "OBSERVED":
+            _session_last_observation = _session_scout_result.duplicate(true)
         if _session_scout_result.get("cleanup", false):
             session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
         _session_job_pending = bool(_session_scout_result.get("active", false)) or int(_session_scout_result.get("pending", 0)) > 0 or bool(_session_scout_result.get("cleanup", false))
