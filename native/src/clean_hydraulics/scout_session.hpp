@@ -51,7 +51,7 @@ public:
     // and drain old owned leases. Ordinary observe remains destructive.
     bool begin_availability_recovery(std::uint64_t revision,std::uint64_t generation){
         if(closing_||transitioning_||recovering_||revision!=revision_||!generation||generation<=generation_)return false;
-        intents_=scout_->recovery_intents();
+        if(intents_.empty())intents_=scout_->recovery_intents();
         recovering_=true;transitioning_=true;recovery_generation_=generation;
         staged_id_=0;export_.reset();export_probe_.reset();
         dom_->suspend_all(revision_);
