@@ -298,6 +298,11 @@ public:
         },limit);
     }
     std::size_t waiting()const{return retry_->size();}
+    std::size_t job_geometry_ops()const{return job_?job_->geometry_ops():0;}
+    std::size_t job_contact_ops()const{return job_?job_->contact_ops():0;}
+    std::size_t job_arbitration_ops()const{return job_?job_->arbitration_ops():0;}
+    std::size_t job_revalidation_ops()const{return job_?job_->revalidation_ops():0;}
+    bool job_validating()const{return validating_;}
     std::size_t job_steps()const{return job_?job_->steps():0;}
     std::size_t job_roots()const{return job_?job_->roots():0;}
     bool active()const{return bool(job_);}
