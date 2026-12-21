@@ -91,6 +91,7 @@ public:
         generation_=generation;epoch_=epoch;
         return revision==revision_&&epoch!=0;
     }
+    std::size_t mouth_count() const {return scan_?scan_->size():0;}
     bool begin_mouth_scan(std::uint64_t source,Envelope envelope){
         if(!epoch_||snapshot_.sync(revision_)!=epoch_||scan_||scan_lease_||closing_)return false;
         const auto token=dom_.token(source);
