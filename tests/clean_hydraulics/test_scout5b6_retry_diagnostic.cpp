@@ -23,8 +23,10 @@ int main(){
     CHECK(scout.observe(7,3));
     CHECK(scout.begin_mouth_scan(source,Envelope{{-1,1,-1},{1,3,1}}));
     BoundaryState scan=BoundaryState::Pending;
-    for(int i=0;i<10000&&scan==BoundaryState::Pending;++i)scan=scout.advance_scan(get,1);
+    for(int i=0;i<10000&&scan==BoundaryState::Pending;++i){session.budget().begin_frame(ScoutBudget::Clock::now());scan=scout.advance_scan(get,1);}
+    std::cout<<"scan_status="<<int(scan)<<" mouths="<<scout.mouth_count()<<std::endl;
     CHECK(scan==BoundaryState::Complete);
+    session.budget().begin_frame(ScoutBudget::Clock::now());
     std::size_t index=0;
     for(;index<scout.mouth_count();++index)
         if(scout.submit(index,5,1,{},get,fluid)==ScoutSubmit::Accepted)break;
@@ -33,11 +35,13 @@ int main(){
     auto unknown=[&](const DependencyRoot&){++reads;return FieldCell{};};
     auto current=[](){return std::uint64_t(3);};
     const std::vector<ScoutSinkDeclaration> sinks;
-    for(int i=0;i<1000&&scout.pending();++i)scout.advance(unknown,sinks,7,current);
+    for(int i=0;i<1000&&(scout.pending()||scout.active());++i){session.budget().begin_frame(ScoutBudget::Clock::now());scout.advance(unknown,sinks,7,current);}
+    std::cout<<"waiting="<<scout.waiting()<<" active="<<scout.active()<<" pending="<<scout.pending()<<std::endl;
     CHECK(scout.waiting()==1&&!scout.result_ready()&&!scout.active());
     const auto before=reads;
     for(int i=0;i<120;++i)CHECK(!scout.advance(unknown,sinks,7,current));
     CHECK(reads==before);
+    session.budget().begin_frame(ScoutBudget::Clock::now());
     CHECK(!scout.wake(index,5,1,{},get,fluid));
     std::cout<<"R1_R2_R3_SAME_EPOCH PASS reads="<<reads<<std::endl;
     CHECK(session.observe(7,4));
