@@ -1,3 +1,7 @@
+## 5B6.4 prolonged UNKNOWN R1 functional PASS, timing FAIL
+
+Owner evidence 5b6_recovery_unknown_20261221_170348_773 at 27538a4c. Explicit UNKNOWN generation 10249, phase 1, stable idle window session ops 5766 -> 5766, R_WAIT PASS; R_BYTES/R_RESUME/R4 PASS. Revision 0, zero roots/backlog/events, clean close. P5 FAIL peak 2919us, four overruns, 12087 active +195 idle frames. Need original unfiltered R_BUDGET_OVERRUN lines before causal attribution; console summary omits them. Preserve functional approvals; no blind timing retries. Owner log not independently authenticated.
+
 ## 5B6.4 prolonged UNKNOWN focal FAIL
 
 Owner evidence 5b6_recovery_unknown_20261221_165606_203 at 8493a2a9. R_WAIT FAIL: fixture started 120-frame idle window at generation 6841 while streaming continued to 10249; session ops 5728 -> 5764. Does not isolate same-generation polling or prove UNKNOWN branch. R_RESUME/R_BYTES/R4 PASS, revision 0, clean close, zero roots. P5 FAIL peak 2386us one overrun, 11916 active +194 idle frames. Next focal: require explicit UNKNOWN wait marker and stable acknowledged generation before measuring idle, retain strict 2000us criterion and instrument budget overrun attribution. Do not relax criteria or repeat unrelated approvals. Owner log not independently authenticated.
