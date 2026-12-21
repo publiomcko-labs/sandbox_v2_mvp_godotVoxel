@@ -32,6 +32,7 @@ public:
         if(!valid()||!mouths_||!mouths_->result())return 0;
         return mouths_->result()->size();
     }
+    std::uint64_t source()const{return source_;}
     bool matches_anchor(std::size_t index,const ScoutMouthIdentity::Anchor& anchor)const{
         if(index>=size())return false;
         const auto& mouth=(*mouths_->result())[index];
