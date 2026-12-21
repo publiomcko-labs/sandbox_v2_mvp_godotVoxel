@@ -192,6 +192,7 @@ func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     _session_job_owner = _dom_next_owner + 1
     _dom_next_owner += 2
     _session_scan_result.clear()
+    _session_scout_result.clear()
     _session_last_observation.clear()
     _session_scan_pending = true
     return true
@@ -236,7 +237,7 @@ func _geo7_session_budgeted_worker(ops: int, us: int) -> int:
             break
     return used
 
-func _geo7_session_worker(ops: int, us: int, defer_cleanup: bool = false) -> int:
+func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> int:
     if ops <= 0 or us <= 0 or _session_scan_owner == 0:
         return 0
     if not _scout_publication_live or closing:
@@ -264,11 +265,18 @@ func _geo7_session_worker(ops: int, us: int, defer_cleanup: bool = false) -> int
             _session_retiring = true
         return 1
     if _session_job_pending:
+        if _session_scout_result.get("cleanup", false):
+            var cleanup := session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
+            _c_cleanup_ops += 1
+            if cleanup.get("ready", false):
+                _session_scout_result["cleanup"] = false
+            else:
+                # Recheck native state on the next dispatch, not in this one.
+                _session_scout_result["cleanup"] = false
+            return 1
         _session_scout_result = session.step_scout_job(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, _session_job_owner)
         if _session_scout_result.get("status") == "OBSERVED":
             _session_last_observation = _session_scout_result.duplicate(true)
-        if _session_scout_result.get("cleanup", false) and not defer_cleanup:
-            session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
         _session_job_pending = bool(_session_scout_result.get("active", false)) or int(_session_scout_result.get("pending", 0)) > 0 or bool(_session_scout_result.get("cleanup", false))
         return 1
     return 0
@@ -379,11 +387,31 @@ func geo7_unregister_owned_dependency(owner: int, root: Vector3i) -> bool:
 func geo7_observation_generation() -> int:
     return _geo7_invalidation.capture_generation() if _geo7_enabled else 0
 
+var _c_events := 0
+var _c_session_dispatches := 0
+var _c_session_ops := 0
+var _c_cleanup_ops := 0
+
+func geo7_c_diagnostics() -> Dictionary:
+    return {"events": _c_events, "session_dispatches": _c_session_dispatches, "session_ops": _c_session_ops, "cleanup_ops": _c_cleanup_ops}
+
+func _geo7_hydraulic_event() -> void:
+    if not _scout_publication_enabled or not (_scout_publication_live or _scout_publication_pending):
+        return
+    _c_events += 1
+    # Fail closed immediately; dependency retirement remains cooperative.
+    geo7_cancel_dom_request()
+    _geo7_dom_result = {"status": "STALE", "authorized": false}
+
+func _geo7_hydraulic_edit(_bounds, _revision, _command) -> void:
+    _geo7_hydraulic_event()
+
 func _geo7_invalidate_root(root: Vector3i) -> bool:
     geometry_root_invalidated.emit(root)
     return true
 
 func _geo7_invalidate_global() -> bool:
+    _geo7_hydraulic_event()
     geometry_global_invalidated.emit()
     return true
 const GEOMETRY_DIAGNOSTICS := preload("res://scripts/hydraulics/geometry_diagnostics.gd")
@@ -545,6 +573,7 @@ func _ready() -> void:
         geometry_query.configure_geo7_gate(_geo7_invalidation)
 
     terrain_edited.connect(geometry_query.on_terrain_edited)
+    terrain_edited.connect(_geo7_hydraulic_edit)
 
     print("HYD_GEOMETRY_READY revision=", last_revision)
 
@@ -617,7 +646,8 @@ func _process(_delta: float) -> void:
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
     if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
-        _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32)
+        _c_session_dispatches += 1
+        _c_session_ops += maxi(0, _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
         var e9_us := Time.get_ticks_usec() - e9_started
