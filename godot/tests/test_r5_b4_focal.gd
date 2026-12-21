@@ -23,6 +23,7 @@ func _run() -> void:
     OS.set_environment("V3_WORLD_ID", "producers")
     OS.set_environment("HYD_GEO7", "1")
     OS.set_environment("HYD_SCOUT_SESSION", "1")
+    OS.set_environment("HYD_GEO7_E9", "1")
     var scene: PackedScene = load("res://scenes/v3_main.tscn")
     var runtime = scene.instantiate()
     root.add_child(runtime)
@@ -125,5 +126,7 @@ func _run() -> void:
         await process_frame
     var diag: Dictionary = runtime.geo7_observer_diagnostics()
     ok = _check(diag.get("dom_idle", false) and diag.get("indexed_roots") == 0 and runtime.geo7_session_diagnostics().get("owner", -1) == 0, "B7") and ok
+    print("R5_B budget=", diag)
+    ok = _check(int(diag.get("peak_us", 999999)) <= 2000 and int(diag.get("overruns", -1)) == 0 and int(diag.get("active_frames", 0)) > 0, "B_BUDGET") and ok
     print("R5_B4_FOCAL ", "PASS" if ok else "FAIL")
     runtime.request_close()
