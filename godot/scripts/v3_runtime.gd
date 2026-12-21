@@ -211,7 +211,10 @@ func _geo7_session_budgeted_worker(ops: int, us: int) -> int:
         return 0
     if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
         return _geo7_session_worker(1, us)
-    var deadline := Time.get_ticks_usec() + us
+    # Reserve a native-call tail in addition to the shared dispatch margin.
+    # A cooperative operation is indivisible; do not start one near expiry.
+    const NATIVE_TAIL_US := 300
+    var deadline := Time.get_ticks_usec() + maxi(0, us - NATIVE_TAIL_US)
     var used := 0
     while used < mini(ops, 32) and Time.get_ticks_usec() < deadline:
         if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
