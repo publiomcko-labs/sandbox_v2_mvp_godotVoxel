@@ -53,6 +53,9 @@ int main(){
     CHECK(session.recertify_domain(source,get,generation,1)==DependencyState::Ready);
     auto& fresh=session.scout();
     CHECK(fresh.observe(7,4));
+    std::array<std::uint8_t,16> bytes{};
+    for(std::size_t i=0;i<16;i+=2){bytes[i]=255;bytes[i+1]=127;}
+    auto capture=[&](const DependencyRoot& root){return ScoutGeoCapture{root,7,true,bytes,4};};
     std::set<DependencyRoot> roots;
     auto retain=[&](std::uint64_t owner,const DependencyRoot& root,std::uint64_t gen){return owner==42&&gen==4&&roots.insert(root).second;};
     auto release=[&](std::uint64_t owner,const DependencyRoot& root){return owner==42&&roots.erase(root)==1;};
@@ -60,16 +63,16 @@ int main(){
     scan=BoundaryState::Pending;
     for(int i=0;i<10000&&scan==BoundaryState::Pending;++i){
         session.budget().begin_frame(ScoutBudget::Clock::now());
-        scan=fresh.advance_owned_scan(get,generation,retain,1);
+        scan=fresh.advance_owned_scan(capture,generation,retain,1);
     }
     CHECK(scan==BoundaryState::Complete);
     session.budget().begin_frame(ScoutBudget::Clock::now());
-    CHECK(session.restore_owned_intent(0,(index+1)%fresh.mouth_count(),get,generation,retain,fluid)==ScoutSubmit::Invalid);
+    CHECK(session.restore_owned_intent(0,(index+1)%fresh.mouth_count(),capture,generation,retain,fluid)==ScoutSubmit::Invalid);
     CHECK(session.recovery_intent_count()==1);
     session.budget().begin_frame(ScoutBudget::Clock::now());
-    CHECK(session.restore_owned_intent(0,index,get,generation,retain,fluid)==ScoutSubmit::Accepted);
+    CHECK(session.restore_owned_intent(0,index,capture,generation,retain,fluid)==ScoutSubmit::Accepted);
     CHECK(session.recovery_intent_count()==0&&fresh.pending()==1);
-    CHECK(session.restore_owned_intent(0,index,get,generation,retain,fluid)==ScoutSubmit::Invalid);
+    CHECK(session.restore_owned_intent(0,index,capture,generation,retain,fluid)==ScoutSubmit::Invalid);
     CHECK(session.ledger().balance({5,source,LedgerOwner::Stock})==1000000);
     CHECK(!roots.empty());
     CHECK(!session.observe(8,5));
