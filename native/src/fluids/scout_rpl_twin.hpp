@@ -156,7 +156,6 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             tw.revision = revision;
             tw.last_sim_s = sim_s;
             tw.injected_total = 0;
-            tw.hist.clear();
         } else {
             rep.dt_s = sim_s - tw.last_sim_s;
             // Inject exactly the litres the RPL says each headwater received since last call.
@@ -169,7 +168,6 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     tw.injected_total += d;
                 }
                 tw.last_received[id] = now_r;
-                tw.hist[id].emplace_back(sim_s, now_r);
             }
             double left = rep.dt_s;
             while (left > 1e-9) {
@@ -178,6 +176,13 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 left -= h;
             }
             tw.last_sim_s = sim_s;
+        }
+        // Inflow history for every basin (kept across rebuilds; only a time reset clears it), so
+        // the offline extrapolation still has a rate when a rebuild happens right before it.
+        if (why == "first" || why == "time_back") tw.hist.clear();
+        for (const auto& id : tw.basin_ids) {
+            const auto r = sim.received_litres().find(id);
+            tw.hist[id].emplace_back(sim_s, r == sim.received_litres().end() ? 0.0 : static_cast<double>(r->second));
         }
         rep.sdf_queries = tw.graph->sdf_queries();
         rep.pending = tw.graph->pending_scouts();
