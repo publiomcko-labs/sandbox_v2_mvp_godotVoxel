@@ -1,3 +1,7 @@
+## 5B6.4 scoped closure PASS
+
+Owner evidence 5b6_recovery_unknown_20261221_171203_308 at 514ae0fb, reused Native DLL. R_UNKNOWN_MATRIX PASS. Explicit UNKNOWN generation 10249, session ops 5770 -> 5770 during stable idle window, R_WAIT/R_BYTES/R4/R_RESUME/P5 PASS. Peak 1855us, 12086 active +198 idle frames, zero overruns/indexed roots/backlog/events, revision 0, clean close. Buffered timing instrumentation and removal of synchronous retarget/UNKNOWN logs correlate with lower peak; exclusive causality not established. Prior functional approvals retained. 5B6.4 scoped matrix closed; next 5B6.5 integrated closure, then 5C and 6. No transport authority. Owner logs not independently authenticated; empirical timing is not hard realtime proof.
+
 ## 5B6.4 prolonged UNKNOWN R1 functional PASS, timing FAIL
 
 Owner evidence 5b6_recovery_unknown_20261221_170348_773 at 27538a4c. Explicit UNKNOWN generation 10249, phase 1, stable idle window session ops 5766 -> 5766, R_WAIT PASS; R_BYTES/R_RESUME/R4 PASS. Revision 0, zero roots/backlog/events, clean close. P5 FAIL peak 2919us, four overruns, 12087 active +195 idle frames. Need original unfiltered R_BUDGET_OVERRUN lines before causal attribution; console summary omits them. Preserve functional approvals; no blind timing retries. Owner log not independently authenticated.
