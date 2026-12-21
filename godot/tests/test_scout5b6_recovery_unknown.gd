@@ -150,15 +150,23 @@ func _run() -> void:
     ok = _check(unloaded and runtime.geometry_query.revision == old_revision, "R3") and ok
     # Keep the viewer away until recertification actually parks.
     var parked := false
+    var stable_generation := 0
+    var stable_frames := 0
     deadline = Time.get_ticks_msec() + 120000
     while unloaded and Time.get_ticks_msec() < deadline:
         await process_frame
         state = runtime.geo7_session_diagnostics()
-        if int(state.get("recovery_phase", 0)) == 1 and int(state.get("recovery_event", 0)) == runtime.geo7_observation_generation() and runtime.geo7_observation_generation() > 0:
-            parked = true
-            break
+        var g: int = runtime.geo7_observation_generation()
         if int(state.get("recovery_phase", 0)) == 0:
             break
+        if g > 0 and int(state.get("recovery_phase", 0)) == 1 and int(state.get("unknown_generation", 0)) == g:
+            stable_frames = stable_frames + 1 if stable_generation == g else 1
+            stable_generation = g
+            if stable_frames >= 120:
+                parked = true
+                break
+        else:
+            stable_frames = 0
     var parked_generation: int = runtime.geo7_observation_generation()
     var parked_ops: int = runtime.geo7_c_diagnostics().get("session_ops", -1)
     var idle_ok := parked
