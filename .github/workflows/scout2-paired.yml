@@ -33,7 +33,7 @@ jobs:
           $ErrorActionPreference='Stop'
           if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU runner required'}
           if($env:GITHUB_REF -ne 'refs/heads/exp/v3-scout-transfer-links'){throw 'Wrong branch'}
-          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Concurrent Godot process'}
+          if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count -gt 0){Write-Warning 'Concurrent Godot process present; allowed by user decision 2026-12-21'}
           $d=[IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
           if($d.AvailableFreeSpace -lt 8GB){throw 'Runner disk below 8GiB floor'}
           $venv=Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410'

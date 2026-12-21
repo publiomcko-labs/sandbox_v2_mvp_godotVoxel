@@ -7,7 +7,7 @@ $engine=Join-Path $root '.tools/godot.exe'
 $dll=Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
 if(!(Test-Path $engine) -or !(Test-Path $dll)){throw 'RPL2 runtime missing'}
 if((Get-Process -Id $PID).SessionId -eq 0){throw 'RPL2 real interactive GPU required'}
-if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){throw 'Concurrent Godot process'}
+if(@(Get-Process -Name 'godot*' -ErrorAction SilentlyContinue).Count){Write-Warning 'Concurrent Godot process present; allowed by user decision 2026-12-21'}
 $reportRoot='reports/generated/scout2-diag-rev37/'+$Mode+'-'+$Scale+'x/'
 $run=Join-Path $root ($reportRoot+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Force (Join-Path $run 'worlds')|Out-Null
