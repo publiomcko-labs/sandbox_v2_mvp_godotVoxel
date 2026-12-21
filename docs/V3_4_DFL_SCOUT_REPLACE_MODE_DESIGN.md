@@ -136,3 +136,7 @@ Regra: nada de R6 sem aceite humano; R0–R5 mantêm o caminho antigo atrás do 
 - Várias bocas por soleira e merge de bacias não provados em terreno real.
 - A rev37 muda de topologia entre execuções; comparações só por invariantes, não por ids.
 - Teste automático só cobre sombra; a aceitação final é humana, no jogo.
+
+### R0 verificação na runner (run 50865296258)
+
+Native compilou e o `scout_snapshot` rodou na rev7 (14 amostras) e na rev37 (7 amostras): `ok` em todas, `substitute_flag=false`, `shadow_only=true`, ledger exato, sem erros. Links trazem estado (0=Active), vazão instantânea (rev7: 350,9 L/s; rev37: 206,1 e 269,1 L/s), litros em trânsito, comprimento e polilinha (14–37 pontos). Extrapolação com sink continuou em regime estacionário (rev7 e rev37). rev7 PASS; rev37 mantém o portão conhecido, inalterado. R0 concluída; R1 não iniciada.
