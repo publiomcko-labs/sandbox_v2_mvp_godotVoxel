@@ -297,6 +297,24 @@ public:
             return token&&token->revision==revision&&token->generation==generation;
         },limit);
     }
+    struct RecoveryIntent {ScoutRequest request;ScoutMouthIdentity::Anchor anchor;};
+    std::vector<RecoveryIntent> recovery_intents()const{
+        std::vector<RecoveryIntent> result;
+        for(const auto& request:retry_->intents()){
+            const auto anchor=identity_.anchor(request.source,request.revision,request.generation,request.mouth);
+            if(anchor)result.push_back({request,*anchor});
+        }
+        return result;
+    }
+    template<class Provider,class Fluid>
+    ScoutSubmit restore_intent(const RecoveryIntent& intent,std::size_t index,Provider& get,Fluid&& fluid){
+        if(!scan_||intent.request.revision!=revision_||!scan_->matches_anchor(index,intent.anchor))return ScoutSubmit::Invalid;
+        const auto token=dom_.token(intent.request.source);
+        if(!token||token->generation==intent.request.generation)return ScoutSubmit::Invalid;
+        auto fresh=scan_->request(ledger_,index,intent.request.material,revision_,intent.request.speed,intent.request.params,get);
+        if(!fresh||fresh->source!=intent.request.source)return ScoutSubmit::Invalid;
+        return submit(index,intent.request.material,intent.request.speed,intent.request.params,get,fluid);
+    }
     std::size_t waiting()const{return retry_->size();}
     std::size_t job_geometry_ops()const{return job_?job_->geometry_ops():0;}
     std::size_t job_contact_ops()const{return job_?job_->contact_ops():0;}
