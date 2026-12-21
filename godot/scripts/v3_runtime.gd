@@ -204,7 +204,36 @@ func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
         _session_job_pending = true
     return accepted
 
-func _geo7_session_worker(ops: int, us: int) -> int:
+# Batch only active job operations; keep scan and retirement scheduling unchanged.
+# Each native call retains its own revision/generation checks.
+func _geo7_session_budgeted_worker(ops: int, us: int) -> int:
+    if ops <= 0 or us <= 0:
+        return 0
+    if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
+        return _geo7_session_worker(1, us)
+    var deadline := Time.get_ticks_usec() + us
+    var used := 0
+    while used < mini(ops, 32) and Time.get_ticks_usec() < deadline:
+        if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
+            break
+        # Cleanup may perform a separate native operation; leave it to the
+        # existing single-operation path on the next dispatch.
+        if _session_scout_result.get("cleanup", false):
+            if used == 0:
+                return _geo7_session_worker(1, us)
+            break
+        var remaining := deadline - Time.get_ticks_usec()
+        if remaining <= 0:
+            break
+        var consumed := _geo7_session_worker(1, remaining, true)
+        if consumed != 1:
+            break
+        used += consumed
+        if not _session_scout_result.get("worked", false) or _session_scout_result.get("cleanup", false):
+            break
+    return used
+
+func _geo7_session_worker(ops: int, us: int, defer_cleanup: bool = false) -> int:
     if ops <= 0 or us <= 0 or _session_scan_owner == 0:
         return 0
     if not _scout_publication_live or closing:
@@ -235,7 +264,7 @@ func _geo7_session_worker(ops: int, us: int) -> int:
         _session_scout_result = session.step_scout_job(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, _session_job_owner)
         if _session_scout_result.get("status") == "OBSERVED":
             _session_last_observation = _session_scout_result.duplicate(true)
-        if _session_scout_result.get("cleanup", false):
+        if _session_scout_result.get("cleanup", false) and not defer_cleanup:
             session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
         _session_job_pending = bool(_session_scout_result.get("active", false)) or int(_session_scout_result.get("pending", 0)) > 0 or bool(_session_scout_result.get("cleanup", false))
         return 1
@@ -585,7 +614,7 @@ func _process(_delta: float) -> void:
     if _geo7_enabled and _scout_owner != 0:
         _geometry_frame_budget.advance(_geo7_scout_worker, 256)
     if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
-        _geometry_frame_budget.advance(_geo7_session_worker, 1)
+        _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32)
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
         var e9_us := Time.get_ticks_usec() - e9_started
