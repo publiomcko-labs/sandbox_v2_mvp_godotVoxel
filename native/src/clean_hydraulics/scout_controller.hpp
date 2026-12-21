@@ -15,7 +15,7 @@ class ScoutController {
     std::optional<Arc> committed_arc_;
     struct SupportedArc { ScoutMotion start; std::array<double,3> normal; double friction,duration; };
     std::optional<SupportedArc> committed_slide_;
-    bool certified_support_=false;
+    bool certified_support_=false,edge_launch_=false;
     double gravity_,step_,limit_,length_=0;
     std::uint64_t revision_,generation_;
     std::size_t max_steps_,steps_=0;
@@ -88,6 +88,35 @@ public:
                 if(c==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
                 if(c==PathState::Stale)return state_=ScoutControllerState::Stale;
                 contact_ready_=true;continue;
+            }
+            if(edge_launch_){
+                if(steps_>=max_steps_||step_>limit_-length_)return state_=ScoutControllerState::ResourceLimit;
+                // Short ballistic prefix from the convex seam. Exact affine
+                // field on the destination root; concave field along gravity
+                // implies its minimum is at an endpoint.
+                const double dt=std::min(0.01,step_/(scout_norm(motion_.velocity)+gravity_));
+                const auto next=scout_ballistic(motion_,gravity_,dt);
+                std::array<std::int32_t,3> root{};
+                for(std::size_t i=0;i<3;++i){
+                    const double k=std::floor(motion_.position[i]);
+                    if(k<double(std::numeric_limits<std::int32_t>::min())||k>double(std::numeric_limits<std::int32_t>::max())||
+                       next.position[i]<k||next.position[i]>=k+1)return state_=ScoutControllerState::ContactUnresolved;
+                    root[i]=static_cast<std::int32_t>(k);
+                }
+                const auto f=get(root);
+                if(classify(f,Box{},revision_).state==Geometry::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                const double c=f.corners[0];
+                const std::array<double,3> g{double(f.corners[2])-c,double(f.corners[1])-c,double(f.corners[4])-c};
+                if(g[1]<=0.001)return state_=ScoutControllerState::ContactUnresolved;
+                for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y)
+                    if(double(f.corners[z*4+x*2+y])!=c+x*g[0]+y*g[1]+z*g[2])
+                        return state_=ScoutControllerState::ContactUnresolved;
+                auto value=[&](const ScoutMotion& m){
+                    double a=c;for(std::size_t i=0;i<3;++i)a+=g[i]*(m.position[i]-root[i]);return a;
+                };
+                if(value(motion_)<=0.001001||value(next)<=0.001001)return state_=ScoutControllerState::ContactUnresolved;
+                committed_arc_=Arc{motion_,dt};motion_=next;length_+=step_;++steps_;
+                edge_launch_=false;return state_;
             }
             if(!pending_){
                 if(steps_>=max_steps_||step_>limit_-length_)
@@ -237,7 +266,7 @@ public:
         committed_arc_.reset();
         committed_slide_=SupportedArc{motion_,slide_normal_,slide_friction_,edge->supported_time};
         motion_=edge->motion;length_+=charge;++steps_;
-        certified_support_=false;state_=ScoutControllerState::Running;return true;
+        certified_support_=false;edge_launch_=true;state_=ScoutControllerState::Running;return true;
     }
     template<class Provider> ScoutControllerState evaluate_support(Provider&& get,double rest_speed,double rest_acceleration,
         std::uint64_t revision,std::uint64_t generation){
