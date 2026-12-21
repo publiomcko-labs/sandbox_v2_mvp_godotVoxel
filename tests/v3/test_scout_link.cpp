@@ -475,6 +475,33 @@ int main() {
                   << " yB=" << g.basin("B").surface_y() << " yC=" << g.basin("C").surface_y()
                   << " h_eq=" << h_eq << "\n";
     }
+    // 14. An Unresolved link is re-scouted once the head above the sill has grown: a slow exit
+    // falls at the foot of the wall (no basin certified there), a fast one clears it.
+    {
+        const World w = cascade_world();
+        GraphParams gp;
+        BasinFactory base = cascade_factory();
+        BasinFactory far_only = [base](Vec3 end) -> std::optional<Certified> {
+            if (end.x < 1.0) return std::nullopt;  // nothing certifiable at the foot of the wall
+            return base(end);
+        };
+        Graph g(view(w), gp, far_only);
+        g.add_basin(lake_a(4000));  // full to head 2.0 m = the sill
+        g.add_mouth(mouth("MA", "A", {0.05, 10.02, 0}, 2.0));
+        g.add_sink(ocean());
+        g.inject("A", 1);  // head just above the sill: exit speed = min_exit (0.3 m/s)
+        for (int i = 0; i < 100; ++i) g.step(0.05);
+        const Link* l = g.link_for_mouth("MA");
+        CHECK(l && l->state == LinkState::Unresolved);
+        g.inject("A", 1000);  // head ~0.5 m above the sill
+        for (int i = 0; i < 400; ++i) {
+            g.step(0.05);
+            CHECK(g.audit().exact());
+        }
+        l = g.link_for_mouth("MA");
+        CHECK(l && l->state == LinkState::Active && l->receiver == "B");
+        std::cout << "retry: unresolved -> Active receiver=" << l->receiver << "\n";
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }

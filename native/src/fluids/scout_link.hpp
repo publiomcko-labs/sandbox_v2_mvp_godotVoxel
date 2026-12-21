@@ -406,6 +406,7 @@ struct Link {
     std::deque<Packet> queue;
     bool merge_candidate = false;
     Litres debited = 0, delivered = 0;
+    double scouted_head_m = 0;  // head above the sill when the scout ran (Unresolved retry)
 };
 struct Ledger {
     Litres injected = 0, in_basins = 0, in_transit = 0, in_sinks = 0;
@@ -472,9 +473,27 @@ public:
         links_.emplace(l.id, std::move(l));
     }
 
+    // An Unresolved link was scouted at a given head; the exit speed grows with sqrt(head), so a
+    // much higher head can clear the lip where the first scout fell short. Drop the stale link
+    // (it holds no litres) and let schedule() scout again.
+    void retry_unresolved() {
+        std::vector<Id> drop;
+        for (const auto& [id, l] : links_) {
+            if (l.state != LinkState::Unresolved) continue;
+            const auto mi = mouths_.find(l.mouth);
+            if (mi == mouths_.end()) continue;
+            const double h = basins_.at(mi->second.basin).head() - mi->second.sill_head_m;
+            if (h > std::max(2.0 * l.scouted_head_m, l.scouted_head_m + 0.1)) drop.push_back(id);
+        }
+        for (const Id& id : drop) {
+            mouth_link_.erase(links_.at(id).mouth);
+            links_.erase(id);
+        }
+    }
     void step(double dt_s) {
         require(dt_s > 0 && std::isfinite(dt_s), "invalid dt");
         now_ += dt_s;
+        retry_unresolved();
         schedule();
         run_scouts();
         transfer(dt_s);
@@ -643,6 +662,8 @@ private:
         l.state = state;
         l.path = r;
         l.transit_s = r.transit_s;
+        if (const auto mi = mouths_.find(mouth); mi != mouths_.end())
+            l.scouted_head_m = basins_.at(mi->second.basin).head() - mi->second.sill_head_m;
         if (params_.channel_cap_enabled && std::isfinite(r.min_width_m))
             l.channel_cap_lps = 1000.0 * params_.channel_cw * r.min_width_m *
                                 std::pow(params_.channel_depth_m, 1.5);
