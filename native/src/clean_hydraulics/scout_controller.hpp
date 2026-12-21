@@ -12,6 +12,9 @@ class ScoutController {
     ScoutMotion motion_;
     struct Arc { ScoutMotion start; double duration; };
     std::optional<Arc> committed_arc_;
+    struct SupportedArc { ScoutMotion start; std::array<double,3> normal; double friction,duration; };
+    std::optional<SupportedArc> committed_slide_;
+    bool certified_support_=false;
     double gravity_,step_,limit_,length_=0;
     std::uint64_t revision_,generation_;
     std::size_t max_steps_,steps_=0;
@@ -38,7 +41,7 @@ public:
     }
     template<class Provider> ScoutControllerState advance(Provider&& get,std::uint64_t revision,
         std::uint64_t generation,std::size_t budget){
-        committed_arc_.reset();
+        committed_arc_.reset();committed_slide_.reset();
         if(revision!=revision_||generation!=generation_||state_==ScoutControllerState::Stale)
             return state_=ScoutControllerState::Stale;
         if(state_!=ScoutControllerState::Running)return state_;
@@ -139,7 +142,7 @@ public:
             auto next=scout_ballistic(motion_,gravity_,approach->time);
             next.velocity=approach->tangent.velocity;
             committed_arc_=Arc{motion_,approach->time};
-            motion_=next;slide_normal_=approach->crossing.surface.normal;
+            motion_=next;certified_support_=true;slide_normal_=approach->crossing.surface.normal;
             slide_friction_=friction;slide_reach_=reach;
             length_+=step_;++steps_;
             contact_.reset();impact_.reset();contact_ready_=false;
@@ -185,7 +188,12 @@ public:
     template<class Provider> bool confirm_slide(Provider&& get,std::uint64_t revision,std::uint64_t generation){
         if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
         const auto next=observed_slide();
-        if(!next||!scout_planar_support(get,slide_start_,slide_normal_,gravity_,slide_friction_,slide_dt_,slide_reach_,revision_))return false;
+        if(!next)return false;
+        if(certified_support_){
+            ++geometry_ops_;
+            if(!scout_planar_support_multi(get,slide_start_,slide_normal_,gravity_,slide_friction_,slide_dt_,slide_reach_,revision_))return false;
+            committed_slide_=SupportedArc{slide_start_,slide_normal_,slide_friction_,slide_dt_};
+        }else if(!scout_planar_support(get,slide_start_,slide_normal_,gravity_,slide_friction_,slide_dt_,slide_reach_,revision_))return false;
         motion_=*next;slide_.reset();contact_.reset();impact_.reset();contact_ready_=false;
         state_=ScoutControllerState::Supported;return true;
     }
@@ -194,7 +202,11 @@ public:
         if(state_!=ScoutControllerState::Supported||!std::isfinite(dt)||dt<=0||dt>1)return false;
         const double charge=scout_norm(motion_.velocity)*dt+0.5*gravity_*dt*dt;
         if(steps_>=max_steps_||charge>limit_-length_){state_=ScoutControllerState::ResourceLimit;return false;}
-        if(!scout_planar_support(get,motion_,slide_normal_,gravity_,slide_friction_,dt,slide_reach_,revision_))return false;
+        committed_slide_.reset();committed_arc_.reset();
+        if(certified_support_){
+            ++geometry_ops_;
+            if(!scout_planar_support_multi(get,motion_,slide_normal_,gravity_,slide_friction_,dt,slide_reach_,revision_))return false;
+        }else if(!scout_planar_support(get,motion_,slide_normal_,gravity_,slide_friction_,dt,slide_reach_,revision_))return false;
         try{slide_.emplace(motion_,slide_normal_,gravity_,slide_friction_,dt,revision_);}
         catch(const std::invalid_argument&){return false;}
         slide_start_=motion_;slide_dt_=dt;length_+=charge;++steps_;
@@ -209,7 +221,7 @@ public:
         const auto transition=scout_transition(motion_,support,gravity_,rest_speed,rest_acceleration);
         switch(transition.state){
         case ScoutTransition::PendingUnknown:return state_=ScoutControllerState::PendingUnknown;
-        case ScoutTransition::BallisticCandidate:return state_=ScoutControllerState::Running;
+        case ScoutTransition::BallisticCandidate:certified_support_=false;return state_=ScoutControllerState::Running;
         case ScoutTransition::RestCandidate:return state_=ScoutControllerState::RestCandidate;
         case ScoutTransition::SlideCandidate:return state_;
         default:return state_=ScoutControllerState::ContactUnresolved;
@@ -219,6 +231,7 @@ public:
     std::size_t contact_ops()const{return contact_ops_;}
     ScoutControllerState state()const{return state_;}
     const auto& committed_arc()const{return committed_arc_;}
+    const auto& committed_slide()const{return committed_slide_;}
     const ScoutMotion& motion()const{return motion_;}
     std::size_t steps()const{return steps_;}
     double charged_length()const{return length_;}
