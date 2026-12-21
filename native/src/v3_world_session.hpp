@@ -47,6 +47,8 @@ public:
     // SCOUT2 shadow: read-only replay of RPL basins/openings through the scout graph.
     Dictionary scout_shadow_probe(WorldBootstrap *world) const;
     Dictionary scout_twin_step(WorldBootstrap *world);
+    bool scout_substitute_enabled() const;
+    Dictionary scout_snapshot(WorldBootstrap *world);
     Dictionary scout_twin_extrapolate(WorldBootstrap *world,double seconds,double every_s);
     bool rpl2_enabled() const;
     bool enable_dfl3(WorldBootstrap *world);

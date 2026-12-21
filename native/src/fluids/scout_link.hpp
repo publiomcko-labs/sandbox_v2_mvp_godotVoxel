@@ -407,6 +407,7 @@ struct Link {
     bool merge_candidate = false;
     Litres debited = 0, delivered = 0;
     double scouted_head_m = 0;  // head above the sill when the scout ran (Unresolved retry)
+    double rate_lps = 0;        // last transfer rate (diagnostics / ribbon)
 };
 struct Ledger {
     Litres injected = 0, in_basins = 0, in_transit = 0, in_sinks = 0;
@@ -685,8 +686,10 @@ private:
                 l.sink ? -inf : basins_.at(l.receiver).surface_y_if(inflight[l.receiver]);
             l.merge_candidate = !l.sink && recv_surf >= sill_abs - 1e-9;
             const double h = src.surface_y() - std::max(sill_abs, recv_surf);
+            l.rate_lps = 0;
             if (h <= 0) continue;
             const double q = std::min(m.law_lps(h), l.channel_cap_lps);
+            l.rate_lps = q;
             const double f = q * dt + l.residual;
             Litres whole = static_cast<Litres>(std::floor(f));
             const Litres avail = std::max<Litres>(0, src.total() - src.volume_at_head(m.sill_head_m));

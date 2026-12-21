@@ -115,14 +115,19 @@ Regra: nada de R6 sem aceite humano; R0–R5 mantêm o caminho antigo atrás do 
 7. UNKNOWN: pausa sem débito; retoma ao carregar o chunk.
 8. Orçamento: passos de scout por tick limitados; teste de pior caso (muitas bocas ao mesmo tempo).
 
-## 10. Decisões que precisam do humano
+## 10. Decisões humanas (respondidas em 2026-12-21)
 
-1. **Escopo de R1:** manter bacias do RPL como ponte (rápido, menos risco) ou ir direto ao certificador próprio?
-2. **Critério de aceite substituto** dos portões `G21_HUMAN_*` (o atual mede progresso causal do RPL antigo).
-3. **Tempo de trânsito visual:** o alvo (≈4 s do RPL, ou mais lento/rápido) e se a fita deve ter velocidade independente do trânsito.
-4. **Aterrar dentro d'água:** deslocamento vira `excess` (proposto) ou empurra água para a bacia vizinha?
-5. **Extensão de receptor cheio:** automática (proposto) ou só com limite máximo de nível?
-6. **Remoção (R6):** apagar o RPL do repositório ou deixar em pasta `legacy/` fora do build?
+1. **Escopo de R1:** usar o RPL (bacias/certificado) **se for o mais adequado** à nova arquitetura; caso contrário, um certificador próprio. Regra de implementação: o RPL entra só atrás da interface `PitCertifier` (biblioteca de curva/bocas), sem parcelas, relay ou turnos; se a curva/bocas do RPL não bastarem (ex.: extensão de receptor cheio), escreve-se o próprio.
+2. **Critério de aceite:** ainda não existe; após o desenvolvimento será **teste visual** no jogo para ver se faz sentido. Até lá valem só invariantes técnicos (seção 9). Nenhum portão `G21_HUMAN_*` foi alterado.
+3. **Tempo de trânsito/fita:** o mais próximo da vazão real da água, **priorizando desempenho**. Consequência: trânsito físico (comprimento / velocidade de escoamento realista, sem calibrar contra o RPL), fita barata (polilinha + teto de partículas, sem SDF).
+4. **Aterrar dentro d'água:** o volume deslocado vira `excess` na própria bacia.
+5. **Receptor cheio:** estende **automaticamente** (re-certificação com novo nível; sem teto fixo por padrão, apenas limite de segurança configurável).
+6. **R6:** se a nova arquitetura ficar melhor, o RPL antigo é mantido como `legacy/` (fora do build), não apagado.
+
+## 10b. Estado de implementação
+
+- **R0 (feito nesta etapa):** flag `SCOUT_SUBSTITUTE` (padrão desligado; só reporta intenção) e `V3WorldSession::scout_snapshot(world)` com bacias (litros, excesso, nível) e links (estado, vazão, trânsito, comprimento, polilinha), somente leitura em relação ao RPL (apoiado no gêmeo de sombra). `Link::rate_lps` novo. Smoke `SCOUT2_SNAPSHOT` nos testes de sombra rev7/rev37.
+- R1–R6: não iniciados.
 
 ## 11. Riscos
 

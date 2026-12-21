@@ -22,6 +22,9 @@ struct TwinBasinRow {
 struct TwinLinkRow {
     std::string mouth, receiver;
     double debited = 0, delivered = 0, in_transit = 0, transit_s = 0, channel_cap_lps = 0;
+    double rate_lps = 0, length_m = 0;
+    int state = 0;  // LinkState as int: 0 Active, 1 Draining, 2 Closed, 3 Unresolved
+    std::vector<Vec3> polyline;
 };
 struct TwinReport {
     bool ok = false, rebuilt = false, ledger_exact = true;
@@ -47,6 +50,7 @@ struct Twin {
     // Test aid (twin B only): terminal basins (receivers with no outgoing link) get a virtual
     // weir mouth at their full level that drains into one unbounded Sink.
     bool terminal_sink = false;
+    bool with_paths = false;  // copy link polylines into the report (ribbon / snapshot)
     std::vector<std::string> sink_basins;
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
@@ -211,6 +215,10 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             for (const auto& p : l.queue) row.in_transit += static_cast<double>(p.litres);
             row.transit_s = l.transit_s;
             row.channel_cap_lps = std::isfinite(l.channel_cap_lps) ? l.channel_cap_lps : -1;
+            row.rate_lps = l.rate_lps;
+            row.length_m = l.path.length_m;
+            row.state = static_cast<int>(l.state);
+            if (tw.with_paths) row.polyline = l.path.polyline;
             rep.links.push_back(row);
         }
         rep.ok = true;

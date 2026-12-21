@@ -69,6 +69,20 @@ func _maybe_extrap(sim_s:float) -> void:
     print("SCOUT2_EXTRAP ",JSON.stringify({"ok":e.get("ok",false),"error":e.get("error",""),
         "rate_lps":e.get("rate_lps",{}),"rows":rows}))
 
+func _snapshot_line() -> String:
+    var sn:Dictionary=runtime.session.scout_snapshot(runtime.world)
+    var ls:Array=[]
+    for l:Dictionary in sn.get("links",[]):
+        ls.append([l.get("mouth",""),l.get("receiver",""),int(l.get("state",-1)),
+            snappedf(float(l.get("rate_lps",0)),0.1),int(l.get("in_transit",0)),
+            snappedf(float(l.get("length_m",0)),0.01),(l.get("polyline",PackedVector3Array()) as PackedVector3Array).size()])
+    var bs:Array=[]
+    for b:Dictionary in sn.get("basins",[]):
+        bs.append([b.get("id",""),int(b.get("litres",0)),int(b.get("excess",0)),snappedf(float(b.get("surface_y",0)),0.0001)])
+    return JSON.stringify({"ok":sn.get("ok",false),"error":sn.get("error",""),"flag":sn.get("substitute_flag",false),
+        "shadow_only":sn.get("shadow_only",true),"exact":sn.get("ledger_exact",true),"sim_s":snappedf(float(sn.get("sim_s",0)),0.001),
+        "basins":bs,"links":ls})
+
 func _twin_line() -> String:
     var tw:Dictionary=runtime.session.scout_twin_step(runtime.world)
     var bs:Array=[]
@@ -113,6 +127,8 @@ func _record_sample() -> void:
         print("SCOUT2_RPL_TRUTH ",JSON.stringify(_rpl_truth()))
     print("SCOUT2_TWIN ",_twin_line())
     _maybe_extrap(float(_snap().get("g20_simulated_seconds",0)))
+    if _sample_count%10==1:
+        print("SCOUT2_SNAPSHOT ",_snapshot_line())
     print("SCOUT2_SERIES ",_series_line(r))
     if _sample_count%15==1:
         print("SCOUT2_SWEEP ",JSON.stringify(r.get("sweep",[])))

@@ -680,6 +680,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("rpl3_batch_probe","world","points"), &V3WorldSession::rpl3_batch_probe);
     ClassDB::bind_method(D_METHOD("scout_shadow_probe","world"), &V3WorldSession::scout_shadow_probe);
     ClassDB::bind_method(D_METHOD("scout_twin_step","world"), &V3WorldSession::scout_twin_step);
+    ClassDB::bind_method(D_METHOD("scout_substitute_enabled"), &V3WorldSession::scout_substitute_enabled);
+    ClassDB::bind_method(D_METHOD("scout_snapshot","world"), &V3WorldSession::scout_snapshot);
     ClassDB::bind_method(D_METHOD("scout_twin_extrapolate","world","seconds","every_s"), &V3WorldSession::scout_twin_extrapolate);
     ClassDB::bind_method(D_METHOD("rpl2_enabled"), &V3WorldSession::rpl2_enabled);
     ClassDB::bind_method(D_METHOD("enable_dfl3","world"), &V3WorldSession::enable_dfl3);
@@ -1334,9 +1336,68 @@ Dictionary V3WorldSession::scout_twin_extrapolate(WorldBootstrap *world,double s
     d["rows"]=rows;
     return d;
 }
+namespace {
+std::map<const void*,sandbox::scout::Twin>& twins_a(){
+    static std::map<const void*,sandbox::scout::Twin> m;
+    return m;
+}
+}
+bool V3WorldSession::scout_substitute_enabled() const {
+    // R0: the flag only reports intent; nothing changes behaviour yet (RPL keeps running).
+    const char* f=std::getenv("SCOUT_SUBSTITUTE");
+    return f&&f[0]=='1'&&f[1]==0;
+}
+Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
+    // R0 snapshot for rendering/diagnostics: basin levels + links with polyline and rate.
+    // Backed by the shadow twin (read-only w.r.t. the RPL).
+    Dictionary d;
+    d["ok"]=false;
+    d["substitute_flag"]=scout_substitute_enabled();
+    d["shadow_only"]=true;
+    if(!rpl2_enabled()||!world||!state_->bound_world||state_->bound_world!=world->get_instance_id()){
+        d["error"]="rpl2 not enabled or world not bound";
+        return d;
+    }
+    const auto rev=state_->core->revision();
+    RevisionedVoxelProbe probe(world,rev);
+    auto& tw=twins_a()[this];
+    tw.with_paths=true;
+    const auto rep=sandbox::scout::twin_step(tw,*state_->rpl,probe,rev);
+    d["ok"]=rep.ok;
+    d["error"]=String::utf8(rep.error.c_str());
+    d["sim_s"]=rep.sim_s;
+    d["ledger_exact"]=rep.ledger_exact;
+    Array bs;
+    for(const auto& b:rep.basins){
+        Dictionary e;
+        e["id"]=String::utf8(b.id.c_str());
+        e["litres"]=b.twin_litres;
+        e["excess"]=b.twin_excess;
+        e["surface_y"]=b.twin_surface_y;
+        bs.push_back(e);
+    }
+    d["basins"]=bs;
+    Array ls;
+    for(const auto& l:rep.links){
+        Dictionary e;
+        e["mouth"]=String::utf8(l.mouth.c_str());
+        e["receiver"]=String::utf8(l.receiver.c_str());
+        e["state"]=l.state;
+        e["rate_lps"]=l.rate_lps;
+        e["in_transit"]=l.in_transit;
+        e["transit_s"]=l.transit_s;
+        e["length_m"]=l.length_m;
+        PackedVector3Array pts;
+        for(const auto& p:l.polyline) pts.push_back(Vector3(static_cast<float>(p.x),static_cast<float>(p.y),static_cast<float>(p.z)));
+        e["polyline"]=pts;
+        ls.push_back(e);
+    }
+    d["links"]=ls;
+    return d;
+}
 Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){
     // Shadow twin: persistent scout graph fed only by RPL inflow; never writes to the RPL.
-    static std::map<const void*,sandbox::scout::Twin> twins;
+    auto& twins=twins_a();
     Dictionary d;
     d["ok"]=false;
     if(!rpl2_enabled()||!world||!state_->bound_world||
