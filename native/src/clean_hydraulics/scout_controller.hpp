@@ -30,6 +30,8 @@ class ScoutController {
     double slide_friction_=0,slide_dt_=0,slide_reach_=0;
     double contact_duration_=0;
     bool affine_recontact_=false;
+    bool continuity_contact_=false,affine_checked_=false;
+    unsigned affine_faces_=0;
     std::array<std::int32_t,3> affine_recontact_root_{};
     bool contact_ready_=false;
     std::optional<ScoutCrossing> impact_;
@@ -43,6 +45,7 @@ public:
             throw std::invalid_argument("controller limits");
         (void)ScoutStep(initial,gravity,step,revision);
     }
+    void enable_continuity_contact(){continuity_contact_=true;}
     template<class Provider> ScoutControllerState advance(Provider&& get,std::uint64_t revision,
         std::uint64_t generation,std::size_t budget){
         committed_arc_.reset();committed_slide_.reset();
@@ -132,7 +135,7 @@ public:
                         if(scout_contact_approach(f,local,gravity_,1,0,horizon,revision_)){
                             const double bound=scout_norm(motion_.velocity)*horizon+0.5*gravity_*horizon*horizon;
                             if(bound>step_||bound>limit_-length_)continue;
-                            contact_duration_=horizon;affine_recontact_root_=root;
+                            contact_duration_=horizon;affine_recontact_root_=root;affine_faces_=0;
                             affine_recontact_=true;edge_launch_=false;
                             return state_=ScoutControllerState::ContactUnresolved;
                         }
@@ -155,11 +158,51 @@ public:
                 catch(const std::invalid_argument&){return state_=ScoutControllerState::ResourceLimit;}
                 continue;
             }
+            // Fast exact affine witness, including stationary root faces.
+            // Only enabled for the certified continuity job.
+            if(continuity_contact_&&!affine_checked_){
+                affine_checked_=true;
+                const double dt=pending_->duration();
+                const auto end=scout_ballistic(motion_,gravity_,dt);
+                auto local=motion_;
+                std::array<std::int32_t,3> root{};
+                bool inside=true;
+                unsigned faces=0;
+                for(std::size_t i=0;i<3;++i){
+                    const double k=std::floor(motion_.position[i]);
+                    if(k<=double(std::numeric_limits<std::int32_t>::min())||k>=double(std::numeric_limits<std::int32_t>::max())){inside=false;break;}
+                    root[i]=static_cast<std::int32_t>(k);local.position[i]-=k;
+                    if(end.position[i]<k||end.position[i]>k+1)inside=false;
+                    if(i==1&&motion_.velocity[1]>0&&motion_.velocity[1]<gravity_*dt&&motion_.position[1]+motion_.velocity[1]*motion_.velocity[1]/(2*gravity_)>k+1)inside=false;
+                    if(local.position[i]==0&&motion_.velocity[i]==0&&i!=1)faces|=1u<<i;
+                }
+                if(inside){
+                    const auto f=get(root);
+                    if(classify(f,Box{},revision_).state==Geometry::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                    bool agree=true;
+                    for(unsigned mask=1;mask<8;++mask){
+                        if(mask&~faces)continue;
+                        auto neighbor=root;
+                        for(unsigned i=0;i<3;++i)if(mask&(1u<<i))--neighbor[i];
+                        const auto other=get(neighbor);++geometry_ops_;
+                        if(classify(other,Box{},revision_).state==Geometry::Unknown)return state_=ScoutControllerState::PendingUnknown;
+                        const double dx=double(f.corners[2])-f.corners[0],dy=double(f.corners[1])-f.corners[0],dz=double(f.corners[4])-f.corners[0];
+                        for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y)
+                            if(double(other.corners[z*4+x*2+y])!=double(f.corners[0])+(x-((mask&1)?1:0))*dx+(y-((mask&2)?1:0))*dy+(z-((mask&4)?1:0))*dz)agree=false;
+                    }
+                    if(agree&&scout_contact_approach(f,local,gravity_,1,0,dt,revision_,faces)){
+                        contact_duration_=dt;affine_recontact_root_=root;affine_faces_=faces;
+                        affine_recontact_=true;pending_.reset();affine_checked_=false;++contact_ops_;
+                        return state_=ScoutControllerState::ContactUnresolved;
+                    }
+                }
+            }
             const auto s=pending_->advance(get,revision_,1);
             if(s==PathState::Pending)continue;
             if(s==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
             if(s==PathState::Stale)return state_=ScoutControllerState::Stale;
             if(s!=PathState::Free){
+                affine_checked_=false;
                 contact_duration_=pending_->duration();
                 contact_.emplace(motion_,gravity_,contact_duration_,revision_);
                 pending_.reset();continue;
@@ -169,7 +212,7 @@ public:
             committed_arc_=Arc{motion_,pending_->duration()};
             motion_=*next;
             // Charge the conservative arc-length bound, not the chord.
-            length_+=step_;++steps_;pending_.reset();
+            length_+=step_;++steps_;pending_.reset();affine_checked_=false;
         }
         return state_;
     }
@@ -206,7 +249,7 @@ public:
             ++geometry_ops_;++contact_ops_;
             const auto f=get(root);
             if(classify(f,Box{},revision_).state==Geometry::Unknown){state_=ScoutControllerState::PendingUnknown;return false;}
-            const auto approach=scout_contact_approach(f,local,gravity_,retention,affine_recontact_?0:(*b)[0]*0.5,contact_duration_,revision_);
+            const auto approach=scout_contact_approach(f,local,gravity_,retention,affine_recontact_?0:(*b)[0]*0.5,contact_duration_,revision_,affine_recontact_?affine_faces_:0);
             if(!approach||approach->clearance>=reach)return false;
             if(affine_recontact_&&scout_norm(motion_.velocity)*approach->time+0.5*gravity_*approach->time*approach->time>step_)return false;
             auto next=scout_ballistic(motion_,gravity_,approach->time);
