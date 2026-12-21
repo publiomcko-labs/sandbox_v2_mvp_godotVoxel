@@ -14,6 +14,7 @@ class ScoutController {
     double gravity_,step_,limit_,length_=0;
     std::uint64_t revision_,generation_;
     std::size_t max_steps_,steps_=0;
+    std::size_t geometry_ops_=0,contact_ops_=0;
     std::optional<ScoutStep> pending_;
     std::optional<ScoutContactBracket> contact_;
     std::optional<ScoutSlideStep> slide_;
@@ -42,7 +43,8 @@ public:
         if(state_!=ScoutControllerState::Running)return state_;
         budget=std::min(budget,std::size_t(4096));
         while(budget){
-            --budget;
+            --budget;++geometry_ops_;
+            if(contact_||contact_ready_)++contact_ops_;
             if(slide_){
                 const auto p=slide_->advance(get,revision_,1);
                 if(p==PathState::Pending)continue;
@@ -176,6 +178,8 @@ public:
         default:return state_=ScoutControllerState::ContactUnresolved;
         }
     }
+    std::size_t geometry_ops()const{return geometry_ops_;}
+    std::size_t contact_ops()const{return contact_ops_;}
     ScoutControllerState state()const{return state_;}
     const auto& committed_arc()const{return committed_arc_;}
     const ScoutMotion& motion()const{return motion_;}
