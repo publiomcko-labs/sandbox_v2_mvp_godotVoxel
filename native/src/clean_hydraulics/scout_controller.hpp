@@ -30,6 +30,7 @@ class ScoutController {
     double slide_friction_=0,slide_dt_=0,slide_reach_=0;
     double contact_duration_=0;
     bool affine_recontact_=false;
+    std::array<std::int32_t,3> affine_recontact_root_{};
     bool contact_ready_=false;
     std::optional<ScoutCrossing> impact_;
     ScoutControllerState state_=ScoutControllerState::Running;
@@ -129,7 +130,10 @@ public:
                     for(int n=1;n<=4;++n){
                         const double horizon=dt*n;
                         if(scout_contact_approach(f,local,gravity_,1,0,horizon,revision_)){
-                            contact_duration_=horizon;affine_recontact_=true;edge_launch_=false;
+                            const double bound=scout_norm(motion_.velocity)*horizon+0.5*gravity_*horizon*horizon;
+                            if(bound>step_||bound>limit_-length_)continue;
+                            contact_duration_=horizon;affine_recontact_root_=root;
+                            affine_recontact_=true;edge_launch_=false;
                             return state_=ScoutControllerState::ContactUnresolved;
                         }
                     }
@@ -198,11 +202,13 @@ public:
                 if(k<double(std::numeric_limits<std::int32_t>::min())||k>double(std::numeric_limits<std::int32_t>::max()))return false;
                 root[i]=static_cast<std::int32_t>(k);local.position[i]-=k;
             }
+            if(affine_recontact_&&root!=affine_recontact_root_)return false;
             ++geometry_ops_;++contact_ops_;
             const auto f=get(root);
             if(classify(f,Box{},revision_).state==Geometry::Unknown){state_=ScoutControllerState::PendingUnknown;return false;}
             const auto approach=scout_contact_approach(f,local,gravity_,retention,affine_recontact_?0:(*b)[0]*0.5,contact_duration_,revision_);
             if(!approach||approach->clearance>=reach)return false;
+            if(affine_recontact_&&scout_norm(motion_.velocity)*approach->time+0.5*gravity_*approach->time*approach->time>step_)return false;
             auto next=scout_ballistic(motion_,gravity_,approach->time);
             next.velocity=approach->tangent.velocity;
             committed_arc_=Arc{motion_,approach->time};
