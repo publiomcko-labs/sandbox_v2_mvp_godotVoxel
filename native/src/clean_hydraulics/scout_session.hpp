@@ -30,6 +30,7 @@ public:
     ScoutOrchestrator& scout(){return *scout_;}
     ScoutBudget& budget(){return budget_;}
     std::uint64_t revision()const{return revision_;}
+    bool domain_visible()const{return !closing_&&!transitioning_&&generation_!=0;}
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(revision!=revision_||generation!=generation_||transitioning_){
