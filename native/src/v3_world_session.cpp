@@ -439,7 +439,9 @@ Dictionary V3WorldSession::get_scout_session_state() const {
 bool V3WorldSession::begin_scout_recovery(Callable current){
     if(!state_||!state_->hydraulics||!current.is_valid())return false;
     ScoutCallbacks cb{Callable{},current,Callable{},state_->core->revision(),{}};
-    return state_->hydraulics->begin_availability_recovery(state_->core->revision(),cb.generation());
+    auto& h=*state_->hydraulics;
+    const auto generation=cb.generation();
+    return h.retarget_availability_recovery(state_->core->revision(),generation)||h.begin_availability_recovery(state_->core->revision(),generation);
 }
 bool V3WorldSession::finish_scout_recovery(Callable current){
     if(!state_||!state_->hydraulics||!current.is_valid())return false;
