@@ -1,3 +1,7 @@
+## B impact recovery R1 PASS
+
+Owner-reported b_impact_20261221_141711_610 at a6bd5575: B_BATCH peak 13, B6_ACTIVE revision 0->1 and unchanged 2000000mL stock/ledger version 2, B7 PASS, shared peak 1747us, zero overruns across 5979 frames, clean close PASS. Preserve all results. Remaining narrow qualification: B4 terminal completion under final 300us reserve, with E9 timing enabled through full contact path. No hard real-time guarantee or independent authentication. Do not repeat B6 or other unaffected tests. C remains gated on this final focal.
+
 ## B impact recovery R1
 
 Owner-reported b_impact_20261221_141051_057 at 09b283ae: B_BATCH PASS peak 14 ops, B6_ACTIVE PASS revision 0->1, stock 2000000mL and ledger version 2 preserved, no observation after retirement, B7 and clean close PASS. B_BUDGET FAIL peak 2044us, 8 overruns across 5967 frames. Aggregate telemetry does not isolate the offending worker. Recovery adds 300us native-call tail reserve to active job batching only; existing 200us shared dispatch reserve and 2000us gate unchanged. Re-run focal impact; if still failing, attribute overruns by worker before further changes. Full contact completion under adjusted reserve also remains to be checked. Evidence not independently authenticated.
