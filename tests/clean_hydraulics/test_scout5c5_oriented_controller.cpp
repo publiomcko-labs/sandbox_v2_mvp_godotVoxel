@@ -34,7 +34,7 @@ int main(){
         CHECK(!c.commit_edge_departure(get,0.45,7,1,axis,sign));
         CHECK(c.motion().position==start.position&&c.steps()==steps&&c.charged_length()==length);
         missing=false;
-        CHECK(c.commit_edge_departure(get,0.35,7,1,axis,sign));
+        CHECK(c.commit_edge_departure(get,0.45,7,1,axis,sign));
         CHECK(c.committed_slide()&&!c.committed_arc());
         const auto a=*c.committed_slide();
         const auto expected=scout_slide(start,a.normal,10,drag,a.duration);
