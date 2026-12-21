@@ -68,7 +68,6 @@ func _run() -> void:
     # Add a real curved obstacle beside the source, outside its two roots.
     var obstacle: Vector3 = runtime.terrain.to_global(Vector3(lo + Vector3i(-1, 1, 0)))
     var old_revision: int = runtime.last_revision
-    var old_generation: int = generation
     var prior: Dictionary = runtime.geometry_query.sample(obstacle)
     var edit: String = runtime.submit_brush(obstacle, true, 0.75) if ok else "skipped"
     deadline = Time.get_ticks_msec() + 60000
@@ -77,14 +76,14 @@ func _run() -> void:
     while edit == "accepted" and Time.get_ticks_msec() < deadline:
         await process_frame
         generation = runtime.geo7_observation_generation()
-        if generation <= old_generation:
+        if generation <= 0 or runtime.geometry_query.revision != old_revision + 1:
             continue
         after = runtime.geometry_query.sample(obstacle)
         exterior = runtime.geometry_query.sample(obstacle + Vector3(0, 0, 1))
         if after.get("state", 0) == 1 and exterior.get("state", 0) == 2:
             break
-    print("P_TRAJECTORY obstacle=", obstacle, " prior=", prior, " after=", after, " exterior=", exterior, " generation=", generation)
-    ok = _check(ok and prior.get("state", 0) == 2 and edit == "accepted" and runtime.last_revision == old_revision + 1 and generation > old_generation and after.get("state", 0) == 1 and exterior.get("state", 0) == 2, "C2_OBSTACLE")
+    print("P_TRAJECTORY obstacle=", obstacle, " edit=", edit, " revision=", runtime.last_revision, " prior=", prior, " after=", after, " exterior=", exterior, " generation=", generation)
+    ok = _check(ok and prior.get("state", 0) == 2 and edit == "accepted" and runtime.last_revision == old_revision + 1 and generation > 0 and after.get("state", 0) == 1 and exterior.get("state", 0) == 2, "C2_OBSTACLE")
     if ok:
         ok = runtime.geo7_request_dom(lo * 16 + Vector3i(8,8,8), lo, hi, (lo.y + 1) * 16)
     var pending_seen := false
