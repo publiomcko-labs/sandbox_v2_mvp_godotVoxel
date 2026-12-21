@@ -55,7 +55,7 @@ func _run() -> void:
             stable_since = Time.get_ticks_msec()
             continue
         stable += 1
-        if Time.get_ticks_msec() - stable_since < 250:
+        if Time.get_ticks_msec() - stable_since < 2000:
             continue
         field = runtime.geometry_query.capture_scout_root(lo, runtime.geometry_query.revision)
         if field.get("available", false):
@@ -69,7 +69,7 @@ func _run() -> void:
     var obstacle: Vector3 = runtime.terrain.to_global(Vector3(lo + Vector3i(0, -1, 0)))
     var old_revision: int = runtime.last_revision
     var prior: Dictionary = runtime.geometry_query.sample(obstacle)
-    var edit: String = runtime.submit_brush(obstacle, true, 0.4) if ok else "skipped"
+    var edit: String = runtime.submit_brush(obstacle, true, 0.75) if ok else "skipped"
     deadline = Time.get_ticks_msec() + 60000
     var after: Dictionary = {}
     var exterior: Dictionary = {}
