@@ -1,3 +1,7 @@
+## 5B6.4 integrated recovery round 1 PASS
+
+Owner evidence 5b6_recovery_20261221_162721_672 at 6cdee418. Incremental Native build and full R_RECOVERY_MATRIX PASS. Real streaming generations 3433 -> 3559 -> 3721, retarget during phase 2, fresh scan owner 5 (previous 3), six mouths, active=true pending=1 waiting=0, job_pending=true. R1/R2/R3/R4/P5 and setup passed. Peak 1842us, 11727 active +196 idle frames, zero overruns, zero indexed roots/backlog/events, revision 0, clean close. This certifies retarget during drain, not arbitrary later recovery phases or actual unavailable SDF (parked receiver level unknown). Explicit edit during recovery remains pending. Owner log not independently authenticated. No transport authority.
+
 ## 5B6.4 integrated recovery first run: R3 FAIL
 
 Owner evidence 5b6_recovery_20261221_162324_693 at dc074060. A1/A2/B1/P1/P1_STOCK/P2/R1/R2/R4/P5 PASS; R3 FAIL. Real viewer displacement triggered recovery phase >1, then phase 0, generation 0, scan_ready false, owner 3, event 0. Revision stayed 0. Consistent with a subsequent streaming batch causing fail-closed cancellation; exact cancellation branch not instrumented. Peak 1750us, 6070 active +197 idle frames, zero overruns, indexed roots/backlog/events zero, clean close. Preserve unaffected evidence. Recovery round 1 should diagnose cancellation reason and handle repeated local generation events without exposing stale certificates or dropping parked intents. Do not relax global/edit cancellation. Owner log not independently authenticated. No transport authority.
