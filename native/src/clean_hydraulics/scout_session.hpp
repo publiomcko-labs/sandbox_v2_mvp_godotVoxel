@@ -50,7 +50,7 @@ public:
     // Explicit availability-only transition. Caller must authenticate the event
     // and drain old owned leases. Ordinary observe remains destructive.
     bool begin_availability_recovery(std::uint64_t revision,std::uint64_t generation){
-        if(closing_||transitioning_||recovering_||revision!=revision_||!generation||generation==generation_)return false;
+        if(closing_||transitioning_||recovering_||revision!=revision_||!generation||generation<=generation_)return false;
         intents_=scout_->recovery_intents();
         recovering_=true;transitioning_=true;recovery_generation_=generation;
         staged_id_=0;export_.reset();export_probe_.reset();
@@ -80,6 +80,11 @@ public:
         if(current()!=generation_){observe(revision_,current());return DependencyState::Stale;}
         return state;
     }
+    void abort_availability_recovery(){
+        recovering_=false;recovery_generation_=0;intents_.clear();
+        transitioning_=true;dom_->suspend_all(revision_);scout_->begin_close();
+    }
+    std::uint64_t recovery_source(std::size_t index)const{return index<intents_.size()?intents_[index].request.source:0;}
     std::size_t recovery_intent_count()const{return intents_.size();}
     template<class Provider,class Fluid>
     ScoutSubmit restore_intent(std::size_t intent,std::size_t mouth,Provider& get,Fluid&& fluid){
