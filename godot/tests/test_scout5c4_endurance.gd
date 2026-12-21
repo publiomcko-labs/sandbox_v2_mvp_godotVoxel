@@ -171,15 +171,18 @@ func _run() -> void:
             ok = false
             break
         var observed := 0
+        var previous_status := ""
         var cycle_ok := false
         deadline = cycle_start + 10000
         while Time.get_ticks_msec() < deadline:
             await process_frame
             var live: Dictionary = runtime.geo7_session_diagnostics()
             var job: Dictionary = live.get("job", {})
-            if job.get("status") == "OBSERVED":
+            var status: String = job.get("status", "")
+            if status == "OBSERVED" and previous_status != "OBSERVED":
                 observed += 1
                 cycle_ok = job.get("destination_id") == owner2 and job.get("destination_kind") == 1 and not job.get("authorized", true)
+            previous_status = status
             if not live.get("job_pending", true):
                 break
         var current_diag: Dictionary = runtime.geo7_observer_diagnostics()
