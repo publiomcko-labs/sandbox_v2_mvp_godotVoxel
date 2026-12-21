@@ -44,6 +44,7 @@ func _run() -> void:
     var field: Dictionary = {}
     var generation := 0
     var stable := 0
+    var stable_since := Time.get_ticks_msec()
     var setup_start := Time.get_ticks_msec()
     while Time.get_ticks_msec() < deadline:
         await process_frame
@@ -51,13 +52,15 @@ func _run() -> void:
         if current <= 0 or current != generation:
             generation = current
             stable = 0
-            if current <= 0:
-                continue
+            stable_since = Time.get_ticks_msec()
+            continue
         stable += 1
+        if Time.get_ticks_msec() - stable_since < 250:
+            continue
         field = runtime.geometry_query.capture_scout_root(lo, runtime.geometry_query.revision)
         if field.get("available", false):
             break
-        await create_timer(0.25).timeout
+        continue
     print("P_TRAJECTORY capture origin=", origin, " root=", lo, " generation=", generation, " stable_frames=", stable, " available=", field.get("available", false), " diag=", runtime.geo7_observer_diagnostics())
     print("P_TRAJECTORY setup_ms=", Time.get_ticks_msec() - setup_start)
     var hydraulic_start := Time.get_ticks_msec()
