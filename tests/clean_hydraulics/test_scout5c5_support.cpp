@@ -4,13 +4,13 @@
 #include <iostream>
 using namespace sandbox::clean_hydraulics;
 int main(){
-    auto floor=[](const Root& r){
+    auto floor=[](const std::array<std::int32_t,3>& r){
         FieldCell f;f.available=true;f.revision=7;
         for(int i=0;i<8;++i)f.corners[i]=static_cast<float>(r[1])+static_cast<float>(i%2)-0.5f;
         return f;
     };
-    auto free=[](const Root&){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1);return f;};
-    auto unknown=[](const Root&){return FieldCell{};};
+    auto free=[](const std::array<std::int32_t,3>&){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1);return f;};
+    auto unknown=[](const std::array<std::int32_t,3>&){return FieldCell{};};
     ScoutMotion rest{{0.5,0.625,0.5},{0,0,0}};
     const auto support=scout_support_world(floor,rest.position,0.25,7);
     assert(support.state==ScoutSupportState::Candidate);
