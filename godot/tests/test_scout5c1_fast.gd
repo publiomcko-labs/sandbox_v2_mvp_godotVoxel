@@ -123,15 +123,18 @@ func _run() -> void:
     var before1: Dictionary = runtime.session.inspect_scout_stock(owner, light)
     var before2: Dictionary = runtime.session.inspect_scout_stock(owner2, light)
     ok = _check(accepted2 == 0 and before2.get("balance_ml", 0) > 0, "P1_STOCK") and ok
+    var scan_start := Time.get_ticks_msec()
+    var scan_frames := 0
     var started: bool = runtime.geo7_session_begin_owner_scan(owner, lo - Vector3i.ONE, hi + Vector3i.ONE) if ok else false
     deadline = Time.get_ticks_msec() + 120000
     var state: Dictionary = {}
     while started and Time.get_ticks_msec() < deadline:
         await process_frame
+        scan_frames += 1
         state = runtime.geo7_session_diagnostics()
         if not state.get("scan_pending", false):
             break
-    print("P_TRAJECTORY scan=", state, " hydraulic_elapsed_ms=", Time.get_ticks_msec() - hydraulic_start)
+    print("P_TRAJECTORY scan=", state, " scan_ms=", Time.get_ticks_msec() - scan_start, " scan_frames=", scan_frames, " hydraulic_elapsed_ms=", Time.get_ticks_msec() - hydraulic_start)
     var flight_start := Time.get_ticks_msec()
     var submitted: bool = runtime.geo7_session_submit_mouth(2, light, 1.0) if started and state.get("scan_ready", false) and state.get("scan", {}).get("mouth_count", 0) == 6 else false
     ok = _check(submitted, "P2") and ok
