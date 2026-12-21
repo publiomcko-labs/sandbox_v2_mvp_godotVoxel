@@ -1,3 +1,7 @@
+## 5C.3 queued completion — PASS
+
+Owner run 5c3_completion_20261221_181220_963 candidate 9f4518e5, reused DLL not independently authenticated. Two distinct OBSERVED transitions (receiver2 then destination0), both unauthorized; queue pending/waiting/active/cleanup zero at end, unchanged stocks, elapsed38635ms, peak2053us, 1/2604 overruns (0.0384%), zero indexed roots and clean close. Baseline scan3500ms flight552ms total4587ms. Scoped two-request completion; receipt identity inferred from order, not explicit IDs. Next bounded queue saturation focal; R3.2 freeze unchanged. Owner logs not independently authenticated.
+
 ## 5C.3 initial concurrency — PASS
 
 Owner run 5c3_concurrency_20261221_181028_122 candidate 5c6ebd17, reused DLL not independently authenticated. Baseline receiver2 observed unauthorized, scan3516ms, flight570ms, total4637ms. Burst accepted first and distinct mouth, duplicate rejected; competing scan and third domain rejected; active job with pending2, roots5; stocks unchanged; cancellation drained indexed roots to zero; peak1838us,294 active frames, zero overruns, clean close. Scoped concurrent admission/cancellation, not queue completion, saturation or parallel active jobs. Next qualify queued completion and bounded capacity before prolonged performance. R3.2 freeze unchanged.
