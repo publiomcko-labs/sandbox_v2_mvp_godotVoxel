@@ -32,7 +32,15 @@ int main(){
     }
     mode=0;
     CHECK(!scout_edge_departure(get,m,10,0,0.1,0.25,7));
-    CHECK(!scout_edge_departure(get,m,10,1,0.5,0.25,7));
+    auto oblique=m;oblique.velocity[2]=0.25;
+    const auto drag=scout_edge_departure(get,oblique,10,1,0.5,0.25,7);
+    CHECK(drag&&drag->supported_time>0.25);
+    CHECK(std::abs(drag->motion.position[2]-0.5625)<1e-10);
+    CHECK(std::abs(drag->motion.velocity[0]-0.375)<1e-10);
+    CHECK(std::abs(drag->motion.velocity[2]-0.1875)<1e-10);
+    CHECK(!scout_edge_departure(get,oblique,10,5,1,0.25,7));
+    oblique.velocity[2]=3;
+    CHECK(!scout_edge_departure(get,oblique,10,1,0.5,0.25,7));
     auto reverse=m;reverse.velocity[0]=-0.5;
     CHECK(!scout_edge_departure(get,reverse,10,0,0.5,0.25,7));
     std::cout<<"C5_EDGE PASS convex seam continuity unknown stale uphill flat discontinuity curved"<<std::endl;
