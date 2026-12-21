@@ -112,7 +112,7 @@ func geo7_dom_result() -> Dictionary:
     return _geo7_dom_result.duplicate(true)
 
 func geo7_observer_diagnostics() -> Dictionary:
-    return {"peak_us": _e9_peak_us, "peak_static_bytes": _e9_peak_bytes, "active_frames": _e9_active_frames, "idle_frames": _e9_idle_frames, "overruns": _e9_overruns, "dom_result": geo7_dom_result(), "dom_idle": _dom_dependency_lease.idle() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
+    return {"peak_us": _e9_peak_us, "peak_static_bytes": _e9_peak_bytes, "active_frames": _e9_active_frames, "idle_frames": _e9_idle_frames, "overruns": _e9_overruns, "dom_result": geo7_dom_result(), "dom_idle": _dom_dependency_lease.idle() and _retained_domains.is_empty() and not _geo7_dom_draining, "dom_started": _geo7_dom_started, "scout_result": geo7_scout_result(), "scout_idle": _scout_owner == 0, "scout_roots": _scout_order.size(), "indexed_roots": _geo7_index.all_roots().size()}
 
 func geo7_scout_result() -> Dictionary:
     var result := _scout_result.duplicate()
@@ -156,6 +156,8 @@ var _geo7_dom_generation := 0
 var _geo7_dom_draining := false
 var _geo7_dom_result: Dictionary = {}
 var _scout_publication_enabled := OS.get_environment("HYD_SCOUT_SESSION") == "1"
+const MAX_LIVE_DOMAINS := 2
+var _retained_domains: Dictionary = {}
 var _scout_publication_pending := false
 var _scout_publication_live := false
 var _session_scan_owner := 0
@@ -171,11 +173,21 @@ func geo7_session_admit_stock(command: int, material: int, volume: int) -> bool:
 
 # Preserve the existing boolean API while exposing exact ledger receipts.
 func geo7_session_admit_stock_result(command: int, material: int, volume: int) -> int:
+    return geo7_session_admit_owner(command, int(_geo7_dom_result.get("domain", 0)), material, volume)
+
+func _geo7_owner_ready(owner: int) -> bool:
+    if _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation():
+        return false
+    if _retained_domains.has(owner):
+        return _retained_domains[owner].ready()
+    return owner > 0 and owner == int(_geo7_dom_result.get("domain", 0)) and geo7_dom_dependencies_ready()
+
+func geo7_session_admit_owner(command: int, owner: int, material: int, volume: int) -> int:
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0:
         return 1
-    if not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation():
+    if not _geo7_owner_ready(owner):
         return 1
-    return session.admit_scout_stock(command, int(_geo7_dom_result.get("domain", 0)), material, volume, geo7_observation_generation())
+    return session.admit_scout_stock(command, owner, material, volume, geo7_observation_generation())
 
 var _session_scan_result: Dictionary = {}
 var _session_last_observation: Dictionary = {}
@@ -184,9 +196,14 @@ func geo7_session_diagnostics() -> Dictionary:
     return {"scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
 
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
+    return geo7_session_begin_owner_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi)
+
+func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bool:
+    if not _geo7_owner_ready(owner):
+        return false
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
         return false
-    if not session.begin_scout_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi, _dom_next_owner, geo7_observation_generation()):
+    if not session.begin_scout_scan(owner, lo, hi, _dom_next_owner, geo7_observation_generation()):
         return false
     _session_scan_owner = _dom_next_owner
     _session_job_owner = _dom_next_owner + 1
@@ -292,7 +309,39 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) 
     _geo7_dom_result = {"status": "PENDING", "authorized": false}
     return true
 
+func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+    if not _scout_publication_live or _session_scan_owner != 0 or _geo7_dom_draining or closing or _retained_domains.size() >= MAX_LIVE_DOMAINS - 1:
+        return false
+    var owner := int(_geo7_dom_result.get("domain", 0))
+    if not _geo7_owner_ready(owner):
+        return false
+    for axis in range(3):
+        if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
+            return false
+    var previous = _dom_dependency_lease
+    _retained_domains[owner] = previous
+    _dom_dependency_lease = preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
+    _scout_publication_live = false
+    if geo7_request_dom(seed, lo, hi, ceiling):
+        return true
+    _dom_dependency_lease = previous
+    _retained_domains.erase(owner)
+    _scout_publication_live = true
+    return false
+
+func _geo7_retained_worker(ops: int, us: int) -> int:
+    for owner in _retained_domains:
+        var lease = _retained_domains[owner]
+        if not lease.ready():
+            var used: int = lease.advance(ops, us)
+            if lease.idle():
+                _retained_domains.erase(owner)
+            return used
+    return 0
+
 func geo7_cancel_dom_request() -> void:
+    for lease in _retained_domains.values():
+        lease.cancel()
     _scout_publication_pending = false
     _scout_publication_live = false
     if _scout_publication_enabled:
@@ -317,7 +366,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             _geo7_dom_result["domain"] = int(publication.get("domain", 0))
             _geo7_dom_result["publication_status"] = int(publication.get("status", 3))
             if not _scout_publication_live:
-                geo7_cancel_dom_dependencies()
+                geo7_cancel_dom_request()
             _geo7_dom_request.clear()
             _geo7_dom_started = false
             _geo7_dom_draining = true
@@ -346,6 +395,9 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
         _scout_publication_pending = true
         return ops
     if _geo7_dom_result.get("status") != "PENDING":
+        if not _retained_domains.is_empty():
+            geo7_cancel_dom_request()
+            return ops
         _geo7_dom_draining = true
         geo7_cancel_dom_dependencies()
         _geo7_dom_request.clear()
@@ -404,7 +456,7 @@ func geo7_c_diagnostics() -> Dictionary:
     return {"events": _c_events, "session_dispatches": _c_session_dispatches, "session_ops": _c_session_ops, "cleanup_ops": _c_cleanup_ops, "lease_ops": _c_lease_ops, "dom_ops": _c_dom_ops, "observer_ops": _c_observer_ops, "budget_faults": _c_budget_faults, "peak_charged": _c_peak_charged}
 
 func _geo7_hydraulic_event() -> void:
-    if not _scout_publication_enabled or not (_scout_publication_live or _scout_publication_pending):
+    if not _scout_publication_enabled or not (_scout_publication_live or _scout_publication_pending or not _retained_domains.is_empty()):
         return
     _c_events += 1
     # Fail closed immediately; dependency retirement remains cooperative.
@@ -664,6 +716,8 @@ func _process(_delta: float) -> void:
                 if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
                     _c_session_dispatches += 1
                     _c_session_ops += maxi(0, _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
+    if not _retained_domains.is_empty():
+        _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_geo7_retained_worker, 256))
     _c_cursor = (_c_cursor + 1) % 4
     _c_peak_charged = maxi(_c_peak_charged, 4096 - _geometry_frame_budget.remaining_ops())
     _geometry_frame_budget.end_frame()
@@ -825,12 +879,13 @@ func _save_async() -> void:
     if _scout_publication_enabled:
         geo7_cancel_dom_request()
         var cleanup_deadline := Time.get_ticks_msec() + 60000
-        while _session_scan_owner != 0 or not _dom_dependency_lease.idle() or _geo7_dom_draining:
+        while _session_scan_owner != 0 or not _dom_dependency_lease.idle() or not _retained_domains.is_empty() or _geo7_dom_draining:
             if Time.get_ticks_msec() >= cleanup_deadline:
                 _save_failure("hydraulic cleanup timeout")
                 return
             _geo7_session_worker(1, 800)
             _dom_dependency_lease.advance(256, 800)
+            _geo7_retained_worker(256, 800)
             if _geo7_dom_draining:
                 _geo7_dom_worker(256, 800)
             await get_tree().process_frame
