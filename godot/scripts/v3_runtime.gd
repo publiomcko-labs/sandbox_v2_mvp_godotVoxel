@@ -491,6 +491,8 @@ func _geo7_invalidate_root(root: Vector3i) -> bool:
     return true
 
 func _geo7_invalidate_global() -> bool:
+    if _recovery_phase != 0:
+        print("R_RECOVERY_CANCEL global")
     _geo7_hydraulic_event()
     geometry_global_invalidated.emit()
     return true
@@ -722,8 +724,18 @@ func _process(_delta: float) -> void:
         else:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
-    if _recovery_phase > 1 and (_geo7_dom_revision != geometry_query.revision or geo7_observation_generation() != _geo7_dom_generation):
-        geo7_cancel_dom_request()
+    if _recovery_phase > 1:
+        if _geo7_dom_revision != geometry_query.revision:
+            print("R_RECOVERY_CANCEL revision")
+            geo7_cancel_dom_request()
+        elif geo7_observation_generation() != _geo7_dom_generation:
+            # A subsequent batch closes the gate. Freeze all reads until
+            # the next acknowledged generation, then restart certification.
+            print("R_RECOVERY_RETARGET phase=", _recovery_phase, " old=", _geo7_dom_generation, " current=", geo7_observation_generation())
+            _recovery_phase = 1
+            _session_scan_ready = false
+            _session_scan_pending = false
+            _session_job_pending = false
     if _recovery_phase == 0 and _scout_publication_live and int(_session_scout_result.get("waiting", 0)) > 0 and not _session_job_pending and _geo7_dom_revision == geometry_query.revision and _geo7_dom_generation != geo7_observation_generation():
         if geo7_observation_generation() == 0:
             # Gate closed: preserve leases, but do not dispatch any hydraulic reads.
@@ -949,6 +961,7 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
         return 0
     if _recovery_phase == 1:
         if not session.begin_scout_recovery(geo7_observation_generation):
+            print("R_RECOVERY_CANCEL begin")
             geo7_cancel_dom_request()
             return 1
         if not _dom_dependency_lease.rebind_generation(_recovery_event):
@@ -981,6 +994,7 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
             if _recovery_domains.is_empty():
                 _recovery_phase = 5
         elif status != 0:
+            print("R_RECOVERY_CANCEL recertify status=", status)
             geo7_cancel_dom_request()
     elif _recovery_phase == 5:
         var source := int(session.get_scout_session_state().get("recovery_source", 0))
