@@ -13,6 +13,8 @@ var replaying := false
 var overlay: Label
 var phase := "SETUP / DOM / SCAN"
 var sample_steps := PackedInt32Array()
+var velocities := PackedVector3Array()
+var velocity_available := true
 
 func setup(target: Node) -> void:
     runtime = target
@@ -62,18 +64,24 @@ func _process(_delta: float) -> void:
     _follow(pos)
     if not camera.current:
         camera.make_current()
+    velocity_available = velocity_available and state.has("velocity")
+    var velocity: Vector3 = state.get("velocity", Vector3.ZERO)
+    overlay.text += " | speed %.3f m/s" % velocity.length()
     var steps: int = state["steps"]
     if steps < last_steps:
         points.clear()
         sample_steps.clear()
+        velocities.clear()
         mesh.clear_surfaces()
     last_steps = steps
     if points.is_empty() or points[-1].distance_squared_to(pos) > 0.000001:
         if points.size() >= 2048:
             points.remove_at(0)
             sample_steps.remove_at(0)
+            velocities.remove_at(0)
         points.append(pos)
         sample_steps.append(steps)
+        velocities.append(velocity)
         samples += 1
         mesh.clear_surfaces()
         if points.size() > 1:
@@ -100,8 +108,24 @@ func replay() -> bool:
         marker.global_position = points[i]
         _follow(points[i])
         overlay.text = "REPLAY - recorded samples only\nSample %d/%d | step %d\nPosition %s | sampled distance %.3f m" % [i+1, points.size(), sample_steps[i], str(points[i]), distance]
-        print("P_TRAJECTORY TRACE sample=", i, " step=", sample_steps[i], " position=", points[i])
+        overlay.text += "\nVelocity %s m/s" % str(velocities[i])
+        print("P_TRAJECTORY TRACE sample=", i, " step=", sample_steps[i], " position=", points[i], " velocity=", velocities[i])
         await get_tree().create_timer(8.0 / float(points.size())).timeout
     overlay.text += "\nReplay complete"
     await get_tree().create_timer(3.0).timeout
+    return true
+
+func gravity_check() -> bool:
+    if not velocity_available or points.size() < 3 or velocities.size() != points.size():
+        return false
+    for i in range(1, points.size()):
+        var dy: float = points[i].y - points[i-1].y
+        var v0: Vector3 = velocities[i-1]
+        var v1: Vector3 = velocities[i]
+        if dy >= 0 or v1.y >= v0.y or absf(v1.x) > 0.0001 or absf(v1.z) > 0.0001:
+            return false
+        var measured_g: float = (v1.y*v1.y-v0.y*v0.y)/(-2.0*dy)
+        print("P_TRAJECTORY GRAVITY step=", sample_steps[i], " g=", measured_g)
+        if absf(measured_g-9.81) > 0.02:
+            return false
     return true
