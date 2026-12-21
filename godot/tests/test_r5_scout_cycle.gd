@@ -106,9 +106,13 @@ func _run() -> void:
                 break
         ok = _check(rejected and submitted, "B3") and ok
         deadline = Time.get_ticks_msec() + 60000
+        var job_frames := 0
         while submitted and Time.get_ticks_msec() < deadline:
             await process_frame
             diag_b = runtime.geo7_session_diagnostics()
+            job_frames += 1
+            if job_frames % 600 == 0:
+                print("R5_B job_frames=", job_frames, " state=", diag_b)
             if not diag_b.get("job_pending", false):
                 break
         var observation: Dictionary = diag_b.get("observation", {})
@@ -120,6 +124,7 @@ func _run() -> void:
         var edit: String = runtime.submit_brush(center, true, 2.0)
         await process_frame
         var after: Dictionary = runtime.session.inspect_scout_stock(owner, light)
+        print("R5_B edit=", edit, " revision_before=", revision, " revision_after=", runtime.geometry_query.revision, " before=", before, " after=", after)
         ok = _check(edit == "accepted" and runtime.geometry_query.revision > revision and not runtime.geo7_session_submit_mouth(0, light, 1.0) and not after.get("domain_valid", true) and after.get("balance_ml") == stock and after.get("ledger_version") == before.get("ledger_version"), "B6") and ok
     runtime.geo7_cancel_dom_request()
     deadline = Time.get_ticks_msec() + 30000
