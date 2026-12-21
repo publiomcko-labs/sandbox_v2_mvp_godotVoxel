@@ -39,7 +39,22 @@ public:
             if(!member(q)){
                 BoundaryKind kind=BoundaryKind::SearchLimit;Root r{};bool inside=true;Box box;
                 for(int i=0;i<3;++i){const auto root=floor_div(q[i],16);if(root<envelope_.lo[i]||root>envelope_.hi[i]){inside=false;break;}r[i]=static_cast<std::int32_t>(root);box.lo[i]=static_cast<int>(q[i]-root*16);box.hi[i]=box.lo[i]+1;}
-                if(inside){const auto b=classify(provider(r),box,revision_);if(b.state==Geometry::Unknown)return state_=BoundaryState::Unknown;kind=b.state==Geometry::Free?BoundaryKind::FreeExterior:b.state==Geometry::Solid?BoundaryKind::Solid:BoundaryKind::Mixed;}
+                if(inside){
+                    const auto field=provider(r);
+                    // A strict positive/negative corner bound proves every
+                    // subbox under the same interpolation guard. Keep mixed
+                    // and invalid data on the original classification path.
+                    Geometry g=Geometry::Unknown;
+                    if(field.available&&field.revision==revision_&&
+                        std::all_of(field.corners.begin(),field.corners.end(),[](float x){return std::isfinite(x)&&std::abs(x)<=501.0f;})){
+                        const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
+                        if(*lo>0.001001f)g=Geometry::Free;
+                        else if(*hi< -0.001001f)g=Geometry::Solid;
+                    }
+                    if(g==Geometry::Unknown)g=classify(field,box,revision_).state;
+                    if(g==Geometry::Unknown)return state_=BoundaryState::Unknown;
+                    kind=g==Geometry::Free?BoundaryKind::FreeExterior:g==Geometry::Solid?BoundaryKind::Solid:BoundaryKind::Mixed;
+                }
                 if(result_.size()==limit_)return state_=BoundaryState::ResourceLimit;
                 result_.push_back({p,axis,dir,kind});
             }
