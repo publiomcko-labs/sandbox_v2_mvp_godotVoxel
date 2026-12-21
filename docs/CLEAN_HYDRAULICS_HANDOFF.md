@@ -1,3 +1,7 @@
+## 5B6.4 real edit during recovery PASS
+
+Owner evidence 5b6_recovery_edit_20261221_163353_402 at 6a8ccba6, reused Native DLL. R_EDIT_MATRIX PASS first run. Real accepted edit during phase 6, generation 3721, owner 5, scan pending; revision 0 -> 1. Automatic cancellation without explicit cancel, intents cleared, stale domain rejected, stocks unchanged, zero indexed roots/backlog/events, peak 1851us, 6078 active +197 idle frames, zero overruns, clean close. Remaining actual SDF unavailability/recovery and later-phase local retarget coverage; no transport authority. Owner log not independently authenticated.
+
 ## 5B6.4 integrated recovery round 1 PASS
 
 Owner evidence 5b6_recovery_20261221_162721_672 at 6cdee418. Incremental Native build and full R_RECOVERY_MATRIX PASS. Real streaming generations 3433 -> 3559 -> 3721, retarget during phase 2, fresh scan owner 5 (previous 3), six mouths, active=true pending=1 waiting=0, job_pending=true. R1/R2/R3/R4/P5 and setup passed. Peak 1842us, 11727 active +196 idle frames, zero overruns, zero indexed roots/backlog/events, revision 0, clean close. This certifies retarget during drain, not arbitrary later recovery phases or actual unavailable SDF (parked receiver level unknown). Explicit edit during recovery remains pending. Owner log not independently authenticated. No transport authority.
