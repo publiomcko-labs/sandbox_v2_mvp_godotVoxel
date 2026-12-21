@@ -1,3 +1,7 @@
+## 5B6.4 real SDF recovery R1 PASS
+
+Owner evidence 5b6_recovery_sdf_20261221_164334_900 at 085d47b5, reused Native DLL. R_SDF_MATRIX PASS. Actual unload at generation 6841 phase 2, identical bytes restored at 7929 phase 2, R_RESUME PASS, revision 0, stocks unchanged, peak 1809us, 11785 active +199 idle frames, zero overruns/indexed roots/backlog/events, clean close. Runtime UNKNOWN recertification now waits for newer acknowledged generation. Log does not show UNKNOWN branch reached; causal attribution to this change remains unproven. Prolonged UNKNOWN at recertification and later-phase retarget remain separate coverage gaps. Owner log not independently authenticated. No transport authority.
+
 ## 5B6.4 actual SDF unload diagnostic: R_RESUME FAIL
 
 Owner evidence 5b6_recovery_sdf_20261221_163814_810 at b1c1144b. Real unload at generation 6841 phase 2, reload with identical SDF bytes at generation 8021, revision 0 throughout. R3/R_BYTES/R4/P5 PASS, R_RESUME FAIL: phase 0 owner 0 scan_ready false after reload. Peak 1733us zero overruns, clean close. Exact cancellation branch not yet identified; inspect global event policy, lease rebind and recertification UNKNOWN paths before modifying runtime. Preserve stock and revision fail-closed contracts; do not treat global event as local without evidence. Owner log not independently authenticated.
