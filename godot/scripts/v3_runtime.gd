@@ -295,7 +295,7 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
     return 0
 
 func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
-    if not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
+    if closing or not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
         return false
     for axis in range(3):
         if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
@@ -329,8 +329,14 @@ func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
     _scout_publication_live = true
     return false
 
+func _geo7_retained_needs_work() -> bool:
+    for lease in _retained_domains.values():
+        if not lease.ready():
+            return true
+    return false
+
 func _geo7_retained_worker(ops: int, us: int) -> int:
-    for owner in _retained_domains:
+    for owner in _retained_domains.keys():
         var lease = _retained_domains[owner]
         if not lease.ready():
             var used: int = lease.advance(ops, us)
@@ -670,7 +676,7 @@ func _process(_delta: float) -> void:
         return
 
     var e9_started := Time.get_ticks_usec()
-    var e9_active := _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
+    var e9_active := _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     _geometry_frame_budget.begin_frame()
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -697,8 +703,11 @@ func _process(_delta: float) -> void:
             _geometry_frame_budget.advance(_geo7_budget_worker, 256)
 
     if _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
-        session.observe_scout_session(0)
-        _scout_publication_live = false
+        geo7_cancel_dom_request()
+        _geo7_dom_result = {"status": "STALE", "authorized": false}
+    if _scout_publication_live and _geo7_retained_needs_work():
+        geo7_cancel_dom_request()
+        _geo7_dom_result = {"status": "STALE", "authorized": false}
     # GEO7 invalidation retains priority. Rotate only the remaining workers.
     for offset in range(4):
         var slot := (_c_cursor + offset) % 4
@@ -708,15 +717,15 @@ func _process(_delta: float) -> void:
                     _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_dom_dependency_lease.advance, 256))
             1:
                 if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
-                    _c_dom_ops += maxi(0, _geometry_frame_budget.advance(_geo7_dom_worker, 256))
+                    _c_dom_ops += _c_charge(_geometry_frame_budget.advance(_geo7_dom_worker, 256))
             2:
                 if _geo7_enabled and _scout_owner != 0:
-                    _c_observer_ops += maxi(0, _geometry_frame_budget.advance(_geo7_scout_worker, 256))
+                    _c_observer_ops += _c_charge(_geometry_frame_budget.advance(_geo7_scout_worker, 256))
             3:
                 if _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
                     _c_session_dispatches += 1
-                    _c_session_ops += maxi(0, _geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
-    if not _retained_domains.is_empty():
+                    _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
+    if _geo7_retained_needs_work():
         _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_geo7_retained_worker, 256))
     _c_cursor = (_c_cursor + 1) % 4
     _c_peak_charged = maxi(_c_peak_charged, 4096 - _geometry_frame_budget.remaining_ops())
