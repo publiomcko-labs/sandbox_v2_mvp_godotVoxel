@@ -259,6 +259,15 @@ func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
 func _geo7_session_budgeted_worker(ops: int, us: int) -> int:
     if ops <= 0 or us <= 0:
         return 0
+    if _session_scan_pending and not _session_retiring and _scout_publication_live and not closing:
+        var scan_deadline := Time.get_ticks_usec() + maxi(0, us - 300)
+        var scan_used := 0
+        while scan_used < mini(ops, 32) and _session_scan_pending and Time.get_ticks_usec() < scan_deadline:
+            var remaining := scan_deadline - Time.get_ticks_usec()
+            if _geo7_session_worker(1, remaining) != 1:
+                break
+            scan_used += 1
+        return scan_used
     if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
         return _geo7_session_worker(1, us)
     # Reserve a native-call tail in addition to the shared dispatch margin.
