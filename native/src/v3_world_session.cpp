@@ -136,6 +136,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
+    ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
     ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
     ClassDB::bind_method(D_METHOD("observe_scout_session","generation"), &V3WorldSession::observe_scout_session);
@@ -378,6 +379,21 @@ int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t 
         return static_cast<int64_t>(LedgerResult::Invalid);
     return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
+}
+Dictionary V3WorldSession::inspect_scout_domain(int64_t owner,int64_t height) const {
+    Dictionary d;
+    d["valid"]=false;
+    d["authorized"]=false;
+    if(!state_||!state_->hydraulics||owner<=0)return d;
+    auto& domains=state_->hydraulics->domains();
+    const auto id=static_cast<uint64_t>(owner);
+    const auto token=domains.token(id);
+    if(!token)return d;
+    const auto capacity=domains.capacity(id,*token,height);
+    if(!capacity)return d;
+    d["valid"]=true;
+    d["capacity_ml"]=*capacity;
+    return d;
 }
 Dictionary V3WorldSession::inspect_scout_stock(int64_t owner,int64_t material) const {
     Dictionary d;
