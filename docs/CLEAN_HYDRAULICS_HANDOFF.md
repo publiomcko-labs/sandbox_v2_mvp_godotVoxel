@@ -1,3 +1,9 @@
+## 5C.5-C — causal integration gate (open)
+
+Static source inspection after V1-REAL: ScoutOrchestrator constructs ScoutJob(*request) with recovery=false (default). Therefore production observational jobs stop at ContactUnresolved; the optional diagnostic recovery path is not enabled. Even with recovery=true, ScoutJob only attempts one begin_slide/confirm_slide/evaluate_support sequence and deliberately terminates approximate recovery; continue_slide is not dispatched, and approximate paths are excluded from receiver arbitration. This is a deliberate prior safety boundary, not a failure of the analytic integrators.
+
+Required sequence: (1) reproduce default and diagnostic job behavior with deterministic plane fixtures, (2) design bounded certified contact/slide continuation including support loss, dependency recording and destination arbitration for all committed segments, (3) qualify synthetic controller/job transitions, (4) real terrain controlled slope and depression with trace. Do not simply toggle recovery or remove approximate guard. Preserve fail-closed UNKNOWN, stock invariance, revision/generation, budgets and no transport authority. R3.2 optimization freeze remains.
+
 ## 5C.5-B — analytic V1–V6 and V1 real PASS (2026-12-21)
 
 Owner local evidence (not independently authenticated):
