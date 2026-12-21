@@ -104,6 +104,28 @@ var _e9_peak_bytes := 0
 var _e9_active_frames := 0
 var _e9_idle_frames := 0
 var _e9_overruns := 0
+var _e9_worker_us := PackedInt64Array([0, 0, 0, 0, 0, 0, 0])
+var _e9_worker_ops := PackedInt64Array([0, 0, 0, 0, 0, 0, 0])
+var _e9_overrun_buffer := _e9_make_buffer()
+
+func _e9_make_buffer() -> PackedInt64Array:
+    var buffer := PackedInt64Array()
+    buffer.resize(64 * 18)
+    return buffer
+
+func _e9_timed_advance(slot: int, worker: Callable, cap: int) -> int:
+    var started := Time.get_ticks_usec()
+    var used: int = _geometry_frame_budget.advance(worker, cap)
+    _e9_worker_us[slot] += Time.get_ticks_usec() - started
+    _e9_worker_ops[slot] += used
+    return used
+
+func geo7_overrun_report() -> void:
+    print("R_BUDGET_WORKERS order=geo7,recovery,lease,dom,observer,session,retained total=", _e9_overruns)
+    for i in range(mini(_e9_overruns, 64)):
+        var base := i * 18
+        print("R_BUDGET_OVERRUN us=", _e9_overrun_buffer[base], " phase=", _e9_overrun_buffer[base + 1], " generation=", _e9_overrun_buffer[base + 2], " charged=", _e9_overrun_buffer[base + 3], " worker_us=", _e9_overrun_buffer.slice(base + 4, base + 11), " worker_ops=", _e9_overrun_buffer.slice(base + 11, base + 18))
+
 
 func geo7_dom_result() -> Dictionary:
     if _geo7_dom_result.is_empty():
@@ -700,13 +722,15 @@ func _process(_delta: float) -> void:
     if not running or closing:
         return
 
+    _e9_worker_us.fill(0)
+    _e9_worker_ops.fill(0)
     var e9_started := Time.get_ticks_usec()
     var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     _geometry_frame_budget.begin_frame()
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
             var started := Time.get_ticks_usec()
-            var ops: int = _geometry_frame_budget.advance(_geo7_budget_worker, 256)
+            var ops: int = _e9_timed_advance(0, _geo7_budget_worker, 256)
             var elapsed := Time.get_ticks_usec() - started
             _geo7_profile_frames += 1
             _geo7_profile_ops += ops
@@ -725,7 +749,7 @@ func _process(_delta: float) -> void:
                 _geo7_profile_busy_us = 0
                 _geo7_profile_max = 0
         else:
-            _geometry_frame_budget.advance(_geo7_budget_worker, 256)
+            _e9_timed_advance(0, _geo7_budget_worker, 256)
 
     if _recovery_phase > 1:
         if _geo7_dom_revision != geometry_query.revision:
@@ -734,7 +758,6 @@ func _process(_delta: float) -> void:
         elif geo7_observation_generation() != _geo7_dom_generation:
             # A subsequent batch closes the gate. Freeze all reads until
             # the next acknowledged generation, then restart certification.
-            print("R_RECOVERY_RETARGET phase=", _recovery_phase, " old=", _geo7_dom_generation, " current=", geo7_observation_generation())
             _recovery_phase = 1
             _session_scan_ready = false
             _session_scan_pending = false
@@ -749,9 +772,9 @@ func _process(_delta: float) -> void:
         geo7_cancel_dom_request()
     if _recovery_phase == 1:
         if _recovery_event > _geo7_dom_generation and _recovery_event == geo7_observation_generation():
-            _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_recovery_worker, 1))
+            _c_session_ops += _c_charge(_e9_timed_advance(1, _geo7_recovery_worker, 1))
     elif _recovery_phase != 0:
-        _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_recovery_worker, 1))
+        _c_session_ops += _c_charge(_e9_timed_advance(1, _geo7_recovery_worker, 1))
     if _recovery_phase == 0 and _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
         geo7_cancel_dom_request()
         _geo7_dom_result = {"status": "STALE", "authorized": false}
@@ -764,21 +787,22 @@ func _process(_delta: float) -> void:
         match slot:
             0:
                 if _recovery_phase == 0 and _geo7_enabled and not _dom_dependency_lease.idle() and not geo7_dom_dependencies_ready():
-                    _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_dom_dependency_lease.advance, 256))
+                    _c_lease_ops += _c_charge(_e9_timed_advance(2, _dom_dependency_lease.advance, 256))
             1:
                 if _geo7_enabled and (_geo7_dom_draining or not _geo7_dom_request.is_empty()):
-                    _c_dom_ops += _c_charge(_geometry_frame_budget.advance(_geo7_dom_worker, 256))
+                    _c_dom_ops += _c_charge(_e9_timed_advance(3, _geo7_dom_worker, 256))
             2:
                 if _geo7_enabled and _scout_owner != 0:
-                    _c_observer_ops += _c_charge(_geometry_frame_budget.advance(_geo7_scout_worker, 256))
+                    _c_observer_ops += _c_charge(_e9_timed_advance(4, _geo7_scout_worker, 256))
             3:
                 if _recovery_phase == 0 and _scout_publication_enabled and (_session_scan_pending or _session_job_pending or _session_retiring or (_session_scan_owner != 0 and not _scout_publication_live)):
                     _c_session_dispatches += 1
-                    _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_session_budgeted_worker, 32))
+                    _c_session_ops += _c_charge(_e9_timed_advance(5, _geo7_session_budgeted_worker, 32))
     if _recovery_phase == 0 and _geo7_retained_needs_work():
-        _c_lease_ops += _c_charge(_geometry_frame_budget.advance(_geo7_retained_worker, 256))
+        _c_lease_ops += _c_charge(_e9_timed_advance(6, _geo7_retained_worker, 256))
     _c_cursor = (_c_cursor + 1) % 4
-    _c_peak_charged = maxi(_c_peak_charged, 4096 - _geometry_frame_budget.remaining_ops())
+    var frame_charged := 4096 - _geometry_frame_budget.remaining_ops()
+    _c_peak_charged = maxi(_c_peak_charged, frame_charged)
     _geometry_frame_budget.end_frame()
     if OS.get_environment("HYD_GEO7_E9") == "1":
         var e9_us := Time.get_ticks_usec() - e9_started
@@ -790,7 +814,15 @@ func _process(_delta: float) -> void:
             _e9_idle_frames += 1
         if e9_us > 2000:
             _e9_overruns += 1
-            print("R_BUDGET_OVERRUN phase=", _recovery_phase, " generation=", geo7_observation_generation(), " charged=", _c_peak_charged)
+            if _e9_overruns <= 64:
+                var base := (_e9_overruns - 1) * 18
+                _e9_overrun_buffer[base] = e9_us
+                _e9_overrun_buffer[base + 1] = _recovery_phase
+                _e9_overrun_buffer[base + 2] = geo7_observation_generation()
+                _e9_overrun_buffer[base + 3] = frame_charged
+                for i in range(7):
+                    _e9_overrun_buffer[base + 4 + i] = _e9_worker_us[i]
+                    _e9_overrun_buffer[base + 11 + i] = _e9_worker_ops[i]
 
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
@@ -1001,7 +1033,6 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
             # Unknown is not a changed certificate. Await a new acknowledged
             # generation without dispatching further geometry reads.
             _recovery_unknown_generation = _geo7_dom_generation
-            print("R_RECOVERY_WAIT_UNKNOWN generation=", _geo7_dom_generation)
             _recovery_phase = 1
         elif status != 0:
             print("R_RECOVERY_CANCEL recertify status=", status)
