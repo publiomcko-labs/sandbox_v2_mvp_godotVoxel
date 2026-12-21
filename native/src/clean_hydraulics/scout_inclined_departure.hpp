@@ -54,4 +54,34 @@ template<class Provider> std::optional<ScoutEdgeDeparture> scout_inclined_depart
         return ScoutEdgeDeparture{m,hi,clearance};
     }catch(const std::invalid_argument&){return std::nullopt;}
 }
+ // Signed horizontal face adapter. Reflect root indices and corner ordering
+ // together; the existing positive-X certificate remains the sole proof.
+template<class Provider> std::optional<ScoutEdgeDeparture> scout_oriented_departure(
+    Provider&& get,const ScoutMotion& start,const std::array<double,3>& normal,
+    double gravity,double friction,double dt,double reach,std::uint64_t revision,
+    std::size_t axis,int sign){
+    if((axis!=0&&axis!=2)||(sign!=1&&sign!=-1))return std::nullopt;
+    const std::size_t other=2-axis;
+    auto transform=[&](const std::array<double,3>& p){
+        return std::array<double,3>{sign*p[axis],p[1],p[other]};
+    };
+    auto inverse=[&](const std::array<double,3>& p){
+        std::array<double,3> out{};out[axis]=sign*p[0];out[1]=p[1];out[other]=p[2];return out;
+    };
+    auto provider=[&](const std::array<std::int32_t,3>& k){
+        std::array<std::int32_t,3> root{};
+        root[axis]=sign==1?k[0]:static_cast<std::int32_t>(-std::int64_t(k[0])-1);
+        root[1]=k[1];root[other]=k[2];
+        auto f=get(root);const auto corners=f.corners;
+        for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y){
+            std::array<int,3> p{};p[axis]=sign==1?x:1-x;p[1]=y;p[other]=z;
+            f.corners[z*4+x*2+y]=corners[p[2]*4+p[0]*2+p[1]];
+        }
+        return f;
+    };
+    auto e=scout_inclined_departure(provider,ScoutMotion{transform(start.position),transform(start.velocity)},
+        transform(normal),gravity,friction,dt,reach,revision);
+    if(e){e->motion.position=inverse(e->motion.position);e->motion.velocity=inverse(e->motion.velocity);}
+    return e;
+}
 }
