@@ -29,6 +29,7 @@ class ScoutController {
     std::array<double,3> slide_normal_{};
     double slide_friction_=0,slide_dt_=0,slide_reach_=0;
     double contact_duration_=0;
+    bool affine_recontact_=false;
     bool contact_ready_=false;
     std::optional<ScoutCrossing> impact_;
     ScoutControllerState state_=ScoutControllerState::Running;
@@ -119,6 +120,20 @@ public:
                 auto value=[&](const ScoutMotion& m){
                     double a=c;for(std::size_t i=0;i<3;++i)a+=g[i]*(m.position[i]-root[i]);return a;
                 };
+                if(value(motion_)>0.002&&value(next)<=0.0025){
+                    // The exact affine proof can retain a local recontact
+                    // witness before the generic quantized envelope loses
+                    // its free prefix. No motion is committed here.
+                    auto local=motion_;
+                    for(std::size_t i=0;i<3;++i)local.position[i]-=root[i];
+                    for(int n=1;n<=4;++n){
+                        const double horizon=dt*n;
+                        if(scout_contact_approach(f,local,gravity_,1,0,horizon,revision_)){
+                            contact_duration_=horizon;affine_recontact_=true;edge_launch_=false;
+                            return state_=ScoutControllerState::ContactUnresolved;
+                        }
+                    }
+                }
                 if(value(motion_)<=0.001001||value(next)<=0.001001){
                     // Hand back to the ordinary collision/contact pipeline
                     // without committing the rejected candidate.
@@ -171,7 +186,7 @@ public:
         committed_arc_.reset();committed_slide_.reset();
         if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
         const auto b=contact_interval();
-        if(!b||(*b)[0]<=0||slide_||!std::isfinite(friction)||friction<0||friction>100||
+        if((!affine_recontact_&&(!b||(*b)[0]<=0))||slide_||!std::isfinite(friction)||friction<0||friction>100||
            !std::isfinite(reach)||reach<=0||reach>0.25)return false;
         if(steps_>=max_steps_||step_>limit_-length_){state_=ScoutControllerState::ResourceLimit;return false;}
         try{
@@ -186,12 +201,12 @@ public:
             ++geometry_ops_;++contact_ops_;
             const auto f=get(root);
             if(classify(f,Box{},revision_).state==Geometry::Unknown){state_=ScoutControllerState::PendingUnknown;return false;}
-            const auto approach=scout_contact_approach(f,local,gravity_,retention,(*b)[0]*0.5,contact_duration_,revision_);
+            const auto approach=scout_contact_approach(f,local,gravity_,retention,affine_recontact_?0:(*b)[0]*0.5,contact_duration_,revision_);
             if(!approach||approach->clearance>=reach)return false;
             auto next=scout_ballistic(motion_,gravity_,approach->time);
             next.velocity=approach->tangent.velocity;
             committed_arc_=Arc{motion_,approach->time};
-            motion_=next;edge_launch_=false;certified_support_=true;slide_normal_=approach->crossing.surface.normal;
+            motion_=next;edge_launch_=false;affine_recontact_=false;certified_support_=true;slide_normal_=approach->crossing.surface.normal;
             slide_friction_=friction;slide_reach_=reach;
             length_+=step_;++steps_;
             contact_.reset();impact_.reset();contact_ready_=false;
