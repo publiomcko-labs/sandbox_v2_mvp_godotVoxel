@@ -264,9 +264,13 @@ func _geo7_session_budgeted_worker(ops: int, us: int) -> int:
         var scan_used := 0
         while scan_used < mini(ops, 32) and _session_scan_pending and Time.get_ticks_usec() < scan_deadline:
             var remaining := scan_deadline - Time.get_ticks_usec()
-            if _geo7_session_worker(1, remaining) != 1:
+            # Small native batches amortize callback setup without increasing
+            # the shared operation cap. Near expiry retain single-step work.
+            var batch := mini(4 if remaining >= 600 else 1, mini(ops, 32) - scan_used)
+            var consumed := _geo7_session_worker(batch, remaining)
+            if consumed != batch:
                 break
-            scan_used += 1
+            scan_used += consumed
         return scan_used
     if not _session_job_pending or _session_retiring or not _scout_publication_live or closing:
         return _geo7_session_worker(1, us)
@@ -312,7 +316,8 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
             _session_retiring = false
         return 1
     if _session_scan_pending:
-        var result := session.step_scout_scan(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, 1)
+        var batch := mini(ops, 4)
+        var result := session.step_scout_scan(geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency, batch)
         _session_scan_result = result
         var state := int(result.get("status", -1))
         _session_scan_pending = state == 0
@@ -320,7 +325,7 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
         if not _session_scan_pending and not _session_scan_ready:
             session.observe_scout_session(0)
             _session_retiring = true
-        return 1
+        return batch
     if _session_job_pending:
         if _session_scout_result.get("cleanup", false):
             session.drain_scout_session(geo7_unregister_owned_dependency, 1, false)
