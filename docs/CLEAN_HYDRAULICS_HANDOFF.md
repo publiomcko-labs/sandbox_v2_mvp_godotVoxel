@@ -1,3 +1,7 @@
+## Current continuation — C implementation
+
+A and B closed on owner-reported evidence. C matrix frozen at d99b82b1. Implement event-driven hydraulic invalidation, idle dispatch elimination, shared accounting and concurrent progress; preserve GEO7 invalidation priority and 2ms gate. C not yet validated. D remains blocked.
+
 ## Block C frozen acceptance matrix
 
 C1 real invalidation event delivery and stale rejection; C2 no idle hydraulic polling; C3 shared operation accounting including cleanup; C4 concurrent worker progress without starvation; C5 measured shared peak <=2000us and zero overruns; C6 cancellation/close with zero residual dependencies. Preserve A/B, no LINKS/transport, one consolidated local validation, at most two focal recovery rounds. Instrument actual dispatches, not merely configured caps. No D until C passes.
