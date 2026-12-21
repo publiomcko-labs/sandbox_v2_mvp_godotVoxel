@@ -6,6 +6,7 @@
 #include "scout_support_world.hpp"
 #include "scout_planar_support.hpp"
 #include "scout_transition.hpp"
+#include "scout_edge_departure.hpp"
 namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved, Supported, RestCandidate };
 class ScoutController {
@@ -220,6 +221,23 @@ public:
         catch(const std::invalid_argument&){return false;}
         slide_start_=motion_;slide_dt_=dt;length_+=charge;++steps_;
         state_=ScoutControllerState::Running;return true;
+    }
+    // Explicit restricted edge transition. No generic support inference.
+    template<class Provider> bool commit_edge_departure(Provider&& get,double dt,
+        std::uint64_t revision,std::uint64_t generation){
+        if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
+        if(state_!=ScoutControllerState::Supported||!certified_support_||slide_||
+           slide_normal_!=std::array<double,3>{0,1,0})return false;
+        if(steps_>=max_steps_){state_=ScoutControllerState::ResourceLimit;return false;}
+        auto counted=[&](const auto& root){++geometry_ops_;return get(root);};
+        const auto edge=scout_edge_departure(counted,motion_,gravity_,slide_friction_,dt,slide_reach_,revision_);
+        if(!edge)return false;
+        const double charge=scout_norm(motion_.velocity)*edge->supported_time;
+        if(charge>limit_-length_){state_=ScoutControllerState::ResourceLimit;return false;}
+        committed_arc_.reset();
+        committed_slide_=SupportedArc{motion_,slide_normal_,slide_friction_,edge->supported_time};
+        motion_=edge->motion;length_+=charge;++steps_;
+        certified_support_=false;state_=ScoutControllerState::Running;return true;
     }
     template<class Provider> ScoutControllerState evaluate_support(Provider&& get,double rest_speed,double rest_acceleration,
         std::uint64_t revision,std::uint64_t generation){
