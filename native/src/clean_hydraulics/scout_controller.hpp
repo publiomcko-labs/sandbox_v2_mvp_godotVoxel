@@ -50,6 +50,14 @@ public:
             --budget;++geometry_ops_;
             if(contact_||contact_ready_)++contact_ops_;
             if(slide_){
+                // For the restricted affine path the swept probe certificate
+                // proves positive clearance directly, without quantizing the
+                // clearance shell into the generic 1/16m collision envelope.
+                if(certified_support_){
+                    if(!scout_planar_support_multi(get,slide_start_,slide_normal_,gravity_,slide_friction_,slide_dt_,slide_reach_,revision_))
+                        return state_=ScoutControllerState::ContactUnresolved;
+                    return state_=ScoutControllerState::SlideObserved;
+                }
                 const auto p=slide_->advance(get,revision_,1);
                 if(p==PathState::Pending)continue;
                 if(p==PathState::Unknown)return state_=ScoutControllerState::PendingUnknown;
@@ -183,6 +191,7 @@ public:
     }
     std::optional<ScoutMotion> observed_slide()const{
         if(state_!=ScoutControllerState::SlideObserved||!slide_)return std::nullopt;
+        if(certified_support_)return scout_slide(slide_start_,slide_normal_,gravity_,slide_friction_,slide_dt_);
         return slide_->result();
     }
     template<class Provider> bool confirm_slide(Provider&& get,std::uint64_t revision,std::uint64_t generation){
