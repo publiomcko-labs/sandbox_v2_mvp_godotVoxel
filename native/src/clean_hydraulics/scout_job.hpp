@@ -3,6 +3,7 @@
 #include "scout_dependencies.hpp"
 #include "scout_dispatch.hpp"
 #include "scout_destination.hpp"
+#include "scout_destination_slide.hpp"
 namespace sandbox::clean_hydraulics {
 // Observational ballistic job. Contact recovery and destination arbitration
 // are separate integration gates; no transport authority is issued here.
@@ -102,8 +103,10 @@ public:
         if(arbitration_){
             ++arbitration_ops_;
             const auto& arc=controller_.committed_arc();
-            if(!arc){destination_terminal_=true;return ScoutWork::Complete;}
+            const auto& slide=controller_.committed_slide();
+            if(!arc&&!slide){destination_terminal_=true;finished_=true;sealed_=false;return ScoutWork::Complete;}
             const auto status=arbitration_->advance([&](double lo,double hi){
+                if(slide)return scout_destination_slide_interval(dom,slide->start,slide->normal,request_.params.gravity,slide->friction,lo,hi,request_.source,material,rev,gen,sinks,level);
                 return scout_destination_interval(dom,arc->start,request_.params.gravity,
                     lo,hi,request_.source,material,rev,gen,sinks,level);
             },rev,gen,1);
@@ -122,12 +125,17 @@ public:
             }
             return ScoutWork::Complete;
         }
-        // Until supported-arc arbitration is integrated, never expose a candidate
-        // from a continuity-enabled job through this interface.
-        if(continuity_){finished_=true;destination_terminal_=true;sealed_=false;return ScoutWork::Complete;}
+        const auto before=controller_.motion();
         const auto work=advance(get,rev,gen);
-        if(work==ScoutWork::Continue&&!approximate_&&controller_.committed_arc())
-            arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
+        if(work==ScoutWork::Continue&&!approximate_){
+            // Receipts can remain visible during unsuccessful edge probes.
+            // Only a newly committed motion is eligible for arbitration.
+            if(controller_.motion().position!=before.position||controller_.motion().velocity!=before.velocity){
+                if(controller_.committed_arc())arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
+                else if(controller_.committed_slide())arbitration_.emplace(controller_.committed_slide()->duration,rev,gen);
+                else {finished_=true;sealed_=false;destination_terminal_=true;return ScoutWork::Complete;}
+            }
+        }
         if(work==ScoutWork::Complete&&state_==ScoutControllerState::PendingUnknown)return ScoutWork::Retry;
         return work;
     }
