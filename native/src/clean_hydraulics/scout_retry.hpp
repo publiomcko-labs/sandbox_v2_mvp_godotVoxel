@@ -80,6 +80,12 @@ public:
         return false;
     }
     void observe(std::uint64_t rev){if(rev!=revision_){clear();revision_=rev;}}
+    std::vector<ScoutRequest> intents()const{
+        std::vector<ScoutRequest> result;
+        result.reserve(waiting_.size());
+        for(const auto& entry:waiting_)result.push_back(entry.second.request);
+        return result;
+    }
     std::size_t size()const{return waiting_.size();}
 };
 }
