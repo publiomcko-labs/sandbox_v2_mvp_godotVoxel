@@ -1402,6 +1402,10 @@ public:
     }
     Core& core(){return core_;}
     const Core& core()const{return core_;}
+    // SCOUT substitute (R1): forwarders; inert unless an opening is marked managed.
+    void scout_set_managed(const Id& opening,bool on){core_.set_scout_managed(opening,on);}
+    Litres scout_debit(const Id& reservoir,Litres want,double floor_head_m){return core_.scout_debit(reservoir,want,floor_head_m);}
+    Litres scout_credit(const Id& reservoir,Litres n){return core_.scout_credit(reservoir,n);}
     const MotionCore& motion()const{return motion_;}
     struct G2cConsolidateProfile {
         std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;

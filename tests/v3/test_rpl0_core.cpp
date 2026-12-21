@@ -39,6 +39,35 @@ static double shape_volume(const Parcel& p){
     return 4.0*pi*p.half_axes_m.x*p.half_axes_m.y*p.half_axes_m.z/3.0;
 }
 int main(){
+    // SCOUT R1 hooks: a managed opening emits nothing; litres move only through
+    // scout_debit/scout_credit and the RPL ledger stays exact.
+    {
+        Core c;
+        c.add_material({"hydro:water"});
+        c.add_reservoir(reservoir("lake",2500));
+        c.add_reservoir(reservoir("pond",100));
+        c.add_opening(opening("east","lake",{1,0,0}));
+        c.set_scout_managed("east",true);
+        assert(c.scout_managed("east")&&c.scout_managed_count()==1);
+        for(int i=0;i<20;++i){
+            const auto s=c.step(0.05,7,air);
+            assert(s.parcels_spawned==0&&s.emitted_litres==0);
+        }
+        assert(c.reservoir("lake").litres==2500&&c.parcels().empty());
+        const Litres taken=c.scout_debit("lake",400,0.5);  // floor at the sill head
+        assert(taken==400&&c.reservoir("lake").litres==2100);
+        assert(c.scout_debit("lake",100000,2.0)<100000);   // never below the floor volume
+        conserved(c);
+        const Litres in=c.scout_credit("pond",5000);       // only up to capacity
+        assert(in==2900&&c.reservoir("pond").litres==3000);
+        conserved(c);
+        // Unmarking restores autonomous emission.
+        c.set_scout_managed("east",false);
+        const auto s=c.step(0.05,7,air);
+        assert(s.parcels_spawned>0);
+        conserved(c);
+        std::cout<<"SCOUT_R1_CORE_HOOKS_PASS\n";
+    }
     // Lateral opening: 3D initial velocity is normal-aligned.
     {
         Core c;

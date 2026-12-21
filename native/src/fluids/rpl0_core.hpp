@@ -557,6 +557,7 @@ public:
             const auto& o=runtime.geometry;
             const auto& source=reservoirs_.at(o.source);
             Credit credit{id};
+            if(scout_managed_.count(id)){credits.push_back(credit);continue;} // scout link owns this mouth
             if(o.terrain_revision!=terrain_revision||
                source.terrain_revision>terrain_revision){
                 runtime.state=OutletState::Unknown;active_.erase(id);
@@ -757,6 +758,44 @@ public:
         out.outstanding_parcels=parcels_.size();
         return out;
     }
+    // ---- SCOUT substitute hooks (R1, experimental, inert unless an opening is marked) ----
+    // A scout-managed opening never emits or relays parcels; its transfer is done by the
+    // scout link graph, which moves litres with scout_debit / scout_credit. The RPL ledger
+    // stays exact: litres leaving to the link count as `drained`, litres arriving as `injected`.
+    void set_scout_managed(const Id& opening,bool on){
+        if(!outlets_.count(opening))return;
+        if(on)scout_managed_.insert(opening);
+        else{scout_managed_.erase(opening);active_.insert(opening);}
+    }
+    bool scout_managed(const Id& opening)const{return scout_managed_.count(opening)!=0;}
+    std::size_t scout_managed_count()const{return scout_managed_.size();}
+    Litres scout_debit(const Id& reservoir_id,Litres want,double floor_head_m){
+        if(want<=0)return 0;
+        auto it=reservoirs_.find(reservoir_id);
+        if(it==reservoirs_.end()||it->second.kind!=ReservoirKind::Finite)return 0;
+        auto& r=it->second;
+        const Litres available=std::max<Litres>(0,r.litres-r.capacity.volume_at(floor_head_m));
+        const Litres taken=std::min(want,available);
+        if(taken<=0)return 0;
+        r.litres-=taken;
+        auto& l=ledger_.at(r.material);
+        l.drained=add_exact(l.drained,taken);
+        wake_downstream(r.id);
+        return taken;
+    }
+    Litres scout_credit(const Id& reservoir_id,Litres n){
+        if(n<=0)return 0;
+        auto it=reservoirs_.find(reservoir_id);
+        if(it==reservoirs_.end()||it->second.kind!=ReservoirKind::Finite)return 0;
+        auto& r=it->second;
+        const Litres room=std::max<Litres>(0,r.capacity.maximum()-r.litres);
+        const Litres accepted=std::min(n,room);
+        if(accepted<=0)return 0;
+        r.litres=add_exact(r.litres,accepted);
+        auto& l=ledger_.at(r.material);
+        l.injected=add_exact(l.injected,accepted);
+        return accepted;
+    }
     const Reservoir& reservoir(const Id& id)const{return reservoirs_.at(id);}
     const Material& material(const Id& id)const{return materials_.at(id);}
     const OutletRuntime& opening(const Id& id)const{return outlets_.at(id);}
@@ -921,6 +960,7 @@ private:
     std::map<Id,std::set<Id>> downstream_outlets_;
     std::set<Id> retired_receivers_;
     std::set<Id> active_; // no periodic reservoir scan
+    std::set<Id> scout_managed_; // openings whose transfer belongs to the scout link graph
     std::vector<Parcel> parcels_;
     std::size_t max_parcels_,max_spawn_per_step_;
     std::uint64_t next_parcel_id_=1,tick_=0;

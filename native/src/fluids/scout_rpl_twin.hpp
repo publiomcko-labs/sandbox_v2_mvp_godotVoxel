@@ -3,6 +3,7 @@
 // driven ONLY by the RPL's own external inflow into headwater basins. It never writes
 // to the RPL. Purpose: compare the scout transfer physics (weir, no relay) against
 // the RPL level behaviour over time. Option 2 of the design: keep weir physics.
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <memory>
@@ -35,6 +36,8 @@ struct TwinReport {
     double injected_total = 0;
     std::vector<TwinBasinRow> basins;
     std::vector<TwinLinkRow> links;
+    std::vector<std::pair<std::string, Litres>> mirror_credits;  // litres to credit to the RPL (in-flight at rebuild)
+    double lost_litres = 0;
 };
 
 struct Twin {
@@ -50,6 +53,10 @@ struct Twin {
     // Test aid (twin B only): terminal basins (receivers with no outgoing link) get a virtual
     // weir mouth at their full level that drains into one unbounded Sink.
     bool terminal_sink = false;
+    bool inject_all = false;  // substitute mode: inject RPL parcel arrivals into EVERY basin
+    std::map<std::string, Litres> carry_excess;    // graph-held litres kept across a rebuild
+    std::map<std::string, Litres> carry_inflight;  // in-flight litres landed at the receiver on rebuild
+    std::map<std::string, std::pair<Litres, Litres>> synced;  // mouth -> (debited, delivered) already mirrored
     bool with_paths = false;  // copy link polylines into the report (ribbon / snapshot)
     std::vector<std::string> sink_basins;
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
@@ -81,6 +88,19 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         tw.terrain->bind(&authority, revision);
         if (stale) {
             rep.rebuilt = true;
+            tw.carry_excess.clear();
+            tw.carry_inflight.clear();
+            if (tw.graph) {  // keep the water the old graph holds outside the RPL reservoirs
+                for (const auto& id : tw.basin_ids) {
+                    const auto& ob = tw.graph->basin(id);
+                    if (ob.excess > 0) tw.carry_excess[id] = ob.excess;
+                }
+                for (const auto& [lid, l] : tw.graph->links()) {
+                    if (l.sink) continue;
+                    for (const auto& pk : l.queue) tw.carry_inflight[l.receiver] += pk.litres;
+                }
+            }
+            tw.synced.clear();
             std::vector<RplBasinIn> basins;
             tw.basin_ids.clear();
             for (const auto& [id, b] : sim.basins()) {
@@ -122,6 +142,21 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             std::set<std::string> receivers;
             for (const auto& [lid, l] : tw.graph->links())
                 if (!l.sink) receivers.insert(l.receiver);
+            {  // carried water goes back in; in-flight litres also need an RPL credit
+                for (const auto& [id, n] : tw.carry_excess) {
+                    if (std::find(tw.basin_ids.begin(), tw.basin_ids.end(), id) == tw.basin_ids.end())
+                        rep.lost_litres += static_cast<double>(n);
+                    else tw.graph->inject(id, n);
+                }
+                for (const auto& [id, n] : tw.carry_inflight) {
+                    if (std::find(tw.basin_ids.begin(), tw.basin_ids.end(), id) == tw.basin_ids.end())
+                        rep.lost_litres += static_cast<double>(n);
+                    else {
+                        tw.graph->inject(id, n);
+                        rep.mirror_credits.emplace_back(id, n);
+                    }
+                }
+            }
             tw.sink_basins.clear();
             if (tw.terminal_sink) {
                 bool added = false;
@@ -163,7 +198,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         } else {
             rep.dt_s = sim_s - tw.last_sim_s;
             // Inject exactly the litres the RPL says each headwater received since last call.
-            for (const auto& id : tw.headwater) {
+            for (const auto& id : (tw.inject_all ? tw.basin_ids : std::vector<std::string>(tw.headwater.begin(), tw.headwater.end()))) {
                 const auto r = sim.received_litres().find(id);
                 const double now_r = r == sim.received_litres().end() ? 0.0 : static_cast<double>(r->second);
                 const double d = now_r - tw.last_received[id];
@@ -313,6 +348,64 @@ inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& au
         if (tw.terrain) tw.terrain->unbind();
     }
     return rep;
+}
+
+// ---- R1 substitute tick (experimental, off by default): the scout graph owns the transfer
+// at every resolved mouth. The RPL stops emitting/relaying there and its reservoirs mirror the
+// graph's debits (drained) and deliveries (injected); the RPL ledger stays exact.
+struct SubstituteStats {
+    std::uint64_t ticks = 0;
+    std::size_t managed = 0, unmanaged = 0;
+    Litres debit_req = 0, debit_ok = 0, credit_req = 0, credit_ok = 0, flushed_credit = 0;
+    double lost_litres = 0, mismatch_max_l = 0, mismatch_sum_l = 0;
+    std::string error;
+    bool ledger_exact = true, rpl_ledger_exact = true;
+};
+inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
+                                  sandbox::fluids::SdfAuthority& authority, std::uint64_t revision,
+                                  SubstituteStats& st) {
+    tw.inject_all = true;
+    const TwinReport r = twin_step(tw, sim, authority, revision);
+    ++st.ticks;
+    if (!r.ok) {
+        st.error = r.error;
+        return;
+    }
+    st.lost_litres += r.lost_litres;
+    for (const auto& [id, n] : r.mirror_credits) {
+        st.flushed_credit += sim.scout_credit(id, n);
+    }
+    st.managed = st.unmanaged = 0;
+    for (const auto& [lid, l] : tw.graph->links()) {
+        const auto& ops = sim.core().openings();
+        const auto oit = ops.find(l.mouth);
+        if (oit == ops.end()) continue;  // virtual / twin-only mouth
+        const bool managed = l.state == LinkState::Active && !l.sink;
+        sim.scout_set_managed(l.mouth, managed);
+        managed ? ++st.managed : ++st.unmanaged;
+        auto& sy = tw.synced[l.mouth];
+        const Litres dd = l.debited - sy.first, dv = l.delivered - sy.second;
+        sy = {l.debited, l.delivered};
+        if (dd > 0) {
+            const auto& g = oit->second.geometry;
+            st.debit_req += dd;
+            st.debit_ok += sim.scout_debit(g.source, dd, g.sill_m);
+        }
+        if (dv > 0 && !l.sink) {
+            st.credit_req += dv;
+            st.credit_ok += sim.scout_credit(l.receiver, dv);
+        }
+    }
+    st.mismatch_max_l = st.mismatch_sum_l = 0;
+    for (const auto& id : tw.basin_ids) {
+        const auto& b = tw.graph->basin(id);
+        const double d = std::abs(static_cast<double>(b.litres) -
+                                  static_cast<double>(sim.core().reservoir(id).litres));
+        st.mismatch_max_l = std::max(st.mismatch_max_l, d);
+        st.mismatch_sum_l += d;
+    }
+    st.ledger_exact = tw.graph->audit().exact();
+    st.rpl_ledger_exact = sim.core().audit("hydro:water").exact();
 }
 
 }  // namespace sandbox::scout

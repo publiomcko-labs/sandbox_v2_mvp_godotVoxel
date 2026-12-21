@@ -847,6 +847,13 @@ bool V3WorldSession::enable_rpl2(WorldBootstrap *world) {
 bool V3WorldSession::rpl2_enabled() const {
     return state_ && state_->rpl_enabled && state_->rpl!=nullptr;
 }
+namespace {
+std::map<const void*,sandbox::scout::Twin>& twins_a();
+std::map<const void*,sandbox::scout::SubstituteStats>& subs_stats(){
+    static std::map<const void*,sandbox::scout::SubstituteStats> m;
+    return m;
+}
+}
 Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
     Dictionary d;
     d["ok"]=false;
@@ -966,6 +973,12 @@ Dictionary V3WorldSession::rpl2_step(WorldBootstrap *world,int64_t elapsed_ns) {
             }
             if(g2e_profile_on)
                 state_->rpl->g2e_record_native_sdf(probe.sample_count()-g2e_samples_before);
+            if(scout_substitute_enabled()){
+                // R1 (experimental, default OFF): scout links own the transfer at resolved mouths.
+                try{
+                    sandbox::scout::scout_substitute_tick(twins_a()[this],*state_->rpl,probe,rev,subs_stats()[this]);
+                }catch(const std::exception& e){subs_stats()[this].error=e.what();}
+            }
             state_->rpl_pending_ns-=tick_ns;
             ++ticks;
         }
@@ -1393,6 +1406,25 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         ls.push_back(e);
     }
     d["links"]=ls;
+    {
+        const auto& st=subs_stats()[this];
+        Dictionary e;
+        e["ticks"]=static_cast<int64_t>(st.ticks);
+        e["managed"]=static_cast<int64_t>(st.managed);
+        e["unmanaged"]=static_cast<int64_t>(st.unmanaged);
+        e["debit_req"]=static_cast<int64_t>(st.debit_req);
+        e["debit_ok"]=static_cast<int64_t>(st.debit_ok);
+        e["credit_req"]=static_cast<int64_t>(st.credit_req);
+        e["credit_ok"]=static_cast<int64_t>(st.credit_ok);
+        e["flushed_credit"]=static_cast<int64_t>(st.flushed_credit);
+        e["lost_litres"]=st.lost_litres;
+        e["mismatch_max_l"]=st.mismatch_max_l;
+        e["mismatch_sum_l"]=st.mismatch_sum_l;
+        e["graph_ledger_exact"]=st.ledger_exact;
+        e["rpl_ledger_exact"]=st.rpl_ledger_exact;
+        e["error"]=String::utf8(st.error.c_str());
+        d["sub"]=e;
+    }
     return d;
 }
 Dictionary V3WorldSession::scout_twin_step(WorldBootstrap *world){

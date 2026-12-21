@@ -1325,6 +1325,7 @@ public:
         }else if(index>=core_.parcels_.size())return RelayState::Invalid;
         auto found=core_.outlets_.find(outlet_id);
         if(found==core_.outlets_.end())return RelayState::Invalid;
+        if(core_.scout_managed_.count(outlet_id))return RelayState::Invalid; // scout link owns this mouth
         auto& runtime=found->second;
         const auto& o=runtime.geometry;
         const auto& r=core_.reservoirs_.at(o.source);

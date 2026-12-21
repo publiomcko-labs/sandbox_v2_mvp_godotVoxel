@@ -86,6 +86,25 @@ jobs:
           Show-Run 'SER7' 'reports/generated/scout2-shadow'
           try{ ./scripts/scout2-shadow-rev37.ps1 -Mode candidate -Scale 1 } catch { Write-Host "SER37_SCRIPT_ERROR $($_.Exception.Message)" }
           Show-Run 'SER37' 'reports/generated/scout2-shadow-rev37'
+      - name: Substitute mode R1 (flag ON) rev7 and rev37
+        if: ${{ contains(github.event.head_commit.message, '[sub]') }}
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $ErrorActionPreference='Continue'
+          $env:G20_RUNTIME_SHA='${{ github.sha }}'
+          $env:SCOUT_SUBSTITUTE='1'
+          function Show-Run($tag,$root){
+            $dir=Get-ChildItem $root -Directory -Recurse -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'stdout.txt') } | Sort-Object LastWriteTime | Select-Object -Last 1
+            if(-not $dir){ Write-Host "${tag}_NO_RUN_DIR"; return }
+            Get-Content (Join-Path $dir.FullName 'stdout.txt') | Select-String 'SCOUT2_SNAPSHOT|SCOUT2_RPL_TRUTH|SCOUT2_SERIES|RPL2_REAL|G21_HUMAN_|LEDGER' | ForEach-Object { Write-Host "${tag}_OUT $($_.Line)" }
+            $meta=Join-Path $dir.FullName 'metadata.json'
+            if(Test-Path $meta){ $m=Get-Content $meta -Raw | ConvertFrom-Json; Write-Host "${tag}_META status=$($m.status) reason=$($m.reason)" }
+          }
+          try{ ./scripts/scout2-shadow.ps1 -Mode candidate -Fixture docs/fixtures/rpl3_human_20261203_rev7_edits.json } catch { Write-Host "SUB7_SCRIPT_ERROR $($_.Exception.Message)" }
+          Show-Run 'SUB7' 'reports/generated/scout2-shadow'
+          try{ ./scripts/scout2-shadow-rev37.ps1 -Mode candidate -Scale 1 } catch { Write-Host "SUB37_SCRIPT_ERROR $($_.Exception.Message)" }
+          Show-Run 'SUB37' 'reports/generated/scout2-shadow-rev37'
       - name: Replay fixture rev36 with read-only scout shadow
         if: ${{ contains(github.event.head_commit.message, '[rev36]') }}
         shell: pwsh
