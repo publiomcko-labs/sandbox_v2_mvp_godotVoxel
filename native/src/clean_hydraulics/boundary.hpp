@@ -33,6 +33,9 @@ public:
     template<class Provider> BoundaryState advance(Provider&& provider,std::uint64_t current,std::size_t budget){
         if(current!=revision_||state_==BoundaryState::Stale)return state_=BoundaryState::Stale;
         if(state_==BoundaryState::ResourceLimit)return state_;
+        // Cache only within this synchronous advance; owned scan validates
+        // generation before and after the call. Never cache unavailable data.
+        Root cached_root{}; FieldCell cached_field{}; bool cached=false;
         while(budget&&cell_<cells_.size()){
             --budget;const auto& k=cells_[cell_];const int s=edge(k),axis=static_cast<int>(face_/2),dir=face_%2?1:-1,u=(axis+1)%3,v=(axis+2)%3;
             auto p=global_lo(k);p[axis]+=dir>0?s-1:0;p[u]+=static_cast<std::int64_t>(tile_/static_cast<std::size_t>(s));p[v]+=static_cast<std::int64_t>(tile_%static_cast<std::size_t>(s));auto q=p;q[axis]+=dir;
@@ -40,7 +43,11 @@ public:
                 BoundaryKind kind=BoundaryKind::SearchLimit;Root r{};bool inside=true;Box box;
                 for(int i=0;i<3;++i){const auto root=floor_div(q[i],16);if(root<envelope_.lo[i]||root>envelope_.hi[i]){inside=false;break;}r[i]=static_cast<std::int32_t>(root);box.lo[i]=static_cast<int>(q[i]-root*16);box.hi[i]=box.lo[i]+1;}
                 if(inside){
-                    const auto field=provider(r);
+                    if(!cached||cached_root!=r){
+                        cached_field=provider(r);cached_root=r;
+                        cached=cached_field.available&&cached_field.revision==revision_;
+                    }
+                    const auto& field=cached_field;
                     // A strict positive/negative corner bound proves every
                     // subbox under the same interpolation guard. Keep mixed
                     // and invalid data on the original classification path.
