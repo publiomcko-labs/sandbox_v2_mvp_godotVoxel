@@ -68,3 +68,13 @@ func advance(ops: int, us: int) -> int:
 				break
 			_acquired += 1
 	return used
+
+# Retain the existing index ownership across a certified local event.
+# This changes the lease epoch only; it does not certify any SDF samples.
+func rebind_generation(generation: int) -> bool:
+	if not is_instance_valid(_runtime) or _releasing or _acquired != _count:
+		return false
+	if generation <= _generation or _runtime.geo7_observation_generation() != generation:
+		return false
+	_generation = generation
+	return true
