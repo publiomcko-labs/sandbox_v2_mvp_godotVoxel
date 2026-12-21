@@ -287,3 +287,18 @@ Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NO
 - rev37: ainda inconclusivo. Nesta execução as cabeceiras (bacias 15 e 47) têm `received_litres` = 0 durante toda a janela, então não há entrada para extrapolar (taxa 0 L/s mesmo com pico); apenas drenagem lenta (sink 3,7 mil L em 300 s), ledger exato. Limite da fixture/observável (o RPL entrega água às bacias de outra forma que não `received_litres` nessas cabeceiras, ou a topologia desta execução não tem a cabeceira com vazão), não do modelo. rev37 mantém o portão `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado); rev7 PASS.
 
 Conclusão parcial: a lei de vertedouro + trânsito inteiro + sink produz regime estacionário correto em teste analítico (1 e 3 bacias) e na rev7. Falta um caso real com entrada não nula e cadeia de 3 bacias.
+
+## SCOUT2 etapa 4e/4f: link Unresolved nunca era refeito — runs 50850882929 e 50854211966
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`. Sombra apenas.
+
+**Achado (run 50850882929, rev37):** o histórico de entrada sobrevive às reconstruções (corrige taxa 0); taxas de pico: 525,7 L/s (cabeceira A) e 397,3 L/s (cabeceira B). A cadeia B→receptor→sink estabiliza, mas a cabeceira A sobe até y≈18 m (excesso 179 mil L): seu link tinha ficado `Unresolved` (receptor vazio, 0 L debitados). O scout foi lançado com carga ≈0 acima da soleira (velocidade de saída mínima 0,3 m/s), caiu no pé da parede onde nenhuma bacia é certificável, e o link `Unresolved` nunca era refeito, apesar de a carga crescer metros. No probe de sombra (bacia cheia + 2 000 L) o mesmo scout acha o receptor (`rpl:basin:46`). Defeito do grafo, não da fixture.
+
+**Correção:** `Link::scouted_head_m` registra a carga no momento do scout; `Graph::retry_unresolved()` (início de `step`) descarta links `Unresolved` (sem litros, ledger intacto) cuja carga atual passou de `max(2×, +0,1 m)` e deixa `schedule()` explorar de novo. Teste 14 (`test_scout_link.cpp`): carga mínima → `Unresolved`; +1 000 L → `Active` com receptor B. GCC/clang `-Werror`, ASan/UBSan, e os testes de adaptador e ponte passam.
+
+**Resultado (run 50854211966):**
+- rev7: taxa de pico 545,6 L/s; fonte estaciona em y=0,7221 m; sink recebe 32 738 L por 60 s (148 335−115 597) ≈ 545,6 L/s = entrada. Ledger exato em 130 amostras.
+- rev37 (ids desta execução: 54, 72, 73): taxas de pico 529,9 e 679,0 L/s. Todas as bacias estacionam: 54 em y=0,7103 m (excesso 3 047 L), 73 em y=0,0132 m, receptora 72 em y=−0,8674 m. Sink: (309 203−236 670)/60 = 1 208,9 L/s = soma das entradas (1 208,9 L/s). Carga de equilíbrio da bacia 54 = 0,557 m (analítica para 529,9 L/s), compatível com a soleira ≈0,153 m. Ledger exato em 69 amostras, sem erros.
+- rev7 PASS; rev37 mantém o portão `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (inalterado, não relaxado). Godot simultâneo permitido nos workflows `scout2-*` por decisão do usuário (2026-12-21); apareceu apenas o aviso.
+
+Conclusão: com lei de vertedouro, trânsito inteiro, retry de links não resolvidos e sink terminal, as duas fixtures reais (rev7: 2 bacias; rev37: 3 bacias, duas cabeceiras) chegam a regime estacionário com saída = entrada e ledger exato. Limites: entrada extrapolada constante (pico sustentado); sink virtual no gêmeo B apenas; ids de bacia da rev37 variam entre execuções; sem modo substituição real do RPL (continua não implementado e não autorizado).
