@@ -146,7 +146,7 @@ func _run() -> void:
         state = runtime.geo7_session_diagnostics()
         phase_seen = phase_seen or int(state.get("recovery_phase", 0)) > 1
         if phase_seen and int(state.get("recovery_phase", 0)) == 0:
-            recovered = state.get("owner", 0) > 0 and state.get("scan_ready", false) and runtime.geo7_observation_generation() > old_generation
+            recovered = state.get("owner", 0) > 0 and state.get("scan_ready", false) and state.get("job_pending", false) and runtime.geo7_observation_generation() > old_generation
             break
     print("R_RECOVERY transition=", state, " phase_seen=", phase_seen, " old_generation=", old_generation, " current=", runtime.geo7_observation_generation())
     ok = _check(recovered, "R3") and ok
