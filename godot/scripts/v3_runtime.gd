@@ -200,13 +200,13 @@ var _session_scan_result: Dictionary = {}
 var _session_last_observation: Dictionary = {}
 
 func geo7_session_diagnostics() -> Dictionary:
-    return {"scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
+    return {"recovery_phase": _recovery_phase, "recovery_event": _recovery_event, "scan": _session_scan_result.duplicate(true), "scan_ready": _session_scan_ready, "scan_pending": _session_scan_pending, "job_pending": _session_job_pending, "job": _session_scout_result.duplicate(true), "observation": _session_last_observation.duplicate(true), "owner": _session_scan_owner, "authorized": false}
 
 func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     return geo7_session_begin_owner_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi)
 
 func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bool:
-    if not _geo7_owner_ready(owner):
+    if (_recovery_phase != 0 and _recovery_phase != 5) or not _geo7_owner_ready(owner):
         return false
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
         return false
@@ -696,7 +696,7 @@ func _process(_delta: float) -> void:
         return
 
     var e9_started := Time.get_ticks_usec()
-    var e9_active := _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
+    var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     _geometry_frame_budget.begin_frame()
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -730,11 +730,13 @@ func _process(_delta: float) -> void:
             _recovery_phase = 1
         elif _recovery_event == geo7_observation_generation():
             _recovery_phase = 1
+    if _recovery_phase == 1 and _geo7_dom_revision != geometry_query.revision:
+        geo7_cancel_dom_request()
     if _recovery_phase == 1:
         if _recovery_event > _geo7_dom_generation and _recovery_event == geo7_observation_generation():
-            _geometry_frame_budget.advance(_geo7_recovery_worker, 1)
+            _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_recovery_worker, 1))
     elif _recovery_phase != 0:
-        _geometry_frame_budget.advance(_geo7_recovery_worker, 1)
+        _c_session_ops += _c_charge(_geometry_frame_budget.advance(_geo7_recovery_worker, 1))
     if _recovery_phase == 0 and _scout_publication_live and (not geo7_dom_dependencies_ready() or _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation()):
         geo7_cancel_dom_request()
         _geo7_dom_result = {"status": "STALE", "authorized": false}
