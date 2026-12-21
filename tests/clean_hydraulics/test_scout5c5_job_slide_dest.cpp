@@ -6,7 +6,7 @@ int main(){
     auto get=[](const DependencyRoot& k){
         FieldCell f;f.available=true;f.revision=7;
         for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y)
-            f.corners[z*4+x*2+y]=static_cast<float>(double(k[1])+y-5.499);
+            f.corners[z*4+x*2+y]=static_cast<float>(double(k[1])+y-5.4985);
         return f;
     };
     DomainPublication dom(7);
@@ -14,7 +14,11 @@ int main(){
     CellKey k{{1,5,0},{0,8,8},4};
     // Use the published domain's actual geometry dependencies.
     std::map<DependencyRoot,FieldCell> reads{{k.root,get(k.root)}};
+    const auto bounds=classify(get(k.root),box_of(k),7);
+    std::cout<<"C5_DOMAIN lower="<<bounds.lower<<" upper="<<bounds.upper<<std::endl;
+    CHECK(bounds.state==Geometry::Free);
     CHECK(dom.publish(2,{k},reads,get,7)==ClaimState::Accepted);
+    CHECK(dom.owner_at({16,88,8},7)==std::optional<std::uint64_t>{2});
     ScoutRequest r;r.source=1;r.mouth=1;r.revision=7;r.generation=1;
     r.start={4,94,8};r.speed=std::sqrt(1.25);r.outward={0.5/r.speed,-1/r.speed,0};
     r.params.gravity=10;r.params.step_m=0.5;r.params.max_steps=100;r.params.max_length_m=20;
