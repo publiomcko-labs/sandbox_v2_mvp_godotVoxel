@@ -1,3 +1,7 @@
+## 5C.2 real lateral obstacle — PASS
+
+Owner run 5c2_real_20261221_180257_715 at b9d2974d, reused R3.2 DLL (hash not independently verified). Initial run 180100_867 failed fixture because edit revision advanced without streaming generation advance; corrected fixture requires revision and available sampled geometry, not a new streaming generation. Real brush accepted, rev0->1, gen3433 unchanged, center SDF25.0557->-0.7477, exterior +0.2441. Both domains capacity2M mL, six mouths, receiver2 OBSERVED unauthorized, unchanged stocks, scan3583ms/215 frames, flight586ms, total4737ms, peak1859us,294 active frames, zero overruns, clean close. Scoped lateral obstacle coexistence; no evidence of direct contact or sliding, nor proof of changed mouth topology. Next direct obstruction fixture with certified obstacle on flight path and explicit no-through/contact evidence. No runtime changes or new optimization. Owner logs not independently authenticated.
+
 ## 5C.2 Core geometry focal — PASS
 
 Owner run 5c2_geometry_20261221_175854_726 at cb0c9bd1: MSVC compile and C2_EQ/C2_INVALIDATION PASS, 736 solid,64 mixed,1760 free tiles,5 mouths. Adaptive adjacent leaves, scalar vs batch exact tile/mouth equality, original classifier comparison, area sum, UNKNOWN retry and revision invalidation. No runtime changes. Scoped synthetic geometry evidence; does not establish full cache generation invalidation or real terrain complex trajectory. Owner logs not independently authenticated. Next real Godot complex geometry integration.
