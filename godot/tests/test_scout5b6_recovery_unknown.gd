@@ -206,6 +206,7 @@ func _run() -> void:
     while (not runtime.geo7_observer_diagnostics().get("dom_idle", false) or runtime.geo7_session_diagnostics().get("owner", 0) != 0) and Time.get_ticks_msec() < deadline:
         await process_frame
     var diag: Dictionary = runtime.geo7_observer_diagnostics()
+    runtime.geo7_overrun_report()
     print("R_UNKNOWN budget=", diag)
     ok = _check(diag.get("dom_idle", false) and diag.get("indexed_roots") == 0 and runtime.geo7_session_diagnostics().get("owner", -1) == 0 and int(diag.get("peak_us", 999999)) <= 2000 and int(diag.get("overruns", -1)) == 0 and runtime.geo7_c_diagnostics().get("budget_faults", -1) == 0, "P5") and ok
     print("R_UNKNOWN_MATRIX ", "PASS" if ok else "FAIL")
