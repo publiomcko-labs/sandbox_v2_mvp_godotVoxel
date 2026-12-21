@@ -456,7 +456,7 @@ int64_t V3WorldSession::recertify_scout_domain(int64_t owner,Callable capture,Ca
     auto& h=*state_->hydraulics;
     if(h.revision()!=state_->core->revision())return int64_t(DependencyState::Stale);
     h.budget().begin_frame(ScoutBudget::Clock::now());
-    return int64_t(h.recertify_domain(uint64_t(owner),[&](const auto& root){return cb.read(root);},[&]{return cb.generation();},size_t(limit)));
+    return int64_t(h.recertify_domain(uint64_t(owner),[&](const auto& root){return scout_geo7_read([&](const auto& key){return cb.read(key);},[&]{return cb.generation();},root,cb.revision,cb.generation());},[&]{return cb.generation();},size_t(limit)));
 }
 int64_t V3WorldSession::restore_scout_intent(int64_t intent,int64_t mouth,Callable capture,Callable current,Callable retain){
     using namespace sandbox::clean_hydraulics;
