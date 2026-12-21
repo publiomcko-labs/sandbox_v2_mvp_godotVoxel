@@ -353,6 +353,7 @@ Dictionary V3WorldSession::step_scout_scan(Callable capture,Callable current,Cal
     h.budget().begin_frame(ScoutBudget::Clock::now());
     out["status"]=int(h.scout().advance_owned_scan([&](const auto& root){return cb.read(root);},
         [&]{return cb.generation();},[&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},size_t(limit)));
+    out["mouth_count"]=int64_t(h.scout().mouth_count());
     return out;
 }
 int64_t V3WorldSession::submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain){
