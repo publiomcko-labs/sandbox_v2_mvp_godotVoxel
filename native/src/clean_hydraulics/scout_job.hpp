@@ -36,7 +36,7 @@ class ScoutJob {
 public:
     explicit ScoutJob(ScoutRequest r,bool recovery=false,bool continuity=false):request_(r),
         controller_(initial(r),r.params.gravity,r.params.step_m,r.params.max_length_m,
-            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery),continuity_(continuity&&!recovery){}
+            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery),continuity_(continuity&&!recovery){if(continuity_)controller_.enable_continuity_contact();}
     template<class Provider> ScoutWork advance(Provider& get,std::uint64_t rev,std::uint64_t gen){
         if(state_==ScoutControllerState::Stale||rev!=request_.revision||gen!=request_.generation){
             deps_.invalidate(rev);state_=ScoutControllerState::Stale;finished_=true;sealed_=false;
