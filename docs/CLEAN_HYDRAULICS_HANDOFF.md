@@ -1,3 +1,7 @@
+## 5B6.3 frozen matrix
+
+P1 two real GEO7 domains vertically separated by a free gap, same revision/generation, stocked same material; P2 source-owned completed scan, downward mouth selected by certified orientation (fixture expects six rectangular faces, sorted axis/direction index 2); P3 terminal OBSERVED receiver id equals second domain, kind Receiver, authorized=false; P4 ledger unchanged; P5 measured shared 2ms and complete retirement/close. This is a bounded free-volume receiver fixture, not a closed natural reservoir certification. No transport. One integrated validation, max two focal recovery rounds. Preserve 5B6.1/.2.
+
 ## 5B6.2 scoped PASS
 
 Owner-reported evidence 5b6_multidomain_20261221_151142_533 at 30cedbb9: M1/M2_STOCK/M2/M3/M4/M5/M6 PASS first run; two live domains each 2000000mL capacity, stock 2000000+1000mL preserved, ledger version 3, revision 1, peak 556us, zero overruns across 474 frames, zero indexed roots/backlog/events, clean close. M2 explicit owner excess rejection and source scan admission, not positive explicit owner stock addition; M5 edit followed by explicit cancel, not isolated event-only retirement proof. No full scan/job in this fixture; affected full-cycle regression remains for 5B6.5. Owner logs not independently authenticated. Next 5B6.3 real positive trajectory to second domain, no transport. Preserve prior evidence.
