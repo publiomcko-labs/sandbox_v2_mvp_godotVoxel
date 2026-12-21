@@ -90,6 +90,13 @@ func _run() -> void:
     var accepted: int = runtime.geo7_session_admit_stock_result(1, light, stock) if ok else -1
     var before: Dictionary = runtime.session.inspect_scout_stock(owner, light)
     ok = _check(ok and accepted == 0 and before.get("balance_ml") == stock, "B1")
+    # Publication can precede completion of the legacy observer drain.
+    var drain_start := Time.get_ticks_msec()
+    deadline = drain_start + 30000
+    while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
+        await process_frame
+    ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner), "FIRST_READY")
+    print("P_TRAJECTORY first_drain_ms=", Time.get_ticks_msec() - drain_start)
     var lo2 := lo + Vector3i(0,-2,0)
     var hi2 := lo2 + Vector3i(1,0,0)
     var roots_before: int = runtime.geo7_observer_diagnostics().get("indexed_roots", 0)
@@ -106,8 +113,12 @@ func _run() -> void:
         if second.get("status") not in ["PENDING","LEVEL_REACHED"]:
             break
     var owner2 := int(second.get("domain", 0))
-    print("P_TRAJECTORY second=", second)
+    print("P_TRAJECTORY second=", second, " requested=", requested)
     ok = _check(requested and hidden_second and owner2 > owner and second.get("publication_status") == 1 and runtime.session.inspect_scout_domain(owner, (lo.y + 1) * 16).get("valid", false), "P1") and ok
+    deadline = Time.get_ticks_msec() + 30000
+    while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
+        await process_frame
+    ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner2), "SECOND_READY")
     var accepted2: int = runtime.geo7_session_admit_stock_result(2, light, int(second.get("capacity_ml", 0))) if ok else -1
     var before1: Dictionary = runtime.session.inspect_scout_stock(owner, light)
     var before2: Dictionary = runtime.session.inspect_scout_stock(owner2, light)
@@ -148,5 +159,6 @@ func _run() -> void:
     print("P_TRAJECTORY budget=", diag)
     ok = _check(diag.get("dom_idle", false) and diag.get("indexed_roots") == 0 and runtime.geo7_session_diagnostics().get("owner", -1) == 0 and int(diag.get("peak_us", 999999)) <= 4000 and int(diag.get("overruns", -1)) >= 0 and float(diag.get("overruns", 999999)) / maxf(1.0, float(diag.get("active_frames", 0))) <= 0.01 and runtime.geo7_c_diagnostics().get("budget_faults", -1) == 0, "P5") and ok
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
-    await create_timer(5.0).timeout
+    if visualizer.samples > 0:
+        await create_timer(5.0).timeout
     runtime.request_close()
