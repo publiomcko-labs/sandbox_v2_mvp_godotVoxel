@@ -24,6 +24,8 @@ func _enter_tree() -> void:
             surface.set_shader_parameter("u_geo_mat%d" % i, Color(float(rgb[0]),float(rgb[1]),float(rgb[2]),float(data["roughness"])))
         material = surface
     var sdf_graph := build_generator(world_seed, geology_config, cave_config)
+    if OS.get_environment("HYD_SCOUT_V7_FIXTURE") == "1":
+        sdf_graph = build_scout_v7_generator()
     if sdf_graph == null:
         push_error("A1_GRAPH_FAIL: failed to build deterministic SDF")
         return
@@ -304,3 +306,24 @@ static func _add_caves(g: VoxelGraphFunction, cfg: Dictionary, x: int, y: int, z
     pocket = _binary(g,VoxelGraphFunction.NODE_MIN,pocket,_constant_minus(g,max_depth,depth,Vector2.ZERO),Vector2.ZERO)
     var air := _binary(g,VoxelGraphFunction.NODE_MAX,network,pocket,Vector2.ZERO)
     return _binary(g,VoxelGraphFunction.NODE_MAX,ground,air,Vector2.ZERO)
+
+# Explicit certification-only terrain; real Voxel Tools generator and GEO7
+# captures, not a replacement Scout field provider. Never enabled by default.
+static func build_scout_v7_generator() -> VoxelGeneratorGraph:
+    var result := VoxelGeneratorGraph.new()
+    var g := result.get_main_function()
+    var x := g.create_node(VoxelGraphFunction.NODE_INPUT_X, Vector2.ZERO)
+    var y := g.create_node(VoxelGraphFunction.NODE_INPUT_Y, Vector2.ZERO)
+    # Continuous convex crest at x=1: height 19.5 - 0.25*x
+    # then height 19.25 - 0.75*(x-1).
+    var a := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, x, -0.25, Vector2.ZERO), 19.5, Vector2.ZERO)
+    var b := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, x, -0.75, Vector2.ZERO), 20.0, Vector2.ZERO)
+    var height := _binary(g, VoxelGraphFunction.NODE_MIN, a, b, Vector2.ZERO)
+    var sdf := _binary(g, VoxelGraphFunction.NODE_SUBTRACT, y, height, Vector2.ZERO)
+    var output := g.create_node(VoxelGraphFunction.NODE_OUTPUT_SDF, Vector2.ZERO)
+    g.add_connection(sdf, 0, output, 0)
+    var status: Dictionary = result.compile()
+    if not status.get("success", false):
+        push_error("V7_GRAPH_FAIL: " + str(status))
+        return null
+    return result
