@@ -1,3 +1,7 @@
+## 5B6.4 causal diagnostic PASS
+
+Owner evidence 5b6_retry_diag_20261221_152048_057 at 6fbc564c: completed scan six mouths, waiting=1 active=0 pending=0, one unknown read and no further reads during 120 idle calls, same epoch wake rejected, generation transition waiting=0, stock preserved. Initial fixture failed scan due missing budget begin_frame, corrected. Loss reproduced, not recovery certified. Next design must distinguish availability from geometry changes and preserve fail-closed domain authority; no blind reuse of stale IDs or stock reassignment. Logs not independently authenticated.
+
 ## 5B6.4 frozen recovery matrix and causal boundary
 
 R1 park UNKNOWN with no terminal receipt or stock mutation; R2 no dispatch/read while waiting; R3 same epoch wake rejected, newer availability event requires fresh certified launch; R4 revision change retires request and preserves stock; R5 owned dependency drain and shared budget; R6 real GEO7 event bridge. Native orchestrator already supports wake_owned but ScoutSession.observe rebuilds DOM/orchestrator on any generation change, clearing retry identity. Runtime global invalidation also cancels publication. Do not bypass generation checks or reuse old domain IDs. First isolate session-level loss with deterministic focal, then design fresh publication/rebinding or safe preservation of identity before real event bridge. No automatic stock reassignment. No transport. One consolidated validation after implementation; diagnostic focal separate.
