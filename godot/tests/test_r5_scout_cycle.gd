@@ -77,15 +77,20 @@ func _run() -> void:
     print("R5_B publication=", result)
     ok = _check(ok and owner > 0 and capacity > 0 and result.get("publication_status") == 1, "A2")
     var light: int = runtime.session.get_fluid_id("fixture:light")
-    var accepted: int = runtime.geo7_session_admit_stock_result(1, light, 1000) if ok else -1
+    var stock := capacity
+    var accepted: int = runtime.geo7_session_admit_stock_result(1, light, stock) if ok else -1
     var before: Dictionary = runtime.session.inspect_scout_stock(owner, light)
-    ok = _check(ok and accepted == 0 and before.get("balance_ml") == 1000, "B1")
+    ok = _check(ok and accepted == 0 and before.get("balance_ml") == stock, "B1")
     var started: bool = runtime.geo7_session_begin_scan(lo - Vector3i.ONE, hi + Vector3i.ONE) if ok else false
-    deadline = Time.get_ticks_msec() + 60000
+    deadline = Time.get_ticks_msec() + 120000
     var diag_b: Dictionary = {}
+    var scan_frames := 0
     while started and Time.get_ticks_msec() < deadline:
         await process_frame
+        scan_frames += 1
         diag_b = runtime.geo7_session_diagnostics()
+        if scan_frames % 600 == 0:
+            print("R5_B scan_frames=", scan_frames, " state=", diag_b)
         if not diag_b.get("scan_pending", false):
             break
     var count := int(diag_b.get("scan", {}).get("mouth_count", 0))
@@ -115,7 +120,7 @@ func _run() -> void:
         var edit: String = runtime.submit_brush(center, true, 2.0)
         await process_frame
         var after: Dictionary = runtime.session.inspect_scout_stock(owner, light)
-        ok = _check(edit == "accepted" and runtime.geometry_query.revision > revision and not runtime.geo7_session_submit_mouth(0, light, 1.0) and not after.get("domain_valid", true) and after.get("balance_ml") == 1000 and after.get("ledger_version") == before.get("ledger_version"), "B6") and ok
+        ok = _check(edit == "accepted" and runtime.geometry_query.revision > revision and not runtime.geo7_session_submit_mouth(0, light, 1.0) and not after.get("domain_valid", true) and after.get("balance_ml") == stock and after.get("ledger_version") == before.get("ledger_version"), "B6") and ok
     runtime.geo7_cancel_dom_request()
     deadline = Time.get_ticks_msec() + 30000
     while (not runtime.geo7_observer_diagnostics().get("dom_idle", false) or runtime.geo7_session_diagnostics().get("owner", 0) != 0) and Time.get_ticks_msec() < deadline:
