@@ -64,6 +64,11 @@ func _run() -> void:
         continue
     print("P_TRAJECTORY capture origin=", origin, " root=", lo, " generation=", generation, " stable_frames=", stable, " available=", field.get("available", false), " diag=", runtime.geo7_observer_diagnostics())
     print("P_TRAJECTORY setup_ms=", Time.get_ticks_msec() - setup_start)
+    for x in range(-1, 4):
+        for y in range(18, 21):
+            for z in [17, 18]:
+                var key := Vector3i(x,y,z)
+                print("V7_FIELD root=", key, " field=", runtime.geometry_query.capture_scout_root(key, runtime.geometry_query.revision))
     var hydraulic_start := Time.get_ticks_msec()
     var ok := _check(field.get("available", false) and generation > 0, "A1")
     if ok:
