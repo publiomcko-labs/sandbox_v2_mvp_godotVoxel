@@ -1,3 +1,7 @@
+## 5C.1 fast fixture — PASS, latency bottleneck
+
+Owner run 5c1_fast_20261221_174315_539 at 8a3c6f69: all gates PASS, setup 1441ms, first drain 15ms, prelaunch hydraulic 94482ms, launch-to-receipt 552ms, hydraulic total 95035ms, six visual samples, peak1720us, 5709 active frames, zero overruns, clean close. Earlier fast attempts failed on streaming generation and observer drain respectively; fixed by 250ms quiet window and actual drain readiness. Prelaunch latency dominates; mouth scan suspected, exact attribution requires per-stage timing and op counts. No runtime changes or transport authority. Owner logs not independently authenticated; human visual confirmation pending.
+
 ## 5C.1 visual telemetry — functional and revised timing acceptance
 
 Owner run 5c1_visual_20261221_173301_980 at 5facf55c: native build passed, P1–P4 and VISUAL PASS, six distinct sampled positions, destination 2 receiver, stock unchanged, zero roots/backlog/events, clean close. Historical P5 FAIL preserved: 1/5950 active frames over 2000us, peak 3522us. Revised policy passes (p99 <=2000us by count, peak <=4000us). Visual fixture now uses conservative <=1% over 2ms gate sufficient to prove p99 without histogram; full 2% policy needs distribution instrumentation in 5C.4. Human visual confirmation pending; sampled trajectory not complete internal path. No transport authority. Owner logs not independently authenticated.
