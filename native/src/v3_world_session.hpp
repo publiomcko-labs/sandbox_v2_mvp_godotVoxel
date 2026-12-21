@@ -47,6 +47,11 @@ public:
     Dictionary get_scout_session_state() const;
     Dictionary inspect_scout_domain(int64_t owner,int64_t height) const;
     Dictionary inspect_scout_stock(int64_t owner,int64_t material) const;
+    bool begin_scout_recovery(Callable current);
+    bool finish_scout_recovery(Callable current);
+    void abort_scout_recovery();
+    int64_t recertify_scout_domain(int64_t owner,Callable capture,Callable current,int64_t limit);
+    int64_t restore_scout_intent(int64_t intent,int64_t mouth,Callable capture,Callable current,Callable retain);
     bool observe_scout_session(int64_t generation);
     Dictionary advance_scout_publication(Callable capture,Callable current,int64_t limit);
     Dictionary step_scout_job(Callable capture,Callable current,Callable retain,int64_t owner);
