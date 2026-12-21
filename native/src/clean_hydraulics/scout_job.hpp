@@ -11,6 +11,7 @@ class ScoutJob {
     ScoutController controller_;
     ScoutDependencies deps_;
     ScoutControllerState state_=ScoutControllerState::Running;
+    std::size_t arbitration_ops_=0,revalidation_ops_=0;
     bool sealed_=false;
     bool finished_=false;
     bool recovery_=false;
@@ -79,6 +80,7 @@ public:
         }
         if(destination_terminal_)return ScoutWork::Complete;
         if(arbitration_){
+            ++arbitration_ops_;
             const auto& arc=controller_.committed_arc();
             if(!arc){destination_terminal_=true;return ScoutWork::Complete;}
             const auto status=arbitration_->advance([&](double lo,double hi){
@@ -111,12 +113,17 @@ public:
         // A sealed terminal path without a destination is also an observation.
         // Revalidate its geometry exactly as for a positive candidate.
         if(!finished_||!sealed_)return DependencyState::Changed;
+        ++revalidation_ops_;
         const auto status=deps_.revalidate(get,rev,budget);
         if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit)destination_={};
         return status;
     }
     ScoutEncounterResult destination(std::uint64_t epoch=0)const{return epoch&&epoch==destination_epoch_&&deps_.usable()?destination_:ScoutEncounterResult{};}
     const ScoutRequest& request()const{return request_;}
+    std::size_t geometry_ops()const{return controller_.geometry_ops();}
+    std::size_t contact_ops()const{return controller_.contact_ops();}
+    std::size_t arbitration_ops()const{return arbitration_ops_;}
+    std::size_t revalidation_ops()const{return revalidation_ops_;}
     ScoutControllerState state()const{return state_;}
     std::size_t steps()const{return controller_.steps();}
     std::size_t roots()const{return deps_.size();}
