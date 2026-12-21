@@ -1,3 +1,7 @@
+## 5B6.4 parked intent restoration focal PASS
+
+Owner evidence 5b6_restore_20261221_160654_179 at de4a5bb0: scan complete six mouths, waiting=1 active=0 pending=0, R1_R2_R3_SAME_EPOCH PASS reads=1, SCOUT5B6_RESTORE PASS first execution. Core explicit recovery retains intent, recertifies original source, rejects wrong anchor, enqueues once and preserves stock. Revision invalidation clears authority. Owner log not independently authenticated. Remaining: owned callback restoration, bounded incremental anchor lookup/export (current reverse lookup scans identity registry and restore repeats request validation), event authentication and GEO7 bridge, integrated budget and cleanup certification. No runtime approval or transport authority. Preserve prior recertification evidence.
+
 ## 5B6.4 recertification focal PASS
 
 Owner evidence 5b6_recertify_20261221_152744_370 at 93627962: SCOUT5B6_RECERTIFY PASS first execution. Explicit availability recovery suspends all DOM certificates, retains accounting identity, recertifies unchanged complete dependency proof, rejects changed proof and old tokens, preserves stock through revision invalidation. Core only; no runtime bridge or parked intent recovery certified. Owner log not independently authenticated. Next: bounded parked intent preservation and fresh mouth identity matching, then real GEO7 event bridge. No transport. Local update workaround: git fetch origin refs/heads/exp/v3-clean-hydraulics; git merge --ff-only FETCH_HEAD.
