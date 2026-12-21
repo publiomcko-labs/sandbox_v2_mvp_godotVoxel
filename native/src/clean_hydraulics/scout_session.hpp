@@ -58,6 +58,11 @@ public:
         scout_->begin_close();
         return true;
     }
+    bool retarget_availability_recovery(std::uint64_t revision,std::uint64_t generation){
+        if(closing_||!recovering_||revision!=revision_||generation<=recovery_generation_)return false;
+        recovery_generation_=generation;
+        return true;
+    }
     bool finish_availability_recovery(std::uint64_t revision,std::uint64_t generation){
         if(closing_||!recovering_||revision!=revision_||generation!=recovery_generation_||!scout_->close_ready())return false;
         scout_.reset();
