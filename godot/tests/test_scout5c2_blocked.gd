@@ -172,7 +172,7 @@ func _run() -> void:
     ok = _check(receipt.get("status") == "OBSERVED" and receipt.get("destination_id", -1) == 0 and receipt.get("destination_kind", -1) == 0 and not receipt.get("authorized", true) and not state.get("job_pending", true), "P3") and ok
     ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
     print("P_TRAJECTORY visual_samples=", visualizer.samples, " flight_ms=", Time.get_ticks_msec() - flight_start, " hydraulic_ms=", Time.get_ticks_msec() - hydraulic_start)
-    var safe := visualizer.samples > 0
+    var safe: bool = visualizer.samples > 0
     for point in visualizer.points:
         var sample: Dictionary = runtime.geometry_query.sample(point)
         safe = safe and sample.get("state", 0) == 2
