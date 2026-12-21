@@ -15,6 +15,8 @@ class ScoutJob {
     bool sealed_=false;
     bool finished_=false;
     bool recovery_=false;
+    bool continuity_=false;
+    unsigned edge_attempt_=0;
     bool approximate_=false;
     std::optional<ScoutArbitration> arbitration_;
     ScoutEncounterResult destination_{};
@@ -31,9 +33,9 @@ class ScoutJob {
         return m;
     }
 public:
-    explicit ScoutJob(ScoutRequest r,bool recovery=false):request_(r),
+    explicit ScoutJob(ScoutRequest r,bool recovery=false,bool continuity=false):request_(r),
         controller_(initial(r),r.params.gravity,r.params.step_m,r.params.max_length_m,
-            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery){}
+            r.params.max_steps,r.revision,r.generation),deps_(r.revision,r.params.max_roots),recovery_(recovery),continuity_(continuity&&!recovery){}
     template<class Provider> ScoutWork advance(Provider& get,std::uint64_t rev,std::uint64_t gen){
         if(state_==ScoutControllerState::Stale||rev!=request_.revision||gen!=request_.generation){
             deps_.invalidate(rev);state_=ScoutControllerState::Stale;finished_=true;sealed_=false;
@@ -44,7 +46,25 @@ public:
         if(state_==ScoutControllerState::Running){
             state_=controller_.advance(read,rev,gen,1);
             if(state_==ScoutControllerState::Running)return ScoutWork::Continue;
-            if(recovery_&&(state_==ScoutControllerState::ContactUnresolved||state_==ScoutControllerState::SlideObserved))return ScoutWork::Continue;
+            if((recovery_||continuity_)&&(state_==ScoutControllerState::ContactUnresolved||state_==ScoutControllerState::SlideObserved))return ScoutWork::Continue;
+        }else if(continuity_&&state_==ScoutControllerState::ContactUnresolved){
+            if(controller_.commit_contact_approach(read,request_.params.impact_retention,request_.params.friction,0.25,rev,gen)){
+                edge_attempt_=0;state_=ScoutControllerState::Supported;return ScoutWork::Continue;
+            }
+        }else if(continuity_&&state_==ScoutControllerState::Supported){
+            if(edge_attempt_<4){
+                const unsigned attempt=edge_attempt_++;
+                if(controller_.commit_edge_departure(read,0.1,rev,gen,attempt<2?0:2,attempt%2?1:-1)){
+                    edge_attempt_=0;state_=ScoutControllerState::Running;return ScoutWork::Continue;
+                }
+                if(controller_.state()==ScoutControllerState::Supported)return ScoutWork::Continue;
+            }else if(controller_.continue_slide(read,0.1,rev,gen)){
+                edge_attempt_=0;state_=ScoutControllerState::Running;return ScoutWork::Continue;
+            }
+        }else if(continuity_&&state_==ScoutControllerState::SlideObserved){
+            if(controller_.confirm_slide(read,rev,gen)){
+                edge_attempt_=0;state_=ScoutControllerState::Supported;return ScoutWork::Continue;
+            }
         }else if(recovery_&&state_==ScoutControllerState::ContactUnresolved&&!approximate_){
             if(controller_.begin_slide(read,request_.params.impact_retention,request_.params.friction,0.1,0.25,rev,gen)){
                 approximate_=true;state_=ScoutControllerState::Running;return ScoutWork::Continue;
@@ -102,6 +122,9 @@ public:
             }
             return ScoutWork::Complete;
         }
+        // Until supported-arc arbitration is integrated, never expose a candidate
+        // from a continuity-enabled job through this interface.
+        if(continuity_){finished_=true;destination_terminal_=true;sealed_=false;return ScoutWork::Complete;}
         const auto work=advance(get,rev,gen);
         if(work==ScoutWork::Continue&&!approximate_&&controller_.committed_arc())
             arbitration_.emplace(controller_.committed_arc()->duration,rev,gen);
@@ -129,6 +152,7 @@ public:
     std::size_t roots()const{return deps_.size();}
     bool sealed()const{return sealed_&&state_!=ScoutControllerState::Stale;}
     const auto& committed_arc()const{return controller_.committed_arc();}
+    const auto& committed_slide()const{return controller_.committed_slide();}
     bool approximate()const{return approximate_;}
     const ScoutMotion& motion()const{return controller_.motion();}
 };
