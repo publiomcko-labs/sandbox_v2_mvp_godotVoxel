@@ -18,10 +18,10 @@ if ($build -ne 0) { Write-Host "R5_BLOCK_A FAIL native=$build"; exit 1 }
 Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
-$p = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_r5_producers.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+$p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--path','godot','--script','res://tests/test_r5_producers.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
 if (-not $p.WaitForExit(240000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
 Get-Content $log | Where-Object { $_ -match 'R5_A|CLOSE|SAVE' }
-$ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'R5_A_MATRIX PASS' -Quiet)
+$ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'R5_A_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|V3_RUNTIME_FAIL' -Quiet))
 foreach ($case in @('A1','A2','A3','A4','A5','A6','A7_DRAIN')) {
     $ok = $ok -and (Select-String -Path $log -SimpleMatch "R5_A $case PASS" -Quiet)
 }
