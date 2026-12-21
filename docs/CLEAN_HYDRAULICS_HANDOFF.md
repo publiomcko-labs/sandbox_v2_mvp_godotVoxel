@@ -1,3 +1,7 @@
+## Block C frozen acceptance matrix
+
+C1 real invalidation event delivery and stale rejection; C2 no idle hydraulic polling; C3 shared operation accounting including cleanup; C4 concurrent worker progress without starvation; C5 measured shared peak <=2000us and zero overruns; C6 cancellation/close with zero residual dependencies. Preserve A/B, no LINKS/transport, one consolidated local validation, at most two focal recovery rounds. Instrument actual dispatches, not merely configured caps. No D until C passes.
+
 ## Block B CLOSED — scoped functional and temporal qualification
 
 Owner-reported b4_real_20261221_142309_669 at 95c2be84: final reserve full contact path B1/B2/B3/B4/B5/B7/B_BUDGET PASS, destination_id=0 kind=0 authorized=false, peak 1907us, 0 overruns across 8076 frames, clean close with zero backlog/events. Combined with b_impact_20261221_141711_610 (active invalidation, peak 1747us, zero overruns) and historical B6, B1-B7 and scheduler impact gates are closed. Preserve A/B evidence. No hard real-time guarantee, resolved destination or transport authority; owner-reported logs not independently authenticated. Next: Block C R5.4–R5.5 events and shared budget, freeze its acceptance matrix before implementation; do not repeat unaffected A/B tests or advance D prematurely.
