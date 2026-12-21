@@ -1,3 +1,7 @@
+## 5B6.4 prolonged UNKNOWN focal FAIL
+
+Owner evidence 5b6_recovery_unknown_20261221_165606_203 at 8493a2a9. R_WAIT FAIL: fixture started 120-frame idle window at generation 6841 while streaming continued to 10249; session ops 5728 -> 5764. Does not isolate same-generation polling or prove UNKNOWN branch. R_RESUME/R_BYTES/R4 PASS, revision 0, clean close, zero roots. P5 FAIL peak 2386us one overrun, 11916 active +194 idle frames. Next focal: require explicit UNKNOWN wait marker and stable acknowledged generation before measuring idle, retain strict 2000us criterion and instrument budget overrun attribution. Do not relax criteria or repeat unrelated approvals. Owner log not independently authenticated.
+
 ## 5B6.4 late streaming retarget PASS
 
 Owner evidence 5b6_recovery_late_20261221_164910_626 at 150bc3d3, reused Native DLL. R_LATE_MATRIX PASS first run. Phase 6 second viewer move at generation 3721 owner 5; fresh generation 4217 owner 7, six mouths, active/pending job restored. Stock unchanged, revision 0, peak 1835us, 11740 active +197 idle frames, zero overruns/indexed roots/backlog/events, clean close. Remaining focal prolonged UNKNOWN during recertification; no transport authority. Owner log not independently authenticated.
