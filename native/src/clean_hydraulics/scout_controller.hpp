@@ -168,7 +168,7 @@ public:
     // arc separately, before any supported motion or receiver arbitration.
     template<class Provider> bool commit_contact_approach(Provider&& get,double retention,double friction,double reach,
         std::uint64_t revision,std::uint64_t generation){
-        committed_arc_.reset();
+        committed_arc_.reset();committed_slide_.reset();
         if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
         const auto b=contact_interval();
         if(!b||(*b)[0]<=0||slide_||!std::isfinite(friction)||friction<0||friction>100||
@@ -191,7 +191,7 @@ public:
             auto next=scout_ballistic(motion_,gravity_,approach->time);
             next.velocity=approach->tangent.velocity;
             committed_arc_=Arc{motion_,approach->time};
-            motion_=next;certified_support_=true;slide_normal_=approach->crossing.surface.normal;
+            motion_=next;edge_launch_=false;certified_support_=true;slide_normal_=approach->crossing.surface.normal;
             slide_friction_=friction;slide_reach_=reach;
             length_+=step_;++steps_;
             contact_.reset();impact_.reset();contact_ready_=false;
