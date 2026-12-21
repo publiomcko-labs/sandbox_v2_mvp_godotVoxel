@@ -41,6 +41,16 @@ int main(){
     }
     std::cout<<"C5_RECONTACT arcs="<<arcs<<" state="<<static_cast<int>(c.state())
              <<" x="<<c.motion().position[0]<<" y="<<c.motion().position[1]<<std::endl;
+    if(scenario==4){
+        CHECK(arcs==4&&c.state()==ScoutControllerState::ResourceLimit);
+        CHECK(steps==7&&c.steps()==7);
+        CHECK(!c.commit_contact_approach(get,1,0,0.25,7,1));
+        CHECK(c.state()==ScoutControllerState::ResourceLimit);
+        CHECK(c.motion().position==previous.position&&c.motion().velocity==previous.velocity);
+        CHECK(c.steps()==steps&&c.charged_length()==length);
+        CHECK(!c.committed_arc()&&!c.committed_slide());
+        continue;
+    }
     CHECK(arcs>=3&&c.state()==ScoutControllerState::ContactUnresolved);
     mode=scenario==1?1:scenario==2?2:0;
     const bool accepted=c.commit_contact_approach(get,1,0,0.25,7,scenario==3?2:1);
@@ -50,7 +60,7 @@ int main(){
         CHECK(c.steps()==steps&&c.charged_length()==length);
         CHECK(!c.committed_arc()&&!c.committed_slide());
         CHECK(c.state()==(scenario==3?ScoutControllerState::Stale:
-            scenario==4?ScoutControllerState::ResourceLimit:ScoutControllerState::PendingUnknown));
+            ScoutControllerState::PendingUnknown));
         continue;
     }
     CHECK(accepted);
