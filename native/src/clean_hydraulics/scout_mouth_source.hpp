@@ -32,6 +32,11 @@ public:
         if(!valid()||!mouths_||!mouths_->result())return 0;
         return mouths_->result()->size();
     }
+    bool matches_anchor(std::size_t index,const ScoutMouthIdentity::Anchor& anchor)const{
+        if(index>=size())return false;
+        const auto& mouth=(*mouths_->result())[index];
+        return mouth.axis==anchor.axis&&mouth.direction==anchor.direction&&mouth.anchor==anchor.point;
+    }
     template<class Provider> std::optional<ScoutRequest> request(const Ledger& ledger,std::size_t index,
         std::uint64_t material,std::uint64_t revision,double speed,ScoutParameters params,Provider&& get){
         if(!dom_.observe(revision)||!valid()||!mouths_)return {};
