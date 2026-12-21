@@ -108,7 +108,9 @@ public:
     }
     // A waiting discovery must be replaced by a fresh job on availability.
     template<class Provider> DependencyState revalidate_destination(Provider& get,std::uint64_t rev,std::size_t budget){
-        if(!destination_.id)return DependencyState::Changed;
+        // A sealed terminal path without a destination is also an observation.
+        // Revalidate its geometry exactly as for a positive candidate.
+        if(!finished_||!sealed_)return DependencyState::Changed;
         const auto status=deps_.revalidate(get,rev,budget);
         if(status==DependencyState::Changed||status==DependencyState::Stale||status==DependencyState::Limit)destination_={};
         return status;
