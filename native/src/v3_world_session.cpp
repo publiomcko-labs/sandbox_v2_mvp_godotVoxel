@@ -138,6 +138,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
     ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
     ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
+    ClassDB::bind_method(D_METHOD("inspect_scout_motion"), &V3WorldSession::inspect_scout_motion);
     ClassDB::bind_method(D_METHOD("get_scout_session_state"), &V3WorldSession::get_scout_session_state);
     ClassDB::bind_method(D_METHOD("begin_scout_recovery","current"), &V3WorldSession::begin_scout_recovery);
     ClassDB::bind_method(D_METHOD("finish_scout_recovery","current"), &V3WorldSession::finish_scout_recovery);
@@ -423,6 +424,17 @@ Dictionary V3WorldSession::inspect_scout_stock(int64_t owner,int64_t material) c
     d["domain_valid"]=h.domain_visible()&&bool(h.domains().token(o));
     d["authorized"]=false;
     return d;
+}
+Dictionary V3WorldSession::inspect_scout_motion() const {
+    Dictionary out;out["valid"]=false;
+    if(!state_||!state_->hydraulics)return out;
+    auto& scout=state_->hydraulics->scout();
+    const auto* m=scout.debug_motion();
+    if(!m)return out;
+    out["valid"]=true;
+    out["position"]=Vector3(m->position[0],m->position[1],m->position[2]);
+    out["steps"]=int64_t(scout.job_steps());
+    return out;
 }
 Dictionary V3WorldSession::get_scout_session_state() const {
     Dictionary d;
