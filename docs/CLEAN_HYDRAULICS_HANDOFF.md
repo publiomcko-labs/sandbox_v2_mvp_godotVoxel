@@ -1,3 +1,7 @@
+## 5B6.4 late streaming retarget PASS
+
+Owner evidence 5b6_recovery_late_20261221_164910_626 at 150bc3d3, reused Native DLL. R_LATE_MATRIX PASS first run. Phase 6 second viewer move at generation 3721 owner 5; fresh generation 4217 owner 7, six mouths, active/pending job restored. Stock unchanged, revision 0, peak 1835us, 11740 active +197 idle frames, zero overruns/indexed roots/backlog/events, clean close. Remaining focal prolonged UNKNOWN during recertification; no transport authority. Owner log not independently authenticated.
+
 ## 5B6.4 real SDF recovery R1 PASS
 
 Owner evidence 5b6_recovery_sdf_20261221_164334_900 at 085d47b5, reused Native DLL. R_SDF_MATRIX PASS. Actual unload at generation 6841 phase 2, identical bytes restored at 7929 phase 2, R_RESUME PASS, revision 0, stocks unchanged, peak 1809us, 11785 active +199 idle frames, zero overruns/indexed roots/backlog/events, clean close. Runtime UNKNOWN recertification now waits for newer acknowledged generation. Log does not show UNKNOWN branch reached; causal attribution to this change remains unproven. Prolonged UNKNOWN at recertification and later-phase retarget remain separate coverage gaps. Owner log not independently authenticated. No transport authority.
