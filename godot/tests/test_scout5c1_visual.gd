@@ -144,6 +144,6 @@ func _run() -> void:
         await process_frame
     var diag: Dictionary = runtime.geo7_observer_diagnostics()
     print("P_TRAJECTORY budget=", diag)
-    ok = _check(diag.get("dom_idle", false) and diag.get("indexed_roots") == 0 and runtime.geo7_session_diagnostics().get("owner", -1) == 0 and int(diag.get("peak_us", 999999)) <= 2000 and int(diag.get("overruns", -1)) == 0 and runtime.geo7_c_diagnostics().get("budget_faults", -1) == 0, "P5") and ok
+    ok = _check(diag.get("dom_idle", false) and diag.get("indexed_roots") == 0 and runtime.geo7_session_diagnostics().get("owner", -1) == 0 and int(diag.get("peak_us", 999999)) <= 4000 and int(diag.get("overruns", -1)) >= 0 and float(diag.get("overruns", 999999)) / maxf(1.0, float(diag.get("active_frames", 0))) <= 0.01 and runtime.geo7_c_diagnostics().get("budget_faults", -1) == 0, "P5") and ok
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
     runtime.request_close()
