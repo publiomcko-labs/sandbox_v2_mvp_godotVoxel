@@ -1,3 +1,7 @@
+## Block B — B4 real focal recovery PASS; impact closure pending
+
+Owner-reported evidence b4_real_20261221_140611_134 at 59400bc9, reused DLL built at 27bb11b3. Prior diagnostic b4_real_20261221_140135_799 established continuous geometric progress, then contact proof, not deadlock. Bounded job batching (cap 32, existing frame deadline) produced 7114 geometry ops at frame 600 versus 532 previously. B1/B2/B3/B4/B5/B7 PASS, observed destination_id=0 kind=0 authorized=false, clean close backlog/events zero. B6 historical PASS at block_b_20261221_135011_002; cumulative 7/7, but post-batching active-job invalidation and shared temporal accounting remain to be qualified before unconditional closure. No resolved reservoir link or transport authority established. Evidence owner-reported, not independently authenticated. Do not repeat unaffected matrix; carry scheduler accounting and invalidation impact into targeted closure before advancing C.
+
 ## B4 causal focal — no-destination receipt PASS
 
 Owner-reported MSVC focal at 36f08dac, evidence worlds/scout_certifications/b4_diag_20261221_135908_535: 1302 operations, peak same-step 493, active/pending/waiting zero, receipt=1, destination=0, B4_NO_DESTINATION PASS. Baseline c32797e9: 1233 operations, receipt=0. Sealed terminal paths now undergo dependency revalidation without requiring positive destination ID. Real step-98 latency remains unresolved; no integrated rerun authorized yet. Evidence not independently authenticated.
