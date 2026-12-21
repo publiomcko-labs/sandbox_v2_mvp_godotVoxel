@@ -450,6 +450,15 @@ public:
         const Id id = s.id;
         sinks_.emplace(id, std::move(s));
     }
+    // The certified capacity of a basin can grow (reservoir extension) or shrink after an edit:
+    // keep the total litres, re-split them between the curve and `excess`. Ledger unchanged.
+    void set_capacity(const Id& id, Capacity cap) {
+        Basin& b = basins_.at(id);
+        const Litres total = b.total();
+        b.capacity = std::move(cap);
+        b.litres = std::min(total, b.capacity.maximum());
+        b.excess = total - b.litres;
+    }
     void add_mouth(Mouth m) {
         require(basins_.count(m.basin) && !mouths_.count(m.id), "invalid mouth");
         const Id id = m.id;

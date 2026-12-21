@@ -197,6 +197,15 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             tw.injected_total = 0;
         } else {
             rep.dt_s = sim_s - tw.last_sim_s;
+            // Follow capacity growth/shrink of the RPL basins (extension, edits) without a rebuild.
+            for (const auto& id : tw.basin_ids) {
+                const auto& geo = sim.basins().at(id).geometry.capacity;
+                if (geo.size() < 2) continue;
+                std::vector<sandbox::rpl::CapacityPoint> k;
+                for (const auto& cp : geo) k.push_back({cp.head_m, cp.litres});
+                if (k.back().litres != tw.graph->basin(id).capacity.maximum())
+                    tw.graph->set_capacity(id, Capacity(k));
+            }
             // Inject exactly the litres the RPL says each headwater received since last call.
             for (const auto& id : (tw.inject_all ? tw.basin_ids : std::vector<std::string>(tw.headwater.begin(), tw.headwater.end()))) {
                 const auto r = sim.received_litres().find(id);

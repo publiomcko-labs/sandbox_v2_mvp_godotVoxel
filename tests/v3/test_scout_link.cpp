@@ -502,6 +502,22 @@ int main() {
         CHECK(l && l->state == LinkState::Active && l->receiver == "B");
         std::cout << "retry: unresolved -> Active receiver=" << l->receiver << "\n";
     }
+    // 15. set_capacity keeps total litres and the ledger while re-splitting curve/excess.
+    {
+        World w;
+        GraphParams gp;
+        Graph g(view(w), gp, nullptr);
+        Basin b = lake_a(6000);
+        b.litres = 2000;
+        g.add_basin(b);
+        g.inject("A", 5000);  // 6000 on the curve, 1000 in excess
+        CHECK(g.basin("A").litres == 6000 && g.basin("A").excess == 1000);
+        g.set_capacity("A", Capacity({{0, 0}, {1, 2000}, {2, 4000}, {3, 6000}, {4, 8000}}));
+        CHECK(g.basin("A").litres == 7000 && g.basin("A").excess == 0);
+        g.set_capacity("A", Capacity({{0, 0}, {1, 2000}, {2, 4000}}));
+        CHECK(g.basin("A").litres == 4000 && g.basin("A").excess == 3000);
+        CHECK(g.audit().exact());
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }
