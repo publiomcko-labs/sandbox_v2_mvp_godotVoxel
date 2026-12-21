@@ -6,11 +6,12 @@ int main(){
     auto get=[](const DependencyRoot& k){
         FieldCell f;f.available=true;f.revision=7;
         for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y)
-            f.corners[z*4+x*2+y]=static_cast<float>(double(k[1])+y-5.5);
+            f.corners[z*4+x*2+y]=static_cast<float>(double(k[1])+y-5.499);
         return f;
     };
     DomainPublication dom(7);
-    CellKey k{{1,5,0},{0,8,0},3};
+    // Offset the physical floor below the receiver's lower grid plane.
+    CellKey k{{1,5,0},{0,8,8},4};
     // Use the published domain's actual geometry dependencies.
     std::map<DependencyRoot,FieldCell> reads{{k.root,get(k.root)}};
     CHECK(dom.publish(2,{k},reads,get,7)==ClaimState::Accepted);
