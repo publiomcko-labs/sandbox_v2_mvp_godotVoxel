@@ -319,6 +319,7 @@ Dictionary V3WorldSession::step_scout_job(Callable capture,Callable current,Call
         out["destination_kind"]=int(destination.kind);
         out["status"]="OBSERVED";
     }
+    out["steps"]=int64_t(scout.job_steps());out["roots"]=int64_t(scout.job_roots());
     out["active"]=scout.active();out["pending"]=int64_t(scout.pending());
     out["cleanup"]=scout.cleanup_pending();out["waiting"]=int64_t(scout.waiting());
     return out;
@@ -388,6 +389,7 @@ Dictionary V3WorldSession::inspect_scout_domain(int64_t owner,int64_t height) co
     if(!state_||!state_->hydraulics||owner<=0)return d;
     auto& domains=state_->hydraulics->domains();
     const auto id=static_cast<uint64_t>(owner);
+    if(!state_->hydraulics->domain_visible())return d;
     const auto token=domains.token(id);
     if(!token)return d;
     const auto capacity=domains.capacity(id,*token,height);
@@ -407,7 +409,7 @@ Dictionary V3WorldSession::inspect_scout_stock(int64_t owner,int64_t material) c
     d["outgoing_ml"]=audit.outgoing;
     d["total_ml"]=audit.total;
     d["ledger_version"]=static_cast<int64_t>(h.ledger().version());
-    d["domain_valid"]=bool(h.domains().token(o));
+    d["domain_valid"]=h.domain_visible()&&bool(h.domains().token(o));
     d["authorized"]=false;
     return d;
 }
