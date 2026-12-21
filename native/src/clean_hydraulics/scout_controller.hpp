@@ -7,6 +7,7 @@
 #include "scout_planar_support.hpp"
 #include "scout_transition.hpp"
 #include "scout_edge_departure.hpp"
+#include "scout_inclined_departure.hpp"
 namespace sandbox::clean_hydraulics {
 enum class ScoutControllerState { Running, PendingUnknown, Stale, ResourceLimit, ContactUnresolved, SlideObserved, Supported, RestCandidate };
 class ScoutController {
@@ -99,9 +100,12 @@ public:
                 const auto next=scout_ballistic(motion_,gravity_,dt);
                 std::array<std::int32_t,3> root{};
                 for(std::size_t i=0;i<3;++i){
-                    const double k=std::floor(motion_.position[i]);
+                    double k=std::floor(motion_.position[i]);
+                    if(i!=1&&motion_.position[i]==k&&motion_.velocity[i]<0)--k;
                     if(k<double(std::numeric_limits<std::int32_t>::min())||k>double(std::numeric_limits<std::int32_t>::max())||
-                       next.position[i]<k||next.position[i]>=k+1){edge_launch_=false;return state_;}
+                       next.position[i]<k||next.position[i]>k+1){edge_launch_=false;return state_;}
+                    if(i==1&&motion_.velocity[1]>0&&motion_.velocity[1]<gravity_*dt&&
+                       motion_.position[1]+motion_.velocity[1]*motion_.velocity[1]/(2*gravity_)>=k+1){edge_launch_=false;return state_;}
                     root[i]=static_cast<std::int32_t>(k);
                 }
                 const auto f=get(root);
@@ -260,15 +264,14 @@ public:
     }
     // Explicit restricted edge transition. No generic support inference.
     template<class Provider> bool commit_edge_departure(Provider&& get,double dt,
-        std::uint64_t revision,std::uint64_t generation){
+        std::uint64_t revision,std::uint64_t generation,std::size_t axis=0,int sign=1){
         if(revision!=revision_||generation!=generation_){state_=ScoutControllerState::Stale;return false;}
-        if(state_!=ScoutControllerState::Supported||!certified_support_||slide_||
-           slide_normal_!=std::array<double,3>{0,1,0})return false;
+        if(state_!=ScoutControllerState::Supported||!certified_support_||slide_)return false;
         if(steps_>=max_steps_){state_=ScoutControllerState::ResourceLimit;return false;}
         auto counted=[&](const auto& root){++geometry_ops_;return get(root);};
-        const auto edge=scout_edge_departure(counted,motion_,gravity_,slide_friction_,dt,slide_reach_,revision_);
+        const auto edge=scout_oriented_departure(counted,motion_,slide_normal_,gravity_,slide_friction_,dt,slide_reach_,revision_,axis,sign);
         if(!edge)return false;
-        const double charge=scout_norm(motion_.velocity)*edge->supported_time;
+        const double charge=scout_norm(motion_.velocity)*edge->supported_time+0.5*scout_norm(scout_tangent({0,-gravity_,0},slide_normal_))*edge->supported_time*edge->supported_time;
         if(charge>limit_-length_){state_=ScoutControllerState::ResourceLimit;return false;}
         committed_arc_.reset();
         committed_slide_=SupportedArc{motion_,slide_normal_,slide_friction_,edge->supported_time};
