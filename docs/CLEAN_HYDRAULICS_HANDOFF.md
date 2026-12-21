@@ -1,3 +1,7 @@
+## 5C.3 scheduler saturation — PASS / scoped closure
+
+Owner run 5c3_saturation_20261221_181503_758 candidate f68397c5, MSVC focal PASS: pending256, active16, combined272, duplicate and overflow rejection, FIFO drain272, revision retirement and fresh admission. Combined with real two-request admission/cancel and completion, closes scoped 5C.3. Scheduler capacity is not integrated parallel execution capacity: orchestrator remains single active job and two domains. No claim of integrated saturation. Next 5C.4 prolonged performance and resource stability, then final certification matrix. R3.2 optimization freeze unchanged. Owner logs not independently authenticated.
+
 ## 5C.3 queued completion — PASS
 
 Owner run 5c3_completion_20261221_181220_963 candidate 9f4518e5, reused DLL not independently authenticated. Two distinct OBSERVED transitions (receiver2 then destination0), both unauthorized; queue pending/waiting/active/cleanup zero at end, unchanged stocks, elapsed38635ms, peak2053us, 1/2604 overruns (0.0384%), zero indexed roots and clean close. Baseline scan3500ms flight552ms total4587ms. Scoped two-request completion; receipt identity inferred from order, not explicit IDs. Next bounded queue saturation focal; R3.2 freeze unchanged. Owner logs not independently authenticated.
