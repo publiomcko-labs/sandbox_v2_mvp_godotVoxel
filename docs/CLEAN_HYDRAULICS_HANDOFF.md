@@ -1,3 +1,9 @@
+# R5 Block A — functional closure, 2026-12-21
+
+Owner-reported complementary certification PASS at source a09c0f5e, evidence `worlds/scout_certifications/block_a_complement_20261221_133433_478`. Incremental Native build and real rendered Godot passed. A2_HIDDEN and A2_CAPACITY PASS (2000000 mL); A6_REAL_EDIT PASS (accepted terrain edit revision 0->1, stale admission rejected, domain invalid, stock/incoming/total 1000 mL, outgoing 0, ledger version 2 unchanged). A7_DRAIN and clean close PASS, backlog/events zero. Together with prior candidate evidence, frozen A1–A7 functional matrix is approved within tested scope. Evidence owner-reported, not independently authenticated. Boundary=true does not certify a closed reservoir or transport authority. Preserve both evidence sets; no repetition absent affected changes.
+
+Next: Block B integrated SCOUT cycle using actual GEO7/DOM/LEDGER producers. Freeze focal matrix before implementation; consolidated delivery and bounded local validation. Verify real scan, mouth selection, job lifecycle, destination resolution, revision invalidation, conservation and retirement. No LINKS transport, redistribution or rendering work; shared event/budget integration belongs to C. No authority escalation.
+
 
 ## R5 Block A — preliminary real producer acceptance (2026-12-21)
 
