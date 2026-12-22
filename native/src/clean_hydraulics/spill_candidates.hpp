@@ -5,16 +5,29 @@ namespace sandbox::clean_hydraulics {
 // The producer proposes a route for each tile; SpillEvidence independently
 // certifies it. Missing proposals never prove absence of an outlet.
 class SpillCandidates {
-    const SpillLevel& level_;
+    const BoundaryScan& boundary_;
+    const SpillLevel* level_=nullptr;
+    std::int64_t ceiling_;
     std::size_t cursor_=0,remaining_;
     std::uint64_t revision_,generation_,source_;
     std::optional<SpillEvidence> active_;
     SpillResult result_;
     bool exhausted_=false;
+    static const BoundaryScan& require_boundary(const SpillLevel& level){
+        if(!level.boundary())throw std::invalid_argument("spill level not ready");
+        return *level.boundary();
+    }
 public:
+    // Also accepts a completed fixed-level boundary from an authenticated caller.
+    SpillCandidates(const BoundaryScan& boundary,std::int64_t ceiling,std::uint64_t revision,
+                    std::uint64_t generation,std::uint64_t source,std::size_t limit):
+        boundary_(boundary),ceiling_(ceiling),remaining_(limit),revision_(revision),generation_(generation),source_(source){
+        if(!source||!generation||!limit||limit>262144||!boundary.result()||boundary.revision()!=revision)
+            throw std::invalid_argument("spill candidates");
+    }
     SpillCandidates(const SpillLevel& level,std::uint64_t revision,
                     std::uint64_t generation,std::uint64_t source,std::size_t limit):
-        level_(level),remaining_(limit),revision_(revision),generation_(generation),source_(source){
+        boundary_(require_boundary(level)),level_(&level),ceiling_(level.ceiling()),remaining_(limit),revision_(revision),generation_(generation),source_(source){
         if(!source||!generation||!limit||limit>262144||!level.boundary()||
            level.boundary()->revision()!=revision)throw std::invalid_argument("spill candidates");
     }
@@ -25,7 +38,7 @@ public:
     template<class Provider,class Propose,class Resolve>
     SpillResult advance(Provider&& provider,Propose&& propose,Resolve&& resolve,
                         std::uint64_t revision,std::uint64_t generation,std::size_t budget){
-        if(revision!=revision_||generation!=generation_||!level_.boundary()||
+        if(revision!=revision_||generation!=generation_||(level_&&!level_->boundary())||
            result_.state==SpillState::Stale)return result_={SpillState::Stale,{},0,false};
         if(!budget||budget>4096)return result_;
         if(result_.state==SpillState::UpperBound){
@@ -40,18 +53,18 @@ public:
                 return result_=r;
             active_.reset();return result_={};
         }
-        const auto* tiles=level_.boundary()->result();
+        const auto* tiles=boundary_.result();
         if(!remaining_||cursor_==tiles->size()){
             exhausted_=true;return result_={SpillState::Inconclusive,{},0,false};
         }
         --remaining_;
         const auto& tile=(*tiles)[cursor_++];
         if(tile.kind!=BoundaryKind::FreeExterior||(tile.axis==1&&tile.direction>0)||
-           tile.inside[1]+1>level_.ceiling())return result_={};
+           tile.inside[1]+1>ceiling_)return result_={};
         auto points=propose(tile,level_.ceiling());
         if(!points||points->size()<2||points->size()>4096)return result_={};
         try{
-            active_.emplace(*level_.boundary(),tile,*points,generation_,source_,level_.ceiling());
+            active_.emplace(boundary_,tile,*points,generation_,source_,level_.ceiling());
         }catch(const std::invalid_argument&){return result_={};}
         return result_={};
     }
