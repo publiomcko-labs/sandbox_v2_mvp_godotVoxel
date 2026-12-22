@@ -8,6 +8,7 @@ struct ComponentDrainObservation {
     std::uint64_t destination=0;
     bool reachable=false;
     bool authorized=false;
+    std::optional<std::int64_t> connectivity_ceiling;
 };
 inline ComponentDrainObservation observe_component_drain(
     const DemandDiscovery& discovery,const TickPoint& point,
@@ -18,6 +19,8 @@ inline ComponentDrainObservation observe_component_drain(
     for(int i=0;i<3;++i)motion.position[i]=static_cast<double>(point[i])/16.0;
     const auto sink=scout_sink(motion,material,revision,generation,sinks);
     if(sink.state!=ScoutSinkState::Candidate)return {};
-    return {sink.id,true,false};
+    const auto ceiling=discovery.observed_ceiling(revision);
+    if(!ceiling)return {};
+    return {sink.id,true,false,ceiling};
 }
 }
