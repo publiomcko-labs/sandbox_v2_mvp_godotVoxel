@@ -1,0 +1,75 @@
+extends Node
+const BACKEND = preload("res://scripts/scout_native_backend.gd")
+var runtime: Node
+var body: CharacterBody3D
+var request: Dictionary
+var result := {"status":"PENDING","authorized":false,"certified":false}
+var steps := 0
+var waiting_dom := false
+
+func begin(host: Node, spec: Dictionary) -> void:
+    runtime = host
+    request = spec.duplicate(true)
+    body = BACKEND.new()
+    add_child(body)
+    body.setup(runtime.terrain, request.start, request.velocity)
+
+func finish(status: String, extra: Dictionary = {}) -> void:
+    result = extra.duplicate(true)
+    result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
+    if is_instance_valid(body):
+        body.queue_free()
+        body = null
+    set_physics_process(false)
+
+func _physics_process(_delta: float) -> void:
+    if runtime.closing or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
+        finish("STALE")
+        return
+    if waiting_dom:
+        var dom: Dictionary = runtime.geo7_dom_result()
+        if dom.get("publication_status",0) == 1:
+            finish("REST_CANDIDATE", {"domain":dom})
+        elif dom.get("status") in ["STALE","CANCELLED","RESOURCE_LIMIT","UNKNOWN"]:
+            finish("UNKNOWN")
+        elif Time.get_ticks_msec() > int(request.deadline):
+            finish("TIMEOUT")
+        return
+    for i in range(4):
+        if not runtime.hybrid_physics_can_step():
+            return
+        var started := Time.get_ticks_usec()
+        var coverage: Dictionary = body.inspect_motion_coverage(runtime, 1.0/120.0, request.gravity, request.revision, request.generation)
+        if coverage.status != "DATA_AVAILABLE":
+            runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+            finish(coverage.status)
+            return
+        var segment: Dictionary = body.advance(1.0/120.0, request.gravity, request.drag)
+        steps += 1
+        var status := ""
+        var extra := {}
+        if not segment.terrain_hit or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
+            status = "UNKNOWN"
+        elif segment.hit and body.inspect_contact_sdf(runtime, segment, request.revision, request.generation).status != "CONSISTENT":
+            status = "UNKNOWN"
+        else:
+            var candidate: Dictionary = runtime.session.inspect_scout_segment(segment.from, segment.to, request.source, request.material, request.revision)
+            if candidate.get("status") == "CANDIDATE" and not candidate.get("authorized",true):
+                status = "RECEIVER_CANDIDATE"
+                extra = {"receiver":candidate,"segment":segment}
+            elif candidate.get("status") != "CLEAR":
+                status = "UNKNOWN"
+            elif segment.rest:
+                if body.request_rest_discovery(runtime, segment, request.lo, request.hi, request.ceiling, request.revision, request.generation):
+                    waiting_dom = true
+                    request.deadline = Time.get_ticks_msec()+60000
+                else:
+                    status = "UNKNOWN"
+            elif steps >= 20000 or segment.distance >= 400.0 or Time.get_ticks_msec() > int(request.deadline):
+                status = "LIMIT"
+        runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+        if not status.is_empty():
+            finish(status, extra)
+            return
+        if waiting_dom:
+            return
