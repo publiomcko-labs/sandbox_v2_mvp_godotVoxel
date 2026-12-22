@@ -231,6 +231,8 @@ func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     return geo7_session_begin_owner_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi)
 
 func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bool:
+    if is_instance_valid(_hybrid_job):
+        return false
     if (_recovery_phase != 0 and _recovery_phase != 5) or not _geo7_owner_ready(owner):
         return false
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0 or _dom_next_owner >= 4611686018427387902:
@@ -253,6 +255,25 @@ func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
         return false
     if _recovery_phase != 0 or not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
         return false
+    if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") == "1":
+        # Explicit bounded discovery policy for the experimental backend.
+        if _session_job_pending or _scout_owner != 0:
+            return false
+        var spec: Dictionary = session.prepare_hybrid_mouth(index, material, speed, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency)
+        if not spec.get("valid", false):
+            return false
+        _session_scan_ready = false
+        _session_retiring = true
+        _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
+        add_child(_hybrid_job)
+        var center := Vector3i(Vector3(spec.start).floor())
+        spec["lo"] = center - Vector3i(8, 16, 8)
+        spec["hi"] = center + Vector3i(8, 2, 8)
+        spec["ceiling"] = center.y * 16
+        spec["drag"] = spec.friction
+        spec["deadline"] = Time.get_ticks_msec()+300000
+        _hybrid_job.begin(self, spec)
+        return true
     var accepted := session.submit_scout_mouth(index, material, speed, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency) == 0
     if accepted:
         _session_job_pending = true
