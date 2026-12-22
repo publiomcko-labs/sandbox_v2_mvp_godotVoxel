@@ -198,3 +198,16 @@ func advance_spill_level(budget: int = 256) -> Dictionary:
     if result.get("status") not in ["PENDING","READY"]:
         cancel()
     return result
+
+# Diagnostic candidate query; no ownership or route authority.
+func spill_candidate(index: int) -> Dictionary:
+    if not _spill_level_ready or not is_instance_valid(_geometry):
+        return _fail("INVALID")
+    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    var result: Dictionary = _native.spill_tile(index, _revision, _generation)
+    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    result["revision"] = _revision
+    result["generation"] = _generation
+    return result
