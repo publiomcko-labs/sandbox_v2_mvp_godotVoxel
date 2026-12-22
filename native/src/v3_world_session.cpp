@@ -135,6 +135,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("drain_scout_session","release","limit","retire"), &V3WorldSession::drain_scout_session);
     ClassDB::bind_method(D_METHOD("begin_scout_scan","source","lo","hi","owner","generation"), &V3WorldSession::begin_scout_scan);
     ClassDB::bind_method(D_METHOD("step_scout_scan","capture","current","retain","limit"), &V3WorldSession::step_scout_scan);
+    ClassDB::bind_method(D_METHOD("prepare_hybrid_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::prepare_hybrid_mouth);
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
@@ -371,6 +372,28 @@ Dictionary V3WorldSession::step_scout_scan(Callable capture,Callable current,Cal
         [&]{return cb.generation();},[&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},size_t(limit)));
     out["mouth_count"]=int64_t(h.scout().mouth_count());
     return out;
+}
+Dictionary V3WorldSession::prepare_hybrid_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary d; d["valid"]=false; d["authorized"]=false;
+    if(!state_||index<0||material<=0||!capture.is_valid()||!current.is_valid()||!retain.is_valid())return d;
+    ScoutCallbacks cb{capture,current,retain,state_->core->revision(),{}};
+    if(!observe_scout_session(int64_t(cb.generation())))return d;
+    auto& h=*state_->hydraulics;
+    h.budget().begin_frame(ScoutBudget::Clock::now());
+    const auto r=h.scout().prepare_observation_owned(size_t(index),uint64_t(material),speed,ScoutParameters{},
+        [&](const auto& root){return cb.read(root);},[&]{return cb.generation();},
+        [&](auto owner,const auto& root,auto gen){return cb.register_root(owner,root,gen);},
+        [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);});
+    if(!r)return d;
+    d["valid"]=true;
+    d["source"]=int64_t(r->source); d["mouth"]=int64_t(r->mouth);
+    d["material"]=int64_t(r->material); d["revision"]=int64_t(r->revision);
+    d["generation"]=int64_t(cb.generation());
+    d["start"]=Vector3(r->start[0]/16.0,r->start[1]/16.0,r->start[2]/16.0);
+    d["velocity"]=Vector3(r->outward[0]*r->speed,r->outward[1]*r->speed,r->outward[2]*r->speed);
+    d["gravity"]=r->params.gravity; d["friction"]=r->params.friction;
+    return d;
 }
 int64_t V3WorldSession::submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain){
     using namespace sandbox::clean_hydraulics;
