@@ -107,6 +107,9 @@ class SpillContinuousTrace {
     const std::size_t exterior_begin_;
     const double clearance_;
     std::int64_t route_upper_=0;
+    // Optional retained natural-storage broad phase; positive overlap blocks
+    // later destinations, absence is not a certificate of exclusion.
+    std::vector<Envelope> natural_storage_;
     ScoutDependencies deps_;
     std::optional<ScoutEnvelopeProof> proof_;
     std::optional<ScoutArbitration> arbitration_;
@@ -150,6 +153,12 @@ class SpillContinuousTrace {
         unresolved_=SpillTraceState::Inconclusive;
         if((!anchor_||cursor_>=exterior_begin_)&&level_.may_cross_admitted(lower,upper)){
             unresolved_=SpillTraceState::ComponentOverlap;return {ScoutEncounter::Ambiguous,0};
+        }
+        for(const auto& e:natural_storage_){
+            bool overlap=true;
+            for(std::size_t i=0;i<3;++i)
+                if(upper[i]<double(e.lo[i])||lower[i]>double(std::int64_t(e.hi[i])+1))overlap=false;
+            if(overlap){unresolved_=SpillTraceState::PossibleStorage;return {ScoutEncounter::Ambiguous,0};}
         }
         if(dom_.may_intersect_other(lower,upper,0)){
             unresolved_=SpillTraceState::PossibleStorage;return {ScoutEncounter::Ambiguous,0};
@@ -247,6 +256,16 @@ private:
             throw std::invalid_argument("spill component epoch");
     }
 public:
+    // Only the retained assessment owner may nominate independently proven
+    // envelopes before advancement. This is a conservative blocking hint,
+    // never positive ownership or complete natural-storage exclusion.
+    bool nominate_natural_storage(const Envelope& e,const SpillTraceEpoch& now){
+        if(now!=epoch_||!valid(now)||cursor_||proof_||arbitration_||verifying_||
+           result_.state!=SpillTraceState::Pending||natural_storage_.size()>=16)return false;
+        for(std::size_t i=0;i<3;++i)
+            if(e.lo[i]>e.hi[i]||std::int64_t(e.hi[i])-e.lo[i]>30)return false;
+        natural_storage_.push_back(e);return true;
+    }
     template<class Provider,class Current>
     SpillTraceResult advance(Provider&& provider,Current&& current,std::size_t budget){
         if(result_.state==SpillTraceState::Stale||!valid(current()))return stop(SpillTraceState::Stale);
