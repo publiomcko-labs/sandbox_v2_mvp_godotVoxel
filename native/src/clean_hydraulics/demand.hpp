@@ -50,10 +50,21 @@ class DemandDiscovery {
     DemandState state_=DemandState::Pending;
     bool mixed_=false,boundary_=false;
     std::optional<std::int64_t> outside_cost_;
-    void record_outside(const Point& p,std::int64_t cost){
+    bool expandable_=false, reopening_=false;
+    using OutsideMap=std::map<Point,std::int64_t,std::less<Point>,MeteredAllocator<std::pair<const Point,std::int64_t>>>;
+    OutsideMap outside_;
+    OutsideMap::iterator reopen_;
+    bool record_outside(const Point& p,std::int64_t cost){
         boundary_=true;
         const auto level=std::max(cost,p[1]+1);
         if(!outside_cost_||level<*outside_cost_)outside_cost_=level;
+        if(expandable_){
+            auto it=outside_.find(p);
+            if(it!=outside_.end()){it->second=std::min(it->second,level);return true;}
+            if(seen_count()>=limit_)return false;
+            outside_.emplace(p,level);
+        }
+        return true;
     }
     static std::int64_t root_coord(std::int64_t v){return v/16-(v%16<0?1:0);}
     bool inside(const Point& p) const {
@@ -61,15 +72,25 @@ class DemandDiscovery {
         return true;
     }
     bool enqueue(const Point& p,std::int64_t cost){
-        if(!inside(p)){record_outside(p,cost);return true;}
+        if(!inside(p))return record_outside(p,cost);
         if(seen_.count(p)||resolved(p))return true;
         if(seen_count()>=limit_)return false;
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
     }
 public:
-    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue){
+    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
         if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
+    }
+    bool expand_envelope(Envelope next,std::uint64_t current){
+        if(!expandable_||state_!=DemandState::LevelReached||current!=revision_||reopening_)return false;
+        bool changed=false;
+        for(int i=0;i<3;++i){
+            if(next.lo[i]>envelope_.lo[i]||next.hi[i]<envelope_.hi[i])return false;
+            changed=changed||next.lo[i]!=envelope_.lo[i]||next.hi[i]!=envelope_.hi[i];
+        }
+        if(!changed)return false;
+        envelope_=next;reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();state_=DemandState::Pending;return true;
     }
     template<class Provider> DemandState advance(Provider&& provider,std::uint64_t current,std::int64_t ceiling,std::size_t budget){
         if(current!=revision_||state_==DemandState::Stale)return state_=DemandState::Stale;
@@ -77,6 +98,13 @@ public:
         if(ceiling<ceiling_)throw std::invalid_argument("ceiling must not decrease");
         ceiling_=ceiling;
         while(budget){
+            if(reopening_){
+                if(reopen_==outside_.end()){reopening_=false;continue;}
+                --budget;const auto p=reopen_->first;const auto cost=reopen_->second;
+                if(inside(p)){reopen_=outside_.erase(reopen_);if(!enqueue(p,cost))return state_=DemandState::ResourceLimit;}
+                else{boundary_=true;if(!outside_cost_||cost<*outside_cost_)outside_cost_=cost;++reopen_;}
+                continue;
+            }
             if(expanding_){
                 const auto k=*expanding_;const auto lo=global_lo(k);const int s=edge(k);
                 const int axis=static_cast<int>(face_/2),u=(axis+1)%3,v=(axis+2)%3;
@@ -88,9 +116,9 @@ public:
                 // Otherwise retain the original enumeration and queue order.
                 bool skip=false;
                 if(adaptive_faces_&&tile_==0&&s>1){
-                    if(!inside(p)){
+                    if(!inside(p)&&!expandable_){
                         // First tile is the lowest adjacent tick on a vertical face.
-                        record_outside(p,lo[1]+s);skip=true;
+                        if(!record_outside(p,lo[1]+s))return state_=DemandState::ResourceLimit;skip=true;
                     }
                     else if(const auto* neighbor=resolved_cell(p)){
                         const auto nlo=global_lo(*neighbor);const int ns=edge(*neighbor);
@@ -140,10 +168,11 @@ public:
         return state_=DemandState::Pending;
     }
     const DiscoveryCounters& counters() const{return counters_;}
-    std::size_t seen_count() const{return seen_.size()+resolved_.size();}
+    std::size_t seen_count() const{return seen_.size()+resolved_.size()+outside_.size();}
     std::size_t seen_limit() const{return limit_;}
     bool drain_one(){
         last_queue_cell_={};
+        reopening_=false;if(!outside_.empty()){outside_.erase(outside_.begin());return false;}
         if(!pending_.empty()){pending_.erase(pending_.begin());return false;}
         if(!seen_.empty()){seen_.erase(seen_.begin());return false;}
         if(!resolved_.empty()){resolved_.erase(resolved_.begin());return false;}
