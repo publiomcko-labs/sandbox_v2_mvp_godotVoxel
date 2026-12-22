@@ -261,18 +261,21 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    await process_frame
+    await process_frame
+    runtime.hybrid_budget_pause(true)
     # Replay only recorded native motion; no second simulation or streaming viewer.
     var trail := MeshInstance3D.new()
     var lines := ImmediateMesh.new()
     trail.mesh = lines
     runtime.terrain.add_child(trail)
+    var camera := Camera3D.new()
+    runtime.add_child(camera)
     if trace.size() > 1:
         lines.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, material)
         for point in trace:
             lines.surface_add_vertex(point)
         lines.surface_end()
-        var camera := Camera3D.new()
-        runtime.add_child(camera)
         var focus: Vector3 = runtime.terrain.to_global((trace[0] + trace[trace.size() - 1]) * 0.5)
         camera.global_position = focus + Vector3(5,4,8)
         camera.look_at(focus)
@@ -285,20 +288,25 @@ func _run() -> void:
             body.global_position = runtime.terrain.to_global(trace[mini(trace.size()-1, int(fraction * (trace.size()-1)))])
         body.global_position = runtime.terrain.to_global(trace[trace.size()-1])
         await create_timer(3.0).timeout
-        camera.queue_free()
     ok = _check(trace.size() > 1, "VISUAL_TRACE") and ok
     trail.queue_free()
     await process_frame
+    runtime.hybrid_budget_pause(false)
     # Real edit after the positive observational result. Never resume the
     # old motion token even if the engine still exposes its old collider.
     if contained_case:
         var edit_start := Time.get_ticks_usec()
-        var edit_result: String = runtime.submit_brush(runtime.terrain.to_global(Vector3(3,18,18.5)), true, 0.75)
+        var edit_center: Vector3 = runtime.terrain.to_global(Vector3(3,18,18.5))
+        var sdf_before: Dictionary = runtime.geometry_query.sample(edit_center)
+        var edit_result: String = runtime.submit_brush(edit_center, true, 0.75)
         var after_edit: Dictionary = body.inspect_motion_coverage(runtime, dt, 9.81, revision, generation)
         var invalidated: Dictionary = runtime.geo7_dom_result()
         runtime.hybrid_charge_physics(Time.get_ticks_usec() - edit_start)
         print("P_TRAJECTORY EDIT_INVALIDATION edit=", edit_result, " coverage=", after_edit, " dom=", invalidated)
         ok = _check(edit_result == "accepted" and runtime.geometry_query.revision != revision and after_edit.status == "STALE" and not after_edit.certified and invalidated.get("status") == "STALE" and not invalidated.get("authorized", true), "EDIT_INVALIDATION") and ok
+        var sdf_after: Dictionary = runtime.geometry_query.sample(edit_center)
+        print("P_TRAJECTORY EDIT_SDF before=", sdf_before, " after=", sdf_after)
+        ok = _check(sdf_before.get("sdf") != null and sdf_after.get("sdf") != null and float(sdf_before.sdf) > 0.0 and float(sdf_after.sdf) < 0.0, "EDIT_SDF") and ok
     # Retire both domain leases before the final budget verdict.
     var cancel_start := Time.get_ticks_usec()
     runtime.geo7_cancel_dom_request()
@@ -325,6 +333,10 @@ func _run() -> void:
     var shared: Dictionary = runtime.hybrid_budget_report()
     print("P_TRAJECTORY SHARED_FRAME_BUDGET ", shared)
     ok = _check(shared.frames > 0 and shared.pending_us == 0 and shared.peak_us <= 4000 and shared.p99_us <= 3000 and shared.overrun_ratio <= 0.02 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
+    runtime.hybrid_budget_pause(true)
     body.queue_free()
+    if contained_case:
+        await create_timer(3.0).timeout
+    camera.queue_free()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
     runtime.request_close()
