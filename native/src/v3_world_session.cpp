@@ -416,6 +416,13 @@ Dictionary V3WorldSession::inspect_scout_segment(Vector3 from,Vector3 to,int64_t
     auto level=[&](uint64_t id,h::DomainLifecycle::Token)->std::optional<int64_t>{
         return h::scout_ledger_level(dom,session.ledger(),id,static_cast<uint64_t>(material),rev);
     };
+    if(!dom.observe(rev))return d;
+    if(!dom.may_intersect_other(a.position,b.position,static_cast<uint64_t>(source))){
+        d["status"]="CLEAR";
+        d["triggered"]=false;
+        return d;
+    }
+    d["triggered"]=true;
     const auto hit=h::scout_receiver_segment(dom,a,b,static_cast<uint64_t>(source),rev,level);
     if(hit.state==h::ScoutReceiverState::None)d["status"]="CLEAR";
     if(hit.state==h::ScoutReceiverState::Candidate){d["status"]="CANDIDATE";d["owner"]=static_cast<int64_t>(hit.owner);}
