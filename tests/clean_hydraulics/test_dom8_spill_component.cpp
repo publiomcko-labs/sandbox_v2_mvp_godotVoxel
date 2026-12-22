@@ -18,6 +18,7 @@ int main(){
   for(std::size_t budget:{1u,256u,4096u}){
    DemandDiscovery d(seed,e,9);
    assert(!d.observed_member(seed,9));
+   assert(!d.observed_ceiling(9));
    for(int level:{16,32,48}){
     DemandState state;int calls=0;
     do{state=d.advance(field,9,level,budget);assert(++calls<1000000);}while(state==DemandState::Pending);
@@ -35,6 +36,8 @@ int main(){
     const TickPoint target{72,8,8};
     const auto observed=observe_component_drain(d,target,1,9,3,{sink});
     assert(observed.reachable==reached&&!observed.authorized);
+    assert(observed.connectivity_ceiling.has_value()==reached);
+    if(reached)assert(*observed.connectivity_ceiling==level);
     assert(observed.destination==(reached?42u:0u));
     assert(!observe_component_drain(d,target,1,9,3,{}).reachable);
     assert(!observe_component_drain(d,target,1,10,3,{sink}).reachable);
