@@ -988,6 +988,7 @@ func request_flush() -> void:
 func request_close() -> void:
     if not running or closing:
         return
+    hybrid_cancel_observation()
     closing = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     player.set_process(false)
@@ -1128,3 +1129,40 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
         else:
             _recovery_mouth += 1
     return 1
+
+# H3 isolated observational entry point. Historical Scout remains default.
+var _hybrid_job: Node
+var _hybrid_last := {"status":"IDLE","authorized":false,"certified":false}
+
+func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+    if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or not _scout_publication_live or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or not _geo7_owner_ready(source) or is_instance_valid(_hybrid_job):
+        return false
+    if not start.is_finite() or not velocity.is_finite() or not is_finite(gravity) or not is_finite(drag) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or velocity.length() > 100.0 or material <= 0:
+        return false
+    for axis in range(3):
+        if hi[axis] < lo[axis] or hi[axis]-lo[axis] > 30:
+            return false
+    var generation := geo7_observation_generation()
+    if generation <= 0:
+        return false
+    _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
+    add_child(_hybrid_job)
+    _hybrid_job.begin(self, {"source":source,"material":material,"start":start,"velocity":velocity,"gravity":gravity,"drag":drag,"lo":lo,"hi":hi,"ceiling":ceiling,"revision":geometry_query.revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000})
+    return true
+
+func hybrid_observation_result() -> Dictionary:
+    if is_instance_valid(_hybrid_job):
+        var spec: Dictionary = _hybrid_job.request
+        if geometry_query.revision != spec.revision or geo7_observation_generation() != spec.generation:
+            return {"status":"STALE","authorized":false,"certified":false}
+        return _hybrid_job.result.duplicate(true)
+    return _hybrid_last.duplicate(true)
+
+func hybrid_cancel_observation() -> void:
+    if is_instance_valid(_hybrid_job):
+        if _hybrid_job.waiting_dom:
+            geo7_cancel_dom_request()
+        _hybrid_job.finish("CANCELLED")
+        _hybrid_job.queue_free()
+        _hybrid_job = null
+    _hybrid_last = {"status":"CANCELLED","authorized":false,"certified":false}
