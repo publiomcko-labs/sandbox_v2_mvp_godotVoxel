@@ -1,3 +1,7 @@
+# H3 active-motion stale PASS — discovery-stage stale next
+
+Owner console hybrid_h3_stale_20261222_120310_456 intended HEAD f6be6e6c reused DLL: edit accepted revision0→1, step8 stopped, STALE unauthorized uncertified, internal motion stopped/body removed, ledger balance/incoming/total1000000ml outgoing0 version2 unchanged, source invalidated, P5 and matrix PASS clean close. No rerun unchanged. Next focal edit while additional DOM discovery pending (before publication), verify stale terminal, no destination publication, ledger invariant and drain; preserve global invalidation. Full containment/path dependencies and performance remain outstanding. Owner console only, no independent receipt authentication. No LINKS.
+
 # H3 active-motion stale focal ready
 
 New test test_scout_hybrid_h3_stale.gd and runner scripts/scout-hybrid-h3-stale.ps1 reuse real mouth1 source fixture, edit actual terrain after at least 8 committed steps while pending, require revision change, stale unauthorized result, internal terminal STALE and unchanged step count/body removed, unchanged ledger, invalid source domain, zero indexed roots and clean close. No runtime/native changes, reuse DLL. Pending local execution. This is active-motion negative only, not full path/collider proof or edit during DOM discovery. No repeat of positive or resource isolation focals. Performance deferred.
