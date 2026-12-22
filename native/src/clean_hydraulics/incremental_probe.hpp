@@ -109,7 +109,7 @@ public:
             }
         }
         if(const auto* reads=recorder_.reads())result_.reads=reads->size();
-        result_.boundary=discovery_.touches_envelope();result_.mixed=discovery_.unresolved_mixed();s.result=result_;return s;
+        result_.boundary=discovery_.touches_envelope();result_.boundary_at_level=discovery_.touches_envelope_at_level();result_.mixed=discovery_.unresolved_mixed();s.result=result_;return s;
     }
 };
 }
