@@ -143,8 +143,9 @@ class SpillContinuousTrace {
         const auto a=at(lo),b=at(hi);
         SpillPosition lower{},upper{};
         for(std::size_t i=0;i<3;++i){
-            lower[i]=std::min(a[i],b[i])-pad_/16;
-            upper[i]=std::max(a[i],b[i])+pad_/16;
+            const double radius=cursor_>=exterior_begin_?clearance_:0;
+            lower[i]=std::min(a[i],b[i])-pad_/16-radius;
+            upper[i]=std::max(a[i],b[i])+pad_/16+radius;
         }
         unresolved_=SpillTraceState::Inconclusive;
         if((!anchor_||cursor_>=exterior_begin_)&&level_.may_cross_admitted(lower,upper)){
