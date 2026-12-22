@@ -69,7 +69,14 @@ func _physics_process(_delta: float) -> void:
             elif candidate.get("status") != "CLEAR":
                 status = "UNKNOWN"
             elif segment.rest:
-                if body.request_rest_discovery(runtime, segment, request.lo, request.hi, request.ceiling, request.revision, request.generation):
+                # Start with a bounded local witness around the actual rest seed.
+                # This is not a spill-height or full reservoir extent certificate.
+                var seed_root := Vector3i((Vector3(segment.to) + Vector3(0,0.125,0)).floor())
+                var lo := seed_root - Vector3i(3,2,3)
+                var hi := seed_root + Vector3i(2,1,3)
+                var ceiling := (seed_root.y+1)*16
+                print("H3_DOM_LOCAL_PROBE seed_root=",seed_root," lo=",lo," hi=",hi," ceiling=",ceiling)
+                if body.request_rest_discovery(runtime, segment, lo, hi, ceiling, request.revision, request.generation):
                     waiting_dom = true
                     request.deadline = Time.get_ticks_msec()+60000
                 else:
