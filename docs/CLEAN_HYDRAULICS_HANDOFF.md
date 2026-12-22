@@ -1,3 +1,7 @@
+# DOM8B — irregular spatial expansion PASS
+
+Owner console DOM8B IRREGULAR PASS capacity_ml=11013671 leaves=3287; FULL PASS (1/1), focal bacfa322 runner 6165c36b. Combined DOM8B scoped 6/6. Exact final cells and recorded dependencies match direct discovery in tested irregular fixture. No independent receipt authentication. Preserve results, no repeat unchanged. Next bounded automatic envelope policy based on actual unresolved exterior frontier, then authenticated capture growth. No spill proof, Godot activation, optimization or LINKS.
+
 # DOM8B — initial native expansion PASS
 
 Owner console DOM8B FULL PASS (5/5): expansion, progressive, irregular DOM8A (11013671 ml, 3287 leaves), demand, cleanup. Candidate documented at 533821c5. Scoped immutable-capture expansion accepted; no independent receipt authentication. Preserve results, no repeat unchanged. Next irregular spatial expansion focal, then bounded automatic envelope policy and authenticated capture growth; review minimax before spill semantics. No Godot activation, optimization or LINKS.
