@@ -60,12 +60,18 @@ int main(){
   if(++polls<4)return {};
   return {SpillProposalState::Ready,route};
  };
- auto destination=[&](TickPoint p,std::uint64_t rev,std::uint64_t gen){
-  assert(p==route.back());return SpillEndpoint{SpillDestination::VerifiedDrain,42,rev,gen};
+ auto destination=[&](const std::vector<TickPoint>& p,std::uint64_t rev,std::uint64_t gen){
+  assert(p==route);return SpillEndpoint{SpillDestination::VerifiedDrain,42,rev,gen};
  };
  SpillResult result;calls=0;
  do{result=async.advance(free,asynchronous,destination,7,11,17);assert(++calls<10000);}while(result.state==SpillState::Pending);
  assert(polls==4&&result.state==SpillState::UpperBound&&result.upper_ticks==32);
+ int route_checks=0;
+ auto rejected_route=[&](const std::vector<TickPoint>& p,std::uint64_t rev,std::uint64_t gen){
+  assert(p==route);++route_checks;return SpillEndpoint{SpillDestination::Unknown,0,rev,gen};
+ };
+ assert(async.advance(free,asynchronous,rejected_route,7,11,17).state==SpillState::Pending);
+ assert(route_checks==1);
  SpillCandidates timeout(boundary,32,7,11,1,262144);
  int pending=0;
  std::optional<BoundaryTile> first;
