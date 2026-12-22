@@ -1,3 +1,7 @@
+## H1 grouped observational campaign ready for first local build (2026-12-22)
+
+Run `git pull --ff-only origin exp/v3-clean-hydraulics` then `./scripts/scout-hybrid-receiver.ps1 -GodotExe ../godot_geo7/godot/bin/godot.windows.editor.x86_64.exe` from sandbox_v3_clean. Do not reuse old DLL. Runner builds once and executes receiver and basin/rest (including stale revision rejection) in separate worlds. Report both logs, build errors if any, and evidence directory. This is observational only: collider freshness, continuous SDF proof, physical containment and full-frame budgets remain unqualified. No transport or production backend switch. One focal recovery maximum before causal replan.
+
 ## H1 implementation checkpoint (2026-12-22)
 
 Native observational segment binding, cached conservative bounds (maximum 16 domains), experimental CharacterBody3D adapter, one-shot rest discovery request and receiver runner are published. Opt-in HYD_SCOUT_HYBRID_BASIN adds downstream and lateral walls to V7; not yet exercised. No build or runtime validation performed. Next: wire basin rest case and unavailable/stale negative into grouped campaign, inspect collider identity and seed/containment, verify parser/build and stock invariance. Do not claim certification from collision alone. Existing production backend unchanged. No LINKS authorization.
