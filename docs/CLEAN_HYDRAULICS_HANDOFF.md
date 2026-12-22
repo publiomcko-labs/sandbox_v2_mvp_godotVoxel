@@ -1,3 +1,9 @@
+# H2 observational matrix PASS — owner evidence 2026-12-22
+
+Owner console evidence hybrid_receiver_20261222_092641_462: DOM2 FULL PASS 8/8; native build and both Godot cases PASS, exit 0. Receiver 137 steps, 35 hits, 3/3 consistent SDF samples, 14646us total, physics batch peak/p99 1804us, DOM peak1953us, combined upper3757us. Rest 454 steps, 258 hits, 17/17 consistent, 59583us total, physics batch p99 1826us peak1867us, DOM peak1998us, combined upper3865us. Zero DOM overruns and budget faults both cases; stocks and clean close PASS. Rest capacity9502441ml, boundary_at_level=true, solid_shell_proven=false, containment_certified=false, authorized=false: expected open negative. Visual trace programmatic PASS; owner visual confirmation pending. Console evidence only, not independently authenticated. No repeat of these cases absent affected changes.
+
+Next H2: actual contained positive basin and dependency revalidation, collider freshness/coverage, integrated shared budget accounting. Sparse SDF samples and sum of separate peaks are not certification. H3 remains blocked; no LINKS or transfer authority.
+
 # H2 checkpoint — grouped observational validation pending (2026-12-22)
 
 H1 remains observational PASS (rest focal 090629_345). H2 implementation through c16dfa5c adds level-aware envelope telemetry, optional conservative rectangular solid-shell proof with recorded dependencies, native contact/SDF samples, physics batch timing, DOM publication timing and replay of actual trajectory. The existing real rest fixture is intentionally an OPEN negative for containment: lateral bounds do not enclose the basin at ceiling 19m. Do not treat its published observational candidate as a reservoir certificate. The deterministic demand test covers the positive solid shell and negative open/mixed/unavailable/stale cases. No production authority or LINKS.
