@@ -5,6 +5,7 @@ namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("step_adaptive","allowed_lo","allowed_hi","revision","available","budget","time_us"), &DomainSnapshotProbe::step_adaptive);
+    ClassDB::bind_method(D_METHOD("spill_tile","index","revision","generation"), &DomainSnapshotProbe::spill_tile);
     ClassDB::bind_method(D_METHOD("step_spill_level","bytes","origin","size","revision","generation","available","budget"), &DomainSnapshotProbe::step_spill_level);
     ClassDB::bind_method(D_METHOD("begin_growth","bytes","origin","size","revision"), &DomainSnapshotProbe::begin_growth);
     ClassDB::bind_method(D_METHOD("step_growth","revision","available","budget","time_us"), &DomainSnapshotProbe::step_growth);
@@ -153,6 +154,25 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
    case SpillLevelState::Inconclusive:out["status"]="INCONCLUSIVE";break;
   }
  }catch(const std::exception&){cancel_session();}
+ return out;
+}
+Dictionary DomainSnapshotProbe::spill_tile(int64_t index,int64_t revision,int64_t generation)const{
+ using namespace sandbox::clean_hydraulics;
+ Dictionary out;out["status"]="INVALID";out["authorized"]=false;
+ if(!spill_level_||draining_||index<0||revision<0||generation<=0)return out;
+ if(!spill_level_->matches(revision,generation)){out["status"]="STALE";return out;}
+ const auto* tiles=spill_level_->boundary()->result();
+ if(!tiles)return out;
+ if(static_cast<size_t>(index)>=tiles->size()){out["status"]="EXHAUSTED";return out;}
+ const auto& tile=(*tiles)[static_cast<size_t>(index)];
+ out["status"]="SKIP";
+ if(tile.kind!=BoundaryKind::FreeExterior||tile.inside[1]+1>spill_level_->ceiling())return out;
+ // Upward faces are exposed for diagnosis, not silently promoted to drains.
+ auto p=tile.inside;p[tile.axis]+=tile.direction>0?1:0;
+ auto q=p;q[tile.axis]+=tile.direction;
+ for(int i=0;i<3;++i)if(p[i]<INT32_MIN||p[i]>INT32_MAX||q[i]<INT32_MIN||q[i]>INT32_MAX)return out;
+ out["status"]="CANDIDATE";out["face"]=Vector3i(p[0],p[1],p[2]);out["outside"]=Vector3i(q[0],q[1],q[2]);
+ out["axis"]=int64_t(tile.axis);out["direction"]=int64_t(tile.direction);out["ceiling"]=spill_level_->ceiling();
  return out;
 }
 }
