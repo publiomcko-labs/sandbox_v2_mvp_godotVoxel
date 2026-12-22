@@ -136,6 +136,11 @@ func _run() -> void:
     mesh.height = 0.20
     marker.mesh = mesh
     body.add_child(marker)
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color.YELLOW
+    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    marker.material_override = material
+    var trace := PackedVector3Array()
     var v := Vector3(1,0,0)
     var triggered := 0
     var unknown := false
@@ -167,6 +172,9 @@ func _run() -> void:
         var start := Time.get_ticks_usec()
         var segment: Dictionary = body.advance(dt, 9.81, 4.0 if rest_case else 0.0)
         var p: Vector3 = segment.to
+        if trace.is_empty():
+            trace.append(segment.from)
+        trace.append(p)
         v = segment.velocity
         if segment.hit:
             hits += 1
@@ -242,6 +250,33 @@ func _run() -> void:
     var combined_upper := int(diag.get("peak_us", 0)) + int(physics_batches.back())
     print("P_TRAJECTORY COMBINED_UPPER_US ", combined_upper)
     ok = _check(combined_upper <= 4000 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
+    # Replay only recorded native motion; no second simulation or streaming viewer.
+    var trail := MeshInstance3D.new()
+    var lines := ImmediateMesh.new()
+    trail.mesh = lines
+    runtime.terrain.add_child(trail)
+    if trace.size() > 1:
+        lines.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, material)
+        for point in trace:
+            lines.surface_add_vertex(point)
+        lines.surface_end()
+        var camera := Camera3D.new()
+        runtime.add_child(camera)
+        var focus: Vector3 = runtime.terrain.to_global((trace[0] + trace[trace.size() - 1]) * 0.5)
+        camera.global_position = focus + Vector3(5,4,8)
+        camera.look_at(focus)
+        camera.make_current()
+        body.collision_mask = 0
+        var replay_start := Time.get_ticks_msec()
+        while Time.get_ticks_msec() - replay_start < 8000:
+            await process_frame
+            var fraction := clampf(float(Time.get_ticks_msec() - replay_start) / 8000.0, 0.0, 1.0)
+            body.global_position = runtime.terrain.to_global(trace[mini(trace.size()-1, int(fraction * (trace.size()-1)))])
+        body.global_position = runtime.terrain.to_global(trace[trace.size()-1])
+        await create_timer(3.0).timeout
+        camera.queue_free()
+    ok = _check(trace.size() > 1, "VISUAL_TRACE") and ok
+    trail.queue_free()
     body.queue_free()
     runtime.geo7_cancel_dom_request()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
