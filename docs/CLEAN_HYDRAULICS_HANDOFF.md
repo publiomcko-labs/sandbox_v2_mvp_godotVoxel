@@ -1,3 +1,7 @@
+# DOM8B — automatic directional expansion PASS
+
+Owner console DOM8B AUTO FULL PASS (4/4): auto, expansion, irregular (11013671 ml, 3287 leaves), demand. Policy commits 2459c3d7/cde3ada9/9cf6c701, focal e8fee718, runner 27f3a766. Scoped automatic expansion within immutable capture accepted; no independent receipt authentication. Preserve results, no repeat unchanged. Next authenticated dynamic SDF16 capture growth, with cooperative overlap verification, unchanged revision/generation and bounded memory; reuse existing capture/recorder/dependency mechanisms. NoFrontier is not containment; Limit is not spill. No Godot activation, optimization or LINKS.
+
 # DOM8B — irregular spatial expansion PASS
 
 Owner console DOM8B IRREGULAR PASS capacity_ml=11013671 leaves=3287; FULL PASS (1/1), focal bacfa322 runner 6165c36b. Combined DOM8B scoped 6/6. Exact final cells and recorded dependencies match direct discovery in tested irregular fixture. No independent receipt authentication. Preserve results, no repeat unchanged. Next bounded automatic envelope policy based on actual unresolved exterior frontier, then authenticated capture growth. No spill proof, Godot activation, optimization or LINKS.
