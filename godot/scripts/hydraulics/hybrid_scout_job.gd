@@ -10,6 +10,9 @@ var trace := PackedVector3Array()
 var accepted_trace := PackedVector3Array()
 var linear_proposal := PackedVector3Array()
 var linear_closed := false
+# Bounded chronological contact nominations, not certified storage.
+var spill_contacts: Array[Dictionary] = []
+var spill_contacts_overflow := false
 
 func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
@@ -29,6 +32,8 @@ func finish(status: String, extra: Dictionary = {}) -> void:
     if request.get("unpublished_spill", false):
         result["linear_proposal"] = linear_proposal
         result["linear_closed"] = linear_closed
+        result["spill_contacts"] = spill_contacts.duplicate(true)
+        result["spill_contacts_overflow"] = spill_contacts_overflow
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
         body.queue_free()
@@ -89,6 +94,14 @@ func _physics_process(_delta: float) -> void:
         elif segment.hit and body.inspect_contact_sdf(runtime, segment, request.revision, request.generation).status != "CONSISTENT":
             status = "UNKNOWN"
         elif request.get("unpublished_spill",false):
+            if segment.hit:
+                var seed := Vector3i((Vector3(segment.to)*16.0).floor()) + Vector3i(0,2,0)
+                var root := Vector3i((Vector3(seed)/16.0).floor())
+                if spill_contacts.is_empty() or spill_contacts.back()["root"] != root:
+                    if spill_contacts.size() < 16:
+                        spill_contacts.append({"root":root,"seed":seed,"step":steps,"linear_prefix":linear_proposal.size(),"rest":segment.rest})
+                    else:
+                        spill_contacts_overflow = true
             # Unpublished source excludes no published owner. Possible
             # storage terminates the raw proposal, never authorizes a drain.
             var gate: Dictionary = runtime.session.inspect_unpublished_spill_segment(segment.from, segment.to, request.revision, request.generation)
