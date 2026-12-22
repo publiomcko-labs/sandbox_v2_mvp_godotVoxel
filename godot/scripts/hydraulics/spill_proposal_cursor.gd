@@ -26,7 +26,7 @@ func begin(host: Node, source: RefCounted, max_tiles: int, g: float, d: float, v
     return true
 
 func _owns_job() -> bool:
-    return is_instance_valid(runtime) and is_instance_valid(runtime._hybrid_job) and runtime._hybrid_job.request.get("spill_observer") == observer and runtime._hybrid_job.request.get("spill_cursor") == self
+    return is_instance_valid(runtime) and is_instance_valid(runtime._hybrid_job) and runtime._hybrid_job.request.get("spill_observer") == observer and runtime._hybrid_job.request.get("spill_cursor_id") == get_instance_id()
 
 func cancel() -> void:
     if active and _owns_job():
@@ -73,7 +73,7 @@ func advance() -> Dictionary:
             cursor += 1
         "CANDIDATE":
             if runtime.hybrid_submit_spill_proposal(observer, cursor, gravity, drag, speed):
-                runtime._hybrid_job.request["spill_cursor"] = self
+                runtime._hybrid_job.request["spill_cursor_id"] = get_instance_id()
                 active = true
         "STALE":
             terminal = true
