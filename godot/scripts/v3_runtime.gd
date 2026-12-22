@@ -418,7 +418,20 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             geo7_cancel_dom_request()
             _geo7_dom_result = {"status": "STALE", "authorized": false}
             return 0
-        var publication := session.advance_scout_publication(geometry_query.capture_scout_root, geo7_observation_generation, 1)
+        # Preserve single-operation native proof slices, but consume the
+        # available shared frame allowance instead of one slice per frame.
+        var started := Time.get_ticks_usec()
+        var used := 0
+        var publication: Dictionary = {"status": 0}
+        while used < mini(ops, 256) and Time.get_ticks_usec() - started < us:
+            if _geo7_dom_generation != geo7_observation_generation() or _geo7_dom_revision != geometry_query.revision:
+                geo7_cancel_dom_request()
+                _geo7_dom_result = {"status": "STALE", "authorized": false}
+                return used
+            publication = session.advance_scout_publication(geometry_query.capture_scout_root, geo7_observation_generation, 1)
+            used += 1
+            if int(publication.get("status", 3)) != 0:
+                break
         if int(publication.get("status", 3)) != 0:
             _scout_publication_pending = false
             _scout_publication_live = int(publication.get("status", 3)) == 1
@@ -429,7 +442,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             _geo7_dom_request.clear()
             _geo7_dom_started = false
             _geo7_dom_draining = true
-        return 1
+        return used
     if _geo7_dom_draining:
         var cleanup: Dictionary = _geo7_dom_observer.drain(ops, us)
         _geo7_dom_draining = cleanup.get("status") != "IDLE"
