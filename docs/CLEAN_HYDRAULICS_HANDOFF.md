@@ -1,3 +1,7 @@
+# H3 active-motion stale focal ready
+
+New test test_scout_hybrid_h3_stale.gd and runner scripts/scout-hybrid-h3-stale.ps1 reuse real mouth1 source fixture, edit actual terrain after at least 8 committed steps while pending, require revision change, stale unauthorized result, internal terminal STALE and unchanged step count/body removed, unchanged ledger, invalid source domain, zero indexed roots and clean close. No runtime/native changes, reuse DLL. Pending local execution. This is active-motion negative only, not full path/collider proof or edit during DOM discovery. No repeat of positive or resource isolation focals. Performance deferred.
+
 # H3 resource isolation PASS — integrated stale negative next
 
 Owner console hybrid_h3_isolation_20261222_115952_512 intended HEAD d5dc59b0 reused native. Exact historical request reproduced RESOURCE_LIMIT seen65536 reads96 peak8472176 bytes, restored domain1 publication capacity1000000ml, RESOURCE_LIMIT/SOURCE_PRESERVED/P5/matrix PASS, clean close revision0. Scoped pre-publication resource failure isolation accepted; no rerun unchanged. Next integrated stale negative on real terrain edit during hybrid motion or discovery, require no authorized result, preserve ledger and drain roots. Other failure classes, path dependency proof, containment and scheduler accounting remain outstanding; performance deferred. Owner console only, no independent receipt authentication. No LINKS.
