@@ -1,3 +1,7 @@
+# H2 shared budget PASS; runner gate recovery (2026-12-22)
+
+Owner console hybrid_receiver_20261222_095836_106: 330 active frames, combined peak2086us p99 1989us overrun ratio1/330=0.303%, pending0, faults0. All internal gates PASS, geometry unchanged 281738ml, 17/17 contacts, clean close, exit0. Outer FAIL caused by contained mode selecting receiver-only P1/P1_STOCK/NATIVE_COMPOSITE gates. Corrected dispatch and added -ContainedOnly -VerifyEvidence for existing stdout/stderr, no rerun. Original exit owner-reported, not independently authenticated. Preserve original verdict. Remaining H2 collider coverage/freshness and dependency revalidation, full drain accounting; no H3 or LINKS.
+
 # H2 budget recovery implementation (2026-12-22)
 
 557533ac/df7b0c05 and subsequent focal harness change: prior physics elapsed and step count deducted from next process geometry allowance; multiple physics callbacks accumulate; pause new steps at 1600us prior charge, cooperative tail remains non-preemptible. Active combined samples gate nominal overrun ratio <=2%, p99<=3000us, peak<=4000us, zero pending charge and accounting faults. Separate maxima retained diagnostic only. Experimental harness, not production orchestrator; excludes unrelated engine work and post-E9 session ticks, and final drain/replay. No native changes. Owner run contained focal once with -ContainedOnly -ReuseNative; no independent repeat of geometry. Unexecuted code; freshness/dependency gates remain.
