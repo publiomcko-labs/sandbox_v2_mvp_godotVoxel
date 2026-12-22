@@ -1,3 +1,7 @@
+# DOM8A — irregular equivalence PASS
+
+Owner console: DOM8A IRREGULAR PASS capacity_ml=11013671 leaves=3287; FULL PASS (1/1), focal 173a23b8 runner c5597e39. Combined scoped DOM8A 5/5. Preserve results, no repeat unchanged. Native progressive equivalence accepted for tested fixtures; not a maximum capacity or spill proof. Next DOM8B bounded envelope expansion: inventory existing extension/frontier/demand and capture APIs; review first-seen minimax queue before relying on spill semantics. No Godot activation, optimization or LINKS. Owner console only, no independent receipt authentication.
+
 # DOM8A — scoped native validation PASS
 
 Owner console MSVC Developer PowerShell 17.14.13: DOM8A PASS, DOM6D3A PASS, DOM6D3D1 PASS, DOM2C PASS, DOM8A FULL PASS (4/4), candidate documented at ef5727c1. Owner console only; no independent receipt authentication. Preserve all four results, no repeat unchanged. Progressive aligned fixture and legacy compatibility accepted; irregular geometry equivalence and minimax first-seen queue review remain next before DOM8B envelope expansion. No DLL/Godot activation, spill certification, optimization or LINKS.
