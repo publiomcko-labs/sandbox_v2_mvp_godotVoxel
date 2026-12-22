@@ -1,3 +1,7 @@
+# DOM8A — scoped native validation PASS
+
+Owner console MSVC Developer PowerShell 17.14.13: DOM8A PASS, DOM6D3A PASS, DOM6D3D1 PASS, DOM2C PASS, DOM8A FULL PASS (4/4), candidate documented at ef5727c1. Owner console only; no independent receipt authentication. Preserve all four results, no repeat unchanged. Progressive aligned fixture and legacy compatibility accepted; irregular geometry equivalence and minimax first-seen queue review remain next before DOM8B envelope expansion. No DLL/Godot activation, spill certification, optimization or LINKS.
+
 # DOM8A — native progressive probe candidate
 
 4c99950f adds opt-in progressive mode to IncrementalProbe, reusing immutable capture, DemandDiscovery queue and recorder. Monotone bounded ceiling changes after LevelReached, reset capacity pass, explicit irreversible export seal, early cooperative export rejected. Legacy default unchanged; progressive shell combination rejected until a separate proof policy exists. Seal is structural export permission only, not containment or spill authority. Focal 2d724e8f and runner c50a68b8 cover incremental/direct equivalence on aligned free fixture, budgets, stale and intermediate export rejection, plus affected incremental probe/cleanup/demand regressions. Not executed yet. Run scripts/dom8a-certification.ps1 in MSVC Developer PowerShell; no DLL build required. No Godot binding or runtime activation yet. Next after PASS: review minimax/first-seen queue and irregular geometry equivalence before DOM8B; do not certify spill from this focal. No optimization or LINKS.
