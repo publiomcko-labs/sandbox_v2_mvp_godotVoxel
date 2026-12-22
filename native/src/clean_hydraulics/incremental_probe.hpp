@@ -49,6 +49,17 @@ public:
         envelope_=next;max_ceiling_=(std::int64_t(next.hi[1])+1)*16;
         terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
+    enum class GrowthState { Expanded, NoFrontier, Limit, Rejected };
+    // One bounded policy decision per completed level. NoFrontier is not
+    // containment: mixed geometry and higher levels still require proof.
+    GrowthState grow_at_level(Envelope allowed,std::uint64_t revision,bool available){
+        if(!expandable_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(allowed))return GrowthState::Rejected;
+        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i])return GrowthState::Rejected;
+        if(!result_.boundary_at_level)return GrowthState::NoFrontier;
+        const auto next=discovery_.expansion_target(allowed);
+        if(!next)return GrowthState::Limit;
+        return expand_envelope(*next,revision,available)?GrowthState::Expanded:GrowthState::Rejected;
+    }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
         if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
         ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
