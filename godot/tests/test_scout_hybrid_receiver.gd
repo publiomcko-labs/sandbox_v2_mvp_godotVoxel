@@ -7,6 +7,12 @@ func _check(ok: bool, label: String) -> bool:
     print("P_TRAJECTORY ", label, " ", "PASS" if ok else "FAIL")
     return ok
 
+# Local differential witness, not a global collider revision certificate.
+func _edit_ray(runtime: Node, center: Vector3) -> Dictionary:
+    var query := PhysicsRayQueryParameters3D.create(center + Vector3.UP * 2.0, center - Vector3.UP * 2.0, 1)
+    query.collide_with_areas = false
+    return runtime.terrain.get_world_3d().direct_space_state.intersect_ray(query)
+
 func _run() -> void:
     var base := ProjectSettings.globalize_path("user://r5_producers_" + str(Time.get_ticks_usec()))
     var mod := base.path_join("mods/fixture")
@@ -295,8 +301,10 @@ func _run() -> void:
     # Real edit after the positive observational result. Never resume the
     # old motion token even if the engine still exposes its old collider.
     if contained_case:
-        var edit_start := Time.get_ticks_usec()
         var edit_center: Vector3 = runtime.terrain.to_global(Vector3(3,18,18.5))
+        await physics_frame
+        var ray_before := _edit_ray(runtime, edit_center)
+        var edit_start := Time.get_ticks_usec()
         var sdf_before: Dictionary = runtime.geometry_query.sample(edit_center)
         var edit_result: String = runtime.submit_brush(edit_center, true, 0.75)
         var after_edit: Dictionary = body.inspect_motion_coverage(runtime, dt, 9.81, revision, generation)
@@ -307,6 +315,25 @@ func _run() -> void:
         var sdf_after: Dictionary = runtime.geometry_query.sample(edit_center)
         print("P_TRAJECTORY EDIT_SDF before=", sdf_before, " after=", sdf_after)
         ok = _check(sdf_before.get("sdf") != null and sdf_after.get("sdf") != null and float(sdf_before.sdf) > 0.0 and float(sdf_after.sdf) < 0.0, "EDIT_SDF") and ok
+        # Wait for an actual changed terrain collision, never a fixed delay
+        # interpreted as proof. Old token remains stale throughout.
+        var ray_after: Dictionary = {}
+        var collision_changed := false
+        var collider_deadline := Time.get_ticks_msec() + 5000
+        while Time.get_ticks_msec() < collider_deadline:
+            await physics_frame
+            var ray_start := Time.get_ticks_usec()
+            ray_after = _edit_ray(runtime, edit_center)
+            if not ray_before.is_empty() and not ray_after.is_empty() and ray_before.get("collider") == runtime.terrain and ray_after.get("collider") == runtime.terrain:
+                var old_hit: Vector3 = ray_before.position
+                var new_hit: Vector3 = ray_after.position
+                var surface: Dictionary = runtime.geometry_query.sample(new_hit)
+                collision_changed = new_hit.y > old_hit.y + 0.1 and surface.get("sdf") != null and absf(float(surface.sdf)) <= 0.125
+            runtime.hybrid_charge_physics(Time.get_ticks_usec() - ray_start)
+            if collision_changed:
+                break
+        print("P_TRAJECTORY EDIT_COLLIDER before=", ray_before, " after=", ray_after, " changed=", collision_changed)
+        ok = _check(collision_changed, "EDIT_COLLIDER") and ok
     # Retire both domain leases before the final budget verdict.
     var cancel_start := Time.get_ticks_usec()
     runtime.geo7_cancel_dom_request()
@@ -332,7 +359,8 @@ func _run() -> void:
     print("P_TRAJECTORY COMBINED_UPPER_US ", combined_upper)
     var shared: Dictionary = runtime.hybrid_budget_report()
     print("P_TRAJECTORY SHARED_FRAME_BUDGET ", shared)
-    ok = _check(shared.frames > 0 and shared.pending_us == 0 and shared.peak_us <= 4000 and shared.p99_us <= 3000 and shared.overrun_ratio <= 0.02 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
+    _check(shared.frames > 0 and shared.pending_us == 0 and shared.peak_us <= 4000 and shared.p99_us <= 3000 and shared.overrun_ratio <= 0.02, "BUDGET_UPPER")
+    ok = _check(shared.pending_us == 0 and int(cdiag.get("budget_faults", -1)) == 0, "ACCOUNTING_INTEGRITY") and ok
     runtime.hybrid_budget_pause(true)
     body.queue_free()
     if contained_case:
