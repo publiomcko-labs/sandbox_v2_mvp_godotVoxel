@@ -1,3 +1,7 @@
+# DOM8C.3 — progressive level scan focal accepted
+
+Owner reports PASS for corrected evidence 4ce75a21, search reducer 18dc1592 and level integration 3270c38d. No raw receipts supplied. Diagnostic observation_cells ef318b89, SpillLevel b4d4e980 reuse DOM8A/B and boundary/mouth scans without sealing. Next candidate route investigation; use existing hybrid Scout actual trajectory as proposal, not certified route. Integer waypoint rounding cannot certify actual motion; independent SegmentProof required. SearchLimit tiles are not FreeExterior. Lower exclusion and full runtime wiring remain pending. No authority or LINKS.
+
 # DOM8C.2 — destination adapter focal accepted
 
 Owner reports PASS for d8e70704 runner; no raw receipt supplied. Adapter 8c5e4ff8 and focal 462dee0d reuse native DomainPublication and scout_sink. Native endpoint scope only; no runtime wiring or chronological arbitration claim. DOM8C.3 next: progressive candidate search, conservative interval and bounded exhaustion. A completed source discovery at H proves source reachability at H, not at a lower route maximum. Any upper bound must include source reachability ceiling unless separately certified at lower level. No lower bound from missing candidates. No LINKS or authority.
