@@ -147,6 +147,9 @@ func _run() -> void:
     var peak_us := 0
     var total_us := 0
     var count := 0
+    var contact_counts := {"CONSISTENT":0,"MISMATCH":0,"UNKNOWN":0}
+    var contact_us := 0
+    var contact_peak_us := 0
     var dt := 1.0 / 120.0
     # Allow collision mesh streaming to settle; bounded wait.
     for i in range(120):
@@ -162,6 +165,14 @@ func _run() -> void:
         v = segment.velocity
         if segment.hit:
             hits += 1
+            if hits == 1 or hits % 16 == 0:
+                var check_start := Time.get_ticks_usec()
+                var check: Dictionary = body.inspect_contact_sdf(runtime, segment, revision, generation)
+                var check_us := Time.get_ticks_usec() - check_start
+                contact_us += check_us
+                contact_peak_us = maxi(contact_peak_us, check_us)
+                contact_counts[check.status] += 1
+                print("P_TRAJECTORY CONTACT_SDF ", check)
             if segment.supported and p.x < 1.0 and p.x > 0.1:
                 supported = true
         elif supported and p.x > 1.0 and v.y < -0.25 * v.x - 0.01:
@@ -190,6 +201,8 @@ func _run() -> void:
         if p.y < 16.0 or p.x > (7.0 if rest_case else 4.0):
             break
     print("P_TRAJECTORY NATIVE supported=", supported, " departed=", departed, " receiver_dom=", receiver, " triggered=", triggered, " unknown=", unknown, " hits=", hits, " steps=", count, " total_us=", total_us, " peak_us=", peak_us)
+    print("P_TRAJECTORY CONTACT_SUMMARY counts=", contact_counts, " total_us=", contact_us, " peak_us=", contact_peak_us)
+    ok = _check(contact_counts.CONSISTENT > 0 and contact_counts.MISMATCH == 0 and contact_counts.UNKNOWN == 0, "CONTACT_SDF") and ok
     if rest_case:
         var negative = preload("res://scripts/scout_native_backend.gd").new()
         var rejected: bool = not negative.request_rest_discovery(runtime, rest_segment, Vector3i(1,17,17), Vector3i(5,19,20), 19 * 16, revision + 1, generation)
@@ -204,6 +217,7 @@ func _run() -> void:
             if discovery.has("publication_status") or discovery.get("status") not in ["PENDING","LEVEL_REACHED"]:
                 break
         print("P_TRAJECTORY REST_DISCOVERY ", discovery)
+        ok = _check(discovery.has("boundary_at_level") and discovery.has("solid_shell_proven") and discovery.get("containment_certified", true) == false, "REST_PROOF_TELEMETRY") and ok
         ok = _check(requested_rest and discovery.get("publication_status") == 1 and discovery.get("capacity_ml", 0) > 0 and not discovery.get("authorized", true), "REST_CANDIDATE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1, "P4") and ok
     else:
