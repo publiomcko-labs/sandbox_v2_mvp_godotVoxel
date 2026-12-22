@@ -1,3 +1,8 @@
+## CURRENT — DOM8C grouped integration (2026-12-22)
+Owner console at 52541e7: component 1/1, reachability 1/1, DOM8B certification 5/5 PASS; irregular capacity 11013671 ml / 3287 leaves. Raw receipts not independently authenticated.
+Grouped work since: optional metered predecessor chain, conservative component witness, retained IncrementalProbe discovery, exact capture matching, native spill_chain, GDScript observer, cursor ID rather than strong reference, unpublished physical segment gate excluding no owner. Native/GDScript changes after 52541e7 uncompiled. No transfer/publication authority. 
+Next: grouped real focal using existing DOM8B stationary fixture and retained level; verify seed chain, stale/edit rejection, drain, then physical proposal cursor lifecycle and possible-storage gate. No fabricated source ID. Explicit sink arbitration on continuous trace and natural basin identification remain unresolved; chain is connectivity only, not physical spill certification. Review witness opt-in cost, predecessor preservation during expansion and cursor cancellation. Keep optimization deferred. Group tests by functional block rather than each commit. Reuse inventory gate remains mandatory.
+
 # CURRENT — DOM8C causal correction gate (2026-12-22)
 
 HEAD inspected: bad588ba198fc400937262e43d7ee51d550d6814.
