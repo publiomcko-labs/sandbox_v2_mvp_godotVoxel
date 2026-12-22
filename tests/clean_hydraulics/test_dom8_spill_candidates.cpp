@@ -31,5 +31,26 @@ int main(){
   assert(candidates.advance(field,propose,resolve,7,12,17).state==SpillState::Stale);
  }
  assert(!probe.export_ready());
+ const Envelope e{{0,0,0},{3,3,3}};
+ const CellKey a{{1,1,1},{0,0,0},0};
+ auto free=[](Root){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1);return f;};
+ BoundaryScan boundary({a},e,7);
+ assert(boundary.advance(free,7,4096)==BoundaryState::Complete);
+ const BoundaryTile target{{31,20,20},0,1,BoundaryKind::FreeExterior};
+ const std::vector<TickPoint> route{{32,20,20},{33,20,20},{40,30,20},{48,18,20}};
+ for(std::size_t budget:{1u,17u,4096u}){
+  SpillCandidates candidates(boundary,32,7,11,1,262144);
+  auto proposal=[&](const BoundaryTile& tile,std::int64_t h)->std::optional<std::vector<TickPoint>>{
+   assert(h==32);if(tile==target)return route;return {};
+  };
+  auto destination=[&](TickPoint p,std::uint64_t rev,std::uint64_t gen){
+   assert(p==route.back());return SpillEndpoint{SpillDestination::VerifiedDrain,42,rev,gen};
+  };
+  SpillResult result;calls=0;
+  do{result=candidates.advance(free,proposal,destination,7,11,budget);assert(++calls<10000);}while(result.state==SpillState::Pending);
+  assert(result.state==SpillState::UpperBound&&result.upper_ticks==32&&result.destination==42&&!result.authorized);
+  auto unknown=[](TickPoint,std::uint64_t rev,std::uint64_t gen){return SpillEndpoint{SpillDestination::Unknown,0,rev,gen};};
+  assert(candidates.advance(free,proposal,unknown,7,11,budget).state==SpillState::Pending);
+ }
  std::cout<<"DOM8C CANDIDATES PASS\n";
 }
