@@ -67,6 +67,8 @@ var _scout_running := false
 var _scout_result: Dictionary = {}
 
 func geo7_request_scout(source: int, mouth: int, material: int, seed: Vector3i, outward: Vector3, speed: float) -> bool:
+    if is_instance_valid(_hybrid_job):
+        return false
     if not _geo7_enabled or _scout_owner != 0 or _dom_next_owner >= 4611686018427387904:
         return false
     var generation := geo7_observation_generation()
@@ -247,6 +249,8 @@ func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bo
     return true
 
 func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
+    if is_instance_valid(_hybrid_job):
+        return false
     if _recovery_phase != 0 or not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
         return false
     var accepted := session.submit_scout_mouth(index, material, speed, geometry_query.capture_scout_root, geo7_observation_generation, geo7_register_owned_dependency) == 0
@@ -1157,6 +1161,15 @@ func hybrid_observation_result() -> Dictionary:
             return {"status":"STALE","authorized":false,"certified":false}
         return _hybrid_job.result.duplicate(true)
     return _hybrid_last.duplicate(true)
+
+# Explicit consumption frees the single observation slot; never returns authority.
+func hybrid_take_observation() -> Dictionary:
+    var result := hybrid_observation_result()
+    if is_instance_valid(_hybrid_job) and _hybrid_job.result.status != "PENDING":
+        _hybrid_job.queue_free()
+        _hybrid_job = null
+        _hybrid_last = {"status":"IDLE","authorized":false,"certified":false}
+    return result
 
 func hybrid_cancel_observation() -> void:
     if is_instance_valid(_hybrid_job):
