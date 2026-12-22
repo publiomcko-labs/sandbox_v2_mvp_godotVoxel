@@ -41,3 +41,27 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
         "hit":hit != null,"terrain_hit":terrain_hit,"supported":supported,
         "rest":rest_steps >= 24,"time":simulated_time,"distance":distance}
+
+# One-shot observational discovery request. Caller supplies a bounded search
+# envelope and ceiling policy; rest alone does not establish containment.
+var discovery_requested := false
+
+func request_rest_discovery(runtime: Node, segment: Dictionary, lo: Vector3i, hi: Vector3i, ceiling: int, revision: int, generation: int) -> bool:
+    if discovery_requested or not segment.get("rest", false) or not segment.get("terrain_hit", false):
+        return false
+    discovery_requested = true
+    if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
+        return false
+    var p: Vector3 = segment.to
+    # Move the seed above the contact shell; GEO/DOM must certify it.
+    var seed := Vector3i((p * 16.0).floor()) + Vector3i(0,2,0)
+    var seed_root := Vector3i((Vector3(seed) / 16.0).floor())
+    for axis in range(3):
+        if seed_root[axis] < lo[axis] or seed_root[axis] > hi[axis]:
+            return false
+    if seed.y >= ceiling:
+        return false
+    var field: Dictionary = runtime.geometry_query.capture_scout_root(seed_root, revision)
+    if not field.get("available", false):
+        return false
+    return runtime.geo7_request_additional_dom(seed, lo, hi, ceiling)
