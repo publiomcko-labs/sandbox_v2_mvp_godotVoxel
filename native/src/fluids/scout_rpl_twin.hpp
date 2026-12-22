@@ -148,6 +148,14 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 in.outward = o.geometry.outward;
                 in.sill_y_m = o.geometry.sill_m;
                 in.weir_width_m = std::max(0.1, o.geometry.weir_width_m);
+                // Fixed-surface (lake) sources: follow the opening's own law/limit, otherwise the
+                // generic weir on a huge head over-delivers by orders of magnitude.
+                if (std::find(tw.fixed_ids.begin(), tw.fixed_ids.end(), in.source) != tw.fixed_ids.end()) {
+                    in.orifice = o.geometry.kind == sandbox::rpl::OpeningKind::Orifice;
+                    in.area_m2 = o.geometry.area_m2;
+                    in.coefficient = o.geometry.coefficient;
+                    in.max_lps = o.geometry.max_lps;
+                }
                 openings.push_back(std::move(in));
             }
             GraphParams gp;
