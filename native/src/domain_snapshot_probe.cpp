@@ -1,10 +1,12 @@
 #include "domain_snapshot_probe.hpp"
 #include "clean_hydraulics/snapshot_probe.hpp"
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("step_adaptive","allowed_lo","allowed_hi","revision","available","budget","time_us"), &DomainSnapshotProbe::step_adaptive);
+    ClassDB::bind_method(D_METHOD("spill_chain","target","revision","generation","available"), &DomainSnapshotProbe::spill_chain);
     ClassDB::bind_method(D_METHOD("spill_tile","index","revision","generation"), &DomainSnapshotProbe::spill_tile);
     ClassDB::bind_method(D_METHOD("step_spill_level","bytes","origin","size","revision","generation","available","budget"), &DomainSnapshotProbe::step_spill_level);
     ClassDB::bind_method(D_METHOD("begin_growth","bytes","origin","size","revision"), &DomainSnapshotProbe::begin_growth);
@@ -73,7 +75,7 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
     if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
     try {
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
-        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive);
+        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,adaptive);
         adaptive_=adaptive;
         out["status"]="PENDING";
     }catch(const std::exception&){cancel_session();}
@@ -120,13 +122,13 @@ Dictionary DomainSnapshotProbe::step_adaptive(Vector3i lo,Vector3i hi,int64_t re
 }
 bool DomainSnapshotProbe::begin_growth(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision){
  using namespace sandbox::clean_hydraulics;
- if(!session_||draining_||!adaptive_||revision<0)return false;
+ if(!session_||draining_||spill_level_||!adaptive_||revision<0)return false;
  try{return session_->begin_capture_growth(Sdf16Capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))});}
  catch(const std::exception&){cancel_session();return false;}
 }
 Dictionary DomainSnapshotProbe::step_growth(int64_t revision,bool available,int64_t budget,int64_t time_us){
  Dictionary out;out["authorized"]=false;out["status"]="INVALID";
- if(!session_||draining_||!adaptive_||revision<0||budget<1||budget>4096||time_us<1||time_us>2000)return out;
+ if(!session_||draining_||spill_level_||!adaptive_||revision<0||budget<1||budget>4096||time_us<1||time_us>2000)return out;
  using G=sandbox::clean_hydraulics::IncrementalProbe::CaptureGrowth;
  try{switch(session_->advance_capture_growth(revision,available,budget,time_us)){
  case G::Pending:out["status"]="PENDING";break;
@@ -146,6 +148,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
  try{
   if(!spill_level_)spill_level_=std::make_unique<SpillLevel>(*session_,revision,generation,available);
   const Sdf16Capture capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),available,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
+  if(!session_->observation_capture_matches(capture)){cancel_session();out["status"]="STALE";return out;}
   auto field=[&](Root root){return capture.read(root,revision);};
   switch(spill_level_->advance(field,revision,generation,available,budget)){
    case SpillLevelState::Pending:out["status"]="PENDING";break;
@@ -154,6 +157,23 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
    case SpillLevelState::Inconclusive:out["status"]="INCONCLUSIVE";break;
   }
  }catch(const std::exception&){cancel_session();}
+ return out;
+}
+Dictionary DomainSnapshotProbe::spill_chain(Vector3i target,int64_t revision,int64_t generation,bool available)const{
+ using namespace sandbox::clean_hydraulics;
+ Dictionary out;out["authorized"]=false;out["status"]="INCONCLUSIVE";
+ if(!session_||draining_||!spill_level_||revision<0||generation<=0||!available||!spill_level_->matches(revision,generation))return out;
+ const auto* d=session_->observation_discovery(revision,available);
+ if(!d)return out;
+ const auto chain=d->observed_chain({target.x,target.y,target.z},revision);
+ if(chain.empty())return out;
+ Array cells;
+ for(const auto& k:chain){
+  const auto p=global_lo(k);
+  for(int i=0;i<3;++i)if(p[i]<INT32_MIN||p[i]>INT32_MAX)return out;
+  Dictionary cell;cell["lo"]=Vector3i(p[0],p[1],p[2]);cell["edge"]=edge(k);cells.push_back(cell);
+ }
+ out["cells"]=cells;out["ceiling"]=spill_level_->ceiling();out["status"]="CONNECTED";
  return out;
 }
 Dictionary DomainSnapshotProbe::spill_tile(int64_t index,int64_t revision,int64_t generation)const{
