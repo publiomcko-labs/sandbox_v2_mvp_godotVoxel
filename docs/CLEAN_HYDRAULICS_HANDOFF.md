@@ -1,3 +1,7 @@
+# DOM8B — dynamic capture growth PASS
+
+Owner console DOM8B CAPTURE FULL PASS (4/4): capture growth, auto, irregular (11013671 ml, 3287 leaves), cleanup. Candidate 2db3fb67, focal d72ffa8a, runner a46370c7. Scoped native capture replacement accepted: same revision, full old overlap byte equality, bounded 32 samples per axis, cooperative verification; initial copy synchronous. No independent receipt authentication. Preserve results, no repeat unchanged. Next connect automatic frontier growth to explicit capture request/response with revision and generation checks; reuse existing geometry_query capture_field and observer interfaces. Review staged buffer release/accounting and invalidation before integration. No spill proof, Godot activation, optimization or LINKS.
+
 # DOM8B — automatic directional expansion PASS
 
 Owner console DOM8B AUTO FULL PASS (4/4): auto, expansion, irregular (11013671 ml, 3287 leaves), demand. Policy commits 2459c3d7/cde3ada9/9cf6c701, focal e8fee718, runner 27f3a766. Scoped automatic expansion within immutable capture accepted; no independent receipt authentication. Preserve results, no repeat unchanged. Next authenticated dynamic SDF16 capture growth, with cooperative overlap verification, unchanged revision/generation and bounded memory; reuse existing capture/recorder/dependency mechanisms. NoFrontier is not containment; Limit is not spill. No Godot activation, optimization or LINKS.
