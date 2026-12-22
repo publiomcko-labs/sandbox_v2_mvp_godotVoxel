@@ -125,11 +125,8 @@ func inspect_motion_coverage(runtime: Node, dt: float, gravity: float, revision:
     var hi := Vector3i((a.max(b)+Vector3.ONE*0.027).floor())
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4:
         return result
-    for x in range(lo.x,hi.x+1):
-        for y in range(lo.y,hi.y+1):
-            for z in range(lo.z,hi.z+1):
-                if not runtime.geometry_query.scout_root_available(Vector3i(x,y,z)):
-                    return result
+    if not runtime.geometry_query.scout_region_available(lo, hi, revision, generation):
+        return result
     if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
         result.status = "STALE"
         return result
