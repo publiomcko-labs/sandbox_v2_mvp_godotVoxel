@@ -33,6 +33,7 @@ func _physics_process(_delta: float) -> void:
         elif dom.get("status") in ["STALE","CANCELLED","RESOURCE_LIMIT","UNKNOWN"]:
             finish("UNKNOWN")
         elif Time.get_ticks_msec() > int(request.deadline):
+            runtime.geo7_cancel_dom_request()
             finish("TIMEOUT")
         return
     for i in range(4):
