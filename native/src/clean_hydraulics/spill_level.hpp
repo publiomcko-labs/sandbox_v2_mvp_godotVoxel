@@ -37,6 +37,9 @@ public:
         if(s==BoundaryState::Pending)return state_;
         return state_=s==BoundaryState::Complete?SpillLevelState::Ready:SpillLevelState::Inconclusive;
     }
+    bool matches(std::uint64_t revision,std::uint64_t generation)const{
+        return state_==SpillLevelState::Ready&&revision==revision_&&generation==generation_;
+    }
     std::int64_t ceiling()const{return ceiling_;}
     const BoundaryScan* boundary()const{return state_==SpillLevelState::Ready?&*boundary_:nullptr;}
     const std::vector<Mouth>* mouths()const{return state_==SpillLevelState::Ready?mouths_->result():nullptr;}
