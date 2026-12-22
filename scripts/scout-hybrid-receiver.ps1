@@ -4,6 +4,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 function Test-HybridEvidence($mode, $log, $err, $run) {
     $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'P_TRAJECTORY_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
     $cases = if ($mode -ne 'receiver') { @('A2','B1','STALE_REST','REST_CANDIDATE','REST_PROOF_TELEMETRY','CONTACT_SDF','BUDGET_UPPER','VISUAL_TRACE','P4') } else { @('P1','P1_STOCK','P4','NATIVE_COMPOSITE','CONTACT_SDF','BUDGET_UPPER','VISUAL_TRACE') }
+    if ($mode -eq 'contained' -and -not $VerifyEvidence) { $cases += @('STALE_COVERAGE','MOTION_COVERAGE','EDIT_INVALIDATION','DEPENDENCY_DRAIN') }
     foreach ($case in $cases) {
         $passed = Select-String -Path $log -SimpleMatch "P_TRAJECTORY $case PASS" -Quiet
         if (-not $passed) { Write-Host "MISSING_GATE $case" }
