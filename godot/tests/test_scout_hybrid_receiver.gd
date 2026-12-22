@@ -211,6 +211,7 @@ func _run() -> void:
         if candidate.get("triggered", false):
             triggered += 1
         if candidate.get("status") == "UNKNOWN":
+            runtime.hybrid_charge_physics(Time.get_ticks_usec() - start)
             unknown = true
             break
         receiver = candidate.get("status") == "CANDIDATE" and candidate.get("owner") == owner2 and not candidate.get("authorized", true)
@@ -260,6 +261,34 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    # Replay only recorded native motion; no second simulation or streaming viewer.
+    var trail := MeshInstance3D.new()
+    var lines := ImmediateMesh.new()
+    trail.mesh = lines
+    runtime.terrain.add_child(trail)
+    if trace.size() > 1:
+        lines.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, material)
+        for point in trace:
+            lines.surface_add_vertex(point)
+        lines.surface_end()
+        var camera := Camera3D.new()
+        runtime.add_child(camera)
+        var focus: Vector3 = runtime.terrain.to_global((trace[0] + trace[trace.size() - 1]) * 0.5)
+        camera.global_position = focus + Vector3(5,4,8)
+        camera.look_at(focus)
+        camera.make_current()
+        body.collision_mask = 0
+        var replay_start := Time.get_ticks_msec()
+        while Time.get_ticks_msec() - replay_start < 8000:
+            await process_frame
+            var fraction := clampf(float(Time.get_ticks_msec() - replay_start) / 8000.0, 0.0, 1.0)
+            body.global_position = runtime.terrain.to_global(trace[mini(trace.size()-1, int(fraction * (trace.size()-1)))])
+        body.global_position = runtime.terrain.to_global(trace[trace.size()-1])
+        await create_timer(3.0).timeout
+        camera.queue_free()
+    ok = _check(trace.size() > 1, "VISUAL_TRACE") and ok
+    trail.queue_free()
+    await process_frame
     # Real edit after the positive observational result. Never resume the
     # old motion token even if the engine still exposes its old collider.
     if contained_case:
@@ -296,33 +325,6 @@ func _run() -> void:
     var shared: Dictionary = runtime.hybrid_budget_report()
     print("P_TRAJECTORY SHARED_FRAME_BUDGET ", shared)
     ok = _check(shared.frames > 0 and shared.pending_us == 0 and shared.peak_us <= 4000 and shared.p99_us <= 3000 and shared.overrun_ratio <= 0.02 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
-    # Replay only recorded native motion; no second simulation or streaming viewer.
-    var trail := MeshInstance3D.new()
-    var lines := ImmediateMesh.new()
-    trail.mesh = lines
-    runtime.terrain.add_child(trail)
-    if trace.size() > 1:
-        lines.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, material)
-        for point in trace:
-            lines.surface_add_vertex(point)
-        lines.surface_end()
-        var camera := Camera3D.new()
-        runtime.add_child(camera)
-        var focus: Vector3 = runtime.terrain.to_global((trace[0] + trace[trace.size() - 1]) * 0.5)
-        camera.global_position = focus + Vector3(5,4,8)
-        camera.look_at(focus)
-        camera.make_current()
-        body.collision_mask = 0
-        var replay_start := Time.get_ticks_msec()
-        while Time.get_ticks_msec() - replay_start < 8000:
-            await process_frame
-            var fraction := clampf(float(Time.get_ticks_msec() - replay_start) / 8000.0, 0.0, 1.0)
-            body.global_position = runtime.terrain.to_global(trace[mini(trace.size()-1, int(fraction * (trace.size()-1)))])
-        body.global_position = runtime.terrain.to_global(trace[trace.size()-1])
-        await create_timer(3.0).timeout
-        camera.queue_free()
-    ok = _check(trace.size() > 1, "VISUAL_TRACE") and ok
-    trail.queue_free()
     body.queue_free()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
     runtime.request_close()
