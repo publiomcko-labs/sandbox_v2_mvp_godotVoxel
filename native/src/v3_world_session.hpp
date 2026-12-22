@@ -46,6 +46,7 @@ public:
     Dictionary get_state() const;
     Dictionary get_scout_session_state() const;
     Dictionary inspect_scout_motion() const;
+    Dictionary inspect_scout_segment(Vector3 from,Vector3 to,int64_t source,int64_t material,int64_t revision) const;
     Dictionary inspect_scout_domain(int64_t owner,int64_t height) const;
     Dictionary inspect_scout_stock(int64_t owner,int64_t material) const;
     bool begin_scout_recovery(Callable current);
