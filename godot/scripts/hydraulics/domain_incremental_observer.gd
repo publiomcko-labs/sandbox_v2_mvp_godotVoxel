@@ -68,7 +68,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
     if field.get("origin") != _origin or field.get("size") != _size:
         return _fail("INVALID")
     _generation = int(field.get("generation", -1))
-    if _generation == 0:
+    if _generation <= 0:
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     _clean = false
@@ -214,3 +214,20 @@ func spill_candidate(index: int) -> Dictionary:
 
 func spill_observation_valid(revision: int, generation: int) -> bool:
     return _spill_level_ready and _adaptive and not _clean and is_instance_valid(_geometry) and revision == _revision and generation == _generation and _geometry.revision == revision and _geometry._generation_matches(generation)
+
+# A connected cell chain is a geometric witness, not a Scout trajectory.
+func spill_chain(target: Vector3i) -> Dictionary:
+    if not spill_observation_valid(_revision, _generation):
+        return _fail("STALE")
+    var fresh: Dictionary = _geometry.capture_field(_origin, _size)
+    if not fresh.get("available", false):
+        return _fail("UNKNOWN")
+    if fresh.get("revision", -1) != _revision or fresh.get("generation", 0) != _generation or fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
+        return _fail("STALE")
+    var result: Dictionary = _native.spill_chain(target, _revision, _generation, true)
+    if not spill_observation_valid(_revision, _generation):
+        return _fail("STALE")
+    result["revision"] = _revision
+    result["generation"] = _generation
+    result["authorized"] = false
+    return result
