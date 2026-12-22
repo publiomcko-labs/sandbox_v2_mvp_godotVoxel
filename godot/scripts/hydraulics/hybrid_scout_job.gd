@@ -6,6 +6,7 @@ var request: Dictionary
 var result := {"status":"PENDING","authorized":false,"certified":false}
 var steps := 0
 var waiting_dom := false
+var trace := PackedVector3Array()
 
 func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
@@ -13,9 +14,11 @@ func begin(host: Node, spec: Dictionary) -> void:
     body = BACKEND.new()
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
+    trace.append(request.start)
 
 func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
+    result["trace"] = trace
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
         body.queue_free()
@@ -51,6 +54,7 @@ func _physics_process(_delta: float) -> void:
             return
         var segment: Dictionary = body.advance(1.0/120.0, request.gravity, request.drag)
         steps += 1
+        trace.append(segment.to)
         var status := ""
         var extra := {}
         if not segment.terrain_hit or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
