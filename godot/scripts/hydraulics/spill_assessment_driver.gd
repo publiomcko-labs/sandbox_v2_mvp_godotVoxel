@@ -124,18 +124,28 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false) -> b
     if first_segment_only and points.size() > 2:
         points = points.slice(0,2)
     var query: Dictionary = {"kind":"TRACE" if first_segment_only else "TRACE_LINKED","tile":spec["tile_index"],"points":points} if points.size() >= 2 else {}
-    # Reuse the real supported-rest nomination before native chronology.
-    # This is one bounded candidate, not exhaustive route discovery.
-    if not query.is_empty() and rest.get("rest",false) and rest.get("terrain_hit",false):
-        var position: Vector3 = rest["to"]
-        var seed := Vector3i((position * 16.0).floor()) + Vector3i(0,2,0)
-        var root := Vector3i((Vector3(seed)/16.0).floor())
-        var lo := root - Vector3i(5,2,5)
-        var hi := root + Vector3i(5,0,5)
-        var size := hi-lo+Vector3i(2,2,2)
-        var fresh: Dictionary = host.geometry_query.capture_field(lo,size)
-        if fresh.get("available",false) and fresh.get("revision",-1) == host.geometry_query.revision and fresh.get("generation",0) == host.geo7_observation_generation() and fresh.get("origin") == lo and fresh.get("size") == size:
-            query["natural_basin"] = {"origin":lo,"size":size,"bytes":fresh["bytes"],"seed":seed,"lo":lo,"hi":hi,"ceiling":(root.y+1)*16}
+    # Contact nominations are chronological hints, not exhaustive coverage.
+    # A missing capture or truncated nomination list cannot clear a route.
+    if not query.is_empty() and not first_segment_only:
+        if job.spill_contacts_overflow:
+            return false
+        var nominations: Array = []
+        var seen := {}
+        for contact in job.spill_contacts:
+            var root: Vector3i = contact["root"]
+            if seen.has(root):
+                continue
+            seen[root] = true
+            var seed: Vector3i = contact["seed"]
+            var lo := root - Vector3i(5,2,5)
+            var hi := root + Vector3i(5,0,5)
+            var size := hi-lo+Vector3i(2,2,2)
+            var fresh: Dictionary = host.geometry_query.capture_field(lo,size)
+            if not fresh.get("available",false) or fresh.get("revision",-1) != host.geometry_query.revision or fresh.get("generation",0) != host.geo7_observation_generation() or fresh.get("origin") != lo or fresh.get("size") != size:
+                return false
+            nominations.append({"origin":lo,"size":size,"bytes":fresh["bytes"],"seed":seed,"lo":lo,"hi":hi,"ceiling":(root.y+1)*16})
+        if not nominations.is_empty():
+            query["natural_basins"] = nominations
     return _begin(host,spec.spill_observer,query,material,int(spec.spill_cursor_id),rest)
 
 func _reset() -> void:
