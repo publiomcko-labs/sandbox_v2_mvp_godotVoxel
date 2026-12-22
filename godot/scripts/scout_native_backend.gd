@@ -107,3 +107,31 @@ func inspect_contact_sdf(runtime: Node, segment: Dictionary, revision: int, gene
     result["inside_sdf"] = inside.sdf
     result["status"] = "CONSISTENT" if absf(float(center.sdf)) <= 0.125 and float(outside.sdf) > 0.001 and float(inside.sdf) < -0.001 else "MISMATCH"
     return result
+
+
+# Fail closed on changed observation identity or unavailable swept data.
+# Data coverage is not collider freshness: never certify from this guard alone.
+func inspect_motion_coverage(runtime: Node, dt: float, gravity: float, revision: int, generation: int) -> Dictionary:
+    var result := {"status":"UNKNOWN", "certified":false}
+    if generation <= 0 or runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
+        result.status = "STALE"
+        return result
+    var a := terrain.to_local(global_position)
+    var velocity_next := motion_velocity + Vector3(0,-gravity*dt,0)
+    var b := terrain.to_local(global_position + velocity_next*dt)
+    if not a.is_finite() or not b.is_finite():
+        return result
+    var lo := Vector3i((a.min(b)-Vector3.ONE*0.027).floor())
+    var hi := Vector3i((a.max(b)+Vector3.ONE*0.027).floor())
+    if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4:
+        return result
+    for x in range(lo.x,hi.x+1):
+        for y in range(lo.y,hi.y+1):
+            for z in range(lo.z,hi.z+1):
+                if not runtime.geometry_query.scout_root_available(Vector3i(x,y,z)):
+                    return result
+    if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
+        result.status = "STALE"
+        return result
+    result.status = "DATA_AVAILABLE"
+    return result
