@@ -51,6 +51,11 @@ class DemandDiscovery {
     bool mixed_=false,boundary_=false;
     std::optional<std::int64_t> outside_cost_;
     bool expandable_=false, reopening_=false;
+    std::array<bool,3> frontier_low_{},frontier_high_{};
+    void mark_frontier(const Point& p,std::int64_t cost){
+        if(cost>ceiling_)return;
+        for(int i=0;i<3;++i){if(root_coord(p[i])<envelope_.lo[i])frontier_low_[i]=true;if(root_coord(p[i])>envelope_.hi[i])frontier_high_[i]=true;}
+    }
     using OutsideMap=std::map<Point,std::int64_t,std::less<Point>,MeteredAllocator<std::pair<const Point,std::int64_t>>>;
     OutsideMap outside_;
     OutsideMap::iterator reopen_;
@@ -59,6 +64,7 @@ class DemandDiscovery {
         const auto level=std::max(cost,p[1]+1);
         if(!outside_cost_||level<*outside_cost_)outside_cost_=level;
         if(expandable_){
+            mark_frontier(p,level);
             auto it=outside_.find(p);
             if(it!=outside_.end()){it->second=std::min(it->second,level);return true;}
             if(seen_count()>=limit_)return false;
@@ -82,6 +88,19 @@ public:
         if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
     }
+    // Constant-size summary maintained during frontier insertion/reopening.
+    // Only frontier at the current level drives growth; higher faces wait.
+    std::optional<Envelope> expansion_target(Envelope allowed)const{
+        if(!expandable_||state_!=DemandState::LevelReached||!touches_envelope_at_level())return {};
+        Envelope next=envelope_;
+        for(int i=0;i<3;++i){
+            if(allowed.lo[i]>next.lo[i]||allowed.hi[i]<next.hi[i])return {};
+            if(frontier_low_[i]&&next.lo[i]>allowed.lo[i])--next.lo[i];
+            if(frontier_high_[i]&&next.hi[i]<allowed.hi[i])++next.hi[i];
+        }
+        if(next.lo==envelope_.lo&&next.hi==envelope_.hi)return {};
+        return next;
+    }
     bool expand_envelope(Envelope next,std::uint64_t current){
         if(!expandable_||state_!=DemandState::LevelReached||current!=revision_||reopening_)return false;
         bool changed=false;
@@ -90,19 +109,20 @@ public:
             changed=changed||next.lo[i]!=envelope_.lo[i]||next.hi[i]!=envelope_.hi[i];
         }
         if(!changed)return false;
-        envelope_=next;reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();state_=DemandState::Pending;return true;
+        envelope_=next;frontier_low_={};frontier_high_={};reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();state_=DemandState::Pending;return true;
     }
     template<class Provider> DemandState advance(Provider&& provider,std::uint64_t current,std::int64_t ceiling,std::size_t budget){
         if(current!=revision_||state_==DemandState::Stale)return state_=DemandState::Stale;
         if(state_==DemandState::ResourceLimit)return state_;
         if(ceiling<ceiling_)throw std::invalid_argument("ceiling must not decrease");
+        if(expandable_&&ceiling>ceiling_&&!reopening_){frontier_low_={};frontier_high_={};reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();}
         ceiling_=ceiling;
         while(budget){
             if(reopening_){
                 if(reopen_==outside_.end()){reopening_=false;continue;}
                 --budget;const auto p=reopen_->first;const auto cost=reopen_->second;
                 if(inside(p)){reopen_=outside_.erase(reopen_);if(!enqueue(p,cost))return state_=DemandState::ResourceLimit;}
-                else{boundary_=true;if(!outside_cost_||cost<*outside_cost_)outside_cost_=cost;++reopen_;}
+                else{mark_frontier(p,cost);boundary_=true;if(!outside_cost_||cost<*outside_cost_)outside_cost_=cost;++reopen_;}
                 continue;
             }
             if(expanding_){
