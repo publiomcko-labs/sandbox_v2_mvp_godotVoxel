@@ -16,6 +16,8 @@ class IncrementalProbe {
     DemandDiscovery discovery_;
     std::int64_t ceiling_;
     ProbeResult result_;
+    bool progressive_=false, sealed_=false;
+    std::int64_t max_ceiling_=0;
     std::optional<SolidShellProof> shell_;
     bool shell_phase_=false;
     bool terminal_=false;
@@ -24,7 +26,7 @@ class IncrementalProbe {
     std::int64_t ticks_=0;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling){capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16){if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -33,6 +35,17 @@ public:
     std::size_t capacity_ops() const{return capacity_ops_;}
     std::size_t seen_count() const{return discovery_.seen_count();}
     std::size_t seen_limit() const{return discovery_.seen_limit();}
+    // Progressive probes retain the same immutable snapshot and discovery queue.
+    // Intermediate levels are diagnostic only; sealing is irreversible.
+    bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
+        if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
+        ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
+    }
+    bool seal_level(std::uint64_t revision,bool available){
+        if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
+        sealed_=true;return true;
+    }
+    bool export_ready()const{return terminal_&&result_.state==DemandState::LevelReached&&(!progressive_||sealed_);}
     // Cooperative export. The caller retains the immutable terminal probe
     // until export completes; draining invalidates the export immediately.
     class Export {
@@ -40,14 +53,15 @@ public:
         decltype(std::declval<const DemandDiscovery&>().admitted().begin()) cell_;
         std::optional<decltype(std::declval<const RecordingField&>().reads()->begin())> read_;
         bool ready_=false;
+        bool eligible_=false;
     public:
         std::vector<CellKey> cells;
         std::map<DependencyRoot,FieldCell> reads;
-        explicit Export(const IncrementalProbe& probe):probe_(probe),cell_(probe.discovery_.admitted().begin()){
+        explicit Export(const IncrementalProbe& probe):probe_(probe),cell_(probe.discovery_.admitted().begin()),eligible_(probe.export_ready()){
             if(const auto* source=probe.recorder_.reads())read_=source->begin();
         }
         DependencyState advance(std::uint64_t revision,std::size_t budget){
-            if(!probe_.terminal_||probe_.result_.state!=DemandState::LevelReached||
+            if(!eligible_||!probe_.export_ready()||
                 revision!=probe_.capture_.revision)return DependencyState::Stale;
             const auto* source=probe_.recorder_.reads();
             if(!source||!read_||source->empty()||!probe_.result_.leaves)return DependencyState::Changed;
@@ -65,7 +79,7 @@ public:
     // Bounded export for structural publication; never export a partial discovery.
     bool publication_data(std::vector<CellKey>& cells,std::map<DependencyRoot,FieldCell>& reads,
         std::uint64_t revision,std::size_t limit)const{
-        if(!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||
+        if(!export_ready()||revision!=capture_.revision||
             !limit||result_.leaves>limit||result_.reads>limit||!result_.leaves)return false;
         const auto* recorded=recorder_.reads();
         if(!recorded||recorded->empty())return false;
