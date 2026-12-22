@@ -463,6 +463,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             _geo7_dom_result["domain"] = int(publication.get("domain", 0))
             _geo7_dom_result["publication_status"] = int(publication.get("status", 3))
             if not _scout_publication_live:
+                print("H3_DOM_PUBLICATION_FAILURE ", _geo7_dom_result, " native=", publication)
                 geo7_cancel_dom_request()
             _geo7_dom_request.clear()
             _geo7_dom_started = false
@@ -493,6 +494,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
         return ops
     if _geo7_dom_result.get("status") != "PENDING":
         if not _retained_domains.is_empty():
+            print("H3_DOM_DISCOVERY_FAILURE ", _geo7_dom_result, " request=", _geo7_dom_request)
             geo7_cancel_dom_request()
             return ops
         _geo7_dom_draining = true
