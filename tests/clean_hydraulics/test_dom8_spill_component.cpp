@@ -1,6 +1,6 @@
 #include "clean_hydraulics/demand.hpp"
 #include "clean_hydraulics/boundary.hpp"
-#include "clean_hydraulics/scout_sink.hpp"
+#include "clean_hydraulics/spill_component.hpp"
 #include <cassert>
 #include <iostream>
 using namespace sandbox::clean_hydraulics;
@@ -32,7 +32,17 @@ int main(){
     ScoutSinkDeclaration sink{};sink.id=42;sink.material=1;sink.revision=9;sink.generation=3;sink.cell=CellKey{{4,0,0},{0,0,0},0};sink.authorized=true;sink.available=true;
     assert(scout_sink(point,1,9,3,{sink}).state==ScoutSinkState::Candidate);
     assert(scout_sink(point,1,9,3,{}).state==ScoutSinkState::None);
+    const TickPoint target{72,8,8};
+    const auto observed=observe_component_drain(d,target,1,9,3,{sink});
+    assert(observed.reachable==reached&&!observed.authorized);
+    assert(observed.destination==(reached?42u:0u));
+    assert(!observe_component_drain(d,target,1,9,3,{}).reachable);
+    assert(!observe_component_drain(d,target,1,10,3,{sink}).reachable);
+    assert(!observe_component_drain(d,target,1,9,4,{sink}).reachable);
+    auto competing=sink;competing.id=43;
+    assert(!observe_component_drain(d,target,1,9,3,{sink,competing}).reachable);
     sink.available=false;
+    assert(!observe_component_drain(d,target,1,9,3,{sink}).reachable);
     assert(scout_sink(point,1,9,3,{sink}).state==ScoutSinkState::PendingUnknown);
     sink.available=true;
     assert(scout_sink(point,1,9,4,{sink}).state==ScoutSinkState::Stale);
