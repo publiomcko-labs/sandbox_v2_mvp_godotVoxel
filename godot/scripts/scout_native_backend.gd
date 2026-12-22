@@ -78,4 +78,4 @@ func request_rest_discovery(runtime: Node, segment: Dictionary, lo: Vector3i, hi
     var field: Dictionary = runtime.geometry_query.capture_scout_root(seed_root, revision)
     if not field.get("available", false):
         return false
-    return runtime.geo7_request_additional_dom(seed, lo, hi, ceiling)
+    return runtime.geo7_request_additional_dom(seed, lo, hi, ceiling, true)
