@@ -25,6 +25,13 @@ func begin(host: Node, source: RefCounted, max_tiles: int, g: float, d: float, v
     deadline = Time.get_ticks_msec() + 300000
     return true
 
+# Godot ObjectID is a signed GDScript int; a valid RefCounted ID can
+# have its high bit set. Zero is the absent sentinel, not the sign.
+static func resolve_id(id: int) -> RefCounted:
+    if id == 0 or not is_instance_id_valid(id):
+        return null
+    return instance_from_id(id) as RefCounted
+
 func _owns_job() -> bool:
     return is_instance_valid(runtime) and is_instance_valid(runtime._hybrid_job) and runtime._hybrid_job.request.get("spill_observer") == observer and runtime._hybrid_job.request.get("spill_cursor_id") == get_instance_id()
 

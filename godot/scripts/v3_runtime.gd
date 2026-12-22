@@ -1262,31 +1262,37 @@ func hybrid_spill_cursor_live() -> bool:
     if not is_instance_valid(_hybrid_job):
         return false
     var id: int = int(_hybrid_job.request.get("spill_cursor_id", 0))
-    if id <= 0 or not is_instance_id_valid(id):
-        return false
-    var cursor_owner = instance_from_id(id)
+    var cursor_owner = preload("res://scripts/hydraulics/spill_proposal_cursor.gd").resolve_id(id)
     return is_instance_valid(cursor_owner) and cursor_owner.get_script() == preload("res://scripts/hydraulics/spill_proposal_cursor.gd") and cursor_owner.active and not cursor_owner.terminal and cursor_owner.runtime == self and cursor_owner.observer == _hybrid_job.request.get("spill_observer") and Time.get_ticks_msec() <= cursor_owner.deadline
 
+# Diagnostic only, records which admission guard blocked the last proposal.
+var _hybrid_spill_admission_reason := "IDLE"
+
 func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float, cursor_id: int) -> bool:
+    _hybrid_spill_admission_reason = "RUNTIME_BUSY_OR_DISABLED"
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
         return false
+    _hybrid_spill_admission_reason = "INVALID_PARAMETERS"
     if not is_instance_valid(observer) or not is_finite(gravity) or not is_finite(drag) or not is_finite(speed) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or speed < 0.0 or speed > 100.0:
         return false
-    if cursor_id <= 0 or not is_instance_id_valid(cursor_id):
-        return false
-    var cursor_owner = instance_from_id(cursor_id)
+    _hybrid_spill_admission_reason = "CURSOR_IDENTITY"
+    var cursor_owner = preload("res://scripts/hydraulics/spill_proposal_cursor.gd").resolve_id(cursor_id)
     if not is_instance_valid(cursor_owner) or cursor_owner.get_script() != preload("res://scripts/hydraulics/spill_proposal_cursor.gd") or cursor_owner.observer != observer or cursor_owner.runtime != self or cursor_owner.active or cursor_owner.terminal or cursor_owner.cursor != index or Time.get_ticks_msec() > cursor_owner.deadline:
         return false
     var tile: Dictionary = observer.spill_candidate(index)
     if tile.get("status") != "CANDIDATE":
+        _hybrid_spill_admission_reason = "TILE_" + str(tile.get("status","INVALID"))
         return false
     var revision: int = geometry_query.revision
     var generation: int = geo7_observation_generation()
     var observation_id: int = observer.spill_observation_id()
+    _hybrid_spill_admission_reason = "OBSERVATION_IDENTITY"
     if generation <= 0 or observation_id <= 0 or observer._geometry != geometry_query or not observer.spill_observation_valid(revision, generation, observation_id):
         return false
+    _hybrid_spill_admission_reason = "TOPOLOGY_BUSY"
     if _scout_publication_pending or not _geo7_dom_request.is_empty() or _geo7_dom_draining or _recovery_phase != 0:
         return false
+    _hybrid_spill_admission_reason = "NATIVE_EPOCH_REJECTED"
     if not session.prepare_unpublished_spill_epoch(revision, generation):
         return false
     var start := (Vector3(tile["outside_cell"]) + Vector3.ONE * 0.5) / 16.0
@@ -1295,4 +1301,5 @@ func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: flo
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
     _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"spill_cursor_id":cursor_id,"spill_observation_id":observation_id,"tile":tile})
+    _hybrid_spill_admission_reason = "SUBMITTED"
     return true

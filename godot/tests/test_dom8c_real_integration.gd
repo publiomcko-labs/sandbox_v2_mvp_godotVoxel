@@ -48,8 +48,11 @@ func _cursor_at(runtime: Node, observer: RefCounted, index: int) -> RefCounted:
     if not cursor.begin(runtime, observer, index + 1, 9.81, 0.2, 0.0):
         return null
     cursor.cursor = index
-    cursor.advance()
-    if not cursor.active:
+    var id: int = cursor.get_instance_id()
+    var resolved: bool = cursor.resolve_id(id) == cursor and cursor.resolve_id(0) == null
+    var admission: Dictionary = cursor.advance() if resolved else {"status":"INVALID_CURSOR_ID"}
+    print("P_TRAJECTORY DOM8C_CURSOR_ID id=",id," valid=",is_instance_id_valid(id)," resolved=",resolved," active=",cursor.active," guard=",runtime._hybrid_spill_admission_reason," admission=",admission)
+    if not resolved or not cursor.active:
         cursor.cancel()
         return null
     return cursor
@@ -182,6 +185,7 @@ func _run() -> void:
     var cursor: RefCounted = _cursor_at(runtime,observer,index) if ok else null
     var clear: Dictionary = runtime.session.inspect_unpublished_spill_segment(start,start,revision,generation) if is_instance_valid(cursor) else {}
     var wrong_epoch: Dictionary = runtime.session.inspect_unpublished_spill_segment(start,start,revision,generation+1) if is_instance_valid(cursor) else {}
+    print("P_TRAJECTORY DOM8C_EMPTY_EPOCH cursor=",is_instance_valid(cursor)," clear=",clear," wrong_epoch=",wrong_epoch)
     ok = _check(ok and is_instance_valid(cursor) and clear.get("status") == "CLEAR" and not clear.get("authorized",true) and wrong_epoch.get("status") == "UNKNOWN" and not runtime.session.prepare_unpublished_spill_epoch(revision,generation+1), "EMPTY_EPOCH_GATE")
 
     # Consume actual motion work before explicitly cancelling. No claim of
