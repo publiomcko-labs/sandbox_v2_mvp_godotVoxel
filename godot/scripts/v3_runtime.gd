@@ -745,6 +745,35 @@ func _geo7_budget_worker(ops: int, us: int) -> int:
         geometry_generation_acknowledged.emit(int(event.generation), bool(event.global))
     return used
 
+# Experimental native Scout accounting: physics callbacks preceding the next
+# process callback share one allowance, including multiple physics ticks.
+var _hybrid_pending_us := 0
+var _hybrid_pending_ops := 0
+var _hybrid_samples: Array[int] = []
+var _hybrid_measure := false
+
+func hybrid_budget_enable() -> void:
+    _hybrid_measure = true
+    _hybrid_samples.clear()
+
+func hybrid_physics_can_step() -> bool:
+    return _hybrid_pending_us < 1600 and _hybrid_pending_ops < 4096
+
+func hybrid_charge_physics(us: int, ops: int = 1) -> void:
+    _hybrid_pending_us += maxi(0, us)
+    _hybrid_pending_ops += maxi(0, ops)
+
+func hybrid_budget_report() -> Dictionary:
+    var samples := _hybrid_samples.duplicate()
+    samples.sort()
+    var over := 0
+    for us in samples:
+        if us > 2000:
+            over += 1
+    return {"frames":samples.size(), "peak_us":samples.back() if not samples.is_empty() else 0,
+        "p99_us":samples[ceili(samples.size()*0.99)-1] if not samples.is_empty() else 0,
+        "overrun_ratio":float(over)/maxi(1,samples.size()), "pending_us":_hybrid_pending_us}
+
 func _process(_delta: float) -> void:
     if not running or closing:
         return
@@ -753,7 +782,12 @@ func _process(_delta: float) -> void:
     _e9_worker_ops.fill(0)
     var e9_started := Time.get_ticks_usec()
     var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
-    _geometry_frame_budget.begin_frame()
+    var prior_us := _hybrid_pending_us
+    var prior_ops := _hybrid_pending_ops
+    _hybrid_pending_us = 0
+    _hybrid_pending_ops = 0
+    e9_active = e9_active or prior_ops > 0
+    _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
             var started := Time.get_ticks_usec()
@@ -851,6 +885,8 @@ func _process(_delta: float) -> void:
                     _e9_overrun_buffer[base + 4 + i] = _e9_worker_us[i]
                     _e9_overrun_buffer[base + 11 + i] = _e9_worker_ops[i]
 
+    if _hybrid_measure and e9_active:
+        _hybrid_samples.append(prior_us + Time.get_ticks_usec() - e9_started)
     geometry_benchmark.update(_delta)
     geometry_certification.update(_delta)
     if geometry_benchmark.enabled or geometry_certification.enabled:
