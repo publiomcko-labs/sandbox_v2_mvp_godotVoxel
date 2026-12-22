@@ -8,6 +8,8 @@ var _generation: int = -1
 var _bytes: PackedByteArray
 var _clean := true
 var _adaptive := false
+var _retain_spill_level := false
+var _spill_level_ready := false
 var _allowed_lo: Vector3i
 var _allowed_hi: Vector3i
 var _growth: Dictionary = {}
@@ -17,6 +19,8 @@ func cancel() -> void:
         _native.cancel_session()
     _growth.clear()
     _adaptive = false
+    _retain_spill_level = false
+    _spill_level_ready = false
     _geometry = null
     _bytes = PackedByteArray()
 
@@ -29,7 +33,7 @@ func _fail(status: String) -> Dictionary:
     cancel()
     return {"status": status, "authorized": false}
 
-func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false, adaptive: bool = false, allowed_lo: Vector3i = Vector3i.ZERO, allowed_hi: Vector3i = Vector3i.ZERO) -> Dictionary:
+func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false, adaptive: bool = false, allowed_lo: Vector3i = Vector3i.ZERO, allowed_hi: Vector3i = Vector3i.ZERO, retain_spill_level: bool = false) -> Dictionary:
     cancel()
     if not _clean:
         var cleanup: Dictionary = drain()
@@ -46,6 +50,9 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         for axis in range(3):
             if allowed_lo[axis] > lo[axis] or allowed_hi[axis] < hi[axis] or int(allowed_hi[axis]) - int(allowed_lo[axis]) > 30 or allowed_lo[axis] < -134217728 or allowed_hi[axis] > 134217726:
                 return _fail("INVALID")
+    if retain_spill_level and not adaptive:
+        return _fail("INVALID")
+    _retain_spill_level = retain_spill_level
     _adaptive = adaptive
     _allowed_lo = allowed_lo
     _allowed_hi = allowed_hi
@@ -91,6 +98,8 @@ func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3Wor
     if _adaptive:
         if publication_session != null:
             return _fail("INVALID")
+        if _spill_level_ready:
+            return {"status":"SPILL_LEVEL_READY", "authorized":false, "revision":_revision, "generation":_generation}
         return _advance_adaptive(budget, time_us - capture_us, started)
     var result: Dictionary = _native.step_session(_revision, true, budget, time_us - capture_us)
     if _geometry.revision != _revision:
@@ -159,6 +168,10 @@ func _advance_adaptive(budget: int, time_us: int, started: int) -> Dictionary:
     result["revision"] = _revision
     result["generation"] = _generation
     result["total_us"] = Time.get_ticks_usec() - started
-    if result.get("status") != "PENDING":
+    if _retain_spill_level and result.get("status") in ["NO_FRONTIER","SEARCH_LIMIT"]:
+        _spill_level_ready = true
+        result["discovery_status"] = result["status"]
+        result["status"] = "SPILL_LEVEL_READY"
+    elif result.get("status") != "PENDING":
         cancel()
     return result
