@@ -7,10 +7,16 @@ var _revision: int
 var _generation: int = -1
 var _bytes: PackedByteArray
 var _clean := true
+var _adaptive := false
+var _allowed_lo: Vector3i
+var _allowed_hi: Vector3i
+var _growth: Dictionary = {}
 
 func cancel() -> void:
     if not _clean:
         _native.cancel_session()
+    _growth.clear()
+    _adaptive = false
     _geometry = null
     _bytes = PackedByteArray()
 
@@ -23,7 +29,7 @@ func _fail(status: String) -> Dictionary:
     cancel()
     return {"status": status, "authorized": false}
 
-func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> Dictionary:
+func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false, adaptive: bool = false, allowed_lo: Vector3i = Vector3i.ZERO, allowed_hi: Vector3i = Vector3i.ZERO) -> Dictionary:
     cancel()
     if not _clean:
         var cleanup: Dictionary = drain()
@@ -36,6 +42,13 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
             return _fail("INVALID")
         if int(seed[axis]) < int(lo[axis])*16 or int(seed[axis]) >= (int(hi[axis])+1)*16:
             return _fail("INVALID")
+    if adaptive:
+        for axis in range(3):
+            if allowed_lo[axis] > lo[axis] or allowed_hi[axis] < hi[axis] or int(allowed_hi[axis]) - int(allowed_lo[axis]) > 30 or allowed_lo[axis] < -134217728 or allowed_hi[axis] > 134217726:
+                return _fail("INVALID")
+    _adaptive = adaptive
+    _allowed_lo = allowed_lo
+    _allowed_hi = allowed_hi
     _geometry = geometry
     _origin = lo
     _size = hi - lo + Vector3i(2,2,2)
@@ -52,7 +65,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     _clean = false
-    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell)
+    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell, adaptive)
     if result.get("status") != "PENDING":
         cancel()
     return result
@@ -75,6 +88,10 @@ func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3Wor
     var capture_us := Time.get_ticks_usec() - started
     if capture_us >= time_us:
         return {"status": "PENDING", "authorized": false, "capture_us": capture_us, "total_us": capture_us}
+    if _adaptive:
+        if publication_session != null:
+            return _fail("INVALID")
+        return _advance_adaptive(budget, time_us - capture_us, started)
     var result: Dictionary = _native.step_session(_revision, true, budget, time_us - capture_us)
     if _geometry.revision != _revision:
         return _fail("STALE")
@@ -91,6 +108,57 @@ func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3Wor
         result["containment_certified"] = false
     if result.get("status") == "LEVEL_REACHED" and publication_session != null:
         result["publication_staged"] = publication_session.begin_scout_publication(_native, _generation) == 0
+    if result.get("status") != "PENDING":
+        cancel()
+    return result
+
+# Observational only. The existing GEO capture owner supplies every expansion.
+func _advance_adaptive(budget: int, time_us: int, started: int) -> Dictionary:
+    var result: Dictionary
+    if not _growth.is_empty():
+        var fresh: Dictionary = _geometry.capture_field(_growth["origin"], _growth["size"])
+        if _geometry.revision != _revision or fresh.get("revision", -1) != _revision or not _geometry._generation_matches(_generation) or fresh.get("generation", 0) != _generation:
+            return _fail("STALE")
+        if not fresh.get("available", false):
+            return _fail("UNKNOWN")
+        if fresh.get("origin") != _growth["origin"] or fresh.get("size") != _growth["size"] or fresh.get("bytes") != _growth["bytes"]:
+            return _fail("STALE")
+        var remaining: int = time_us - int(Time.get_ticks_usec() - started)
+        if remaining < 1:
+            return {"status": "PENDING", "authorized": false}
+        result = _native.step_growth(_revision, true, budget, remaining)
+        if result.get("status") == "READY":
+            _origin = _growth["origin"]
+            _size = _growth["size"]
+            _bytes = _growth["bytes"]
+            _growth.clear()
+            result["status"] = "PENDING"
+    else:
+        if budget < 2:
+            return _fail("INVALID")
+        result = _native.step_adaptive(_allowed_lo, _allowed_hi, _revision, true, budget, time_us)
+        if result.get("status") == "CAPTURE_REQUIRED":
+            var origin: Vector3i = result["origin"]
+            var size: Vector3i = result["size"]
+            var fresh: Dictionary = _geometry.capture_field(origin, size)
+            if _geometry.revision != _revision or fresh.get("revision", -1) != _revision or fresh.get("generation", 0) != _generation or not _geometry._generation_matches(_generation):
+                return _fail("STALE")
+            if not fresh.get("available", false):
+                return _fail("UNKNOWN")
+            if fresh.get("origin") != origin or fresh.get("size") != size:
+                return _fail("INVALID")
+            if not _native.begin_growth(fresh["bytes"], origin, size, _revision):
+                return _fail("INVALID")
+            _growth = fresh
+            result["capture_requested"] = true
+            result["status"] = "PENDING"
+    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    result["authorized"] = false
+    result["containment_certified"] = false
+    result["revision"] = _revision
+    result["generation"] = _generation
+    result["total_us"] = Time.get_ticks_usec() - started
     if result.get("status") != "PENDING":
         cancel()
     return result
