@@ -340,7 +340,7 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
         return 1
     return 0
 
-func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> bool:
     if closing or not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
         return false
     for axis in range(3):
@@ -350,12 +350,12 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) 
         return false
     _geo7_dom_revision = geometry_query.revision
     _geo7_dom_generation = geo7_observation_generation()
-    _geo7_dom_request = {"seed": seed, "lo": lo, "hi": hi, "ceiling": ceiling}
+    _geo7_dom_request = {"seed": seed, "lo": lo, "hi": hi, "ceiling": ceiling, "prove_shell": prove_shell}
     _geo7_dom_started = false
     _geo7_dom_result = {"status": "PENDING", "authorized": false}
     return true
 
-func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> bool:
     if not _scout_publication_live or _session_scan_owner != 0 or _geo7_dom_draining or closing or _retained_domains.size() >= MAX_LIVE_DOMAINS - 1:
         return false
     var owner := int(_geo7_dom_result.get("domain", 0))
@@ -368,7 +368,7 @@ func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
     _retained_domains[owner] = previous
     _dom_dependency_lease = preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
     _scout_publication_live = false
-    if geo7_request_dom(seed, lo, hi, ceiling):
+    if geo7_request_dom(seed, lo, hi, ceiling, prove_shell):
         return true
     _dom_dependency_lease = previous
     _retained_domains.erase(owner)
@@ -458,7 +458,7 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             geo7_cancel_dom_request()
         return 0
     if not _geo7_dom_started:
-        _geo7_dom_result = _geo7_dom_observer.begin(geometry_query, _geo7_dom_request.seed, _geo7_dom_request.lo, _geo7_dom_request.hi, _geo7_dom_request.ceiling)
+        _geo7_dom_result = _geo7_dom_observer.begin(geometry_query, _geo7_dom_request.seed, _geo7_dom_request.lo, _geo7_dom_request.hi, _geo7_dom_request.ceiling, _geo7_dom_request.get("prove_shell", false))
         _geo7_dom_started = true
     else:
         _geo7_dom_result = _geo7_dom_observer.advance(ops, us, session if _scout_publication_enabled else null)
