@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$GodotExe, [switch]$ReuseNative, [switch]$RestOnly)
+param([Parameter(Mandatory=$true)][string]$GodotExe, [switch]$ReuseNative, [switch]$RestOnly, [switch]$ContainedOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $out = Join-Path $PWD ("worlds/scout_certifications/hybrid_receiver_" + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
@@ -18,10 +18,12 @@ if ($build -ne 0) { Write-Host "P_TRAJECTORY_MATRIX FAIL native=$build"; exit 1 
 Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 $allOk = $true
 $previousBasin = $env:HYD_SCOUT_HYBRID_BASIN
+$previousContained = $env:HYD_SCOUT_CONTAINED
 try {
-$modes = if ($RestOnly) { @('rest') } else { @('receiver','rest') }
+$modes = if ($ContainedOnly) { @('contained') } elseif ($RestOnly) { @('rest') } else { @('receiver','rest') }
 foreach ($mode in $modes) {
-    $env:HYD_SCOUT_HYBRID_BASIN = if ($mode -eq 'rest') { '1' } else { '0' }
+    $env:HYD_SCOUT_HYBRID_BASIN = if ($mode -ne 'receiver') { '1' } else { '0' }
+    $env:HYD_SCOUT_CONTAINED = if ($mode -eq "contained") { "1" } else { "0" }
     $log = Join-Path $out "$mode.log"
     $err = Join-Path $out "$mode.stderr.log"
     $p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--path','godot','--script','res://tests/test_scout_hybrid_receiver.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
@@ -38,8 +40,9 @@ foreach ($mode in $modes) {
 }
 } finally {
     $env:HYD_SCOUT_HYBRID_BASIN = $previousBasin
+    $env:HYD_SCOUT_CONTAINED = $previousContained
 }
-$verdict = if ($allOk) { $(if ($RestOnly) { 'P_TRAJECTORY_MATRIX PASS rest focal only' } else { 'P_TRAJECTORY_MATRIX PASS observational candidate' }) } else { 'P_TRAJECTORY_MATRIX FAIL' }
+$verdict = if ($allOk) { $(if ($ContainedOnly) { 'P_TRAJECTORY_MATRIX PASS contained focal only' } elseif ($RestOnly) { 'P_TRAJECTORY_MATRIX PASS rest focal only' } else { 'P_TRAJECTORY_MATRIX PASS observational candidate' }) } else { 'P_TRAJECTORY_MATRIX FAIL' }
 $verdict | Set-Content "$out/verdict.txt"
 Write-Host $verdict
 if (-not $allOk) { exit 1 }
