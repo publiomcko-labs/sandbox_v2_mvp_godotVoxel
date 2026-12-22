@@ -211,3 +211,6 @@ func spill_candidate(index: int) -> Dictionary:
     result["revision"] = _revision
     result["generation"] = _generation
     return result
+
+func spill_observation_valid(revision: int, generation: int) -> bool:
+    return _spill_level_ready and _adaptive and not _clean and is_instance_valid(_geometry) and revision == _revision and generation == _generation and _geometry.revision == revision and _geometry._generation_matches(generation)
