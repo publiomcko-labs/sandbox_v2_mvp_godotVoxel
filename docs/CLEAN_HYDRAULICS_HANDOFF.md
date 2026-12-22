@@ -1,3 +1,9 @@
+# CURRENT — DOM8C independent-basin owner Core PASS (2026-12-22)
+
+Owner console receipt `worlds/scout_certifications/dom8c_independent_basin_20261222_181822_909`: `DOM8C INDEPENDENT BASIN CORE FULL PASS (1/1)`. Positive capacity 4266601 ml at budgets 1, 17 and 4096. Receipt reported by owner; raw artifacts not independently inspected. Preserve this focal evidence while its implementation remains unchanged. Native integration, complete natural-storage exclusion and collider provenance remain pending. The following historical candidate section predates this owner result.
+
+---
+
 # CURRENT — DOM8C independent-basin Core candidate (2026-12-22; NOT YET TESTED)
 
 ## Online implementation, scope and evidence
