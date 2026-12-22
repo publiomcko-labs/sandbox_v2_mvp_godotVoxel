@@ -1,0 +1,52 @@
+#include "clean_hydraulics/demand.hpp"
+#include "clean_hydraulics/boundary.hpp"
+#include "clean_hydraulics/scout_sink.hpp"
+#include <cassert>
+#include <iostream>
+using namespace sandbox::clean_hydraulics;
+// Abstract discontinuous root graph: isolates connectivity, not real SDF.
+int main(){
+ const Envelope e{{0,0,0},{4,2,1}};
+ const TickPoint seed{8,8,8};
+ for(bool alternate:{false,true}){
+  auto field=[&](Root r){
+   FieldCell f;f.available=true;f.revision=9;
+   const bool high=r[2]==0&&((r[0]==0||r[0]==4)||r[1]==2);
+   const bool low=alternate&&r[2]==1&&r[1]==1;
+   f.corners.fill(high||low?1.0f:-1.0f);return f;
+  };
+  for(std::size_t budget:{1u,256u,4096u}){
+   DemandDiscovery d(seed,e,9);
+   for(int level:{16,32,48}){
+    DemandState state;int calls=0;
+    do{state=d.advance(field,9,level,budget);assert(++calls<1000000);}while(state==DemandState::Pending);
+    assert(state==DemandState::LevelReached);
+    const bool reached=d.admitted().count(TickPoint{64,0,0})!=0;
+    assert(reached==(level>=(alternate?32:48)));
+    ScoutMotion point{};point.position={4.5,0.5,0.5};
+    ScoutSinkDeclaration sink{};sink.id=42;sink.material=1;sink.revision=9;sink.generation=3;sink.cell=CellKey{{4,0,0},{0,0,0},0};sink.authorized=true;sink.available=true;
+    assert(scout_sink(point,1,9,3,{sink}).state==ScoutSinkState::Candidate);
+    assert(scout_sink(point,1,9,3,{}).state==ScoutSinkState::None);
+    sink.available=false;
+    assert(scout_sink(point,1,9,3,{sink}).state==ScoutSinkState::PendingUnknown);
+    sink.available=true;
+    assert(scout_sink(point,1,9,4,{sink}).state==ScoutSinkState::Stale);
+    std::vector<CellKey> cells;
+    for(const auto& entry:d.admitted())cells.push_back(entry.second);
+    BoundaryScan boundary(cells,e,9);
+    BoundaryState bs;calls=0;
+    do{bs=boundary.advance(field,9,budget);assert(++calls<1000000);}while(bs==BoundaryState::Pending);
+    assert(bs==BoundaryState::Complete);
+    if(reached){
+     for(const auto& tile:*boundary.result()){
+      if(tile.kind!=BoundaryKind::FreeExterior)continue;
+      auto q=tile.inside;q[tile.axis]+=tile.direction;
+      assert(!(q[0]>=64&&q[0]<80&&q[1]>=0&&q[1]<16&&q[2]>=0&&q[2]<16));
+     }
+    }
+   }
+   assert(d.advance(field,10,48,budget)==DemandState::Stale);
+  }
+ }
+ std::cout<<"DOM8C COMPONENT CAUSAL PASS\n";
+}
