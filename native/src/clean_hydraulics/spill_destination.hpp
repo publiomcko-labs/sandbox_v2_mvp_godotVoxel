@@ -25,7 +25,7 @@ inline SpillEndpoint spill_destination(DomainPublication& dom,
         return {SpillDestination::ConnectedStorage,*owner,revision,generation};
     }
     // Suspended or unresolved ownership must not be mistaken for exterior.
-    if(dom.may_intersect_other(point,point,source,revision))return result;
+    if(dom.may_intersect_other(motion.position,motion.position,source))return result;
     if(sink.state==ScoutSinkState::Candidate&&sink.id!=source)
         return {SpillDestination::VerifiedDrain,sink.id,revision,generation};
     return result;
