@@ -1,3 +1,7 @@
+# H3 discovery-stage stale PASS — containment and path proof next
+
+Owner console hybrid_h3_dom_stale_20261222_120643_761 intended HEAD 2e065cb1 reused DLL: real mouth1 reached rest at step516, local DOM observer active, actual edit revision0→1, STALE unauthorized uncertified, no additional steps, source invalidated, destination rejected, ledger1000000ml unchanged version2, AUTO_DRAIN/P5/matrix PASS and clean close. No repeat of approved focals. H3 observational positive receiver/rest and resource isolation plus active-motion/discovery edit negatives accepted in scoped fixtures. Next containment proof and bounded adaptive envelope/level discovery; distinguish open/mixed/unknown from proven containment, no promotion of local capacity alone. Path byte dependencies and collider freshness authority remain pending, as does staged-publication edit coverage; performance deferred by owner. Owner console only, receipts not independently authenticated. No LINKS or transfer authority.
+
 # H3 discovery-stage stale focal ready
 
 New test_scout_hybrid_h3_dom_stale.gd and scripts/scout-hybrid-h3-dom-stale.ps1 wait for actual real-mouth rest and active pending DOM observer before real terrain edit. Require stale terminal, unchanged steps, no destination visibility, source invalidated, ledger invariant, automatic drain before explicit cleanup, clean close. No native/runtime changes. Reuse DLL. Pending owner execution; timing gate must observe actual pending discovery, not merely queued request. No positive rerun beyond prerequisite motion. Performance deferred.
