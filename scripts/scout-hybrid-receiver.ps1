@@ -16,16 +16,29 @@ $ErrorActionPreference = 'Stop'
 if ($build -ne 0) { Write-Host "P_TRAJECTORY_MATRIX FAIL native=$build"; exit 1 }
  } else { Write-Host "Reusing existing Native DLL; verify source and prior build receipt." }
 Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-$log = Join-Path $out 'runtime.log'
-$err = Join-Path $out 'runtime.stderr.log'
-$p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--path','godot','--script','res://tests/test_scout_hybrid_receiver.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
-if (-not $p.WaitForExit(300000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
-Get-Content $log | Where-Object { $_ -match 'P_TRAJECTORY|CLOSE|SAVE' }
-$ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'P_TRAJECTORY_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|V3_RUNTIME_FAIL' -Quiet))
-foreach ($case in @('P1','P1_STOCK','P4','NATIVE_COMPOSITE')) {
-    $ok = $ok -and (Select-String -Path $log -SimpleMatch "P_TRAJECTORY $case PASS" -Quiet)
+$allOk = $true
+$previousBasin = $env:HYD_SCOUT_HYBRID_BASIN
+try {
+foreach ($mode in @('receiver','rest')) {
+    $env:HYD_SCOUT_HYBRID_BASIN = if ($mode -eq 'rest') { '1' } else { '0' }
+    $log = Join-Path $out "$mode.log"
+    $err = Join-Path $out "$mode.stderr.log"
+    $p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--path','godot','--script','res://tests/test_scout_hybrid_receiver.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+    if (-not $p.WaitForExit(300000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
+    Get-Content $log | Where-Object { $_ -match 'P_TRAJECTORY|CLOSE|SAVE' }
+    $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'P_TRAJECTORY_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
+    $cases = if ($mode -eq 'rest') { @('A2','B1','STALE_REST','REST_CANDIDATE','P4') } else { @('P1','P1_STOCK','P4','NATIVE_COMPOSITE') }
+    foreach ($case in $cases) {
+        $ok = $ok -and (Select-String -Path $log -SimpleMatch "P_TRAJECTORY $case PASS" -Quiet)
+    }
+    $allOk = $allOk -and $ok
+    Write-Host "HYBRID_CASE $mode PASS=$ok exit=$run"
+    if (-not $ok) { Get-Content $err }
 }
-$verdict = if ($ok) { 'P_TRAJECTORY_MATRIX PASS candidate' } else { "P_TRAJECTORY_MATRIX FAIL exit=$run" }
+} finally {
+    $env:HYD_SCOUT_HYBRID_BASIN = $previousBasin
+}
+$verdict = if ($allOk) { 'P_TRAJECTORY_MATRIX PASS observational candidate' } else { 'P_TRAJECTORY_MATRIX FAIL' }
 $verdict | Set-Content "$out/verdict.txt"
 Write-Host $verdict
-if (-not $ok) { Get-Content $err; exit 1 }
+if (-not $allOk) { exit 1 }
