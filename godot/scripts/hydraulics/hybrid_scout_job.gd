@@ -34,8 +34,14 @@ func _physics_process(_delta: float) -> void:
             finish("TIMEOUT")
         return
     if waiting_dom:
+        var failure: Dictionary = runtime.hybrid_additional_failure()
+        if not failure.is_empty():
+            finish("RESOURCE_LIMIT", {"domain_failure":failure})
+            return
+        if runtime._geo7_dom_draining and not runtime._additional_failed.is_empty():
+            return
         var dom: Dictionary = runtime.geo7_dom_result()
-        if dom.get("publication_status",0) == 1:
+        if dom.get("publication_status",0) == 1 and int(dom.get("domain",0)) != int(request.source):
             finish("REST_CANDIDATE", {"domain":dom})
         elif dom.get("status") in ["STALE","CANCELLED","RESOURCE_LIMIT","UNKNOWN"]:
             finish("UNKNOWN")
