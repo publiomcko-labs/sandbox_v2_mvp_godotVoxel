@@ -84,18 +84,36 @@ public:
         envelope_=next;max_ceiling_=(std::int64_t(next.hi[1])+1)*16;
         terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
-    enum class GrowthState { Expanded, NoFrontier, Limit, Rejected };
+    enum class GrowthState { Expanded, NoFrontier, Limit, Rejected, CaptureRequired };
+    // Request only the next frontier-directed envelope, not the entire
+    // authorized search volume. Caller obtains bytes from the GEO owner.
+    std::optional<Envelope> capture_request(Envelope allowed,std::uint64_t revision,bool available)const{
+        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available)return {};
+        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i]||std::int64_t(allowed.hi[i])-allowed.lo[i]>30)return {};
+        auto next=discovery_.expansion_target(allowed);
+        if(!next||fits_capture(*next))return {};
+        // Preserve all previous samples, including any pre-captured halo.
+        for(int i=0;i<3;++i){
+            next->lo[i]=std::min(next->lo[i],capture_.origin[i]);
+            const auto old_hi=std::int64_t(capture_.origin[i])+capture_.size[i]-2;
+            if(old_hi>std::numeric_limits<std::int32_t>::max())return {};
+            next->hi[i]=std::max(next->hi[i],static_cast<std::int32_t>(old_hi));
+            if(std::int64_t(next->hi[i])-next->lo[i]>30)return {};
+        }
+        return next;
+    }
     // One bounded policy decision per completed level. NoFrontier is not
     // containment: mixed geometry and higher levels still require proof.
     GrowthState grow_at_level(Envelope allowed,std::uint64_t revision,bool available){
-        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(allowed))return GrowthState::Rejected;
-        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i])return GrowthState::Rejected;
+        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available)return GrowthState::Rejected;
+        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i]||std::int64_t(allowed.hi[i])-allowed.lo[i]>30)return GrowthState::Rejected;
         if(!result_.boundary_at_level)return GrowthState::NoFrontier;
         const auto next=discovery_.expansion_target(allowed);
         if(!next)return GrowthState::Limit;
+        if(!fits_capture(*next))return capture_request(allowed,revision,available)?GrowthState::CaptureRequired:GrowthState::Limit;
         return expand_envelope(*next,revision,available)?GrowthState::Expanded:GrowthState::Rejected;
     }
-    enum class AutoState { Pending, NoFrontier, Limit, Rejected, Failed };
+    enum class AutoState { Pending, NoFrontier, Limit, Rejected, Failed, CaptureRequired };
     struct AutoStep { Step work; AutoState state=AutoState::Pending; };
     // Caller drives one bounded step per scheduling opportunity. Reserve
     // one operation for the constant-size policy decision.
@@ -110,6 +128,7 @@ public:
             case GrowthState::Expanded:out.work.result={};out.work.result.state=DemandState::Pending;break;
             case GrowthState::NoFrontier:out.state=AutoState::NoFrontier;break;
             case GrowthState::Limit:out.state=AutoState::Limit;break;
+            case GrowthState::CaptureRequired:out.state=AutoState::CaptureRequired;break;
             case GrowthState::Rejected:out.state=AutoState::Rejected;break;
         }
         return out;
