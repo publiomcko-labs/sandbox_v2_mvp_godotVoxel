@@ -235,7 +235,7 @@ func _run() -> void:
             if discovery.has("publication_status") or discovery.get("status") not in ["PENDING","LEVEL_REACHED"]:
                 break
         print("P_TRAJECTORY REST_DISCOVERY ", discovery)
-        ok = _check(discovery.has("boundary_at_level") and discovery.has("solid_shell_proven") and discovery.get("containment_certified", true) == false, "REST_PROOF_TELEMETRY") and ok
+        ok = _check(discovery.has("boundary_at_level") and discovery.has("solid_shell_proven") and not discovery.get("solid_shell_proven", true) and discovery.get("containment_certified", true) == false, "REST_PROOF_TELEMETRY") and ok
         ok = _check(requested_rest and discovery.get("publication_status") == 1 and discovery.get("capacity_ml", 0) > 0 and not discovery.get("authorized", true), "REST_CANDIDATE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1, "P4") and ok
     else:
