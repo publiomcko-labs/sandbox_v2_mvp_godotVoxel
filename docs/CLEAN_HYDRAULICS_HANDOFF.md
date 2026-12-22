@@ -1,3 +1,7 @@
+# H3 discovery-stage stale focal ready
+
+New test_scout_hybrid_h3_dom_stale.gd and scripts/scout-hybrid-h3-dom-stale.ps1 wait for actual real-mouth rest and active pending DOM observer before real terrain edit. Require stale terminal, unchanged steps, no destination visibility, source invalidated, ledger invariant, automatic drain before explicit cleanup, clean close. No native/runtime changes. Reuse DLL. Pending owner execution; timing gate must observe actual pending discovery, not merely queued request. No positive rerun beyond prerequisite motion. Performance deferred.
+
 # H3 active-motion stale PASS — discovery-stage stale next
 
 Owner console hybrid_h3_stale_20261222_120310_456 intended HEAD f6be6e6c reused DLL: edit accepted revision0→1, step8 stopped, STALE unauthorized uncertified, internal motion stopped/body removed, ledger balance/incoming/total1000000ml outgoing0 version2 unchanged, source invalidated, P5 and matrix PASS clean close. No rerun unchanged. Next focal edit while additional DOM discovery pending (before publication), verify stale terminal, no destination publication, ledger invariant and drain; preserve global invalidation. Full containment/path dependencies and performance remain outstanding. Owner console only, no independent receipt authentication. No LINKS.
