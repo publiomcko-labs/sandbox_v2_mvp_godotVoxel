@@ -7,9 +7,9 @@ var _deadline := 0
 var _remaining := 0
 var _active := false
 
-func begin_frame() -> void:
-	_deadline = Time.get_ticks_usec() + MAX_US
-	_remaining = MAX_OPS
+func begin_frame(prior_us: int = 0, prior_ops: int = 0) -> void:
+	_deadline = Time.get_ticks_usec() + maxi(0, MAX_US - prior_us)
+	_remaining = maxi(0, MAX_OPS - prior_ops)
 	_active = true
 
 func remaining_us() -> int:
