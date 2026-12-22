@@ -10,6 +10,7 @@ var _revision := 0
 var _serial := 0
 var _snapshot: Array = []
 var _complete := false
+var _pinned := false
 var _source_id := 0
 var _topology := 0
 var _level := 0
@@ -36,6 +37,7 @@ func begin(host: Node, source: RefCounted, material: int, level: int, maximum: i
     _serial = host.spill_assessment.declaration_serial
     _snapshot = host.spill_assessment.declarations.duplicate(true)
     _complete = host.spill_assessment.complete_snapshot
+    _pinned = host.spill_assessment.pinned_catalogue
     _source_id = source.spill_observation_id()
     _level = level
     _maximum = maximum
@@ -45,7 +47,15 @@ func begin(host: Node, source: RefCounted, material: int, level: int, maximum: i
     if not lower_spec.is_empty() and (not lower_spec.get("lo") is Vector3i or not lower_spec.get("hi") is Vector3i or not lower_spec.get("ceiling") is int):
         return false
     _lower_spec = lower_spec.duplicate(true)
-    for item in _snapshot:
+    var candidates: Array = _snapshot
+    if _pinned:
+        if not _snapshot.is_empty():
+            return false
+        var loaded: Dictionary = host.session.get_spill_catalogue(_revision,_generation)
+        if not loaded.get("valid",false):
+            return false
+        candidates = loaded.get("declarations",[])
+    for item in candidates:
         if not item is Dictionary:
             return false
         if not item.get("authorized",false) or item.get("material",0) != material:
@@ -76,7 +86,7 @@ func begin(host: Node, source: RefCounted, material: int, level: int, maximum: i
     return true
 
 func _live() -> bool:
-    if not is_instance_valid(_host) or _host.closing or not is_instance_valid(_source) or _host.geometry_query.revision != _revision or _host.geo7_observation_generation() != _generation or _host.spill_assessment.declaration_serial != _serial or _snapshot != _host.spill_assessment.declarations or _complete != _host.spill_assessment.complete_snapshot or Time.get_ticks_msec() > _deadline:
+    if not is_instance_valid(_host) or _host.closing or not is_instance_valid(_source) or _host.geometry_query.revision != _revision or _host.geo7_observation_generation() != _generation or _host.spill_assessment.declaration_serial != _serial or _snapshot != _host.spill_assessment.declarations or _complete != _host.spill_assessment.complete_snapshot or _pinned != _host.spill_assessment.pinned_catalogue or Time.get_ticks_msec() > _deadline:
         return false
     var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3.ZERO,Vector3.ZERO,_revision,_generation)
     return int(gate.get("topology_version",0)) == _topology and (_phase in ["GROW","SCAN"] or _source.spill_observation_valid(_revision,_generation,_source_id))
@@ -97,7 +107,12 @@ func advance() -> Dictionary:
         return _bound.duplicate(true)
     match _phase:
         "LOWER":
-            if _host.spill_assessment.begin_lower(_host,_source,_lower_spec["lo"],_lower_spec["hi"],_lower_spec["ceiling"],_material):
+            var started: bool
+            if _lower_spec.get("cut",false):
+                started = _host.spill_assessment.begin_lower_cut(_host,_source,_lower_spec["lo"],_lower_spec["hi"],_lower_spec["ceiling"],_material)
+            else:
+                started = _host.spill_assessment.begin_lower(_host,_source,_lower_spec["lo"],_lower_spec["hi"],_lower_spec["ceiling"],_material)
+            if started:
                 _phase = "LOWER_WAIT"
             else:
                 _phase = "TARGET"

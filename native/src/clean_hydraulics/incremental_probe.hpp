@@ -30,6 +30,7 @@ class IncrementalProbe {
     bool capacity_phase_=false;
     decltype(std::declval<const DemandDiscovery&>().admitted().begin()) cursor_;
     std::int64_t ticks_=0;
+    std::uint64_t observation_version_=1;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
     IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable,witness),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),envelope_(e){if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
@@ -53,7 +54,7 @@ public:
         }
         if(!larger||next.bytes.size()!=static_cast<std::size_t>(count*2))return false;
         growth_bytes_.assign(next.bytes.begin(),next.bytes.end());
-        growth_capture_=next;growth_capture_.bytes=growth_bytes_;growth_cursor_=0;growth_pending_=true;return true;
+        growth_capture_=next;growth_capture_.bytes=growth_bytes_;growth_cursor_=0;growth_pending_=true;++observation_version_;return true;
     }
     CaptureGrowth advance_capture_growth(std::uint64_t revision,bool available,std::size_t budget,std::int64_t time_us){
         if(!growth_pending_||!budget||budget>4096||time_us<1||time_us>2000)return CaptureGrowth::Rejected;
@@ -81,6 +82,7 @@ public:
     bool expand_envelope(Envelope next,std::uint64_t revision,bool available){
         if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(next))return false;
         if(!discovery_.expand_envelope(next,revision))return false;
+        ++observation_version_;
         envelope_=next;max_ceiling_=(std::int64_t(next.hi[1])+1)*16;
         terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
@@ -135,11 +137,11 @@ public:
     }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
         if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
-        ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
+        ++observation_version_;ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
     bool seal_level(std::uint64_t revision,bool available){
         if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
-        sealed_=true;return true;
+        ++observation_version_;sealed_=true;return true;
     }
     // Diagnostic snapshot only: does not seal or enable publication.
     // Copy is explicitly bounded; caller must revalidate live revision and
@@ -160,6 +162,14 @@ public:
            result_.state!=DemandState::LevelReached||revision!=capture_.revision||
            !available||!result_.leaves)return nullptr;
         return &discovery_;
+    }
+    // A borrowed level is valid only for this exact completed observation.
+    // The existing 4096-cell copy contract remains unchanged. The scanner
+    // may instead walk the already bounded retained discovery in place.
+    std::uint64_t observation_version()const{return observation_version_;}
+    Envelope observation_envelope()const{return envelope_;}
+    FieldCell observation_field(const Root& root,std::uint64_t revision)const{
+        return observation_discovery(revision,true)?capture_.read(root,revision):FieldCell{};
     }
     bool observation_capture_matches(const Sdf16Capture& c)const{
         return observation_discovery(c.revision,c.available)&&c.origin==capture_.origin&&
@@ -211,7 +221,7 @@ public:
         cells.swap(next);reads.swap(proof);return true;
     }
     bool drain(std::size_t budget,std::int64_t time_us){
-        growth_pending_=false;growth_capture_={};growth_bytes_.clear();
+        ++observation_version_;growth_pending_=false;growth_capture_={};growth_bytes_.clear();
         terminal_=true;result_={};result_.state=DemandState::Stale;
         const auto start=Clock::now();
         while(budget-- && std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){if(discovery_.drain_one())return true;}

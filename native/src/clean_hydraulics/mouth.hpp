@@ -17,15 +17,23 @@ class MouthScan {
     std::vector<Key> queue_;
     std::vector<Mouth> mouths_;
     std::size_t cursor_=0;
+    const std::vector<BoundaryTile>* staging_=nullptr;
+    std::size_t staged_=0;
     std::uint64_t revision_;
     BoundaryState state_=BoundaryState::Pending;
 public:
-    explicit MouthScan(const BoundaryScan& boundary):revision_(boundary.revision()) {
+    explicit MouthScan(const BoundaryScan& boundary,bool cooperative=false):revision_(boundary.revision()) {
         const auto* tiles=boundary.result();if(!tiles)throw std::invalid_argument("incomplete boundary");
+        if(cooperative){staging_=tiles;return;}
         for(const auto& t:*tiles)if(t.kind==BoundaryKind::FreeExterior)remaining_.emplace(t.axis,t.direction,t.inside);
     }
     BoundaryState advance(std::uint64_t current,std::size_t budget){
         if(current!=revision_||state_==BoundaryState::Stale)return state_=BoundaryState::Stale;
+        while(budget&&staging_){
+            if(staged_==staging_->size()){staging_=nullptr;break;}
+            const auto& t=(*staging_)[staged_++];--budget;
+            if(t.kind==BoundaryKind::FreeExterior)remaining_.emplace(t.axis,t.direction,t.inside);
+        }
         while(budget){
             if(cursor_==queue_.size()){
                 queue_.clear();cursor_=0;

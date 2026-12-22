@@ -137,8 +137,31 @@ inline double positive(const Json &j, double limit) {
     require(n > 0 && n <= limit, "number outside bounds");
     return n;
 }
+// Strict integral coordinates for observational, world-specific sink records.
+inline std::int64_t spill_integer(const Json& value,std::int64_t lo,std::int64_t hi){
+    require(value.is_number_integer(),"spill integer");
+    if(value.is_number_unsigned())require(value.get<std::uint64_t>()<=static_cast<std::uint64_t>(hi),"spill integer range");
+    const auto n=value.get<std::int64_t>();
+    require(n>=lo&&n<=hi,"spill integer range");return n;
+}
+inline std::vector<Reference> validate_spill_observation_sink(const Json& j){
+    fields(j,{"world","seed","material","root","offset","level"});
+    require(identifier(str(j.at("world"))),"spill world identity");
+    (void)spill_integer(j.at("seed"),0,2147483000);
+    const auto level=spill_integer(j.at("level"),0,4);
+    const auto size=16>>static_cast<int>(level);
+    const auto& root=j.at("root");const auto& offset=j.at("offset");
+    require(root.is_array()&&root.size()==3&&offset.is_array()&&offset.size()==3,"spill cell coordinates");
+    for(std::size_t i=0;i<3;++i){
+        (void)spill_integer(root.at(i),-134217728,134217726);
+        const auto v=spill_integer(offset.at(i),0,16-size);
+        require(v%size==0,"spill cell alignment");
+    }
+    return {{str(j.at("material")),"liquid"}};
+}
 inline Registry initial_registry() {
     Registry r;
+    r.add("spill_observation_sink",validate_spill_observation_sink);
     r.add("material", [](const Json &j) {
         if(j.size()==2) fields(j, {"density","hardness"});
         else {
@@ -421,3 +444,4 @@ inline std::shared_ptr<const Snapshot> load(const std::vector<fs::path> &install
     return std::make_shared<const Snapshot>(std::move(s));
 }
 }
+

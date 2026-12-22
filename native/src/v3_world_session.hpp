@@ -46,6 +46,7 @@ public:
     Dictionary get_state() const;
     Dictionary get_scout_session_state() const;
     Dictionary inspect_scout_motion() const;
+    Dictionary get_spill_catalogue(int64_t revision,int64_t generation) const;
     bool begin_spill_assessment(DomainSnapshotProbe* probe,Dictionary spec,Array declarations,int64_t revision,int64_t generation,int64_t serial,int64_t material,int64_t owner);
     Dictionary advance_spill_assessment(Callable capture,Callable current,Callable retain,Callable live,int64_t serial,int64_t budget);
     void retire_spill_assessment();

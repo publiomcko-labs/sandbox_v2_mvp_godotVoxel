@@ -26,6 +26,7 @@ enum class SpillTraceState {
 // ownership claim or an exclusion mask over the expanded component.
 class SpillComponentPath {
     std::vector<SpillPosition> points_;
+    std::vector<CellKey> segment_cells_;
     CellKey anchor_;
     std::uint64_t revision_;
     std::int64_t ceiling_;
@@ -56,11 +57,12 @@ public:
                 face[i]=(double(lo)+double(hi-lo)*0.5)/16;
             }
             if(touches!=1||b[1]+be>ceiling_)throw std::invalid_argument("spill component face");
-            points_.push_back(face);points_.push_back(center(chain[n]));
+            points_.push_back(face);segment_cells_.push_back(chain[n-1]);
+            points_.push_back(center(chain[n]));segment_cells_.push_back(chain[n]);
         }
         SpillPosition end{};
         for(int i=0;i<3;++i)end[i]=(double(target[i])+0.5)/16;
-        if(points_.back()!=end)points_.push_back(end);
+        if(points_.back()!=end){points_.push_back(end);segment_cells_.push_back(chain.back());}
         if(points_.size()>4096||global_lo(anchor_)[1]+edge(anchor_)>ceiling_)
             throw std::invalid_argument("spill component limit");
     }
@@ -78,6 +80,7 @@ public:
         points_.insert(points_.end(),trace.begin(),trace.end());
     }
     const std::vector<SpillPosition>& points()const{return points_;}
+    const std::vector<CellKey>& segment_cells()const{return segment_cells_;}
     const CellKey& anchor()const{return anchor_;}
     std::uint64_t revision()const{return revision_;}
     std::int64_t ceiling()const{return ceiling_;}
@@ -98,6 +101,7 @@ class SpillContinuousTrace {
     const SpillTraceEpoch epoch_;
     const std::vector<ScoutSinkDeclaration> sinks_;
     const std::vector<SpillPosition> points_;
+    const std::vector<CellKey> component_cells_;
     const bool rest_;
     const std::optional<CellKey> anchor_;
     const std::size_t exterior_begin_;
@@ -236,7 +240,7 @@ private:
     SpillContinuousTrace(const SpillLevel& level,DomainPublication& dom,const SpillComponentPath& route,
         SpillTraceEpoch epoch,std::uint64_t material,std::vector<ScoutSinkDeclaration> sinks,std::size_t exterior_begin,double clearance):
         level_(level),dom_(dom),version_(dom.version()),material_(material),epoch_(epoch),
-        sinks_(std::move(sinks)),points_(route.points()),rest_(false),anchor_(route.anchor()),exterior_begin_(exterior_begin),clearance_(clearance),route_upper_(level.ceiling()),deps_(epoch.revision){
+        sinks_(std::move(sinks)),points_(route.points()),component_cells_(route.segment_cells()),rest_(false),anchor_(route.anchor()),exterior_begin_(exterior_begin),clearance_(clearance),route_upper_(level.ceiling()),deps_(epoch.revision){
         validate_inputs();
         if(route.revision()!=epoch_.revision||route.ceiling()!=level_.ceiling())
             throw std::invalid_argument("spill component epoch");
@@ -259,9 +263,26 @@ public:
             return result_;
         }
         if(!arbitration_){
-            if(!proof_)proof_.emplace(envelope(points_[cursor_],points_[cursor_+1],epoch_.revision,cursor_>=exterior_begin_?clearance_:0));
             auto recording=deps_.recording(get);
-            const auto s=proof_->advance(recording,epoch_.revision,budget);
+            PathState s=PathState::Pending;
+            if(cursor_<component_cells_.size()){
+                // Centre/shared-face segments lie entirely inside one exact
+                // closed dyadic FREE leaf. Re-prove the whole leaf with the
+                // live GEO read and the retained source's exact field. The
+                // independent exterior sphere-envelope proof is unchanged.
+                const auto& cell=component_cells_[cursor_];
+                const auto expected=level_.retained_field(cell.root);
+                const auto actual=recording(cell.root);
+                if(!expected.available||!actual.available||actual.revision!=expected.revision||actual.corners!=expected.corners)
+                    s=PathState::Unknown;
+                else {
+                    const auto g=classify(actual,box_of(cell),epoch_.revision).state;
+                    s=g==Geometry::Free?PathState::Free:g==Geometry::Unknown?PathState::Unknown:PathState::Inconclusive;
+                }
+            }else{
+                if(!proof_)proof_.emplace(envelope(points_[cursor_],points_[cursor_+1],epoch_.revision,cursor_>=exterior_begin_?clearance_:0));
+                s=proof_->advance(recording,epoch_.revision,budget);
+            }
             if(!valid(current()))return stop(SpillTraceState::Stale);
             if(s==PathState::Pending)return result_;
             if(s!=PathState::Free)return stop(s==PathState::Unknown?SpillTraceState::Unknown:SpillTraceState::Inconclusive);

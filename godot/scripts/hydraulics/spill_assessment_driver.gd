@@ -4,6 +4,7 @@ extends RefCounted
 var declarations: Array = []
 var declaration_serial := 1
 var complete_snapshot := false
+var pinned_catalogue := false
 var _host: Node
 var _source: RefCounted
 var _source_id := 0
@@ -13,6 +14,7 @@ var _generation := 0
 var _serial := 0
 var _active_declarations: Array = []
 var _active_complete := false
+var _active_catalogue := false
 var _deadline := 0
 var _phase := "IDLE"
 var _native_live := false
@@ -29,14 +31,23 @@ func set_snapshot(items: Array, complete: bool = false) -> bool:
         return false
     declarations = items.duplicate(true)
     complete_snapshot = complete
+    pinned_catalogue = false
     declaration_serial += 1
+    return true
+
+# Opt in to the native immutable, world+seed-scoped mod catalogue.
+# The caller must not supply a partial or substituted declaration list.
+func set_pinned_catalogue() -> bool:
+    if not set_snapshot([],true):
+        return false
+    pinned_catalogue = true
     return true
 
 func idle() -> bool:
     return _phase in ["IDLE","READY"]
 
 func _live() -> bool:
-    if not is_instance_valid(_host) or _host.closing or not is_instance_valid(_source) or _serial != declaration_serial or _active_declarations != declarations or _active_complete != complete_snapshot or Time.get_ticks_msec() > _deadline:
+    if not is_instance_valid(_host) or _host.closing or not is_instance_valid(_source) or _serial != declaration_serial or _active_declarations != declarations or _active_complete != complete_snapshot or _active_catalogue != pinned_catalogue or Time.get_ticks_msec() > _deadline:
         return false
     if _cursor_id != 0:
         if not _host.hybrid_spill_cursor_live() or int(_host._hybrid_job.request.get("spill_cursor_id",0)) != _cursor_id:
@@ -61,6 +72,7 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
     _serial = declaration_serial
     _active_declarations = declarations.duplicate(true)
     _active_complete = complete_snapshot
+    _active_catalogue = pinned_catalogue
     _deadline = Time.get_ticks_msec() + 120000
     _rest = rest.duplicate(true)
     if not _live():
@@ -69,6 +81,7 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
     spec = spec.duplicate(true)
     if not spec.is_empty():
         spec["complete_snapshot"] = _active_complete
+        spec["pinned_catalogue"] = _active_catalogue
     if not spec.is_empty():
         if not host.session.begin_spill_assessment(source._native,spec,_active_declarations,_revision,_generation,_serial,material,host._dom_next_owner):
             _reset()
@@ -94,6 +107,9 @@ func begin_lower(host: Node, source: RefCounted, lo: Vector3i, hi: Vector3i, cei
 # Only the actual live job may supply the proposal. These floating chords
 # are separately verified as geometry, never relabelled as collision proof.
 # No analytic assertion is made about contact or penetration recovery.
+func begin_lower_cut(host: Node, source: RefCounted, lo: Vector3i, hi: Vector3i, ceiling: int, material: int) -> bool:
+    return _begin(host,source,{"kind":"LOWER_CUT","lo":lo,"hi":hi,"ceiling":ceiling},material)
+
 func begin_job(host: Node, material: int, first_segment_only: bool = false) -> bool:
     if not is_instance_valid(host._hybrid_job) or not host.hybrid_spill_cursor_live():
         return false

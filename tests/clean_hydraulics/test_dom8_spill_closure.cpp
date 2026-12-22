@@ -51,6 +51,13 @@ int main(){
         const ScoutSinkDeclaration outside{73,1,7,11,{{1,1,0},{0,0,0},0},true,true};
         auto linked=SpillContinuousTrace::linked(level,dom,*discovery,tile,epoch,1,{outside},{start,end},0.027);
         r=run(*linked);assert(r.state==SpillTraceState::SinkCandidate&&r.sink==73&&r.connectivity_upper_ticks==17);
+        // Stable but contradictory live source root bytes are not the
+        // original retained proof, even before dependency revalidation.
+        SpillContinuousTrace contradiction(level,dom,*discovery,target,epoch,1,{earlier});
+        auto incompatible=[&](Root root){auto f=field(root);f.corners[0]+=1.0f;return f;};
+        calls=0;
+        do{r=contradiction.advance(incompatible,live,budget);assert(++calls<100000);}while(r.state==SpillTraceState::Pending);
+        assert(r.state==SpillTraceState::Unknown&&!r.connectivity_upper_ticks);
         // A disconnected source snapshot in the same epoch and ceiling is
         // not interchangeable, even when its geometry happens to match.
         IncrementalProbe other(cap,seed,env,16,false,true,true,true);
@@ -115,10 +122,10 @@ int main(){
         do{step=natural.advance(7,true,budget,1000);assert(++calls<1000000);}while(step.result.state==DemandState::Pending);
         assert(step.result.state==DemandState::LevelReached&&step.result.solid_shell_proven&&
             !step.result.boundary_at_level&&step.result.capacity_ml>0);
-        // Same continuous finite-rim geometry: a real LOWER shell proof
-        // and higher connected component, but the full level scan exceeds
-        // its existing 4096-leaf resource limit. Never turn that limit or
-        // the positive predecessor chain alone into an upper certificate.
+        // Same continuous finite-rim counterexample: the old bounded COPY
+        // still refuses >4096 leaves. The cooperative borrowed scan must
+        // complete all tiles before exposing any result, with unchanged
+        // discovery, tile and per-step limits.
         const auto rim_sample=[&](int x,int y,int z){
             return std::max(sample(x,y,z),float(y)-3.5f);
         };
@@ -150,10 +157,32 @@ int main(){
         auto rim_state=SpillLevelState::Pending;
         do{rim_state=rim_level.advance(rim_field,7,11,true,budget);assert(++calls<1000000);}while(rim_state==SpillLevelState::Pending);
         assert(rim.observation_discovery(7,true)->admitted().size()>4096);
-        assert(rim_state==SpillLevelState::Inconclusive);
+        assert(rim_state==SpillLevelState::Ready&&rim_level.boundary()&&rim_level.mouths());
+        SpillLevel legacy_copy(rim,7,11,true,4096);
+        assert(legacy_copy.advance(rim_field,7,11,true,budget)==SpillLevelState::Inconclusive);
+        // Offline differential against the established independent vector
+        // scanner (not the bounded runtime-copy entry point).
+        std::vector<CellKey> reference_cells;
+        for(const auto& item:rim.observation_discovery(7,true)->admitted())reference_cells.push_back(item.second);
+        BoundaryScan reference(std::move(reference_cells),rim_bounds,7);
+        while(reference.advance(rim_field,7,4096)==BoundaryState::Pending){}
+        assert(reference.result()&&*reference.result()==*rim_level.boundary()->result());
+        MouthScan reference_mouths(reference);
+        while(reference_mouths.advance(7,4096)==BoundaryState::Pending){}
+        assert(reference_mouths.result()&&*reference_mouths.result()==*rim_level.mouths());
+        SpillContinuousTrace rim_route(rim_level,dom,*rim.observation_discovery(7,true),rim_target,epoch,1,{rim_drain});
+        SpillTraceResult rim_upper;calls=0;
+        do{rim_upper=rim_route.advance(rim_field,live,budget);assert(++calls<1000000);}while(rim_upper.state==SpillTraceState::Pending);
+        assert(rim_upper.state==SpillTraceState::SinkCandidate&&rim_upper.sink==75&&rim_upper.connectivity_upper_ticks==80);
         SpillConnectivityReducer same_geometry(epoch);
-        const auto bracket=same_geometry.observe(epoch,{},rim_excluded);
-        assert(bracket.consistent&&bracket.lower_ticks==48&&!bracket.upper_ticks&&!bracket.authorized);
+        const auto bracket=same_geometry.observe(epoch,rim_upper,rim_excluded);
+        assert(bracket.consistent&&bracket.lower_ticks==48&&bracket.upper_ticks==80&&!bracket.authorized);
+        std::cout<<"DOM8C FINITE RIM PASS budget="<<budget<<" leaves="<<rim.observation_discovery(7,true)->admitted().size()
+                 <<" tiles="<<rim_level.boundary()->result()->size()<<" mouths="<<rim_level.mouths()->size()<<" lower=48 upper=80\n";
+        // Borrowed result cannot outlive its exact completed observation.
+        assert(rim.drain(1,1000)==false);
+        assert(!rim_level.matches(7,11)&&!rim_level.boundary()&&!rim_level.mouths());
+        assert(rim_level.advance(rim_field,7,11,true,budget)==SpillLevelState::Stale);
         // Lower witness and connectivity upper must be compatible; never
         // tighten by a failed search or accept a contradictory interval.
         SpillConnectivityReducer reducer(epoch);
