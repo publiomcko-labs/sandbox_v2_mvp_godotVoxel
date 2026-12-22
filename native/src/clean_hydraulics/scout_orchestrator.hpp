@@ -236,6 +236,21 @@ public:
         const auto result=with_owned_scan(capture,current,retain,[&](auto& get){return advance_scan(get,limit);});
         return observe(revision_,current())&&scan_?result:BoundaryState::Stale;
     }
+    // Observational launch only: reuse authoritative mouth admission without
+    // enqueueing the historical solver or granting transport authority.
+    template<class Capture,class Current,class Retain,class Fluid>
+    std::optional<ScoutRequest> prepare_observation_owned(std::size_t index,std::uint64_t material,double speed,ScoutParameters params,
+        Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
+        if(!observe(revision_,current())||!scan_lease_||!scan_||job_||completed_||lease_||queue_.size()||!material)return {};
+        if(!charge(1))return {};
+        const auto properties=fluid(material);
+        if(!properties||!properties->valid())return {};
+        auto request=with_owned_scan(capture,current,retain,[&](auto& get){
+            return scan_->request(ledger_,index,material,revision_,speed,params,get);
+        });
+        if(!observe(revision_,current())||!scan_||snapshot_.sync(revision_)!=epoch_)return {};
+        return request;
+    }
     template<class Capture,class Current,class Retain,class Fluid>
     ScoutSubmit submit_owned(std::size_t index,std::uint64_t material,double speed,ScoutParameters params,
         Capture&& capture,Current&& current,Retain&& retain,Fluid&& fluid){
