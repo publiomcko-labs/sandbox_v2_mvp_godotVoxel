@@ -3,6 +3,9 @@
 #include "clean_hydraulics/scout_session.hpp"
 #include "clean_hydraulics/scout_receiver.hpp"
 #include "clean_hydraulics/scout_dom.hpp"
+#include "clean_hydraulics/spill_shell_witness.hpp"
+#include "clean_hydraulics/scout_geo_lease.hpp"
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include "domain_snapshot_probe.hpp"
 #include "world_bootstrap.hpp"
 #include <godot_cpp/classes/voxel_lod_terrain.hpp>
@@ -103,6 +106,26 @@ const char *status_name(sc::CommandResult r) {
     return "rejected";
 }
 }
+namespace {
+struct SpillRuntimeAssessment {
+    using Epoch=sandbox::clean_hydraulics::SpillTraceEpoch;
+    Epoch epoch;
+    uint64_t owner;
+    const sandbox::clean_hydraulics::DomainPublication* topology;
+    uint64_t topology_version;
+    std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> probe;
+    std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> level;
+    sandbox::clean_hydraulics::ScoutGeoLease lease;
+    std::unique_ptr<sandbox::clean_hydraulics::SpillContinuousTrace> trace;
+    std::unique_ptr<sandbox::clean_hydraulics::SpillShellWitness> shell;
+    bool retired=false;
+    SpillRuntimeAssessment(Epoch e,uint64_t o,sandbox::clean_hydraulics::DomainPublication& dom,
+        std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> p,
+        std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> l):
+        epoch(e),owner(o),topology(&dom),topology_version(dom.version()),probe(std::move(p)),level(std::move(l)),
+        lease(o,e.revision,e.generation){}
+};
+}
 struct V3WorldSession::State {
     std::shared_ptr<const ct::Snapshot> snapshot;
     ps::CheckpointStore store;
@@ -113,6 +136,7 @@ struct V3WorldSession::State {
     std::unique_ptr<sc::WorldCore<>> core;
     uint64_t bound_world=0;
     std::unique_ptr<sandbox::clean_hydraulics::ScoutSession> hydraulics;
+    std::unique_ptr<SpillRuntimeAssessment> spill_assessment;
 };
 V3WorldSession::V3WorldSession()=default;
 V3WorldSession::~V3WorldSession()=default;
@@ -139,6 +163,10 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
+    ClassDB::bind_method(D_METHOD("begin_spill_assessment","probe","spec","declarations","revision","generation","serial","material","owner"), &V3WorldSession::begin_spill_assessment);
+    ClassDB::bind_method(D_METHOD("advance_spill_assessment","capture","current","retain","live","serial","budget"), &V3WorldSession::advance_spill_assessment);
+    ClassDB::bind_method(D_METHOD("retire_spill_assessment"), &V3WorldSession::retire_spill_assessment);
+    ClassDB::bind_method(D_METHOD("drain_spill_assessment","release","limit"), &V3WorldSession::drain_spill_assessment);
     ClassDB::bind_method(D_METHOD("prepare_unpublished_spill_epoch","revision","generation"), &V3WorldSession::prepare_unpublished_spill_epoch);
     ClassDB::bind_method(D_METHOD("inspect_unpublished_spill_segment","from","to","revision","generation"), &V3WorldSession::inspect_unpublished_spill_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_segment","from","to","source","material","revision"), &V3WorldSession::inspect_scout_segment);
@@ -423,6 +451,151 @@ int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t 
     return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
 }
+// Experimental single-slot evidence producer. No stock, publication or
+// fabricated source owner. The caller owns the authenticated declaration
+// snapshot and supplies its live serial; retained GEO reads use the existing
+// world dependency index and are drained even on cancellation/staleness.
+bool V3WorldSession::begin_spill_assessment(DomainSnapshotProbe* probe,Dictionary spec,Array declarations,
+    int64_t revision,int64_t generation,int64_t serial,int64_t material,int64_t owner){
+    using namespace sandbox::clean_hydraulics;
+    if(!state_||!state_->hydraulics||state_->spill_assessment||!probe||revision<0||generation<=0||
+       serial<=0||material<=0||owner<=0||declarations.size()>256||!bool(spec.get("complete_snapshot",false))||
+       state_->core->revision()!=uint64_t(revision)||!ct::fluid_properties(*state_->snapshot,uint64_t(material)))return false;
+    auto& h=*state_->hydraulics;
+    if(!h.prepare_unpublished_observation(uint64_t(revision),uint64_t(generation)))return false;
+    auto level=probe->spill_level_snapshot();auto retained=probe->spill_probe_snapshot();
+    if(!level||!retained||!level->matches(uint64_t(revision),uint64_t(generation)))return false;
+    auto& dom=h.domains();
+    if(dom.publication_pending()||!dom.version())return false;
+    try{
+        std::vector<ScoutSinkDeclaration> sinks;
+        for(int64_t i=0;i<declarations.size();++i){
+            if(declarations[i].get_type()!=Variant::DICTIONARY)return false;
+            const Dictionary d=declarations[i];
+            const int64_t id=d.get("id",0),mat=d.get("material",0),rev=d.get("revision",-1),gen=d.get("generation",0),l=d.get("level",-1);
+            if(id<=0||mat<=0||rev<0||gen<=0||l<0||l>4||
+               d.get("root",Variant()).get_type()!=Variant::VECTOR3I||
+               d.get("offset",Variant()).get_type()!=Variant::VECTOR3I||
+               d.get("authorized",Variant()).get_type()!=Variant::BOOL||
+               d.get("available",Variant()).get_type()!=Variant::BOOL||
+               !ct::fluid_properties(*state_->snapshot,uint64_t(mat)))return false;
+            const Vector3i root=d["root"],offset=d["offset"];
+            const CellKey cell{{root.x,root.y,root.z},{offset.x,offset.y,offset.z},int(l)};
+            (void)edge(cell);
+            sinks.push_back({uint64_t(id),uint64_t(mat),uint64_t(rev),uint64_t(gen),cell,bool(d["authorized"]),bool(d["available"])});
+        }
+        const SpillTraceEpoch epoch{uint64_t(revision),uint64_t(generation),uint64_t(serial),true};
+        auto assessment=std::make_unique<SpillRuntimeAssessment>(epoch,uint64_t(owner),dom,retained,level);
+        const String kind=spec.get("kind","");
+        if(kind=="COMPONENT"){
+            if(spec.get("target",Variant()).get_type()!=Variant::VECTOR3I)return false;
+            const Vector3i target=spec["target"];
+            const auto* discovery=retained->observation_discovery(uint64_t(revision),true);
+            if(!discovery)return false;
+            assessment->trace=std::make_unique<SpillContinuousTrace>(*level,dom,*discovery,
+                TickPoint{target.x,target.y,target.z},epoch,uint64_t(material),std::move(sinks));
+        }else if(kind=="TRACE"||kind=="TRACE_LINKED"){
+            const int64_t index=spec.get("tile",-1);
+            if(index<0||spec.get("points",Variant()).get_type()!=Variant::PACKED_VECTOR3_ARRAY)return false;
+            const auto* tiles=level->boundary()->result();
+            if(!tiles||uint64_t(index)>=tiles->size())return false;
+            const PackedVector3Array positions=spec["points"];
+            if(positions.size()<2||positions.size()>4096)return false;
+            std::vector<SpillPosition> points;points.reserve(size_t(positions.size()));
+            for(int64_t i=0;i<positions.size();++i){const Vector3 p=positions[i];points.push_back({p.x,p.y,p.z});}
+            if(kind=="TRACE_LINKED"){
+                const auto* discovery=retained->observation_discovery(uint64_t(revision),true);
+                if(!discovery)return false;
+                assessment->trace=SpillContinuousTrace::linked(*level,dom,*discovery,(*tiles)[size_t(index)],epoch,
+                    uint64_t(material),std::move(sinks),points,0.027);
+            }else assessment->trace=std::make_unique<SpillContinuousTrace>(*level,dom,(*tiles)[size_t(index)],epoch,
+                uint64_t(material),std::move(sinks),std::move(points),false,0.027);
+        }else if(kind=="LOWER"){
+            if(spec.get("lo",Variant()).get_type()!=Variant::VECTOR3I||spec.get("hi",Variant()).get_type()!=Variant::VECTOR3I)return false;
+            const Vector3i lo=spec["lo"],hi=spec["hi"];
+            for(int i=0;i<3;++i)if(lo[i]<-134217728||hi[i]>134217726||int64_t(hi[i])-lo[i]<2||int64_t(hi[i])-lo[i]>30)return false;
+            const int64_t ceiling=spec.get("ceiling",0);
+            assessment->shell=std::make_unique<SpillShellWitness>(Envelope{{lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z}},
+                probe->spill_seed(),ceiling,epoch,uint64_t(material),sinks,bool(spec.get("complete_snapshot",false)));
+        }else return false;
+        // Bound this additional producer using the existing session reservation
+        // mechanism. This is an estimate, not qualification of peak memory.
+        if(!h.budget().reserve(uint64_t(owner),8u*1024u*1024u,true))return false;
+        state_->spill_assessment=std::move(assessment);return true;
+    }catch(const std::exception&){return false;}
+}
+Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable current,Callable retain,Callable live,int64_t serial,int64_t budget){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="INVALID";out["authorized"]=false;out["certified"]=false;
+    if(!state_||!state_->spill_assessment||!capture.is_valid()||!current.is_valid()||!retain.is_valid()||!live.is_valid()||serial<=0||budget<1||budget>256)return out;
+    auto& a=*state_->spill_assessment;auto& h=*state_->hydraulics;
+    if(a.retired)return out;
+    ScoutCallbacks cb{capture,current,retain,a.epoch.revision,{}};
+    auto identity=[&](){
+        const auto g=cb.generation();
+        const bool valid=bool(live.call())&&state_->core->revision()==a.epoch.revision&&
+            h.domain_visible_at(a.epoch.revision,g)&& &h.domains()==a.topology&&
+            h.domains().version()==a.topology_version&&!h.domains().publication_pending();
+        return SpillTraceEpoch{state_->core->revision(),g,uint64_t(serial),valid};
+    };
+    if(identity()!=a.epoch){out["status"]="STALE";retire_spill_assessment();return out;}
+    auto provider=[&](const DependencyRoot& root){
+        return a.lease.read([&](const auto& r){return cb.read(r);},[&]{return identity()==a.epoch?a.epoch.generation:0;},
+            [&](auto id,const auto& r,auto gen){return cb.register_root(id,r,gen);},root);
+    };
+    try{
+        if(a.trace){
+            const auto r=a.trace->advance(provider,identity,size_t(budget));
+            switch(r.state){
+                case SpillTraceState::Pending:out["status"]="PENDING";break;
+                case SpillTraceState::Clear:out["status"]="CLEAR";break;
+                case SpillTraceState::SinkCandidate:out["status"]="SINK_CANDIDATE";break;
+                case SpillTraceState::RestCandidate:out["status"]="REST_CANDIDATE";break;
+                case SpillTraceState::PossibleStorage:out["status"]="POSSIBLE_STORAGE";break;
+                case SpillTraceState::ComponentOverlap:out["status"]="COMPONENT_OVERLAP";break;
+                case SpillTraceState::Unknown:out["status"]="UNKNOWN";break;
+                case SpillTraceState::Inconclusive:out["status"]="INCONCLUSIVE";break;
+                case SpillTraceState::Stale:out["status"]="STALE";break;
+            }
+            out["sink"]=int64_t(r.sink);out["clear_segments"]=int64_t(r.clear_segments);
+            if(r.connectivity_upper_ticks)out["connectivity_upper_ticks"]=*r.connectivity_upper_ticks;
+        }else if(a.shell){
+            const auto r=a.shell->advance(provider,identity,size_t(budget));
+            switch(r.state){
+                case SpillShellState::Pending:out["status"]="PENDING";break;
+                case SpillShellState::Excluded:out["status"]="LOWER_EXCLUSION";break;
+                case SpillShellState::Inconclusive:out["status"]="INCONCLUSIVE";break;
+                case SpillShellState::Unknown:out["status"]="UNKNOWN";break;
+                case SpillShellState::Stale:out["status"]="STALE";break;
+            }
+            if(r.lower_ticks)out["connectivity_lower_ticks"]=*r.lower_ticks;
+        }
+    }catch(const std::exception&){out.clear();out["status"]="UNKNOWN";out["authorized"]=false;out["certified"]=false;}
+    out["roots"]=int64_t(a.lease.size());
+    out["topology_version"]=int64_t(a.topology_version);
+    out["revision"]=int64_t(a.epoch.revision);out["generation"]=int64_t(a.epoch.generation);out["declarations"]=int64_t(a.epoch.declarations);
+    return out;
+}
+void V3WorldSession::retire_spill_assessment(){
+    if(!state_||!state_->spill_assessment)return;
+    auto& a=*state_->spill_assessment;a.retired=true;a.lease.retire();
+}
+Dictionary V3WorldSession::drain_spill_assessment(Callable release,int64_t limit){
+    Dictionary out;out["ready"]=false;out["used"]=int64_t(0);
+    if(!state_||!release.is_valid()||limit<1||limit>256)return out;
+    if(!state_->spill_assessment){out["ready"]=true;return out;}
+    auto& a=*state_->spill_assessment;
+    if(!a.retired)return out;
+    const auto n=a.lease.drain([&](auto owner,const auto& r){
+        return bool(release.call(int64_t(owner),Vector3i(r[0],r[1],r[2])));
+    },size_t(limit));
+    out["used"]=int64_t(n);
+    if(a.lease.drained()){
+        if(!state_->hydraulics->budget().release(a.owner))return out;
+        state_->spill_assessment.reset();out["ready"]=true;
+    }
+    return out;
+}
 bool V3WorldSession::prepare_unpublished_spill_epoch(int64_t revision,int64_t generation) {
     if(!state_||!state_->hydraulics||revision<0||generation<=0||
        state_->core->revision()!=static_cast<uint64_t>(revision))return false;
@@ -439,6 +612,7 @@ Dictionary V3WorldSession::inspect_unpublished_spill_segment(Vector3 from,Vector
     std::array<double,3> a{from.x,from.y,from.z},b{to.x,to.y,to.z};
     for(int i=0;i<3;++i)if(!std::isfinite(a[i])||!std::isfinite(b[i]))return d;
     d["status"]=dom.may_intersect_other(a,b,0)?"POSSIBLE_STORAGE":"CLEAR";
+    d["topology_version"]=int64_t(dom.version());
     return d;
 }
 Dictionary V3WorldSession::inspect_scout_segment(Vector3 from,Vector3 to,int64_t source,int64_t material,int64_t revision) const {
@@ -636,6 +810,7 @@ int64_t V3WorldSession::advance_ticks(int64_t elapsed_ns,int64_t budget) {
 bool V3WorldSession::finish(bool terrain_saved,bool rocks_saved) {
     try {
         ct::require(state_ && state_->bound_world,"unbound session");
+        ct::require(!state_->spill_assessment,"spill evidence cleanup pending");
         state_->hydraulics->begin_close();
         ct::require(state_->hydraulics->close_ready(),"scout cleanup pending");
         state_->store.finish(state_->core->checkpoint(),terrain_saved,rocks_saved);

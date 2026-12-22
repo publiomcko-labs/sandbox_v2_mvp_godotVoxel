@@ -4,6 +4,8 @@
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
+    ClassDB::bind_method(D_METHOD("spill_component_may_overlap","lo","hi","revision","generation"), &DomainSnapshotProbe::spill_component_may_overlap);
+    ClassDB::bind_method(D_METHOD("raise_spill_level","ceiling","revision","generation"), &DomainSnapshotProbe::raise_spill_level);
     ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive","witness"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("step_adaptive","allowed_lo","allowed_hi","revision","available","budget","time_us"), &DomainSnapshotProbe::step_adaptive);
     ClassDB::bind_method(D_METHOD("spill_chain","target","revision","generation","available"), &DomainSnapshotProbe::spill_chain);
@@ -77,6 +79,7 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
         session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,witness);
         adaptive_=adaptive;
+        spill_seed_={seed_ticks.x,seed_ticks.y,seed_ticks.z};
         out["status"]="PENDING";
     }catch(const std::exception&){cancel_session();}
     return out;
@@ -149,7 +152,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
   const Sdf16Capture capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),available,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
   if(!available){cancel_session();out["status"]="UNKNOWN";return out;}
   if(!session_->observation_capture_matches(capture)){cancel_session();out["status"]="STALE";return out;}
-  if(!spill_level_)spill_level_=std::make_unique<SpillLevel>(*session_,revision,generation,available);
+  if(!spill_level_)spill_level_=std::make_shared<SpillLevel>(*session_,revision,generation,available);
   auto field=[&](Root root){return capture.read(root,revision);};
   switch(spill_level_->advance(field,revision,generation,available,budget)){
    case SpillLevelState::Pending:out["status"]="PENDING";break;
@@ -159,6 +162,18 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
   }
  }catch(const std::exception&){cancel_session();}
  return out;
+}
+bool DomainSnapshotProbe::spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation)const{
+ if(!session_||draining_||!spill_level_||revision<0||generation<=0||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return true;
+ for(int i=0;i<3;++i)if(hi[i]<lo[i])return true;
+ return spill_level_->may_cross_admitted({double(lo.x),double(lo.y),double(lo.z)},
+    {double(hi.x)+1,double(hi.y)+1,double(hi.z)+1});
+}
+bool DomainSnapshotProbe::raise_spill_level(int64_t ceiling,int64_t revision,int64_t generation){
+ if(!session_||draining_||!adaptive_||!spill_level_||revision<0||generation<=0||
+    spill_level_.use_count()!=1||session_.use_count()!=1||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return false;
+ if(!session_->raise_ceiling(ceiling,uint64_t(revision),true))return false;
+ spill_level_.reset();return true;
 }
 Dictionary DomainSnapshotProbe::spill_chain(Vector3i target,int64_t revision,int64_t generation,bool available)const{
  using namespace sandbox::clean_hydraulics;

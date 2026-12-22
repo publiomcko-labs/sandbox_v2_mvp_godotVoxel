@@ -10,6 +10,17 @@ var terminal := false
 var gravity := 0.0
 var drag := 0.0
 var speed := 0.0
+var evidence_material := 0
+var _assessing := false
+
+# Optional cohesive path/destination/rest assessment, not the historical raw
+# cursor default. The caller supplies a loaded fluid material and explicit
+# declaration snapshot through runtime.spill_assessment.set_snapshot.
+func enable_evidence(material: int) -> bool:
+    if active or terminal or material <= 0:
+        return false
+    evidence_material = material
+    return true
 
 func begin(host: Node, source: RefCounted, max_tiles: int, g: float, d: float, v: float) -> bool:
     if runtime != null or not is_instance_valid(host) or not is_instance_valid(source) or max_tiles < 1 or max_tiles > 262144:
@@ -39,6 +50,7 @@ func cancel() -> void:
     if active and _owns_job():
         runtime.hybrid_cancel_observation()
     active = false
+    _assessing = false
     terminal = true
     observer = null
     runtime = null
@@ -65,7 +77,20 @@ func advance() -> Dictionary:
             cancel()
             out.status = "STALE"
             return out
+        var evidence: Dictionary = {}
+        if evidence_material > 0:
+            if not _assessing:
+                _assessing = runtime.spill_assessment.begin_job(runtime,evidence_material)
+                if not _assessing:
+                    evidence = {"status":"INCONCLUSIVE","authorized":false,"certified":false}
+            if _assessing:
+                evidence = runtime.spill_assessment.take()
+                if evidence.get("status") == "PENDING":
+                    return out
+                _assessing = false
         result = runtime.hybrid_take_observation()
+        if evidence_material > 0:
+            result["continuous_evidence"] = evidence
         active = false
         out.status = "PROPOSAL"
         out["tile_index"] = cursor

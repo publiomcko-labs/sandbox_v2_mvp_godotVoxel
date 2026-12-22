@@ -4,6 +4,7 @@
 #include "scout_sink.hpp"
 #include "scout_arbitration.hpp"
 #include "scout_dependencies.hpp"
+#include <memory>
 
 namespace sandbox::clean_hydraulics {
 // Native observation of a piecewise-linear proposal in terrain-local metres.
@@ -20,11 +21,75 @@ enum class SpillTraceState {
     Pending, Clear, SinkCandidate, RestCandidate, PossibleStorage,
     ComponentOverlap, Unknown, Inconclusive, Stale
 };
+// Derive a separate continuous geometric route through the retained
+// predecessor chain. The seed leaf is a positive origin witness, not an
+// ownership claim or an exclusion mask over the expanded component.
+class SpillComponentPath {
+    std::vector<SpillPosition> points_;
+    CellKey anchor_;
+    std::uint64_t revision_;
+    std::int64_t ceiling_;
+    static SpillPosition center(const CellKey& cell){
+        const auto p=global_lo(cell);const auto e=edge(cell);
+        SpillPosition out{};
+        for(int i=0;i<3;++i)out[i]=(double(p[i])+double(e)*0.5)/16;
+        return out;
+    }
+public:
+    SpillComponentPath(const SpillLevel& level,const DemandDiscovery& discovery,const TickPoint& target,std::uint64_t revision,std::uint64_t generation):
+        revision_(revision),ceiling_(0){
+        if(!level.authenticates(discovery,revision,generation))throw std::invalid_argument("spill component source");
+        const auto chain=discovery.observed_chain(target,revision,2048);
+        const auto ceiling=discovery.observed_ceiling(revision);
+        if(chain.empty()||!ceiling)throw std::invalid_argument("spill component path");
+        anchor_=chain.front();ceiling_=*ceiling;
+        points_.reserve(chain.size()*2);
+        points_.push_back(center(anchor_));
+        for(std::size_t n=1;n<chain.size();++n){
+            const auto a=global_lo(chain[n-1]),b=global_lo(chain[n]);
+            const auto ae=edge(chain[n-1]),be=edge(chain[n]);
+            SpillPosition face{};int touches=0;
+            for(int i=0;i<3;++i){
+                const auto lo=std::max(a[i],b[i]),hi=std::min(a[i]+ae,b[i]+be);
+                if(lo>hi)throw std::invalid_argument("spill component discontinuity");
+                if(lo==hi)++touches;
+                face[i]=(double(lo)+double(hi-lo)*0.5)/16;
+            }
+            if(touches!=1||b[1]+be>ceiling_)throw std::invalid_argument("spill component face");
+            points_.push_back(face);points_.push_back(center(chain[n]));
+        }
+        SpillPosition end{};
+        for(int i=0;i<3;++i)end[i]=(double(target[i])+0.5)/16;
+        if(points_.back()!=end)points_.push_back(end);
+        if(points_.size()>4096||global_lo(anchor_)[1]+edge(anchor_)>ceiling_)
+            throw std::invalid_argument("spill component limit");
+    }
+    void append_exterior(const SpillLevel& level,const BoundaryTile& tile,const std::vector<SpillPosition>& trace){
+        const auto* tiles=level.boundary()?level.boundary()->result():nullptr;
+        if(!tiles||tile.kind!=BoundaryKind::FreeExterior||tile.inside[1]+1>level.ceiling()||
+           std::find(tiles->begin(),tiles->end(),tile)==tiles->end()||trace.size()<2)
+            throw std::invalid_argument("spill linked tile");
+        auto outside=tile.inside;outside[tile.axis]+=tile.direction;
+        for(int i=0;i<3;++i)
+            if(trace.front()[i]!=(double(outside[i])+0.5)/16||
+               points_.back()[i]!=(double(tile.inside[i])+0.5)/16)
+                throw std::invalid_argument("spill linked origin");
+        if(points_.size()+trace.size()>4096)throw std::invalid_argument("spill linked limit");
+        points_.insert(points_.end(),trace.begin(),trace.end());
+    }
+    const std::vector<SpillPosition>& points()const{return points_;}
+    const CellKey& anchor()const{return anchor_;}
+    std::uint64_t revision()const{return revision_;}
+    std::int64_t ceiling()const{return ceiling_;}
+};
 struct SpillTraceResult {
     SpillTraceState state=SpillTraceState::Pending;
     std::uint64_t sink=0;
     std::size_t clear_segments=0;
     bool authorized=false, certified=false;
+    // This bound is only source-seed connectivity to an explicit declaration:
+    // not minimum spill elevation or proof of natural-storage exclusion.
+    std::optional<std::int64_t> connectivity_upper_ticks;
 };
 class SpillContinuousTrace {
     const SpillLevel& level_;
@@ -34,6 +99,10 @@ class SpillContinuousTrace {
     const std::vector<ScoutSinkDeclaration> sinks_;
     const std::vector<SpillPosition> points_;
     const bool rest_;
+    const std::optional<CellKey> anchor_;
+    const std::size_t exterior_begin_;
+    const double clearance_;
+    std::int64_t route_upper_=0;
     ScoutDependencies deps_;
     std::optional<ScoutEnvelopeProof> proof_;
     std::optional<ScoutArbitration> arbitration_;
@@ -42,11 +111,11 @@ class SpillContinuousTrace {
     SpillTraceState unresolved_=SpillTraceState::Inconclusive;
     SpillTraceResult result_,candidate_;
     static constexpr double pad_=0.0001; // ticks, including bounded double interpolation error
-    static ScoutEnvelopeProof envelope(const SpillPosition& a,const SpillPosition& b,std::uint64_t rev){
+    static ScoutEnvelopeProof envelope(const SpillPosition& a,const SpillPosition& b,std::uint64_t rev,double clearance=0){
         constexpr double low=-34359738367.0,high=34359738367.0;
         TickPoint lo{},hi{};
         for(std::size_t i=0;i<3;++i){
-            const double l=16*std::min(a[i],b[i])-pad_,h=16*std::max(a[i],b[i])+pad_;
+            const double l=16*(std::min(a[i],b[i])-clearance)-pad_,h=16*(std::max(a[i],b[i])+clearance)+pad_;
             if(!std::isfinite(a[i])||!std::isfinite(b[i])||l<low||h>high)
                 throw std::invalid_argument("spill continuous coordinates");
             lo[i]=static_cast<std::int64_t>(std::floor(l));
@@ -74,7 +143,7 @@ class SpillContinuousTrace {
             upper[i]=std::max(a[i],b[i])+pad_/16;
         }
         unresolved_=SpillTraceState::Inconclusive;
-        if(level_.may_cross_admitted(lower,upper)){
+        if((!anchor_||cursor_>=exterior_begin_)&&level_.may_cross_admitted(lower,upper)){
             unresolved_=SpillTraceState::ComponentOverlap;return {ScoutEncounter::Ambiguous,0};
         }
         if(dom_.may_intersect_other(lower,upper,0)){
@@ -89,6 +158,12 @@ class SpillContinuousTrace {
             for(std::size_t i=0;i<3;++i)
                 if(upper[i]*16<double(p[i])||lower[i]*16>=double(p[i]+e))overlap=false;
             if(!overlap)continue;
+            if(anchor_){
+                const auto src=global_lo(*anchor_);const auto size=edge(*anchor_);
+                bool at_source=true;
+                for(int i=0;i<3;++i)if(p[i]+e<=src[i]||p[i]>=src[i]+size)at_source=false;
+                if(at_source){unknown=true;continue;}
+            }
             if(!d.available||d.revision!=epoch_.revision||d.generation!=epoch_.generation){unknown=true;continue;}
             if(possible&&possible!=d.id)multiple=true;
             possible=d.id;
@@ -104,11 +179,24 @@ class SpillContinuousTrace {
         }
         return {ScoutEncounter::Ambiguous,0};
     }
-    SpillTraceResult stop(SpillTraceState s){return result_={s,0,cursor_,false,false};}
+    SpillTraceResult stop(SpillTraceState s){return result_={s,0,cursor_,false,false,{}};}
     SpillTraceResult seal(SpillTraceState s,std::uint64_t sink=0){
         if(!deps_.seal())return stop(SpillTraceState::Unknown);
-        candidate_={s,sink,cursor_,false,false};verifying_=true;
+        candidate_={s,sink,cursor_,false,false,{}};
+        if(anchor_&&s==SpillTraceState::SinkCandidate)candidate_.connectivity_upper_ticks=route_upper_;
+        verifying_=true;
         return result_;
+    }
+    void validate_inputs(){
+        if(!version_||!material_||!epoch_.generation||!epoch_.declarations||!valid(epoch_)||
+           points_.size()<2||points_.size()>4096||sinks_.size()>256||!std::isfinite(clearance_)||clearance_<0||clearance_>1)
+            throw std::invalid_argument("spill continuous trace identity");
+        for(std::size_t i=1;i<points_.size();++i)
+            (void)envelope(points_[i-1],points_[i],epoch_.revision,i-1>=exterior_begin_?clearance_:0);
+        for(const auto& d:sinks_)if(d.authorized&&d.material==material_){
+            if(!d.id)throw std::invalid_argument("spill sink identity");
+            (void)global_lo(d.cell);
+        }
     }
 public:
     // Snapshot serial must change whenever the external declaration set
@@ -116,12 +204,10 @@ public:
     // supplies live identity before/after each cooperative operation.
     SpillContinuousTrace(const SpillLevel& level,DomainPublication& dom,const BoundaryTile& tile,
         SpillTraceEpoch epoch,std::uint64_t material,std::vector<ScoutSinkDeclaration> sinks,
-        std::vector<SpillPosition> points,bool rest=false):
+        std::vector<SpillPosition> points,bool rest=false,double clearance=0):
         level_(level),dom_(dom),version_(dom.version()),material_(material),epoch_(epoch),
-        sinks_(std::move(sinks)),points_(std::move(points)),rest_(rest),deps_(epoch.revision){
-        if(!version_||!material_||!epoch_.generation||!epoch_.declarations||!valid(epoch_)||
-           points_.size()<2||points_.size()>4096||sinks_.size()>256)
-            throw std::invalid_argument("spill continuous trace identity");
+        sinks_(std::move(sinks)),points_(std::move(points)),rest_(rest),anchor_(),exterior_begin_(0),clearance_(clearance),route_upper_(level.ceiling()),deps_(epoch.revision){
+        validate_inputs();
         const auto* tiles=level_.boundary()->result();
         if(tile.kind!=BoundaryKind::FreeExterior||tile.inside[1]+1>level_.ceiling()||
             std::find(tiles->begin(),tiles->end(),tile)==tiles->end())
@@ -130,13 +216,32 @@ public:
         for(std::size_t i=0;i<3;++i)
             if(points_[0][i]!=(double(outside[i])+0.5)/16)
                 throw std::invalid_argument("spill continuous trace origin");
-        for(std::size_t i=1;i<points_.size();++i)
-            (void)envelope(points_[i-1],points_[i],epoch_.revision);
-        for(const auto& d:sinks_)if(d.authorized&&d.material==material_){
-            if(!d.id)throw std::invalid_argument("spill sink identity");
-            (void)global_lo(d.cell);
-        }
+
     }
+    SpillContinuousTrace(const SpillLevel& level,DomainPublication& dom,const DemandDiscovery& discovery,
+        const TickPoint& target,SpillTraceEpoch epoch,std::uint64_t material,std::vector<ScoutSinkDeclaration> sinks):
+        SpillContinuousTrace(level,dom,SpillComponentPath(level,discovery,target,epoch.revision,epoch.generation),epoch,material,std::move(sinks),4096,0){}
+    // The seed→mouth path is a separately derived geometric witness; the
+    // submitted exterior line is independently proven, not rounded or
+    // asserted to be the actual Godot collision sweep.
+    static std::unique_ptr<SpillContinuousTrace> linked(const SpillLevel& level,DomainPublication& dom,
+        const DemandDiscovery& discovery,const BoundaryTile& tile,SpillTraceEpoch epoch,
+        std::uint64_t material,std::vector<ScoutSinkDeclaration> sinks,const std::vector<SpillPosition>& trace,double clearance=0){
+        SpillComponentPath path(level,discovery,tile.inside,epoch.revision,epoch.generation);
+        const auto exterior=path.points().size(); // first exterior endpoint index
+        path.append_exterior(level,tile,trace);
+        return std::unique_ptr<SpillContinuousTrace>(new SpillContinuousTrace(level,dom,path,epoch,material,std::move(sinks),exterior,clearance));
+    }
+private:
+    SpillContinuousTrace(const SpillLevel& level,DomainPublication& dom,const SpillComponentPath& route,
+        SpillTraceEpoch epoch,std::uint64_t material,std::vector<ScoutSinkDeclaration> sinks,std::size_t exterior_begin,double clearance):
+        level_(level),dom_(dom),version_(dom.version()),material_(material),epoch_(epoch),
+        sinks_(std::move(sinks)),points_(route.points()),rest_(false),anchor_(route.anchor()),exterior_begin_(exterior_begin),clearance_(clearance),route_upper_(level.ceiling()),deps_(epoch.revision){
+        validate_inputs();
+        if(route.revision()!=epoch_.revision||route.ceiling()!=level_.ceiling())
+            throw std::invalid_argument("spill component epoch");
+    }
+public:
     template<class Provider,class Current>
     SpillTraceResult advance(Provider&& provider,Current&& current,std::size_t budget){
         if(result_.state==SpillTraceState::Stale||!valid(current()))return stop(SpillTraceState::Stale);
@@ -154,12 +259,16 @@ public:
             return result_;
         }
         if(!arbitration_){
-            if(!proof_)proof_.emplace(envelope(points_[cursor_],points_[cursor_+1],epoch_.revision));
+            if(!proof_)proof_.emplace(envelope(points_[cursor_],points_[cursor_+1],epoch_.revision,cursor_>=exterior_begin_?clearance_:0));
             auto recording=deps_.recording(get);
             const auto s=proof_->advance(recording,epoch_.revision,budget);
             if(!valid(current()))return stop(SpillTraceState::Stale);
             if(s==PathState::Pending)return result_;
             if(s!=PathState::Free)return stop(s==PathState::Unknown?SpillTraceState::Unknown:SpillTraceState::Inconclusive);
+            // The completed source ceiling remains part of every bound.
+            // Whole-segment maximum is conservative even if the observed sink
+            // is encountered before the final endpoint.
+            route_upper_=std::max(route_upper_,static_cast<std::int64_t>(std::ceil(16*std::max(points_[cursor_][1],points_[cursor_+1][1]))));
             proof_.reset();arbitration_.emplace(1.0,epoch_.revision,epoch_.generation);return result_;
         }
         const auto state=arbitration_->advance([&](double lo,double hi){return probe(lo,hi);},

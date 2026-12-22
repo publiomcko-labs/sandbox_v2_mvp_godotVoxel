@@ -8,6 +8,7 @@ enum class SpillLevelState { Pending, Ready, Inconclusive, Stale };
 class SpillLevel {
     std::optional<BoundaryScan> boundary_;
     std::vector<CellKey> source_cells_;
+    const DemandDiscovery* discovery_=nullptr;
     std::optional<MouthScan> mouths_;
     std::uint64_t revision_,generation_;
     std::int64_t ceiling_=0;
@@ -21,6 +22,7 @@ public:
             state_=SpillLevelState::Inconclusive;return;
         }
         source_cells_=cells;
+        discovery_=probe.observation_discovery(revision,available);
         boundary_.emplace(std::move(cells),envelope,revision);
     }
     template<class Provider>
@@ -80,6 +82,9 @@ public:
     }
     bool matches(std::uint64_t revision,std::uint64_t generation)const{
         return state_==SpillLevelState::Ready&&revision==revision_&&generation==generation_;
+    }
+    bool authenticates(const DemandDiscovery& discovery,std::uint64_t revision,std::uint64_t generation)const{
+        return matches(revision,generation)&&discovery_==&discovery;
     }
     std::int64_t ceiling()const{return ceiling_;}
     const BoundaryScan* boundary()const{return state_==SpillLevelState::Ready?&*boundary_:nullptr;}

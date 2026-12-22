@@ -8,6 +8,8 @@ var steps := 0
 var waiting_dom := false
 var trace := PackedVector3Array()
 var accepted_trace := PackedVector3Array()
+var linear_proposal := PackedVector3Array()
+var linear_closed := false
 
 func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
@@ -17,11 +19,16 @@ func begin(host: Node, spec: Dictionary) -> void:
     body.setup(runtime.terrain, request.start, request.velocity)
     trace.append(request.start)
     accepted_trace.append(request.start)
+    if request.get("unpublished_spill", false):
+        linear_proposal.append(request.start)
 
 func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
+    if request.get("unpublished_spill", false):
+        result["linear_proposal"] = linear_proposal
+        result["linear_closed"] = linear_closed
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
         body.queue_free()
@@ -118,6 +125,11 @@ func _physics_process(_delta: float) -> void:
                     status = "UNKNOWN"
             elif steps >= 20000 or segment.distance >= 400.0 or Time.get_ticks_msec() > int(request.deadline):
                 status = "LIMIT"
+        if request.get("unpublished_spill", false) and not linear_closed:
+            if status != "UNKNOWN" and segment.get("line_proposal",false) and linear_proposal.size() < 4096 and linear_proposal[linear_proposal.size()-1] == segment.from:
+                linear_proposal.append(segment.to)
+            else:
+                linear_closed = true
         if status in ["","LIMIT","SPILL_REST_CANDIDATE"]:
             accepted_trace.append(segment.to)
         runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)

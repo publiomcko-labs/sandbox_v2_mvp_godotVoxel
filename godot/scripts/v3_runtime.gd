@@ -857,7 +857,7 @@ func _process(_delta: float) -> void:
     var prior_ops := _hybrid_pending_ops
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
-    e9_active = e9_active or prior_ops > 0 or orphan_spill
+    e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle()
     _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -932,6 +932,9 @@ func _process(_delta: float) -> void:
                     _c_session_ops += _c_charge(_e9_timed_advance(5, _geo7_session_budgeted_worker, 32))
     if _recovery_phase == 0 and _geo7_retained_needs_work():
         _c_lease_ops += _c_charge(_e9_timed_advance(6, _geo7_retained_worker, 256))
+    if not spill_assessment.idle():
+        _c_session_ops += _c_charge(_e9_timed_advance(5,spill_assessment.work,256))
+    spill_assessment.discard_orphan()
     _c_cursor = (_c_cursor + 1) % 4
     var frame_charged := 4096 - _geometry_frame_budget.remaining_ops()
     _c_peak_charged = maxi(_c_peak_charged, frame_charged)
@@ -1057,6 +1060,7 @@ func request_close() -> void:
     if not running or closing:
         return
     hybrid_cancel_observation()
+    spill_assessment.cancel()
     closing = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     player.set_process(false)
@@ -1103,6 +1107,14 @@ func _save_async() -> void:
     if not closing:
         _set_status("V3_FLUSH_PASS: stores flushed; close window for clean checkpoint")
         return
+    var spill_cleanup_deadline := Time.get_ticks_msec() + 60000
+    while not spill_assessment.idle():
+        if Time.get_ticks_msec() >= spill_cleanup_deadline:
+            _save_failure("spill evidence cleanup timeout")
+            return
+        spill_assessment.work(256,800)
+        await get_tree().process_frame
+    spill_assessment.take()
     if _scout_publication_enabled:
         geo7_cancel_dom_request()
         var cleanup_deadline := Time.get_ticks_msec() + 60000
@@ -1201,6 +1213,7 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
 # H3 isolated observational entry point. Historical Scout remains default.
 var _hybrid_job: Node
 var _hybrid_last := {"status":"IDLE","authorized":false,"certified":false}
+var spill_assessment := preload("res://scripts/hydraulics/spill_assessment_driver.gd").new()
 
 func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or not _scout_publication_live or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or not _geo7_owner_ready(source) or is_instance_valid(_hybrid_job):
@@ -1246,6 +1259,8 @@ func hybrid_take_observation() -> Dictionary:
 
 func hybrid_cancel_observation() -> void:
     if is_instance_valid(_hybrid_job):
+        if spill_assessment._cursor_id == int(_hybrid_job.request.get("spill_cursor_id",0)) and spill_assessment._cursor_id != 0:
+            spill_assessment.cancel()
         if _hybrid_job.waiting_dom:
             geo7_cancel_dom_request()
         _hybrid_job.finish("CANCELLED")
@@ -1270,7 +1285,7 @@ var _hybrid_spill_admission_reason := "IDLE"
 
 func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float, cursor_id: int) -> bool:
     _hybrid_spill_admission_reason = "RUNTIME_BUSY_OR_DISABLED"
-    if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
+    if spill_assessment._phase != "IDLE" or OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
         return false
     _hybrid_spill_admission_reason = "INVALID_PARAMETERS"
     if not is_instance_valid(observer) or not is_finite(gravity) or not is_finite(drag) or not is_finite(speed) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or speed < 0.0 or speed > 100.0:
@@ -1300,6 +1315,6 @@ func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: flo
     direction[int(tile["axis"])] = float(tile["direction"])
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
-    _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"spill_cursor_id":cursor_id,"spill_observation_id":observation_id,"tile":tile})
+    _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"spill_cursor_id":cursor_id,"spill_observation_id":observation_id,"tile":tile,"tile_index":index})
     _hybrid_spill_admission_reason = "SUBMITTED"
     return true

@@ -9,13 +9,19 @@ namespace godot {
 class DomainSnapshotProbe : public RefCounted {
     GDCLASS(DomainSnapshotProbe, RefCounted)
     std::shared_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
-    std::unique_ptr<sandbox::clean_hydraulics::SpillLevel> spill_level_;
+    std::shared_ptr<sandbox::clean_hydraulics::SpillLevel> spill_level_;
+    sandbox::clean_hydraulics::TickPoint spill_seed_{};
     bool draining_ = false;
     bool adaptive_ = false;
 protected:
     static void _bind_methods();
 public:
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> publication_probe() const { return adaptive_ ? nullptr : session_; }
+    std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> spill_level_snapshot() const { return !draining_ ? spill_level_ : nullptr; }
+    std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> spill_probe_snapshot() const { return spill_level_&&!draining_ ? session_ : nullptr; }
+    sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
+    bool spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation) const;
+    bool raise_spill_level(int64_t ceiling,int64_t revision,int64_t generation);
     Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false, bool witness=false);
     Dictionary step_adaptive(Vector3i allowed_lo, Vector3i allowed_hi, int64_t revision, bool available, int64_t budget, int64_t time_us);
     Dictionary step_spill_level(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,bool available,int64_t budget);

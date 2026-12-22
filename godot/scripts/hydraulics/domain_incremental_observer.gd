@@ -254,3 +254,19 @@ func spill_chain(target: Vector3i) -> Dictionary:
     result["generation"] = _generation
     result["authorized"] = false
     return result
+
+# Advance the same retained discovery, never reset the source to a new seed.
+# Active evidence leases must drain before the native level can be replaced.
+func raise_spill_level(next_ceiling: int) -> bool:
+    if spill_capture_status() != "CURRENT" or _spill_serial == 9223372036854775807:
+        return false
+    if not _native.raise_spill_level(next_ceiling, _revision, _generation):
+        return false
+    _spill_serial += 1
+    _spill_level_ready = false
+    return true
+
+func spill_component_may_overlap(lo: Vector3i, hi: Vector3i) -> bool:
+    if not spill_observation_valid(_revision, _generation):
+        return true
+    return _native.spill_component_may_overlap(lo, hi, _revision, _generation)

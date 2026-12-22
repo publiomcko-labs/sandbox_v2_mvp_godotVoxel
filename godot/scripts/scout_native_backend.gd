@@ -24,6 +24,7 @@ func setup(world_terrain: Node3D, start: Vector3, initial_velocity: Vector3) -> 
 func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     var from := terrain.to_local(global_position)
     motion_velocity.y -= gravity * dt
+    var intended := terrain.to_local(global_position + motion_velocity * dt)
     var hit := move_and_collide(motion_velocity * dt, false, 0.001)
     var supported := false
     var normal := Vector3.ZERO
@@ -55,6 +56,10 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     distance += from.distance_to(to)
     simulated_time += dt
     return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
+        # A no-contact displacement is only a continuous line proposal; the
+        # native SDF envelope must independently prove it. Recovery/contact
+        # are never certified from endpoint samples.
+        "line_proposal":hit == null and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
         "hit":hit != null,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
         "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
 
