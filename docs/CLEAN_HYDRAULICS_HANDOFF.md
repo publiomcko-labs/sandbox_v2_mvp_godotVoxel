@@ -1,3 +1,7 @@
+# H2 grouped coverage/edit/drain focal (2026-12-22)
+
+b4f59cdc/b35db89f and subsequent commits: bounded swept SDF availability before every motion step; stale token negative; real accepted brush edit after contained observation must invalidate old motion token and DOM result; retire leases before combined budget verdict, require zero indexed roots. Existing native publication already revalidates recorded roots through capture_scout_root and generation callback; observer compares full captured bytes. No independent duplicate mechanism. Collider freshness remains UNPROVEN: repository lacks local custom engine extension_api.json and no authenticated collider revision/coverage API was identified. Do not treat SDF availability or sparse contact agreement as mesh certification; no resume/authority after edit, H3 blocked until engine contract resolved. Run one contained focal -ReuseNative; no C++ changes. New gates unexecuted. Legacy VerifyEvidence is historical recovery only. Edit wall time charged conservatively; may exceed budget and needs causal diagnosis if so.
+
 # H2 runner recovery PASS (2026-12-22)
 
 Owner confirmed RECOVERED_LOG_GATES PASS=True original_exit=owner_reported_0 for hybrid_receiver_20261222_095836_106. Preserve original runner FAIL and recovered log verdict; no simulation rerun. Contained geometry and scoped shared budget PASS. Next work: collider coverage/freshness and geometric dependency revalidation, then full drain accounting. H3 remains blocked. Evidence owner-reported, not independently authenticated.
