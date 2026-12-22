@@ -22,7 +22,7 @@ class SpillIndependentBasin {
     std::int64_t capacity_ml_=0;
 
     bool live(const SpillTraceEpoch& now)const {
-        return now==epoch_&&epoch_.available&&epoch_.revision!=0&&epoch_.generation!=0;
+        return now==epoch_&&epoch_.available&&epoch_.generation!=0;
     }
 public:
     SpillIndependentBasin(const Sdf16Capture& capture,TickPoint seed,
