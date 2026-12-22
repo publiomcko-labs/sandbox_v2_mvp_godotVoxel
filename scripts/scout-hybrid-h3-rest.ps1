@@ -20,9 +20,9 @@ $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
 $p = Start-Process -FilePath $godot -ArgumentList @('--rendering-method','gl_compatibility','--path','godot','--script','res://tests/test_scout_hybrid_h3_rest.gd') -WorkingDirectory $PWD.Path -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
 if (-not $p.WaitForExit(300000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
-Get-Content $log | Where-Object { $_ -match 'P_TRAJECTORY|CLOSE|SAVE' }
+Get-Content $log | Where-Object { $_ -match 'P_TRAJECTORY|H3_DOM_|CLOSE|SAVE' }
 $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'P_TRAJECTORY_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
-foreach ($case in @('A1','A2','B1','FIRST_READY','P2','REST_CANDIDATE','P4','P5','H3_CONSUME','VISUAL_TRACE')) {
+foreach ($case in @('A1','A2','B1','FIRST_READY','P2','REST_CANDIDATE','P4','SOURCE_DOMAIN_VALID','P5','H3_CONSUME','VISUAL_TRACE')) {
     $ok = $ok -and (Select-String -Path $log -SimpleMatch "P_TRAJECTORY $case PASS" -Quiet)
 }
 $verdict = if ($ok) { 'P_TRAJECTORY_MATRIX PASS candidate' } else { "P_TRAJECTORY_MATRIX FAIL exit=$run" }
