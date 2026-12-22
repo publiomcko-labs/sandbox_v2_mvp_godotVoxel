@@ -1,6 +1,6 @@
 #pragma once
 #include <godot_cpp/classes/ref_counted.hpp>
-#include "clean_hydraulics/incremental_probe.hpp"
+#include "clean_hydraulics/spill_level.hpp"
 #include <memory>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -9,6 +9,7 @@ namespace godot {
 class DomainSnapshotProbe : public RefCounted {
     GDCLASS(DomainSnapshotProbe, RefCounted)
     std::shared_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
+    std::unique_ptr<sandbox::clean_hydraulics::SpillLevel> spill_level_;
     bool draining_ = false;
     bool adaptive_ = false;
 protected:
@@ -17,6 +18,7 @@ public:
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> publication_probe() const { return adaptive_ ? nullptr : session_; }
     Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false);
     Dictionary step_adaptive(Vector3i allowed_lo, Vector3i allowed_hi, int64_t revision, bool available, int64_t budget, int64_t time_us);
+    Dictionary step_spill_level(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,bool available,int64_t budget);
     bool begin_growth(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision);
     Dictionary step_growth(int64_t revision,bool available,int64_t budget,int64_t time_us);
     Dictionary step_session(int64_t revision, bool available, int64_t budget, int64_t time_us);
