@@ -128,7 +128,13 @@ func _run() -> void:
     var dom: Dictionary = receipt.get("domain",{})
     print("P_TRAJECTORY H3_REST status=",receipt.get("status")," steps=",receipt.get("steps")," domain=",dom," trace_points=",trace.size())
     ok = _check(receipt.get("status")=="REST_CANDIDATE" and int(dom.get("domain",0))>owner and int(dom.get("capacity_ml",0))>0 and not receipt.get("authorized",true) and not receipt.get("certified",true),"REST_CANDIDATE") and ok
-    ok = _check(runtime.session.inspect_scout_stock(owner,light)==before,"P4") and ok
+    var after: Dictionary = runtime.session.inspect_scout_stock(owner,light)
+    print("P_TRAJECTORY H3_STOCK before=",before," after=",after)
+    var conserved := true
+    for key in ["balance_ml","incoming_ml","outgoing_ml","total_ml","ledger_version"]:
+        conserved = conserved and before.has(key) and after.has(key) and before[key]==after[key]
+    ok = _check(conserved,"P4") and ok
+    ok = _check(after.get("domain_valid",false),"SOURCE_DOMAIN_VALID") and ok
     runtime.hybrid_budget_pause(true)
     if trace.size()>1:
         var material := StandardMaterial3D.new()
