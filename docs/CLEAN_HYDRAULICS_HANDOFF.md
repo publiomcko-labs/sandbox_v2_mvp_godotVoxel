@@ -1,3 +1,17 @@
+# CURRENT — DOM8C causal correction gate (2026-12-22)
+
+HEAD inspected: bad588ba198fc400937262e43d7ee51d550d6814.
+Do not advance the bridge or LINKS until the following causal focal is resolved.
+
+## Findings and next executable scope
+- Completed fixed-ceiling DemandDiscovery absorbs reachable FREE cells below the ceiling. BoundaryScan FreeExterior is adjacency only; the lateral/downward candidate filter can therefore miss actual drainage inside the admitted component. Upward candidates alone do not resolve this.
+- Reuse DemandDiscovery progressive levels, observation_cells, explicit ScoutSinkDeclaration, DomainPublication ownership and existing path proofs. First establish a deterministic connected-component destination focal: source seed, low drain, higher saddle, alternate route, connected storage without drain, unknown/mixed and envelope exhaustion. A reachable explicit drain can support an observational upper bound at the completed ceiling only after authenticated geometry and destination checks. No absence-derived lower bound.
+- Distinguish source seed/independent source membership from the entire admitted component. Do not use the entire component as the exclusion mask for a route to a destination inside it. Preserve chronological destination ambiguity rejection. Inspect existing discovery predecessor/path APIs before adding any new search; if no witness exists, justify the minimal extension.
+- Physical Scout traces are continuous and can contain contact. ExteriorRoute requires exact integer tick waypoints and independently FREE segments. Do not round and certify the original trace. A separately proved discrete witness is a different route; preserve that distinction.
+- Recent bridge commits f896a235 through bad588ba are experimental and uncompiled. Audit exact capture identity, native growth guards, candidate cursor lifetime/ownership, cancellation, and actual Godot APIs before integrated testing. Do not claim automatic hydraulic certification.
+- Existing native source, destination, route and async candidate focals were reported PASS by owner; raw receipts not independently authenticated. Preserve those scoped results.
+- Next deliverable: deterministic causal focal and minimal correction proposal, then affected tests. No optimization, publication, transfer or LINKS.
+
 # DOM8C.3 — Scout integration boundary
 
 Owner reports candidate positive/negative and async polling focal PASS (a944bffe, d6cdd51e); raw receipts not supplied. Hybrid job d7aceccd and runtime 066d7f3a add opt-in spill observation, accepted trace, rest without DOM creation; not yet executed in Godot. Integration blocker: hybrid_submit_observation requires a published source owner, whereas progressive DOM8 observation is deliberately unsealed/unpublished. Do not fabricate owner or relax existing ownership gate. Next inspect source snapshot/lease and chronological destination arbitration APIs; implement explicit observational lease contract or use existing published-source focal only, with no claim of prepublication integration. Preserve generation/revision, cancellation/drain, no LINKS or stock changes. Poll limit 20000 is not wall time; cancel producer on exhaustion. Route rounding must be independently proven, endpoint-only destination is not chronological arbitration. Real focal and continuous SDF integrated search remain pending.
