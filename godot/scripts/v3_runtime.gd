@@ -756,6 +756,9 @@ func hybrid_budget_enable() -> void:
     _hybrid_measure = true
     _hybrid_samples.clear()
 
+func hybrid_budget_pause(paused: bool) -> void:
+    _hybrid_measure = not paused
+
 func hybrid_physics_can_step() -> bool:
     return _hybrid_pending_us < 1600 and _hybrid_pending_ops < 4096
 
