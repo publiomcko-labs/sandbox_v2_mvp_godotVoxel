@@ -165,6 +165,9 @@ func _run() -> void:
         await physics_frame
     generation = runtime.geo7_observation_generation()
     var rest_segment: Dictionary = {}
+    var coverage_count := 0
+    var stale_coverage: Dictionary = body.inspect_motion_coverage(runtime, dt, 9.81, revision + 1, generation)
+    ok = _check(stale_coverage.status == "STALE" and not stale_coverage.certified, "STALE_COVERAGE") and ok
     for i in range(2400 if rest_case else 600):
         if i % 4 == 0:
             if i > 0:
@@ -174,6 +177,12 @@ func _run() -> void:
         while not runtime.hybrid_physics_can_step():
             await physics_frame
         var start := Time.get_ticks_usec()
+        var coverage: Dictionary = body.inspect_motion_coverage(runtime, dt, 9.81, revision, generation)
+        if coverage.status != "DATA_AVAILABLE" or coverage.certified:
+            runtime.hybrid_charge_physics(Time.get_ticks_usec() - start)
+            unknown = true
+            break
+        coverage_count += 1
         var segment: Dictionary = body.advance(dt, 9.81, 4.0 if rest_case else 0.0)
         var p: Vector3 = segment.to
         if trace.is_empty():
@@ -220,6 +229,7 @@ func _run() -> void:
             break
         if p.y < 16.0 or p.x > (7.0 if rest_case else 4.0):
             break
+    ok = _check(coverage_count == count and count > 0 and not unknown, "MOTION_COVERAGE") and ok
     physics_batches.append(batch_us)
     physics_batches.sort()
     var batch_p99: int = physics_batches[mini(physics_batches.size() - 1, ceili(physics_batches.size() * 0.99) - 1)]
@@ -250,6 +260,19 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    # Retire both domain leases before the final budget verdict.
+    var cancel_start := Time.get_ticks_usec()
+    runtime.geo7_cancel_dom_request()
+    runtime.hybrid_charge_physics(Time.get_ticks_usec() - cancel_start)
+    deadline = Time.get_ticks_msec() + 30000
+    var drained := false
+    while Time.get_ticks_msec() < deadline:
+        await process_frame
+        var drain_diag: Dictionary = runtime.geo7_observer_diagnostics()
+        if drain_diag.dom_idle and drain_diag.indexed_roots == 0:
+            drained = true
+            break
+    ok = _check(drained, "DEPENDENCY_DRAIN") and ok
     await process_frame
     await process_frame
     var diag: Dictionary = runtime.geo7_observer_diagnostics()
@@ -291,6 +314,5 @@ func _run() -> void:
     ok = _check(trace.size() > 1, "VISUAL_TRACE") and ok
     trail.queue_free()
     body.queue_free()
-    runtime.geo7_cancel_dom_request()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
     runtime.request_close()
