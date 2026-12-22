@@ -1,3 +1,21 @@
+# CURRENT — DOM8C independent-basin Core candidate (2026-12-22; NOT YET TESTED)
+
+## Online implementation, scope and evidence
+On branch `exp/v3-clean-hydraulics`, following the retained candidate `7216fe6d`, added `native/src/clean_hydraulics/spill_independent_basin.hpp` (commit `f75f18eb`), `tests/clean_hydraulics/test_dom8_spill_independent_basin.cpp` (commit `af414b74`), and the isolated `scripts/dom8c-independent-basin.ps1` MSVC focal (commit `dd03ab77`). **Online implementation only: no GCC/MSVC compile or run, no Native DLL or custom Godot test, and no functional PASS is claimed.** Historical approved Core/real receipts remain valid under their original revisions; no previous campaigns were rerun or superseded.
+
+The new `SpillIndependentBasin` runs an *independent* immutable GEO SDF16 `IncrementalProbe` with the existing `SolidShellProof` and exact retained capacity. It cooperatively exports retained read roots/leaves and re-reads every dependency through the caller's current GEO provider; contradictory fields, incomplete shell, zero capacity, changed revision/generation or unavailable feed fail closed. `spill_local_source_member` reports positive **bounded local basin intersection** only where independent FREE basin membership and the established source's admitted connectivity both hold at the same epoch. It does not establish an authoritative entire reservoir/source identity or dispose of mass.
+
+`spill_natural_before_destination` orders independently positive, *nominated* natural basin witnesses along a piecewise proposal; a potentially overlapping earlier segment reports `PossibleIntermediateStorage` and must prevent treating a later declared drain as the first actual encounter. Broad-phase overlaps are conservative, not certified contacts. No witnessed overlap reports **Unknown**, NEVER negative clearance; the set of natural basins has not been proven complete and this helper is **not yet wired into the real continuous producer or chronological native sink gate**. This is progress toward blocks A/B, not closure. The exact collision mesh build/install provenance, swept contacts/recovery (block C), authoritative source identity and complete along-route natural-storage exclusion remain outstanding. No publication, stock, default Scout, DOM8D, phase 6, LINKS or optimization changes.
+
+## Single new local Core-only focal
+Synchronize this branch by the existing explicit fetch/fast-forward procedure and run in MSVC Developer PowerShell:
+```powershell
+.\\scripts\\dom8c-independent-basin.ps1
+```
+This compiles **only** the new focal with `/W4 /WX` and saves source, executable/hash, build, run and verdict receipts under `worlds/scout_certifications/`. Expected marker, not yet observed: `DOM8C INDEPENDENT BASIN CORE FULL PASS (1/1)`. On failure correct only the focal or new helper; do not repeat earlier 8/8, 17/17 or 20/20 campaigns. Next implementation must couple independent-basin evidence and chronological candidate blocking to the actual retained Scout assessment producer, and separately inspect the exact locally installed custom Voxel Tools source/diff and collider build/install epoch before any full DOM8C closure claim.
+
+---
+
 # CURRENT — DOM8C residual candidate: owner functional PASS (2026-12-22)
 
 ## Result and retained evidence
