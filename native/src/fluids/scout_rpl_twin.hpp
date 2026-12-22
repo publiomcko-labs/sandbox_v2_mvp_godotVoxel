@@ -53,6 +53,8 @@ struct Twin {
     // Test aid (twin B only): terminal basins (receivers with no outgoing link) get a virtual
     // weir mouth at their full level that drains into one unbounded Sink.
     bool terminal_sink = false;
+    bool include_fixed = false;  // substitute mode: fixed-head lakes become graph sources
+    std::vector<std::string> fixed_ids;
     bool inject_all = false;  // substitute mode: inject RPL parcel arrivals into EVERY basin
     std::map<std::string, Litres> go;  // graph-only litres per basin (graph total - RPL litres), kept across rebuilds
     std::map<std::string, Litres> carry_inflight;  // in-flight litres landed at the receiver on rebuild
@@ -105,12 +107,36 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 in.id = id;
                 for (const auto& cp : b.geometry.capacity) in.capacity.push_back({cp.head_m, cp.litres});
                 in.bottom_y_m = 0;
-                in.top_area_m2 = 10.0;
+                in.top_area_m2 = 10.0;  // fallback; refined below from the last certified segment
+                if (in.capacity.size() >= 2) {
+                    const auto& a = in.capacity[in.capacity.size() - 2];
+                    const auto& z = in.capacity.back();
+                    if (z.head_m > a.head_m + 1e-6 && z.litres > a.litres)
+                        in.top_area_m2 = std::max(1.0, static_cast<double>(z.litres - a.litres) / 1000.0 /
+                                                           (z.head_m - a.head_m));
+                }
                 in.litres = std::min<Litres>(res.litres, in.capacity.back().litres);
                 in.excess = 0;
                 in.contains = make_domain_test(b.geometry, res.head());
                 basins.push_back(std::move(in));
                 tw.basin_ids.push_back(id);
+            }
+            tw.fixed_ids.clear();
+            if (tw.include_fixed) {
+                for (const auto& [oid, o] : core.openings()) {
+                    const auto& src = o.geometry.source;
+                    if (std::find(tw.fixed_ids.begin(), tw.fixed_ids.end(), src) != tw.fixed_ids.end()) continue;
+                    const auto& res = core.reservoir(src);
+                    if (res.kind != sandbox::rpl::ReservoirKind::FixedHead) continue;
+                    RplBasinIn in;
+                    in.id = src;
+                    in.capacity = {{0.0, 0}, {1.0, 1}};
+                    in.bottom_y_m = 0;
+                    in.fixed = true;
+                    in.fixed_y_m = res.boundary_head_m;
+                    basins.push_back(std::move(in));
+                    tw.fixed_ids.push_back(src);
+                }
             }
             std::vector<RplOpeningIn> openings;
             for (const auto& [oid, o] : core.openings()) {
@@ -365,7 +391,7 @@ struct SubstituteStats {
     std::uint64_t ticks = 0;
     std::size_t managed = 0, unmanaged = 0;
     Litres debit_req = 0, debit_ok = 0, credit_req = 0, credit_ok = 0, flushed_credit = 0;
-    Litres inbox_litres = 0, go_debit = 0;
+    Litres inbox_litres = 0, go_debit = 0, fixed_draw = 0;
     double go_total = 0;
     double lost_litres = 0, mismatch_max_l = 0, mismatch_sum_l = 0;
     std::string error;
@@ -375,6 +401,7 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
                                   sandbox::fluids::SdfAuthority& authority, std::uint64_t revision,
                                   SubstituteStats& st) {
     tw.inject_all = true;
+    tw.include_fixed = true;
     const TwinReport r = twin_step(tw, sim, authority, revision);
     ++st.ticks;
     if (!r.ok) {
@@ -404,14 +431,18 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
         sy = {l.debited, l.delivered};
         if (dd > 0) {
             const auto& g = oit->second.geometry;
-            Litres& go = tw.go[g.source];
-            const Litres from_go = std::min(dd, go);  // graph-only litres leave first
-            go -= from_go;
-            const Litres need = dd - from_go;
-            st.debit_req += need;
-            const Litres got = need > 0 ? sim.scout_debit(g.source, need, g.sill_m) : 0;
-            st.debit_ok += got;
-            st.go_debit += from_go;
+            if (sim.core().reservoir(g.source).kind == sandbox::rpl::ReservoirKind::FixedHead) {
+                st.fixed_draw += sim.scout_debit_fixed(g.source, dd);
+            } else {
+                Litres& go = tw.go[g.source];
+                const Litres from_go = std::min(dd, go);  // graph-only litres leave first
+                go -= from_go;
+                const Litres need = dd - from_go;
+                st.debit_req += need;
+                const Litres got = need > 0 ? sim.scout_debit(g.source, need, g.sill_m) : 0;
+                st.debit_ok += got;
+                st.go_debit += from_go;
+            }
         }
         if (dv > 0 && !l.sink) {
             st.credit_req += dv;

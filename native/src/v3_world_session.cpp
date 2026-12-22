@@ -1376,6 +1376,7 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
     auto& tw=twins_a()[this];
     tw.with_paths=true;
     const auto rep=sandbox::scout::twin_step(tw,*state_->rpl,probe,rev);
+    tw.with_paths=false;
     d["ok"]=rep.ok;
     d["error"]=String::utf8(rep.error.c_str());
     d["sim_s"]=rep.sim_s;
@@ -1417,6 +1418,7 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         e["credit_req"]=static_cast<int64_t>(st.credit_req);
         e["credit_ok"]=static_cast<int64_t>(st.credit_ok);
         e["flushed_credit"]=static_cast<int64_t>(st.flushed_credit);
+        e["fixed_draw"]=static_cast<int64_t>(st.fixed_draw);
         e["inbox_litres"]=static_cast<int64_t>(st.inbox_litres);
         e["go_debit"]=static_cast<int64_t>(st.go_debit);
         e["go_total"]=st.go_total;

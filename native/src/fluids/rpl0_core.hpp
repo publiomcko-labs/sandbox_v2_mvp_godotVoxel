@@ -811,6 +811,16 @@ public:
         wake_downstream(r.id);
         return taken;
     }
+    // A fixed-head reservoir never depletes; the litres that leave to a link are external
+    // injection, exactly like a parcel birth at that opening.
+    Litres scout_debit_fixed(const Id& reservoir_id,Litres n){
+        if(n<=0)return 0;
+        auto it=reservoirs_.find(reservoir_id);
+        if(it==reservoirs_.end()||it->second.kind!=ReservoirKind::FixedHead)return 0;
+        auto& l=ledger_.at(it->second.material);
+        l.injected=add_exact(l.injected,n);
+        return n;
+    }
     Litres scout_credit(const Id& reservoir_id,Litres n){
         if(n<=0)return 0;
         auto it=reservoirs_.find(reservoir_id);

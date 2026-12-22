@@ -518,6 +518,52 @@ int main() {
         CHECK(g.basin("A").litres == 4000 && g.basin("A").excess == 3000);
         CHECK(g.audit().exact());
     }
+    // 16. Fixed-head source (lake): constant surface, unlimited, drawn litres are external
+    // injection. Lake -> pit -> sink reaches the analytic steady state with an exact ledger.
+    {
+        World w;
+        GraphParams gp;
+        gp.channel_cap_enabled = false;
+        Graph g(view(w), gp, nullptr);
+        Basin lake;
+        lake.id = "LAKE";
+        lake.fixed = true;
+        lake.fixed_y_m = 10.0;
+        g.add_basin(lake);
+        Basin pit;
+        pit.id = "PIT";
+        pit.capacity = Capacity({{0, 0}, {1, 2000}, {2, 4000}, {3, 6000}});
+        pit.floor_y_m = 2;
+        pit.top_area_m2 = 100;
+        g.add_basin(pit);
+        Mouth in_m;
+        in_m.id = "LAKE_OUT";
+        in_m.basin = "LAKE";
+        in_m.sill_head_m = 9.5;  // lake level 10.0: head 0.5 m over the sill
+        in_m.weir_width_m = 1.0;
+        g.add_mouth(in_m);
+        g.connect("LAKE_OUT", "PIT", false, 2.0, inf);
+        Mouth out_m;
+        out_m.id = "PIT_OUT";
+        out_m.basin = "PIT";
+        out_m.sill_head_m = 3.0;  // pit full at 3 m
+        out_m.weir_width_m = 1.0;
+        g.add_mouth(out_m);
+        g.add_sink(Sink{"SEA", {0, 0, 0}, {1, 1, 1}, 0});
+        g.connect("PIT_OUT", "SEA", true, 2.0, inf);
+        Litres mark = 0;
+        for (int i = 0; i < 6000; ++i) {
+            if (i == 4000) mark = g.sink("SEA").received;
+            g.step(0.1);
+            CHECK(g.audit().exact());
+        }
+        const double q = 1000.0 * 1.7 * 1.0 * std::pow(0.5 - 0.0, 1.5);  // pit is below the sill: free
+        const double rate = static_cast<double>(g.sink("SEA").received - mark) / 200.0;
+        CHECK(std::abs(rate - q) < 0.02 * q);
+        const double h_eq = std::pow(q / (1000.0 * 1.7 * 1.0), 2.0 / 3.0);
+        CHECK(std::abs(g.basin("PIT").surface_y() - (2 + 3.0 + h_eq)) < 0.05);
+        std::cout << "fixed source: rate=" << rate << " q=" << q << " pitY=" << g.basin("PIT").surface_y() << "\n";
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }

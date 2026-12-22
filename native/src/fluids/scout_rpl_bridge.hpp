@@ -19,6 +19,8 @@ struct RplBasinIn {
     Litres litres = 0, excess = 0;
     Vec3 dmin{}, dmax{};                       // coarse box (fallback only)
     std::function<bool(Vec3)> contains;        // exact wet-domain test, may be empty
+    bool fixed = false;                        // fixed-head source (lake/ocean)
+    double fixed_y_m = 0;
 };
 struct RplOpeningIn {
     Id id, source;
@@ -56,6 +58,8 @@ inline BridgeReport load_rpl(Graph& g, const std::vector<RplBasinIn>& basins,
         b.dmax = in.dmax;
         b.litres = in.litres;
         b.excess = in.excess;
+        b.fixed = in.fixed;
+        b.fixed_y_m = in.fixed_y_m;
         loaded.emplace(in.id, b);
         if (in.contains) tests[in.id] = in.contains;
         g.add_basin(b);

@@ -8,6 +8,7 @@ const DFL_LAYER := preload("res://scripts/dfl_static_layer.gd")
 const DFL_RECIPE := preload("res://scripts/dfl_recipe.gd")
 const DFL_DYNAMIC := preload("res://scripts/dfl_dynamic_layer.gd")
 const RPL_DIAGNOSTIC := preload("res://scripts/rpl2_diagnostic_layer.gd")
+const SCOUT_RIBBON := preload("res://scripts/scout_ribbon.gd")
 const G20_HALO := preload("res://scripts/g20_sdf_halo.gd")
 const TICK_BUDGET := 4
 @export var geology_enabled := false
@@ -25,6 +26,7 @@ var dynamic_layer: Node3D
 var rpl_diagnostic_layer: Node3D
 var g20_halo: Node3D
 var last_rpl2_step: Dictionary = {}
+var scout_ribbon: Node3D
 var _rf_c123_enabled:bool=not OS.get_environment("RF_C123_TRACE_PATH").is_empty()
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
@@ -169,6 +171,11 @@ func _ready() -> void:
         g20_halo=G20_HALO.new()
         g20_halo.configure(terrain,OS.get_environment("G20_HALO_DISABLED")!="1")
         world.add_child(g20_halo)
+        if session.scout_substitute_enabled() and OS.get_environment("SCOUT_RIBBON")!="0":
+            scout_ribbon=SCOUT_RIBBON.new()
+            scout_ribbon.configure(session,world,fluid_layer.lake_material() if fluid_layer!=null else null)
+            world.add_child(scout_ribbon)
+            print("SCOUT_SUBSTITUTE_RIBBON_READY")
         print("RPL2_GAME_RUNTIME_READY")
     if dfl_flow_enabled:
         if not dfl_enabled or not session.enable_dfl3(world):
@@ -223,6 +230,8 @@ func _process(_delta: float) -> void:
         # dictionaries, MultiMesh transforms or cold-reservoir meshes.
         var rf_snapshot_us:int=0
         var rf_visual_us:int=0
+        if scout_ribbon!=null:
+            scout_ribbon.tick(float(elapsed)/1000000.0)
         if int(last_rpl2_step.get("ticks",0))>0:
             g20_halo.update_demands(last_rpl2_step)
             var rf_start:int=Time.get_ticks_usec() if _rf_c123_enabled else 0

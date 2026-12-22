@@ -1407,6 +1407,7 @@ public:
     Litres scout_debit(const Id& reservoir,Litres want,double floor_head_m){return core_.scout_debit(reservoir,want,floor_head_m);}
     Litres scout_credit(const Id& reservoir,Litres n){return core_.scout_credit(reservoir,n);}
     std::map<Id,Litres> scout_take_inbox(){return core_.scout_take_inbox();}
+    Litres scout_debit_fixed(const Id& reservoir,Litres n){return core_.scout_debit_fixed(reservoir,n);}
     const MotionCore& motion()const{return motion_;}
     struct G2cConsolidateProfile {
         std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;

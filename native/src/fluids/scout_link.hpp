@@ -338,16 +338,22 @@ struct Basin {
     double top_area_m2 = 1;      // plan area used above the certified maximum
     Vec3 dmin{}, dmax{};         // domain box used by the scout to detect entry
     Litres litres = 0, excess = 0;
+    // Fixed-head source (lake/ocean boundary): constant surface, never depletes; the water
+    // it releases is an external injection (ledger `injected`).
+    bool fixed = false;
+    double fixed_y_m = 0;
 
     Litres total() const { return add_exact(litres, excess); }
     double max_head_m() const { return capacity.head(capacity.maximum()); }
     double head() const {
+        if (fixed) return fixed_y_m - floor_y_m;
         return capacity.head(litres) + static_cast<double>(excess) / 1000.0 / top_area_m2;
     }
     double surface_y() const { return floor_y_m + head(); }
     // Surface the basin will have once `extra` litres already in flight arrive.
     // Used as hydraulic back-pressure so a transit delay cannot cause overshoot.
     double surface_y_if(Litres extra) const {
+        if (fixed) return fixed_y_m;
         const Litres t = add_exact(total(), extra);
         const Litres in_cap = std::min(t, capacity.maximum());
         return floor_y_m + capacity.head(in_cap) +
@@ -365,6 +371,7 @@ struct Basin {
         excess = add_exact(excess, l - in);
     }
     void take(Litres l) {
+        if (fixed) return;  // unlimited; Graph::transfer books the ledger
         require(l >= 0 && l <= total(), "invalid extraction");
         const Litres from_excess = std::min(l, excess);
         excess -= from_excess;
@@ -701,7 +708,8 @@ private:
             l.rate_lps = q;
             const double f = q * dt + l.residual;
             Litres whole = static_cast<Litres>(std::floor(f));
-            const Litres avail = std::max<Litres>(0, src.total() - src.volume_at_head(m.sill_head_m));
+            const Litres avail = src.fixed ? std::numeric_limits<Litres>::max()
+                                           : std::max<Litres>(0, src.total() - src.volume_at_head(m.sill_head_m));
             if (whole > avail) {
                 whole = avail;
                 l.residual = 0;
@@ -709,6 +717,7 @@ private:
                 l.residual = f - static_cast<double>(whole);
             }
             if (whole <= 0) continue;
+            if (src.fixed) injected_ = add_exact(injected_, whole);  // external water enters the world
             src.take(whole);  // atomic debit; the litres now belong to the link
             l.queue.push_back({whole, now_ + l.transit_s});
             l.debited = add_exact(l.debited, whole);
