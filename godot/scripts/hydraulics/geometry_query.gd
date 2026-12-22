@@ -287,3 +287,10 @@ func read_scout_root(root: Vector3i, expected_revision: int) -> PackedFloat32Arr
 func scout_root_available(root: Vector3i) -> bool:
     var generation := _capture_generation()
     return generation != 0 and _is_region_available(AABB(Vector3(root), Vector3(2, 2, 2))) and _generation_matches(generation)
+
+# Union of the 2x2x2 interpolation neighborhoods of every swept root.
+func scout_region_available(lo: Vector3i, hi: Vector3i, expected_revision: int, generation: int) -> bool:
+    if revision != expected_revision or not _generation_matches(generation):
+        return false
+    var size := hi - lo + Vector3i(2,2,2)
+    return _is_region_available(AABB(Vector3(lo), Vector3(size))) and revision == expected_revision and _generation_matches(generation)
