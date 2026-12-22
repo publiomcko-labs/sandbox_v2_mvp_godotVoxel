@@ -17,12 +17,17 @@ int main(){
   };
   for(std::size_t budget:{1u,256u,4096u}){
    DemandDiscovery d(seed,e,9);
+   assert(!d.observed_member(seed,9));
    for(int level:{16,32,48}){
     DemandState state;int calls=0;
     do{state=d.advance(field,9,level,budget);assert(++calls<1000000);}while(state==DemandState::Pending);
     assert(state==DemandState::LevelReached);
     const bool reached=d.admitted().count(TickPoint{64,0,0})!=0;
     assert(reached==(level>=(alternate?32:48)));
+    assert(d.observed_member(seed,9));
+    assert(d.observed_member(TickPoint{72,8,8},9)==reached);
+    assert(!d.observed_member(TickPoint{72,8,8},10));
+    assert(!d.observed_member(TickPoint{80,8,8},9));
     ScoutMotion point{};point.position={4.5,0.5,0.5};
     ScoutSinkDeclaration sink{};sink.id=42;sink.material=1;sink.revision=9;sink.generation=3;sink.cell=CellKey{{4,0,0},{0,0,0},0};sink.authorized=true;sink.available=true;
     assert(scout_sink(point,1,9,3,{sink}).state==ScoutSinkState::Candidate);
@@ -46,6 +51,7 @@ int main(){
     }
    }
    assert(d.advance(field,10,48,budget)==DemandState::Stale);
+   assert(!d.observed_member(seed,9));
   }
  }
  std::cout<<"DOM8C COMPONENT CAUSAL PASS\n";
