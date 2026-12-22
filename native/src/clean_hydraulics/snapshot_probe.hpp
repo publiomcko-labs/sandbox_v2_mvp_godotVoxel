@@ -3,7 +3,7 @@
 #include "demand.hpp"
 #include "capacity.hpp"
 namespace sandbox::clean_hydraulics {
-struct ProbeResult { DemandState state=DemandState::Unknown; std::size_t leaves=0, reads=0; std::int64_t capacity_ml=0; bool boundary=false,mixed=false,boundary_at_level=false; };
+struct ProbeResult { DemandState state=DemandState::Unknown; std::size_t leaves=0, reads=0; std::int64_t capacity_ml=0; bool boundary=false,mixed=false,boundary_at_level=false,solid_shell_proven=false; };
 inline ProbeResult probe_snapshot(const Sdf16Capture& capture, TickPoint seed, Envelope envelope, std::uint64_t revision, std::int64_t ceiling, std::size_t budget) {
     if(!budget||budget>4096) throw std::invalid_argument("probe budget");
     RecordingField recorder(revision);
