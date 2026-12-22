@@ -84,6 +84,11 @@ func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3Wor
     result["capture_us"] = capture_us
     result["total_us"] = Time.get_ticks_usec() - started
     result["revision"] = _revision
+    # Envelope closure is only a necessary condition, not a hydraulic
+    # certificate: unresolved mixed cells and mesh freshness remain separate.
+    if result.get("status") == "LEVEL_REACHED":
+        result["envelope_clear_at_level"] = result.has("boundary_at_level") and not result.get("boundary_at_level", true)
+        result["containment_certified"] = false
     if result.get("status") == "LEVEL_REACHED" and publication_session != null:
         result["publication_staged"] = publication_session.begin_scout_publication(_native, _generation) == 0
     if result.get("status") != "PENDING":
