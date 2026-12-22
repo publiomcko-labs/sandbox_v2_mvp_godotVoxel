@@ -52,5 +52,29 @@ int main(){
   auto unknown=[](TickPoint,std::uint64_t rev,std::uint64_t gen){return SpillEndpoint{SpillDestination::Unknown,0,rev,gen};};
   assert(candidates.advance(free,proposal,unknown,7,11,budget).state==SpillState::Pending);
  }
+ SpillCandidates async(boundary,32,7,11,1,262144);
+ int polls=0;
+ auto asynchronous=[&](const BoundaryTile& tile,std::int64_t h)->SpillProposal{
+  assert(h==32);
+  if(tile!=target)return {SpillProposalState::Rejected,{}};
+  if(++polls<4)return {};
+  return {SpillProposalState::Ready,route};
+ };
+ auto destination=[&](TickPoint p,std::uint64_t rev,std::uint64_t gen){
+  assert(p==route.back());return SpillEndpoint{SpillDestination::VerifiedDrain,42,rev,gen};
+ };
+ SpillResult result;calls=0;
+ do{result=async.advance(free,asynchronous,destination,7,11,17);assert(++calls<10000);}while(result.state==SpillState::Pending);
+ assert(polls==4&&result.state==SpillState::UpperBound&&result.upper_ticks==32);
+ SpillCandidates timeout(boundary,32,7,11,1,262144);
+ int pending=0;
+ std::optional<BoundaryTile> first;
+ auto never=[&](const BoundaryTile& tile,std::int64_t)->SpillProposal{
+  if(!first)first=tile;
+  assert(tile==*first);++pending;return {};
+ };
+ calls=0;
+ do{result=timeout.advance(free,never,destination,7,11,17);assert(++calls<30000);}while(result.state==SpillState::Pending);
+ assert(pending==20000&&timeout.exhausted()&&result.state==SpillState::Inconclusive&&!result.upper_ticks);
  std::cout<<"DOM8C CANDIDATES PASS\n";
 }
