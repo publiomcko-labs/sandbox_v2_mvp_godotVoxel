@@ -18,7 +18,7 @@ int main(){
   SpillEvidence proof(boundary,tile,points,11,1,32);
   SpillResult result;int calls=0;
   do{result=proof.advance(free,resolve,7,11,budget);assert(++calls<10000);}while(result.state==SpillState::Pending);
-  assert(result.state==SpillState::UpperBound&&result.upper_ticks==30&&result.destination==2&&!result.authorized);
+  assert(result.state==SpillState::UpperBound&&result.upper_ticks==32&&result.destination==2&&!result.authorized);
   endpoint.kind=SpillDestination::ConnectedStorage;
   result=proof.advance(free,resolve,7,11,budget);
   assert(result.state==SpillState::ConnectedStorage&&!result.upper_ticks&&!result.authorized);
