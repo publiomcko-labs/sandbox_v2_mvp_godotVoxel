@@ -12,6 +12,17 @@ class DomainPublication {
         Dependencies deps;
         CapacityCurve curve;
         std::vector<CellKey> leaves;
+        std::array<std::int64_t,3> bounds_lo{},bounds_hi{};
+        bool bounds_ready=false;
+        void extend_bounds(const CellKey& k){
+            const auto p=global_lo(k);
+            const auto n=edge(k);
+            for(std::size_t i=0;i<3;++i){
+                bounds_lo[i]=bounds_ready?std::min(bounds_lo[i],p[i]):p[i];
+                bounds_hi[i]=bounds_ready?std::max(bounds_hi[i],p[i]+n):p[i]+n;
+            }
+            bounds_ready=true;
+        }
         Entry(std::uint64_t rev):life(rev),deps(rev),curve(rev){}
         Entry(std::uint64_t rev,const std::vector<CellKey>& cells):life(rev),deps(rev),curve(cells,rev),leaves(cells){}
     };
@@ -62,6 +73,7 @@ public:
             const auto claim=ownership_.stage_cell(staged_->leaves[staged_cursor_],rev);
             if(claim!=ClaimState::Accepted){cancel_publication();return claim==ClaimState::ResourceLimit?DependencyState::Limit:DependencyState::Changed;}
             if(!staged_->curve.stage_validated_cell(staged_->leaves[staged_cursor_])){cancel_publication();return DependencyState::Limit;}
+            staged_->extend_bounds(leaf);
             ++staged_cursor_;
         }
         if(!budget)return DependencyState::Pending;
@@ -99,6 +111,7 @@ public:
         std::unique_ptr<Entry> e;
         try{e=std::make_unique<Entry>(rev,cells);}catch(const std::invalid_argument&){return ClaimState::Invalid;}
         for(const auto& k:cells){const auto it=reads.find(k.root);if(it==reads.end()||classify(it->second,box_of(k),rev).state!=Geometry::Free)return ClaimState::Invalid;}
+        for(const auto& k:cells)e->extend_bounds(k);
         for(const auto& r:reads)if(!e->deps.record(r.first,r.second))return ClaimState::Invalid;
         if(!e->deps.seal()||e->deps.advance(get,e->life,rev,reads.size())!=DependencyState::Ready||!e->life.certify(e->life.token()))return ClaimState::Invalid;
         auto it=entries_.emplace(id,std::move(e)).first;
@@ -139,6 +152,24 @@ public:
     std::optional<std::uint64_t> owner_at(const std::array<std::int64_t,3>& p,std::uint64_t rev){
         if(!observe(rev))return {};
         return ownership_.owner_at(p,rev);
+    }
+    // Conservative broad phase only. Suspended entries remain candidates.
+    // Missing bounds or invalid coordinates never authorize a skip.
+    bool may_intersect_other(const std::array<double,3>& a,const std::array<double,3>& b,std::uint64_t source)const{
+        for(std::size_t i=0;i<3;++i)
+            if(!std::isfinite(a[i])||!std::isfinite(b[i]))return true;
+        for(const auto& item:entries_){
+            if(item.first==source)continue;
+            const auto& e=*item.second;
+            if(!e.bounds_ready)return true;
+            bool overlap=true;
+            for(std::size_t i=0;i<3;++i){
+                if(std::max(a[i],b[i])*16<double(e.bounds_lo[i])||
+                   std::min(a[i],b[i])*16>double(e.bounds_hi[i]))overlap=false;
+            }
+            if(overlap)return true;
+        }
+        return false;
     }
     std::size_t size()const{return entries_.size();}
 };
