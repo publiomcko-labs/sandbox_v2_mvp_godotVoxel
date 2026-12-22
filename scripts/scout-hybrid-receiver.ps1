@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$GodotExe, [switch]$ReuseNative)
+param([Parameter(Mandatory=$true)][string]$GodotExe, [switch]$ReuseNative, [switch]$RestOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $out = Join-Path $PWD ("worlds/scout_certifications/hybrid_receiver_" + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
@@ -19,7 +19,8 @@ Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorit
 $allOk = $true
 $previousBasin = $env:HYD_SCOUT_HYBRID_BASIN
 try {
-foreach ($mode in @('receiver','rest')) {
+$modes = if ($RestOnly) { @('rest') } else { @('receiver','rest') }
+foreach ($mode in $modes) {
     $env:HYD_SCOUT_HYBRID_BASIN = if ($mode -eq 'rest') { '1' } else { '0' }
     $log = Join-Path $out "$mode.log"
     $err = Join-Path $out "$mode.stderr.log"
@@ -38,7 +39,7 @@ foreach ($mode in @('receiver','rest')) {
 } finally {
     $env:HYD_SCOUT_HYBRID_BASIN = $previousBasin
 }
-$verdict = if ($allOk) { 'P_TRAJECTORY_MATRIX PASS observational candidate' } else { 'P_TRAJECTORY_MATRIX FAIL' }
+$verdict = if ($allOk) { $(if ($RestOnly) { 'P_TRAJECTORY_MATRIX PASS rest focal only' } else { 'P_TRAJECTORY_MATRIX PASS observational candidate' }) } else { 'P_TRAJECTORY_MATRIX FAIL' }
 $verdict | Set-Content "$out/verdict.txt"
 Write-Host $verdict
 if (-not $allOk) { exit 1 }
