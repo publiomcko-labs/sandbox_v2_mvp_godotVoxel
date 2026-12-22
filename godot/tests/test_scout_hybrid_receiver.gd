@@ -148,6 +148,8 @@ func _run() -> void:
     var total_us := 0
     var count := 0
     var contact_counts := {"CONSISTENT":0,"MISMATCH":0,"UNKNOWN":0}
+    var physics_batches: Array[int] = []
+    var batch_us := 0
     var contact_us := 0
     var contact_peak_us := 0
     var dt := 1.0 / 120.0
@@ -158,6 +160,9 @@ func _run() -> void:
     var rest_segment: Dictionary = {}
     for i in range(2400 if rest_case else 600):
         if i % 4 == 0:
+            if i > 0:
+                physics_batches.append(batch_us)
+                batch_us = 0
             await physics_frame
         var start := Time.get_ticks_usec()
         var segment: Dictionary = body.advance(dt, 9.81, 4.0 if rest_case else 0.0)
@@ -188,6 +193,7 @@ func _run() -> void:
             break
         receiver = candidate.get("status") == "CANDIDATE" and candidate.get("owner") == owner2 and not candidate.get("authorized", true)
         var elapsed := Time.get_ticks_usec() - start
+        batch_us += elapsed
         total_us += elapsed
         peak_us = maxi(peak_us, elapsed)
         count += 1
@@ -200,6 +206,10 @@ func _run() -> void:
             break
         if p.y < 16.0 or p.x > (7.0 if rest_case else 4.0):
             break
+    physics_batches.append(batch_us)
+    physics_batches.sort()
+    var batch_p99: int = physics_batches[mini(physics_batches.size() - 1, ceili(physics_batches.size() * 0.99) - 1)]
+    print("P_TRAJECTORY PHYSICS_BUDGET batches=", physics_batches.size(), " p99_us=", batch_p99, " peak_us=", physics_batches.back())
     print("P_TRAJECTORY NATIVE supported=", supported, " departed=", departed, " receiver_dom=", receiver, " triggered=", triggered, " unknown=", unknown, " hits=", hits, " steps=", count, " total_us=", total_us, " peak_us=", peak_us)
     print("P_TRAJECTORY CONTACT_SUMMARY counts=", contact_counts, " total_us=", contact_us, " peak_us=", contact_peak_us)
     ok = _check(contact_counts.CONSISTENT > 0 and contact_counts.MISMATCH == 0 and contact_counts.UNKNOWN == 0, "CONTACT_SDF") and ok
@@ -223,6 +233,15 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    var diag: Dictionary = runtime.geo7_observer_diagnostics()
+    var cdiag: Dictionary = runtime.geo7_c_diagnostics()
+    print("P_TRAJECTORY SHARED_DOM_BUDGET ", diag, " accounting=", cdiag)
+    runtime.geo7_overrun_report()
+    # Separate callbacks: sum of maxima is a conservative upper bound,
+    # not a measured combined frame percentile or a shared scheduling guarantee.
+    var combined_upper := int(diag.get("peak_us", 0)) + int(physics_batches.back())
+    print("P_TRAJECTORY COMBINED_UPPER_US ", combined_upper)
+    ok = _check(combined_upper <= 4000 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
     body.queue_free()
     runtime.geo7_cancel_dom_request()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
