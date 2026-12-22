@@ -49,13 +49,19 @@ class DemandDiscovery {
     std::int64_t ceiling_=std::numeric_limits<std::int64_t>::min();
     DemandState state_=DemandState::Pending;
     bool mixed_=false,boundary_=false;
+    std::optional<std::int64_t> outside_cost_;
+    void record_outside(const Point& p,std::int64_t cost){
+        boundary_=true;
+        const auto level=std::max(cost,p[1]+1);
+        if(!outside_cost_||level<*outside_cost_)outside_cost_=level;
+    }
     static std::int64_t root_coord(std::int64_t v){return v/16-(v%16<0?1:0);}
     bool inside(const Point& p) const {
         for(int i=0;i<3;++i) if(root_coord(p[i])<envelope_.lo[i]||root_coord(p[i])>envelope_.hi[i])return false;
         return true;
     }
     bool enqueue(const Point& p,std::int64_t cost){
-        if(!inside(p)){boundary_=true;return true;}
+        if(!inside(p)){record_outside(p,cost);return true;}
         if(seen_.count(p)||resolved(p))return true;
         if(seen_count()>=limit_)return false;
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
@@ -82,7 +88,10 @@ public:
                 // Otherwise retain the original enumeration and queue order.
                 bool skip=false;
                 if(adaptive_faces_&&tile_==0&&s>1){
-                    if(!inside(p)){boundary_=true;skip=true;}
+                    if(!inside(p)){
+                        // First tile is the lowest adjacent tick on a vertical face.
+                        record_outside(p,lo[1]+s);skip=true;
+                    }
                     else if(const auto* neighbor=resolved_cell(p)){
                         const auto nlo=global_lo(*neighbor);const int ns=edge(*neighbor);
                         skip=p[u]+s<=nlo[u]+ns&&p[v]+s<=nlo[v]+ns;
@@ -143,6 +152,9 @@ public:
     }
     const auto& admitted() const{return admitted_;}
     bool touches_envelope()const{return boundary_;}
+    // Conservative: an unexamined exterior neighbor at or below the
+    // requested level prevents an envelope-closure claim. Not a leak proof.
+    bool touches_envelope_at_level()const{return outside_cost_&&*outside_cost_<=ceiling_;}
     bool unresolved_mixed()const{return mixed_;}
     std::size_t pending()const{return pending_.size();}
 };
