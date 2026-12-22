@@ -4,6 +4,8 @@ var motion_velocity := Vector3.ZERO
 var simulated_time := 0.0
 var supported_steps := 0
 var rest_steps := 0
+var rest_anchor := Vector3.ZERO
+var rest_support_count := 0
 var distance := 0.0
 var terrain: Node3D
 
@@ -34,13 +36,25 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
         if supported:
             motion_velocity *= exp(-drag * dt)
     supported_steps = supported_steps + 1 if supported else 0
-    rest_steps = rest_steps + 1 if supported and motion_velocity.length() < 0.03 else 0
     var to := terrain.to_local(global_position)
+    # Measure actual travel, not the gravity impulse before contact resolution.
+    # A bounded stationary window must contain recurrent upward support.
+    if rest_steps == 0 or to.distance_to(rest_anchor) > 0.006 or from.distance_to(to) > 0.001 or not terrain_hit:
+        rest_anchor = to
+        rest_steps = 0
+        rest_support_count = 0
+    else:
+        rest_steps += 1
+        if supported:
+            rest_support_count += 1
+    if rest_steps == 0:
+        rest_steps = 1
+        rest_support_count = 1 if supported else 0
     distance += from.distance_to(to)
     simulated_time += dt
     return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
         "hit":hit != null,"terrain_hit":terrain_hit,"supported":supported,
-        "rest":rest_steps >= 24,"time":simulated_time,"distance":distance}
+        "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
 
 # One-shot observational discovery request. Caller supplies a bounded search
 # envelope and ceiling policy; rest alone does not establish containment.
