@@ -1,0 +1,57 @@
+#pragma once
+#include "spill_level.hpp"
+namespace sandbox::clean_hydraulics {
+// Enumerate exact lateral/downward exterior tiles, not envelope limits.
+// The producer proposes a route for each tile; SpillEvidence independently
+// certifies it. Missing proposals never prove absence of an outlet.
+class SpillCandidates {
+    const SpillLevel& level_;
+    std::size_t cursor_=0,remaining_;
+    std::uint64_t revision_,generation_,source_;
+    std::optional<SpillEvidence> active_;
+    SpillResult result_;
+    bool exhausted_=false;
+public:
+    SpillCandidates(const SpillLevel& level,std::uint64_t revision,
+                    std::uint64_t generation,std::uint64_t source,std::size_t limit):
+        level_(level),remaining_(limit),revision_(revision),generation_(generation),source_(source){
+        if(!source||!generation||!limit||limit>262144||!level.boundary()||
+           level.boundary()->revision()!=revision)throw std::invalid_argument("spill candidates");
+    }
+    bool exhausted()const{return exhausted_;}
+    // Proposal callback returns optional vector<TickPoint>; one bounded
+    // proposal invocation per call. Asynchronous producers must retain
+    // their own pending state; this interface accepts completed proposals.
+    template<class Provider,class Propose,class Resolve>
+    SpillResult advance(Provider&& provider,Propose&& propose,Resolve&& resolve,
+                        std::uint64_t revision,std::uint64_t generation,std::size_t budget){
+        if(revision!=revision_||generation!=generation_||!level_.boundary()||
+           result_.state==SpillState::Stale)return result_={SpillState::Stale,{},0,false};
+        if(!budget||budget>4096)return result_;
+        if(result_.state==SpillState::UpperBound){
+            return result_=active_->advance(provider,resolve,revision,generation,budget);
+        }
+        if(exhausted_)return result_;
+        if(active_){
+            auto r=active_->advance(provider,resolve,revision,generation,budget);
+            if(r.state==SpillState::Pending||r.state==SpillState::UpperBound||r.state==SpillState::Stale)
+                return result_=r;
+            active_.reset();return result_={};
+        }
+        const auto* tiles=level_.boundary()->result();
+        if(!remaining_||cursor_==tiles->size()){
+            exhausted_=true;return result_={SpillState::Inconclusive,{},0,false};
+        }
+        --remaining_;
+        const auto& tile=(*tiles)[cursor_++];
+        if(tile.kind!=BoundaryKind::FreeExterior||(tile.axis==1&&tile.direction>0)||
+           tile.inside[1]+1>level_.ceiling())return result_={};
+        auto points=propose(tile,level_.ceiling());
+        if(!points)return result_={};
+        try{
+            active_.emplace(*level_.boundary(),tile,*points,generation_,source_,level_.ceiling());
+        }catch(const std::invalid_argument&){return result_={};}
+        return result_={};
+    }
+};
+}
