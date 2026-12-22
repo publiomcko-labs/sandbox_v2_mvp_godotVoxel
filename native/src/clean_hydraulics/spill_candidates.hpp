@@ -29,7 +29,9 @@ public:
            result_.state==SpillState::Stale)return result_={SpillState::Stale,{},0,false};
         if(!budget||budget>4096)return result_;
         if(result_.state==SpillState::UpperBound){
-            return result_=active_->advance(provider,resolve,revision,generation,budget);
+            auto r=active_->advance(provider,resolve,revision,generation,budget);
+            if(r.state==SpillState::UpperBound||r.state==SpillState::Stale)return result_=r;
+            active_.reset();return result_={};
         }
         if(exhausted_)return result_;
         if(active_){
@@ -47,7 +49,7 @@ public:
         if(tile.kind!=BoundaryKind::FreeExterior||(tile.axis==1&&tile.direction>0)||
            tile.inside[1]+1>level_.ceiling())return result_={};
         auto points=propose(tile,level_.ceiling());
-        if(!points)return result_={};
+        if(!points||points->size()<2||points->size()>4096)return result_={};
         try{
             active_.emplace(*level_.boundary(),tile,*points,generation_,source_,level_.ceiling());
         }catch(const std::invalid_argument&){return result_={};}
