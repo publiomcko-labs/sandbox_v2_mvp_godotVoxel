@@ -1,3 +1,7 @@
+# H2 visual acceptance and contained focal (2026-12-22)
+
+Owner confirmed visible recorded trail followed by Scout replay; visual gate PASS. Next focal uses the same real basin and actual rest seed, with envelope roots (0,15,15)..(5,18,22), ceiling 18m. Existing terrain walls exceed ceiling on all four sides and bottom; expected boundary_at_level=false and solid_shell_proven=true, still unauthorized and containment_certified=false pending dependency/freshness gates. Run scout-hybrid-receiver.ps1 -ContainedOnly -ReuseNative with previously built H2 DLL. No native changes in this focal. No repeat of approved open/receiver matrix. New fixture not yet executed.
+
 # H2 observational matrix PASS — owner evidence 2026-12-22
 
 Owner console evidence hybrid_receiver_20261222_092641_462: DOM2 FULL PASS 8/8; native build and both Godot cases PASS, exit 0. Receiver 137 steps, 35 hits, 3/3 consistent SDF samples, 14646us total, physics batch peak/p99 1804us, DOM peak1953us, combined upper3757us. Rest 454 steps, 258 hits, 17/17 consistent, 59583us total, physics batch p99 1826us peak1867us, DOM peak1998us, combined upper3865us. Zero DOM overruns and budget faults both cases; stocks and clean close PASS. Rest capacity9502441ml, boundary_at_level=true, solid_shell_proven=false, containment_certified=false, authorized=false: expected open negative. Visual trace programmatic PASS; owner visual confirmation pending. Console evidence only, not independently authenticated. No repeat of these cases absent affected changes.
