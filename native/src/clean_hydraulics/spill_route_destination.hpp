@@ -21,7 +21,7 @@ inline SpillEndpoint spill_observed_route_destination(DomainPublication& dom,
             a[i]=double(points[n-1][i])/16.0;b[i]=double(points[n][i])/16.0;
         }
         if(dom.may_intersect_other(a,b,0))return unknown;
-        if(source.contains(points[n-1])||source.contains(points[n]))return unknown;
+        if(source.may_cross(points[n-1],points[n]))return unknown;
         for(const auto& d:sinks){
             if(!d.authorized||d.material!=material)continue;
             const auto lo=global_lo(d.cell);const auto size=edge(d.cell);
