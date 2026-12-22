@@ -380,6 +380,9 @@ func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, 
     _geo7_dom_result = {"status": "PENDING", "authorized": false}
     return true
 
+var _additional_previous: Dictionary = {}
+var _additional_failed: Dictionary = {}
+
 func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> bool:
     if not _scout_publication_live or _session_scan_owner != 0 or _geo7_dom_draining or closing or _retained_domains.size() >= MAX_LIVE_DOMAINS - 1:
         return false
@@ -390,6 +393,8 @@ func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         if hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
             return false
     var previous = _dom_dependency_lease
+    _additional_previous = _geo7_dom_result.duplicate(true)
+    _additional_failed.clear()
     _retained_domains[owner] = previous
     _dom_dependency_lease = preload("res://scripts/hydraulics/domain_dependency_lease.gd").new()
     _scout_publication_live = false
@@ -397,6 +402,7 @@ func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return true
     _dom_dependency_lease = previous
     _retained_domains.erase(owner)
+    _additional_previous.clear()
     _scout_publication_live = true
     return false
 
@@ -417,6 +423,8 @@ func _geo7_retained_worker(ops: int, us: int) -> int:
     return 0
 
 func geo7_cancel_dom_request() -> void:
+    _additional_previous.clear()
+    _additional_failed.clear()
     if _recovery_phase != 0:
         print("R_RECOVERY_CANCEL phase=", _recovery_phase, " generation=", geo7_observation_generation(), " event=", _recovery_event, " stack=", get_stack())
         session.abort_scout_recovery()
@@ -462,6 +470,8 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
             _scout_publication_live = int(publication.get("status", 3)) == 1
             _geo7_dom_result["domain"] = int(publication.get("domain", 0))
             _geo7_dom_result["publication_status"] = int(publication.get("status", 3))
+            if _scout_publication_live:
+                _additional_previous.clear()
             if not _scout_publication_live:
                 print("H3_DOM_PUBLICATION_FAILURE ", _geo7_dom_result, " native=", publication)
                 geo7_cancel_dom_request()
@@ -472,6 +482,24 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
     if _geo7_dom_draining:
         var cleanup: Dictionary = _geo7_dom_observer.drain(ops, us)
         _geo7_dom_draining = cleanup.get("status") != "IDLE"
+        if not _additional_failed.is_empty():
+            if _geo7_dom_revision != geometry_query.revision or _geo7_dom_generation != geo7_observation_generation():
+                geo7_cancel_dom_request()
+                _geo7_dom_result = {"status":"STALE","authorized":false}
+                return ops
+            if not _dom_dependency_lease.idle():
+                _dom_dependency_lease.advance(ops, us)
+                _geo7_dom_draining = true
+            if not _geo7_dom_draining:
+                var owner := int(_additional_previous.get("domain",0))
+                if not _retained_domains.has(owner) or not _retained_domains[owner].ready():
+                    geo7_cancel_dom_request()
+                    return ops
+                _dom_dependency_lease = _retained_domains[owner]
+                _retained_domains.erase(owner)
+                _geo7_dom_result = _additional_previous.duplicate(true)
+                _scout_publication_live = true
+                _additional_previous.clear()
         return ops
     if _geo7_dom_request.is_empty():
         return 0
@@ -495,6 +523,16 @@ func _geo7_dom_worker(ops: int, us: int) -> int:
     if _geo7_dom_result.get("status") != "PENDING":
         if not _retained_domains.is_empty():
             print("H3_DOM_DISCOVERY_FAILURE ", _geo7_dom_result, " request=", _geo7_dom_request)
+            # Only pre-publication resource exhaustion is locally recoverable.
+            # Geometry uncertainty and native publication failures remain global fail-closed.
+            if _geo7_dom_result.get("status") == "RESOURCE_LIMIT" and not _additional_previous.is_empty():
+                _additional_failed = _geo7_dom_result.duplicate(true)
+                _geo7_dom_observer.cancel()
+                _dom_dependency_lease.cancel()
+                _geo7_dom_request.clear()
+                _geo7_dom_started = false
+                _geo7_dom_draining = true
+                return ops
             geo7_cancel_dom_request()
             return ops
         _geo7_dom_draining = true
@@ -1202,3 +1240,6 @@ func hybrid_cancel_observation() -> void:
         _hybrid_job.queue_free()
         _hybrid_job = null
     _hybrid_last = {"status":"CANCELLED","authorized":false,"certified":false}
+
+func hybrid_additional_failure() -> Dictionary:
+    return _additional_failed.duplicate(true) if not _geo7_dom_draining else {}
