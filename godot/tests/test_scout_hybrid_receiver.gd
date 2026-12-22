@@ -23,6 +23,7 @@ func _run() -> void:
     OS.set_environment("V3_WORLD_ID", "producers")
     OS.set_environment("HYD_SCOUT_V7_FIXTURE", "1")
     var rest_case := OS.get_environment("HYD_SCOUT_HYBRID_BASIN") == "1"
+    var contained_case := rest_case and OS.get_environment("HYD_SCOUT_CONTAINED") == "1"
     OS.set_environment("HYD_GEO7", "1")
     OS.set_environment("HYD_SCOUT_SESSION", "1")
     OS.set_environment("HYD_GEO7_E9", "1")
@@ -226,7 +227,10 @@ func _run() -> void:
         var rejected: bool = not negative.request_rest_discovery(runtime, rest_segment, Vector3i(1,17,17), Vector3i(5,19,20), 19 * 16, revision + 1, generation)
         negative.free()
         ok = _check(rejected and not rest_segment.is_empty(), "STALE_REST") and ok
-        var requested_rest: bool = body.request_rest_discovery(runtime, rest_segment, Vector3i(1,17,17), Vector3i(5,19,20), 19 * 16, revision, generation)
+        var bounds_lo := Vector3i(0,15,15) if contained_case else Vector3i(1,17,17)
+        var bounds_hi := Vector3i(5,18,22) if contained_case else Vector3i(5,19,20)
+        var ceiling := (18 if contained_case else 19) * 16
+        var requested_rest: bool = body.request_rest_discovery(runtime, rest_segment, bounds_lo, bounds_hi, ceiling, revision, generation)
         var discovery: Dictionary = {}
         deadline = Time.get_ticks_msec() + 60000
         while requested_rest and Time.get_ticks_msec() < deadline:
@@ -235,7 +239,7 @@ func _run() -> void:
             if discovery.has("publication_status") or discovery.get("status") not in ["PENDING","LEVEL_REACHED"]:
                 break
         print("P_TRAJECTORY REST_DISCOVERY ", discovery)
-        ok = _check(discovery.has("boundary_at_level") and discovery.has("solid_shell_proven") and not discovery.get("solid_shell_proven", true) and discovery.get("containment_certified", true) == false, "REST_PROOF_TELEMETRY") and ok
+        ok = _check(discovery.has("boundary_at_level") and discovery.has("solid_shell_proven") and discovery.get("solid_shell_proven", not contained_case) == contained_case and discovery.get("boundary_at_level", contained_case) != contained_case and discovery.get("containment_certified", true) == false, "REST_PROOF_TELEMETRY") and ok
         ok = _check(requested_rest and discovery.get("publication_status") == 1 and discovery.get("capacity_ml", 0) > 0 and not discovery.get("authorized", true), "REST_CANDIDATE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1, "P4") and ok
     else:
