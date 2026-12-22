@@ -175,3 +175,26 @@ func _advance_adaptive(budget: int, time_us: int, started: int) -> Dictionary:
     elif result.get("status") != "PENDING":
         cancel()
     return result
+
+# The retained capture is revalidated before every native spill operation.
+func advance_spill_level(budget: int = 256) -> Dictionary:
+    if not _spill_level_ready or not _adaptive or not is_instance_valid(_geometry):
+        return _fail("INVALID")
+    if _generation <= 0 or _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    var fresh: Dictionary = _geometry.capture_field(_origin, _size)
+    if _geometry.revision != _revision or fresh.get("revision", -1) != _revision or fresh.get("generation", 0) != _generation:
+        return _fail("STALE")
+    if not fresh.get("available", false):
+        return _fail("UNKNOWN")
+    if fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
+        return _fail("STALE")
+    var result: Dictionary = _native.step_spill_level(_bytes, _origin, _size, _revision, _generation, true, budget)
+    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return _fail("STALE")
+    result["revision"] = _revision
+    result["generation"] = _generation
+    result["authorized"] = false
+    if result.get("status") not in ["PENDING","READY"]:
+        cancel()
+    return result
