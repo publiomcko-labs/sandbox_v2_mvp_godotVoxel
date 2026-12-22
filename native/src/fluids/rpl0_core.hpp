@@ -768,6 +768,34 @@ public:
         else{scout_managed_.erase(opening);active_.insert(opening);}
     }
     bool scout_managed(const Id& opening)const{return scout_managed_.count(opening)!=0;}
+    // True if any scout-managed opening drains this reservoir.
+    bool scout_source_managed(const Id& reservoir)const{
+        for(const auto& id:scout_managed_){
+            const auto it=outlets_.find(id);
+            if(it!=outlets_.end()&&it->second.geometry.source==reservoir)return true;
+        }
+        return false;
+    }
+    // A parcel (or its remainder) that reaches a full scout-managed basin is handed to the
+    // scout world: it leaves the RPL as `drained` and is reported through scout_take_inbox.
+    Litres scout_absorb_rest(std::size_t index,const Id& basin){
+        if(index>=parcels_.size())return 0;
+        const Parcel& p=parcels_[index];
+        const Litres n=p.litres;
+        if(n<=0)return 0;
+        owned_parcels_.at(p.material)=add_exact(owned_parcels_.at(p.material),-n);
+        auto& l=ledger_.at(p.material);
+        l.drained=add_exact(l.drained,n);
+        if(index+1<parcels_.size())parcels_[index]=std::move(parcels_.back());
+        parcels_.pop_back();
+        scout_inbox_[basin]=add_exact(scout_inbox_[basin],n);
+        return n;
+    }
+    std::map<Id,Litres> scout_take_inbox(){
+        std::map<Id,Litres> out;
+        out.swap(scout_inbox_);
+        return out;
+    }
     std::size_t scout_managed_count()const{return scout_managed_.size();}
     Litres scout_debit(const Id& reservoir_id,Litres want,double floor_head_m){
         if(want<=0)return 0;
@@ -960,6 +988,7 @@ private:
     std::map<Id,std::set<Id>> downstream_outlets_;
     std::set<Id> retired_receivers_;
     std::set<Id> active_; // no periodic reservoir scan
+    std::map<Id,Litres> scout_inbox_; // litres handed to the scout world, per receiving basin
     std::set<Id> scout_managed_; // openings whose transfer belongs to the scout link graph
     std::vector<Parcel> parcels_;
     std::size_t max_parcels_,max_spawn_per_step_;

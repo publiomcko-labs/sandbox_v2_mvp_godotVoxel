@@ -1417,6 +1417,9 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         e["credit_req"]=static_cast<int64_t>(st.credit_req);
         e["credit_ok"]=static_cast<int64_t>(st.credit_ok);
         e["flushed_credit"]=static_cast<int64_t>(st.flushed_credit);
+        e["inbox_litres"]=static_cast<int64_t>(st.inbox_litres);
+        e["go_debit"]=static_cast<int64_t>(st.go_debit);
+        e["go_total"]=st.go_total;
         e["lost_litres"]=st.lost_litres;
         e["mismatch_max_l"]=st.mismatch_max_l;
         e["mismatch_sum_l"]=st.mismatch_sum_l;

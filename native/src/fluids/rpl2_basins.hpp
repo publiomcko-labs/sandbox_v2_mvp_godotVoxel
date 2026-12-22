@@ -1406,6 +1406,7 @@ public:
     void scout_set_managed(const Id& opening,bool on){core_.set_scout_managed(opening,on);}
     Litres scout_debit(const Id& reservoir,Litres want,double floor_head_m){return core_.scout_debit(reservoir,want,floor_head_m);}
     Litres scout_credit(const Id& reservoir,Litres n){return core_.scout_credit(reservoir,n);}
+    std::map<Id,Litres> scout_take_inbox(){return core_.scout_take_inbox();}
     const MotionCore& motion()const{return motion_;}
     struct G2cConsolidateProfile {
         std::uint64_t ticks=0,scheduled=0,attempts=0,accepted=0,splits=0;
@@ -2431,7 +2432,12 @@ public:
                 const auto absorb_started=gp?Clock::now():Clock::time_point{};
                 const auto rf22c_before=receiver.litres;
                 const auto rf22c_head_before=rf::active()?receiver.head():0.0;
-                const Litres intake=core_.absorb_at(parcel_index,bid,available);
+                Litres intake=core_.absorb_at(parcel_index,bid,available);
+                if(intake<parcel.litres&&!internal&&!topology_internal&&core_.scout_source_managed(bid)){
+                    // SCOUT substitute: what a full managed basin cannot store goes to the scout
+                    // graph (which holds it above the sill) instead of lingering as a parcel.
+                    intake=add_exact(intake,core_.scout_absorb_rest(parcel_index,bid));
+                }
                 if(rf::active())rf::witness("RF22C_ADMISSION",parcel,rf::token(bid),revision,
                     limit,available,intake,parcel.litres-intake,rf22c_before,receiver.litres,
                     rf22c_head_before,receiver.head(),receiver.capacity.maximum());

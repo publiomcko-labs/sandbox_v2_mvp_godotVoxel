@@ -61,6 +61,17 @@ int main(){
         const Litres in=c.scout_credit("pond",5000);       // only up to capacity
         assert(in==2900&&c.reservoir("pond").litres==3000);
         conserved(c);
+        // A parcel handed to the scout world leaves as `drained`; the ledger stays exact.
+        c.set_scout_managed("east",false);
+        const auto born=c.step(0.05,7,air);
+        assert(born.parcels_spawned>0&&!c.parcels().empty());
+        const Litres first=c.parcels().front().litres;
+        c.set_scout_managed("east",true);
+        assert(c.scout_source_managed("lake")&&!c.scout_source_managed("pond"));
+        assert(c.scout_absorb_rest(0,"pond")==first);
+        conserved(c);
+        const auto inbox=c.scout_take_inbox();
+        assert(inbox.size()==1&&inbox.at("pond")==first&&c.scout_take_inbox().empty());
         // Unmarking restores autonomous emission.
         c.set_scout_managed("east",false);
         const auto s=c.step(0.05,7,air);
