@@ -18,6 +18,8 @@ class IncrementalProbe {
     ProbeResult result_;
     bool progressive_=false, sealed_=false;
     std::int64_t max_ceiling_=0;
+    bool expandable_=false;
+    Envelope envelope_;
     std::optional<SolidShellProof> shell_;
     bool shell_phase_=false;
     bool terminal_=false;
@@ -26,7 +28,7 @@ class IncrementalProbe {
     std::int64_t ticks_=0;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16){if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),envelope_(e){if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -37,6 +39,16 @@ public:
     std::size_t seen_limit() const{return discovery_.seen_limit();}
     // Progressive probes retain the same immutable snapshot and discovery queue.
     // Intermediate levels are diagnostic only; sealing is irreversible.
+    bool fits_capture(Envelope e)const{
+        for(int i=0;i<3;++i)if(e.lo[i]>e.hi[i]||e.lo[i]<capture_.origin[i]||std::int64_t(e.hi[i])>=std::int64_t(capture_.origin[i])+capture_.size[i]-1||std::int64_t(e.hi[i])-e.lo[i]>30)return false;
+        return true;
+    }
+    bool expand_envelope(Envelope next,std::uint64_t revision,bool available){
+        if(!expandable_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(next))return false;
+        if(!discovery_.expand_envelope(next,revision))return false;
+        envelope_=next;max_ceiling_=(std::int64_t(next.hi[1])+1)*16;
+        terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
+    }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
         if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
         ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
