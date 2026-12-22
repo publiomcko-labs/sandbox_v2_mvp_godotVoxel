@@ -1,3 +1,7 @@
+# H2 runner recovery PASS (2026-12-22)
+
+Owner confirmed RECOVERED_LOG_GATES PASS=True original_exit=owner_reported_0 for hybrid_receiver_20261222_095836_106. Preserve original runner FAIL and recovered log verdict; no simulation rerun. Contained geometry and scoped shared budget PASS. Next work: collider coverage/freshness and geometric dependency revalidation, then full drain accounting. H3 remains blocked. Evidence owner-reported, not independently authenticated.
+
 # H2 shared budget PASS; runner gate recovery (2026-12-22)
 
 Owner console hybrid_receiver_20261222_095836_106: 330 active frames, combined peak2086us p99 1989us overrun ratio1/330=0.303%, pending0, faults0. All internal gates PASS, geometry unchanged 281738ml, 17/17 contacts, clean close, exit0. Outer FAIL caused by contained mode selecting receiver-only P1/P1_STOCK/NATIVE_COMPOSITE gates. Corrected dispatch and added -ContainedOnly -VerifyEvidence for existing stdout/stderr, no rerun. Original exit owner-reported, not independently authenticated. Preserve original verdict. Remaining H2 collider coverage/freshness and dependency revalidation, full drain accounting; no H3 or LINKS.
