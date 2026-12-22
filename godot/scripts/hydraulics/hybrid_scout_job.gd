@@ -32,6 +32,11 @@ func _physics_process(_delta: float) -> void:
     if runtime.closing or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
         finish("STALE")
         return
+    if request.get("unpublished_spill",false):
+        var observer = request.get("spill_observer")
+        if not is_instance_valid(observer) or not observer.spill_observation_valid(request.revision, request.generation):
+            finish("STALE")
+            return
     if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
         finish("TIMEOUT")
         return
@@ -73,6 +78,14 @@ func _physics_process(_delta: float) -> void:
             status = "UNKNOWN"
         elif segment.hit and body.inspect_contact_sdf(runtime, segment, request.revision, request.generation).status != "CONSISTENT":
             status = "UNKNOWN"
+        elif request.get("unpublished_spill",false):
+            # Raw motion proposal only. Published-owner arbitration is not
+            # applicable here; native route proof must arbitrate all owners.
+            if segment.rest:
+                status = "SPILL_REST_CANDIDATE"
+                extra = {"segment":segment}
+            elif steps >= 20000 or segment.distance >= 400.0:
+                status = "LIMIT"
         else:
             var candidate: Dictionary = runtime.session.inspect_scout_segment(segment.from, segment.to, request.source, request.material, request.revision)
             if candidate.get("status") == "CANDIDATE" and not candidate.get("authorized",true):
