@@ -28,7 +28,7 @@ foreach ($mode in $modes) {
     if (-not $p.WaitForExit(300000)) { $p.Kill(); $p.WaitForExit(); $run = -1 } else { $run = $p.ExitCode }
     Get-Content $log | Where-Object { $_ -match 'P_TRAJECTORY|CLOSE|SAVE' }
     $ok = $run -eq 0 -and (Select-String -Path $log -SimpleMatch 'P_TRAJECTORY_MATRIX PASS' -Quiet) -and (Select-String -Path $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -Path $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
-    $cases = if ($mode -eq 'rest') { @('A2','B1','STALE_REST','REST_CANDIDATE','P4') } else { @('P1','P1_STOCK','P4','NATIVE_COMPOSITE') }
+    $cases = if ($mode -eq 'rest') { @('A2','B1','STALE_REST','REST_CANDIDATE','REST_PROOF_TELEMETRY','CONTACT_SDF','BUDGET_UPPER','VISUAL_TRACE','P4') } else { @('P1','P1_STOCK','P4','NATIVE_COMPOSITE','CONTACT_SDF','BUDGET_UPPER','VISUAL_TRACE') }
     foreach ($case in $cases) {
         $ok = $ok -and (Select-String -Path $log -SimpleMatch "P_TRAJECTORY $case PASS" -Quiet)
     }
