@@ -60,6 +60,7 @@ public:
     Dictionary drain_scout_session(Callable release,int64_t limit,bool retire);
     bool begin_scout_scan(int64_t source,Vector3i lo,Vector3i hi,int64_t owner,int64_t generation);
     Dictionary step_scout_scan(Callable capture,Callable current,Callable retain,int64_t limit);
+    Dictionary prepare_hybrid_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain);
     int64_t submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain);
     int64_t begin_scout_publication(DomainSnapshotProbe* probe,int64_t generation);
     int64_t admit_scout_stock(int64_t command,int64_t owner,int64_t material,int64_t volume,int64_t generation);
