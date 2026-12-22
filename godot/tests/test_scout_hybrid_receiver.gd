@@ -22,6 +22,7 @@ func _run() -> void:
     OS.set_environment("V3_WORLD_ROOT", base.path_join("worlds"))
     OS.set_environment("V3_WORLD_ID", "producers")
     OS.set_environment("HYD_SCOUT_V7_FIXTURE", "1")
+    var rest_case := OS.get_environment("HYD_SCOUT_HYBRID_BASIN") == "1"
     OS.set_environment("HYD_GEO7", "1")
     OS.set_environment("HYD_SCOUT_SESSION", "1")
     OS.set_environment("HYD_GEO7_E9", "1")
@@ -95,36 +96,40 @@ func _run() -> void:
         await process_frame
     ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner), "FIRST_READY")
     print("P_TRAJECTORY first_drain_ms=", Time.get_ticks_msec() - drain_start)
-    var lo2 := Vector3i(2, 18, 18)
-    var hi2 := lo2
-    var roots_before: int = runtime.geo7_observer_diagnostics().get("indexed_roots", 0)
-    var requested: bool = runtime.geo7_request_additional_dom(lo2 * 16 + Vector3i(8,12,8), lo2, hi2, (lo2.y + 1) * 16) if ok else false
-    var second: Dictionary = {}
-    var hidden_second := true
-    deadline = Time.get_ticks_msec() + 60000
-    while requested and Time.get_ticks_msec() < deadline:
-        await process_frame
-        second = runtime.geo7_dom_result()
-        if second.get("publication_status", -1) == 1:
-            break
-        hidden_second = hidden_second and not runtime.session.inspect_scout_domain(owner + 1, (lo2.y + 1) * 16).get("valid", false)
-        if second.get("status") not in ["PENDING","LEVEL_REACHED"]:
-            break
-    var owner2 := int(second.get("domain", 0))
-    print("P_TRAJECTORY second=", second, " requested=", requested)
-    ok = _check(requested and hidden_second and owner2 > owner and second.get("publication_status") == 1 and runtime.session.inspect_scout_domain(owner, (lo.y + 1) * 16).get("valid", false), "P1") and ok
-    deadline = Time.get_ticks_msec() + 30000
-    while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
-        await process_frame
-    ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner2), "SECOND_READY")
-    var accepted2: int = runtime.geo7_session_admit_stock_result(2, light, int(second.get("capacity_ml", 0))) if ok else -1
+    var owner2 := 0
     var before1: Dictionary = runtime.session.inspect_scout_stock(owner, light)
-    var before2: Dictionary = runtime.session.inspect_scout_stock(owner2, light)
-    ok = _check(accepted2 == 0 and before2.get("balance_ml", 0) > 0, "P1_STOCK") and ok
+    var before2: Dictionary = {}
+    if not rest_case:
+        var lo2 := Vector3i(2, 18, 18)
+        var hi2 := lo2
+        var roots_before: int = runtime.geo7_observer_diagnostics().get("indexed_roots", 0)
+        var requested: bool = runtime.geo7_request_additional_dom(lo2 * 16 + Vector3i(8,12,8), lo2, hi2, (lo2.y + 1) * 16) if ok else false
+        var second: Dictionary = {}
+        var hidden_second := true
+        deadline = Time.get_ticks_msec() + 60000
+        while requested and Time.get_ticks_msec() < deadline:
+            await process_frame
+            second = runtime.geo7_dom_result()
+            if second.get("publication_status", -1) == 1:
+                break
+            hidden_second = hidden_second and not runtime.session.inspect_scout_domain(owner + 1, (lo2.y + 1) * 16).get("valid", false)
+            if second.get("status") not in ["PENDING","LEVEL_REACHED"]:
+                break
+        owner2 = int(second.get("domain", 0))
+        print("P_TRAJECTORY second=", second, " requested=", requested)
+        ok = _check(requested and hidden_second and owner2 > owner and second.get("publication_status") == 1 and runtime.session.inspect_scout_domain(owner, (lo.y + 1) * 16).get("valid", false), "P1") and ok
+        deadline = Time.get_ticks_msec() + 30000
+        while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
+            await process_frame
+        ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner2), "SECOND_READY")
+        var accepted2: int = runtime.geo7_session_admit_stock_result(2, light, int(second.get("capacity_ml", 0))) if ok else -1
+        before1 = runtime.session.inspect_scout_stock(owner, light)
+        before2 = runtime.session.inspect_scout_stock(owner2, light)
+        ok = _check(accepted2 == 0 and before2.get("balance_ml", 0) > 0, "P1_STOCK") and ok
     # Native collision proposal only; no transport or certified path publication.
     var body = preload("res://scripts/scout_native_backend.gd").new()
     runtime.add_child(body)
-    body.setup(runtime.terrain, Vector3(0,20,18), Vector3(1,0,0))
+    body.setup(runtime.terrain, Vector3(0,20,18.5) if rest_case else Vector3(0,20,18), Vector3(1,0,0))
     var marker := MeshInstance3D.new()
     var mesh := SphereMesh.new()
     mesh.radius = 0.10
@@ -146,11 +151,13 @@ func _run() -> void:
     # Allow collision mesh streaming to settle; bounded wait.
     for i in range(120):
         await physics_frame
-    for i in range(600):
+    generation = runtime.geo7_observation_generation()
+    var rest_segment: Dictionary = {}
+    for i in range(2400 if rest_case else 600):
         if i % 4 == 0:
             await physics_frame
         var start := Time.get_ticks_usec()
-        var segment: Dictionary = body.advance(dt, 9.81, 0.0)
+        var segment: Dictionary = body.advance(dt, 9.81, 4.0 if rest_case else 0.0)
         var p: Vector3 = segment.to
         v = segment.velocity
         if segment.hit:
@@ -175,13 +182,33 @@ func _run() -> void:
         count += 1
         if i % 20 == 0:
             print("P_TRAJECTORY NATIVE sample=", i, " p=", p, " v=", v, " hits=", hits)
+        if rest_case and segment.rest:
+            rest_segment = segment
+            break
         if receiver:
             break
-        if p.y < 16.0 or p.x > 4.0:
+        if p.y < 16.0 or p.x > (7.0 if rest_case else 4.0):
             break
     print("P_TRAJECTORY NATIVE supported=", supported, " departed=", departed, " receiver_dom=", receiver, " triggered=", triggered, " unknown=", unknown, " hits=", hits, " steps=", count, " total_us=", total_us, " peak_us=", peak_us)
-    ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
-    ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    if rest_case:
+        var negative = preload("res://scripts/scout_native_backend.gd").new()
+        var rejected: bool = not negative.request_rest_discovery(runtime, rest_segment, Vector3i(1,17,17), Vector3i(5,19,20), 19 * 16, revision + 1, generation)
+        negative.free()
+        ok = _check(rejected and not rest_segment.is_empty(), "STALE_REST") and ok
+        var requested_rest: bool = body.request_rest_discovery(runtime, rest_segment, Vector3i(1,17,17), Vector3i(5,19,20), 19 * 16, revision, generation)
+        var discovery: Dictionary = {}
+        deadline = Time.get_ticks_msec() + 60000
+        while requested_rest and Time.get_ticks_msec() < deadline:
+            await process_frame
+            discovery = runtime.geo7_dom_result()
+            if discovery.has("publication_status") or discovery.get("status") not in ["PENDING","LEVEL_REACHED"]:
+                break
+        print("P_TRAJECTORY REST_DISCOVERY ", discovery)
+        ok = _check(requested_rest and discovery.get("publication_status") == 1 and discovery.get("capacity_ml", 0) > 0 and not discovery.get("authorized", true), "REST_CANDIDATE") and ok
+        ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1, "P4") and ok
+    else:
+        ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
+        ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
     body.queue_free()
     runtime.geo7_cancel_dom_request()
     print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
