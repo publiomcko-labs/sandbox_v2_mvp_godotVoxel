@@ -1,3 +1,7 @@
+## H1 implementation checkpoint (2026-12-22)
+
+Native observational segment binding, cached conservative bounds (maximum 16 domains), experimental CharacterBody3D adapter, one-shot rest discovery request and receiver runner are published. Opt-in HYD_SCOUT_HYBRID_BASIN adds downstream and lateral walls to V7; not yet exercised. No build or runtime validation performed. Next: wire basin rest case and unavailable/stale negative into grouped campaign, inspect collider identity and seed/containment, verify parser/build and stock invariance. Do not claim certification from collision alone. Existing production backend unchanged. No LINKS authorization.
+
 # CURRENT HANDOFF — Hybrid Scout / native collision + SDF hydraulics (2026-12-22)
 
 Owner decision: adopt hybrid architecture; freeze the custom contact/slide/edge solver as historical reference. This section supersedes ALL earlier next actions, including V7 custom solver recovery and SCOUT-2 implementation prescriptions. Preserve source, commits, tests and scoped evidence; no deletion, rollback, or hydraulic authority. Baseline checkpoint 34f2fdb3eff6032535e92d912de3ed74fcf47ca8. Contract invariants remain binding; implementation-specific custom contact prescriptions are historical.
