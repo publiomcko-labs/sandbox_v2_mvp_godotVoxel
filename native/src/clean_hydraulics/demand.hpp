@@ -199,6 +199,17 @@ public:
         if(!admitted_.empty()){admitted_.erase(admitted_.begin());return false;}
         return true;
     }
+    // Positive connectivity witness only, at a completed fixed level.
+    // Missing membership does not prove disconnection.
+    bool observed_member(const TickPoint& p,std::uint64_t revision)const{
+        if(revision!=revision_||state_!=DemandState::LevelReached||!inside(p))return false;
+        for(int n=16;n>=1;n/=2){
+            Point lo{};for(int i=0;i<3;++i)lo[i]=p[i]/n*n-(p[i]%n<0?n:0);
+            const auto it=admitted_.find(lo);
+            if(it!=admitted_.end()&&edge(it->second)==n)return true;
+        }
+        return false;
+    }
     const auto& admitted() const{return admitted_;}
     bool touches_envelope()const{return boundary_;}
     // Conservative: an unexamined exterior neighbor at or below the
