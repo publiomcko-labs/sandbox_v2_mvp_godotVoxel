@@ -7,6 +7,7 @@ namespace sandbox::clean_hydraulics {
 enum class SpillLevelState { Pending, Ready, Inconclusive, Stale };
 class SpillLevel {
     std::optional<BoundaryScan> boundary_;
+    std::vector<CellKey> source_cells_;
     std::optional<MouthScan> mouths_;
     std::uint64_t revision_,generation_;
     std::int64_t ceiling_=0;
@@ -19,6 +20,7 @@ public:
         if(!generation||!probe.observation_cells(cells,envelope,ceiling_,revision,available,limit)){
             state_=SpillLevelState::Inconclusive;return;
         }
+        source_cells_=cells;
         boundary_.emplace(std::move(cells),envelope,revision);
     }
     template<class Provider>
@@ -36,6 +38,16 @@ public:
         const auto s=mouths_->advance(revision,budget);
         if(s==BoundaryState::Pending)return state_;
         return state_=s==BoundaryState::Complete?SpillLevelState::Ready:SpillLevelState::Inconclusive;
+    }
+    bool contains_source(const TickPoint& point)const{
+        if(state_!=SpillLevelState::Ready)return false;
+        for(const auto& cell:source_cells_){
+            const auto lo=global_lo(cell);const auto size=edge(cell);
+            bool inside=true;
+            for(int i=0;i<3;++i)if(point[i]<lo[i]||point[i]>=lo[i]+size)inside=false;
+            if(inside)return true;
+        }
+        return false;
     }
     bool matches(std::uint64_t revision,std::uint64_t generation)const{
         return state_==SpillLevelState::Ready&&revision==revision_&&generation==generation_;
