@@ -19,6 +19,7 @@ public:
     Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false);
     Dictionary step_adaptive(Vector3i allowed_lo, Vector3i allowed_hi, int64_t revision, bool available, int64_t budget, int64_t time_us);
     Dictionary step_spill_level(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,bool available,int64_t budget);
+    Dictionary spill_chain(Vector3i target,int64_t revision,int64_t generation,bool available) const;
     Dictionary spill_tile(int64_t index,int64_t revision,int64_t generation) const;
     bool begin_growth(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision);
     Dictionary step_growth(int64_t revision,bool available,int64_t budget,int64_t time_us);
