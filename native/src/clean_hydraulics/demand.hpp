@@ -201,6 +201,10 @@ public:
     }
     // Positive connectivity witness only, at a completed fixed level.
     // Missing membership does not prove disconnection.
+    std::optional<std::int64_t> observed_ceiling(std::uint64_t revision)const{
+        if(revision!=revision_||state_!=DemandState::LevelReached)return {};
+        return ceiling_;
+    }
     bool observed_member(const TickPoint& p,std::uint64_t revision)const{
         if(revision!=revision_||state_!=DemandState::LevelReached||!inside(p))return false;
         for(int n=16;n>=1;n/=2){
