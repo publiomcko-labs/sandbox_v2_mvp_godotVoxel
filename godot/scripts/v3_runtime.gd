@@ -1243,3 +1243,24 @@ func hybrid_cancel_observation() -> void:
 
 func hybrid_additional_failure() -> Dictionary:
     return _additional_failed.duplicate(true) if not _geo7_dom_draining else {}
+
+# Experimental raw proposal from a retained, unpublished adaptive observation.
+# No published source ID, no stock admission, no automatic DOM at rest.
+func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float) -> bool:
+    if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
+        return false
+    if not is_instance_valid(observer) or not is_finite(gravity) or not is_finite(drag) or not is_finite(speed) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or speed < 0.0 or speed > 100.0:
+        return false
+    var tile: Dictionary = observer.spill_candidate(index)
+    if tile.get("status") != "CANDIDATE":
+        return false
+    var revision: int = geometry_query.revision
+    var generation: int = geo7_observation_generation()
+    if generation <= 0 or not observer.spill_observation_valid(revision, generation):
+        return false
+    var start := Vector3(tile["outside"]) / 16.0
+    var direction := Vector3(Vector3i(tile["outside"]) - Vector3i(tile["face"]))
+    _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
+    add_child(_hybrid_job)
+    _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"tile":tile})
+    return true
