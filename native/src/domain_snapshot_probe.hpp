@@ -14,7 +14,7 @@ protected:
     static void _bind_methods();
 public:
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> publication_probe() const { return session_; }
-    Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks);
+    Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false);
     Dictionary step_session(int64_t revision, bool available, int64_t budget, int64_t time_us);
     void cancel_session();
     Dictionary drain_session(int64_t budget, int64_t time_us);
