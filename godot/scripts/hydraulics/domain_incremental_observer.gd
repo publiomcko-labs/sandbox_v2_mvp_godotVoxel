@@ -23,7 +23,7 @@ func _fail(status: String) -> Dictionary:
     cancel()
     return {"status": status, "authorized": false}
 
-func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> Dictionary:
+func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> Dictionary:
     cancel()
     if not _clean:
         var cleanup: Dictionary = drain()
@@ -52,7 +52,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     _clean = false
-    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling)
+    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell)
     if result.get("status") != "PENDING":
         cancel()
     return result
