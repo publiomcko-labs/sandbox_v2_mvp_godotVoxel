@@ -49,6 +49,18 @@ public:
         }
         return false;
     }
+    // Conservative swept box; half-open source cells, closed segment bounds.
+    bool may_cross_source(const TickPoint& a,const TickPoint& b)const{
+        if(state_!=SpillLevelState::Ready)return true;
+        for(const auto& cell:source_cells_){
+            const auto lo=global_lo(cell);const auto size=edge(cell);
+            bool overlap=true;
+            for(int i=0;i<3;++i)
+                if(std::max(a[i],b[i])<lo[i]||std::min(a[i],b[i])>=lo[i]+size)overlap=false;
+            if(overlap)return true;
+        }
+        return false;
+    }
     bool matches(std::uint64_t revision,std::uint64_t generation)const{
         return state_==SpillLevelState::Ready&&revision==revision_&&generation==generation_;
     }
