@@ -6,6 +6,7 @@
 #include "clean_hydraulics/scout_dom.hpp"
 #include "clean_hydraulics/spill_shell_witness.hpp"
 #include "clean_hydraulics/spill_cut_witness.hpp"
+#include "clean_hydraulics/spill_independent_basin.hpp"
 #include "clean_hydraulics/scout_geo_lease.hpp"
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include "domain_snapshot_probe.hpp"
@@ -121,6 +122,10 @@ struct SpillRuntimeAssessment {
     std::unique_ptr<sandbox::clean_hydraulics::SpillContinuousTrace> trace;
     std::unique_ptr<sandbox::clean_hydraulics::SpillShellWitness> shell;
     std::unique_ptr<sandbox::clean_hydraulics::SpillCutWitness> cut;
+    std::unique_ptr<sandbox::clean_hydraulics::SpillIndependentBasin> basin;
+    bool basin_ready=false;
+    bool source_member=false;
+    sandbox::clean_hydraulics::TickPoint source_seed{};
     bool retired=false;
     bool pinned_catalogue=false;
     SpillRuntimeAssessment(Epoch e,uint64_t o,sandbox::clean_hydraulics::DomainPublication& dom,
@@ -521,6 +526,7 @@ bool V3WorldSession::begin_spill_assessment(DomainSnapshotProbe* probe,Dictionar
         const SpillTraceEpoch epoch{uint64_t(revision),uint64_t(generation),uint64_t(serial),true};
         auto assessment=std::make_unique<SpillRuntimeAssessment>(epoch,uint64_t(owner),dom,retained,level);
         assessment->pinned_catalogue=pinned_catalogue;
+        assessment->source_seed=probe->spill_seed();
         const String kind=spec.get("kind","");
         if(kind=="COMPONENT"){
             if(spec.get("target",Variant()).get_type()!=Variant::VECTOR3I)return false;
@@ -556,6 +562,31 @@ bool V3WorldSession::begin_spill_assessment(DomainSnapshotProbe* probe,Dictionar
             else assessment->shell=std::make_unique<SpillShellWitness>(envelope,
                 probe->spill_seed(),ceiling,epoch,uint64_t(material),sinks,bool(spec.get("complete_snapshot",false)));
         }else return false;
+        // Optional independently revalidated nomination; no caller assertion
+        // of containment or ownership is accepted.
+        if(spec.has("natural_basin")){
+            if(!assessment->trace||spec["natural_basin"].get_type()!=Variant::DICTIONARY)return false;
+            const Dictionary b=spec["natural_basin"];
+            for(const char* key:{"origin","size","seed","lo","hi"})
+                if(b.get(key,Variant()).get_type()!=Variant::VECTOR3I)return false;
+            if(b.get("bytes",Variant()).get_type()!=Variant::PACKED_BYTE_ARRAY||
+               b.get("ceiling",Variant()).get_type()!=Variant::INT)return false;
+            const Vector3i origin=b["origin"],size=b["size"],seed=b["seed"],lo=b["lo"],hi=b["hi"];
+            const PackedByteArray bytes=b["bytes"];
+            const int64_t ceiling=b["ceiling"];
+            for(int i=0;i<3;++i){
+                if(size[i]<2||size[i]>32||origin[i]<-134217728||origin[i]>134217694||
+                   lo[i]<origin[i]||hi[i]<lo[i]||int64_t(hi[i])>=int64_t(origin[i])+size[i]-1||
+                   int64_t(hi[i])-lo[i]>30||int64_t(seed[i])<int64_t(lo[i])*16||
+                   int64_t(seed[i])>= (int64_t(hi[i])+1)*16)return false;
+            }
+            if(bytes.size()!=int64_t(size.x)*size.y*size.z*2||
+               ceiling<=seed.y||ceiling>(int64_t(hi.y)+1)*16)return false;
+            const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},epoch.revision,true,
+                std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size()))};
+            assessment->basin=std::make_unique<SpillIndependentBasin>(c,TickPoint{seed.x,seed.y,seed.z},
+                Envelope{{lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z}},ceiling,epoch);
+        }
         // Bound this additional producer using the existing session reservation
         // mechanism. This is an estimate, not qualification of peak memory.
         if(!h.budget().reserve(uint64_t(owner),8u*1024u*1024u,true))return false;
@@ -582,7 +613,19 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
             [&](auto id,const auto& r,auto gen){return cb.register_root(id,r,gen);},root);
     };
     try{
-        if(a.trace){
+        if(a.basin&&!a.basin_ready){
+            const auto b=a.basin->advance(provider,identity,size_t(budget));
+            out["status"]="PENDING";
+            if(b==SpillBasinState::LocalStorage){
+                // Never exclude a whole nominated basin based on one shared
+                // source point. Record local intersection only.
+                a.source_member=spill_local_source_member(*a.level,*a.basin,a.source_seed,a.basin->seed(),a.epoch);
+                if(a.trace->nominate_natural_storage(a.basin->envelope(),identity()))a.basin_ready=true;
+                else out["status"]="UNKNOWN";
+            }else if(b!=SpillBasinState::Pending){
+                out["status"]=b==SpillBasinState::Stale?"STALE":b==SpillBasinState::Unknown?"UNKNOWN":"INCONCLUSIVE";
+            }
+        }else if(a.trace){
             const auto r=a.trace->advance(provider,identity,size_t(budget));
             switch(r.state){
                 case SpillTraceState::Pending:out["status"]="PENDING";break;
@@ -609,6 +652,12 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
             if(r.lower_ticks)out["connectivity_lower_ticks"]=*r.lower_ticks;
         }
     }catch(const std::exception&){out.clear();out["status"]="UNKNOWN";out["authorized"]=false;out["certified"]=false;}
+    if(a.basin){
+        out["natural_basin_capacity_ml"]=a.basin->capacity_ml();
+        out["natural_basin_ready"]=a.basin_ready;
+        out["local_source_intersection"]=a.source_member;
+        out["natural_storage_exclusion"]=false;
+    }
     out["declaration_provenance"]=a.pinned_catalogue?"PINNED_MOD_SNAPSHOT":"EXPERIMENTAL_CALLER";
     out["roots"]=int64_t(a.lease.size());
     out["topology_version"]=int64_t(a.topology_version);
