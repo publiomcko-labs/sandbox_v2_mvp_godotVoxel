@@ -33,6 +33,8 @@ public:
         if(!generation||!source)throw std::invalid_argument("spill identity");
         for(const auto& p:points)upper_=std::max(upper_,p[1]);
         if(upper_>completed_level)throw std::invalid_argument("route above completed level");
+        // Source reachability is proven only at the completed ceiling.
+        upper_=completed_level;
     }
     template<class Provider,class Resolver>
     SpillResult advance(Provider&& provider,Resolver&& resolve,std::uint64_t revision,
