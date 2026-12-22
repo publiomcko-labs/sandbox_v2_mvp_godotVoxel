@@ -15,6 +15,10 @@ class DemandDiscovery {
     std::set<Entry,std::less<Entry>,MeteredAllocator<Entry>> pending_; std::set<Point,std::less<Point>,MeteredAllocator<Point>> seen_;
     using CellMap=std::map<Point,CellKey,std::less<Point>,MeteredAllocator<std::pair<const Point,CellKey>>>;
     CellMap admitted_;
+    using ParentMap=std::map<Point,Point,std::less<Point>,MeteredAllocator<std::pair<const Point,Point>>>;
+    ParentMap entry_parent_,cell_parent_;
+    Point seed_;
+    bool witness_;
     // Resolved maximal dyadic leaves replace historical per-tick visits.
     CellMap resolved_;
     bool adaptive_faces_, queue_cache_, batch_queue_;
@@ -42,7 +46,7 @@ class DemandDiscovery {
     }
     bool resolved(const Point& p) const {return resolved_cell(p)!=nullptr;}
     void pop_resolved(const Point& p,const CellKey& k){
-        pending_.erase(pending_.begin());seen_.erase(p);
+        pending_.erase(pending_.begin());seen_.erase(p);entry_parent_.erase(p);
         resolved_.emplace(global_lo(k),k);
     }
     std::optional<CellKey> expanding_; std::size_t face_=0,tile_=0;
@@ -78,13 +82,18 @@ class DemandDiscovery {
         return true;
     }
     bool enqueue(const Point& p,std::int64_t cost){
-        if(!inside(p))return record_outside(p,cost);
+        if(!inside(p)){
+            if(!record_outside(p,cost))return false;
+            if(witness_&&expandable_&&expanding_)entry_parent_.try_emplace(p,global_lo(*expanding_));
+            return true;
+        }
         if(seen_.count(p)||resolved(p))return true;
         if(seen_count()>=limit_)return false;
+        if(witness_&&expanding_)entry_parent_.try_emplace(p,global_lo(*expanding_));
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
     }
 public:
-    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
+    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
         if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
     }
@@ -153,7 +162,7 @@ public:
             if(pending_.empty()||pending_.begin()->first>ceiling_)return state_=DemandState::LevelReached;
             const auto [cost,p]=*pending_.begin();--budget;++counters_.queue_pops;
             if(queue_resolved(p)){
-                pending_.erase(pending_.begin());seen_.erase(p);
+                pending_.erase(pending_.begin());seen_.erase(p);entry_parent_.erase(p);
                 // Consume only the consecutive eligible prefix in the same
                 // immutable resolved leaf. Bound work per budget unit.
                 if(batch_queue_&&queue_cache_&&last_queue_cell_.size){
@@ -162,7 +171,7 @@ public:
                         bool hit=true;
                         for(int a=0;a<3;++a)if(q[a]<last_queue_cell_.lo[a]||q[a]>=last_queue_cell_.lo[a]+last_queue_cell_.size)hit=false;
                         if(!hit)break;
-                        pending_.erase(pending_.begin());seen_.erase(q);
+                        pending_.erase(pending_.begin());seen_.erase(q);entry_parent_.erase(q);
                         ++counters_.queue_batched_entries;
                     }
                 }
@@ -177,6 +186,11 @@ public:
                 if(b.state==Geometry::Solid){pop_resolved(p,k);break;}
                 if(b.state==Geometry::Free){
                     if(lo[1]+s>ceiling_){pending_.erase(pending_.begin());pending_.emplace(std::max(cost,lo[1]+s),p);break;}
+                    if(witness_){
+                        const auto parent=entry_parent_.find(p);
+                        if(parent!=entry_parent_.end())cell_parent_.emplace(lo,parent->second);
+                        else if(p!=seed_)return state_=DemandState::Unknown;
+                    }
                     pop_resolved(p,k);
                     if(admitted_.emplace(lo,k).second)expanding_=k;
                     break;
@@ -191,6 +205,9 @@ public:
     std::size_t seen_count() const{return seen_.size()+resolved_.size()+outside_.size();}
     std::size_t seen_limit() const{return limit_;}
     bool drain_one(){
+        state_=DemandState::Stale;
+        if(!entry_parent_.empty()){entry_parent_.erase(entry_parent_.begin());return false;}
+        if(!cell_parent_.empty()){cell_parent_.erase(cell_parent_.begin());return false;}
         last_queue_cell_={};
         reopening_=false;if(!outside_.empty()){outside_.erase(outside_.begin());return false;}
         if(!pending_.empty()){pending_.erase(pending_.begin());return false;}
@@ -213,6 +230,27 @@ public:
             if(it!=admitted_.end()&&edge(it->second)==n)return true;
         }
         return false;
+    }
+    // Bounded chain of admitted face-connected leaves, not a physical trace.
+    std::vector<CellKey> observed_chain(const Point& target,std::uint64_t revision,std::size_t limit=4096)const{
+        if(!witness_||!limit||limit>4096||!observed_member(target,revision))return {};
+        const auto* leaf=resolved_cell(target);
+        if(!leaf)return {};
+        Point lo=global_lo(*leaf);
+        std::vector<CellKey> chain;
+        while(chain.size()<limit){
+            const auto it=admitted_.find(lo);
+            if(it==admitted_.end())return {};
+            chain.push_back(it->second);
+            const auto parent=cell_parent_.find(lo);
+            if(parent==cell_parent_.end()){
+                const auto* start=resolved_cell(seed_);
+                if(!start||global_lo(*start)!=lo)return {};
+                std::reverse(chain.begin(),chain.end());return chain;
+            }
+            lo=parent->second;
+        }
+        return {};
     }
     const auto& admitted() const{return admitted_;}
     bool touches_envelope()const{return boundary_;}
