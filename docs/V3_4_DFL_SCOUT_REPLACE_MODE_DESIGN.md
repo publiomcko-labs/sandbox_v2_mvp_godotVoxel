@@ -140,3 +140,24 @@ Regra: nada de R6 sem aceite humano; R0–R5 mantêm o caminho antigo atrás do 
 ### R0 verificação na runner (run 50865296258)
 
 Native compilou e o `scout_snapshot` rodou na rev7 (14 amostras) e na rev37 (7 amostras): `ok` em todas, `substitute_flag=false`, `shadow_only=true`, ledger exato, sem erros. Links trazem estado (0=Active), vazão instantânea (rev7: 350,9 L/s; rev37: 206,1 e 269,1 L/s), litros em trânsito, comprimento e polilinha (14–37 pontos). Extrapolação com sink continuou em regime estacionário (rev7 e rev37). rev7 PASS; rev37 mantém o portão conhecido, inalterado. R0 concluída; R1 não iniciada.
+
+## R1 — resultados na runner (flag `SCOUT_SUBSTITUTE=1`, rev7 e rev37)
+
+Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NOT_ISSUED`. Padrão desligado; caminho antigo intacto sem o flag.
+
+**Mecanismo implementado (R1a–R1c).**
+- `Core::set_scout_managed(opening)`: boca gerenciada não emite parcelas (`step`) nem faz relay (`relay_at` → `Invalid`).
+- `Core::scout_debit/scout_credit`: litros que saem para o link contam como `drained`, os entregues como `injected`; ledger do RPL exato (teste em `test_rpl0_core.cpp`).
+- `Core::scout_absorb_rest` + gancho no intake de `rpl2_basins.hpp`: o que uma bacia cheia **gerenciada** não consegue guardar sai do RPL (`drained`) e vai para o grafo, que o guarda acima da soleira (litros "só do grafo", `go`).
+- `Graph::set_capacity`: o grafo acompanha a extensão/encolhimento da capacidade das bacias do RPL sem reconstruir (total de litros preservado).
+- `scout_substitute_tick` (em `rpl2_step`, só com o flag): marca bocas dos links Ativos como gerenciadas; espelha débitos (primeiro os litros só-do-grafo, depois o reservatório do RPL) e entregas; reconstrução do grafo preserva trânsito e `go`.
+
+**Evolução dos testes (3 execuções com o flag ligado).**
+1. Sem sincronizar capacidade: grafo acumulava excesso falso (61 mil L) e o débito pedido era 2× o aceito.
+2. Com capacidade sincronizada: divergência grafo×RPL = 0 e débito aceito = pedido, mas links só passavam ≈85 L/s (carga 0,165 m) e parcelas se acumulavam sem destino em bacias cheias (20 mil L na rev7, 70 mil L na rev37): relay desligado + bacia no limite da soleira.
+3. Com `scout_absorb_rest` (run 51037825634): parcelas restantes ficam em 240–760 L (sem acúmulo); vazões dos links sobem para ≈390–400 L/s (rev7 400,2 L/s; rev37 390,5 e 378,2 L/s), perto da entrada; fontes estacionam em carga ≈0,61–0,62 m (excesso ≈2,1 mil L), como no gêmeo; `lost_litres`=0; débito aceito = pedido; ledger do RPL e do grafo exatos em todas as amostras; divergência grafo×(RPL+go) = 0 L (rev7) e ≤231 L (rev37, 59 L no fim). Entregas a receptor cheio ficam como `go` (crédito parcial, ex. 33 018 de 35 291 L) em vez de se perderem.
+- rev7 PASS; rev37 mantém o portão `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` (não relaxado; sob decisão humana, ver seção 10).
+
+**Limites conhecidos.** Duas fixtures; só a rev7/rev37 de sombra; relay desligado apenas em bocas gerenciadas; water acima da soleira existe só no grafo (a superfície do RPL fica na soleira — o render deve usar `scout_snapshot`); receptor cheio guarda `go` mas ainda não estende automaticamente (R3); sem edições durante o teste de substituição (R4); aceite final é visual no jogo (decisão humana).
+
+**Próximo:** R2 (fontes de água próprias) e R3 (extensão automática de receptor cheio + certificador), ou revisão visual do R1 no jogo com `SCOUT_SUBSTITUTE=1`.
