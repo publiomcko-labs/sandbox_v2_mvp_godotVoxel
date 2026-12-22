@@ -1,3 +1,7 @@
+# DOM8C.2 — destination adapter focal accepted
+
+Owner reports PASS for d8e70704 runner; no raw receipt supplied. Adapter 8c5e4ff8 and focal 462dee0d reuse native DomainPublication and scout_sink. Native endpoint scope only; no runtime wiring or chronological arbitration claim. DOM8C.3 next: progressive candidate search, conservative interval and bounded exhaustion. A completed source discovery at H proves source reachability at H, not at a lower route maximum. Any upper bound must include source reachability ceiling unless separately certified at lower level. No lower bound from missing candidates. No LINKS or authority.
+
 # DOM8C.2 — native spill evidence contract focal PASS
 
 Owner console DOM8C EVIDENCE FULL PASS (1/1), intended HEAD a79d43f1. Header spill_evidence.hpp 03cc2dd6, focal 3495c377, runner a79d43f1. ExteriorRoute reuse, route maximum elevation upper bound, connected storage vs verified drain, self/unknown/blocked/mixed rejection, stale revision/generation, budgets 1/17/4096. Synthetic resolver only; source membership and verified drain semantics are caller contracts, not independently authenticated. Owner console only. DOM8C.2 native focal accepted, integration outstanding. Next inspect existing destination resolver and explicit sink support; never invent a drain or promote connected storage. Then bounded progressive candidate search and lower-bound exclusion proof; continuous SDF and real focal pending. No runtime authority, LINKS or optimization.
