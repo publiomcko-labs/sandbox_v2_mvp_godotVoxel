@@ -47,7 +47,7 @@ public:
     template<class Provider,class Propose,class Resolve>
     SpillResult advance(Provider&& provider,Propose&& propose,Resolve&& resolve,
                         std::uint64_t revision,std::uint64_t generation,std::size_t budget){
-        if(revision!=revision_||generation!=generation_||(level_&&!level_->boundary())||
+        if(revision!=revision_||generation!=generation_||!boundary_.result()||(level_&&!level_->matches(revision,generation))||
            result_.state==SpillState::Stale)return result_={SpillState::Stale,{},0,false};
         if(!budget||budget>4096)return result_;
         if(result_.state==SpillState::UpperBound){
