@@ -393,6 +393,7 @@ Dictionary V3WorldSession::prepare_hybrid_mouth(int64_t index,int64_t material,d
     d["start"]=Vector3(r->start[0]/16.0,r->start[1]/16.0,r->start[2]/16.0);
     d["velocity"]=Vector3(r->outward[0]*r->speed,r->outward[1]*r->speed,r->outward[2]*r->speed);
     d["gravity"]=r->params.gravity; d["friction"]=r->params.friction;
+    h.scout().end_mouth_scan(); // retire only scan lease, preserve DOM identity
     return d;
 }
 int64_t V3WorldSession::submit_scout_mouth(int64_t index,int64_t material,double speed,Callable capture,Callable current,Callable retain){
