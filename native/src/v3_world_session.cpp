@@ -139,7 +139,8 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
-    ClassDB::bind_method(D_METHOD("inspect_unpublished_spill_segment","from","to","revision"), &V3WorldSession::inspect_unpublished_spill_segment);
+    ClassDB::bind_method(D_METHOD("prepare_unpublished_spill_epoch","revision","generation"), &V3WorldSession::prepare_unpublished_spill_epoch);
+    ClassDB::bind_method(D_METHOD("inspect_unpublished_spill_segment","from","to","revision","generation"), &V3WorldSession::inspect_unpublished_spill_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_segment","from","to","source","material","revision"), &V3WorldSession::inspect_scout_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
     ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
@@ -422,13 +423,19 @@ int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t 
     return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
 }
-Dictionary V3WorldSession::inspect_unpublished_spill_segment(Vector3 from,Vector3 to,int64_t revision) const {
+bool V3WorldSession::prepare_unpublished_spill_epoch(int64_t revision,int64_t generation) {
+    if(!state_||!state_->hydraulics||revision<0||generation<=0||
+       state_->core->revision()!=static_cast<uint64_t>(revision))return false;
+    return state_->hydraulics->prepare_unpublished_observation(static_cast<uint64_t>(revision),static_cast<uint64_t>(generation));
+}
+Dictionary V3WorldSession::inspect_unpublished_spill_segment(Vector3 from,Vector3 to,int64_t revision,int64_t generation) const {
     Dictionary d;d["authorized"]=false;d["status"]="UNKNOWN";
-    if(!state_||!state_->hydraulics||revision<0)return d;
+    if(!state_||!state_->hydraulics||revision<0||generation<=0)return d;
     auto& session=*state_->hydraulics;
-    if(!session.domain_visible())return d;
+    if(!session.domain_visible_at(static_cast<uint64_t>(revision),static_cast<uint64_t>(generation)))return d;
     auto& dom=session.domains();
-    if(!dom.observe(static_cast<uint64_t>(revision)))return d;
+    // A staged domain is not in the published broad phase yet.
+    if(dom.publication_pending()||!dom.observe(static_cast<uint64_t>(revision)))return d;
     std::array<double,3> a{from.x,from.y,from.z},b{to.x,to.y,to.z};
     for(int i=0;i<3;++i)if(!std::isfinite(a[i])||!std::isfinite(b[i]))return d;
     d["status"]=dom.may_intersect_other(a,b,0)?"POSSIBLE_STORAGE":"CLEAR";

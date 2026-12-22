@@ -10,6 +10,7 @@ var _clean := true
 var _adaptive := false
 var _retain_spill_level := false
 var _spill_level_ready := false
+var _spill_serial: int = 0
 var _allowed_lo: Vector3i
 var _allowed_hi: Vector3i
 var _growth: Dictionary = {}
@@ -52,6 +53,10 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
                 return _fail("INVALID")
     if retain_spill_level and not adaptive:
         return _fail("INVALID")
+    if retain_spill_level:
+        if _spill_serial == 9223372036854775807:
+            return _fail("INVALID")
+        _spill_serial += 1
     _retain_spill_level = retain_spill_level
     _adaptive = adaptive
     _allowed_lo = allowed_lo
@@ -72,7 +77,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     _clean = false
-    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell, adaptive)
+    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell, adaptive, retain_spill_level)
     if result.get("status") != "PENDING":
         cancel()
     return result
@@ -206,24 +211,42 @@ func spill_candidate(index: int) -> Dictionary:
     if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
         return _fail("STALE")
     var result: Dictionary = _native.spill_tile(index, _revision, _generation)
-    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+    if result.get("status") == "CANDIDATE":
+        var live := spill_capture_status()
+        if live != "CURRENT":
+            return _fail(live)
+    if not spill_observation_valid(_revision, _generation):
         return _fail("STALE")
     result["revision"] = _revision
     result["generation"] = _generation
     return result
 
-func spill_observation_valid(revision: int, generation: int) -> bool:
-    return _spill_level_ready and _adaptive and not _clean and is_instance_valid(_geometry) and revision == _revision and generation == _generation and _geometry.revision == revision and _geometry._generation_matches(generation)
+func spill_observation_id() -> int:
+    return _spill_serial if _spill_level_ready else 0
+
+func spill_observation_valid(revision: int, generation: int, observation_id: int = -1) -> bool:
+    return _spill_level_ready and _adaptive and not _clean and is_instance_valid(_geometry) and (observation_id == -1 or observation_id == _spill_serial) and revision == _revision and generation == _generation and _geometry.revision == revision and _geometry._generation_matches(generation)
+
+# Exact retained capture identity at admission and consumption; no route authority.
+func spill_capture_status() -> String:
+    if not spill_observation_valid(_revision, _generation):
+        return "STALE"
+    var fresh: Dictionary = _geometry.capture_field(_origin, _size)
+    if not spill_observation_valid(_revision, _generation):
+        return "STALE"
+    if fresh.get("revision", -1) != _revision or fresh.get("generation", 0) != _generation:
+        return "STALE"
+    if not fresh.get("available", false):
+        return "UNKNOWN"
+    if fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
+        return "STALE"
+    return "CURRENT"
 
 # A connected cell chain is a geometric witness, not a Scout trajectory.
 func spill_chain(target: Vector3i) -> Dictionary:
-    if not spill_observation_valid(_revision, _generation):
-        return _fail("STALE")
-    var fresh: Dictionary = _geometry.capture_field(_origin, _size)
-    if not fresh.get("available", false):
-        return _fail("UNKNOWN")
-    if fresh.get("revision", -1) != _revision or fresh.get("generation", 0) != _generation or fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
-        return _fail("STALE")
+    var live := spill_capture_status()
+    if live != "CURRENT":
+        return _fail(live)
     var result: Dictionary = _native.spill_chain(target, _revision, _generation, true)
     if not spill_observation_valid(_revision, _generation):
         return _fail("STALE")

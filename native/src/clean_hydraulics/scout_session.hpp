@@ -34,6 +34,19 @@ public:
     ScoutBudget& budget(){return budget_;}
     std::uint64_t revision()const{return revision_;}
     bool domain_visible()const{return !closing_&&!transitioning_&&generation_!=0;}
+    bool domain_visible_at(std::uint64_t revision,std::uint64_t generation)const{
+        return domain_visible()&&revision==revision_&&generation==generation_;
+    }
+    // A raw unpublished observation may initialize only a genuinely empty
+    // unobserved session. Never use observe() to replace existing topology,
+    // pending publication, stock or recovery at a different epoch.
+    bool prepare_unpublished_observation(std::uint64_t revision,std::uint64_t generation){
+        if(!generation||revision!=revision_||closing_||transitioning_||recovering_||
+           dom_->publication_pending()||staged_id_||export_||export_probe_)return false;
+        if(domain_visible_at(revision,generation))return true;
+        if(generation_||dom_->size()||ledger_.accounts()||!intents_.empty()||!scout_->close_ready())return false;
+        return observe(revision,generation);
+    }
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(recovering_&&revision==revision_)return false;

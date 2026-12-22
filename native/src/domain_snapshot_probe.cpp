@@ -4,7 +4,7 @@
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
-    ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive","witness"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("step_adaptive","allowed_lo","allowed_hi","revision","available","budget","time_us"), &DomainSnapshotProbe::step_adaptive);
     ClassDB::bind_method(D_METHOD("spill_chain","target","revision","generation","available"), &DomainSnapshotProbe::spill_chain);
     ClassDB::bind_method(D_METHOD("spill_tile","index","revision","generation"), &DomainSnapshotProbe::spill_tile);
@@ -63,11 +63,11 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     out["cleanup_us"]=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count();
     return out;
 }
-Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive){
+Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness){
     using namespace sandbox::clean_hydraulics;
     Dictionary out; out["status"]="INVALID"; out["authorized"]=false;
     if(session_){out["status"]="BUSY";return out;}
-    if(revision<0)return out;
+    if(revision<0||(witness&&!adaptive))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];
         if(lo< -134217728 || hi>134217726 || hi<lo || hi-lo>30 || size[i]!=hi-lo+2 || seed_ticks[i]<lo*16 || seed_ticks[i]>=(hi+1)*16)return out;
@@ -75,7 +75,7 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
     if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
     try {
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
-        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,adaptive);
+        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,witness);
         adaptive_=adaptive;
         out["status"]="PENDING";
     }catch(const std::exception&){cancel_session();}
@@ -146,9 +146,10 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
  for(int i=0;i<3;++i)if(size[i]<2||size[i]>32)return out;
  if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
  try{
-  if(!spill_level_)spill_level_=std::make_unique<SpillLevel>(*session_,revision,generation,available);
   const Sdf16Capture capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),available,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
+  if(!available){cancel_session();out["status"]="UNKNOWN";return out;}
   if(!session_->observation_capture_matches(capture)){cancel_session();out["status"]="STALE";return out;}
+  if(!spill_level_)spill_level_=std::make_unique<SpillLevel>(*session_,revision,generation,available);
   auto field=[&](Root root){return capture.read(root,revision);};
   switch(spill_level_->advance(field,revision,generation,available,budget)){
    case SpillLevelState::Pending:out["status"]="PENDING";break;
@@ -190,8 +191,13 @@ Dictionary DomainSnapshotProbe::spill_tile(int64_t index,int64_t revision,int64_
  // Upward faces are exposed for diagnosis, not silently promoted to drains.
  auto p=tile.inside;p[tile.axis]+=tile.direction>0?1:0;
  auto q=p;q[tile.axis]+=tile.direction;
- for(int i=0;i<3;++i)if(p[i]<INT32_MIN||p[i]>INT32_MAX||q[i]<INT32_MIN||q[i]>INT32_MAX)return out;
+ auto adjacent=tile.inside;adjacent[tile.axis]+=tile.direction;
+ for(int i=0;i<3;++i)if(p[i]<INT32_MIN||p[i]>INT32_MAX||q[i]<INT32_MIN||q[i]>INT32_MAX||adjacent[i]<INT32_MIN||adjacent[i]>INT32_MAX)return out;
+ // The adjacent FREE tick box was classified by BoundaryScan; its centre
+ // is the diagnostic launch point, not the old far-face corner.
  out["status"]="CANDIDATE";out["face"]=Vector3i(p[0],p[1],p[2]);out["outside"]=Vector3i(q[0],q[1],q[2]);
+ out["inside_cell"]=Vector3i(tile.inside[0],tile.inside[1],tile.inside[2]);
+ out["outside_cell"]=Vector3i(adjacent[0],adjacent[1],adjacent[2]);
  out["axis"]=int64_t(tile.axis);out["direction"]=int64_t(tile.direction);out["ceiling"]=spill_level_->ceiling();
  return out;
 }

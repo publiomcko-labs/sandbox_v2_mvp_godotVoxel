@@ -33,6 +33,8 @@ func cancel() -> void:
         runtime.hybrid_cancel_observation()
     active = false
     terminal = true
+    observer = null
+    runtime = null
 
 func advance() -> Dictionary:
     var out := {"status":"PENDING","authorized":false,"certified":false}
@@ -64,7 +66,7 @@ func advance() -> Dictionary:
         cursor += 1
         return out
     if cursor >= limit:
-        terminal = true
+        cancel()
         out.status = "INCONCLUSIVE"
         return out
     var tile: Dictionary = observer.spill_candidate(cursor)
@@ -72,13 +74,12 @@ func advance() -> Dictionary:
         "SKIP":
             cursor += 1
         "CANDIDATE":
-            if runtime.hybrid_submit_spill_proposal(observer, cursor, gravity, drag, speed):
-                runtime._hybrid_job.request["spill_cursor_id"] = get_instance_id()
+            if runtime.hybrid_submit_spill_proposal(observer, cursor, gravity, drag, speed, get_instance_id()):
                 active = true
         "STALE":
-            terminal = true
+            cancel()
             out.status = "STALE"
         _:
-            terminal = true
+            cancel()
             out.status = "INCONCLUSIVE"
     return out

@@ -849,12 +849,15 @@ func _process(_delta: float) -> void:
     _e9_worker_us.fill(0)
     _e9_worker_ops.fill(0)
     var e9_started := Time.get_ticks_usec()
+    var orphan_spill: bool = is_instance_valid(_hybrid_job) and _hybrid_job.request.get("unpublished_spill", false) and not hybrid_spill_cursor_live()
+    if orphan_spill:
+        hybrid_cancel_observation()
     var e9_active := _recovery_phase != 0 or _geo7_retained_needs_work() or _session_scan_pending or _session_job_pending or _session_retiring or not _dom_dependency_lease.idle() or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _scout_owner != 0
     var prior_us := _hybrid_pending_us
     var prior_ops := _hybrid_pending_ops
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
-    e9_active = e9_active or prior_ops > 0
+    e9_active = e9_active or prior_ops > 0 or orphan_spill
     _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -1220,6 +1223,15 @@ func hybrid_observation_result() -> Dictionary:
         var spec: Dictionary = _hybrid_job.request
         if geometry_query.revision != spec.revision or geo7_observation_generation() != spec.generation:
             return {"status":"STALE","authorized":false,"certified":false}
+        if spec.get("unpublished_spill", false):
+            if not hybrid_spill_cursor_live() or not is_instance_valid(spec.get("spill_observer")):
+                return {"status":"STALE","authorized":false,"certified":false}
+            if not spec.spill_observer.spill_observation_valid(spec.revision, spec.generation, spec.spill_observation_id):
+                return {"status":"STALE","authorized":false,"certified":false}
+            if _hybrid_job.result.status != "PENDING":
+                var live: String = spec.spill_observer.spill_capture_status()
+                if live != "CURRENT":
+                    return {"status":live,"authorized":false,"certified":false}
         return _hybrid_job.result.duplicate(true)
     return _hybrid_last.duplicate(true)
 
@@ -1246,21 +1258,41 @@ func hybrid_additional_failure() -> Dictionary:
 
 # Experimental raw proposal from a retained, unpublished adaptive observation.
 # No published source ID, no stock admission, no automatic DOM at rest.
-func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float) -> bool:
+func hybrid_spill_cursor_live() -> bool:
+    if not is_instance_valid(_hybrid_job):
+        return false
+    var id: int = int(_hybrid_job.request.get("spill_cursor_id", 0))
+    if id <= 0 or not is_instance_id_valid(id):
+        return false
+    var cursor_owner = instance_from_id(id)
+    return is_instance_valid(cursor_owner) and cursor_owner.get_script() == preload("res://scripts/hydraulics/spill_proposal_cursor.gd") and cursor_owner.active and not cursor_owner.terminal and cursor_owner.runtime == self and cursor_owner.observer == _hybrid_job.request.get("spill_observer") and Time.get_ticks_msec() <= cursor_owner.deadline
+
+func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float, cursor_id: int) -> bool:
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
         return false
     if not is_instance_valid(observer) or not is_finite(gravity) or not is_finite(drag) or not is_finite(speed) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or speed < 0.0 or speed > 100.0:
+        return false
+    if cursor_id <= 0 or not is_instance_id_valid(cursor_id):
+        return false
+    var cursor_owner = instance_from_id(cursor_id)
+    if not is_instance_valid(cursor_owner) or cursor_owner.get_script() != preload("res://scripts/hydraulics/spill_proposal_cursor.gd") or cursor_owner.observer != observer or cursor_owner.runtime != self or cursor_owner.active or cursor_owner.terminal or cursor_owner.cursor != index or Time.get_ticks_msec() > cursor_owner.deadline:
         return false
     var tile: Dictionary = observer.spill_candidate(index)
     if tile.get("status") != "CANDIDATE":
         return false
     var revision: int = geometry_query.revision
     var generation: int = geo7_observation_generation()
-    if generation <= 0 or not observer.spill_observation_valid(revision, generation):
+    var observation_id: int = observer.spill_observation_id()
+    if generation <= 0 or observation_id <= 0 or observer._geometry != geometry_query or not observer.spill_observation_valid(revision, generation, observation_id):
         return false
-    var start := Vector3(tile["outside"]) / 16.0
-    var direction := Vector3(Vector3i(tile["outside"]) - Vector3i(tile["face"]))
+    if _scout_publication_pending or not _geo7_dom_request.is_empty() or _geo7_dom_draining or _recovery_phase != 0:
+        return false
+    if not session.prepare_unpublished_spill_epoch(revision, generation):
+        return false
+    var start := (Vector3(tile["outside_cell"]) + Vector3.ONE * 0.5) / 16.0
+    var direction := Vector3.ZERO
+    direction[int(tile["axis"])] = float(tile["direction"])
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
-    _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"tile":tile})
+    _hybrid_job.begin(self, {"start":start,"velocity":direction*speed,"gravity":gravity,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_spill":true,"spill_observer":observer,"spill_cursor_id":cursor_id,"spill_observation_id":observation_id,"tile":tile})
     return true

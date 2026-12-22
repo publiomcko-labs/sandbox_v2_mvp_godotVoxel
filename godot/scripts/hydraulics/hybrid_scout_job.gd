@@ -33,8 +33,11 @@ func _physics_process(_delta: float) -> void:
         finish("STALE")
         return
     if request.get("unpublished_spill",false):
+        if not runtime.hybrid_spill_cursor_live():
+            finish("CANCELLED")
+            return
         var observer = request.get("spill_observer")
-        if not is_instance_valid(observer) or not observer.spill_observation_valid(request.revision, request.generation):
+        if not is_instance_valid(observer) or not observer.spill_observation_valid(request.revision, request.generation, request.spill_observation_id):
             finish("STALE")
             return
     if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
@@ -81,7 +84,7 @@ func _physics_process(_delta: float) -> void:
         elif request.get("unpublished_spill",false):
             # Unpublished source excludes no published owner. Possible
             # storage terminates the raw proposal, never authorizes a drain.
-            var gate: Dictionary = runtime.session.inspect_unpublished_spill_segment(segment.from, segment.to, request.revision)
+            var gate: Dictionary = runtime.session.inspect_unpublished_spill_segment(segment.from, segment.to, request.revision, request.generation)
             if gate.get("status") != "CLEAR":
                 status = "POSSIBLE_STORAGE" if gate.get("status") == "POSSIBLE_STORAGE" else "UNKNOWN"
                 extra = {"segment":segment}
