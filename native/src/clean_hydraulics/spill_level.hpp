@@ -61,6 +61,23 @@ public:
         }
         return false;
     }
+    // Continuous conservative component-overlap gate. Admitted cells are
+    // reachability evidence, NOT a separately authenticated source owner.
+    // Closed bounds intentionally keep face contacts unresolved.
+    bool may_cross_admitted(const std::array<double,3>& a,const std::array<double,3>& b)const{
+        if(state_!=SpillLevelState::Ready)return true;
+        for(std::size_t i=0;i<3;++i)
+            if(!std::isfinite(a[i])||!std::isfinite(b[i]))return true;
+        for(const auto& cell:source_cells_){
+            const auto lo=global_lo(cell);const auto size=edge(cell);
+            bool overlap=true;
+            for(std::size_t i=0;i<3;++i)
+                if(std::max(a[i],b[i])*16<double(lo[i])-0.0001||
+                   std::min(a[i],b[i])*16>double(lo[i]+size)+0.0001)overlap=false;
+            if(overlap)return true;
+        }
+        return false;
+    }
     bool matches(std::uint64_t revision,std::uint64_t generation)const{
         return state_==SpillLevelState::Ready&&revision==revision_&&generation==generation_;
     }
