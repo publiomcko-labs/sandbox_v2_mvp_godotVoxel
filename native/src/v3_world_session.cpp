@@ -1,6 +1,8 @@
 #include "content_registry/fluid_binding.hpp"
 #include "v3_world_session.hpp"
 #include "clean_hydraulics/scout_session.hpp"
+#include "clean_hydraulics/scout_receiver.hpp"
+#include "clean_hydraulics/scout_dom.hpp"
 #include "domain_snapshot_probe.hpp"
 #include "world_bootstrap.hpp"
 #include <godot_cpp/classes/voxel_lod_terrain.hpp>
@@ -136,6 +138,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit_scout_mouth","index","material","speed","capture","current","retain"), &V3WorldSession::submit_scout_mouth);
     ClassDB::bind_method(D_METHOD("begin_scout_publication","probe","generation"), &V3WorldSession::begin_scout_publication);
     ClassDB::bind_method(D_METHOD("admit_scout_stock","command","owner","material","volume","generation"), &V3WorldSession::admit_scout_stock);
+    ClassDB::bind_method(D_METHOD("inspect_scout_segment","from","to","source","material","revision"), &V3WorldSession::inspect_scout_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
     ClassDB::bind_method(D_METHOD("inspect_scout_stock","owner","material"), &V3WorldSession::inspect_scout_stock);
     ClassDB::bind_method(D_METHOD("inspect_scout_motion"), &V3WorldSession::inspect_scout_motion);
@@ -393,6 +396,30 @@ int64_t V3WorldSession::admit_scout_stock(int64_t command,int64_t owner,int64_t 
         return static_cast<int64_t>(LedgerResult::Invalid);
     return static_cast<int64_t>(state_->hydraulics->admit_stock(static_cast<uint64_t>(command),static_cast<uint64_t>(owner),static_cast<uint64_t>(material),volume,
         [&](uint64_t id){return ct::fluid_properties(*state_->snapshot,id);}));
+}
+Dictionary V3WorldSession::inspect_scout_segment(Vector3 from,Vector3 to,int64_t source,int64_t material,int64_t revision) const {
+    namespace h = sandbox::clean_hydraulics;
+    Dictionary d;
+    d["authorized"]=false;
+    d["status"]="UNKNOWN";
+    d["owner"]=0;
+    if(!state_||!state_->hydraulics||source<=0||material<=0||revision<0)return d;
+    auto& session=*state_->hydraulics;
+    if(!session.domain_visible())return d;
+    auto& dom=session.domains();
+    const auto rev=static_cast<uint64_t>(revision);
+    const auto src=dom.token(static_cast<uint64_t>(source));
+    if(!src||src->revision!=rev)return d;
+    h::ScoutMotion a{},b{};
+    a.position={from.x,from.y,from.z};
+    b.position={to.x,to.y,to.z};
+    auto level=[&](uint64_t id,h::DomainLifecycle::Token)->std::optional<int64_t>{
+        return h::scout_ledger_level(dom,session.ledger(),id,static_cast<uint64_t>(material),rev);
+    };
+    const auto hit=h::scout_receiver_segment(dom,a,b,static_cast<uint64_t>(source),rev,level);
+    if(hit.state==h::ScoutReceiverState::None)d["status"]="CLEAR";
+    if(hit.state==h::ScoutReceiverState::Candidate){d["status"]="CANDIDATE";d["owner"]=static_cast<int64_t>(hit.owner);}
+    return d;
 }
 Dictionary V3WorldSession::inspect_scout_domain(int64_t owner,int64_t height) const {
     Dictionary d;
