@@ -1,5 +1,6 @@
 #pragma once
 #include "extension.hpp"
+#include <type_traits>
 namespace sandbox::clean_hydraulics {
 // Observational upper bound only. Destination authority belongs to the
 // existing destination resolver, not the geometry or caller's envelope.
@@ -18,6 +19,7 @@ struct SpillResult {
 class SpillEvidence {
     ExteriorRoute route_;
     TickPoint endpoint_;
+    std::vector<TickPoint> points_;
     std::uint64_t revision_,generation_,source_;
     std::int64_t upper_;
     SpillResult result_;
@@ -27,7 +29,7 @@ public:
     SpillEvidence(const BoundaryScan& boundary,const BoundaryTile& tile,
                   const std::vector<TickPoint>& points,std::uint64_t generation,
                   std::uint64_t source,std::int64_t completed_level):
-        route_(boundary,tile,points),endpoint_(points.back()),
+        route_(boundary,tile,points),endpoint_(points.back()),points_(points),
         revision_(boundary.revision()),generation_(generation),source_(source),
         upper_(tile.inside[1]+1){
         if(!generation||!source)throw std::invalid_argument("spill identity");
@@ -46,7 +48,12 @@ public:
         if(state==PathState::Pending)return result_={};
         if(state!=PathState::Free)return result_={SpillState::Inconclusive,{},0,false};
         // Re-resolve even after success; never retain an obsolete destination.
-        const SpillEndpoint end=resolve(endpoint_,revision,generation);
+        const SpillEndpoint end=[&](){
+            if constexpr(std::is_invocable_r_v<SpillEndpoint,Resolver,
+                const std::vector<TickPoint>&,std::uint64_t,std::uint64_t>)
+                return resolve(points_,revision,generation);
+            else return resolve(endpoint_,revision,generation);
+        }();
         if(end.revision!=revision||end.generation!=generation)
             return result_={SpillState::Stale,{},0,false};
         if(!end.identity||end.identity==source_)
