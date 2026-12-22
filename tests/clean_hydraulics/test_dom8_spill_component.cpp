@@ -16,7 +16,7 @@ int main(){
    f.corners.fill(high||low?1.0f:-1.0f);return f;
   };
   for(std::size_t budget:{1u,256u,4096u}){
-   DemandDiscovery d(seed,e,9);
+   DemandDiscovery d(seed,e,9,65536,nullptr,true,true,true,false,true);
    assert(!d.observed_member(seed,9));
    assert(!d.observed_ceiling(9));
    for(int level:{16,32,48}){
@@ -42,6 +42,22 @@ int main(){
     assert(!observe_component_drain(d,target,1,9,3,{}).reachable);
     assert(!observe_component_drain(d,target,1,10,3,{sink}).reachable);
     assert(!observe_component_drain(d,target,1,9,4,{sink}).reachable);
+    const auto chain=d.observed_chain(target,9);
+    assert(!chain.empty()==reached);
+    assert(d.observed_chain(target,9,1).empty());
+    for(std::size_t n=1;n<chain.size();++n)
+     assert(face_connection(chain[n-1],field(chain[n-1].root),chain[n],field(chain[n].root),9)==PathState::Free);
+    DomainPublication clear(9);
+    assert(observe_component_witness(clear,d,target,1,9,3,{sink}).reachable==reached);
+    if(reached){
+     const auto middle=chain[chain.size()/2];
+     std::map<DependencyRoot,FieldCell> middle_reads{{middle.root,field(middle.root)}};
+     assert(clear.publish(3,{middle},middle_reads,field,9)==ClaimState::Accepted);
+     assert(!observe_component_witness(clear,d,target,1,9,3,{sink}).reachable);
+     DomainPublication empty(9);
+     auto early=sink;early.id=99;early.cell=middle;
+     assert(!observe_component_witness(empty,d,target,1,9,3,{sink,early}).reachable);
+    }
     DomainPublication dom(9);
     assert(observe_unowned_component_drain(dom,d,target,1,9,3,{sink}).reachable==reached);
     const auto receiver=sink.cell;
