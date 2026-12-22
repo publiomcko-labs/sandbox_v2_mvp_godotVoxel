@@ -28,9 +28,11 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     var supported := false
     var normal := Vector3.ZERO
     var terrain_hit := true
+    var contact := Vector3.ZERO
     if hit != null:
         terrain_hit = hit.get_collider() == terrain
         normal = hit.get_normal()
+        contact = hit.get_position()
         supported = normal.y > 0.5
         motion_velocity = motion_velocity.slide(normal)
         if supported:
@@ -53,7 +55,7 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     distance += from.distance_to(to)
     simulated_time += dt
     return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
-        "hit":hit != null,"terrain_hit":terrain_hit,"supported":supported,
+        "hit":hit != null,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
         "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
 
 # One-shot observational discovery request. Caller supplies a bounded search
@@ -79,3 +81,29 @@ func request_rest_discovery(runtime: Node, segment: Dictionary, lo: Vector3i, hi
     if not field.get("available", false):
         return false
     return runtime.geo7_request_additional_dom(seed, lo, hi, ceiling, true)
+
+# Sparse observational contact check; not a swept-path or collider freshness proof.
+# Tolerance is experimental in terrain-local metres, not a hydraulic clearance.
+func inspect_contact_sdf(runtime: Node, segment: Dictionary, revision: int, generation: int) -> Dictionary:
+    var result := {"status":"UNKNOWN", "certified":false}
+    if not segment.get("hit", false) or not segment.get("terrain_hit", false):
+        return result
+    if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
+        return result
+    var p: Vector3 = segment.contact_world
+    var n: Vector3 = segment.normal
+    if not p.is_finite() or not n.is_finite() or n.length_squared() < 0.9:
+        return result
+    var center: Dictionary = runtime.geometry_query.sample(p)
+    var outside: Dictionary = runtime.geometry_query.sample(p + n * 0.125)
+    var inside: Dictionary = runtime.geometry_query.sample(p - n * 0.125)
+    if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
+        return result
+    for sample in [center, outside, inside]:
+        if sample.get("sdf") == null or sample.get("revision", -1) != revision:
+            return result
+    result["center_sdf"] = center.sdf
+    result["outside_sdf"] = outside.sdf
+    result["inside_sdf"] = inside.sdf
+    result["status"] = "CONSISTENT" if absf(float(center.sdf)) <= 0.125 and float(outside.sdf) > 0.001 and float(inside.sdf) < -0.001 else "MISMATCH"
+    return result
