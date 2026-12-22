@@ -7,6 +7,7 @@ var result := {"status":"PENDING","authorized":false,"certified":false}
 var steps := 0
 var waiting_dom := false
 var trace := PackedVector3Array()
+var accepted_trace := PackedVector3Array()
 
 func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
@@ -15,10 +16,12 @@ func begin(host: Node, spec: Dictionary) -> void:
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
     trace.append(request.start)
+    accepted_trace.append(request.start)
 
 func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
     result["trace"] = trace
+    result["accepted_trace"] = accepted_trace
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
         body.queue_free()
@@ -28,6 +31,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
 func _physics_process(_delta: float) -> void:
     if runtime.closing or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
         finish("STALE")
+        return
+    if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
+        finish("TIMEOUT")
         return
     if runtime._session_scan_owner != 0:
         if Time.get_ticks_msec() > int(request.deadline):
@@ -74,6 +80,9 @@ func _physics_process(_delta: float) -> void:
                 extra = {"receiver":candidate,"segment":segment}
             elif candidate.get("status") != "CLEAR":
                 status = "UNKNOWN"
+            elif segment.rest and request.get("spill_observation",false):
+                status = "SPILL_REST_CANDIDATE"
+                extra = {"segment":segment}
             elif segment.rest:
                 # Start with a bounded local witness around the actual rest seed.
                 # This is not a spill-height or full reservoir extent certificate.
@@ -89,6 +98,8 @@ func _physics_process(_delta: float) -> void:
                     status = "UNKNOWN"
             elif steps >= 20000 or segment.distance >= 400.0 or Time.get_ticks_msec() > int(request.deadline):
                 status = "LIMIT"
+        if status in ["","LIMIT","SPILL_REST_CANDIDATE"]:
+            accepted_trace.append(segment.to)
         runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
         if not status.is_empty():
             finish(status, extra)
