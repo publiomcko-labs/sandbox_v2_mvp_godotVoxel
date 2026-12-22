@@ -1199,7 +1199,7 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
 var _hybrid_job: Node
 var _hybrid_last := {"status":"IDLE","authorized":false,"certified":false}
 
-func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int) -> bool:
+func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or not _scout_publication_live or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or not _geo7_owner_ready(source) or is_instance_valid(_hybrid_job):
         return false
     if not start.is_finite() or not velocity.is_finite() or not is_finite(gravity) or not is_finite(drag) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or velocity.length() > 100.0 or material <= 0:
@@ -1212,7 +1212,7 @@ func hybrid_submit_observation(source: int, material: int, start: Vector3, veloc
         return false
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
-    _hybrid_job.begin(self, {"source":source,"material":material,"start":start,"velocity":velocity,"gravity":gravity,"drag":drag,"lo":lo,"hi":hi,"ceiling":ceiling,"revision":geometry_query.revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000})
+    _hybrid_job.begin(self, {"source":source,"material":material,"start":start,"velocity":velocity,"gravity":gravity,"drag":drag,"lo":lo,"hi":hi,"ceiling":ceiling,"revision":geometry_query.revision,"generation":generation,"spill_observation":spill_observation,"deadline":Time.get_ticks_msec()+300000})
     return true
 
 func hybrid_observation_result() -> Dictionary:
