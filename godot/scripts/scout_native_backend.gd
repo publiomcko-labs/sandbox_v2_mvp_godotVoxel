@@ -1,0 +1,43 @@
+extends CharacterBody3D
+# Experimental massless motion proposal. Call only at physics synchronization.
+var motion_velocity := Vector3.ZERO
+var simulated_time := 0.0
+var supported_steps := 0
+var rest_steps := 0
+var distance := 0.0
+var terrain: Node3D
+
+func setup(world_terrain: Node3D, start: Vector3, initial_velocity: Vector3) -> void:
+    terrain = world_terrain
+    collision_layer = 0
+    collision_mask = 1
+    var shape := CollisionShape3D.new()
+    var sphere := SphereShape3D.new()
+    sphere.radius = 0.025
+    shape.shape = sphere
+    add_child(shape)
+    global_position = terrain.to_global(start)
+    motion_velocity = initial_velocity
+
+func advance(dt: float, gravity: float, drag: float) -> Dictionary:
+    var from := terrain.to_local(global_position)
+    motion_velocity.y -= gravity * dt
+    var hit := move_and_collide(motion_velocity * dt, false, 0.001)
+    var supported := false
+    var normal := Vector3.ZERO
+    var terrain_hit := true
+    if hit != null:
+        terrain_hit = hit.get_collider() == terrain
+        normal = hit.get_normal()
+        supported = normal.y > 0.5
+        motion_velocity = motion_velocity.slide(normal)
+        if supported:
+            motion_velocity *= exp(-drag * dt)
+    supported_steps = supported_steps + 1 if supported else 0
+    rest_steps = rest_steps + 1 if supported and motion_velocity.length() < 0.03 else 0
+    var to := terrain.to_local(global_position)
+    distance += from.distance_to(to)
+    simulated_time += dt
+    return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
+        "hit":hit != null,"terrain_hit":terrain_hit,"supported":supported,
+        "rest":rest_steps >= 24,"time":simulated_time,"distance":distance}
