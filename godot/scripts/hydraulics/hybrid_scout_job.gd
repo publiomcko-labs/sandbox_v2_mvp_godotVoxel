@@ -79,9 +79,13 @@ func _physics_process(_delta: float) -> void:
         elif segment.hit and body.inspect_contact_sdf(runtime, segment, request.revision, request.generation).status != "CONSISTENT":
             status = "UNKNOWN"
         elif request.get("unpublished_spill",false):
-            # Raw motion proposal only. Published-owner arbitration is not
-            # applicable here; native route proof must arbitrate all owners.
-            if segment.rest:
+            # Unpublished source excludes no published owner. Possible
+            # storage terminates the raw proposal, never authorizes a drain.
+            var gate: Dictionary = runtime.session.inspect_unpublished_spill_segment(segment.from, segment.to, request.revision)
+            if gate.get("status") != "CLEAR":
+                status = "POSSIBLE_STORAGE" if gate.get("status") == "POSSIBLE_STORAGE" else "UNKNOWN"
+                extra = {"segment":segment}
+            elif segment.rest:
                 status = "SPILL_REST_CANDIDATE"
                 extra = {"segment":segment}
             elif steps >= 20000 or segment.distance >= 400.0:
