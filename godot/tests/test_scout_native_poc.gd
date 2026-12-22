@@ -1,0 +1,186 @@
+extends SceneTree
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _check(ok: bool, label: String) -> bool:
+    print("P_TRAJECTORY ", label, " ", "PASS" if ok else "FAIL")
+    return ok
+
+func _run() -> void:
+    var base := ProjectSettings.globalize_path("user://r5_producers_" + str(Time.get_ticks_usec()))
+    var mod := base.path_join("mods/fixture")
+    DirAccess.make_dir_recursive_absolute(mod.path_join("content"))
+    var manifest := FileAccess.open(mod.path_join("manifest.json"), FileAccess.WRITE)
+    manifest.store_string(JSON.stringify({"mod_id":"fixture","version":"1.0.0","schema_version":1,"script_policy":"data_only","dependencies":[],"content_roots":["content"]}))
+    manifest.close()
+    for name in ["light","dense"]:
+        var f := FileAccess.open(mod.path_join("content/" + name + ".json"), FileAccess.WRITE)
+        f.store_string(JSON.stringify({"id":"fixture:" + name,"type":"liquid","data":{"density":850.0 if name == "light" else 1300.0,"viscosity":0.2}}))
+        f.close()
+    OS.set_environment("V3_MOD_ROOT", base.path_join("mods"))
+    OS.set_environment("V3_WORLD_ROOT", base.path_join("worlds"))
+    OS.set_environment("V3_WORLD_ID", "producers")
+    OS.set_environment("HYD_SCOUT_V7_FIXTURE", "1")
+    OS.set_environment("HYD_GEO7", "1")
+    OS.set_environment("HYD_SCOUT_SESSION", "1")
+    OS.set_environment("HYD_GEO7_E9", "1")
+    var scene: PackedScene = load("res://scenes/v3_main.tscn")
+    var runtime = scene.instantiate()
+    root.add_child(runtime)
+    if not runtime.running:
+        quit(1)
+        return
+    runtime.player.set_process(false)
+    runtime.player.set_physics_process(false)
+    # Reuse the certified real GEO7 stationary viewer, rather than teleporting
+    # to an unqualified region. Poll availability at the certification cadence.
+    var origin: Vector3 = runtime.player.global_position
+    var lo := Vector3i(-1, 20, 18)
+    var hi := lo
+    var deadline := Time.get_ticks_msec() + 60000
+    var field: Dictionary = {}
+    var generation := 0
+    var stable := 0
+    var stable_since := Time.get_ticks_msec()
+    var setup_start := Time.get_ticks_msec()
+    while Time.get_ticks_msec() < deadline:
+        await process_frame
+        var current: int = runtime.geo7_observation_generation()
+        if current <= 0 or current != generation:
+            generation = current
+            stable = 0
+            stable_since = Time.get_ticks_msec()
+            continue
+        stable += 1
+        if Time.get_ticks_msec() - stable_since < 250:
+            continue
+        field = runtime.geometry_query.capture_scout_root(lo, runtime.geometry_query.revision)
+        if field.get("available", false):
+            break
+        continue
+    print("P_TRAJECTORY capture origin=", origin, " root=", lo, " generation=", generation, " stable_frames=", stable, " available=", field.get("available", false), " diag=", runtime.geo7_observer_diagnostics())
+    print("P_TRAJECTORY setup_ms=", Time.get_ticks_msec() - setup_start)
+    var hydraulic_start := Time.get_ticks_msec()
+    var ok := _check(field.get("available", false) and generation > 0, "A1")
+    if ok:
+        ok = runtime.geo7_request_dom(lo * 16 + Vector3i(8,8,8), lo, hi, (lo.y + 1) * 16)
+    var pending_seen := false
+    var hidden := true
+    var result: Dictionary = {}
+    deadline = Time.get_ticks_msec() + 60000
+    while ok and Time.get_ticks_msec() < deadline:
+        await process_frame
+        result = runtime.geo7_dom_result()
+        if result.get("publication_status", -1) != 1:
+            hidden = hidden and not runtime.session.inspect_scout_domain(1, (lo.y + 1) * 16).get("valid", false)
+            pending_seen = pending_seen or result.get("publication_staged", false)
+        if result.has("publication_status"):
+            break
+        if result.get("status") not in ["PENDING","LEVEL_REACHED"]:
+            break
+    var owner := int(result.get("domain", 0))
+    var capacity := int(result.get("capacity_ml", 0))
+    print("P_TRAJECTORY publication=", result)
+    ok = _check(ok and owner > 0 and capacity > 0 and result.get("publication_status") == 1, "A2")
+    var light: int = runtime.session.get_fluid_id("fixture:light")
+    var stock := capacity
+    var accepted: int = runtime.geo7_session_admit_stock_result(1, light, stock) if ok else -1
+    var before: Dictionary = runtime.session.inspect_scout_stock(owner, light)
+    ok = _check(ok and accepted == 0 and before.get("balance_ml") == stock, "B1")
+    # Publication can precede completion of the legacy observer drain.
+    var drain_start := Time.get_ticks_msec()
+    deadline = drain_start + 30000
+    while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
+        await process_frame
+    ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner), "FIRST_READY")
+    print("P_TRAJECTORY first_drain_ms=", Time.get_ticks_msec() - drain_start)
+    var lo2 := Vector3i(2, 19, 18)
+    var hi2 := lo2
+    var roots_before: int = runtime.geo7_observer_diagnostics().get("indexed_roots", 0)
+    var requested: bool = runtime.geo7_request_additional_dom(lo2 * 16 + Vector3i(8,8,8), lo2, hi2, (lo2.y + 1) * 16) if ok else false
+    var second: Dictionary = {}
+    var hidden_second := true
+    deadline = Time.get_ticks_msec() + 60000
+    while requested and Time.get_ticks_msec() < deadline:
+        await process_frame
+        second = runtime.geo7_dom_result()
+        if second.get("publication_status", -1) == 1:
+            break
+        hidden_second = hidden_second and not runtime.session.inspect_scout_domain(owner + 1, (lo2.y + 1) * 16).get("valid", false)
+        if second.get("status") not in ["PENDING","LEVEL_REACHED"]:
+            break
+    var owner2 := int(second.get("domain", 0))
+    print("P_TRAJECTORY second=", second, " requested=", requested)
+    ok = _check(requested and hidden_second and owner2 > owner and second.get("publication_status") == 1 and runtime.session.inspect_scout_domain(owner, (lo.y + 1) * 16).get("valid", false), "P1") and ok
+    deadline = Time.get_ticks_msec() + 30000
+    while ok and runtime._geo7_dom_draining and Time.get_ticks_msec() < deadline:
+        await process_frame
+    ok = _check(ok and not runtime._geo7_dom_draining and runtime._geo7_owner_ready(owner2), "SECOND_READY")
+    var accepted2: int = runtime.geo7_session_admit_stock_result(2, light, int(second.get("capacity_ml", 0))) if ok else -1
+    var before1: Dictionary = runtime.session.inspect_scout_stock(owner, light)
+    var before2: Dictionary = runtime.session.inspect_scout_stock(owner2, light)
+    ok = _check(accepted2 == 0 and before2.get("balance_ml", 0) > 0, "P1_STOCK") and ok
+    # Native collision proposal only; no transport or certified path publication.
+    var body := CharacterBody3D.new()
+    body.collision_layer = 0
+    body.collision_mask = 1
+    var shape := CollisionShape3D.new()
+    var sphere := SphereShape3D.new()
+    sphere.radius = 0.025
+    shape.shape = sphere
+    body.add_child(shape)
+    runtime.add_child(body)
+    body.global_position = runtime.terrain.to_global(Vector3(0,20,18))
+    var marker := MeshInstance3D.new()
+    var mesh := SphereMesh.new()
+    mesh.radius = 0.10
+    mesh.height = 0.20
+    marker.mesh = mesh
+    body.add_child(marker)
+    var v := Vector3(1,0,0)
+    var supported := false
+    var departed := false
+    var receiver := false
+    var hits := 0
+    var peak_us := 0
+    var total_us := 0
+    var count := 0
+    var dt := 1.0 / 120.0
+    # Allow collision mesh streaming to settle; bounded wait.
+    for i in range(120):
+        await physics_frame
+    for i in range(600):
+        if i % 4 == 0:
+            await physics_frame
+        var start := Time.get_ticks_usec()
+        v.y -= 9.81 * dt
+        var hit := body.move_and_collide(v * dt, false, 0.001)
+        var p: Vector3 = runtime.terrain.to_local(body.global_position)
+        if hit != null:
+            hits += 1
+            var n := hit.get_normal()
+            v = v.slide(n)
+            if n.y > 0.5 and p.x < 1.0 and p.x > 0.1:
+                supported = true
+        elif supported and p.x > 1.0 and v.y < -0.25 * v.x - 0.01:
+            departed = true
+        var elapsed := Time.get_ticks_usec() - start
+        total_us += elapsed
+        peak_us = maxi(peak_us, elapsed)
+        count += 1
+        if i % 20 == 0:
+            print("P_TRAJECTORY NATIVE sample=", i, " p=", p, " v=", v, " hits=", hits)
+        # Fixture receiver box only; not a certified DOM membership query.
+        if p.x >= 2.0 and p.x < 3.0 and p.y >= 19.0 and p.y < 20.0 and p.z >= 18.0 and p.z < 19.0:
+            receiver = true
+            break
+        if p.y < 16.0 or p.x > 4.0:
+            break
+    print("P_TRAJECTORY NATIVE supported=", supported, " departed=", departed, " receiver_box=", receiver, " hits=", hits, " steps=", count, " total_us=", total_us, " peak_us=", peak_us)
+    ok = _check(supported and departed and receiver, "NATIVE_COMPOSITE") and ok
+    ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    body.queue_free()
+    runtime.geo7_cancel_dom_request()
+    print("P_TRAJECTORY_MATRIX ", "PASS" if ok else "FAIL")
+    runtime.request_close()
