@@ -1,3 +1,7 @@
+# DOM8B — automatic capture request PASS
+
+Owner console DOM8B REQUEST FULL PASS (3/3): capture request, capture growth, auto. Candidate 7f2cf30d, focal 0c7794f5, runner 59b92851. Native request/response/resume accepted within tested scope; no independent receipt authentication. Next expose opt-in native request and growth operations through DomainSnapshotProbe and connect existing geometry_query.capture_field in domain_incremental_observer, preserving revision/generation checks, bounded lifecycle and no authoritative publication. Existing default unchanged. No optimization, spill certification or LINKS.
+
 # DOM8B — dynamic capture growth PASS
 
 Owner console DOM8B CAPTURE FULL PASS (4/4): capture growth, auto, irregular (11013671 ml, 3287 leaves), cleanup. Candidate 2db3fb67, focal d72ffa8a, runner a46370c7. Scoped native capture replacement accepted: same revision, full old overlap byte equality, bounded 32 samples per axis, cooperative verification; initial copy synchronous. No independent receipt authentication. Preserve results, no repeat unchanged. Next connect automatic frontier growth to explicit capture request/response with revision and generation checks; reuse existing geometry_query capture_field and observer interfaces. Review staged buffer release/accounting and invalidation before integration. No spill proof, Godot activation, optimization or LINKS.
