@@ -21,6 +21,8 @@ class SpillCandidates {
     SpillResult result_;
     bool exhausted_=false;
     std::optional<BoundaryTile> pending_tile_;
+    std::size_t proposal_polls_=0;
+    static constexpr std::size_t max_proposal_polls_=20000;
     static const BoundaryScan& require_boundary(const SpillLevel& level){
         if(!level.boundary())throw std::invalid_argument("spill level not ready");
         return *level.boundary();
@@ -70,7 +72,7 @@ public:
             const auto& tile=(*tiles)[cursor_++];
             if(tile.kind!=BoundaryKind::FreeExterior||(tile.axis==1&&tile.direction>0)||
                tile.inside[1]+1>ceiling_)return result_={};
-            pending_tile_=tile;
+            pending_tile_=tile;proposal_polls_=0;
         }
         auto raw=propose(*pending_tile_,ceiling_);
         SpillProposal proposal;
@@ -80,7 +82,14 @@ public:
             proposal.state=raw?SpillProposalState::Ready:SpillProposalState::Rejected;
             if(raw)proposal.points=std::move(*raw);
         }
-        if(proposal.state==SpillProposalState::Pending)return result_={};
+        if(proposal.state==SpillProposalState::Pending){
+            if(++proposal_polls_>=max_proposal_polls_){
+                // Stop the entire search; caller must cancel/drain the producer.
+                pending_tile_.reset();exhausted_=true;
+                return result_={SpillState::Inconclusive,{},0,false};
+            }
+            return result_={};
+        }
         const auto tile=*pending_tile_;pending_tile_.reset();
         if(proposal.state!=SpillProposalState::Ready||proposal.points.size()<2||proposal.points.size()>4096)return result_={};
         try{
