@@ -54,6 +54,7 @@ public:
             active_.reset();return result_={};
         }
         const auto* tiles=boundary_.result();
+        if(!tiles)return result_={SpillState::Stale,{},0,false};
         if(!remaining_||cursor_==tiles->size()){
             exhausted_=true;return result_={SpillState::Inconclusive,{},0,false};
         }
@@ -61,10 +62,10 @@ public:
         const auto& tile=(*tiles)[cursor_++];
         if(tile.kind!=BoundaryKind::FreeExterior||(tile.axis==1&&tile.direction>0)||
            tile.inside[1]+1>ceiling_)return result_={};
-        auto points=propose(tile,level_.ceiling());
+        auto points=propose(tile,ceiling_);
         if(!points||points->size()<2||points->size()>4096)return result_={};
         try{
-            active_.emplace(boundary_,tile,*points,generation_,source_,level_.ceiling());
+            active_.emplace(boundary_,tile,*points,generation_,source_,ceiling_);
         }catch(const std::invalid_argument&){return result_={};}
         return result_={};
     }
