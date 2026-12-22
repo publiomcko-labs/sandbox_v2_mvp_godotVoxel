@@ -92,10 +92,13 @@ jobs:
         timeout-minutes: 10
         run: |
           $ErrorActionPreference='Continue'
-          $engine=Join-Path (Get-Location) '.tools/godot.exe'
-          $out=& $engine --headless --path godot --script res://tests/scout_ribbon_smoke.gd 2>&1
-          $out | Select-Object -Last 30 | ForEach-Object { Write-Host "RIBBON_OUT $_" }
-          Write-Host "RIBBON_EXIT $LASTEXITCODE"
+          $engine=Join-Path (Get-Location).Path '.tools/godot.exe'
+          $o=Join-Path (Get-Location).Path 'ribbon_stdout.txt'; $e=Join-Path (Get-Location).Path 'ribbon_stderr.txt'
+          $p=Start-Process -FilePath $engine -ArgumentList @('--headless','--path',(Join-Path (Get-Location).Path 'godot'),'--script','res://tests/scout_ribbon_smoke.gd') -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+          if(-not $p.WaitForExit(120000)){ $p.Kill(); Write-Host 'RIBBON_TIMEOUT' }
+          Get-Content $o -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "RIBBON_OUT $_" }
+          Get-Content $e -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "RIBBON_ERR $_" }
+          Write-Host "RIBBON_EXIT $($p.ExitCode)"
       - name: Substitute mode R1 (flag ON) rev7 and rev37
         if: ${{ contains(github.event.head_commit.message, '[sub]') }}
         shell: pwsh

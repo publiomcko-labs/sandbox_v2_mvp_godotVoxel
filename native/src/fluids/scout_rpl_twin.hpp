@@ -126,14 +126,15 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 for (const auto& [oid, o] : core.openings()) {
                     const auto& src = o.geometry.source;
                     if (std::find(tw.fixed_ids.begin(), tw.fixed_ids.end(), src) != tw.fixed_ids.end()) continue;
+                    if (sim.basins().count(src)) continue;  // a pit: already a graph basin
                     const auto& res = core.reservoir(src);
-                    if (res.kind != sandbox::rpl::ReservoirKind::FixedHead) continue;
                     RplBasinIn in;
                     in.id = src;
                     in.capacity = {{0.0, 0}, {1.0, 1}};
                     in.bottom_y_m = 0;
                     in.fixed = true;
-                    in.fixed_y_m = res.boundary_head_m;
+                    // Lakes are huge finite reservoirs (or fixed-head boundaries): constant surface.
+                    in.fixed_y_m = res.kind == sandbox::rpl::ReservoirKind::FixedHead ? res.boundary_head_m : res.head();
                     basins.push_back(std::move(in));
                     tw.fixed_ids.push_back(src);
                 }
@@ -431,8 +432,10 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
         sy = {l.debited, l.delivered};
         if (dd > 0) {
             const auto& g = oit->second.geometry;
-            if (sim.core().reservoir(g.source).kind == sandbox::rpl::ReservoirKind::FixedHead) {
-                st.fixed_draw += sim.scout_debit_fixed(g.source, dd);
+            if (std::find(tw.fixed_ids.begin(), tw.fixed_ids.end(), g.source) != tw.fixed_ids.end()) {
+                st.fixed_draw += sim.core().reservoir(g.source).kind == sandbox::rpl::ReservoirKind::FixedHead
+                                     ? sim.scout_debit_fixed(g.source, dd)
+                                     : sim.scout_debit(g.source, dd, g.sill_m);
             } else {
                 Litres& go = tw.go[g.source];
                 const Litres from_go = std::min(dd, go);  // graph-only litres leave first
