@@ -91,5 +91,20 @@ int main(){
         std::cout<<"DOM8C INDEPENDENT BASIN POSITIVE budget="<<budget
                  <<" capacity_ml="<<independent.capacity_ml()<<"\n";
     }
+    // Revision zero is the real initial terrain epoch, not missing identity.
+    const Sdf16Capture initial{{0,0,0},{6,6,6},0,true,bytes};
+    const SpillTraceEpoch initial_epoch{0,11,1,true};
+    SpillIndependentBasin initial_basin(initial,seed,env,48,initial_epoch);
+    auto initial_field=[&](Root root){return initial.read(root,0);};
+    auto initial_live=[&](){return initial_epoch;};
+    int initial_calls=0;
+    while(initial_basin.advance(initial_field,initial_live,17)==SpillBasinState::Pending)
+        assert(++initial_calls<1000000);
+    assert(initial_basin.state()==SpillBasinState::LocalStorage);
+    assert(initial_basin.local_member(seed,initial_epoch));
+    auto unavailable=initial_epoch;unavailable.available=false;
+    assert(initial_basin.advance(initial_field,[&](){return unavailable;},17)==SpillBasinState::Stale);
+    assert(!initial_basin.retained(initial_epoch));
+    assert(initial_basin.capacity_ml()==0);
     std::cout<<"DOM8C INDEPENDENT BASIN FOCAL PASS\n";
 }
