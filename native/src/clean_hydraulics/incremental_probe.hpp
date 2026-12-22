@@ -60,6 +60,25 @@ public:
         if(!next)return GrowthState::Limit;
         return expand_envelope(*next,revision,available)?GrowthState::Expanded:GrowthState::Rejected;
     }
+    enum class AutoState { Pending, NoFrontier, Limit, Rejected, Failed };
+    struct AutoStep { Step work; AutoState state=AutoState::Pending; };
+    // Caller drives one bounded step per scheduling opportunity. Reserve
+    // one operation for the constant-size policy decision.
+    AutoStep advance_auto(Envelope allowed,std::uint64_t revision,bool available,std::size_t budget,std::int64_t time_us){
+        if(budget<2||budget>4096||time_us<1||time_us>2000)throw std::invalid_argument("auto budget");
+        AutoStep out;
+        out.work=advance(revision,available,budget-1,time_us);
+        if(out.work.result.state==DemandState::Pending)return out;
+        if(out.work.result.state!=DemandState::LevelReached){out.state=AutoState::Failed;return out;}
+        ++out.work.operations;
+        switch(grow_at_level(allowed,revision,available)){
+            case GrowthState::Expanded:out.work.result={};out.work.result.state=DemandState::Pending;break;
+            case GrowthState::NoFrontier:out.state=AutoState::NoFrontier;break;
+            case GrowthState::Limit:out.state=AutoState::Limit;break;
+            case GrowthState::Rejected:out.state=AutoState::Rejected;break;
+        }
+        return out;
+    }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
         if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
         ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
