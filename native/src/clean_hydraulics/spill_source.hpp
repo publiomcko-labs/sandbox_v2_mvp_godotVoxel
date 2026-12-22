@@ -36,6 +36,7 @@ public:
         return field;
     }
     bool contains(const TickPoint& point)const{return !retired_&&level_.contains_source(point);}
+    bool may_cross(const TickPoint& a,const TickPoint& b)const{return retired_||level_.may_cross_source(a,b);}
     void retire(){retired_=true;lease_.retire();}
     template<class Release> std::size_t drain(Release&& release,std::size_t budget){
         return lease_.drain(release,budget);
