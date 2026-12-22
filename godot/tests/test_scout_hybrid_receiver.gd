@@ -260,6 +260,16 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    # Real edit after the positive observational result. Never resume the
+    # old motion token even if the engine still exposes its old collider.
+    if contained_case:
+        var edit_start := Time.get_ticks_usec()
+        var edit_result: String = runtime.submit_brush(runtime.terrain.to_global(Vector3(3,18,18.5)), true, 0.75)
+        var after_edit: Dictionary = body.inspect_motion_coverage(runtime, dt, 9.81, revision, generation)
+        var invalidated: Dictionary = runtime.geo7_dom_result()
+        runtime.hybrid_charge_physics(Time.get_ticks_usec() - edit_start)
+        print("P_TRAJECTORY EDIT_INVALIDATION edit=", edit_result, " coverage=", after_edit, " dom=", invalidated)
+        ok = _check(edit_result == "accepted" and runtime.geometry_query.revision != revision and after_edit.status == "STALE" and not after_edit.certified and invalidated.get("status") == "STALE" and not invalidated.get("authorized", true), "EDIT_INVALIDATION") and ok
     # Retire both domain leases before the final budget verdict.
     var cancel_start := Time.get_ticks_usec()
     runtime.geo7_cancel_dom_request()
