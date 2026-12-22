@@ -141,6 +141,18 @@ public:
         if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
         sealed_=true;return true;
     }
+    // Diagnostic snapshot only: does not seal or enable publication.
+    // Copy is explicitly bounded; caller must revalidate live revision and
+    // generation and discard the snapshot before raising or growing.
+    bool observation_cells(std::vector<CellKey>& cells,Envelope& envelope,
+        std::int64_t& ceiling,std::uint64_t revision,bool available,std::size_t limit)const{
+        if(!progressive_||sealed_||growth_pending_||!terminal_||
+           result_.state!=DemandState::LevelReached||revision!=capture_.revision||
+           !available||!limit||limit>4096||!result_.leaves||result_.leaves>limit)return false;
+        std::vector<CellKey> next;next.reserve(result_.leaves);
+        for(const auto& item:discovery_.admitted())next.push_back(item.second);
+        cells.swap(next);envelope=envelope_;ceiling=ceiling_;return true;
+    }
     bool export_ready()const{return !growth_pending_&&terminal_&&result_.state==DemandState::LevelReached&&(!progressive_||sealed_);}
     // Cooperative export. The caller retains the immutable terminal probe
     // until export completes; draining invalidates the export immediately.
