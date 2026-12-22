@@ -1,0 +1,44 @@
+#pragma once
+#include "incremental_probe.hpp"
+#include "spill_search.hpp"
+namespace sandbox::clean_hydraulics {
+// One completed progressive level. Observational only; caller retains
+// immutable geometry and revalidates generation throughout the scan.
+enum class SpillLevelState { Pending, Ready, Inconclusive, Stale };
+class SpillLevel {
+    std::optional<BoundaryScan> boundary_;
+    std::optional<MouthScan> mouths_;
+    std::uint64_t revision_,generation_;
+    std::int64_t ceiling_=0;
+    SpillLevelState state_=SpillLevelState::Pending;
+public:
+    SpillLevel(const IncrementalProbe& probe,std::uint64_t revision,
+               std::uint64_t generation,bool available,std::size_t limit=4096):
+        revision_(revision),generation_(generation){
+        std::vector<CellKey> cells;Envelope envelope{};
+        if(!generation||!probe.observation_cells(cells,envelope,ceiling_,revision,available,limit)){
+            state_=SpillLevelState::Inconclusive;return;
+        }
+        boundary_.emplace(std::move(cells),envelope,revision);
+    }
+    template<class Provider>
+    SpillLevelState advance(Provider&& provider,std::uint64_t revision,
+                            std::uint64_t generation,bool available,std::size_t budget){
+        if(revision!=revision_||generation!=generation_||!available)
+            return state_=SpillLevelState::Stale;
+        if(state_!=SpillLevelState::Pending||!budget||budget>4096)return state_;
+        if(!mouths_){
+            const auto s=boundary_->advance(provider,revision,budget);
+            if(s==BoundaryState::Pending)return state_;
+            if(s!=BoundaryState::Complete)return state_=SpillLevelState::Inconclusive;
+            mouths_.emplace(*boundary_);return state_;
+        }
+        const auto s=mouths_->advance(revision,budget);
+        if(s==BoundaryState::Pending)return state_;
+        return state_=s==BoundaryState::Complete?SpillLevelState::Ready:SpillLevelState::Inconclusive;
+    }
+    std::int64_t ceiling()const{return ceiling_;}
+    const BoundaryScan* boundary()const{return state_==SpillLevelState::Ready?&*boundary_:nullptr;}
+    const std::vector<Mouth>* mouths()const{return state_==SpillLevelState::Ready?mouths_->result():nullptr;}
+};
+}
