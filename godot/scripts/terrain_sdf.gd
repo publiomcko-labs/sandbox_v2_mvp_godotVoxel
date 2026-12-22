@@ -319,6 +319,15 @@ static func build_scout_v7_generator() -> VoxelGeneratorGraph:
     var a := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, x, -0.25, Vector2.ZERO), 19.5, Vector2.ZERO)
     var b := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, x, -0.75, Vector2.ZERO), 20.0, Vector2.ZERO)
     var height := _binary(g, VoxelGraphFunction.NODE_MIN, a, b, Vector2.ZERO)
+    if OS.get_environment("HYD_SCOUT_HYBRID_BASIN") == "1":
+        # Closed valley: rising downstream wall and lateral walls.
+        var z := g.create_node(VoxelGraphFunction.NODE_INPUT_Z, Vector2.ZERO)
+        var wall := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, x, 1.0, Vector2.ZERO), 14.0, Vector2.ZERO)
+        var left := _offset(g, VoxelGraphFunction.NODE_ADD, _offset(g, VoxelGraphFunction.NODE_MULTIPLY, z, -1.0, Vector2.ZERO), 35.0, Vector2.ZERO)
+        var right := _offset(g, VoxelGraphFunction.NODE_ADD, z, -3.0, Vector2.ZERO)
+        height = _binary(g, VoxelGraphFunction.NODE_MAX, height, wall, Vector2.ZERO)
+        height = _binary(g, VoxelGraphFunction.NODE_MAX, height, left, Vector2.ZERO)
+        height = _binary(g, VoxelGraphFunction.NODE_MAX, height, right, Vector2.ZERO)
     var sdf := _binary(g, VoxelGraphFunction.NODE_SUBTRACT, y, height, Vector2.ZERO)
     var output := g.create_node(VoxelGraphFunction.NODE_OUTPUT_SDF, Vector2.ZERO)
     g.add_connection(sdf, 0, output, 0)
