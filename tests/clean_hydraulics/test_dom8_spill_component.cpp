@@ -42,6 +42,14 @@ int main(){
     assert(!observe_component_drain(d,target,1,9,3,{}).reachable);
     assert(!observe_component_drain(d,target,1,10,3,{sink}).reachable);
     assert(!observe_component_drain(d,target,1,9,4,{sink}).reachable);
+    DomainPublication dom(9);
+    assert(observe_unowned_component_drain(dom,d,target,1,9,3,{sink}).reachable==reached);
+    const auto receiver=sink.cell;
+    std::map<DependencyRoot,FieldCell> reads{{receiver.root,field(receiver.root)}};
+    assert(dom.publish(2,{receiver},reads,field,9)==ClaimState::Accepted);
+    assert(!observe_unowned_component_drain(dom,d,target,1,9,3,{sink}).reachable);
+    dom.suspend(2,9);
+    assert(!observe_unowned_component_drain(dom,d,target,1,9,3,{sink}).reachable);
     auto competing=sink;competing.id=43;
     assert(!observe_component_drain(d,target,1,9,3,{sink,competing}).reachable);
     sink.available=false;
