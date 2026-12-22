@@ -20,6 +20,10 @@ class IncrementalProbe {
     std::int64_t max_ceiling_=0;
     bool expandable_=false;
     Envelope envelope_;
+    std::vector<std::uint8_t,MeteredAllocator<std::uint8_t>> growth_bytes_{MeteredAllocator<std::uint8_t>(&allocation_)};
+    Sdf16Capture growth_capture_{};
+    std::size_t growth_cursor_=0;
+    bool growth_pending_=false;
     std::optional<SolidShellProof> shell_;
     bool shell_phase_=false;
     bool terminal_=false;
@@ -39,12 +43,43 @@ public:
     std::size_t seen_limit() const{return discovery_.seen_limit();}
     // Progressive probes retain the same immutable snapshot and discovery queue.
     // Intermediate levels are diagnostic only; sealing is irreversible.
+    enum class CaptureGrowth { Pending, Ready, Rejected, Changed, Stale };
+    bool begin_capture_growth(const Sdf16Capture& next){
+        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||!next.available||next.revision!=capture_.revision)return false;
+        std::int64_t count=1;bool larger=false;
+        for(int i=0;i<3;++i){
+            if(next.size[i]<2||next.size[i]>32||next.origin[i]>capture_.origin[i]||std::int64_t(next.origin[i])+next.size[i]<std::int64_t(capture_.origin[i])+capture_.size[i])return false;
+            larger=larger||next.size[i]>capture_.size[i];count*=next.size[i];
+        }
+        if(!larger||next.bytes.size()!=static_cast<std::size_t>(count*2))return false;
+        growth_bytes_.assign(next.bytes.begin(),next.bytes.end());
+        growth_capture_=next;growth_capture_.bytes=growth_bytes_;growth_cursor_=0;growth_pending_=true;return true;
+    }
+    CaptureGrowth advance_capture_growth(std::uint64_t revision,bool available,std::size_t budget,std::int64_t time_us){
+        if(!growth_pending_||!budget||budget>4096||time_us<1||time_us>2000)return CaptureGrowth::Rejected;
+        auto reject=[&](CaptureGrowth state){growth_pending_=false;growth_capture_={};growth_bytes_.clear();terminal_=true;result_={};result_.state=state==CaptureGrowth::Stale?DemandState::Stale:DemandState::Unknown;return state;};
+        if(revision!=capture_.revision)return reject(CaptureGrowth::Stale);
+        if(!available)return reject(CaptureGrowth::Changed);
+        const auto start=Clock::now();
+        const auto sx=static_cast<std::size_t>(capture_.size[0]),sy=static_cast<std::size_t>(capture_.size[1]);
+        while(budget--&&growth_cursor_<bytes_.size()/2&&std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){
+            const auto i=growth_cursor_++;
+            const auto x=static_cast<std::int64_t>((i/sy)%sx)+capture_.origin[0]-growth_capture_.origin[0];
+            const auto y=static_cast<std::int64_t>(i%sy)+capture_.origin[1]-growth_capture_.origin[1];
+            const auto z=static_cast<std::int64_t>(i/(sx*sy))+capture_.origin[2]-growth_capture_.origin[2];
+            const auto j=static_cast<std::size_t>(2*((z*growth_capture_.size[0]+x)*growth_capture_.size[1]+y));
+            if(bytes_[2*i]!=growth_bytes_[j]||bytes_[2*i+1]!=growth_bytes_[j+1])return reject(CaptureGrowth::Changed);
+        }
+        if(growth_cursor_<bytes_.size()/2)return CaptureGrowth::Pending;
+        bytes_.swap(growth_bytes_);capture_=growth_capture_;capture_.bytes=bytes_;
+        growth_capture_={};growth_bytes_.clear();growth_pending_=false;return CaptureGrowth::Ready;
+    }
     bool fits_capture(Envelope e)const{
         for(int i=0;i<3;++i)if(e.lo[i]>e.hi[i]||e.lo[i]<capture_.origin[i]||std::int64_t(e.hi[i])>=std::int64_t(capture_.origin[i])+capture_.size[i]-1||std::int64_t(e.hi[i])-e.lo[i]>30)return false;
         return true;
     }
     bool expand_envelope(Envelope next,std::uint64_t revision,bool available){
-        if(!expandable_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(next))return false;
+        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(next))return false;
         if(!discovery_.expand_envelope(next,revision))return false;
         envelope_=next;max_ceiling_=(std::int64_t(next.hi[1])+1)*16;
         terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
@@ -53,7 +88,7 @@ public:
     // One bounded policy decision per completed level. NoFrontier is not
     // containment: mixed geometry and higher levels still require proof.
     GrowthState grow_at_level(Envelope allowed,std::uint64_t revision,bool available){
-        if(!expandable_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(allowed))return GrowthState::Rejected;
+        if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!fits_capture(allowed))return GrowthState::Rejected;
         for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i])return GrowthState::Rejected;
         if(!result_.boundary_at_level)return GrowthState::NoFrontier;
         const auto next=discovery_.expansion_target(allowed);
@@ -80,14 +115,14 @@ public:
         return out;
     }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
-        if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
+        if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
         ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
     bool seal_level(std::uint64_t revision,bool available){
-        if(!progressive_||sealed_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
+        if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
         sealed_=true;return true;
     }
-    bool export_ready()const{return terminal_&&result_.state==DemandState::LevelReached&&(!progressive_||sealed_);}
+    bool export_ready()const{return !growth_pending_&&terminal_&&result_.state==DemandState::LevelReached&&(!progressive_||sealed_);}
     // Cooperative export. The caller retains the immutable terminal probe
     // until export completes; draining invalidates the export immediately.
     class Export {
@@ -132,6 +167,7 @@ public:
         cells.swap(next);reads.swap(proof);return true;
     }
     bool drain(std::size_t budget,std::int64_t time_us){
+        growth_pending_=false;growth_capture_={};growth_bytes_.clear();
         terminal_=true;result_={};result_.state=DemandState::Stale;
         const auto start=Clock::now();
         while(budget-- && std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){if(discovery_.drain_one())return true;}
@@ -141,6 +177,7 @@ public:
         if(!budget||budget>4096||time_us<1||time_us>2000)throw std::invalid_argument("step budget");
         Step s; const auto start=Clock::now();
         if(revision!=capture_.revision||!available){result_={};result_.state=revision!=capture_.revision?DemandState::Stale:DemandState::Unknown;terminal_=true;}
+        if(growth_pending_){if(revision!=capture_.revision||!available){growth_pending_=false;growth_capture_={};growth_bytes_.clear();}else{s.result=result_;s.result.state=DemandState::Pending;return s;}}
         // Only this probe owns immutable bytes. Keep RecordingField's mutable-provider
         // contradiction checks unchanged; reuse its authenticated read map here.
         auto provider=[&](const Root& r)->FieldCell {
