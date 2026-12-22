@@ -63,6 +63,7 @@ func _run() -> void:
         continue
     print("P_TRAJECTORY capture origin=", origin, " root=", lo, " generation=", generation, " stable_frames=", stable, " available=", field.get("available", false), " diag=", runtime.geo7_observer_diagnostics())
     print("P_TRAJECTORY setup_ms=", Time.get_ticks_msec() - setup_start)
+    runtime.hybrid_budget_enable()
     var hydraulic_start := Time.get_ticks_msec()
     var ok := _check(field.get("available", false) and generation > 0, "A1")
     if ok:
@@ -170,6 +171,8 @@ func _run() -> void:
                 physics_batches.append(batch_us)
                 batch_us = 0
             await physics_frame
+        while not runtime.hybrid_physics_can_step():
+            await physics_frame
         var start := Time.get_ticks_usec()
         var segment: Dictionary = body.advance(dt, 9.81, 4.0 if rest_case else 0.0)
         var p: Vector3 = segment.to
@@ -192,6 +195,7 @@ func _run() -> void:
         elif supported and p.x > 1.0 and v.y < -0.25 * v.x - 0.01:
             departed = true
         if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation or not segment.terrain_hit:
+            runtime.hybrid_charge_physics(Time.get_ticks_usec() - start)
             unknown = true
             break
         var candidate: Dictionary = runtime.session.inspect_scout_segment(segment.from, p, owner, light, revision)
@@ -202,6 +206,7 @@ func _run() -> void:
             break
         receiver = candidate.get("status") == "CANDIDATE" and candidate.get("owner") == owner2 and not candidate.get("authorized", true)
         var elapsed := Time.get_ticks_usec() - start
+        runtime.hybrid_charge_physics(elapsed)
         batch_us += elapsed
         total_us += elapsed
         peak_us = maxi(peak_us, elapsed)
@@ -245,6 +250,8 @@ func _run() -> void:
     else:
         ok = _check(supported and departed and receiver and not unknown, "NATIVE_COMPOSITE") and ok
         ok = _check(runtime.session.inspect_scout_stock(owner, light) == before1 and runtime.session.inspect_scout_stock(owner2, light) == before2, "P4") and ok
+    await process_frame
+    await process_frame
     var diag: Dictionary = runtime.geo7_observer_diagnostics()
     var cdiag: Dictionary = runtime.geo7_c_diagnostics()
     print("P_TRAJECTORY SHARED_DOM_BUDGET ", diag, " accounting=", cdiag)
@@ -253,7 +260,9 @@ func _run() -> void:
     # not a measured combined frame percentile or a shared scheduling guarantee.
     var combined_upper := int(diag.get("peak_us", 0)) + int(physics_batches.back())
     print("P_TRAJECTORY COMBINED_UPPER_US ", combined_upper)
-    ok = _check(combined_upper <= 4000 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
+    var shared: Dictionary = runtime.hybrid_budget_report()
+    print("P_TRAJECTORY SHARED_FRAME_BUDGET ", shared)
+    ok = _check(shared.frames > 0 and shared.pending_us == 0 and shared.peak_us <= 4000 and shared.p99_us <= 3000 and shared.overrun_ratio <= 0.02 and int(cdiag.get("budget_faults", -1)) == 0, "BUDGET_UPPER") and ok
     # Replay only recorded native motion; no second simulation or streaming viewer.
     var trail := MeshInstance3D.new()
     var lines := ImmediateMesh.new()
