@@ -1,6 +1,7 @@
 #pragma once
 #include "snapshot_probe.hpp"
 #include "dependencies.hpp"
+#include "containment.hpp"
 #include <optional>
 #include <chrono>
 namespace sandbox::clean_hydraulics {
@@ -15,13 +16,15 @@ class IncrementalProbe {
     DemandDiscovery discovery_;
     std::int64_t ceiling_;
     ProbeResult result_;
+    std::optional<SolidShellProof> shell_;
+    bool shell_phase_=false;
     bool terminal_=false;
     bool capacity_phase_=false;
     decltype(std::declval<const DemandDiscovery&>().admitted().begin()) cursor_;
     std::int64_t ticks_=0;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling){capture_.bytes=bytes_;result_.state=DemandState::Pending;}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_),ceiling_(ceiling){capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -94,7 +97,12 @@ public:
         };
         while(!terminal_&&s.operations<budget&&std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<time_us){
             const auto t=Clock::now(); ++s.operations;
-            if(!capacity_phase_){
+            if(shell_phase_){
+                const auto state=shell_->advance(provider,revision,1);
+                if(recorder_.failed()){result_.state=DemandState::ResourceLimit;terminal_=true;}
+                else if(state!=ContainmentState::Pending){result_.solid_shell_proven=state==ContainmentState::Contained;result_.state=DemandState::LevelReached;terminal_=true;}
+                s.discovery_us+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-t).count();
+            }else if(!capacity_phase_){
                 auto state=discovery_.advance(provider,revision,ceiling_,1);
                 if(recorder_.failed())state=DemandState::ResourceLimit;
                 if(state==DemandState::LevelReached){capacity_phase_=true;cursor_=discovery_.admitted().begin();}
@@ -103,7 +111,8 @@ public:
             }else{
                 ++capacity_ops_;
                 if(cursor_==discovery_.admitted().end()){
-                    result_.state=DemandState::LevelReached;result_.leaves=discovery_.admitted().size();result_.capacity_ml=ticks_*1000000/4096;terminal_=true;
+                    result_.state=DemandState::LevelReached;result_.leaves=discovery_.admitted().size();result_.capacity_ml=ticks_*1000000/4096;
+                    if(shell_&&result_.leaves&&!discovery_.touches_envelope_at_level()){shell_phase_=true;result_.state=DemandState::Pending;}else terminal_=true;
                 }else{const auto& k=cursor_->second;const auto n=std::int64_t(edge(k));ticks_+=n*n*n;++cursor_;}
                 s.capacity_us+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-t).count();
             }
