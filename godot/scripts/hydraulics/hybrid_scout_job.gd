@@ -26,6 +26,10 @@ func _physics_process(_delta: float) -> void:
     if runtime.closing or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
         finish("STALE")
         return
+    if runtime._session_scan_owner != 0:
+        if Time.get_ticks_msec() > int(request.deadline):
+            finish("TIMEOUT")
+        return
     if waiting_dom:
         var dom: Dictionary = runtime.geo7_dom_result()
         if dom.get("publication_status",0) == 1:
