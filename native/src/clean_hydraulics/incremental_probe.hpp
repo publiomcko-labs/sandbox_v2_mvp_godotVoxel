@@ -32,7 +32,7 @@ class IncrementalProbe {
     std::int64_t ticks_=0;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),envelope_(e){if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable,witness),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),envelope_(e){if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -152,6 +152,19 @@ public:
         std::vector<CellKey> next;next.reserve(result_.leaves);
         for(const auto& item:discovery_.admitted())next.push_back(item.second);
         cells.swap(next);envelope=envelope_;ceiling=ceiling_;return true;
+    }
+    // Borrow only for synchronous observation while the completed probe is
+    // retained. No caller-owned capture or publication authority.
+    const DemandDiscovery* observation_discovery(std::uint64_t revision,bool available)const{
+        if(!progressive_||sealed_||growth_pending_||!terminal_||
+           result_.state!=DemandState::LevelReached||revision!=capture_.revision||
+           !available||!result_.leaves)return nullptr;
+        return &discovery_;
+    }
+    bool observation_capture_matches(const Sdf16Capture& c)const{
+        return observation_discovery(c.revision,c.available)&&c.origin==capture_.origin&&
+            c.size==capture_.size&&c.bytes.size()==bytes_.size()&&
+            std::equal(c.bytes.begin(),c.bytes.end(),bytes_.begin());
     }
     bool export_ready()const{return !growth_pending_&&terminal_&&result_.state==DemandState::LevelReached&&(!progressive_||sealed_);}
     // Cooperative export. The caller retains the immutable terminal probe
