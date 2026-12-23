@@ -1,3 +1,33 @@
+# CURRENT — DOM8C delivery 1/3: ordered capsule and exact dependency pipeline candidate (2026-12-23)
+
+## Accepted owner ordered route (preserve)
+
+Owner console report for candidate `3e8bba595955014c30fea807508c8703009123fc`, evidence `worlds/scout_certifications/dom8c_ordered_route_20261223_095451_296`: Native DLL reused from authenticated swept 14/14; original collider producer verified applied; four motion source files patched; incremental custom Windows Godot engine build PASS; receipt focal PASS; actual GodotPhysics overlapping-body recovery focal PASS; **ORDERED ROUTE CANDIDATE REAL FULL PASS (17/17)**. 698 actual steps, 2408 ordered recovery transforms, 2534 corrections, 3804 ordered pieces, 120 historical clear / 3684 unresolved, 602 recovery-unresolved steps, 391 contacts/support candidates, 199 projected-no-hit, 2 collider requests / 4 waits, 102113 previous Native ops, strict free prefix 61 points. No authorization/certification/stock/publication; drain and clean checkpoint revision 0 command 0 tick 164 checkpoint 1 no backlog/events. Console evidence received, underlying owner files must be authenticated by reuse script. Do not repeat the approved engine build or ordered focals.
+
+## Three-delivery plan (criteria unchanged)
+
+1. Ordered independent geometry and owned exact dependency verification, including supported/recovery pieces. In progress: this candidate introduces the bounded native pipeline and real receipt consumption; complete physical eligibility is still mandatory.
+2. Source ownership independent of connectivity, certified chronological exclusion of earlier natural storage, destination basin proof, lower/upper minimum and pinned declaration provenance, using an actually complete current route and jointly retained dependencies. Not implemented by this commit.
+3. Integrated positive and negative matrices, actual edit/stream invalidation, lifecycle/drain, authenticated evidence and existing frame/operation/memory/time criteria. No DOM8D/LINKS/default activation or water authority until all mandatory gates are satisfied.
+
+## Candidate implementation
+
+New Native ordered capsule classifier uses conservative adaptive dyadic trilinear bounds, the existing 0.027 outer radius and 0.001 field guard, closed capsule/box separation and strict intersection witnesses. Exact common affine support allows a separate supported/monotone recovery classification only when the actual 0.025 physical sphere has guarded clearance, the padded shell contains only that one plane, a near upward support is independently proved and the actual solver contact normal agrees. This is not a reduced radius for free clearance. True penetration recovery never qualifies. Curved contact/recovery, missing normal, unknown geometry, resource limits and non-proved pieces remain unresolved, including when the raw Scout reaches rest. This restricted sufficient proof is not evidence of universal curved support.
+
+Every piece is classified in actual solver chronological order (recovery, returned cast, actual node chord), matching anchors. Exact SDF16 bytes are registered before live capture using current GEO7 owned-read and dependency machinery; contradictory bytes including decoded aliases reject. Native bounds: 8192 pieces, 32768 roots, 256 classifier operations per piece; no silent truncation. All read roots revalidated incrementally by revision/generation and exact bytes; retire/drain on success, stale, cancel, close or orphan. The result returned after retirement is observational only, not a transferable live proof/authority. A later joined route/destination proof must retain/revalidate this read set through its decision; no authority is inferred from this diagnostic summary. Actual terrain collider before/after matching, historical C5 labels and strict free prefix unchanged. New path requires explicit opt-in environment variable; default behavior unchanged. Charge observed Native classifier work to existing frame scheduler (performance certification remains pending). Old matrices remain unchanged.
+
+Online strict GCC Core PASS (positive free, supported, monotone supported recovery; curved free/blocked, penetration, normal mismatch, budget limit, raw byte alias/mutation, generation-only stale, invalid chronology, release failure and drain). Ordinary Godot 4.8 parser checks PASS for guarded job, collider guard, real fixture; geometry script parser checked with custom API stand-ins only. Actual Native Windows build, custom Godot runtime and all physical eligibility still pending. Real matrix keeps all 17 ordered gates and adds 3 pipeline gates: NATIVE_ROUTE_DEPENDENCIES, FAIL_CLOSED_ROUTE_GEOMETRY, CERTIFICATE_CANCEL_DRAIN. Independent FULL_ROUTE_GEOMETRY marker remains INCONCLUSIVE unless every piece qualifies. A pipeline 20/20 is not delivery 1 closure or DOM8C certification. No criteria waived.
+
+Local command (existing MSVC Developer PowerShell):
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-certificate-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+Authenticates exact prior ordered 17/17, engine builder and focal receipts plus editor SHA256 and unchanged engine/extension API inputs; builds new Native incrementally, runs new Core and real matrix. Evidence default points to owner ordered receipt above. Preserve both pipeline and geometry verdicts. If geometry inconclusive, use per-piece native labels to finish physical recovery/support proof before promoting the route; no endpoint/preview substitution or fabricated authorization.
+
+---
+
 # CURRENT — DOM8C actual ordered solver recovery observation candidate (2026-12-23)
 
 ## Accepted owner swept-route result (preserve)

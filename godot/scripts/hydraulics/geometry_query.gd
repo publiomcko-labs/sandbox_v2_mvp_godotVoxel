@@ -312,3 +312,108 @@ func inspect_scout_swept_field(lower: Vector3, upper: Vector3, endpoint: Vector3
         return unknown
     var evidence: Dictionary = _native.inspect_scout_swept(capture.bytes,origin,size,lower,upper,endpoint,contact,recovery,expected_revision,256)
     return evidence if revision == expected_revision and _generation_matches(generation) else unknown
+
+# Opt-in ordered-route observation. A single owner holds the exact native
+# read set; no water ownership, publication or default runtime authority.
+var _ordered_phase := "IDLE"
+var _ordered_host: Node
+var _ordered_owner := 0
+var _ordered_revision := -1
+var _ordered_generation := -1
+var _ordered_result: Dictionary = {}
+
+func ordered_idle() -> bool:
+    return _ordered_phase == "IDLE"
+
+func ordered_work_pending() -> bool:
+    return _ordered_phase in ["VERIFY","DRAIN"]
+
+func _ordered_current() -> bool:
+    return is_instance_valid(_ordered_host) and revision == _ordered_revision and _generation_matches(_ordered_generation)
+
+func ordered_begin(host: Node, owner: int, rev: int, gen: int) -> bool:
+    if not ordered_idle() or revision != rev or not _generation_matches(gen) or not _native.has_method("begin_ordered_certificate"):
+        return false
+    if not _native.begin_ordered_certificate(owner,rev,gen):
+        return false
+    _ordered_host = host
+    _ordered_owner = owner
+    _ordered_revision = rev
+    _ordered_generation = gen
+    _ordered_result.clear()
+    _ordered_phase = "COLLECT"
+    return true
+
+func ordered_piece(owner: int, step: int, kind: int, a: Vector3, b: Vector3, contact: bool, recovery: bool, normal: Vector3) -> Dictionary:
+    if owner != _ordered_owner or _ordered_phase != "COLLECT" or not _ordered_current() or not a.is_finite() or not b.is_finite():
+        return {"status":"UNKNOWN","authorized":false,"certified":false}
+    var evidence: Dictionary = _native.inspect_ordered_piece(capture_scout_root,{"step":step,"kind":kind,"from":a,"to":b,"contact":contact,"recovery":recovery,"normal":normal},_ordered_host.geo7_observation_generation,_ordered_host.geo7_register_owned_dependency)
+    return evidence if _ordered_current() else {"status":"STALE","authorized":false,"certified":false,"operations":evidence.get("operations",0)}
+
+func ordered_seal(owner: int, steps: int, pieces: int) -> bool:
+    if owner != _ordered_owner or _ordered_phase != "COLLECT":
+        return false
+    if _ordered_current() and _native.seal_ordered_certificate(steps,pieces,revision,_ordered_generation):
+        _ordered_phase = "VERIFY"
+    else:
+        _ordered_finish({"status":"UNKNOWN","full_geometry":false,"authorized":false,"certified":false})
+    return true
+
+func _ordered_finish(result: Dictionary) -> void:
+    _ordered_result = result
+    _native.retire_ordered_certificate()
+    _ordered_phase = "DRAIN"
+
+func ordered_work(ops: int, us: int) -> int:
+    var deadline := Time.get_ticks_usec()+us
+    var used := 0
+    while used < ops and Time.get_ticks_usec()<deadline:
+        if _ordered_phase == "VERIFY":
+            if not _ordered_current():
+                _ordered_finish({"status":"STALE","full_geometry":false,"authorized":false,"certified":false})
+                used += 1
+                continue
+            var r: Dictionary = _native.advance_ordered_certificate(capture_scout_root,_ordered_host.geo7_observation_generation,_ordered_host.geo7_register_owned_dependency,revision,1)
+            used += 1
+            if r.get("status") != "PENDING":
+                _ordered_finish(r)
+        elif _ordered_phase == "DRAIN":
+            var r: Dictionary = _native.drain_ordered_certificate(_ordered_host.geo7_unregister_owned_dependency,1)
+            used += 1
+            if r.get("ready",false):
+                _ordered_phase = "READY"
+            elif int(r.get("used",0)) == 0:
+                break
+        else:
+            break
+    return used
+
+func _ordered_reset() -> void:
+    _ordered_phase = "IDLE"
+    _ordered_owner = 0
+    _ordered_host = null
+    _ordered_result = {}
+
+func ordered_take(owner: int) -> Dictionary:
+    if owner != _ordered_owner or _ordered_phase != "READY":
+        return {"status":"PENDING","authorized":false,"certified":false}
+    var out := _ordered_result.duplicate(true)
+    if not _ordered_current():
+        out["status"] = "STALE"
+        out["full_geometry"] = false
+    _ordered_reset()
+    return out
+
+func ordered_cancel(owner: int) -> void:
+    if owner != _ordered_owner or ordered_idle():
+        return
+    if _ordered_phase == "READY":
+        _ordered_reset()
+    else:
+        _ordered_finish({"status":"CANCELLED","full_geometry":false,"authorized":false,"certified":false})
+
+func ordered_discard_orphan() -> void:
+    if _ordered_phase == "READY":
+        _ordered_reset()
+    elif _ordered_phase in ["COLLECT","VERIFY"]:
+        ordered_cancel(_ordered_owner)

@@ -66,7 +66,96 @@ Dictionary SpatialFieldQuery::inspect_scout_swept(const PackedByteArray& bytes, 
     return out;
 }
 
+namespace {
+using namespace sandbox::clean_hydraulics;
+Dictionary ordered_summary(const ScoutOrderedCertificate* route,const char* status){
+    Dictionary d;
+    d["status"]=status;d["authorized"]=false;d["certified"]=false;d["full_geometry"]=false;
+    if(route){
+        d["steps"]=int64_t(route->steps());d["pieces"]=int64_t(route->pieces());d["roots"]=int64_t(route->roots());
+        d["eligible"]=int64_t(route->eligible());d["free_capsules"]=int64_t(route->free());
+        d["supported"]=int64_t(route->supported());d["recovery_supported"]=int64_t(route->recovery_supported());
+        d["penetration_recovery"]=int64_t(route->penetration());d["blocked"]=int64_t(route->blocked());
+        d["limits"]=int64_t(route->limits());d["operations"]=int64_t(route->operations());
+    }
+    return d;
+}
+uint64_t ordered_generation(const Callable& current){
+    const int64_t generation=current.call();return generation>0?uint64_t(generation):0;
+}
+}
+bool SpatialFieldQuery::begin_ordered_certificate(int64_t owner,int64_t revision,int64_t generation){
+    if(ordered_||owner<=0||revision<0||generation<=0)return false;
+    ordered_=std::make_unique<sandbox::clean_hydraulics::ScoutOrderedCertificate>(uint64_t(owner),uint64_t(revision),uint64_t(generation));
+    return true;
+}
+Dictionary SpatialFieldQuery::inspect_ordered_piece(Callable capture,Dictionary piece,Callable current,Callable retain){
+    using namespace sandbox::clean_hydraulics;
+    if(!ordered_)return ordered_summary(nullptr,"UNKNOWN");
+    const auto reject=[&](){ordered_->fail();return ordered_summary(ordered_.get(),"UNKNOWN");};
+    if(!capture.is_valid()||!current.is_valid()||!retain.is_valid())return reject();
+    const int64_t step=piece.get("step",0),kind=piece.get("kind",-1);
+    if(step<=0||kind<0||kind>2)return reject();
+    const Vector3 a=piece.get("from",Vector3()),b=piece.get("to",Vector3()),normal=piece.get("normal",Vector3());
+    const int64_t revision=int64_t(ordered_->revision());
+    PackedByteArray bytes;
+    // The GEO lease registers each root BEFORE the live owner capture.
+    const auto read=[&](const DependencyRoot& root){
+        const Dictionary d=capture.call(Vector3i(root[0],root[1],root[2]),revision);
+        bytes=d.get("bytes",PackedByteArray());const Vector3i origin=d.get("origin",Vector3i());
+        const int64_t r=d.get("revision",-1),g=d.get("generation",0);
+        return ScoutGeoCapture{{origin.x,origin.y,origin.z},uint64_t(r),bool(d.get("available",false))&&r>=0,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size())),g>0?uint64_t(g):0};
+    };
+    const auto generation=[&](){return ordered_generation(current);};
+    const auto reg=[&](uint64_t owner,const DependencyRoot& root,uint64_t g){return bool(retain.call(int64_t(owner),Vector3i(root[0],root[1],root[2]),int64_t(g)));};
+    const auto evidence=ordered_->piece(read,generation,reg,size_t(step),int(kind),{a.x,a.y,a.z},{b.x,b.y,b.z},
+        bool(piece.get("contact",false)),bool(piece.get("recovery",false)),{normal.x,normal.y,normal.z},256);
+    Dictionary out;
+    out["status"]=evidence.capsule==CapsuleState::Unknown?"UNKNOWN":"OBSERVED";
+    out["capsule"]=int(evidence.capsule);out["contact_witness"]=int(evidence.contact);out["eligible"]=evidence.eligible;
+    out["authorized"]=false;out["certified"]=false;out["operations"]=int64_t(evidence.operations);return out;
+}
+bool SpatialFieldQuery::seal_ordered_certificate(int64_t steps,int64_t pieces,int64_t revision,int64_t generation){
+    return ordered_&&steps>0&&pieces>0&&revision>=0&&generation>0&&ordered_->seal(size_t(steps),size_t(pieces),uint64_t(revision),uint64_t(generation));
+}
+Dictionary SpatialFieldQuery::advance_ordered_certificate(Callable capture,Callable current,Callable retain,int64_t revision,int64_t limit){
+    using namespace sandbox::clean_hydraulics;
+    if(!ordered_||revision<0||limit<1||limit>256||!capture.is_valid()||!current.is_valid()||!retain.is_valid())return ordered_summary(ordered_.get(),"UNKNOWN");
+    PackedByteArray bytes;
+    const auto read=[&](const DependencyRoot& root){
+        const Dictionary d=capture.call(Vector3i(root[0],root[1],root[2]),revision);
+        bytes=d.get("bytes",PackedByteArray());const Vector3i origin=d.get("origin",Vector3i());
+        const int64_t r=d.get("revision",-1),g=d.get("generation",0);
+        return ScoutGeoCapture{{origin.x,origin.y,origin.z},uint64_t(r),bool(d.get("available",false))&&r>=0,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size())),g>0?uint64_t(g):0};
+    };
+    const auto generation=[&](){return ordered_generation(current);};
+    const auto reg=[&](uint64_t owner,const DependencyRoot& root,uint64_t g){return bool(retain.call(int64_t(owner),Vector3i(root[0],root[1],root[2]),int64_t(g)));};
+    const auto state=ordered_->revalidate(read,generation,reg,uint64_t(revision),size_t(limit));
+    const bool live=ordered_->usable(uint64_t(revision),generation());
+    auto out=ordered_summary(ordered_.get(),live?"VALIDATED":state==DependencyState::Pending?"PENDING":state==DependencyState::Stale?"STALE":"UNKNOWN");
+    out["full_geometry"]=live&&ordered_->full(uint64_t(revision),generation());
+    out["used"]=limit;return out;
+}
+void SpatialFieldQuery::retire_ordered_certificate(){if(ordered_)ordered_->retire();}
+Dictionary SpatialFieldQuery::drain_ordered_certificate(Callable release,int64_t limit){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["ready"]=!ordered_;out["used"]=0;
+    if(!ordered_||limit<1||limit>256||!release.is_valid())return out;
+    const auto used=ordered_->drain([&](uint64_t id,const DependencyRoot& r){return bool(release.call(int64_t(id),Vector3i(r[0],r[1],r[2])));},size_t(limit));
+    out["used"]=int64_t(used);
+    if(ordered_->drained()){ordered_.reset();out["ready"]=true;}
+    return out;
+}
+
 void SpatialFieldQuery::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("begin_ordered_certificate","owner","revision","generation"),&SpatialFieldQuery::begin_ordered_certificate);
+    ClassDB::bind_method(D_METHOD("inspect_ordered_piece","capture","piece","current","retain"),&SpatialFieldQuery::inspect_ordered_piece);
+    ClassDB::bind_method(D_METHOD("seal_ordered_certificate","steps","pieces","revision","generation"),&SpatialFieldQuery::seal_ordered_certificate);
+    ClassDB::bind_method(D_METHOD("advance_ordered_certificate","capture","current","retain","revision","limit"),&SpatialFieldQuery::advance_ordered_certificate);
+    ClassDB::bind_method(D_METHOD("retire_ordered_certificate"),&SpatialFieldQuery::retire_ordered_certificate);
+    ClassDB::bind_method(D_METHOD("drain_ordered_certificate","release","limit"),&SpatialFieldQuery::drain_ordered_certificate);
     ClassDB::bind_method(D_METHOD("inspect_scout_swept","bytes","origin","size","lower","upper","endpoint","contact","possible_recovery","revision","budget"),&SpatialFieldQuery::inspect_scout_swept);
     ClassDB::bind_method(D_METHOD("scout_root_corners","bytes","origin","root","revision","current","available"),&SpatialFieldQuery::scout_root_corners);
     ClassDB::bind_method(

@@ -8,6 +8,8 @@ var request: Dictionary
 var result := {"status":"PENDING","authorized":false,"certified":false}
 var steps := 0
 var waiting_dom := false
+var awaiting_proof := false
+var proof_extra: Dictionary = {}
 var trace := PackedVector3Array()
 var accepted_trace := PackedVector3Array()
 var linear_proposal := PackedVector3Array()
@@ -37,6 +39,12 @@ func _exit_tree() -> void:
         swept_guard.release()
 
 func finish(status: String, extra: Dictionary = {}) -> void:
+    if status == "SPILL_REST_CANDIDATE" and swept_guard != null and swept_guard.proof_owner != 0 and not extra.has("route_certificate"):
+        if runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps,swept_guard.ordered_pairs.size()/2):
+            awaiting_proof = true
+            proof_extra = extra.duplicate(true)
+            return
+        status = "UNKNOWN"
     result = extra.duplicate(true)
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
@@ -50,6 +58,7 @@ func finish(status: String, extra: Dictionary = {}) -> void:
         if body != null and body.ordered_motion:
             result["ordered_pairs"] = swept_guard.ordered_pairs
             result["ordered_meta"] = swept_guard.ordered_meta
+            result["ordered_certificate_meta"] = swept_guard.proof_meta
         swept_guard.release()
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
@@ -72,6 +81,13 @@ func _physics_process(_delta: float) -> void:
     if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
         finish("TIMEOUT")
         return
+    if awaiting_proof:
+        var proof: Dictionary = runtime.geometry_query.ordered_take(swept_guard.proof_owner)
+        if proof.get("status") != "PENDING":
+            proof_extra["route_certificate"] = proof
+            awaiting_proof = false
+            finish("SPILL_REST_CANDIDATE" if proof.get("status") == "VALIDATED" else str(proof.get("status","UNKNOWN")),proof_extra)
+        return
     if runtime._session_scan_owner != 0:
         if Time.get_ticks_msec() > int(request.deadline):
             finish("TIMEOUT")
@@ -93,13 +109,15 @@ func _physics_process(_delta: float) -> void:
             finish("TIMEOUT")
         return
     for i in range(4):
-        if not runtime.hybrid_physics_can_step():
+        var proof_active: bool = swept_guard != null and swept_guard.proof_owner != 0
+        if not runtime.hybrid_physics_can_step(4096 if proof_active else 1):
             return
         var started := Time.get_ticks_usec()
+        var prior_native: int = int(swept_guard.stats.native_ops) if proof_active else 0
         const DT := 1.0/120.0
         var coverage: Dictionary = body.inspect_motion_coverage(runtime, DT, request.gravity, request.revision, request.generation)
         if coverage.status != "DATA_AVAILABLE":
-            runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+            runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
             finish(coverage.status,{"failure":{"stage":"MOTION_DATA_COVERAGE","step":steps+1,"detail":coverage}} if swept_guard != null else {})
             return
         var prepared := {}
@@ -107,7 +125,7 @@ func _physics_process(_delta: float) -> void:
             var next_velocity: Vector3 = body.next_motion_velocity(DT,request.gravity)
             prepared = swept_guard.prepare(body,next_velocity*DT)
             if prepared.status != "CURRENT":
-                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
                 if prepared.status != "PENDING":
                     finish(prepared.status,{"failure":prepared.get("failure",{"stage":"PREPARE","step":steps+1})})
                 return
@@ -116,7 +134,7 @@ func _physics_process(_delta: float) -> void:
         if swept_guard != null:
             var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
             if observed.status != "CURRENT":
-                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
                 finish(observed.status,{"failure":observed.get("failure",{"stage":"COMPLETE","step":steps+1})})
                 return
             swept_clear = observed.get("continuous_clear",false)
@@ -187,7 +205,7 @@ func _physics_process(_delta: float) -> void:
                 linear_closed = true
         if status in ["","LIMIT","SPILL_REST_CANDIDATE"] and (swept_guard == null or (swept_clear and not linear_closed)):
             accepted_trace.append(segment.to)
-        runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+        runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
         if not status.is_empty():
             finish(status, extra)
             return

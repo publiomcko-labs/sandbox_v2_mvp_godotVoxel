@@ -15,6 +15,8 @@ var revision := -1
 var generation := -1
 var transform_at_begin: Transform3D
 var owns := false
+var proof_owner := 0
+var proof_meta := PackedInt32Array()
 var requests := {}
 var last_request_frame := -1
 var stats := {"observed_steps":0,"clear_steps":0,"contact_steps":0,"recovery_unresolved_steps":0,"support_candidates":0,"first_unresolved_step":0,"peak_blocks":0,"requests":0,"waits":0,"native_ops":0,"authorized":false,"certified":false}
@@ -36,6 +38,14 @@ func begin(runtime: Node, rev: int, gen: int) -> bool:
     if diag.get("records",-1) != 0 or diag.get("retained_bytes",-1) != 0:
         return false
     owns = _current()
+    if owns and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1":
+        if OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") != "1" or host._dom_next_owner >= 4611686018427387904:
+            return false
+        var owner: int = host._dom_next_owner
+        if not host.geometry_query.ordered_begin(host,owner,revision,generation):
+            return false
+        host._dom_next_owner += 1
+        proof_owner = owner
     return owns
 
 func _current() -> bool:
@@ -259,6 +269,19 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
             else:
                 unresolved += 1
             stats.native_ops += int(witness.get("operations",0))
+            if proof_owner != 0:
+                var kind: int = piece[3]
+                var recovery: bool = kind == 0 or points.size()>1 or (kind==2 and before.recovery)
+                # A solver contact normal is evidence; an arbitrary motion
+                # direction or a projected no-hit endpoint is not.
+                var normal: Vector3 = segment.get("normal",Vector3.ZERO) if actual.hit else Vector3.ZERO
+                var proof: Dictionary = host.geometry_query.ordered_piece(proof_owner,step,kind,a,b,actual.hit,recovery,normal)
+                stats.native_ops += int(proof.get("operations",0))
+                if proof.get("status") != "OBSERVED":
+                    return _fail("NATIVE_ORDERED_CERTIFICATE",str(proof.get("status","UNKNOWN")),proof)
+                proof_meta.append(int(proof.get("capsule",3)))
+                proof_meta.append(int(proof.get("contact_witness",4)))
+                proof_meta.append(int(proof.get("eligible",false)))
         if not _current():
             return _fail("ORDERED_C5_EPOCH","STALE")
         stats["ordered_steps"] = int(stats.get("ordered_steps",0))+1
@@ -286,6 +309,9 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     return {"status":"CURRENT","continuous_clear":clear,"authorized":false,"certified":false}
 
 func release() -> void:
+    if proof_owner != 0 and is_instance_valid(host):
+        host.geometry_query.ordered_cancel(proof_owner)
+        proof_owner = 0
     if owns and is_instance_valid(terrain):
         terrain.geo7_release_colliders()
     owns = false

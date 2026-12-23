@@ -824,8 +824,8 @@ func hybrid_budget_enable() -> void:
 func hybrid_budget_pause(paused: bool) -> void:
     _hybrid_measure = not paused
 
-func hybrid_physics_can_step() -> bool:
-    return _hybrid_pending_us < 1600 and _hybrid_pending_ops < 4096
+func hybrid_physics_can_step(reserve: int = 1) -> bool:
+    return _hybrid_pending_us < 1600 and _hybrid_pending_ops + maxi(1,reserve) <= 4096
 
 func hybrid_charge_physics(us: int, ops: int = 1) -> void:
     _hybrid_pending_us += maxi(0, us)
@@ -857,7 +857,7 @@ func _process(_delta: float) -> void:
     var prior_ops := _hybrid_pending_ops
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
-    e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle()
+    e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle() or geometry_query.ordered_work_pending()
     _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -935,6 +935,10 @@ func _process(_delta: float) -> void:
     if not spill_assessment.idle():
         _c_session_ops += _c_charge(_e9_timed_advance(5,spill_assessment.work,256))
     spill_assessment.discard_orphan()
+    if not is_instance_valid(_hybrid_job):
+        geometry_query.ordered_discard_orphan()
+    if geometry_query.ordered_work_pending():
+        _c_session_ops += _c_charge(_e9_timed_advance(5,geometry_query.ordered_work,256))
     _c_cursor = (_c_cursor + 1) % 4
     var frame_charged := 4096 - _geometry_frame_budget.remaining_ops()
     _c_peak_charged = maxi(_c_peak_charged, frame_charged)
@@ -1115,6 +1119,15 @@ func _save_async() -> void:
         spill_assessment.work(256,800)
         await get_tree().process_frame
     spill_assessment.take()
+    geometry_query.ordered_discard_orphan()
+    var ordered_cleanup_deadline := Time.get_ticks_msec()+60000
+    while not geometry_query.ordered_idle():
+        if Time.get_ticks_msec() >= ordered_cleanup_deadline:
+            _save_failure("ordered route evidence cleanup timeout")
+            return
+        geometry_query.ordered_work(256,800)
+        geometry_query.ordered_discard_orphan()
+        await get_tree().process_frame
     if _scout_publication_enabled:
         geo7_cancel_dom_request()
         var cleanup_deadline := Time.get_ticks_msec() + 60000
@@ -1285,7 +1298,7 @@ var _hybrid_spill_admission_reason := "IDLE"
 
 func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float, cursor_id: int) -> bool:
     _hybrid_spill_admission_reason = "RUNTIME_BUSY_OR_DISABLED"
-    if spill_assessment._phase != "IDLE" or OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
+    if not geometry_query.ordered_idle() or spill_assessment._phase != "IDLE" or OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
         return false
     _hybrid_spill_admission_reason = "INVALID_PARAMETERS"
     if not is_instance_valid(observer) or not is_finite(gravity) or not is_finite(drag) or not is_finite(speed) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or speed < 0.0 or speed > 100.0:
