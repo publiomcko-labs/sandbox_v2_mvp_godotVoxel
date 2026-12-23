@@ -3,6 +3,7 @@
 #include "clean_hydraulics/scout_swept_observation.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
 #include <cmath>
@@ -77,6 +78,14 @@ Dictionary ordered_summary(const ScoutOrderedCertificate* route,const char* stat
         d["supported"]=int64_t(route->supported());d["recovery_supported"]=int64_t(route->recovery_supported());
         d["penetration_recovery"]=int64_t(route->penetration());d["blocked"]=int64_t(route->blocked());
         d["limits"]=int64_t(route->limits());d["operations"]=int64_t(route->operations());
+        const auto as_array=[](const std::array<std::size_t,3>& counts){
+            return Vector3i(static_cast<int32_t>(counts[0]),static_cast<int32_t>(counts[1]),static_cast<int32_t>(counts[2]));
+        };
+        d["pieces_by_kind"]=as_array(route->by_kind());
+        d["physical_blocked_by_kind"]=as_array(route->physical_blocked());
+        d["physical_free_by_kind"]=as_array(route->physical_free());
+        d["first_penetration_by_kind"]=as_array(route->first_penetration());
+        d["support_normal_matches"]=int64_t(route->normal_matches());
     }
     return d;
 }
@@ -114,6 +123,7 @@ Dictionary SpatialFieldQuery::inspect_ordered_piece(Callable capture,Dictionary 
     Dictionary out;
     out["status"]=evidence.capsule==CapsuleState::Unknown?"UNKNOWN":"OBSERVED";
     out["capsule"]=int(evidence.capsule);out["contact_witness"]=int(evidence.contact);out["eligible"]=evidence.eligible;
+    out["physical"]=int(evidence.physical);out["support_normal"]=evidence.support_normal;
     out["authorized"]=false;out["certified"]=false;out["operations"]=int64_t(evidence.operations);return out;
 }
 bool SpatialFieldQuery::seal_ordered_certificate(int64_t steps,int64_t pieces,int64_t revision,int64_t generation){
@@ -136,6 +146,22 @@ Dictionary SpatialFieldQuery::advance_ordered_certificate(Callable capture,Calla
     const bool live=ordered_->usable(uint64_t(revision),generation());
     auto out=ordered_summary(ordered_.get(),live?"VALIDATED":state==DependencyState::Pending?"PENDING":state==DependencyState::Stale?"STALE":"UNKNOWN");
     out["full_geometry"]=live&&ordered_->full(uint64_t(revision),generation());
+    // Bounded, exact replay material from the owned and revalidated read
+    // set, emitted only at final validation. No authority or cached reuse.
+    if(live){
+        const auto& roots=ordered_->exact_bytes();
+        PackedInt32Array replay;
+        if(roots.size()<=64){
+            replay.resize(static_cast<int64_t>(roots.size()*19));
+            int64_t pos=0;
+            for(const auto& item:roots){
+                for(const auto coordinate:item.first)replay.set(pos++,coordinate);
+                for(const auto byte:item.second)replay.set(pos++,int32_t(byte));
+            }
+        }
+        out["replay_complete"]=roots.size()<=64;
+        out["replay_sdf16"]=replay;
+    }
     out["used"]=limit;return out;
 }
 void SpatialFieldQuery::retire_ordered_certificate(){if(ordered_)ordered_->retire();}

@@ -1,3 +1,27 @@
+# CURRENT — DOM8C delivery 1/3 R2: curved support, physical-penetration diagnosis and exact replay (2026-12-23)
+
+## Accepted owner result and outstanding geometry
+
+Candidate `620628150cb80646531b551fdf3e86710678ca77`, owner console `worlds/scout_certifications/dom8c_certificate_route_20261223_110614_243`: authenticated ordered 17/17 engine reuse, Core 1/1 PASS, Native build PASS, **CERTIFICATE ROUTE PIPELINE REAL PASS (20/20 gates)**, clean close revision/command 0, tick 165, checkpoint 1 and zero backlog/events. Actual unchanged 698 steps, strict free prefix 61, 3804 pieces, 13 owned/revalidated roots, 184 eligible, 777 free capsules, 0 supported, 0 recovery-supported, 28 penetration recovery, 1560 blocked outer envelopes, 1033 limits, 436241 new classifier operations / 538354 total reported Native ops. **FULL ROUTE GEOMETRY INCONCLUSIVE**. Counts describe different properties and are not all mutually exclusive. No authority, stock or publication. This is owner console evidence; original raw files not independently downloaded. Preserve 20/20 and all prior evidence, no repeat of unchanged engine build. This is not completion of delivery 1.
+
+## R2 implementation (same three-delivery plan, criteria unchanged)
+
+- Extend restricted affine support to a conservative curved trilinear certificate. Root-local exact polynomial Taylor expansion, mixed-term remainder bounds, capsule linear extrema and clipped root-box bounds. Guarded negative points can only reject. Positive clearance requires the whole capsule, not endpoints or samples. The outer radius 0.027, physical sphere 0.025, field guard 0.001, support reach 0.25 and normal agreement 0.999999 remain binding. Exact shared-face equality required. A curved supported/recovery result requires independent guarded physical swept-sphere clearance, continuous near support and below probe along the whole piece, upward gradient cone aligned with the actual solver contact normal across the outer enclosure and non-negative outward field change on recovery. True penetration never becomes eligible; an outer block alone is not a physical penetration. Fallback dyadic subdivision remains bounded by the original 256 classifier ops per piece, analytic work charged; no raised cap, altered trajectory, source fixture or default activation.
+- For actual ordered recovery, derive normals only from the recorded owned contact pairs and consistent correction contributions, not the arbitrary motion direction. Conflicting/absent normals remain unproved; old C5/ordered physics/provenance gates unchanged.
+- Track separate inner-sphere classification for every recovery, cast and applied chord; first proved physical penetration per kind, free and blocked counts, normal matches. Record exact 13-root (up to 64 in this replay diagnostic, explicit incomplete beyond) SDF16 bytes from the already owned/revalidated Native read set, not later samples. Export route pieces, normal and contact/recovery inputs, old/new labels and epoch to `geometry_replay.json`, hash it. This enables future exact offline reproduction of the geometry without repeatedly running the actual engine; no transfer of proof authority. If actual applied chords are proved penetrating, changing classification/thresholds cannot close the gate: correct actual Scout producer/controller and qualify the actual new trace, not an alternate preview or a synthetic path. Unknown/curved-unproved/limit outcomes stay inconclusive. Do not advance to DOM8D/LINKS/default activation or waive performance criteria.
+- Strict GCC existing + extended Core PASS: planar and curved supported/recovery, actual physical penetration, incompatible normal, downward recovery, limit, shared-face disagreement, exact byte alias/mutation, chronology and lease cleanup. Ordinary Godot 4.8 parser PASS for modified guard/job/new fixture (not custom-engine execution). New MSVC/DLL and custom runtime required; no complete real geometry certificate claimed. New real matrix retains the 20 gates and adds PHYSICAL_PIECE_PARTITION, PHYSICAL_PENETRATION_FAIL_CLOSED, GEOMETRY_REPLAY_CAPTURE (23 total); separate FULL_ROUTE_GEOMETRY marker unchanged. Local runner authenticates prior 20/20 and INCONCLUSIVE receipt, prior Core, unchanged engine inputs and actual editor SHA256; one incremental Native build.
+
+Local command (existing MSVC Developer PowerShell):
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-curved-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+
+Return console, and attach `geometry_replay.json` with `geometry_replay.sha256.txt` if full geometry is inconclusive. Preserve all three planned delivery gates: full actual geometry + live exact dependencies; source/destination/earlier storage/minimality with joint lifetime; final integrated and budget/lifecycle qualification. No further repeated local runs for purely mathematical classifier work where exact replay suffices.
+
+---
+
 # CURRENT — DOM8C delivery 1/3: ordered capsule and exact dependency pipeline candidate (2026-12-23)
 
 ## Accepted owner ordered route (preserve)

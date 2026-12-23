@@ -9,6 +9,9 @@ class ScoutOrderedCertificate {
     ScoutDependencies deps_;
     std::map<DependencyRoot,std::array<std::uint8_t,16>> bytes_;
     std::size_t pieces_=0,steps_=0,eligible_=0,free_=0,supported_=0,recovery_supported_=0,penetration_=0,blocked_=0,limits_=0,ops_=0;
+    std::array<std::size_t,3> physical_blocked_{},physical_free_{},by_kind_{};
+    std::array<std::size_t,3> first_penetration_{};
+    std::size_t normal_matches_=0;
     bool failed_=false,sealed_=false,retiring_=false,saw_cast_=false,have_anchor_=false;
     CapsulePoint anchor_{},previous_{};
     template<class Capture,class Current,class Retain>
@@ -57,6 +60,11 @@ public:
         auto evidence=scout_capsule_certificate(recording,a,b,contact,recovery||kind==0,normal,rev_,budget);
         if(current()!=gen_||evidence.capsule==CapsuleState::Unknown)failed_=true;
         ++pieces_;ops_+=evidence.operations;
+        const auto index=static_cast<std::size_t>(kind);
+        ++by_kind_[index];
+        if(evidence.physical==CapsuleState::Blocked){++physical_blocked_[index];if(!first_penetration_[index])first_penetration_[index]=step;}
+        if(evidence.physical==CapsuleState::Free)++physical_free_[index];
+        if(evidence.support_normal)++normal_matches_;
         if(evidence.eligible)++eligible_;
         if(evidence.capsule==CapsuleState::Free)++free_;
         if(evidence.capsule==CapsuleState::Blocked)++blocked_;
@@ -100,5 +108,11 @@ public:
     std::size_t blocked()const{return blocked_;}
     std::size_t limits()const{return limits_;}
     std::size_t operations()const{return ops_;}
+    const std::array<std::size_t,3>& physical_blocked()const{return physical_blocked_;}
+    const std::array<std::size_t,3>& physical_free()const{return physical_free_;}
+    const std::array<std::size_t,3>& by_kind()const{return by_kind_;}
+    const std::array<std::size_t,3>& first_penetration()const{return first_penetration_;}
+    std::size_t normal_matches()const{return normal_matches_;}
+    const std::map<DependencyRoot,std::array<std::uint8_t,16>>& exact_bytes()const{return bytes_;}
 };
 }

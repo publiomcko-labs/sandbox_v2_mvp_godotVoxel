@@ -17,6 +17,9 @@ var transform_at_begin: Transform3D
 var owns := false
 var proof_owner := 0
 var proof_meta := PackedInt32Array()
+var physical_meta := PackedInt32Array()
+var physical_flags := PackedInt32Array()
+var physical_normals := PackedVector3Array()
 var requests := {}
 var last_request_frame := -1
 var stats := {"observed_steps":0,"clear_steps":0,"contact_steps":0,"recovery_unresolved_steps":0,"support_candidates":0,"first_unresolved_step":0,"peak_blocks":0,"requests":0,"waits":0,"native_ops":0,"authorized":false,"certified":false}
@@ -203,6 +206,28 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         return _fail("ORDERED_PREVIEW_RID_NOT_OWNED","UNKNOWN",{"trace":ordered,"records":observed.records})
     return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 
+# A recovery normal comes from the actual owned solver contact pair,
+# never the path direction. Every relevant contribution must agree.
+# A zero delta alone is not a normal; conflicting planes remain unknown.
+static func recovery_normal(receipt: Dictionary, iteration: int) -> Vector3:
+    var normal := Vector3.ZERO
+    for c in receipt.corrections:
+        if iteration >= 0 and int(c[0]) != iteration:
+            continue
+        var pair: Vector3 = c[4]-c[3]
+        var delta: Vector3 = c[5]
+        if pair.length() <= EPS:
+            if delta.length() > EPS:
+                return Vector3.ZERO
+            continue
+        var n := pair.normalized()
+        if delta.length() > EPS and delta.normalized().dot(n)<0.999999:
+            return Vector3.ZERO
+        if normal != Vector3.ZERO and normal.dot(n)<0.999999:
+            return Vector3.ZERO
+        normal = n
+    return normal
+
 func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if not _current():
         return _fail("COMPLETE_EPOCH","STALE")
@@ -247,7 +272,7 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
         var points: PackedVector3Array = actual.recovery_points
         var pieces: Array[Array] = []
         for i in range(1,points.size()):
-            pieces.append([points[i-1],points[i],true,0])
+            pieces.append([points[i-1],points[i],true,0,i-1])
         pieces.append([points[points.size()-1],actual.start+actual.raw_travel,actual.hit or points.size()>1,1])
         pieces.append([actual.start,actual.actual_end,actual.hit or points.size()>1 or before.recovery,2])
         if ordered_pairs.size()/2+pieces.size()>MAX_ORDERED_PIECES:
@@ -274,7 +299,15 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
                 var recovery: bool = kind == 0 or points.size()>1 or (kind==2 and before.recovery)
                 # A solver contact normal is evidence; an arbitrary motion
                 # direction or a projected no-hit endpoint is not.
-                var normal: Vector3 = segment.get("normal",Vector3.ZERO) if actual.hit else Vector3.ZERO
+                var normal: Vector3 = actual.normal if actual.hit else Vector3.ZERO
+                if kind==0:
+                    normal = recovery_normal(actual,int(piece[4]))
+                elif recovery and points.size()>1:
+                    var recovery_n := recovery_normal(actual,-1)
+                    if not actual.hit:
+                        normal = recovery_n
+                    elif recovery_n==Vector3.ZERO or normal.dot(recovery_n)<0.999999:
+                        normal = Vector3.ZERO
                 var proof: Dictionary = host.geometry_query.ordered_piece(proof_owner,step,kind,a,b,actual.hit,recovery,normal)
                 stats.native_ops += int(proof.get("operations",0))
                 if proof.get("status") != "OBSERVED":
@@ -282,6 +315,11 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
                 proof_meta.append(int(proof.get("capsule",3)))
                 proof_meta.append(int(proof.get("contact_witness",4)))
                 proof_meta.append(int(proof.get("eligible",false)))
+                physical_meta.append(int(proof.get("physical",2)))
+                physical_meta.append(int(proof.get("support_normal",false)))
+                physical_flags.append(int(actual.hit))
+                physical_flags.append(int(recovery))
+                physical_normals.append(normal)
         if not _current():
             return _fail("ORDERED_C5_EPOCH","STALE")
         stats["ordered_steps"] = int(stats.get("ordered_steps",0))+1

@@ -59,6 +59,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
             result["ordered_pairs"] = swept_guard.ordered_pairs
             result["ordered_meta"] = swept_guard.ordered_meta
             result["ordered_certificate_meta"] = swept_guard.proof_meta
+            result["ordered_physical_meta"] = swept_guard.physical_meta
+            result["ordered_physical_flags"] = swept_guard.physical_flags
+            result["ordered_physical_normals"] = swept_guard.physical_normals
         swept_guard.release()
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):

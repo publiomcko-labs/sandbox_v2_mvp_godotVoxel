@@ -31,6 +31,27 @@ int main(){
     CHECK(!r.eligible&&r.capsule==CapsuleState::Blocked);
     r=scout_capsule_certificate(curved,{0.3,0.2,0.3},{0.4,0.2,0.3},false,false,up,7,1);
     CHECK(!r.eligible&&r.capsule==CapsuleState::Limit);
+    // A genuinely curved trilinear surface, not a fitted affine plane.
+    auto gentle=[](const DependencyRoot& root){FieldCell f;f.available=true;f.revision=7;
+        for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y)
+            f.corners[z*4+x*2+y]=float(root[1]+y)+0.0001f*float((root[0]+x)*(root[2]+z));
+        return f;
+    };
+    r=scout_capsule_certificate(gentle,a,b,true,false,up,7,256);
+    CHECK(r.eligible&&r.contact==CapsuleContact::Supported&&r.physical==CapsuleState::Free&&r.capsule!=CapsuleState::Free);
+    r=scout_capsule_certificate(gentle,a,{0.4,0.0267,0.3},true,true,up,7,256);
+    CHECK(r.eligible&&r.contact==CapsuleContact::RecoverySupported&&r.physical==CapsuleState::Free);
+    r=scout_capsule_certificate(gentle,{0.3,0.020,0.3},{0.3,0.025,0.3},true,true,up,7,256);
+    CHECK(!r.eligible&&r.contact==CapsuleContact::PenetrationRecovery&&r.physical==CapsuleState::Blocked);
+    r=scout_capsule_certificate(gentle,a,b,true,false,{1,0,0},7,256);
+    CHECK(!r.eligible&&!r.support_normal);
+    r=scout_capsule_certificate(gentle,b,{0.3,0.0261,0.3},true,true,up,7,256);
+    CHECK(!r.eligible);
+    r=scout_capsule_certificate(gentle,a,b,true,false,up,7,2);
+    CHECK(!r.eligible&&r.capsule==CapsuleState::Limit);
+    auto broken_face=[&](const DependencyRoot& root){auto f=gentle(root);if(root[1]==-1)f.corners[1]+=0.1f;return f;};
+    r=scout_capsule_certificate(broken_face,a,b,true,false,up,7,256);
+    CHECK(!r.eligible&&r.capsule==CapsuleState::Unknown);
     // Raw -32768/-32767 both decode to -500; byte identity must still reject.
     std::array<std::uint8_t,16> raw{};for(std::size_t i=0;i<16;i+=2){raw[i]=0x40;raw[i+1]=0x01;}
     std::uint64_t generation=9;std::set<DependencyRoot> owned;
