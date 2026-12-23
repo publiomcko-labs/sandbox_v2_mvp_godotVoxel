@@ -1,9 +1,13 @@
 #include "domain_snapshot_probe.hpp"
 #include "clean_hydraulics/snapshot_probe.hpp"
+#include "clean_hydraulics/scout_section.hpp"
+#include "hydraulic_preview_binding.hpp"
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
+    ClassDB::bind_method(D_METHOD("spill_preview_profile","revision","generation"),&DomainSnapshotProbe::spill_preview_profile);
+    ClassDB::bind_method(D_METHOD("preview_section","bytes","origin","size","anchor","axis","revision","generation"),&DomainSnapshotProbe::preview_section);
     ClassDB::bind_method(D_METHOD("spill_component_may_overlap","lo","hi","revision","generation"), &DomainSnapshotProbe::spill_component_may_overlap);
     ClassDB::bind_method(D_METHOD("raise_spill_level","ceiling","revision","generation"), &DomainSnapshotProbe::raise_spill_level);
     ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive","witness"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false), DEFVAL(false));
@@ -162,6 +166,35 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
   }
  }catch(const std::exception&){cancel_session();}
  return out;
+}
+Dictionary DomainSnapshotProbe::spill_preview_profile(int64_t revision,int64_t generation)const{
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
+    if(!session_||draining_||!spill_level_||revision<0||generation<=0||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return out;
+    std::vector<CellKey> cells;Envelope env;int64_t ceiling=0;
+    try{
+        if(!session_->observation_cells(cells,env,ceiling,uint64_t(revision),true,PreviewCapacity::max_cells))return out;
+        return hydraulic_preview_binding::profile(cells,ceiling,uint64_t(revision),generation);
+    }catch(const std::exception&){return out;}
+}
+Dictionary DomainSnapshotProbe::preview_section(const PackedByteArray& bytes,Vector3i origin,Vector3i size,
+        Vector3i anchor,int64_t axis,int64_t revision,int64_t generation)const{
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
+    if(axis<0||axis>2||revision<0||generation<=0)return out;
+    for(int i=0;i<3;++i)if(size[i]<2||size[i]>8)return out;
+    if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
+    try{
+        const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},uint64_t(revision),true,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size()))};
+        const auto section=scout_section([&](const Root& r){return c.read(r,uint64_t(revision));},
+            TickPoint{anchor.x,anchor.y,anchor.z},int(axis),2,uint64_t(revision));
+        if(section.state==ScoutSectionState::Certified&&section.tiles>0){
+            out["status"]="LOCAL_AXIAL_SECTION";out["tiles"]=section.tiles;out["anchor"]=anchor;out["axis"]=axis;
+            out["revision"]=revision;out["generation"]=generation;
+        }else if(section.state==ScoutSectionState::PendingUnknown)out["status"]="UNKNOWN";
+        return out;
+    }catch(const std::exception&){return out;}
 }
 bool DomainSnapshotProbe::spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation)const{
  if(!session_||draining_||!spill_level_||revision<0||generation<=0||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return true;

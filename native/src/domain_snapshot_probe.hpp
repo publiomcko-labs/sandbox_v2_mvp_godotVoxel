@@ -20,6 +20,8 @@ public:
     std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> spill_level_snapshot() const { return !draining_ ? spill_level_ : nullptr; }
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> spill_probe_snapshot() const { return spill_level_&&!draining_ ? session_ : nullptr; }
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
+    Dictionary spill_preview_profile(int64_t revision,int64_t generation) const;
+    Dictionary preview_section(const PackedByteArray& bytes,Vector3i origin,Vector3i size,Vector3i anchor,int64_t axis,int64_t revision,int64_t generation) const;
     bool spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation) const;
     bool raise_spill_level(int64_t ceiling,int64_t revision,int64_t generation);
     Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false, bool witness=false);

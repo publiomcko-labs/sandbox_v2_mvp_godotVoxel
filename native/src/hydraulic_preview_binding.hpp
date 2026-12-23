@@ -1,0 +1,132 @@
+#pragma once
+#include "clean_hydraulics/preview_link.hpp"
+#include "clean_hydraulics/path.hpp"
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
+#include <memory>
+
+namespace godot {
+namespace hydraulic_preview_binding {
+inline Dictionary profile(const std::vector<sandbox::clean_hydraulics::CellKey>& cells,
+        int64_t ceiling,uint64_t revision,int64_t generation){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
+    auto p=preview_capacity(cells,ceiling,revision);
+    if(!p)return out;
+    PackedInt32Array geometry;
+    for(const auto v:p->cells)geometry.push_back(v);
+    PackedInt64Array curve;
+    for(const auto v:p->ml)curve.push_back(v);
+    out["status"]="OBSERVED_PROFILE";out["revision"]=int64_t(revision);out["generation"]=generation;
+    out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
+    out["capacity_ml"]=p->maximum();out["capacity_samples_ml"]=curve;out["cells"]=geometry;
+    return out;
+}
+inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(const Dictionary& d,
+        std::vector<sandbox::clean_hydraulics::CellKey>& cells){
+    using namespace sandbox::clean_hydraulics;
+    if(String(d.get("status",""))!="OBSERVED_PROFILE"||bool(d.get("authorized",true))||bool(d.get("certified",true))||
+       d.get("cells",Variant()).get_type()!=Variant::PACKED_INT32_ARRAY||
+       d.get("capacity_samples_ml",Variant()).get_type()!=Variant::PACKED_INT64_ARRAY)return {};
+    const PackedInt32Array coords=d["cells"];
+    const PackedInt64Array samples=d["capacity_samples_ml"];
+    if(coords.size()<=0||coords.size()%4||coords.size()>int64_t(PreviewCapacity::max_cells*4)||
+       samples.size()<=0||samples.size()>int64_t(PreviewCapacity::max_levels))return {};
+    const int64_t rev=d.get("revision",-1);
+    if(rev<0||int64_t(d.get("generation",0))<=0)return {};
+    for(int64_t i=0;i<coords.size();i+=4){
+        CellKey k;
+        while(k.level<=4&&(16>>k.level)!=coords[i+3])++k.level;
+        if(k.level>4)return {};
+        for(int a=0;a<3;++a){
+            const auto tick=int64_t(coords[i+a]);
+            const auto root=floor_root(tick);
+            k.root[a]=static_cast<int32_t>(root);k.offset[a]=static_cast<int>(tick-root*16);
+        }
+        (void)edge(k);cells.push_back(k);
+    }
+    auto p=preview_capacity(cells,int64_t(d.get("ceiling_ticks",0)),uint64_t(rev));
+    if(!p||p->floor_ticks!=int64_t(d.get("floor_ticks",0))||p->maximum()!=int64_t(d.get("capacity_ml",0))||
+       p->ml.size()!=std::size_t(samples.size()))return {};
+    for(int64_t i=0;i<samples.size();++i)if(samples[i]!=p->ml[std::size_t(i)])return {};
+    return p;
+}
+}
+class HydraulicLinkPreview : public RefCounted {
+    GDCLASS(HydraulicLinkPreview,RefCounted)
+    std::unique_ptr<sandbox::clean_hydraulics::PreviewLink> flow_;
+protected:
+    static void _bind_methods(){
+        ClassDB::bind_method(D_METHOD("configure","source","destination","route","material","head_mm"),&HydraulicLinkPreview::configure);
+        ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
+        ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
+        ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
+        ClassDB::bind_method(D_METHOD("state"),&HydraulicLinkPreview::state);
+        ClassDB::bind_method(D_METHOD("packets"),&HydraulicLinkPreview::packets);
+    }
+public:
+    bool configure(Dictionary src,Dictionary dst,Dictionary route,int64_t material,int64_t head_mm){
+        using namespace sandbox::clean_hydraulics;
+        if(flow_||material<=0||src.get("revision",Variant())!=dst.get("revision",Variant())||src.get("generation",Variant())!=dst.get("generation",Variant()))return false;
+        try{
+            std::vector<CellKey> a,b;
+            auto pa=hydraulic_preview_binding::read_profile(src,a);
+            auto pb=hydraulic_preview_binding::read_profile(dst,b);
+            if(!pa||!pb)return false;
+            a.insert(a.end(),b.begin(),b.end());
+            // Reject geometric aliasing in the hypothetical stock accounts.
+            CapacityCurve disjoint(std::move(a),uint64_t(int64_t(src["revision"])));
+            (void)disjoint;
+            PreviewLink::Config c;
+            c.material=uint64_t(material);c.source=std::move(*pa);c.destination=std::move(*pb);
+            c.mouth_tiles=route.get("mouth_tiles",0);c.section_tiles=route.get("section_tiles",0);
+            c.route_steps=route.get("steps",0);c.length_m=route.get("length_m",0.0);c.head_mm=head_mm;
+            c.gravity=route.get("gravity",0.0);
+            flow_=std::make_unique<PreviewLink>(std::move(c));return true;
+        }catch(const std::exception&){return false;}
+    }
+    int64_t input(int64_t command,int64_t volume_ml){
+        using namespace sandbox::clean_hydraulics;
+        if(!flow_||command<=0)return int64_t(LedgerResult::Invalid);
+        try{return int64_t(flow_->input(uint64_t(command),volume_ml));}
+        catch(const std::exception&){flow_->freeze();return int64_t(LedgerResult::ResourceLimit);}
+    }
+    bool step(){
+        if(!flow_)return false;
+        try{return flow_->advance();}
+        catch(const std::exception&){flow_->freeze();return false;}
+    }
+    void freeze(){if(flow_)flow_->freeze();}
+    Dictionary state()const{
+        Dictionary d;d["status"]="IDLE";d["authorized"]=false;d["certified"]=false;d["transfer_authorized"]=false;
+        if(!flow_)return d;
+        const auto s=flow_->state();const auto& c=flow_->config();
+        d["status"]=s.frozen?"FROZEN":"EXPERIMENTAL";
+        d["material"]=int64_t(c.material);d["tick"]=int64_t(s.tick);d["tick_ms"]=100;
+        d["travel_ticks"]=int64_t(s.travel_ticks);d["route_time_s"]=double(c.route_steps)/120.0;
+        d["route_length_m"]=c.length_m;d["head_boundary_mm"]=c.head_mm;d["net_head_m"]=s.net_head;
+        d["source_capacity_ml"]=c.source.maximum();d["destination_capacity_ml"]=c.destination.maximum();
+        d["source_ml"]=s.source;d["pending_ml"]=s.pending;d["transit_ml"]=s.transit;d["destination_ml"]=s.destination;
+        d["destination_committed_ml"]=s.committed;d["input_ml"]=s.incoming;d["output_ml"]=s.outgoing;d["total_ml"]=s.total;
+        d["source_height_m"]=s.source_height;d["destination_height_m"]=s.destination_height;d["committed_height_m"]=s.committed_height;
+        d["emitted_ml"]=s.emitted;d["arrived_ml"]=s.arrived;d["q_weir_ul_s"]=s.q_weir_ul_s;
+        d["q_channel_ul_s"]=s.q_channel_ul_s;d["q_effective_ul_s"]=s.q_effective_ul_s;
+        d["remainder"]=s.remainder;d["conserved"]=s.conserved;
+        d["rate_model"]="HYPOTHETICAL_IMPOSED_HEAD_LOCAL_AXIAL_APERTURE";
+        d["global_bottleneck_proven"]=false;
+        return d;
+    }
+    Array packets()const{
+        Array out;if(!flow_)return out;
+        for(const auto& p:flow_->packets()){
+            Dictionary d;d["departure_tick"]=int64_t(p.departure);d["due_tick"]=int64_t(p.due);
+            d["volume_ml"]=p.ml;out.push_back(d);
+        }
+        return out;
+    }
+};
+}

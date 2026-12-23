@@ -112,15 +112,19 @@ func _observation_current() -> bool:
 
 # The final receipt is explicitly a historical observation, not a retained
 # proof handle. Do not reuse even a provisional preview after epoch change.
+func receipt_current() -> bool:
+    if _phase != "READY" or _receipt.get("status") not in ["PROVISIONAL","INCONCLUSIVE"] or not _live():
+        return false
+    var topology: int = int(_receipt.get("source",{}).get("local_basin",{}).get("topology_version",0))
+    if topology > 0:
+        var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3.ZERO,Vector3.ZERO,_revision,_generation)
+        if int(gate.get("topology_version",0)) != topology:
+            return false
+    return true
+
 func result() -> Dictionary:
-    if _phase == "READY" and _receipt.get("status") in ["PROVISIONAL","INCONCLUSIVE"]:
-        if not _live():
-            return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
-        var topology: int = int(_receipt.get("source",{}).get("local_basin",{}).get("topology_version",0))
-        if topology > 0:
-            var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3.ZERO,Vector3.ZERO,_revision,_generation)
-            if int(gate.get("topology_version",0)) != topology:
-                return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
+    if _phase == "READY" and _receipt.get("status") in ["PROVISIONAL","INCONCLUSIVE"] and not receipt_current():
+        return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
     if _phase == "READY" or _phase == "IDLE":
         return _receipt.duplicate(true)
     return {"status":"PENDING","phase":_phase,"authorized":false,"certified":false}
@@ -176,9 +180,48 @@ func _join(raw: Dictionary) -> String:
         destination.merge({"status":"LOCAL_STORAGE_WITNESS","kind":"NATURAL_REST","position":segment.to,
             "seed":rest_seed,"ceiling_ticks":(rest_root.y+1)*16,"capacity_ml":natural.capacity_ml,
             "native_agreement":true,"first_destination_proven":false},true)
+        var profile: Dictionary = ev.get("rest_profile",{})
+        if _profile_matches(profile,destination):
+            destination["profile"] = profile
         _receipt["decision"] = "REST_ALTERNATIVE_EARLIER_STORAGE_UNRESOLVED"
         return "PROVISIONAL"
     return "INCONCLUSIVE"
+
+func _profile_matches(profile: Dictionary, owner: Dictionary) -> bool:
+    return profile.get("status") == "OBSERVED_PROFILE" and not profile.get("authorized",true) and not profile.get("certified",true) and profile.get("revision",-1) == _revision and profile.get("generation",0) == _generation and profile.get("capacity_ml",0) == owner.get("capacity_ml",-1) and profile.get("ceiling_ticks") == owner.get("ceiling_ticks")
+
+func _link_geometry() -> void:
+    var route: Dictionary = _receipt.route
+    var src: Dictionary = _receipt.source
+    var dst: Dictionary = _receipt.destination
+    _receipt["link_geometry"] = {"status":"INCONCLUSIVE","authorized":false,"certified":false}
+    if not _profile_matches(src.get("profile",{}),src) or not _profile_matches(dst.get("profile",{}),dst):
+        return
+    var prefix: PackedVector3Array = route.strict_prefix
+    var trace: PackedVector3Array = route.trace
+    if prefix.size() < 8 or trace.size() > 20001 or not _host.terrain.global_transform.basis.is_equal_approx(Basis.IDENTITY):
+        return
+    var n := mini(15,prefix.size()-2)
+    var delta := prefix[n+1]-prefix[n]
+    var axis := delta.abs().max_axis_index()
+    if delta.length_squared() <= 0.0:
+        return
+    var anchor := Vector3i((prefix[n]*16.0).floor())
+    var root := Vector3i((Vector3(anchor)/16.0).floor())
+    var capture: Dictionary = _host.geometry_query.capture_field(root-Vector3i.ONE,Vector3i(4,4,4))
+    if not capture.get("available",false) or capture.get("generation",0) != _generation or capture.get("revision",-1) != _revision or not _source._native.has_method("preview_section"):
+        return
+    var section: Dictionary = _source._native.preview_section(capture.bytes,capture.origin,capture.size,anchor,axis,_revision,_generation)
+    if section.get("status") != "LOCAL_AXIAL_SECTION" or not _observation_current():
+        return
+    var length := 0.0
+    for i in range(1,trace.size()):
+        length += trace[i-1].distance_to(trace[i])
+    if not is_finite(length) or length <= 0.0:
+        return
+    _receipt["link_geometry"] = {"status":"OBSERVED_APERTURE","authorized":false,"certified":false,
+        "section":section,"section_tiles":section.tiles,"mouth_tiles":1,"steps":route.steps,
+        "length_m":length,"gravity":_receipt.motion_parameters.gravity,"global_bottleneck_proven":false}
 
 # Shared geometry frame budget worker. Callers do not step independent
 # producers or wait on GPU/builds from this state machine.
@@ -242,10 +285,17 @@ func work(ops: int, us: int) -> int:
                 else:
                     _receipt.source["observation_id"] = _source_id
                     _receipt.source["level"] = r
-                    _enter("SOURCE_BASIN_BEGIN",60000)
+                    _enter("PROFILE" if OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") == "1" else "SOURCE_BASIN_BEGIN",60000)
             elif r.get("status") != "PENDING":
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
+        "PROFILE":
+            if _source._native.has_method("spill_preview_profile") and _source.spill_capture_status() == "CURRENT":
+                var profile: Dictionary = _source._native.spill_preview_profile(_revision,_generation)
+                if _profile_matches(profile,_receipt.source):
+                    _receipt.source["profile"] = profile
+            _enter("SOURCE_BASIN_BEGIN",60000)
+            return 1
         "SOURCE_BASIN_BEGIN":
             _owns_assessment = _host.spill_assessment.begin_source_basin(_host,_source,_seed,_request.source_lo,_request.source_hi,_ceiling,_material)
             if _owns_assessment:
@@ -311,6 +361,14 @@ func work(ops: int, us: int) -> int:
                 _stop(str(r.get("status","UNKNOWN")) if r.get("status") != "PROPOSAL" else "STALE")
                 return 1
             var raw: Dictionary = r.get("observation",{})
-            _stop(_join(raw))
+            var joined := _join(raw)
+            if joined == "PROVISIONAL" and _receipt.destination.get("kind") == "NATURAL_REST" and OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") == "1":
+                _enter("SECTION",30000)
+            else:
+                _stop(joined)
+            return 1
+        "SECTION":
+            _link_geometry()
+            _stop("PROVISIONAL")
             return 1
     return 0

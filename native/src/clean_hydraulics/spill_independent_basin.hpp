@@ -62,6 +62,11 @@ public:
     bool retained(const SpillTraceEpoch& now)const {
         return state_==SpillBasinState::LocalStorage&&live(now)&&probe_&&probe_->export_ready();
     }
+    // Borrow only until the exact retained assessment is retired.
+    const std::vector<CellKey>* preview_cells(const SpillTraceEpoch& now)const{
+        return retained(now)&&exported_?&exported_->cells:nullptr;
+    }
+    std::int64_t preview_ceiling()const{return level_;}
     // A positive point belongs to the independently discovered local FREE
     // component enclosed by this witness. Absence is never an exclusion.
     bool local_member(const TickPoint& p,const SpillTraceEpoch& now)const {

@@ -196,6 +196,8 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false, allo
             query["natural_basins"] = nominations
             if has_rest:
                 query["rest_basin_index"] = int(seen[rest_root])
+    if allow_partial_nominations and OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") == "1":
+        query["preview_profile"] = true
     var begun := _begin(host,spec.spill_observer,query,material,int(spec.spill_cursor_id),rest)
     if begun:
         _nominations_partial = partial

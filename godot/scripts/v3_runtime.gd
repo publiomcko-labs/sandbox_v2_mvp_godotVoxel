@@ -1014,6 +1014,7 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
             _fatal("unexpected terrain event revision")
             return "rejected"
         last_revision = int(e["revision"])
+        _hydraulic_link_freeze()
         # Synchronous notification contract for later engine-owned systems.
         # No fluid/tree simulation is claimed or invoked in V3.1.
         terrain_edited.emit(e["bounds"], last_revision, int(e["command"]))
@@ -1252,18 +1253,77 @@ var spill_assessment := preload("res://scripts/hydraulics/spill_assessment_drive
 var _hydraulic_preview := preload("res://scripts/hydraulics/hydraulic_preview_pipeline.gd").new()
 
 # Opt-in experimental workflow entrypoints. No default activation, actual
-# publication, stock input, rate calculation or simulation-side transfers.
+# publication or simulation-side transfers.
 func hydraulic_preview_begin(spec: Dictionary) -> bool:
-    return OS.get_environment("HYD_HYDRAULIC_PREVIEW") == "1" and _hydraulic_preview.begin(self,spec)
+    return not is_instance_valid(_hydraulic_link) and OS.get_environment("HYD_HYDRAULIC_PREVIEW") == "1" and _hydraulic_preview.begin(self,spec)
 
 func hydraulic_preview_result() -> Dictionary:
     return _hydraulic_preview.result()
 
 func hydraulic_preview_cancel() -> void:
+    _hydraulic_link_freeze()
     _hydraulic_preview.cancel()
 
 func hydraulic_preview_idle() -> bool:
     return not _hydraulic_preview.busy()
+
+# Isolated opt-in scenario. Neither the real session nor its persistence
+# accepts stock or transfer commands from these entrypoints.
+var _hydraulic_link: RefCounted
+
+func hydraulic_link_begin(head_mm: int) -> bool:
+    if OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") != "1" or is_instance_valid(_hydraulic_link) or not _hydraulic_preview.receipt_current() or not ClassDB.class_exists("HydraulicLinkPreview"):
+        return false
+    var p: Dictionary = _hydraulic_preview.result()
+    var geometry: Dictionary = p.get("link_geometry",{})
+    if p.get("status") != "PROVISIONAL" or p.get("destination",{}).get("kind") != "NATURAL_REST" or geometry.get("status") != "OBSERVED_APERTURE" or p.get("authorized",true) or p.get("transfer_authorized",true):
+        return false
+    var link: RefCounted = ClassDB.instantiate("HydraulicLinkPreview")
+    if not link.configure(p.source.profile,p.destination.profile,geometry,p.material,head_mm):
+        return false
+    _hydraulic_link = link
+    return true
+
+func _hydraulic_link_freeze() -> void:
+    if is_instance_valid(_hydraulic_link):
+        _hydraulic_link.freeze()
+
+func _hydraulic_link_current() -> bool:
+    if not is_instance_valid(_hydraulic_link):
+        return false
+    if not running or closing or OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") != "1" or not _hydraulic_preview.receipt_current():
+        _hydraulic_link_freeze()
+        return false
+    return true
+
+func hydraulic_link_input(command: int, volume_ml: int) -> int:
+    return _hydraulic_link.input(command,volume_ml) if _hydraulic_link_current() else 1
+
+func hydraulic_link_advance(steps: int = 1) -> int:
+    if steps < 1 or steps > 256 or not _hydraulic_link_current():
+        return 0
+    var done := 0
+    while done < steps and _hydraulic_link.step():
+        done += 1
+    return done
+
+func hydraulic_link_state() -> Dictionary:
+    if not is_instance_valid(_hydraulic_link):
+        return {"status":"IDLE","authorized":false,"certified":false,"transfer_authorized":false}
+    _hydraulic_link_current()
+    return _hydraulic_link.state()
+
+func hydraulic_link_packets() -> Array:
+    if not is_instance_valid(_hydraulic_link):
+        return []
+    _hydraulic_link_current()
+    return _hydraulic_link.packets()
+
+func hydraulic_link_end() -> Dictionary:
+    _hydraulic_link_freeze()
+    var final := hydraulic_link_state()
+    _hydraulic_link = null
+    return final
 
 func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:
     if _hydraulic_preview.busy():

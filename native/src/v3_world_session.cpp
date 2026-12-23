@@ -10,6 +10,7 @@
 #include "clean_hydraulics/scout_geo_lease.hpp"
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include "domain_snapshot_probe.hpp"
+#include "hydraulic_preview_binding.hpp"
 #include "world_bootstrap.hpp"
 #include <godot_cpp/classes/voxel_lod_terrain.hpp>
 #include <godot_cpp/classes/voxel_stream.hpp>
@@ -131,6 +132,7 @@ struct SpillRuntimeAssessment {
     sandbox::clean_hydraulics::TickPoint source_seed{};
     bool retired=false;
     bool pinned_catalogue=false;
+    bool preview_profile=false;
     SpillRuntimeAssessment(Epoch e,uint64_t o,sandbox::clean_hydraulics::DomainPublication& dom,
         std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> p,
         std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> l):
@@ -529,6 +531,7 @@ bool V3WorldSession::begin_spill_assessment(DomainSnapshotProbe* probe,Dictionar
         const SpillTraceEpoch epoch{uint64_t(revision),uint64_t(generation),uint64_t(serial),true};
         auto assessment=std::make_unique<SpillRuntimeAssessment>(epoch,uint64_t(owner),dom,retained,level);
         assessment->pinned_catalogue=pinned_catalogue;
+        assessment->preview_profile=bool(spec.get("preview_profile",false));
         assessment->source_seed=probe->spill_seed();
         const String kind=spec.get("kind","");
         if(kind=="COMPONENT"){
@@ -702,7 +705,18 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
         out["natural_basin_shell_rejected"]=int64_t(a.basin_shell_rejected);
         out["natural_basin_phase"]=a.basin_cursor<a.basins.size()?a.basins[a.basin_cursor]->phase():"DONE";
         out["local_source_intersection"]=valid&&a.source_member;
-        if(a.rest_basin_index>=0)out["rest_basin_capacity_ml"]=valid?a.rest_basin_capacity:0;
+        if(a.rest_basin_index>=0){
+            out["rest_basin_capacity_ml"]=valid?a.rest_basin_capacity:0;
+            if(a.preview_profile&&valid&&terminal!="PENDING"&&a.rest_basin_capacity>0){
+                const auto& basin=*a.basins[size_t(a.rest_basin_index)];
+                try{
+                    if(const auto* cells=basin.preview_cells(identity())){
+                        auto profile=hydraulic_preview_binding::profile(*cells,basin.preview_ceiling(),a.epoch.revision,int64_t(a.epoch.generation));
+                        if(int64_t(profile.get("capacity_ml",0))==a.rest_basin_capacity)out["rest_profile"]=profile;
+                    }
+                }catch(const std::exception&){}
+            }
+        }
     }
     if(a.trace||a.source_basin_only)out["natural_storage_exclusion"]=false;
     out["declaration_provenance"]=a.pinned_catalogue?"PINNED_MOD_SNAPSHOT":"EXPERIMENTAL_CALLER";
