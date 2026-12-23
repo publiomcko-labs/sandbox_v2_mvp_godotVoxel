@@ -18,6 +18,7 @@ public:
     static constexpr std::int64_t rate_denominator=10000; // uL/s -> mL/100ms
     struct Config {
         std::uint64_t material=0;
+        bool source_only=false;
         PreviewCapacity source,destination;
         std::int64_t mouth_tiles=1,section_tiles=0,route_steps=0,head_mm=0;
         double length_m=0.0,gravity=9.81,coefficient=0.6;
@@ -49,7 +50,17 @@ public:
     explicit PreviewLink(Config c):c_(std::move(c)),
         source_{c_.material,1,LedgerOwner::Stock},pending_{c_.material,1,LedgerOwner::Pending},
         transit_{c_.material,1,LedgerOwner::Transit},destination_{c_.material,2,LedgerOwner::Stock}{
-        if(!c_.material||!c_.source.valid()||!c_.destination.valid()||
+        if(!c_.material||!c_.source.valid())throw std::invalid_argument("preview source");
+        // Same Ledger, explicit absence of a receiver. This is an observed
+        // capacity scenario, not certified containment or an implied link.
+        if(c_.source_only){
+            if(!c_.destination.ml.empty()||!c_.destination.cells.empty()||
+               c_.mouth_tiles!=0||c_.section_tiles!=0||c_.route_steps!=0||
+               c_.head_mm!=0||c_.length_m!=0.0)
+                throw std::invalid_argument("source-only has a route");
+            return;
+        }
+        if(!c_.destination.valid()||
            c_.source.ml[c_.source.ml.size()-2]>=c_.source.maximum()||
            c_.mouth_tiles!=1||c_.section_tiles<=0||c_.section_tiles>1089||
            c_.route_steps<=0||c_.route_steps>20000||!std::isfinite(c_.length_m)||
@@ -91,6 +102,12 @@ public:
         if(frozen_||tick_>=max_ticks)return false;
         const auto s=state();if(!s.conserved)return false;
         const auto next=tick_+1;
+        if(c_.source_only){
+            const auto fill=std::min(s.pending,c_.source.maximum()-s.source);
+            if(fill&&!accepted(ledger_.transfer(next,{{pending_,source_,fill}})))return false;
+            tick_=next;
+            return state().conserved;
+        }
         std::int64_t due_ml=0;std::size_t due_count=0;
         for(const auto& packet:packets_){
             if(packet.due>next)break;

@@ -1284,6 +1284,24 @@ func hydraulic_link_begin(head_mm: int) -> bool:
     _hydraulic_link = link
     return true
 
+# Procedural-only partial scenario: do not infer a receiver or containment.
+# The same isolated Native Ledger owns source/pending; no outbound balance.
+func hydraulic_source_preview_begin() -> bool:
+    if OS.get_environment("HYD_PROCEDURAL_PREVIEW") != "1" or OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") != "1" or is_instance_valid(_hydraulic_link) or not _hydraulic_preview.receipt_current() or not ClassDB.class_exists("HydraulicLinkPreview"):
+        return false
+    var p: Dictionary = _hydraulic_preview.result()
+    var source: Dictionary = p.get("source",{})
+    var profile: Dictionary = source.get("profile",{})
+    if p.get("status") not in ["PROVISIONAL","INCONCLUSIVE"] or p.get("authorized",true) or p.get("certified",true) or p.get("transfer_authorized",true) or not p.get("proof_retired",false):
+        return false
+    if profile.get("status") != "OBSERVED_PROFILE" or profile.get("authorized",true) or profile.get("certified",true) or profile.get("revision",-1) != p.get("revision",-2) or profile.get("generation",0) != p.get("generation",-1) or int(profile.get("capacity_ml",0)) <= 0 or profile.get("capacity_ml") != source.get("capacity_ml") or profile.get("ceiling_ticks") != source.get("ceiling_ticks") or source.get("level",{}).get("status") != "READY":
+        return false
+    var link: RefCounted = ClassDB.instantiate("HydraulicLinkPreview")
+    if not link.has_method("configure_source") or not link.configure_source(profile,p.material):
+        return false
+    _hydraulic_link = link
+    return true
+
 func _hydraulic_link_freeze() -> void:
     if is_instance_valid(_hydraulic_link):
         _hydraulic_link.freeze()

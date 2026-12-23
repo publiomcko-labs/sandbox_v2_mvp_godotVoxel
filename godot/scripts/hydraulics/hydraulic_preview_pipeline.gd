@@ -18,6 +18,8 @@ var _material := 0
 var _seed := Vector3i.ZERO
 var _ceiling := 0
 var _index := 0
+var _first_mouth: Dictionary = {}
+var _first_mouth_index := -1
 var _request: Dictionary = {}
 var _receipt: Dictionary = {"status":"IDLE","authorized":false,"certified":false}
 var _terminal := ""
@@ -50,6 +52,11 @@ func begin(host: Node, spec: Dictionary) -> bool:
             return false
     if spec.has("exit_cell") and typeof(spec.exit_cell) != TYPE_VECTOR3I:
         return false
+    if spec.has("procedural_source_only") or spec.has("procedural_mouth"):
+        if OS.get_environment("HYD_PROCEDURAL_PREVIEW") != "1" or (spec.has("procedural_source_only") and typeof(spec.procedural_source_only) != TYPE_BOOL) or (spec.has("procedural_mouth") and typeof(spec.procedural_mouth) != TYPE_BOOL):
+            return false
+        if spec.get("procedural_mouth",false) and spec.has("exit_cell"):
+            return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
         return false
     var generation: int = host.geo7_observation_generation()
@@ -74,6 +81,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
     _declaration_serial = host.spill_assessment.declaration_serial
     _source_id = 0
     _index = 0
+    _first_mouth.clear()
+    _first_mouth_index = -1
     _terminal = ""
     _owns_assessment = false
     _source = OBSERVER.new()
@@ -223,6 +232,14 @@ func _link_geometry() -> void:
         "section":section,"section_tiles":section.tiles,"mouth_tiles":1,"steps":route.steps,
         "length_m":length,"gravity":_receipt.motion_parameters.gravity,"global_bottleneck_proven":false}
 
+# Heuristic proposal only for the procedural UI: preferentially use a
+# lateral FREE exterior face at the trial ceiling, not a proved lowest rim.
+# Keep the original fixed-mouth and enumerated-mouth modes unchanged.
+func _choose_mouth(index: int, tile: Dictionary, selection: String) -> void:
+    _index = index
+    _receipt["mouth"] = {"index":index,"tile":tile,"minimum_proven":false,"selection":selection}
+    _enter("CHAIN",30000)
+
 # Shared geometry frame budget worker. Callers do not step independent
 # producers or wait on GPU/builds from this state machine.
 func work(ops: int, us: int) -> int:
@@ -294,7 +311,12 @@ func work(ops: int, us: int) -> int:
                 var profile: Dictionary = _source._native.spill_preview_profile(_revision,_generation)
                 if _profile_matches(profile,_receipt.source):
                     _receipt.source["profile"] = profile
-            _enter("SOURCE_BASIN_BEGIN",60000)
+            if _request.get("procedural_source_only",false):
+                _receipt["decision"] = "SOURCE_PROFILE_ONLY_NO_DESTINATION"
+                _receipt.source["local_basin"] = {"status":"NOT_ASSESSED","authorized":false,"certified":false}
+                _stop("INCONCLUSIVE")
+            else:
+                _enter("SOURCE_BASIN_BEGIN",60000)
             return 1
         "SOURCE_BASIN_BEGIN":
             _owns_assessment = _host.spill_assessment.begin_source_basin(_host,_source,_seed,_request.source_lo,_request.source_hi,_ceiling,_material)
@@ -319,16 +341,27 @@ func work(ops: int, us: int) -> int:
         "MOUTH":
             var started := Time.get_ticks_usec()
             var used := 0
+            var procedural: bool = _request.get("procedural_mouth",false)
             while used < ops and _index < MAX_TILES and Time.get_ticks_usec()-started < mini(us,1000):
                 var tile: Dictionary = _source.spill_candidate(_index)
                 used += 1
                 if tile.get("status") not in ["SKIP","CANDIDATE"]:
-                    _stop(str(tile.get("status","UNKNOWN")))
+                    if procedural and tile.get("status") == "EXHAUSTED" and _first_mouth_index >= 0:
+                        _choose_mouth(_first_mouth_index,_first_mouth,"PROCEDURAL_FIRST_EXTERIOR_FALLBACK")
+                    else:
+                        _stop(str(tile.get("status","UNKNOWN")))
                     break
-                if tile.get("status") == "CANDIDATE" and (not _request.has("exit_cell") or tile.get("outside_cell") == _request.exit_cell):
-                    _receipt["mouth"] = {"index":_index,"tile":tile,"minimum_proven":false,"selection":"REQUESTED_CELL" if _request.has("exit_cell") else "FIRST_ENUMERATED_CANDIDATE"}
-                    _enter("CHAIN",30000)
-                    break
+                if tile.get("status") == "CANDIDATE":
+                    if procedural:
+                        if _first_mouth_index < 0:
+                            _first_mouth_index = _index
+                            _first_mouth = tile
+                        if int(tile.get("axis",1)) != 1 and Vector3i(tile.inside_cell).y+1 == _ceiling:
+                            _choose_mouth(_index,tile,"PROCEDURAL_LATERAL_AT_TRIAL_LEVEL")
+                            break
+                    elif not _request.has("exit_cell") or tile.get("outside_cell") == _request.exit_cell:
+                        _choose_mouth(_index,tile,"REQUESTED_CELL" if _request.has("exit_cell") else "FIRST_ENUMERATED_CANDIDATE")
+                        break
                 _index += 1
             if _index >= MAX_TILES:
                 _stop("INCONCLUSIVE")

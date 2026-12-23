@@ -1,4 +1,6 @@
 extends Node
+signal exploration_requested
+signal player_camera_requested(enabled: bool)
 const VISUAL := preload("res://scripts/hydraulics/hydraulic_preview_visual.gd")
 const HEAD_MM := 250
 const TICK_SECONDS := 0.1
@@ -19,6 +21,9 @@ var _zoom := 1.0
 var _view := 0
 var _xray := false
 var _active := false
+var _procedural := false
+var _source_only := false
+var _player_view := false
 var _status: Label
 var _balances: Label
 var _rate: Label
@@ -29,14 +34,22 @@ var _demo_button: Button
 var _reset_button: Button
 var _edit_button: Button
 
-func configure(host: Node, p: Dictionary) -> bool:
-    if _active or not is_instance_valid(host) or p.get("status")!="PROVISIONAL":
+func configure(host: Node, p: Dictionary, procedural: bool = false) -> bool:
+    if _active or not is_instance_valid(host) or p.get("status") not in (["PROVISIONAL","INCONCLUSIVE"] if procedural else ["PROVISIONAL"]):
         return false
     runtime=host
     receipt=p
+    _procedural=procedural
+    var began: bool=runtime.hydraulic_link_begin(HEAD_MM)
+    if not began and procedural:
+        began=runtime.hydraulic_source_preview_begin()
+        _source_only=began
+    if not began:
+        return false
     visual=VISUAL.new()
     runtime.terrain.add_child(visual)
-    if not visual.configure(p) or not runtime.hydraulic_link_begin(HEAD_MM):
+    if not visual.configure(p,_source_only):
+        runtime.hydraulic_link_end()
         visual.queue_free()
         return false
     camera=Camera3D.new()
@@ -86,10 +99,14 @@ func _build_hud() -> void:
     _balances=_label(column,"")
     _rate=_label(column,"",14)
     _scheduled=_label(column,"",14)
-    _label(column,"Carga imposta: 250 mm (nao medida)",13)
-    _label(column,"Destino alternativo; menor soleira\ne primeiro destino nao provados.",12)
+    if _source_only:
+        _label(column,"Sem receptor/rota validos; sem vazao.",13)
+        _label(column,"Capacidade observada na cota de teste.\nContencao nao certificada.",12)
+    else:
+        _label(column,"Carga imposta: 250 mm (nao medida)",13)
+        _label(column,"Destino alternativo; menor soleira\ne primeiro destino nao provados.",12)
     column.add_child(HSeparator.new())
-    _demo_button=_button(column,"Encher e transbordar",queue_demo)
+    _demo_button=_button(column,"Encher origem" if _source_only else "Encher e transbordar",queue_demo)
     var controls := HBoxContainer.new()
     column.add_child(controls)
     _feed_button=_button(controls,"+100 L",func(): add_ml(100000))
@@ -104,7 +121,8 @@ func _build_hud() -> void:
     column.add_child(views)
     _button(views,"Geral",select_view.bind(0))
     _button(views,"Origem",select_view.bind(1))
-    _button(views,"Destino",select_view.bind(2))
+    if not _source_only:
+        _button(views,"Destino",select_view.bind(2))
     var orbit := HBoxContainer.new()
     column.add_child(orbit)
     _button(orbit,"Girar",orbit_camera)
@@ -114,13 +132,28 @@ func _build_hud() -> void:
     xray.text="Raio-X (diagnostico)"
     xray.toggled.connect(set_xray)
     column.add_child(xray)
-    _edit_button=_button(column,"Editar terreno (congelar)",edit_fixture)
+    _edit_button=_button(column,"Editar ponto (congelar)" if _procedural else "Editar terreno (congelar)",edit_fixture)
+    if _procedural:
+        _button(column,"Camera jogador / inspecao",toggle_player_camera)
+        _button(column,"Nova origem / encerrar cenario",func(): exploration_requested.emit())
     _button(column,"Fechar e salvar terreno",close_demo)
 
 func set_speed(value: float) -> void:
     _speed=value
 
+func toggle_player_camera() -> void:
+    if not _procedural:
+        return
+    _player_view=not _player_view
+    if _player_view:
+        runtime.player.get_node("Camera3D").make_current()
+    else:
+        camera.make_current()
+    player_camera_requested.emit(_player_view)
+
 func select_view(value: int) -> void:
+    if _player_view:
+        toggle_player_camera()
     _view=clampi(value,0,2)
     _zoom=1.0
     _yaw=0.0
@@ -144,7 +177,7 @@ func _position_camera() -> void:
     var a: Vector3=visual.source_focus
     var b: Vector3=visual.destination_focus
     var focus: Vector3=(a+b)*0.5
-    var extent:=maxf(a.distance_to(b)*1.7,9.0)
+    var extent:=4.5 if _source_only else maxf(a.distance_to(b)*1.7,9.0)
     if _view==1:
         focus=a
         extent=3.6
@@ -163,7 +196,10 @@ func queue_demo() -> void:
     if not refresh():
         return
     # Supply is not owned stock until each actual input command is accepted.
-    supply_remaining_ml=maxi(0,int(state.source_capacity_ml-state.source_ml+state.destination_capacity_ml-state.destination_committed_ml+10000-state.pending_ml))
+    var target: int=int(state.source_capacity_ml-state.source_ml-state.pending_ml)
+    if not _source_only:
+        target+=int(state.destination_capacity_ml-state.destination_committed_ml+10000)
+    supply_remaining_ml=maxi(0,target)
     paused=false
     _update_hud()
 
@@ -229,6 +265,9 @@ func _update_hud() -> void:
     _rate.text="Vazao %.3f L/s | percurso %.2f s\nTempo simulado %.1f s | %.0fx\nMassa: %s"%[
         float(s.get("q_effective_ul_s",0))/1000000.0,float(s.get("route_time_s",0)),float(s.get("tick",0))*TICK_SECONDS,_speed,
         "conservada" if s.get("conserved",false) else "indisponivel"]
+    if _source_only:
+        _balances.text="Origem       %8.3f / %.3f L\nNivel        %.3f m\nExcedente    %8.3f L\nDestino      SEM ROTA\nEm transito  0 L\nTotal        %8.3f L"%[
+            float(s.get("source_ml",0))/1000.0,float(s.get("source_capacity_ml",0))/1000.0,float(s.get("source_height_m",0)),float(s.get("pending_ml",0))/1000.0,float(s.get("total_ml",0))/1000.0]
     _scheduled.text="A injetar (fora do ledger): %.3f L"% (float(supply_remaining_ml)/1000.0)
     _pause_button.text="Retomar" if paused else "Pausar"
     _feed_button.disabled=not live
@@ -256,7 +295,7 @@ func _process(delta: float) -> void:
         if not advance_ticks(steps):
             paused=true
             _update_hud()
-        elif supply_remaining_ml==0 and int(state.get("transit_ml",-1))==0 and int(state.get("destination_ml",-1))==int(state.get("destination_capacity_ml",-2)):
+        elif supply_remaining_ml==0 and int(state.get("transit_ml",-1))==0 and (int(state.get("source_ml",-1))==int(state.get("source_capacity_ml",-2)) if _source_only else int(state.get("destination_ml",-1))==int(state.get("destination_capacity_ml",-2))):
             paused=true
             _update_hud()
 
@@ -269,7 +308,8 @@ func reset_scenario() -> bool:
     _command=1
     _accumulator=0.0
     paused=true
-    if not runtime.hydraulic_link_begin(HEAD_MM):
+    var began: bool=runtime.hydraulic_source_preview_begin() if _source_only else runtime.hydraulic_link_begin(HEAD_MM)
+    if not began:
         refresh()
         return false
     return refresh()
@@ -294,6 +334,13 @@ func retire() -> void:
     print("HYD_VISUAL RETIRED ",final)
     visual.hide_stale()
     _active=false
+
+func release_presentation() -> void:
+    retire()
+    if is_instance_valid(camera):
+        camera.queue_free()
+    if is_instance_valid(visual):
+        visual.queue_free()
 
 func close_demo() -> void:
     retire()

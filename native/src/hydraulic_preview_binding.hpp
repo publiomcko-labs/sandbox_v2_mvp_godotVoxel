@@ -62,6 +62,7 @@ class HydraulicLinkPreview : public RefCounted {
 protected:
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("configure","source","destination","route","material","head_mm"),&HydraulicLinkPreview::configure);
+        ClassDB::bind_method(D_METHOD("configure_source","source","material"),&HydraulicLinkPreview::configure_source);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
@@ -89,6 +90,19 @@ public:
             flow_=std::make_unique<PreviewLink>(std::move(c));return true;
         }catch(const std::exception&){return false;}
     }
+    bool configure_source(Dictionary src,int64_t material){
+        using namespace sandbox::clean_hydraulics;
+        if(flow_||material<=0)return false;
+        try{
+            std::vector<CellKey> cells;
+            auto p=hydraulic_preview_binding::read_profile(src,cells);
+            if(!p)return false;
+            PreviewLink::Config c;
+            c.material=uint64_t(material);c.source_only=true;c.source=std::move(*p);c.mouth_tiles=0;
+            flow_=std::make_unique<PreviewLink>(std::move(c));
+            return true;
+        }catch(const std::exception&){return false;}
+    }
     int64_t input(int64_t command,int64_t volume_ml){
         using namespace sandbox::clean_hydraulics;
         if(!flow_||command<=0)return int64_t(LedgerResult::Invalid);
@@ -105,7 +119,7 @@ public:
         Dictionary d;d["status"]="IDLE";d["authorized"]=false;d["certified"]=false;d["transfer_authorized"]=false;
         if(!flow_)return d;
         const auto s=flow_->state();const auto& c=flow_->config();
-        d["status"]=s.frozen?"FROZEN":"EXPERIMENTAL";
+        d["status"]=s.frozen?"FROZEN":"EXPERIMENTAL";d["source_only"]=c.source_only;
         d["material"]=int64_t(c.material);d["tick"]=int64_t(s.tick);d["tick_ms"]=100;
         d["travel_ticks"]=int64_t(s.travel_ticks);d["route_time_s"]=double(c.route_steps)/120.0;
         d["route_length_m"]=c.length_m;d["head_boundary_mm"]=c.head_mm;d["net_head_m"]=s.net_head;
@@ -116,7 +130,7 @@ public:
         d["emitted_ml"]=s.emitted;d["arrived_ml"]=s.arrived;d["q_weir_ul_s"]=s.q_weir_ul_s;
         d["q_channel_ul_s"]=s.q_channel_ul_s;d["q_effective_ul_s"]=s.q_effective_ul_s;
         d["remainder"]=s.remainder;d["conserved"]=s.conserved;
-        d["rate_model"]="HYPOTHETICAL_IMPOSED_HEAD_LOCAL_AXIAL_APERTURE";
+        d["rate_model"]=c.source_only?"NO_OBSERVED_LINK":"HYPOTHETICAL_IMPOSED_HEAD_LOCAL_AXIAL_APERTURE";
         d["global_bottleneck_proven"]=false;
         return d;
     }

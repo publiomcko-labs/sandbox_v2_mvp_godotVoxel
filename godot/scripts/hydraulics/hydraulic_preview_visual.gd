@@ -18,6 +18,7 @@ var _destination_water: MeshInstance3D
 var _markers: MultiMeshInstance3D
 var _materials: Array[StandardMaterial3D] = []
 var _ready_geometry := false
+var _source_only := false
 var _source_height := -INF
 var _destination_height := -INF
 var _source_volume := -1
@@ -58,7 +59,9 @@ func _profile_valid(p: Dictionary, owner: Dictionary) -> bool:
             return false
     return true
 
-func configure(receipt: Dictionary) -> bool:
+func configure(receipt: Dictionary, source_only: bool = false) -> bool:
+    if source_only:
+        return _configure_source(receipt)
     if _ready_geometry or receipt.get("status") != "PROVISIONAL" or receipt.get("authorized",true) or receipt.get("certified",true) or receipt.get("transfer_authorized",true):
         return false
     var source: Dictionary = receipt.get("source",{})
@@ -138,6 +141,30 @@ func configure(receipt: Dictionary) -> bool:
     _ready_geometry = true
     return true
 
+# A real observed source can be drawn without fabricating a receiver,
+# trajectory, outlet, or transit. The same water mesh and state checks apply.
+func _configure_source(receipt: Dictionary) -> bool:
+    if _ready_geometry or receipt.get("status") not in ["PROVISIONAL","INCONCLUSIVE"] or receipt.get("authorized",true) or receipt.get("certified",true) or receipt.get("transfer_authorized",true) or not receipt.get("proof_retired",false):
+        return false
+    var source: Dictionary = receipt.get("source",{})
+    var p: Dictionary = source.get("profile",{})
+    if not _profile_valid(p,source) or p.get("revision")!=receipt.get("revision") or p.get("generation")!=receipt.get("generation") or typeof(source.get("seed"))!=TYPE_VECTOR3I:
+        return false
+    _source_only=true
+    _source_capacity=p.capacity_ml
+    _source_cells=p.cells
+    _source_floor=float(p.floor_ticks)/16.0
+    _source_ceiling=float(p.ceiling_ticks)/16.0
+    source_focus=(Vector3(source.seed)+Vector3.ONE*0.5)/16.0
+    source_focus.y=_source_ceiling
+    destination_focus=source_focus
+    _source_water=_instance(_material(Color(0.035,0.58,0.92,0.88),true))
+    var rim:=_instance(_material(Color(0.10,0.74,1.0)))
+    rim.mesh=_plane(_source_cells,_source_ceiling,true)
+    _label("ORIGEM OBSERVADA",source_focus+Vector3.UP*0.30,Color(0.35,0.82,1.0))
+    _ready_geometry=true
+    return true
+
 func _label(value: String, at: Vector3, color: Color) -> void:
     var label := Label3D.new()
     label.text = value
@@ -205,6 +232,8 @@ func hide_stale() -> void:
     _packet_volume = 0
 
 func sync(state: Dictionary, packets: Array) -> bool:
+    if _source_only:
+        return _sync_source(state,packets)
     if not _ready_geometry or state.get("status") != "EXPERIMENTAL" or state.get("authorized",true) or state.get("certified",true) or state.get("transfer_authorized",true) or not state.get("conserved",false):
         hide_stale()
         return false
@@ -245,6 +274,22 @@ func sync(state: Dictionary, packets: Array) -> bool:
         mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),packet_position(tick,int(packet.departure_tick))))
     mm.visible_instance_count=packets.size()
     _packet_volume=total
+    visible=true
+    return true
+
+func _sync_source(state: Dictionary, packets: Array) -> bool:
+    if not _ready_geometry or state.get("status")!="EXPERIMENTAL" or not state.get("source_only",false) or state.get("authorized",true) or state.get("certified",true) or state.get("transfer_authorized",true) or not state.get("conserved",false) or not packets.is_empty() or int(state.get("transit_ml",-1))!=0 or int(state.get("destination_ml",-1))!=0 or int(state.get("destination_capacity_ml",-1))!=0 or int(state.get("q_effective_ul_s",-1))!=0:
+        hide_stale()
+        return false
+    var volume: int=state.get("source_ml",-1)
+    var height_m:=float(state.get("source_height_m",-INF))
+    if volume<0 or volume>_source_capacity or state.get("source_capacity_ml")!=_source_capacity or not is_finite(height_m) or height_m<_source_floor or height_m>_source_ceiling:
+        hide_stale()
+        return false
+    if height_m!=_source_height or volume!=_source_volume:
+        _source_quads=_water(_source_water,_source_cells,height_m,volume)
+    _source_height=height_m
+    _source_volume=volume
     visible=true
     return true
 
