@@ -6,12 +6,19 @@ var raw_ordered_motion := false
 # is still independently checked by Native, never inferred from this shape.
 const PHYSICAL_RADIUS := 0.025
 const SKIN_PROXY_RADIUS := 0.030
+# Normal-world camera lab only: keep the physical certificate at 0.025
+# while the actual collider makes contact earlier on irregular meshes.
+# Not a publication/transfer certificate or a change to the R5 spill path.
+const LAB_SEED_PROXY_RADIUS := 0.050
+var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
 var verified_rest_window: Array[bool] = []
 var proxy_shape: CollisionShape3D
 
 func collision_proxy_radius() -> float:
+    if skin_proxy and lab_seed_proxy:
+        return LAB_SEED_PROXY_RADIUS
     return SKIN_PROXY_RADIUS if skin_proxy else PHYSICAL_RADIUS
 
 func collision_proxy_current() -> bool:

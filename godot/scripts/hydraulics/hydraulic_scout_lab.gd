@@ -422,9 +422,10 @@ func _on_frame() -> void:
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
             var proof: Dictionary=result.get("route_certificate",{})
+            print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
             print("HYD_LAB SCOUT_RESULT scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," proof=",proof," failure=",result.get("failure",{}))
             if result.get("status")!="SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not segment.get("terrain_hit",false) or proof.get("status")!="VALIDATED" or Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z!=0 or result.get("authorized",true) or result.get("certified",true):
-                _inconclusive("Scout: "+str(result.get("status","UNKNOWN")))
+                _inconclusive("Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado")))
                 return
             _rest=segment.to
             _rest_observed=true

@@ -1,13 +1,14 @@
 param(
     [Parameter(Mandatory=$true)][string]$GodotExe,
     [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_procedural_preview_20261223_200958_061",
-    [int]$WorldSeed = 20261119
+    [int]$WorldSeed = 20261119,
+    [string]$ReuseLabEvidence = ".\worlds\scout_certifications\hydraulic_scout_lab_20261223_204034_278"
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $root = $PWD.Path
 $godot = (Resolve-Path -LiteralPath $GodotExe).Path
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or (-not $ReuseLabEvidence -and -not (Get-Command scons -ErrorAction SilentlyContinue))) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
 if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked project source is not clean' }
 $head = (git rev-parse HEAD).Trim()
 $prior = (Resolve-Path -LiteralPath $ReuseEvidence).Path
@@ -23,6 +24,9 @@ $allowed = @(
     'godot/scripts/hydraulics/hydraulic_procedural_request.gd',
     'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
     'godot/scripts/v3_runtime.gd',
+    'godot/scripts/scout_native_backend.gd',
+    'godot/tests/test_hydraulic_scout_lab_contact.gd',
+    'tests/clean_hydraulics/test_hydraulic_scout_lab_contact.cpp',
     'native/src/clean_hydraulics/incremental_probe.hpp',
     'native/src/domain_snapshot_probe.cpp',
     'native/src/domain_snapshot_probe.hpp',
@@ -57,42 +61,115 @@ $head | Set-Content "$out/source.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 $prior | Set-Content "$out/reuse_procedural.txt"
 'HYD LAB PROCEDURAL EPOCH AND ENGINE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+$script = 'res://scripts/hydraulics/hydraulic_scout_lab.gd'
+if ($ReuseLabEvidence) {
+    $lab = (Resolve-Path -LiteralPath $ReuseLabEvidence).Path
+    $labBase = '865a1705a4ed49d5e51ad8478670e3e2117bcce4'
+    if ((Get-Content -LiteralPath (Join-Path $lab 'source.txt') -First 1).Trim() -ne $labBase) { throw 'Wrong original lab source receipt' }
+    git merge-base --is-ancestor $labBase HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Original lab receipt not ancestral' }
+    $labAllowed = @(
+        'docs/CLEAN_HYDRAULICS_HANDOFF.md',
+        'godot/scripts/scout_native_backend.gd',
+        'godot/scripts/hydraulics/hybrid_scout_job.gd',
+        'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
+        'godot/tests/test_hydraulic_scout_lab_contact.gd',
+        'tests/clean_hydraulics/test_hydraulic_scout_lab_contact.cpp',
+        'scripts/hydraulic-scout-lab.ps1'
+    )
+    $labDiff = @(git diff --name-only $labBase HEAD)
+    if ($LASTEXITCODE -ne 0 -or @($labDiff | Where-Object { $_ -notin $labAllowed }).Count -ne 0) { throw 'Unexpected lab recovery changes; no DLL reuse' }
+    function AssertLab([string]$file,[string]$pattern) {
+        if (-not (Select-String -LiteralPath (Join-Path $lab $file) -Pattern $pattern -Quiet)) { throw "Original lab receipt missing $file : $pattern" }
+    }
+    AssertLab 'reuse_verdict.txt' '^HYD LAB PROCEDURAL EPOCH AND ENGINE REUSED PASS'
+    AssertLab 'core_verdict.txt' '^HYD LAB CORE FULL PASS \(2/2\)\s*$'
+    AssertLab 'cells.log' '^HYD LAB CELLS CORE PASS\s*$'
+    AssertLab 'retained.log' '^DOM8C RETAINED WITNESS PASS\s*$'
+    AssertLab 'native_verdict.txt' '^HYD LAB NATIVE INCREMENTAL BUILD PASS\s*$'
+    AssertLab 'view_focal.log' '^HYD LAB VIEW FOCAL PASS\s*$'
+    AssertLab 'runtime.log' '^HYD_LAB WORLD_NORMAL PASS .*fixture=0'
+    AssertLab 'runtime.log' '^HYD_LAB LAUNCH PASS '
+    AssertLab 'runtime.log' '^HYD_LAB MOTION_OBSERVED PASS '
+    AssertLab 'runtime.log' '^HYD_LAB CAMERA_FREE PASS '
+    AssertLab 'runtime.log' '^HYD_LAB SCOUT_RESULT .*RAW_PHYSICAL_REPLAN_EXHAUSTED'
+    AssertLab 'runtime.log' 'V3_RUNTIME_CLEAN_CLOSE_PASS'
+    AssertLab 'verdict.txt' '^HYD LAB STAGE 1 INCONCLUSIVE'
+    AssertLab 'geometry_verdict.txt' '^DOM8C FULL ROUTE GEOMETRY INCONCLUSIVE'
+    foreach ($name in @('runtime.stderr.log','view_focal.stderr.log')) {
+        if (Select-String -LiteralPath (Join-Path $lab $name) -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet) { throw "Original lab errors in $name" }
+    }
+    $dll = Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+    foreach ($item in @(
+        @{ Path=$godot; Receipt='engine.txt' },
+        @{ Path=$dll; Receipt='dll.txt' },
+        @{ Path=(Join-Path $lab 'cells.exe'); Receipt='cells.exe.sha256.txt' },
+        @{ Path=(Join-Path $lab 'retained.exe'); Receipt='retained.exe.sha256.txt' }
+    )) {
+        if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $lab $item.Receipt))) { throw "Original lab hash mismatch: $($item.Path)" }
+    }
+    $lab | Set-Content "$out/reuse_lab.txt"
+    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD LAB ORIGINAL CORE VIEW ENGINE DLL REUSED PASS (no build; original runtime inconclusive)' | Tee-Object -FilePath "$out/lab_reuse_verdict.txt"
+} else {
+    Push-Location $out
+    try {
+        $ErrorActionPreference = 'Continue'
+        foreach ($case in @(
+            @{ Test='test_hydraulic_scout_lab_cells.cpp'; Exe='cells'; Marker='HYD LAB CELLS CORE PASS' },
+            @{ Test='test_dom8_spill_retained.cpp'; Exe='retained'; Marker='DOM8C RETAINED WITNESS PASS' }
+        )) {
+            $exe = $case.Exe
+            & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$($case.Test)" "/Fe:$exe.exe" *> "$exe.build.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$exe.build.log" -Tail 80; throw "HYD LAB CORE compile failed $exe" }
+            & ".\$exe.exe" *> "$exe.log"
+            $run = $LASTEXITCODE
+            Get-Content "$exe.log"
+            if ($run -ne 0 -or -not (Select-String -LiteralPath "$exe.log" -Pattern ('^'+$case.Marker+'\s*$') -Quiet)) { throw "HYD LAB CORE failed $exe" }
+            Get-FileHash ".\$exe.exe" -Algorithm SHA256 | Out-File "$exe.exe.sha256.txt"
+        }
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = 'Stop'
+    }
+    'HYD LAB CORE FULL PASS (2/2)' | Tee-Object -FilePath "$out/core_verdict.txt"
+    $ErrorActionPreference = 'Continue'
+    & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+    $build = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD LAB NATIVE FAIL exit=$build" }
+    Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD LAB NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
+    $script = 'res://scripts/hydraulics/hydraulic_scout_lab.gd'
+    $env:HYD_LAB_FOCAL = '1'
+    try {
+        $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/view_focal.log" -RedirectStandardError "$out/view_focal.stderr.log" -PassThru
+        if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB VIEW FOCAL TIMEOUT' }
+        Get-Content "$out/view_focal.log"
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/view_focal.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/view_focal.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/view_focal.stderr.log"; throw 'HYD LAB VIEW FOCAL FAIL' }
+    } finally { Remove-Item Env:HYD_LAB_FOCAL -ErrorAction SilentlyContinue }
+}
+# Only the new field replay and actual proxy control are affected.
 Push-Location $out
 try {
     $ErrorActionPreference = 'Continue'
-    foreach ($case in @(
-        @{ Test='test_hydraulic_scout_lab_cells.cpp'; Exe='cells'; Marker='HYD LAB CELLS CORE PASS' },
-        @{ Test='test_dom8_spill_retained.cpp'; Exe='retained'; Marker='DOM8C RETAINED WITNESS PASS' }
-    )) {
-        $exe = $case.Exe
-        & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$($case.Test)" "/Fe:$exe.exe" *> "$exe.build.log"
-        if ($LASTEXITCODE -ne 0) { Get-Content "$exe.build.log" -Tail 80; throw "HYD LAB CORE compile failed $exe" }
-        & ".\$exe.exe" *> "$exe.log"
-        $run = $LASTEXITCODE
-        Get-Content "$exe.log"
-        if ($run -ne 0 -or -not (Select-String -LiteralPath "$exe.log" -Pattern ('^'+$case.Marker+'\s*$') -Quiet)) { throw "HYD LAB CORE failed $exe" }
-        Get-FileHash ".\$exe.exe" -Algorithm SHA256 | Out-File "$exe.exe.sha256.txt"
-    }
+    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_scout_lab_contact.cpp" "/Fe:contact.exe" *> contact.build.log
+    if ($LASTEXITCODE -ne 0) { Get-Content contact.build.log -Tail 80; throw 'HYD LAB CONTACT CORE compile failed' }
+    & .\contact.exe *> contact.log
+    $run = $LASTEXITCODE
+    Get-Content contact.log
+    if ($run -ne 0 -or -not (Select-String -LiteralPath contact.log -Pattern '^HYD LAB CONTACT CORE PASS ' -Quiet)) { throw 'HYD LAB CONTACT CORE failed' }
+    Get-FileHash .\contact.exe -Algorithm SHA256 | Out-File contact.exe.sha256.txt
 } finally {
     Pop-Location
     $ErrorActionPreference = 'Stop'
 }
-'HYD LAB CORE FULL PASS (2/2)' | Tee-Object -FilePath "$out/core_verdict.txt"
-$ErrorActionPreference = 'Continue'
-& scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
-$build = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
-if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD LAB NATIVE FAIL exit=$build" }
-Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-'HYD LAB NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
-$script = 'res://scripts/hydraulics/hydraulic_scout_lab.gd'
-$env:HYD_LAB_FOCAL = '1'
-try {
-    $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/view_focal.log" -RedirectStandardError "$out/view_focal.stderr.log" -PassThru
-    if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB VIEW FOCAL TIMEOUT' }
-    Get-Content "$out/view_focal.log"
-    if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/view_focal.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/view_focal.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/view_focal.stderr.log"; throw 'HYD LAB VIEW FOCAL FAIL' }
-} finally { Remove-Item Env:HYD_LAB_FOCAL -ErrorAction SilentlyContinue }
+$contactLog = Join-Path $out 'contact_engine.log'
+$contactErr = Join-Path $out 'contact_engine.stderr.log'
+$f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_scout_lab_contact.gd') -WorkingDirectory $root -RedirectStandardOutput $contactLog -RedirectStandardError $contactErr -PassThru
+if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB CONTACT ENGINE TIMEOUT' }
+Get-Content $contactLog
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $contactLog -Pattern '^HYD LAB CONTACT ENGINE FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath $contactErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $contactErr; throw 'HYD LAB CONTACT ENGINE FAIL' }
 $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
 $env:HYD_PROCEDURAL_WORLD_SEED = [string]$WorldSeed
