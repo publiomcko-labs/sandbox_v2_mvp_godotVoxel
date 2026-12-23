@@ -161,3 +161,22 @@ Status: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, aceite humano `NO
 **Limites conhecidos.** Duas fixtures; só a rev7/rev37 de sombra; relay desligado apenas em bocas gerenciadas; water acima da soleira existe só no grafo (a superfície do RPL fica na soleira — o render deve usar `scout_snapshot`); receptor cheio guarda `go` mas ainda não estende automaticamente (R3); sem edições durante o teste de substituição (R4); aceite final é visual no jogo (decisão humana).
 
 **Próximo:** R2 (fontes de água próprias) e R3 (extensão automática de receptor cheio + certificador), ou revisão visual do R1 no jogo com `SCOUT_SUBSTITUTE=1`.
+
+## R2/R3/R5 results (flag ON, `[sub]`, runs 51046814567, 51050740685, 51203484594)
+
+Status stays `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, human acceptance `NOT_ISSUED`. No gate was relaxed;
+rev37 still reports the known `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN`.
+
+- **R2 lake as source.** The lake is a huge *Finite* reservoir (not FixedHead). Any opening whose source is not an RPL basin
+  becomes a fixed-surface graph basin; its mouths are managed links. Lake `emitted_litres` collapsed from ~102 720 L to a few
+  thousand; links `lake-opening:4 -> basin:52` (rev7), `lake-opening:4 -> basin:54`, `lake-opening:2 -> basin:81` (rev37) are Active.
+- **Lake mouth law.** With the generic weir law the lake link delivered up to 5 093 L/s. Copying the opening's own law
+  (orifice, area 0.27 m2, coef 0.68, max_lps 2200) gives a steady ~1 240 L/s per mouth (rev7 1 242, rev37 1 240/739). This is the
+  physical orifice discharge; the old RPL only emitted ~100 L/s because of its parcel/relay mechanics, which is not ground truth.
+- **Ledgers.** graph and RPL ledgers exact in every sample, `lost_litres` 0, mismatch 0 (rev7) / <=13 L (rev37).
+- **Open issue.** Receiver basins cannot discharge what the lake delivers: credit_ok 171 865 of 404 129 L (rev7, 270 s), graph-only
+  excess `go` grows to ~105 k L (rev7) and ~167 k L (rev37), basin 52 surface_y 1.7 m while its overflow link carries only ~44 L/s.
+  Either the overflow mouth geometry/head is under-resolved (surface_y vs sill, top-area approximation R3-lite) or the lake
+  discharge is a design choice that needs a human decision (visual test).
+- **R5 ribbon.** `scout_ribbon_smoke` PASS (4 links, 1 mesh, 1 rebuild). Real in-game check is the user's visual test.
+- Not yet investigated: late rev37 Unresolved link `basin:148:overflow:0`, basins 150-154 with y -36..-67.
