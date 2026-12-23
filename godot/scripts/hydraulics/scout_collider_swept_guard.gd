@@ -149,6 +149,9 @@ func _observe(blocks: Array[Vector3i], may_request: bool) -> Dictionary:
         records.append([block,r.request,r.generation,r.body,r.shape,r.kind,r.installed_frame,r.physics_frame])
     return {"status":"CURRENT","records":records}
 
+static func ordered_step_fits(used: int, recovery_points: int) -> bool:
+    return used>=0 and recovery_points>=1 and recovery_points<=5 and used+recovery_points+1<=MAX_ORDERED_PIECES
+
 func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     if not _current() or not motion.is_finite():
         return _fail("PREPARE_EPOCH_OR_MOTION","STALE",{"motion":motion})
@@ -239,6 +242,8 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         return observed
     if not ordered.is_empty() and not ORDERED.owned(ordered,observed.records):
         return _fail("ORDERED_PREVIEW_RID_NOT_OWNED","UNKNOWN",{"trace":ordered,"records":observed.records})
+    if not ordered.is_empty() and not ordered_step_fits(ordered_pairs.size()/2,ordered.recovery_points.size()):
+        return _fail("ORDERED_LEDGER_LIMIT","RESOURCE_LIMIT",{"pieces":ordered_pairs.size()/2,"required":ordered.recovery_points.size()+1,"before_motion":true})
     if raw_mode:
         var physical: Dictionary = host.geometry_query.ordered_physical(proof_owner,start,adjusted)
         stats.native_ops += int(physical.get("operations",0))
@@ -266,7 +271,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
             raw_wait_frame = Engine.get_physics_frames()
             return _status("PENDING")
         stats["raw_preclear"] = int(stats.get("raw_preclear",0))+1
-    return {"status":"CURRENT","raw_mode":raw_mode,"skin_proxy":skin,"proxy_radius":body.collision_proxy_radius(),"pad":pad,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
+    return {"status":"CURRENT","raw_mode":raw_mode,"skin_proxy":skin,"recovery_rest_mode":body.recovery_rest_mode,"proxy_radius":body.collision_proxy_radius(),"pad":pad,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 
 # A recovery normal comes from the actual owned solver contact pair,
 # never the path direction. Every relevant contribution must agree.
@@ -289,6 +294,34 @@ static func recovery_normal(receipt: Dictionary, iteration: int) -> Vector3:
             return Vector3.ZERO
         normal = n
     return normal
+
+# A nonzero actual recovery correction is an observed solver contact, even
+# when the later cast reports no hit. Select one owned upward contact that
+# is still within the actual proxy enclosure at the committed endpoint and
+# was opposed to the requested motion. Other contacts remain in the ledger;
+# this does not manufacture a common geometry normal or certify support.
+static func recovery_contact(actual: Dictionary, records: Array, pad: float) -> Dictionary:
+    if actual.get("test_only",true) or not actual.get("raw_mode",false) or actual.get("hit",true):
+        return {}
+    if not ORDERED.valid(actual,actual.get("body",RID()),Engine.get_physics_frames(),false,actual.get("start",Vector3.ZERO),actual.get("motion",Vector3.ZERO)) or not ORDERED.owned(actual,records):
+        return {}
+    var best := {}
+    var strongest := 0.0
+    for c in actual.corrections:
+        var pair: Vector3 = c[4]-c[3]
+        var delta: Vector3 = c[5]
+        if pair.length()<=EPS or delta.length()<=EPS:
+            continue
+        var n := pair.normalized()
+        if n.y<=0.5 or delta.normalized().dot(n)<0.999999 or actual.motion.dot(n)>=-EPS:
+            continue
+        var offset: Vector3 = actual.actual_end-c[4]
+        if offset.length()>pad+EPS or offset.dot(n)<=0.0:
+            continue
+        if delta.length()>strongest:
+            strongest = delta.length()
+            best = {"status":"OBSERVED","authorized":false,"certified":false,"normal":n,"point":c[4],"rid":c[1],"shape_index":c[2],"iteration":c[0],"correction":delta,"physics_frame":actual.physics_frame}
+    return best
 
 func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if not _current():
@@ -334,10 +367,13 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
         if not found:
             return _fail("CONTACT_RID_NOT_COVERED","UNKNOWN",{"rid":segment.collider_rid,"records":after.records,"contact":segment.contact_world})
     var ordered: Dictionary = before.get("ordered",{})
+    var recovery_witness := {}
     if not ordered.is_empty():
         var actual: Dictionary = segment.get("ordered_solver",{})
         if not ORDERED.valid(actual,ordered.body,Engine.get_physics_frames(),false,ordered.start,ordered.motion) or not ORDERED.same(ordered,actual) or not ORDERED.owned(actual,after.records) or terrain.to_local(actual.actual_end).distance_to(p)>EPS:
             return _fail("ORDERED_ACTUAL_DISAGREES","UNKNOWN",{"preview":ordered,"actual":actual})
+        if before.get("recovery_rest_mode",false) and not segment.hit:
+            recovery_witness = recovery_contact(actual,after.records,pad)
         for world in ORDERED.enclosure_points(actual):
             var point := terrain.to_local(world)
             for axis in range(3):
@@ -428,7 +464,7 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
         stats["projected_no_hit_steps"] = int(stats.get("projected_no_hit_steps",0))+1
     if not clear and stats.first_unresolved_step == 0:
         stats.first_unresolved_step = step
-    return {"status":"CURRENT","continuous_clear":clear,"authorized":false,"certified":false}
+    return {"status":"CURRENT","continuous_clear":clear,"authorized":false,"certified":false,"recovery_contact":recovery_witness}
 
 func release() -> void:
     if proof_owner != 0 and is_instance_valid(host):

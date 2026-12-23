@@ -7,6 +7,8 @@ var raw_ordered_motion := false
 const PHYSICAL_RADIUS := 0.025
 const SKIN_PROXY_RADIUS := 0.030
 var skin_proxy := false
+var recovery_rest_mode := false
+var verified_rest_window: Array[bool] = []
 var proxy_shape: CollisionShape3D
 
 func collision_proxy_radius() -> float:
@@ -84,8 +86,27 @@ func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = 
         motion_velocity = motion_velocity.slide(normal)
         if supported:
             motion_velocity *= exp(-drag * dt)
-    supported_steps = supported_steps + 1 if supported else 0
     var to := terrain.to_local(global_position)
+    if not recovery_rest_mode:
+        _legacy_rest_update(from,to,terrain_hit,supported)
+    distance += from.distance_to(to)
+    simulated_time += dt
+    var out := {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
+        # A no-contact displacement is only a continuous line proposal; the
+        # native SDF envelope must independently prove it. Recovery/contact
+        # are never certified from endpoint samples.
+        "line_proposal":not collided and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
+        "hit":collided,"collider_rid":collider_rid,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
+        "rest":not recovery_rest_mode and rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
+    if ordered_motion:
+        out["ordered_solver"] = solver
+    if skin_proxy:
+        out["skin_proxy_current"] = collision_proxy_current()
+        out["proxy_radius"] = collision_proxy_radius()
+    return out
+
+func _legacy_rest_update(from: Vector3, to: Vector3, terrain_hit: bool, supported: bool) -> void:
+    supported_steps = supported_steps + 1 if supported else 0
     # Measure actual travel, not the gravity impulse before contact resolution.
     # A bounded stationary window must contain recurrent upward support.
     if rest_steps == 0 or to.distance_to(rest_anchor) > 0.006 or from.distance_to(to) > 0.001 or not terrain_hit:
@@ -99,21 +120,38 @@ func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = 
     if rest_steps == 0:
         rest_steps = 1
         rest_support_count = 1 if supported else 0
-    distance += from.distance_to(to)
-    simulated_time += dt
-    var out := {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
-        # A no-contact displacement is only a continuous line proposal; the
-        # native SDF envelope must independently prove it. Recovery/contact
-        # are never certified from endpoint samples.
-        "line_proposal":not collided and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
-        "hit":collided,"collider_rid":collider_rid,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
-        "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
-    if ordered_motion:
-        out["ordered_solver"] = solver
-    if skin_proxy:
-        out["skin_proxy_current"] = collision_proxy_current()
-        out["proxy_radius"] = collision_proxy_radius()
-    return out
+
+# Invoked once, only after actual ordered solver, collider epoch and physical
+# postcheck have succeeded, plus the existing signed contact SDF checks.
+# A wider proxy's contact is only a motion/rest nomination, not certification.
+func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> void:
+    var supported: bool = segment.supported
+    if not segment.hit and recovery_contact.get("status")=="OBSERVED":
+        var n: Vector3 = recovery_contact.normal
+        if motion_velocity.dot(n)<0.0:
+            motion_velocity = motion_velocity.slide(n)
+            motion_velocity *= exp(-drag*dt)
+            supported = true
+            segment["recovery_support"] = recovery_contact
+    supported_steps = supported_steps+1 if supported else 0
+    var from: Vector3 = segment.from
+    var to: Vector3 = segment.to
+    if verified_rest_window.is_empty() or to.distance_to(rest_anchor)>0.006 or from.distance_to(to)>0.001 or not segment.terrain_hit:
+        rest_anchor = to
+        verified_rest_window.clear()
+    # Use only consecutive actual stationary steps. Keep the same 24-step
+    # and 12-support thresholds; older support cannot count in this window.
+    if from.distance_to(to)<=0.001 and segment.terrain_hit:
+        verified_rest_window.append(supported)
+        if verified_rest_window.size()>24:
+            verified_rest_window.pop_front()
+    rest_steps = verified_rest_window.size()
+    rest_support_count = verified_rest_window.count(true)
+    segment["supported"] = supported
+    segment["rest"] = rest_steps==24 and rest_support_count>=12
+    segment["rest_window_steps"] = rest_steps
+    segment["rest_window_support"] = rest_support_count
+    segment["velocity"] = motion_velocity
 
 # One-shot observational discovery request. Caller supplies a bounded search
 # envelope and ceiling policy; rest alone does not establish containment.
@@ -145,10 +183,12 @@ func inspect_contact_sdf(runtime: Node, segment: Dictionary, revision: int, gene
     var result := {"status":"UNKNOWN", "certified":false}
     if not segment.get("hit", false) or not segment.get("terrain_hit", false):
         return result
+    return inspect_contact_point_sdf(runtime,segment.contact_world,segment.normal,revision,generation)
+
+func inspect_contact_point_sdf(runtime: Node, p: Vector3, n: Vector3, revision: int, generation: int) -> Dictionary:
+    var result := {"status":"UNKNOWN", "certified":false}
     if runtime.geometry_query.revision != revision or runtime.geo7_observation_generation() != generation:
         return result
-    var p: Vector3 = segment.contact_world
-    var n: Vector3 = segment.normal
     if not p.is_finite() or not n.is_finite() or n.length_squared() < 0.9:
         return result
     var center: Dictionary = runtime.geometry_query.sample(p)

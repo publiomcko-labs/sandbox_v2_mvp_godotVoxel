@@ -24,6 +24,7 @@ func begin(host: Node, spec: Dictionary) -> void:
     request = spec.duplicate(true)
     body = BACKEND.new()
     body.skin_proxy = request.get("unpublished_spill",false) and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
+    body.recovery_rest_mode = body.skin_proxy and OS.get_environment("HYD_SCOUT_DOM8C_RECOVERY_SUPPORT") == "1"
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
     trace.append(request.start)
@@ -45,7 +46,8 @@ func _exit_tree() -> void:
         swept_guard.release()
 
 func finish(status: String, extra: Dictionary = {}) -> void:
-    var guarded_prefix: bool = status == "INCONCLUSIVE" and steps>0 and extra.get("failure",{}).get("stage")=="RAW_PHYSICAL_REPLAN_EXHAUSTED"
+    var failure: Dictionary = extra.get("failure",{})
+    var guarded_prefix: bool = steps>0 and ((status == "INCONCLUSIVE" and failure.get("stage")=="RAW_PHYSICAL_REPLAN_EXHAUSTED") or (status == "RESOURCE_LIMIT" and failure.get("stage")=="ORDERED_LEDGER_LIMIT" and failure.get("details",{}).get("before_motion",false)))
     if (status == "SPILL_REST_CANDIDATE" or guarded_prefix) and swept_guard != null and swept_guard.proof_owner != 0 and not extra.has("route_certificate"):
         if runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps,swept_guard.ordered_pairs.size()/2):
             awaiting_proof = true
@@ -146,6 +148,7 @@ func _physics_process(_delta: float) -> void:
                 return
         var segment: Dictionary = body.advance(DT, request.gravity, request.drag, prepared.get("selected_motion",null))
         var swept_clear := true
+        var recovery_contact := {}
         if swept_guard != null:
             var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
             if observed.status != "CURRENT":
@@ -153,6 +156,7 @@ func _physics_process(_delta: float) -> void:
                 finish(observed.status,{"failure":observed.get("failure",{"stage":"COMPLETE","step":steps+1})})
                 return
             swept_clear = observed.get("continuous_clear",false)
+            recovery_contact = observed.get("recovery_contact",{})
         steps += 1
         trace.append(segment.to)
         var status := ""
@@ -167,12 +171,39 @@ func _physics_process(_delta: float) -> void:
             if swept_guard != null:
                 extra = {"failure":{"stage":"CONTACT_SDF","step":steps,"segment":segment,"detail":contact_check}}
         elif request.get("unpublished_spill",false):
-            if segment.hit:
+            if body.recovery_rest_mode:
+                # The correction contact has already passed actual receipt,
+                # shape ownership, coverage, epoch and physical postcheck.
+                # Match the same signed contact-SDF diagnostic as cast hits.
+                var verified := {}
+                if not recovery_contact.is_empty():
+                    var check: Dictionary = body.inspect_contact_point_sdf(runtime,recovery_contact.point,recovery_contact.normal,request.revision,request.generation)
+                    swept_guard.stats["recovery_contact_candidates"] = int(swept_guard.stats.get("recovery_contact_candidates",0))+1
+                    if check.status=="CONSISTENT":
+                        verified = recovery_contact
+                        swept_guard.last_actual_support = recovery_contact.normal
+                    else:
+                        swept_guard.stats["recovery_contact_unresolved"] = int(swept_guard.stats.get("recovery_contact_unresolved",0))+1
+                    # Charge the three geometry queries to this dispatch.
+                    swept_guard.stats.native_ops += 3
+                body.finalize_verified_motion(segment,verified,DT,request.drag)
+                swept_guard.stats["recovery_support_steps"] = int(swept_guard.stats.get("recovery_support_steps",0))+int(segment.has("recovery_support"))
+                swept_guard.stats["rest_window_steps"] = segment.rest_window_steps
+                swept_guard.stats["rest_window_support"] = segment.rest_window_support
+                swept_guard.stats["rest_window_peak"] = maxi(int(swept_guard.stats.get("rest_window_peak",0)),segment.rest_window_steps)
+                if runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
+                    runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native)
+                    finish("STALE")
+                    return
+            if segment.hit or segment.has("recovery_support"):
                 var seed := Vector3i((Vector3(segment.to)*16.0).floor()) + Vector3i(0,2,0)
                 var root := Vector3i((Vector3(seed)/16.0).floor())
                 if spill_contacts.is_empty() or spill_contacts.back()["root"] != root:
                     if spill_contacts.size() < 16:
-                        spill_contacts.append({"root":root,"seed":seed,"step":steps,"linear_prefix":linear_proposal.size(),"rest":segment.rest})
+                        var nomination := {"root":root,"seed":seed,"step":steps,"linear_prefix":linear_proposal.size(),"rest":segment.rest}
+                        if body.recovery_rest_mode:
+                            nomination["support_origin"] = "CAST" if segment.hit else "RECOVERY"
+                        spill_contacts.append(nomination)
                     else:
                         spill_contacts_overflow = true
             # Unpublished source excludes no published owner. Possible
