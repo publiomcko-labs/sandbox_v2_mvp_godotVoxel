@@ -55,6 +55,13 @@ int main() {
         const PitExtension e = certify_pit(t, {{20.0, 1.0, 20.0}}, 1.0);  // seed in rock
         CHECK(e.state == PitExtension::State::Inconclusive && e.reason == "no_free_seed");
     }
+    {
+        TerrainView t{[](Vec3 p) { return world(p, true, false); }, [](Vec3) { return std::uint64_t{0}; }};
+        PitParams pp;
+        pp.max_layer_cells = 50;  // the 64-cell layer counts as open terrain
+        const PitExtension e = certify_pit(t, {{2.0, 1.0, 2.0}}, 1.0, pp);
+        CHECK(e.state == PitExtension::State::Inconclusive && e.reason == "open_terrain");
+    }
     if (failures == 0) std::cout << "SCOUT_PIT_CORE_PASS\n";
     return failures == 0 ? 0 : 1;
 }

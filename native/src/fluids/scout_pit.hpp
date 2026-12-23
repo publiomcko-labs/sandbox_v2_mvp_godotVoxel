@@ -24,6 +24,7 @@ struct PitParams {
     double cell_m = 0.5;
     std::size_t max_cells = 200000;
     double max_rise_m = 8.0;
+    std::size_t max_layer_cells = 4096;  // a wetted layer larger than this is open terrain, not a pit
 };
 struct PitKnot {
     double level_y = 0;      // absolute y of the water surface
@@ -132,6 +133,12 @@ inline PitExtension certify_pit(const TerrainView& t, const std::vector<Vec3>& s
             if (level >= max_layers) { out.reason = "max_rise"; out.cells = seen.size(); return out; }
         }
         extra += cell_l;
+        if (it.y >= 0 && static_cast<std::size_t>(it.y) < out.layer_cells.size() &&
+            out.layer_cells[static_cast<std::size_t>(it.y)].size() >= p.max_layer_cells) {
+            out.reason = "open_terrain";
+            out.cells = seen.size();
+            return out;
+        }
         if (static_cast<std::int64_t>(out.layer_cells.size()) <= it.y) out.layer_cells.resize(static_cast<std::size_t>(it.y) + 1);
         out.layer_cells[static_cast<std::size_t>(it.y)].emplace_back((static_cast<double>(it.x) + 0.5) * c,
                                                                      (static_cast<double>(it.z) + 0.5) * c);

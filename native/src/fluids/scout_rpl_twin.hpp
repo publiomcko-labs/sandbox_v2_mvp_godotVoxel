@@ -119,6 +119,17 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         auto it = tw.pits.find(id);
         if (it != tw.pits.end() && sim_s < it->second.next_try_s) continue;
         if (b.excess < std::max<Litres>(1000, cap / 50)) continue;
+        // A basin that already drains through a live outgoing link keeps that overflow as its rim:
+        // the water above the sill is weir head, not a reason to flood the surroundings.
+        {
+            bool drains = false;
+            for (const auto& [lid, l] : tw.graph->links())
+                if (l.state == LinkState::Active && l.mouth.rfind("pit:", 0) != 0) {
+                    const auto m = tw.graph->mouths().find(l.mouth);
+                    if (m != tw.graph->mouths().end() && m->second.basin == id) drains = true;
+                }
+            if (drains) continue;
+        }
         if (it != tw.pits.end() && it->second.state != PitExtension::State::Inconclusive) continue;
         const auto& geo = sim.basins().at(id).geometry;
         const sandbox::fluids::DomainFootprint* top = nullptr;
