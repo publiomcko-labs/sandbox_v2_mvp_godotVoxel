@@ -562,6 +562,7 @@ public:
         return it == mouth_link_.end() ? nullptr : &links_.at(it->second);
     }
     const std::map<Id, Link>& links() const { return links_; }
+    const std::map<Id, Mouth>& mouths() const { return mouths_; }
     std::size_t pending_scouts() const { return pending_.size(); }
     std::size_t sdf_queries() const { return queries_; }
     std::size_t scout_steps() const { return scout_steps_; }

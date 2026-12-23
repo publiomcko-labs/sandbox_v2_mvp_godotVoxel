@@ -1412,6 +1412,13 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
     }
     d["links"]=ls;
     {
+        Array pl;
+        for(const auto& line:tw.pit_log) pl.push_back(String::utf8(line.c_str()));
+        d["pits"]=pl;
+        d["pit_runs"]=static_cast<int64_t>(tw.pit_runs);
+        d["pit_ms"]=tw.pit_ms;
+    }
+    {
         const auto& st=subs_stats()[this];
         Dictionary e;
         e["ticks"]=static_cast<int64_t>(st.ticks);

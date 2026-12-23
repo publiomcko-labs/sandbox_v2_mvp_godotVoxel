@@ -8,9 +8,11 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "fluids/scout_pit.hpp"
 #include "fluids/scout_rpl_shadow.hpp"
 
 namespace sandbox::scout {
@@ -60,8 +62,19 @@ struct TwinReport {
     std::vector<TwinLinkRow> links;
     std::vector<std::pair<std::string, Litres>> mirror_credits;  // litres to credit to the RPL (in-flight at rebuild)
     double lost_litres = 0;
+    std::vector<std::string> pits;  // diagnostics: id|state|reason|spill_y|extra_l|cells
 };
 
+struct PitState {
+    Litres base_max = 0;               // RPL capacity maximum this certification extends
+    std::vector<PitKnot> knots;
+    PitExtension::State state = PitExtension::State::Inconclusive;
+    std::string reason;
+    double spill_y = 0;
+    std::size_t cells = 0;
+    double next_try_s = 0;
+    bool mouth_added = false;
+};
 struct Twin {
     std::uint64_t revision = ~0ull;
     double last_sim_s = -1;
@@ -81,11 +94,83 @@ struct Twin {
     std::map<std::string, Litres> go;  // graph-only litres per basin (graph total - RPL litres), kept across rebuilds
     std::map<std::string, Litres> carry_inflight;  // in-flight litres landed at the receiver on rebuild
     std::map<std::string, std::pair<Litres, Litres>> synced;  // mouth -> (debited, delivered) already mirrored
+    bool pits_enabled = false;  // R3: certify extra volume above full basins (substitute mode)
+    std::map<std::string, PitState> pits;
+    std::size_t pit_runs = 0;
+    std::vector<std::string> pit_log;  // last certifications (diagnostics)
+    double pit_ms = 0;
     bool with_paths = false;  // copy link polylines into the report (ribbon / snapshot)
     std::vector<std::string> sink_basins;
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
 };
+
+// R3: a basin whose certified capacity is full and that keeps holding graph-only water gets its
+// volume above the current top certified from the terrain (bounded priority flood). The spill rim
+// becomes a regular mouth, scouted like any other. One certification per call, retried later when
+// inconclusive.
+inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, double sim_s, TwinReport& rep) {
+    for (const auto& id : tw.basin_ids) {
+        const Basin& b = tw.graph->basin(id);
+        const Litres cap = b.capacity.maximum();
+        auto it = tw.pits.find(id);
+        if (it != tw.pits.end() && sim_s < it->second.next_try_s) continue;
+        if (b.excess < std::max<Litres>(1000, cap / 50)) continue;
+        if (it != tw.pits.end() && it->second.state != PitExtension::State::Inconclusive) continue;
+        const auto& geo = sim.basins().at(id).geometry;
+        const sandbox::fluids::DomainFootprint* top = nullptr;
+        for (const auto& layer : geo.slices)
+            if (!top || layer.head > top->head) top = &layer;
+        if (!top || top->centers_xz.empty()) continue;
+        std::vector<Vec3> seeds;
+        const std::size_t n = top->centers_xz.size(), step = std::max<std::size_t>(1, n / 8);
+        const double start_y = b.floor_y_m + b.max_head_m();
+        for (std::size_t i = 0; i < n && seeds.size() < 8; i += step)
+            seeds.push_back({top->centers_xz[i].first, start_y - 0.25, top->centers_xz[i].second});
+        PitParams pp;
+        pp.cell_m = 0.5;
+        pp.max_cells = 120000;
+        const auto t0 = std::chrono::steady_clock::now();
+        const PitExtension ext = certify_pit(tw.terrain->view(), seeds, start_y, pp);
+        tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++tw.pit_runs;
+        PitState st;
+        st.base_max = cap;
+        st.knots = ext.knots;
+        st.state = ext.state;
+        st.reason = ext.reason;
+        st.spill_y = ext.spill_y;
+        st.cells = ext.cells;
+        st.next_try_s = sim_s + 20.0;
+        if (ext.state == PitExtension::State::Spill) {
+            const double sill_head = ext.spill_y - b.floor_y_m;
+            bool have = false;
+            for (const auto& [mid, m] : tw.graph->mouths())
+                if (m.basin == id && std::abs(m.sill_head_m - sill_head) < 0.3) have = true;
+            if (!have) {
+                Mouth m;
+                m.id = "pit:" + id + ":spill";
+                m.basin = id;
+                m.position = ext.spill_at;
+                m.outward = ext.spill_dir;
+                m.sill_head_m = sill_head;
+                m.weir_width_m = 1.0;
+                tw.graph->add_mouth(std::move(m));
+                st.mouth_added = true;
+            }
+        }
+        {
+            std::ostringstream o;
+            o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << '|' << ext.spill_y << '|'
+              << (ext.knots.empty() ? 0.0 : ext.knots.back().extra_litres) << '|' << ext.cells;
+            rep.pits.push_back(o.str());
+            tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|" + o.str());
+            if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
+        }
+        tw.pits[id] = std::move(st);
+        return;  // one certification per call
+    }
+}
 
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                             sandbox::fluids::SdfAuthority& authority, std::uint64_t revision) {
@@ -120,6 +205,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 }
             }
             tw.synced.clear();
+            tw.pits.clear();
             std::vector<RplBasinIn> basins;
             tw.basin_ids.clear();
             for (const auto& [id, b] : sim.basins()) {
@@ -252,9 +338,23 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 if (geo.size() < 2) continue;
                 std::vector<sandbox::rpl::CapacityPoint> k;
                 for (const auto& cp : geo) k.push_back({cp.head_m, cp.litres});
-                if (k.back().litres != tw.graph->basin(id).capacity.maximum())
-                    tw.graph->set_capacity(id, Capacity(k), robust_top_area(k));
+                const Litres rpl_max = k.back().litres;
+                auto pit = tw.pits.find(id);
+                if (pit != tw.pits.end() && pit->second.base_max != rpl_max) {  // RPL grew/edited: recertify
+                    tw.pits.erase(pit);
+                    pit = tw.pits.end();
+                }
+                auto want = k;
+                if (pit != tw.pits.end())
+                    for (const PitKnot& pk : pit->second.knots)
+                        if (pk.level_y - tw.graph->basin(id).floor_y_m > k.back().head_m + 1e-9 &&
+                            pk.extra_litres > 0)
+                            want.push_back({pk.level_y - tw.graph->basin(id).floor_y_m,
+                                            rpl_max + static_cast<Litres>(std::llround(pk.extra_litres))});
+                if (want.back().litres != tw.graph->basin(id).capacity.maximum())
+                    tw.graph->set_capacity(id, Capacity(want), robust_top_area(want));
             }
+            if (tw.pits_enabled) pit_extend(tw, sim, sim_s, rep);
             // Inject exactly the litres the RPL says each headwater received since last call.
             for (const auto& id : (tw.inject_all ? tw.basin_ids : std::vector<std::string>(tw.headwater.begin(), tw.headwater.end()))) {
                 const auto r = sim.received_litres().find(id);
@@ -429,6 +529,7 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
                                   sandbox::fluids::SdfAuthority& authority, std::uint64_t revision,
                                   SubstituteStats& st) {
     tw.inject_all = true;
+    tw.pits_enabled = true;
     tw.include_fixed = true;
     const TwinReport r = twin_step(tw, sim, authority, revision);
     ++st.ticks;

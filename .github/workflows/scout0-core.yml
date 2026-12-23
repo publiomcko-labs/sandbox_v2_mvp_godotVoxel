@@ -10,6 +10,8 @@ on:
       - 'tests/v3/test_scout_terrain_adapter.cpp'
       - 'native/src/fluids/scout_rpl_bridge.hpp'
       - 'tests/v3/test_scout_rpl_bridge.cpp'
+      - 'native/src/fluids/scout_pit.hpp'
+      - 'tests/v3/test_scout_pit.cpp'
       - '.github/workflows/scout0-core.yml'
   workflow_dispatch:
 permissions:
@@ -63,6 +65,19 @@ jobs:
             tests/v3/test_scout_rpl_bridge.cpp -o /tmp/scout2-san
           /tmp/scout2-san | tee /tmp/scout2-san.log
           grep -q SCOUT2_BRIDGE_CORE_PASS /tmp/scout2-san.log
+      - name: Pit extension certifier (strict) and with ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_pit.cpp -o /tmp/scout-pit
+          /tmp/scout-pit | tee /tmp/scout-pit.log
+          grep -q SCOUT_PIT_CORE_PASS /tmp/scout-pit.log
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Wall -Wextra -Werror -pedantic -I native/src \
+            tests/v3/test_scout_pit.cpp -o /tmp/scout-pit-san
+          /tmp/scout-pit-san | tee /tmp/scout-pit-san.log
+          grep -q SCOUT_PIT_CORE_PASS /tmp/scout-pit-san.log
   msvc:
     runs-on: windows-2022
     timeout-minutes: 8
@@ -114,3 +129,15 @@ jobs:
           findstr /C:"SCOUT2_BRIDGE_CORE_PASS" scout2.log
           if errorlevel 1 exit /b 1
           echo SCOUT2_MSVC_BRIDGE_PASS
+      - name: Pit extension certifier core
+        shell: cmd
+        run: |
+          call "%SCOUT0_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /std:c++20 /EHsc /W4 /WX /D_CRT_SECURE_NO_WARNINGS /I native\src tests\v3\test_scout_pit.cpp /Fe:scout-pit.exe
+          if errorlevel 1 exit /b 1
+          scout-pit.exe > scout-pit.log
+          if errorlevel 1 exit /b 1
+          type scout-pit.log
+          findstr /C:"SCOUT_PIT_CORE_PASS" scout-pit.log
+          if errorlevel 1 exit /b 1
