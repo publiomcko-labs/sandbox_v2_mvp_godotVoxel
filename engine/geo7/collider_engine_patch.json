@@ -1,0 +1,1154 @@
+{
+  "inventory": "dom8c_engine_inventory_20261223_082042_774.zip",
+  "module_head": "2ac9f5f8a8219bf499314cc0fad54ffc47df908f",
+  "required": {
+    "storage/geo7_availability_journal.hpp": "290cd03d0cd1f15167324b89f87f2adbd63050e6f50f23cf4791e4294646ad33",
+    "storage/voxel_data_map.cpp": "90b05830e88517bd43e8abd460cf1f924b02f9b40ff394ee3e707e575ff1a277",
+    "storage/voxel_data_map.h": "bbdefac5202ef514d4c8493204948a5c35bde83aac57edfb706185106afae360"
+  },
+  "files": [
+    {
+      "path": "engine/geo7_collider_input.h",
+      "before": null,
+      "after": "ede1d0ccfee9e2bfa173765bcc471e1fc60331c889865b2f7193d22593bf003b",
+      "newline": "\n",
+      "hunks": [
+        {
+          "offset": 0,
+          "old": [],
+          "new": [
+            "#pragma once\n",
+            "#include \"../storage/geo7_collider_provenance.hpp\"\n",
+            "#include \"../storage/voxel_buffer.h\"\n",
+            "#include \"../util/math/vector3i.h\"\n",
+            "#include <memory>\n",
+            "#include <mutex>\n",
+            "\n",
+            "namespace zylann::voxel {\n",
+            "// Separate from the GEO7 storage journal: in-place edits and settings changes.\n",
+            "class Geo7ColliderEpochCounter {\n",
+            "    mutable std::mutex mutex;\n",
+            "    uint64_t sequence=1;\n",
+            "    unsigned int writers=0;\n",
+            "    void bump() { if (sequence==UINT64_MAX) sequence=0; else if (sequence!=0) ++sequence; }\n",
+            "public:\n",
+            "    struct State { uint64_t sequence; bool writing; };\n",
+            "    State state() const { std::lock_guard<std::mutex> guard(mutex); return {sequence,writers!=0}; }\n",
+            "    void invalidate() { std::lock_guard<std::mutex> guard(mutex); bump(); }\n",
+            "    void begin_write() { std::lock_guard<std::mutex> guard(mutex); ++writers; bump(); }\n",
+            "    void end_write() { std::lock_guard<std::mutex> guard(mutex); bump(); --writers; }\n",
+            "    class Mutation {\n",
+            "        Geo7ColliderEpochCounter &owner;\n",
+            "    public:\n",
+            "        explicit Mutation(Geo7ColliderEpochCounter &p):owner(p) {\n",
+            "            std::lock_guard<std::mutex> guard(owner.mutex); ++owner.writers; owner.bump();\n",
+            "        }\n",
+            "        ~Mutation() { std::lock_guard<std::mutex> guard(owner.mutex); owner.bump(); --owner.writers; }\n",
+            "        Mutation(const Mutation&)=delete;\n",
+            "    };\n",
+            "};\n",
+            "\n",
+            "struct Geo7ColliderInput {\n",
+            "    geo7::ColliderBuildReceipt receipt;\n",
+            "    Vector3i origin;\n",
+            "    unsigned int channels=0;\n",
+            "    std::shared_ptr<VoxelBuffer> voxels;\n",
+            "    // Conservative process-wide bound on retained immutable capture memory.\n",
+            "    inline static std::atomic<size_t> retained_bytes{0};\n",
+            "    static constexpr size_t limit_bytes=64u*1024u*1024u;\n",
+            "    size_t reserved=0;\n",
+            "    bool reserve(size_t bytes) {\n",
+            "        size_t n=retained_bytes.load();\n",
+            "        while (n<=limit_bytes && bytes<=limit_bytes-n) {\n",
+            "            if (retained_bytes.compare_exchange_weak(n,n+bytes)) { reserved=bytes; return true; }\n",
+            "        }\n",
+            "        return false;\n",
+            "    }\n",
+            "    ~Geo7ColliderInput() { voxels.reset(); if (reserved) retained_bytes.fetch_sub(reserved); }\n",
+            "};\n",
+            "inline geo7::ColliderBlockKey geo7_collider_key(Vector3i p) { return {p.x,p.y,p.z,0}; }\n",
+            "} // namespace zylann::voxel\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "engine/voxel_engine.h",
+      "before": "38f3c915b509af3c9292eabced9367eb9a4fd3f8fc411334d90a4a80379f98a3",
+      "after": "278591cf86b36fa1df9a03088598d24751df65adb3ff6ce36b9c2d46de253893",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 4,
+          "old": [],
+          "new": [
+            "#include \"geo7_collider_input.h\"\n"
+          ]
+        },
+        {
+          "offset": 50,
+          "old": [],
+          "new": [
+            "        uint64_t geo7_collider_request = 0;\n",
+            "        std::shared_ptr<Geo7ColliderInput> geo7_collider_input;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "meshers/mesh_block_task.cpp",
+      "before": "d31054c7c50b21d3404310ae25f5f57fa68898943574f298e20da7d0de29aa8b",
+      "after": "59186d009363ed6fe06a7b8ff11363ee3310e344000ed0a8510d231e02f4421d",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 452,
+          "old": [],
+          "new": [
+            "    const auto before_copy=geo7_collider_request!=0 ? data->geo7_collider_epoch() : geo7::ColliderEpoch{};\n",
+            "    bool complete=geo7_collider_request!=0 && lod_index==0 && collision_hint &&\n",
+            "        !block_generation_use_gpu && (blocks_count==27 || blocks_count==64) &&\n",
+            "        min_padding<=data->get_block_size() && max_padding<=data->get_block_size() &&\n",
+            "        geo7::same_collider_epoch(geo7_selection,before_copy);\n",
+            "    if (complete) for (unsigned int i=0;i<blocks_count;++i) if (!blocks[i]) complete=false;\n",
+            "\n"
+          ]
+        },
+        {
+          "offset": 465,
+          "old": [],
+          "new": [
+            "\n",
+            "\n",
+            "    // _voxels is the actual CPU input of mesher->build, not a new SDF sample.\n",
+            "    const auto after_copy=complete ? data->geo7_collider_epoch() : geo7::ColliderEpoch{};\n",
+            "    if (complete && geo7::same_collider_epoch(before_copy,after_copy)) {\n",
+            "        const Vector3i size=_voxels.get_size();\n",
+            "        const int edge=size.x-int(min_padding+max_padding);\n",
+            "        if ((edge==16 || edge==32) && size.x==size.y && size.y==size.z && size.x<=36) {\n",
+            "            _geo7_input=std::make_shared<Geo7ColliderInput>();\n",
+            "            if (!_geo7_input->reserve(size_t(size.x)*size_t(size.y)*size_t(size.z)*VoxelBuffer::MAX_CHANNELS*8u)) {\n",
+            "                _geo7_input.reset();\n",
+            "                return;\n",
+            "            }\n",
+            "            auto &r=_geo7_input->receipt;\n",
+            "            r.block=geo7_collider_key(mesh_block_position);\n",
+            "            r.request=geo7_collider_request;\n",
+            "            r.selection=geo7_selection; r.before_copy=before_copy; r.after_copy=after_copy;\n",
+            "            r.input_witness=geo7_collider_request; r.padded_input_complete=true;\n",
+            "            _geo7_input->channels=mesher->get_used_channels_mask();\n",
+            "            _geo7_input->origin=mesh_block_position*edge-Vector3iUtil::create(min_padding);\n",
+            "        }\n",
+            "    }\n"
+          ]
+        },
+        {
+          "offset": 601,
+          "old": [],
+          "new": [
+            "    if (_geo7_input) {\n",
+            "        if (geo7::same_collider_epoch(_geo7_input->receipt.after_copy,data->geo7_collider_epoch())) {\n",
+            "            // Preserve the exact padded input, including its channel depths.\n",
+            "            _geo7_input->voxels=std::make_shared<VoxelBuffer>(std::move(_voxels));\n",
+            "            // Output kind is resolved at the actual shape creation/removal branch.\n",
+            "        } else {\n",
+            "            _geo7_input.reset();\n",
+            "        }\n",
+            "    }\n"
+          ]
+        },
+        {
+          "offset": 635,
+          "old": [],
+          "new": [
+            "            o.geo7_collider_request=geo7_collider_request;\n",
+            "            o.geo7_collider_input=std::move(_geo7_input);\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "meshers/mesh_block_task.h",
+      "before": "764a935739853e754dd539f2c422ba5eeb494a73b6ca5afea2bb819f9c5d0541",
+      "after": "d377249fbd9cf434a1858d9b4e0dd84cdf55ea150361f22cf58ffd862166bbcf",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 5,
+          "old": [],
+          "new": [
+            "#include \"../engine/geo7_collider_input.h\"\n"
+          ]
+        },
+        {
+          "offset": 60,
+          "old": [],
+          "new": [
+            "    uint64_t geo7_collider_request = 0;\n",
+            "    geo7::ColliderEpoch geo7_selection{};\n"
+          ]
+        },
+        {
+          "offset": 96,
+          "old": [],
+          "new": [
+            "\tstd::shared_ptr<Geo7ColliderInput> _geo7_input;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "storage/geo7_collider_provenance.hpp",
+      "before": null,
+      "after": "4d8c97e0dffa25b2316d6341d5ab493ef4b870f083c2fbb5bd85ab936f0f1bd3",
+      "newline": "\n",
+      "hunks": [
+        {
+          "offset": 0,
+          "old": [],
+          "new": [
+            "#pragma once\n",
+            "#include \"geo7_availability_journal.hpp\"\n",
+            "#include <cstdint>\n",
+            "\n",
+            "namespace geo7 {\n",
+            "\n",
+            "// Core contract for transporting a mesh's provenance. The engine adapter\n",
+            "// must produce these values at the actual task/copy/install/physics paths;\n",
+            "// a data journal generation alone is never a collider receipt.\n",
+            "struct ColliderEpoch {\n",
+            " Journal<>::State storage{};\n",
+            " uint64_t edit_sequence=0, configuration_sequence=0;\n",
+            " bool edit_writing=false, configuration_writing=false;\n",
+            "};\n",
+            "inline bool same_collider_epoch(const ColliderEpoch &a,const ColliderEpoch &b) {\n",
+            " return Journal<>::usable(a.storage,b.storage) &&\n",
+            "  a.edit_sequence!=0 && a.edit_sequence==b.edit_sequence &&\n",
+            "  a.configuration_sequence!=0 && a.configuration_sequence==b.configuration_sequence &&\n",
+            "  !a.edit_writing && !b.edit_writing && !a.configuration_writing && !b.configuration_writing;\n",
+            "}\n",
+            "struct ColliderBlockKey {\n",
+            " int32_t x=0,y=0,z=0;\n",
+            " uint8_t lod=0;\n",
+            " bool operator==(const ColliderBlockKey &b) const {\n",
+            "  return x==b.x && y==b.y && z==b.z && lod==b.lod;\n",
+            " }\n",
+            "};\n",
+            "enum class ColliderOutput { Unknown, Shape, ExplicitEmpty };\n",
+            "enum class ColliderStage { Unobserved, Requested, Built, Deferred, Installed };\n",
+            "\n",
+            "struct ColliderBuildReceipt {\n",
+            " ColliderBlockKey block{};\n",
+            " uint64_t request=0;\n",
+            " ColliderEpoch selection{}, before_copy{}, after_copy{};\n",
+            " // Engine-owned immutable padded input witness. Its ID is not an SDF\n",
+            " // hash or a caller assertion: query must revalidate exact bytes.\n",
+            " uint64_t input_witness=0;\n",
+            " bool padded_input_complete=false;\n",
+            " ColliderOutput output=ColliderOutput::Unknown;\n",
+            "};\n",
+            "struct ColliderInstallReceipt {\n",
+            " ColliderBlockKey block{};\n",
+            " uint64_t request=0;\n",
+            " ColliderEpoch epoch{};\n",
+            " // Physics synchronization sequence observed at installation, not time.\n",
+            " uint64_t physics_sequence=0, world=0, body=0, shape=0, transform=0;\n",
+            " uint32_t layer=0;\n",
+            " bool active=false;\n",
+            " ColliderOutput output=ColliderOutput::Unknown;\n",
+            "};\n",
+            "struct ColliderPhysicsReceipt {\n",
+            " uint64_t sequence=0, world=0, body=0, shape=0, transform=0;\n",
+            " uint32_t layer=0;\n",
+            " bool active=false, observed=false;\n",
+            " ColliderOutput output=ColliderOutput::Unknown;\n",
+            "};\n",
+            "\n",
+            "// Per mesh block, including explicit empty results for which no visual\n",
+            "// block exists. Main-thread owner; async tasks return value receipts.\n",
+            "// It is intentionally not an engine lock, authority or contact solver.\n",
+            "class ColliderBlockWitness {\n",
+            " const ColliderBlockKey key_;\n",
+            " uint64_t request_=0;\n",
+            " ColliderEpoch epoch_{};\n",
+            " ColliderBuildReceipt build_{};\n",
+            " ColliderInstallReceipt install_{};\n",
+            " ColliderStage stage_=ColliderStage::Unobserved;\n",
+            "public:\n",
+            " explicit ColliderBlockWitness(ColliderBlockKey key):key_(key){}\n",
+            " ColliderStage stage() const {return stage_;}\n",
+            " uint64_t request() const {return request_;}\n",
+            " void invalidate(){\n",
+            "  stage_=ColliderStage::Unobserved;build_={};install_={};\n",
+            " }\n",
+            " // Start before selecting the actual padded block references. Any newer\n",
+            " // queued request invalidates prior installed evidence, not the collider.\n",
+            " bool begin(uint64_t request,const ColliderEpoch &epoch){\n",
+            "  if(!request||request<=request_)return false;\n",
+            "  invalidate();request_=request;\n",
+            "  if(key_.lod!=0||!same_collider_epoch(epoch,epoch))return false;\n",
+            "  epoch_=epoch;stage_=ColliderStage::Requested;return true;\n",
+            " }\n",
+            " // Result corresponds to the exact selection and stable copy of the input\n",
+            " // that was actually meshed. Never attach stamps to visual-only guesses.\n",
+            " bool built(const ColliderBuildReceipt &r,const ColliderEpoch &now){\n",
+            "  if(!(r.block==key_)||r.request!=request_||stage_!=ColliderStage::Requested)return false;\n",
+            "  if(!r.input_witness||!r.padded_input_complete||r.output==ColliderOutput::Unknown||\n",
+            "     !same_collider_epoch(epoch_,r.selection)||!same_collider_epoch(epoch_,r.before_copy)||\n",
+            "     !same_collider_epoch(epoch_,r.after_copy)||!same_collider_epoch(epoch_,now)){\n",
+            "   invalidate();return false;\n",
+            "  }\n",
+            "  build_=r;stage_=ColliderStage::Built;return true;\n",
+            " }\n",
+            " bool defer(uint64_t request,const ColliderEpoch &now){\n",
+            "  if(request!=request_||stage_!=ColliderStage::Built)return false;\n",
+            "  if(!same_collider_epoch(epoch_,now)){invalidate();return false;}\n",
+            "  stage_=ColliderStage::Deferred;return true;\n",
+            " }\n",
+            " // Record only after actual shape replacement or explicit empty removal.\n",
+            " // A deferred result, failed install, disabled body or absent mesh alone\n",
+            " // cannot be promoted. Physics sync/readback is a different gate.\n",
+            " bool installed(const ColliderInstallReceipt &r,const ColliderEpoch &now){\n",
+            "  if(!(r.block==key_)||r.request!=request_||\n",
+            "     (stage_!=ColliderStage::Built&&stage_!=ColliderStage::Deferred))return false;\n",
+            "  const bool shape_ids=r.output==ColliderOutput::Shape&&r.body!=0&&r.shape!=0;\n",
+            "  const bool empty_ids=r.output==ColliderOutput::ExplicitEmpty&&!r.body&&!r.shape;\n",
+            "  if(!same_collider_epoch(epoch_,r.epoch)||!same_collider_epoch(epoch_,now)||\n",
+            "     !r.world||!r.transform||!r.active||r.output!=build_.output||\n",
+            "     (!shape_ids&&!empty_ids)||(shape_ids&&!r.layer)){\n",
+            "   invalidate();return false;\n",
+            "  }\n",
+            "  install_=r;stage_=ColliderStage::Installed;return true;\n",
+            " }\n",
+            " // Engine must observe actual physics state at a later synchronization\n",
+            " // and compare the retained padded bytes against current authoritative\n",
+            " // input. Neither a frame count, RID existence nor generation equality\n",
+            " // alone satisfies this interface. No contact or hydraulic authority.\n",
+            " template<class ExactInput>\n",
+            " bool current(const ColliderEpoch &now,const ColliderPhysicsReceipt &p,ExactInput &&exact_input) const {\n",
+            "  if(stage_!=ColliderStage::Installed||!same_collider_epoch(epoch_,now)||\n",
+            "     !p.observed||!p.active||!p.sequence||p.sequence<=install_.physics_sequence||\n",
+            "     p.world!=install_.world||p.body!=install_.body||p.shape!=install_.shape||\n",
+            "     p.transform!=install_.transform||p.layer!=install_.layer||p.output!=install_.output)\n",
+            "   return false;\n",
+            "  return exact_input(key_,build_.input_witness,now);\n",
+            " }\n",
+            "};\n",
+            "\n",
+            "struct ColliderBlockBox { ColliderBlockKey lo{},hi{}; };\n",
+            "// Bounded coverage over the *entire* required mesh-block box. The engine\n",
+            "// adapter must compute this box from both the intended and actual swept\n",
+            "// sphere/recovery bounds and prove no active competing LOD. A missing block\n",
+            "// is not empty. The outer epoch is checked again after all block readbacks.\n",
+            "template<class ObserveBlock,class CurrentEpoch>\n",
+            "bool cover_lod0_box(const ColliderBlockBox &box,const ColliderEpoch &epoch,\n",
+            "                    bool exclusive_lod0,ObserveBlock &&observe,CurrentEpoch &&current){\n",
+            " if(!exclusive_lod0||box.lo.lod!=0||box.hi.lod!=0||\n",
+            "    !same_collider_epoch(epoch,current()))return false;\n",
+            " const int64_t nx=int64_t(box.hi.x)-box.lo.x+1;\n",
+            " const int64_t ny=int64_t(box.hi.y)-box.lo.y+1;\n",
+            " const int64_t nz=int64_t(box.hi.z)-box.lo.z+1;\n",
+            " // No unlimited mesh enumeration; 125 is the existing 5^3 motion-region\n",
+            " // bound, not an expansion of the hydraulic workspace.\n",
+            " if(nx<=0||ny<=0||nz<=0||nx>5||ny>5||nz>5||nx*ny*nz>125)return false;\n",
+            " for(int64_t z=box.lo.z;z<=box.hi.z;++z)\n",
+            "  for(int64_t x=box.lo.x;x<=box.hi.x;++x)\n",
+            "   for(int64_t y=box.lo.y;y<=box.hi.y;++y){\n",
+            "    if(!same_collider_epoch(epoch,current())||\n",
+            "       !observe(ColliderBlockKey{int32_t(x),int32_t(y),int32_t(z),0},epoch))\n",
+            "     return false;\n",
+            "   }\n",
+            " return same_collider_epoch(epoch,current());\n",
+            "}\n",
+            "} // namespace geo7\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "storage/voxel_data.cpp",
+      "before": "7ae0f7452ea8709a4b4503d9a113158df59bf405c0e645c3d4c1b32ec51a62f0",
+      "after": "b004b1a129dceb71ae1d5612890ab32db39fa49e0cc5f0c32c6e91582bca99d3",
+      "newline": "\n",
+      "hunks": [
+        {
+          "offset": 305,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 422,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 448,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 502,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 708,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 737,
+          "old": [],
+          "new": [
+            "    Geo7ColliderEpochCounter::Mutation geo7_edit_guard(geo7_collider_edits);\n"
+          ]
+        },
+        {
+          "offset": 1169,
+          "old": [],
+          "new": [
+            "// Read authoritative LOD0 bytes under the same spatial/map lock order\n",
+            "// as mesh selection. No generator fallback or availability-by-pointer.\n",
+            "bool VoxelData::geo7_compare_mesh_input(const Geo7ColliderInput &input) const {\n",
+            "    if (!input.voxels || input.channels == 0) return false;\n",
+            "    const auto before = geo7_collider_epoch();\n",
+            "    if (!geo7::same_collider_epoch(before, input.receipt.after_copy)) return false;\n",
+            "    const Lod &lod = _lods[0];\n",
+            "    const VoxelBuffer &snapshot = *input.voxels;\n",
+            "    const Vector3i size = snapshot.get_size();\n",
+            "    const Box3i area(input.origin, size);\n",
+            "    const Box3i blocks = area.downscaled(lod.map.get_block_size());\n",
+            "    {\n",
+            "        SpatialLock3D::Read srlock(lod.spatial_lock, blocks);\n",
+            "        RWLockRead rlock(lod.map_lock);\n",
+            "        const auto channels = VoxelBuffer::mask_to_channels_list(static_cast<uint8_t>(input.channels));\n",
+            "        for (int z=0; z<size.z; ++z) for (int x=0; x<size.x; ++x) for (int y=0; y<size.y; ++y) {\n",
+            "            const Vector3i q(x,y,z);\n",
+            "            const Vector3i pos = input.origin + q;\n",
+            "            const VoxelDataBlock *b = lod.map.get_block(lod.map.voxel_to_block(pos));\n",
+            "            if (b==nullptr || !b->has_voxels()) return false;\n",
+            "            const VoxelBuffer &live = *b->get_voxels_shared();\n",
+            "            for (const uint8_t ch : channels) {\n",
+            "                if (live.get_channel_depth(ch)!=snapshot.get_channel_depth(ch) ||\n",
+            "                    live.get_voxel(lod.map.to_local(pos), ch)!=snapshot.get_voxel(q,ch)) return false;\n",
+            "            }\n",
+            "        }\n",
+            "    }\n",
+            "    return geo7::same_collider_epoch(before, geo7_collider_epoch());\n",
+            "}\n",
+            "\n"
+          ]
+        },
+        {
+          "offset": 1175,
+          "old": [],
+          "new": [
+            "    grid.geo7_attach_edit_counter(lod_index==0 ? &geo7_collider_edits : nullptr);\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "storage/voxel_data.h",
+      "before": "9071ea30a4f26d92f6cf1a48f01e7e91bee1d3f561e0c7a8e89655fcc8634633",
+      "after": "15846785a51907e9effa8dc84005b76bbc7216559ff87c0d104d378b84072ce9",
+      "newline": "\n",
+      "hunks": [
+        {
+          "offset": 10,
+          "old": [],
+          "new": [
+            "#include \"../engine/geo7_collider_input.h\"\n"
+          ]
+        },
+        {
+          "offset": 27,
+          "old": [],
+          "new": [
+            "    mutable Geo7ColliderEpochCounter geo7_collider_edits;\n",
+            "    Geo7ColliderEpochCounter geo7_collider_config;\n",
+            "    geo7::ColliderEpoch geo7_collider_epoch() const {\n",
+            "        const auto e=geo7_collider_edits.state();\n",
+            "        const auto c=geo7_collider_config.state();\n",
+            "        return { _geo_journal.state(), e.sequence, c.sequence, e.writing, c.writing };\n",
+            "    }\n",
+            "    bool geo7_compare_mesh_input(const Geo7ColliderInput &input) const;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "storage/voxel_data_grid.h",
+      "before": "c605d835bdc7e909a589e705a3e839c72c3df28c7b608a206ecab4e86e2081d3",
+      "after": "2890a1120a1db21ae7f432c7908e9930069a95939c3204aea3dd508815faedac",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 7,
+          "old": [],
+          "new": [
+            "#include \"../engine/geo7_collider_input.h\"\n"
+          ]
+        },
+        {
+          "offset": 15,
+          "old": [],
+          "new": [
+            "    void geo7_attach_edit_counter(Geo7ColliderEpochCounter *counter) { _geo7_edits=counter; }\n"
+          ]
+        },
+        {
+          "offset": 107,
+          "old": [],
+          "new": [
+            "\t\tif (_geo7_edits) _geo7_edits->begin_write();\n"
+          ]
+        },
+        {
+          "offset": 115,
+          "old": [],
+          "new": [
+            "\t\tif (_geo7_edits) _geo7_edits->end_write();\n"
+          ]
+        },
+        {
+          "offset": 194,
+          "old": [],
+          "new": [
+            "\t\t_geo7_edits = nullptr;\n"
+          ]
+        },
+        {
+          "offset": 301,
+          "old": [],
+          "new": [
+            "\tGeo7ColliderEpochCounter *_geo7_edits = nullptr;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "terrain/variable_lod/voxel_lod_terrain.cpp",
+      "before": "87e6175445e359f9a5d11fad71365a4807d132dac0f64e9eb276cc70ab10aa02",
+      "after": "992d540d365b0426d899115eecf80fa9863cce32df1a8175c70701e81b7aa12b",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 25,
+          "old": [],
+          "new": [
+            "#include \"../../util/godot/core/callable_mp.h\"\n"
+          ]
+        },
+        {
+          "offset": 324,
+          "old": [],
+          "new": [
+            "    if (get_generator().is_valid() && get_generator()->is_connected(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed)))\n",
+            "        get_generator()->disconnect(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed));\n"
+          ]
+        },
+        {
+          "offset": 325,
+          "old": [],
+          "new": [
+            "    if (p_generator.is_valid()) p_generator->connect(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed));\n"
+          ]
+        },
+        {
+          "offset": 373,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 379,
+          "old": [],
+          "new": [
+            "    if (_mesher.is_valid() && _mesher->is_connected(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed)))\n",
+            "        _mesher->disconnect(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed));\n"
+          ]
+        },
+        {
+          "offset": 380,
+          "old": [],
+          "new": [
+            "    if (_mesher.is_valid()) _mesher->connect(\"changed\",callable_mp(this,&VoxelLodTerrain::geo7_resource_changed));\n"
+          ]
+        },
+        {
+          "offset": 398,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 881,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 949,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 957,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 966,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 982,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 998,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 1086,
+          "old": [],
+          "new": [
+            "            geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 1104,
+          "old": [],
+          "new": [
+            "            geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 1135,
+          "old": [],
+          "new": [
+            "            geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 1377,
+          "old": [],
+          "new": [
+            "            if (lod_index==0) geo7_forget_collider(bpos);\n"
+          ]
+        },
+        {
+          "offset": 1386,
+          "old": [],
+          "new": [
+            "            if (lod_index==0) geo7_forget_collider(bpos);\n"
+          ]
+        },
+        {
+          "offset": 1428,
+          "old": [],
+          "new": [
+            "            if (lod_index==0) geo7_forget_collider(bpos);\n"
+          ]
+        },
+        {
+          "offset": 1439,
+          "old": [],
+          "new": [
+            "\t\t\tif (lod_index==0) geo7_forget_collider(bpos);\n"
+          ]
+        },
+        {
+          "offset": 1849,
+          "old": [],
+          "new": [
+            "\t\t\tif (ob.lod==0) geo7_forget_collider(ob.position);\n"
+          ]
+        },
+        {
+          "offset": 1900,
+          "old": [],
+          "new": [
+            "    if (ob.lod==0) {\n",
+            "        auto it=_geo7_colliders.find(ob.position);\n",
+            "        if (it!=_geo7_colliders.end() && it->second->witness.request()!=ob.geo7_collider_request)\n",
+            "            geo7_forget_collider(ob.position);\n",
+            "    }\n"
+          ]
+        },
+        {
+          "offset": 1936,
+          "old": [],
+          "new": [
+            "        const bool geo7_empty=ob.lod==0 && collision_expected && collision_active && get_generate_collisions();\n",
+            "        if (geo7_empty && ob.geo7_collider_input) {\n",
+            "            geo7_accept_collider_mesh(ob,true);\n",
+            "            if (block!=nullptr) block->drop_collision();\n",
+            "        }\n"
+          ]
+        },
+        {
+          "offset": 1947,
+          "old": [],
+          "new": [
+            "        if (geo7_empty && ob.geo7_collider_input)\n",
+            "            geo7_mark_collider_installed(ob.position,nullptr,true);\n"
+          ]
+        },
+        {
+          "offset": 2100,
+          "old": [],
+          "new": [
+            "        if (ob.lod==0 && ob.geo7_collider_input && collision_active) geo7_accept_collider_mesh(ob,false);\n"
+          ]
+        },
+        {
+          "offset": 2115,
+          "old": [],
+          "new": [
+            "            if (ob.lod==0) {\n",
+            "                auto it=_geo7_colliders.find(ob.position);\n",
+            "                if (it!=_geo7_colliders.end() && it->second->witness.defer(ob.geo7_collider_request,_data->geo7_collider_epoch()))\n",
+            "                    it->second->deferred=true;\n",
+            "            }\n"
+          ]
+        },
+        {
+          "offset": 2122,
+          "old": [],
+          "new": [
+            "    if (ob.lod==0 && ob.geo7_collider_input && has_collision && collision_expected && collision_active &&\n",
+            "        block->deferred_collider_data==nullptr)\n",
+            "        geo7_mark_collider_installed(ob.position,block,false);\n"
+          ]
+        },
+        {
+          "offset": 2360,
+          "old": [],
+          "new": [
+            "\t\t\t\tblock->set_parent_transform(get_global_transform());\n",
+            "                if (lod_index==0) {\n",
+            "                    auto it=_geo7_colliders.find(block_pos);\n",
+            "                    if (it!=_geo7_colliders.end() && it->second->deferred)\n",
+            "                        geo7_mark_collider_installed(block_pos,block,false);\n",
+            "                }\n"
+          ]
+        },
+        {
+          "offset": 2701,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 2726,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 2845,
+          "old": [],
+          "new": [
+            "    geo7_config_changed();\n"
+          ]
+        },
+        {
+          "offset": 3790,
+          "old": [],
+          "new": [
+            "void VoxelLodTerrain::geo7_forget_collider(Vector3i p) {\n",
+            "    _geo7_colliders.erase(p);\n",
+            "}\n",
+            "void VoxelLodTerrain::geo7_release_colliders() {\n",
+            "    _geo7_colliders.clear();\n",
+            "}\n",
+            "void VoxelLodTerrain::geo7_resource_changed() {\n",
+            "    if (_data) _data->geo7_collider_config.invalidate();\n",
+            "}\n",
+            "void VoxelLodTerrain::geo7_config_changed() {\n",
+            "    if (_data) _data->geo7_collider_config.invalidate();\n",
+            "    geo7_release_colliders();\n",
+            "}\n",
+            "Dictionary VoxelLodTerrain::geo7_request_collider(Vector3i p) {\n",
+            "    Dictionary r; r[\"authorized\"]=false; r[\"certified\"]=false; r[\"status\"]=\"UNKNOWN\";\n",
+            "    // Only one bounded diagnostic set; no autonomous remesh or streaming request.\n",
+            "    if (!is_inside_tree() || !get_generate_collisions() || get_collision_layer()==0 || get_collision_lod_count()!=1 ||\n",
+            "        _mesher.is_null() || _update_data->settings.generator_use_gpu ||\n",
+            "        !_update_data->task_is_complete || _geo7_colliders.size()>=125 ||\n",
+            "        _geo7_next_collider_request>=uint64_t(INT64_MAX)) return r;\n",
+            "    const auto epoch=_data->geo7_collider_epoch();\n",
+            "    if (!geo7::same_collider_epoch(epoch,epoch)) return r;\n",
+            "    auto &lod=_update_data->state.lods[0];\n",
+            "    auto it=lod.mesh_map_state.map.find(p);\n",
+            "    if (it==lod.mesh_map_state.map.end() || !it->second.collision_active ||\n",
+            "        it->second.collision_viewers.get()==0 ||\n",
+            "        it->second.state!=VoxelLodTerrainUpdateData::MESH_UP_TO_DATE ||\n",
+            "        _queued_main_thread_mesh_updates[0].find(p)!=_queued_main_thread_mesh_updates[0].end()) return r;\n",
+            "    auto *block=_mesh_maps_per_lod[0].get_block(p);\n",
+            "    if (block!=nullptr && block->deferred_collider_data!=nullptr) return r;\n",
+            "    // State is not used by the worker while task_is_complete is true; main\n",
+            "    // thread schedules through the existing update queue.\n",
+            "    const uint64_t req=++_geo7_next_collider_request;\n",
+            "    auto record=std::make_shared<Geo7ColliderRecord>(p);\n",
+            "    if (!record->witness.begin(req,epoch)) return r;\n",
+            "    _geo7_colliders[p]=record;\n",
+            "    it->second.geo7_pending_request.store(req);\n",
+            "    it->second.geo7_latest_request.store(req);\n",
+            "    VoxelLodTerrainUpdateTask::schedule_mesh_update(it->second,p,lod.mesh_blocks_pending_update,\n",
+            "        it->second.mesh_viewers.get()>0);\n",
+            "    r[\"status\"]=\"REQUESTED\"; r[\"request\"]=int64_t(req);\n",
+            "    return r;\n",
+            "}\n",
+            "void VoxelLodTerrain::geo7_accept_collider_mesh(VoxelEngine::BlockMeshOutput &ob,bool empty) {\n",
+            "    auto it=_geo7_colliders.find(ob.position);\n",
+            "    if (it==_geo7_colliders.end()) return;\n",
+            "    auto &record=*it->second;\n",
+            "    auto input=ob.geo7_collider_input;\n",
+            "    if (!input || !input->voxels || !input->channels) { geo7_forget_collider(ob.position); return; }\n",
+            "    input->receipt.output=empty?geo7::ColliderOutput::ExplicitEmpty:geo7::ColliderOutput::Shape;\n",
+            "    if (!record.witness.built(input->receipt,_data->geo7_collider_epoch())) {\n",
+            "        geo7_forget_collider(ob.position); return;\n",
+            "    }\n",
+            "    record.input=std::move(input);\n",
+            "}\n",
+            "void VoxelLodTerrain::geo7_mark_collider_installed(Vector3i p,VoxelMeshBlockVLT *block,bool empty) {\n",
+            "    auto it=_geo7_colliders.find(p);\n",
+            "    if (it==_geo7_colliders.end()) return;\n",
+            "    auto &record=*it->second;\n",
+            "    const auto epoch=_data->geo7_collider_epoch();\n",
+            "    if (!record.input || get_world_3d().is_null() ||\n",
+            "        (!empty && (block==nullptr || !block->has_collision_shape() || !block->is_collision_enabled()))) {\n",
+            "        geo7_forget_collider(p); return;\n",
+            "    }\n",
+            "    record.transform=get_global_transform();\n",
+            "    record.space=get_world_3d()->get_space();\n",
+            "    record.installed_frame=Engine::get_singleton()->get_physics_frames();\n",
+            "    geo7::ColliderInstallReceipt install;\n",
+            "    install.block=geo7_collider_key(p); install.request=record.witness.request(); install.epoch=epoch;\n",
+            "    install.physics_sequence=record.installed_frame;\n",
+            "    install.world=record.space.get_id();\n",
+            "    // The exact transform is also retained and compared, not a transform hash.\n",
+            "    install.transform=install.request; install.layer=get_collision_layer(); install.active=true;\n",
+            "    install.output=empty?geo7::ColliderOutput::ExplicitEmpty:geo7::ColliderOutput::Shape;\n",
+            "    if (!empty) { install.body=block->geo7_body_rid().get_id(); install.shape=block->geo7_shape_rid().get_id(); }\n",
+            "    if (!record.witness.installed(install,epoch)) geo7_forget_collider(p);\n",
+            "}\n",
+            "Dictionary VoxelLodTerrain::geo7_observe_collider(Vector3i p,int64_t req) {\n",
+            "    Dictionary r; r[\"authorized\"]=false; r[\"certified\"]=false; r[\"status\"]=\"UNKNOWN\";\n",
+            "    auto it=_geo7_colliders.find(p);\n",
+            "    if (it==_geo7_colliders.end() || req<=0 || it->second->witness.request()!=uint64_t(req)) return r;\n",
+            "    auto &record=*it->second;\n",
+            "    r[\"request\"]=req;\n",
+            "    r[\"stage\"]=int(record.witness.stage());\n",
+            "    r[\"status\"]=\"PENDING\";\n",
+            "    if (record.input && !geo7::same_collider_epoch(record.input->receipt.after_copy,_data->geo7_collider_epoch())) {\n",
+            "        r[\"status\"]=\"STALE\"; return r;\n",
+            "    }\n",
+            "    if (record.witness.stage()!=geo7::ColliderStage::Installed) return r;\n",
+            "    if (!_update_data->task_is_complete || !Engine::get_singleton()->is_in_physics_frame() ||\n",
+            "        VoxelEngine::get_singleton().get_stats().main_thread_tasks!=0) return r;\n",
+            "    r[\"status\"]=\"STALE\";\n",
+            "    if (!get_generate_collisions() || get_collision_lod_count()!=1 || get_world_3d().is_null() || get_world_3d()->get_space()!=record.space ||\n",
+            "        get_global_transform()!=record.transform || !record.input) return r;\n",
+            "    auto &lod=_update_data->state.lods[0];\n",
+            "    auto state=lod.mesh_map_state.map.find(p);\n",
+            "    if (state==lod.mesh_map_state.map.end() || state->second.geo7_latest_request.load()!=uint64_t(req) ||\n",
+            "        !state->second.collision_active || !state->second.collision_loaded ||\n",
+            "        state->second.collision_viewers.get()==0 ||\n",
+            "        state->second.state!=VoxelLodTerrainUpdateData::MESH_UP_TO_DATE) return r;\n",
+            "    // Reject overlapping actual higher-LOD bodies even if the streaming\n",
+            "    // flags describe them as inactive. Pending removals were excluded above.\n",
+            "    for (int i=1;i<get_lod_count();++i) {\n",
+            "        // Include coarse neighbors touching the LOD0 block boundary.\n",
+            "        const Vector3i lo=(p-Vector3i(1,1,1))>>i;\n",
+            "        const Vector3i hi=(p+Vector3i(1,1,1))>>i;\n",
+            "        for (int z=lo.z;z<=hi.z;++z) for (int x=lo.x;x<=hi.x;++x) for (int y=lo.y;y<=hi.y;++y) {\n",
+            "            auto *other=_mesh_maps_per_lod[i].get_block(Vector3i(x,y,z));\n",
+            "            if (other && other->is_collision_enabled() && other->has_collision_shape()) return r;\n",
+            "        }\n",
+            "    }\n",
+            "    const auto epoch=_data->geo7_collider_epoch();\n",
+            "    const uint64_t frame=Engine::get_singleton()->get_physics_frames();\n",
+            "    if (frame<=record.installed_frame) { r[\"status\"]=\"PENDING\"; return r; }\n",
+            "    geo7::ColliderPhysicsReceipt physics;\n",
+            "    physics.sequence=frame; physics.world=record.space.get_id();\n",
+            "    physics.transform=uint64_t(req); physics.layer=get_collision_layer(); physics.active=true;\n",
+            "    physics.output=record.input->receipt.output;\n",
+            "    auto *block=_mesh_maps_per_lod[0].get_block(p);\n",
+            "    RID body,shape;\n",
+            "    if (physics.output==geo7::ColliderOutput::Shape) {\n",
+            "        if (!block || block->deferred_collider_data!=nullptr ||\n",
+            "            !block->geo7_readback(record.space,record.transform,get_collision_layer(),get_collision_mask(),body,shape))\n",
+            "            return r;\n",
+            "        physics.body=body.get_id(); physics.shape=shape.get_id();\n",
+            "    } else if (physics.output==geo7::ColliderOutput::ExplicitEmpty) {\n",
+            "        if (block!=nullptr) return r;\n",
+            "    } else return r;\n",
+            "    physics.observed=true;\n",
+            "    if (!record.witness.current(epoch,physics,[&](const geo7::ColliderBlockKey &,uint64_t id,const geo7::ColliderEpoch &) {\n",
+            "        return id==record.input->receipt.input_witness && _data->geo7_compare_mesh_input(*record.input);\n",
+            "    }) || !geo7::same_collider_epoch(epoch,_data->geo7_collider_epoch())) return r;\n",
+            "    r[\"status\"]=\"CURRENT\"; r[\"generation\"]=int64_t(epoch.storage.generation);\n",
+            "    r[\"body\"]=body; r[\"shape\"]=shape;\n",
+            "    r[\"kind\"]=physics.output==geo7::ColliderOutput::Shape?\"SHAPE\":\"EXPLICIT_EMPTY\";\n",
+            "    r[\"physics_frame\"]=int64_t(frame);\n",
+            "    r[\"installed_frame\"]=int64_t(record.installed_frame);\n",
+            "    r[\"deferred\"]=record.deferred;\n",
+            "    return r;\n",
+            "}\n",
+            "\n",
+            "Dictionary VoxelLodTerrain::geo7_observe_collider_box(Vector3i lo,Vector3i hi) {\n",
+            "    Dictionary r; r[\"status\"]=\"UNKNOWN\"; r[\"authorized\"]=false; r[\"certified\"]=false;\n",
+            "    const auto epoch=_data->geo7_collider_epoch();\n",
+            "    Array bodies;\n",
+            "    unsigned int count=0;\n",
+            "    // Exclusive LOD0 is checked independently by the real per-block readback\n",
+            "    // (including actual neighboring coarse bodies), not by a caller flag.\n",
+            "    const bool current=geo7::cover_lod0_box({geo7_collider_key(lo),geo7_collider_key(hi)},epoch,true,\n",
+            "        [&](geo7::ColliderBlockKey key,const geo7::ColliderEpoch &) {\n",
+            "            const Vector3i p(key.x,key.y,key.z);\n",
+            "            auto it=_geo7_colliders.find(p);\n",
+            "            if (it==_geo7_colliders.end()) return false;\n",
+            "            const Dictionary one=geo7_observe_collider(p,int64_t(it->second->witness.request()));\n",
+            "            if (one[\"status\"]!=String(\"CURRENT\")) return false;\n",
+            "            bodies.push_back(one[\"body\"]);\n",
+            "            ++count; return true;\n",
+            "        },[&](){return _data->geo7_collider_epoch();});\n",
+            "    if (current) {\n",
+            "        r[\"status\"]=\"CURRENT\"; r[\"generation\"]=int64_t(epoch.storage.generation);\n",
+            "        r[\"blocks\"]=count; r[\"bodies\"]=bodies;\n",
+            "    }\n",
+            "    return r;\n",
+            "}\n",
+            "Dictionary VoxelLodTerrain::geo7_collider_diagnostics() const {\n",
+            "    Dictionary r;\n",
+            "    r[\"records\"]=int64_t(_geo7_colliders.size());\n",
+            "    r[\"retained_bytes\"]=int64_t(Geo7ColliderInput::retained_bytes.load());\n",
+            "    return r;\n",
+            "}\n",
+            "\n"
+          ]
+        },
+        {
+          "offset": 3937,
+          "old": [],
+          "new": [
+            "    ClassDB::bind_method(D_METHOD(\"geo7_request_collider\",\"mesh_block\"), &Self::geo7_request_collider);\n",
+            "    ClassDB::bind_method(D_METHOD(\"geo7_observe_collider\",\"mesh_block\",\"request\"), &Self::geo7_observe_collider);\n",
+            "    ClassDB::bind_method(D_METHOD(\"geo7_release_colliders\"), &Self::geo7_release_colliders);\n",
+            "    ClassDB::bind_method(D_METHOD(\"geo7_observe_collider_box\",\"lo\",\"hi\"), &Self::geo7_observe_collider_box);\n",
+            "    ClassDB::bind_method(D_METHOD(\"geo7_collider_diagnostics\"), &Self::geo7_collider_diagnostics);\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "terrain/variable_lod/voxel_lod_terrain.h",
+      "before": "fa861628bcc1f2549a9ee7746d18e3b2c7209abeced7031cf7ab5eae3d888b89",
+      "after": "57fee147c34d3e641ca976eff79bf28371c0603065188c268682c4e0808f1739",
+      "newline": "\n",
+      "hunks": [
+        {
+          "offset": 90,
+          "old": [],
+          "new": [
+            "    // Explicit diagnostic producer. No default activation or hydraulic authority.\n",
+            "    Dictionary geo7_request_collider(Vector3i mesh_block);\n",
+            "    Dictionary geo7_observe_collider(Vector3i mesh_block, int64_t request);\n",
+            "    void geo7_release_colliders();\n",
+            "    Dictionary geo7_observe_collider_box(Vector3i lo,Vector3i hi);\n",
+            "    Dictionary geo7_collider_diagnostics() const;\n"
+          ]
+        },
+        {
+          "offset": 411,
+          "old": [],
+          "new": [
+            "    struct Geo7ColliderRecord {\n",
+            "        explicit Geo7ColliderRecord(Vector3i p): witness(geo7_collider_key(p)) {}\n",
+            "        geo7::ColliderBlockWitness witness;\n",
+            "        std::shared_ptr<Geo7ColliderInput> input;\n",
+            "        Transform3D transform;\n",
+            "        RID space;\n",
+            "        uint64_t installed_frame=0;\n",
+            "        bool deferred=false;\n",
+            "    };\n",
+            "    StdUnorderedMap<Vector3i,std::shared_ptr<Geo7ColliderRecord>> _geo7_colliders;\n",
+            "    uint64_t _geo7_next_collider_request=0;\n",
+            "    void geo7_config_changed();\n",
+            "    void geo7_resource_changed();\n",
+            "    void geo7_forget_collider(Vector3i p);\n",
+            "    void geo7_accept_collider_mesh(VoxelEngine::BlockMeshOutput &ob, bool empty);\n",
+            "    void geo7_mark_collider_installed(Vector3i p, VoxelMeshBlockVLT *block, bool empty);\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "terrain/variable_lod/voxel_lod_terrain_update_data.h",
+      "before": "178cc53aa8222e33caa273b1df583ce8d4057fa061c3c7493b68f3e6743a122f",
+      "after": "6aa6bb161d5b24abcf17745bf136e094f772ba1ed1fca9d595452a890b9bfa4f",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 134,
+          "old": [],
+          "new": [
+            "        // Written at explicit diagnostic admission, consumed at actual dispatch.\n",
+            "        std::atomic<uint64_t> geo7_pending_request{0};\n",
+            "        std::atomic<uint64_t> geo7_latest_request{0};\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "terrain/variable_lod/voxel_lod_terrain_update_task.cpp",
+      "before": "06bc4affa34852101299aa9cd1f706a43f5362656f00ee7ed86a5b1ff5d28e2b",
+      "after": "fd16eaeb2e7355844e9a1084a709896c7579c985c4317c259a25712abdd948ad",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 368,
+          "old": [],
+          "new": [
+            "            if (lod_index==0) {\n",
+            "                task->geo7_collider_request=mesh_block.geo7_pending_request.exchange(0);\n",
+            "                mesh_block.geo7_latest_request.store(task->geo7_collider_request);\n",
+            "                if (task->geo7_collider_request!=0) task->geo7_selection=data.geo7_collider_epoch();\n",
+            "            }\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "terrain/voxel_mesh_block.h",
+      "before": "453a1db024c6da09fd214823915f5e8d644c5fad4fd1777fc4f4367d96186a9f",
+      "after": "a53113df1c50d6994b1145efe29de410baaa1df5578fcf10ccf63fe8aa73926b",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 77,
+          "old": [],
+          "new": [
+            "    RID geo7_body_rid() const { return _static_body.geo7_body_rid(); }\n",
+            "    RID geo7_shape_rid() const { return _static_body.geo7_shape_rid(); }\n",
+            "    bool geo7_readback(RID space, const Transform3D &parent, uint32_t layer, uint32_t mask,\n",
+            "            RID &body, RID &shape) const {\n",
+            "        if (!_collision_enabled) return false;\n",
+            "        return _static_body.geo7_readback(space,parent*Transform3D(Basis(),_position_in_voxels),\n",
+            "                layer,mask,body,shape);\n",
+            "    }\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "util/godot/direct_static_body.cpp",
+      "before": "bf8ab89d6d9c29678444e5acc62268dc1c10a0582a0eb65d4c30578cf05b85e1",
+      "after": "1a6db6af71ead31be76f8802a76f4fa1bf30f00ce23c88a266d556cbac60d890",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 30,
+          "old": [],
+          "new": [
+            "\t\t_geo7_enabled = false;\n"
+          ]
+        },
+        {
+          "offset": 58,
+          "old": [],
+          "new": [
+            "\t_geo7_enabled = true;\n"
+          ]
+        },
+        {
+          "offset": 94,
+          "old": [],
+          "new": [
+            "\t_geo7_enabled = enabled;\n"
+          ]
+        },
+        {
+          "offset": 116,
+          "old": [],
+          "new": [
+            "}\n",
+            "\n",
+            "bool DirectStaticBody::geo7_readback(RID space, const Transform3D &transform, uint32_t layer,\n",
+            "        uint32_t mask, RID &body, RID &shape) const {\n",
+            "    if (!_body.is_valid() || !_geo7_enabled || _shape.is_null() || !space.is_valid()) return false;\n",
+            "    PhysicsServer3D &ps=*PhysicsServer3D::get_singleton();\n",
+            "    // Godot exposes no shape-disabled getter; this wrapper owns all enable\n",
+            "    // calls. Verify the actual server identities and synchronization as well.\n",
+            "    if (ps.body_get_space(_body)!=space ||\n",
+            "        ps.body_get_mode(_body)!=PhysicsServer3DEnums::BODY_MODE_STATIC ||\n",
+            "        ps.body_get_shape_count(_body)!=1 || ps.body_get_shape(_body,0)!=_shape->get_rid() ||\n",
+            "        ps.body_get_shape_transform(_body,0)!=Transform3D() ||\n",
+            "        ps.body_get_collision_layer(_body)!=layer || ps.body_get_collision_mask(_body)!=mask ||\n",
+            "        ps.body_get_direct_state(_body)==nullptr) return false;\n",
+            "    const Transform3D actual=ps.body_get_state(_body,PhysicsServer3DEnums::BODY_STATE_TRANSFORM);\n",
+            "    if (actual!=transform) return false;\n",
+            "    body=_body; shape=_shape->get_rid();\n",
+            "    return true;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "util/godot/direct_static_body.h",
+      "before": "93b29704b4e5d2880b3daf5514f124a0310901a1c95971a67aaf4a2254c3c229",
+      "after": "6bb2245c95fa3ba66b7b0cec823622dc4d9372796e031dffbd4c6935d548ad94",
+      "newline": "\r\n",
+      "hunks": [
+        {
+          "offset": 21,
+          "old": [],
+          "new": [
+            "    RID geo7_body_rid() const { return _body; }\n",
+            "    RID geo7_shape_rid() const { return _shape.is_valid() ? _shape->get_rid() : RID(); }\n",
+            "    bool geo7_readback(RID space, const Transform3D &transform, uint32_t layer,\n",
+            "        uint32_t mask, RID &body, RID &shape) const;\n"
+          ]
+        },
+        {
+          "offset": 35,
+          "old": [],
+          "new": [
+            "\tbool _geo7_enabled = false;\n"
+          ]
+        }
+      ]
+    }
+  ]
+}
