@@ -194,3 +194,19 @@ Status unchanged: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, accepta
 - Remaining: `go` (graph-only water) still grows (rev7 106 k L, rev37 115 k L at ~220-270 s) and credit_ok stays ~43 % of credit_req.
   Cause: managed basins no longer receive parcels, which are what trigger the RPL certificate extension (G20 / r14 strict extension), so the RPL
   capacity of a receiver never grows while the graph keeps delivering. This is the R3 proper work item (receiver extension / recertification).
+
+### R3 pit extension results (run 51224944862, commit "scout R3")
+
+Status unchanged: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, acceptance `NOT_ISSUED`; rev37 `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` is the known gate, not relaxed.
+
+- `scout_pit.hpp` (bounded priority flood on the SDF; unknown/budget => INCONCLUSIVE) passes its synthetic tests (ASan/UBSan, GCC, MSVC).
+  Cost on the runner: ~0.1 s per certification, 0.83 s (rev7) / 1.6 s (rev37) in total over ~280 s of simulation.
+- Ledgers exact, lost 0, mismatch 0 (rev7) in all samples. Several certifications are INCONCLUSIVE (`unknown_sdf`, probe revision not covering the area yet) and retried after 20 s.
+- Finding: the RPL certified top is already the physical sill, so volume above it is exterior terrain. The certifier reports spill levels
+  0.19..0.91 m with 60 k..1.26 M L of "extra" volume (20 k cells): a basin at its sill next to flat ground floods an area of ~10^3 m2.
+  The extension therefore absorbs `excess` into a much larger curve but does not make the water exist anywhere in-game:
+  `go` (graph-only water) still reaches ~200 k L (rev7) / ~255 k L (rev37) and credit_ok stays ~30 % of credit_req.
+- Conclusion: the remaining gap is not the transfer physics but the representation. Graph-only water has no in-game body; the RPL reservoir
+  (and its mesh) only holds what its own certificate covers. Two decisions are needed from a human: (1) the intended discharge of the lake mouths
+  (physical orifice gives ~1240 L/s, the old RPL emitted ~100 L/s); (2) whether certified extensions should be published back into the RPL core
+  (`revise_capacity`) so that the reservoir mesh grows, which can only be judged in the visual test.
