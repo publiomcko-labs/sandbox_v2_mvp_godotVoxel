@@ -1,3 +1,29 @@
+# CURRENT — DOM8C swept-route focal recovery (2026-12-23)
+
+## Owner result at `8f5ee4ddccdb5019a49507c8e41f010fba11378b`
+
+Evidence: `worlds/scout_certifications/dom8c_swept_route_20261223_093305_330`. Engine reuse authenticated (prior 15/15), swept Core 1/1 PASS, Native incremental build PASS. Real matrix **FAIL**, 13/14 gates passed. Actual raw route terminated UNKNOWN after 245 observed steps: clear 60, contact 101, unresolved recovery 149, support candidates 101, first unresolved step 61, prefix 61 points, requests 2, peak box 2, waits 4, Native charged ops 5212. COLLIDER_ALL_STEPS, STRICT_FREE_PREFIX, CONTACT_NOT_CLEAR, NO_AUTHORITY and FINAL_DRAIN PASS; ACTUAL_REST FAIL. Clean close revision 0, command 0, completed tick 73, checkpoint 1, backlog/queued events 0. Owner console only; raw artifact receipts not downloaded independently. No certification, no publication, no DOM8C closure.
+
+## Focal recovery candidate
+
+The previous result did not record the branch of UNKNOWN; the exact cause at step 245 is not established. Two concrete enclosure defects identified and corrected, independently of whether either caused that particular failure:
+
+- Actual Godot `ed1daf0bf` PhysicsBody3D::move_and_collide can project raw travel onto original motion even without a reported hit. The projected endpoint can exceed the prior hull on one axis. Include raw and projected alternatives before requesting/rechecking every collider block; confirm actual no-hit travel matches an alternative within the unchanged EPS; hit travel and contact remain subject to preview/RID agreement. Actual path recovery is still not certified by endpoint alternatives.
+- Convert world-local bounds to integer voxel positions using outward floor, including the upper boundary neighbor, before Voxel Tools mesh-block mapping. No implicit truncation at negative fractional coordinates. Preview and real move derive next velocity using the exact same arithmetic. No gravity/drag/rest criterion/step limit change.
+- Record explicit failing guard stage, step, frame, bounded identity or geometry details (including lost/stale tickets, transport bounds, preview/contact mismatch and coverage). Preserve the legacy SDF contact consistency and storage gate; print their detail on failure as well. Never replace an admitted failed ticket, relax EPS, accept uncovered movement, or promote contact or possible recovery to a positive continuous prefix. Additional observation is diagnostic, not a hydraulic certificate.
+- Added independent GDScript focal for a genuine projection-outside-old-hull counterexample, zero motion, tiny motion and signed voxel boundary rounding. PASS executed in official Godot 4.8; parser checks PASS for guard/backend/job/real fixture. Exact custom Godot real rerun remains pending. No C++/Native/engine inputs changed. All previous case criteria remain, including ACTUAL_REST and 14/14 matrix; a new focal must pass first.
+
+Run from project root:
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-swept-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+
+The runner defaults to the owner evidence above for authenticated Core/executable/DLL reuse (exact ancestral source, identical inputs, Core markers and executable SHA256, DLL and engine SHA256 and prior functional runtime marker). Previous engine receipt is independently checked as before. No repeated build or Core execution when receipts match. Run new cheap enclosure focal and full unchanged real matrix; only when all 14 gates pass is the route candidate PASS. If the real route still fails, retain the precise new failure line for causal recovery; do not declare closure or weaken gates. Remaining ordered supported-contact/recovery proof, dependency/lease integration and independent route/destination/minimality closure remain mandatory under the prior handoff.
+
+---
+
 # CURRENT — DOM8C collider-integrated Scout swept-route candidate (2026-12-23)
 
 ## Owner collider-engine result — preserve the completed gate

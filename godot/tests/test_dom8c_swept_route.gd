@@ -196,6 +196,8 @@ func _run() -> void:
     var prefix: PackedVector3Array = raw.get("linear_proposal",PackedVector3Array())
     var accepted: PackedVector3Array = raw.get("accepted_trace",PackedVector3Array())
     print("P_TRAJECTORY DOM8C_SWEPT_ROUTE status=",raw.get("status")," steps=",raw.get("steps")," observed=",swept," prefix=",prefix.size())
+    if raw.get("status") != "SPILL_REST_CANDIDATE":
+        print("P_TRAJECTORY DOM8C_SWEPT_FAILURE ",raw.get("failure",swept.get("failure",{})))
     ok = _check(proposal.get("status") == "PROPOSAL" and raw.get("status") == "SPILL_REST_CANDIDATE" and raw.get("segment",{}).get("rest",false),"ACTUAL_REST") and ok
     ok = _check(int(swept.get("observed_steps",-1)) == int(raw.get("steps",0)) and trace.size() == int(raw.get("steps",-2))+1 and int(swept.get("requests",0)) > 0 and int(swept.get("peak_blocks",0)) > 0,"COLLIDER_ALL_STEPS") and ok
     var prefix_ok := prefix.size() > 1 and prefix.size() < trace.size() and prefix == accepted

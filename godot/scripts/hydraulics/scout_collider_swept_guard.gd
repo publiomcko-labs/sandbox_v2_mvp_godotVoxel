@@ -39,9 +39,33 @@ func _current() -> bool:
 func _status(value: String) -> Dictionary:
     return {"status":value,"authorized":false,"certified":false}
 
+func _fail(stage: String, value: String, details: Dictionary = {}) -> Dictionary:
+    var failure := {"stage":stage,"status":value,"step":int(stats.observed_steps)+1,"frame":Engine.get_physics_frames(),"details":details}
+    stats["failure"] = failure
+    print("P_TRAJECTORY DOM8C_SWEPT_GUARD_FAILURE ",failure)
+    return {"status":value,"authorized":false,"certified":false,"failure":failure}
+
+# Voxel Tools receives integer voxel positions, not truncated world floats.
+# A closed interval touching a boundary includes the neighbor.
+static func voxel_bounds(lower: Vector3, upper: Vector3) -> Array[Vector3i]:
+    return [Vector3i(lower.floor()),Vector3i(upper.floor())]
+
+# PhysicsBody3D::move_and_collide (Godot ed1daf0bf) can project the
+# raw travel onto the requested motion even when no collision is reported.
+# This can extend an axis beyond BOTH the raw and intended endpoints.
+# Keep both alternatives in the pre-motion observed enclosure. Never infer
+# the hidden intermediate recovery path from this projection.
+static func projected_travel(motion: Vector3, travel: Vector3) -> Vector3:
+    var length := motion.length()
+    if length <= 0.00001:
+        return Vector3.ZERO
+    var direction := motion / length
+    return direction * travel.dot(direction)
+
 func _blocks(lower: Vector3, upper: Vector3) -> Array[Vector3i]:
-    var lo: Vector3i = terrain.voxel_to_mesh_block_position(lower,0)
-    var hi: Vector3i = terrain.voxel_to_mesh_block_position(upper,0)
+    var voxels := voxel_bounds(lower,upper)
+    var lo: Vector3i = terrain.voxel_to_mesh_block_position(voxels[0],0)
+    var hi: Vector3i = terrain.voxel_to_mesh_block_position(voxels[1],0)
     var blocks: Array[Vector3i] = []
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4:
         return blocks
@@ -53,16 +77,16 @@ func _blocks(lower: Vector3, upper: Vector3) -> Array[Vector3i]:
 
 func _observe(blocks: Array[Vector3i], may_request: bool) -> Dictionary:
     if not owns or not _current():
-        return _status("STALE")
+        return _fail("COLLIDER_EPOCH","STALE")
     if blocks.is_empty():
-        return _status("UNKNOWN")
+        return _fail("COLLIDER_BOX","UNKNOWN")
     var records := []
     var frame := Engine.get_physics_frames()
     stats.peak_blocks = maxi(stats.peak_blocks,blocks.size())
     for block in blocks:
         if not requests.has(block):
             if not may_request or requests.size() >= MAX_RECORDS:
-                return _status("RESOURCE_LIMIT")
+                return _fail("COLLIDER_REQUEST_LIMIT","RESOURCE_LIMIT",{"block":block,"request_count":requests.size(),"may_request":may_request})
             if last_request_frame == frame:
                 return _status("PENDING")
             last_request_frame = frame
@@ -72,26 +96,28 @@ func _observe(blocks: Array[Vector3i], may_request: bool) -> Dictionary:
                 # at most once per physics frame, within the original deadline.
                 return _status("PENDING")
             if int(ask.get("request",0)) <= 0:
-                return _status("UNKNOWN")
+                return _fail("COLLIDER_REQUEST_ID","UNKNOWN",{"block":block,"response":ask})
             requests[block] = ask.request
             stats.requests += 1
             return _status("PENDING")
         var r: Dictionary = terrain.geo7_observe_collider(block,requests[block])
         if r.get("status") != "CURRENT":
-            return _status("PENDING" if r.get("status") == "PENDING" and may_request else "UNKNOWN")
+            if r.get("status") == "PENDING" and may_request:
+                return _status("PENDING")
+            return _fail("COLLIDER_OBSERVE","STALE" if r.get("status") == "STALE" else "UNKNOWN",{"block":block,"request":requests[block],"response":r,"before_motion":may_request})
         if r.get("request") != requests[block] or r.get("generation") != generation or r.get("physics_frame") != frame or r.get("authorized",true) or r.get("certified",true):
-            return _status("UNKNOWN")
+            return _fail("COLLIDER_RECEIPT_IDENTITY","UNKNOWN",{"block":block,"response":r,"expected_generation":generation,"expected_frame":frame})
         if r.get("kind") == "SHAPE":
             if not r.body.is_valid() or not r.shape.is_valid():
-                return _status("UNKNOWN")
+                return _fail("COLLIDER_SHAPE_RID","UNKNOWN",{"block":block,"response":r})
         elif r.get("kind") != "EXPLICIT_EMPTY" or r.body.is_valid() or r.shape.is_valid():
-            return _status("UNKNOWN")
+            return _fail("COLLIDER_EMPTY_RID","UNKNOWN",{"block":block,"response":r})
         records.append([block,r.request,r.generation,r.body,r.shape,r.kind,r.installed_frame,r.physics_frame])
     return {"status":"CURRENT","records":records}
 
 func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     if not _current() or not motion.is_finite():
-        return _status("STALE")
+        return _fail("PREPARE_EPOCH_OR_MOTION","STALE",{"motion":motion})
     var start := terrain.to_local(body.global_position)
     var intended := start+motion
     var lower := start.min(intended)-Vector3.ONE*PAD
@@ -110,7 +136,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     var raw_hit := PhysicsServer3D.body_test_motion(body.get_rid(),params,raw)
     var preview := body.move_and_collide(motion,true,0.001)
     if preview != null and (not raw_hit or raw.get_collision_count() == 0 or raw.get_collider_rid(0) != preview.get_collider_rid()):
-        return _status("UNKNOWN")
+        return _fail("RAW_PREVIEW_CONTACT","UNKNOWN",{"start":start,"motion":motion,"raw_hit":raw_hit,"raw_count":raw.get_collision_count(),"raw_rid":raw.get_collider_rid(0) if raw.get_collision_count()>0 else RID(),"preview_rid":preview.get_collider_rid()})
     var recovery := raw.get_travel()-motion*raw.get_collision_safe_fraction()
     var sphere := SphereShape3D.new()
     sphere.radius = 0.025
@@ -122,11 +148,13 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     query.exclude = [body.get_rid()]
     var overlap := not body.get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
     var adjusted := start+(preview.get_travel() if preview != null else motion)
+    var raw_end := start+raw.get_travel()
+    var projected_end := start+projected_travel(motion,raw.get_travel())
     var possible_recovery := overlap or recovery.length() > EPS or raw_hit != (preview != null)
     # Observable endpoints only. Hidden intermediate recovery remains unresolved.
-    for p in [start+recovery,start+recovery+motion,start+raw.get_travel(),adjusted]:
+    for p in [start+recovery,start+recovery+motion,raw_end,projected_end,adjusted]:
         if not p.is_finite():
-            return _status("UNKNOWN")
+            return _fail("OBSERVED_ENDPOINT_NONFINITE","UNKNOWN",{"start":start,"motion":motion,"endpoint":p})
         lower = lower.min(p-Vector3.ONE*PAD)
         upper = upper.max(p+Vector3.ONE*PAD)
     if preview != null:
@@ -136,38 +164,46 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     var lo := Vector3i(lower.floor())
     var hi := Vector3i(upper.floor())
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4 or not host.geometry_query.scout_region_available(lo,hi,revision,generation):
-        return _status("UNKNOWN")
+        return _fail("OBSERVED_REGION_UNAVAILABLE","UNKNOWN",{"lower":lower,"upper":upper,"lo":lo,"hi":hi})
     var blocks := _blocks(lower,upper)
     observed = _observe(blocks,true)
     if observed.status != "CURRENT":
         stats.waits += int(observed.status == "PENDING")
         return observed
-    return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery}
+    return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit}
 
 func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if not _current():
-        return _status("STALE")
+        return _fail("COMPLETE_EPOCH","STALE")
     var after := _observe(before.blocks,false)
-    if after.status != "CURRENT" or after.records != before.records:
-        return _status("UNKNOWN")
+    if after.status != "CURRENT":
+        return after
+    if after.records != before.records:
+        return _fail("POST_RECEIPTS_CHANGED","UNKNOWN",{"before":before.records,"after":after.records})
     var p: Vector3 = segment.to
     if not p.is_finite() or segment.from.distance_to(before.start) > EPS or not segment.terrain_hit or segment.hit != before.hit:
-        return _status("UNKNOWN")
+        return _fail("ACTUAL_MOTION_IDENTITY","UNKNOWN",{"start":before.start,"actual_from":segment.from,"actual_to":p,"expected_hit":before.hit,"actual_hit":segment.hit,"terrain_hit":segment.terrain_hit})
     for axis in range(3):
         if p[axis]-PAD < before.lower[axis]-EPS or p[axis]+PAD > before.upper[axis]+EPS:
-            return _status("UNKNOWN")
+            return _fail("ACTUAL_ENDPOINT_OUTSIDE","UNKNOWN",{"axis":axis,"actual":p,"lo":before.lower,"hi":before.upper,"raw":before.raw_end,"projected":before.projected_end,"preview":before.preview_end})
+    # No contact result is returned by the high-level move API, but its
+    # displacement still must match an observed engine alternative.
+    if not segment.hit and p.distance_to(before.raw_end)>EPS and p.distance_to(before.projected_end)>EPS:
+        return _fail("NO_HIT_TRAVEL_MISMATCH","UNKNOWN",{"actual":p,"raw":before.raw_end,"projected":before.projected_end,"intended":before.intended})
     if segment.hit:
+        if p.distance_to(before.preview_end)>EPS:
+            return _fail("PREVIEW_TRAVEL_MISMATCH","UNKNOWN",{"actual":p,"preview":before.preview_end})
         if segment.collider_rid != before.rid or segment.contact_world.distance_to(before.contact) > EPS or segment.normal.distance_to(before.normal) > EPS:
-            return _status("UNKNOWN")
+            return _fail("ACTUAL_CONTACT_MISMATCH","UNKNOWN",{"actual_rid":segment.collider_rid,"preview_rid":before.rid,"actual_point":segment.contact_world,"preview_point":before.contact,"actual_normal":segment.normal,"preview_normal":before.normal})
         var found := false
         for record in after.records:
             found = found or (record[5] == "SHAPE" and record[3] == segment.collider_rid)
         if not found:
-            return _status("UNKNOWN")
+            return _fail("CONTACT_RID_NOT_COVERED","UNKNOWN",{"rid":segment.collider_rid,"records":after.records,"contact":segment.contact_world})
     var recovery: bool = before.recovery or (not segment.hit and p.distance_to(before.intended) > EPS)
     var field: Dictionary = host.geometry_query.inspect_scout_swept_field(before.lower,before.upper,p,segment.hit,recovery,revision,generation)
     if not _current():
-        return _status("STALE")
+        return _fail("C5_CAPTURE_EPOCH","STALE")
     var clear: bool = not recovery and not segment.hit and segment.line_proposal and field.get("continuous_clear",false)
     stats.observed_steps += 1
     stats.clear_steps += int(clear)
@@ -175,6 +211,9 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     stats.recovery_unresolved_steps += int(recovery)
     stats.support_candidates += int(field.get("support_candidate",false))
     stats.native_ops += int(field.get("operations",0))
+    stats["last_observed"] = {"step":step,"from":segment.from,"to":p,"hit":segment.hit,"recovery":recovery,"clear":clear,"envelope":field.get("envelope","UNKNOWN"),"blocks":before.blocks}
+    if not segment.hit and p.distance_to(before.raw_end)>EPS and p.distance_to(before.projected_end)<=EPS:
+        stats["projected_no_hit_steps"] = int(stats.get("projected_no_hit_steps",0))+1
     if not clear and stats.first_unresolved_step == 0:
         stats.first_unresolved_step = step
     return {"status":"CURRENT","continuous_clear":clear,"authorized":false,"certified":false}

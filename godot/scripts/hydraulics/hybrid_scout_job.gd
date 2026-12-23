@@ -92,38 +92,43 @@ func _physics_process(_delta: float) -> void:
         if not runtime.hybrid_physics_can_step():
             return
         var started := Time.get_ticks_usec()
-        var coverage: Dictionary = body.inspect_motion_coverage(runtime, 1.0/120.0, request.gravity, request.revision, request.generation)
+        const DT := 1.0/120.0
+        var coverage: Dictionary = body.inspect_motion_coverage(runtime, DT, request.gravity, request.revision, request.generation)
         if coverage.status != "DATA_AVAILABLE":
             runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
-            finish(coverage.status)
+            finish(coverage.status,{"failure":{"stage":"MOTION_DATA_COVERAGE","step":steps+1,"detail":coverage}} if swept_guard != null else {})
             return
         var prepared := {}
         if swept_guard != null:
-            var next_velocity: Vector3 = body.motion_velocity
-            next_velocity.y -= float(request.gravity)/120.0
-            prepared = swept_guard.prepare(body,next_velocity*(1.0/120.0))
+            var next_velocity: Vector3 = body.next_motion_velocity(DT,request.gravity)
+            prepared = swept_guard.prepare(body,next_velocity*DT)
             if prepared.status != "CURRENT":
                 runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
                 if prepared.status != "PENDING":
-                    finish(prepared.status)
+                    finish(prepared.status,{"failure":prepared.get("failure",{"stage":"PREPARE","step":steps+1})})
                 return
-        var segment: Dictionary = body.advance(1.0/120.0, request.gravity, request.drag)
+        var segment: Dictionary = body.advance(DT, request.gravity, request.drag)
         var swept_clear := true
         if swept_guard != null:
             var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
             if observed.status != "CURRENT":
                 runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
-                finish(observed.status)
+                finish(observed.status,{"failure":observed.get("failure",{"stage":"COMPLETE","step":steps+1})})
                 return
             swept_clear = observed.get("continuous_clear",false)
         steps += 1
         trace.append(segment.to)
         var status := ""
         var extra := {}
+        var contact_check: Dictionary = body.inspect_contact_sdf(runtime, segment, request.revision, request.generation) if segment.hit else {}
         if not segment.terrain_hit or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
             status = "UNKNOWN"
-        elif segment.hit and body.inspect_contact_sdf(runtime, segment, request.revision, request.generation).status != "CONSISTENT":
+            if swept_guard != null:
+                extra = {"failure":{"stage":"ACTUAL_TERRAIN_EPOCH","step":steps,"segment":segment}}
+        elif segment.hit and contact_check.status != "CONSISTENT":
             status = "UNKNOWN"
+            if swept_guard != null:
+                extra = {"failure":{"stage":"CONTACT_SDF","step":steps,"segment":segment,"detail":contact_check}}
         elif request.get("unpublished_spill",false):
             if segment.hit:
                 var seed := Vector3i((Vector3(segment.to)*16.0).floor()) + Vector3i(0,2,0)
@@ -139,6 +144,8 @@ func _physics_process(_delta: float) -> void:
             if gate.get("status") != "CLEAR":
                 status = "POSSIBLE_STORAGE" if gate.get("status") == "POSSIBLE_STORAGE" else "UNKNOWN"
                 extra = {"segment":segment}
+                if swept_guard != null:
+                    extra["failure"] = {"stage":"STORAGE_GATE","step":steps,"detail":gate}
             elif segment.rest:
                 status = "SPILL_REST_CANDIDATE"
                 extra = {"segment":segment}

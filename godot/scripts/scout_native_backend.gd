@@ -21,9 +21,15 @@ func setup(world_terrain: Node3D, start: Vector3, initial_velocity: Vector3) -> 
     global_position = terrain.to_global(start)
     motion_velocity = initial_velocity
 
+# Same arithmetic and Vector3 rounding for preview and actual move.
+func next_motion_velocity(dt: float, gravity: float) -> Vector3:
+    var next := motion_velocity
+    next.y -= gravity * dt
+    return next
+
 func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     var from := terrain.to_local(global_position)
-    motion_velocity.y -= gravity * dt
+    motion_velocity = next_motion_velocity(dt,gravity)
     var intended := terrain.to_local(global_position + motion_velocity * dt)
     var hit := move_and_collide(motion_velocity * dt, false, 0.001)
     var supported := false
@@ -122,7 +128,7 @@ func inspect_motion_coverage(runtime: Node, dt: float, gravity: float, revision:
         result.status = "STALE"
         return result
     var a := terrain.to_local(global_position)
-    var velocity_next := motion_velocity + Vector3(0,-gravity*dt,0)
+    var velocity_next := next_motion_velocity(dt,gravity)
     var b := terrain.to_local(global_position + velocity_next*dt)
     if not a.is_finite() or not b.is_finite():
         return result
