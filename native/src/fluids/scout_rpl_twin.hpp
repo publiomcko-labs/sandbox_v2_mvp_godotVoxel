@@ -24,6 +24,7 @@ struct TwinLinkRow {
     std::string mouth, receiver;
     double debited = 0, delivered = 0, in_transit = 0, transit_s = 0, channel_cap_lps = 0;
     double rate_lps = 0, length_m = 0;
+    double diag_h_m = 0, diag_sill_y = 0, diag_src_y = 0, diag_recv_y = 0;
     int state = 0;  // LinkState as int: 0 Active, 1 Draining, 2 Closed, 3 Unresolved
     std::vector<Vec3> polyline;
 };
@@ -294,6 +295,10 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             row.transit_s = l.transit_s;
             row.channel_cap_lps = std::isfinite(l.channel_cap_lps) ? l.channel_cap_lps : -1;
             row.rate_lps = l.rate_lps;
+            row.diag_h_m = l.diag_h_m;
+            row.diag_sill_y = l.diag_sill_y;
+            row.diag_src_y = l.diag_src_y;
+            row.diag_recv_y = l.diag_recv_y;
             row.length_m = l.path.length_m;
             row.state = static_cast<int>(l.state);
             if (tw.with_paths) row.polyline = l.path.polyline;

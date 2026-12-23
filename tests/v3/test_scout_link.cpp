@@ -564,6 +564,64 @@ int main() {
         CHECK(std::abs(g.basin("PIT").surface_y() - (2 + 3.0 + h_eq)) < 0.05);
         std::cout << "fixed source: rate=" << rate << " q=" << q << " pitY=" << g.basin("PIT").surface_y() << "\n";
     }
+    // 17. Lake (orifice-limited, 1242 L/s) -> small pit (top area 66 m2) -> overflow (0.75 m weir,
+    // 30 s transit) -> big pit. The overflow rate must settle (no bang-bang from the in-flight
+    // back-pressure) at the analytic head and the ledger stays exact.
+    {
+        World w;
+        GraphParams gp;
+        gp.channel_cap_enabled = false;
+        Graph g(view(w), gp, nullptr);
+        Basin lake;
+        lake.id = "LAKE";
+        lake.fixed = true;
+        lake.fixed_y_m = 10.0;
+        g.add_basin(lake);
+        Basin pit;
+        pit.id = "PIT";
+        pit.capacity = Capacity({{0, 0}, {0.5, 40000}, {1, 80000}});
+        pit.floor_y_m = 2;
+        pit.top_area_m2 = 66;
+        g.add_basin(pit);
+        Basin big;
+        big.id = "BIG";
+        big.capacity = Capacity({{0, 0}, {1, 100000}, {2, 200000}, {3, 300000}});
+        big.floor_y_m = -2;
+        big.top_area_m2 = 200;
+        g.add_basin(big);
+        Mouth in_m;
+        in_m.id = "LAKE_OUT";
+        in_m.basin = "LAKE";
+        in_m.sill_head_m = 7.0;
+        in_m.weir_width_m = 1.0;
+        in_m.max_lps = 1242.0;
+        g.add_mouth(in_m);
+        g.connect("LAKE_OUT", "PIT", false, 2.0, inf);
+        Mouth out_m;
+        out_m.id = "PIT_OUT";
+        out_m.basin = "PIT";
+        out_m.sill_head_m = 1.0;
+        out_m.weir_width_m = 0.75;
+        g.add_mouth(out_m);
+        g.connect("PIT_OUT", "BIG", false, 30.0, inf);
+        double rmin = 1e30, rmax = 0;
+        for (int i = 0; i < 6000; ++i) {  // 600 s
+            g.step(0.1);
+            CHECK(g.audit().exact());
+            if (i % 100 == 99) {
+                const auto& l = g.links().at("L2");
+                if (i >= 3000) {
+                    rmin = std::min(rmin, l.rate_lps);
+                    rmax = std::max(rmax, l.rate_lps);
+                }
+                if (i % 300 == 299)
+                    std::cout << "t=" << (i + 1) * 0.1 << " rate=" << l.rate_lps << " pitY=" << g.basin("PIT").surface_y()
+                              << " bigY=" << g.basin("BIG").surface_y() << " transit=" << l.queue.size() << "\n";
+            }
+        }
+        std::cout << "overflow rate window [" << rmin << "," << rmax << "]\n";
+        CHECK(rmax - rmin < 0.1 * 1242.0);
+    }
     std::cout << "SCOUT0_CORE_PASS\n";
     return 0;
 }

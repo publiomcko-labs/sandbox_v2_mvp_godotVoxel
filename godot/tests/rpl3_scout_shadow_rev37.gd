@@ -117,7 +117,8 @@ func _snapshot_line() -> String:
     for l:Dictionary in sn.get("links",[]):
         ls.append([l.get("mouth",""),l.get("receiver",""),int(l.get("state",-1)),
             snappedf(float(l.get("rate_lps",0)),0.1),int(l.get("in_transit",0)),
-            snappedf(float(l.get("length_m",0)),0.01),(l.get("polyline",PackedVector3Array()) as PackedVector3Array).size()])
+            snappedf(float(l.get("length_m",0)),0.01),(l.get("polyline",PackedVector3Array()) as PackedVector3Array).size(),
+            snappedf(float(l.get("h_m",0)),0.001),snappedf(float(l.get("sill_y",0)),0.001),snappedf(float(l.get("src_y",0)),0.001),snappedf(float(l.get("recv_y",0)),0.001)])
     var bs:Array=[]
     for b:Dictionary in sn.get("basins",[]):
         bs.append([b.get("id",""),int(b.get("litres",0)),int(b.get("excess",0)),snappedf(float(b.get("surface_y",0)),0.0001)])

@@ -1398,6 +1398,10 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         e["receiver"]=String::utf8(l.receiver.c_str());
         e["state"]=l.state;
         e["rate_lps"]=l.rate_lps;
+        e["h_m"]=l.diag_h_m;
+        e["sill_y"]=l.diag_sill_y;
+        e["src_y"]=l.diag_src_y;
+        e["recv_y"]=l.diag_recv_y;
         e["in_transit"]=l.in_transit;
         e["transit_s"]=l.transit_s;
         e["length_m"]=l.length_m;
