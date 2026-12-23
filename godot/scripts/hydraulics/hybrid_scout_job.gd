@@ -94,6 +94,10 @@ func _physics_process(_delta: float) -> void:
     if awaiting_proof:
         var proof: Dictionary = runtime.geometry_query.ordered_take(swept_guard.proof_owner)
         if proof.get("status") != "PENDING":
+            if proof_terminal_status != "SPILL_REST_CANDIDATE":
+                proof["prefix_geometry"] = proof.get("full_geometry",false)
+                proof["prefix_only"] = true
+                proof["full_geometry"] = false
             proof_extra["route_certificate"] = proof
             awaiting_proof = false
             finish(proof_terminal_status if proof.get("status") == "VALIDATED" else str(proof.get("status","UNKNOWN")),proof_extra)

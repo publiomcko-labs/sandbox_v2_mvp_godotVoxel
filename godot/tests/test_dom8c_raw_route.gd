@@ -261,7 +261,7 @@ func _run() -> void:
     summary.erase("replay_sdf16")
     print("P_TRAJECTORY DOM8C_ROUTE_CERTIFICATE ",summary)
     ok = _check(proof.get("status")=="VALIDATED" and int(proof.get("roots",0))>0 and int(proof.get("steps",-1))==int(raw.get("steps",0)) and int(proof.get("pieces",-1))==ordered_count and proof_partition and eligible>0 and eligible==int(proof.get("eligible",-1)),"NATIVE_ROUTE_DEPENDENCIES") and ok
-    ok = _check(not proof.get("authorized",true) and not proof.get("certified",true) and full==(eligible==ordered_count and ordered_count>0) and (not full or int(proof.get("penetration_recovery",-1))==0 and int(proof.get("limits",-1))==0),"FAIL_CLOSED_ROUTE_GEOMETRY") and ok
+    ok = _check(not proof.get("authorized",true) and not proof.get("certified",true) and full==(raw.get("status")=="SPILL_REST_CANDIDATE" and eligible==ordered_count and ordered_count>0) and (not full or int(proof.get("penetration_recovery",-1))==0 and int(proof.get("limits",-1))==0),"FAIL_CLOSED_ROUTE_GEOMETRY") and ok
     var physical: PackedInt32Array = raw.get("ordered_physical_meta",PackedInt32Array())
     var physical_partition := physical.size()==2*ordered_count and proof_meta.size()==3*ordered_count and meta.size()==3*ordered_count and pairs.size()==2*ordered_count
     var by_kind := Vector3i.ZERO
