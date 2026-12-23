@@ -52,6 +52,7 @@ public:
     void retire_spill_assessment();
     Dictionary drain_spill_assessment(Callable release,int64_t limit);
     bool prepare_unpublished_spill_epoch(int64_t revision,int64_t generation);
+    bool prepare_empty_hydraulic_preview_epoch(int64_t revision,int64_t generation);
     Dictionary inspect_unpublished_spill_segment(Vector3 from,Vector3 to,int64_t revision,int64_t generation) const;
     Dictionary inspect_scout_segment(Vector3 from,Vector3 to,int64_t source,int64_t material,int64_t revision) const;
     Dictionary inspect_scout_domain(int64_t owner,int64_t height) const;

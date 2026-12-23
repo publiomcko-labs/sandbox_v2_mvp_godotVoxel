@@ -239,6 +239,7 @@ func _on_frame() -> void:
             var src: Dictionary=p.get("source",{})
             var dest: Dictionary=p.get("destination",{})
             print("HYD_PROC OBSERVATION status=",p.get("status")," decision=",p.get("decision")," source=",src.get("capacity_ml")," profile=",src.get("profile",{}).get("status")," destination=",dest.get("capacity_ml")," mouth=",p.get("mouth",{})," route=",p.get("route",{}).get("status")," geometry=",p.get("link_geometry",{}).get("status"))
+            print("HYD_PROC PROPOSAL_DIAGNOSTIC stop_phase=",p.get("stop_phase")," growth_failure=",src.get("discovery_failure",{})," local_basin=",src.get("local_basin",{})," epoch=",src.get("preview_epoch",{}))
             if p.get("status") not in ["PROVISIONAL","INCONCLUSIVE"]:
                 _selection_failed(str(p.get("status","UNKNOWN")))
                 return

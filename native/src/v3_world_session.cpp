@@ -185,6 +185,7 @@ void V3WorldSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("retire_spill_assessment"), &V3WorldSession::retire_spill_assessment);
     ClassDB::bind_method(D_METHOD("drain_spill_assessment","release","limit"), &V3WorldSession::drain_spill_assessment);
     ClassDB::bind_method(D_METHOD("prepare_unpublished_spill_epoch","revision","generation"), &V3WorldSession::prepare_unpublished_spill_epoch);
+    ClassDB::bind_method(D_METHOD("prepare_empty_hydraulic_preview_epoch","revision","generation"), &V3WorldSession::prepare_empty_hydraulic_preview_epoch);
     ClassDB::bind_method(D_METHOD("inspect_unpublished_spill_segment","from","to","revision","generation"), &V3WorldSession::inspect_unpublished_spill_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_segment","from","to","source","material","revision"), &V3WorldSession::inspect_scout_segment);
     ClassDB::bind_method(D_METHOD("inspect_scout_domain","owner","height"), &V3WorldSession::inspect_scout_domain);
@@ -749,6 +750,12 @@ bool V3WorldSession::prepare_unpublished_spill_epoch(int64_t revision,int64_t ge
     if(!state_||!state_->hydraulics||revision<0||generation<=0||
        state_->core->revision()!=static_cast<uint64_t>(revision))return false;
     return state_->hydraulics->prepare_unpublished_observation(static_cast<uint64_t>(revision),static_cast<uint64_t>(generation));
+}
+bool V3WorldSession::prepare_empty_hydraulic_preview_epoch(int64_t revision,int64_t generation) {
+    if(!state_||!state_->store.is_open()||!state_->bound_world||!state_->hydraulics||
+       state_->spill_assessment||revision<0||generation<=0||
+       state_->core->revision()!=static_cast<uint64_t>(revision))return false;
+    return state_->hydraulics->prepare_empty_preview_observation(static_cast<uint64_t>(revision),static_cast<uint64_t>(generation));
 }
 Dictionary V3WorldSession::inspect_unpublished_spill_segment(Vector3 from,Vector3 to,int64_t revision,int64_t generation) const {
     Dictionary d;d["authorized"]=false;d["status"]="UNKNOWN";

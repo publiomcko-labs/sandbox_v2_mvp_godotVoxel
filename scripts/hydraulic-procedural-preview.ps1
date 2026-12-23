@@ -46,16 +46,59 @@ foreach ($name in @('visual_flow.png','visual_source.png','visual_destination.pn
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 $prior | Set-Content "$out/reuse_delivery3.txt"
 'HYD PROC DELIVERY 3 AND ENGINE EVIDENCE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+function InvokeEpochCore {
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw 'Initialize existing MSVC Developer PowerShell and SCons first (new native epoch candidate).' }
+    Push-Location $out
+    try {
+        $ErrorActionPreference = 'Continue'
+        foreach ($case in @(
+            @{ Test='test_hydraulic_procedural_epoch.cpp'; Exe='epoch'; Marker='HYD PROC EPOCH CORE PASS' },
+            @{ Test='test_scout_session.cpp'; Exe='session'; Marker='SCOUT_SESSION PASS' }
+        )) {
+            $exe = $case.Exe
+            & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$($case.Test)" "/Fe:$exe.exe" *> "$exe.build.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$exe.build.log" -Tail 80; throw "HYD PROC EPOCH CORE compile failed $exe" }
+            & ".\$exe.exe" *> "$exe.log"
+            $run = $LASTEXITCODE
+            Get-Content "$exe.log"
+            if ($run -ne 0 -or -not (Select-String -LiteralPath "$exe.log" -Pattern ('^'+$case.Marker+'\s*$') -Quiet)) { throw "HYD PROC EPOCH CORE failed $exe" }
+            Get-FileHash ".\$exe.exe" -Algorithm SHA256 | Out-File "$exe.exe.sha256.txt"
+        }
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = 'Stop'
+    }
+    'HYD PROC EPOCH CORE FULL PASS (2/2)' | Tee-Object -FilePath "$out/epoch_core_verdict.txt"
+}
+function InvokeNativeBuild {
+    $ErrorActionPreference = 'Continue'
+    & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+    $build = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD PROC NATIVE FAIL exit=$build" }
+    Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD PROC NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
+}
 if ($ReuseProceduralEvidence) {
     $proc = (Resolve-Path -LiteralPath $ReuseProceduralEvidence).Path
     $procBase = '664bad10bdf44af166e004d60f739c7d219ca842'
     if ((Get-Content -LiteralPath (Join-Path $proc 'source.txt') -First 1).Trim() -ne $procBase) { throw 'Wrong original procedural source receipt' }
     git merge-base --is-ancestor $procBase HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Procedural receipt not ancestral' }
-    # Only the handoff and this orchestration wrapper may differ; no changed
-    # runtime, native, test, engine, scene, or build input is eligible for reuse.
+    # Only the exact epoch-repair scope may differ from the original
+    # receipt. Source/Link Core and renderer controls are unchanged.
     $procDiff = @(git diff --name-only $procBase HEAD -- . ':(exclude)docs/CLEAN_HYDRAULICS_HANDOFF.md' ':(exclude)scripts/hydraulic-procedural-preview.ps1')
-    if ($LASTEXITCODE -ne 0 -or $procDiff.Count -ne 0) { throw 'Procedural candidate changed; rerun without -ReuseProceduralEvidence' }
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot verify procedural source delta' }
+    $epochFiles = @(
+        'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
+        'godot/scripts/hydraulics/hydraulic_procedural_play.gd',
+        'godot/scripts/hydraulics/spill_assessment_driver.gd',
+        'native/src/clean_hydraulics/scout_session.hpp',
+        'native/src/v3_world_session.cpp',
+        'native/src/v3_world_session.hpp',
+        'tests/clean_hydraulics/test_hydraulic_procedural_epoch.cpp'
+    )
+    if (Compare-Object -ReferenceObject ($epochFiles | Sort-Object) -DifferenceObject ($procDiff | Sort-Object)) { throw 'Unexpected procedural epoch candidate delta; rerun without -ReuseProceduralEvidence' }
     function AssertProceduralMarker([string]$file,[string]$pattern) {
         if (-not (Select-String -LiteralPath (Join-Path $proc $file) -Pattern $pattern -Quiet)) { throw "Procedural receipt missing $file : $pattern" }
     }
@@ -82,10 +125,11 @@ if ($ReuseProceduralEvidence) {
         if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $proc $item.Receipt))) { throw "Procedural hash mismatch: $($item.Path)" }
     }
     $proc | Set-Content "$out/reuse_procedural.txt"
-    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/previous_dll.txt"
     'HYD PROC SOURCE AND LINK CORE REUSED PASS (2/2; original owner receipt)' | Tee-Object -FilePath "$out/core_verdict.txt"
     'HYD PROC CONTROLS REUSED PASS (original owner receipt)' | Tee-Object -FilePath "$out/controls_reuse.txt"
-    'HYD PROC NATIVE DLL REUSED PASS (authenticated SHA256; no build)' | Tee-Object -FilePath "$out/native_reuse.txt"
+    InvokeEpochCore
+    InvokeNativeBuild
 } else {
     Push-Location $out
     try {
@@ -109,13 +153,8 @@ if ($ReuseProceduralEvidence) {
         $ErrorActionPreference = 'Stop'
     }
     'HYD PROC CORE FULL PASS (2/2; changed link and source-only)' | Tee-Object -FilePath "$out/core_verdict.txt"
-    $ErrorActionPreference = 'Continue'
-    & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
-    $build = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD PROC NATIVE FAIL exit=$build" }
-    Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-    Write-Host 'HYD PROC NATIVE INCREMENTAL BUILD PASS'
+    InvokeEpochCore
+    InvokeNativeBuild
 
     $focalLog = Join-Path $out 'controls.log'
     $focalErr = Join-Path $out 'controls.stderr.log'

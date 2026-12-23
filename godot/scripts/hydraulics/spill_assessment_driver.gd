@@ -31,6 +31,7 @@ var _dispatches := 0
 var _charged_ops := 0
 var _progress: Dictionary = {}
 var _nominations_partial := false
+var last_begin_failure := ""
 
 func set_snapshot(items: Array, complete: bool = false) -> bool:
     if items.size() > 256 or declaration_serial == 9223372036854775807:
@@ -61,13 +62,18 @@ func _live() -> bool:
     return _source.spill_observation_valid(_revision,_generation,_source_id) and _host.geo7_observation_generation() == _generation
 
 func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cursor_id: int = 0, rest: Dictionary = {}) -> bool:
+    last_begin_failure = ""
     if _phase != "IDLE" or not complete_snapshot or not is_instance_valid(host) or not host.running or host.closing or not is_instance_valid(source):
+        last_begin_failure = "ASSESSMENT_NOT_IDLE_OR_SNAPSHOT_INVALID"
         return false
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or source._geometry != host.geometry_query or host._session_scan_owner != 0 or host._scout_owner != 0 or host._session_job_pending or host._scout_publication_pending or host._geo7_dom_draining or not host._geo7_dom_request.is_empty() or host._recovery_phase != 0:
+        last_begin_failure = "RUNTIME_BUSY_OR_DISABLED"
         return false
     if (cursor_id == 0 and is_instance_valid(host._hybrid_job)) or host._dom_next_owner >= 4611686018427387904:
+        last_begin_failure = "OWNER_UNAVAILABLE"
         return false
     if source.spill_capture_status() != "CURRENT" or host.session.get_fluid_properties(material).is_empty():
+        last_begin_failure = "SOURCE_OR_MATERIAL_UNAVAILABLE"
         return false
     _host = host
     _source = source
@@ -83,6 +89,7 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
     _rest = rest.duplicate(true)
     if not _live():
         _reset()
+        last_begin_failure = "SOURCE_EPOCH_NOT_CURRENT"
         return false
     spec = spec.duplicate(true)
     if not spec.is_empty():
@@ -91,6 +98,7 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
     if not spec.is_empty():
         if not host.session.begin_spill_assessment(source._native,spec,_active_declarations,_revision,_generation,_serial,material,host._dom_next_owner):
             _reset()
+            last_begin_failure = "NATIVE_ASSESSMENT_REJECTED"
             return false
         host._dom_next_owner += 1
         _basin_captures = spec.get("natural_basins",[]).duplicate(true)
@@ -123,10 +131,15 @@ func begin_lower_cut(host: Node, source: RefCounted, lo: Vector3i, hi: Vector3i,
 # Independent local origin witness: the Native binding checks the exact
 # retained source seed and level. A positive is local membership only.
 func begin_source_basin(host: Node, source: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, material: int) -> bool:
+    last_begin_failure = ""
     if not is_instance_valid(host) or not is_instance_valid(source):
+        last_begin_failure = "INVALID_SOURCE_OR_HOST"
         return false
     var basin := _capture_basin(host,seed,lo,hi,ceiling)
-    return not basin.is_empty() and _begin(host,source,{"kind":"SOURCE_BASIN","natural_basin":basin},material)
+    if basin.is_empty():
+        last_begin_failure = "SOURCE_BASIN_CAPTURE_UNAVAILABLE"
+        return false
+    return _begin(host,source,{"kind":"SOURCE_BASIN","natural_basin":basin},material)
 
 func _capture_basin(host: Node, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> Dictionary:
     var size := hi-lo+Vector3i(2,2,2)

@@ -101,6 +101,8 @@ func _enter(phase: String, milliseconds: int) -> void:
     _stage_deadline = mini(_deadline,Time.get_ticks_msec()+milliseconds)
 
 func _stop(status: String) -> void:
+    if _request.get("procedural_source_only",false) or _request.get("procedural_mouth",false):
+        _receipt["stop_phase"] = _phase
     _terminal = status if status in ["PROVISIONAL","INCONCLUSIVE","STALE","UNKNOWN","CANCELLED","TIMEOUT","RESOURCE_LIMIT","INVALID"] else "INCONCLUSIVE"
     if is_instance_valid(_cursor):
         _cursor.cancel()
@@ -291,6 +293,8 @@ func work(ops: int, us: int) -> int:
                 _receipt.source["containment_certified"] = false
                 _enter("LEVEL",60000)
             elif r.get("status") != "PENDING":
+                if _request.get("procedural_mouth",false) or _request.get("procedural_source_only",false):
+                    _receipt.source["discovery_failure"] = r.duplicate(true)
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
         "LEVEL":
@@ -319,10 +323,22 @@ func work(ops: int, us: int) -> int:
                 _enter("SOURCE_BASIN_BEGIN",60000)
             return 1
         "SOURCE_BASIN_BEGIN":
+            if _request.get("procedural_mouth",false):
+                var before: Dictionary = _host.session.get_scout_session_state()
+                var prepared: bool = _host.session.has_method("prepare_empty_hydraulic_preview_epoch") and _host.session.prepare_empty_hydraulic_preview_epoch(_revision,_generation)
+                var after: Dictionary = _host.session.get_scout_session_state()
+                _receipt.source["preview_epoch"] = {"prepared":prepared,"before":before,"after":after,"revision":_revision,"generation":_generation}
+                print("HYD_PROC EPOCH ",_receipt.source.preview_epoch)
+                if not prepared:
+                    _receipt.source["local_basin"] = {"status":"NOT_ADMITTED","reason":"EMPTY_PREVIEW_EPOCH_REJECTED","authorized":false,"certified":false}
+                    _stop("INCONCLUSIVE")
+                    return 1
             _owns_assessment = _host.spill_assessment.begin_source_basin(_host,_source,_seed,_request.source_lo,_request.source_hi,_ceiling,_material)
             if _owns_assessment:
                 _enter("SOURCE_BASIN",60000)
             else:
+                if _request.get("procedural_mouth",false):
+                    _receipt.source["local_basin"] = {"status":"NOT_ADMITTED","reason":_host.spill_assessment.last_begin_failure,"authorized":false,"certified":false}
                 _stop("INCONCLUSIVE")
             return 1
         "SOURCE_BASIN":

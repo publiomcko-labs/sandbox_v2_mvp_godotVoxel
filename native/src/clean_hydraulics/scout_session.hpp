@@ -47,6 +47,20 @@ public:
         if(generation_||dom_->size()||ledger_.accounts()||!intents_.empty()||!scout_->close_ready())return false;
         return observe(revision,generation);
     }
+    // Explicit experimental rebind after an ordinary edit or streaming
+    // transition. Unlike the historical admission, this may advance a
+    // previously observed but entirely empty epoch. Never retire or replace
+    // live or historical authoritative stock, topology, queues, or leases.
+    bool prepare_empty_preview_observation(std::uint64_t revision,std::uint64_t generation){
+        if(!generation||revision<revision_||generation<generation_||
+           closing_||transitioning_||recovering_||recovery_generation_||
+           dom_->publication_pending()||staged_id_||export_||export_probe_||
+           dom_->size()||dom_->version()!=1||ledger_.accounts()||ledger_.version()!=1||
+           !intents_.empty()||!scout_->close_ready()||budget_.metrics().bytes||
+           budget_.metrics().active||budget_.metrics().pending)return false;
+        if(domain_visible_at(revision,generation))return true;
+        return observe(revision,generation);
+    }
     bool observe(std::uint64_t revision,std::uint64_t generation){
         if(closing_||revision<revision_)return false;
         if(recovering_&&revision==revision_)return false;
