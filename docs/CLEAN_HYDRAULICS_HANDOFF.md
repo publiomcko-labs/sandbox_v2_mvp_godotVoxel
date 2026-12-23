@@ -1,3 +1,32 @@
+# CURRENT — DOM8C native basin-route integration candidate (2026-12-22)
+
+Resumed at verified HEAD `23b6991bb806cab9b33287181c5318cb83782d24`. Retain the owner independent-basin Core 1/1 (4266601 ml at budgets 1/17/4096), prior residual Core 8/8 and real 17/17, closure Core 2/2 and real 20/20, and R1 real 20/20 under their original scope. No repeated historical campaign. Owner directs architectural functionality first, later improvement; no relaxed proof, budget, authority or procedural criterion.
+
+## Implemented in this grouped candidate
+- Existing actual hybrid contacts and independently revalidated basin producer now run through the same Native single slot in order. An incomplete geometric shell is a conservative possible-storage nomination, not an early termination of all other basin discovery and never route clearance. Unknown/contradictory live bytes and stale epochs remain hard failures. Positive capacity, processed/inconclusive counts and exact final-rest basin capacity have separate telemetry; no complete natural-storage exclusion is inferred even with all nominations processed. Existing chronological subdivision prevents a later possible basin from hiding an earlier unique declared sink and blocks a later sink when earlier storage is possible.
+- Native SOURCE_BASIN assessment and script begin_source_basin use a separate bounded capture, existing independent shell/capacity/dependency witness, the exact retained source seed, and ceiling no greater than its current completed level. Only independently confirmed local intersection may return LOCAL_SOURCE_MEMBER; open/incomplete evidence stays INCONCLUSIVE. No whole-reservoir identity, stock owner or publication.
+- Actual final rest seed overrides the first contact seed in its root. Revalidate exact nominated captures at consume after cooperative Native lease drainage, in addition to existing source/epoch/topology validation and independent rest witness. The existing final-rest observer stays as a differential check. No limit increase: 16 nominations, existing reservation and scan limits. No change to collision authority or default Scout activation.
+- Added one Core chronology focal and one real scenario, using the qualified stationary capture and actual Scout-rest fixture. The new scenario requires independent open-source rejection, actual contact/rest, all actual nominations processed, positive independently revalidated Native capacity for the actual final rest, agreement with the previously qualified local rest observer, no authority/stock, and complete dependency drain. It does not certify collider freshness or a complete hydraulic path.
+- Added read-only `scripts/dom8c-engine-inventory.ps1` to collect the actual custom Voxel Tools module Git revision/status/diff, source hashes, collision/mesh task/install source and engine SHA256 locally. This is an input to the next collider provenance implementation, NOT a certificate or an engine modification.
+
+## Online evidence
+GCC 14.2 C++20 new `test_dom8_spill_basin_route.cpp` PASS, budgets 1/17/4096: reverse nomination order, earlier possible storage blocks later sink/no bound, later possible storage does not hide earlier unique sink, declaration epoch rejects stale nomination and invalidates proof. Compared 89 Core headers to the authenticated repository tree; only the intentionally modified trace header differed. Official Godot 4.8 --headless --check-only PASS for the modified assessment driver and new real script (syntax only). MSVC /W4 /WX, custom Godot Native DLL build, actual real matrix and PowerShell engine inventory have not been executed online; no full DOM8C certificate claimed.
+
+## Owner action (one grouped candidate)
+Synchronize exact branch with the existing explicit fetch/fast-forward procedure, close other Godot instances, use MSVC Developer PowerShell:
+```powershell
+.\scripts\dom8c-basin-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+Expected `DOM8C BASIN ROUTE CORE FULL PASS (1/1)` and `DOM8C BASIN ROUTE CANDIDATE REAL FULL PASS (16/16 gates)`; new gates plus eight required fixture setup/identity gates, one incremental Native build, existing tracked-source/hash/clean-close receipts. If a failure occurs recover only affected gates under existing criteria. Do not repeat approved campaigns.
+
+Separately collect exact engine input for block C, adjusting the module path to the actual local source checkout if needed:
+```powershell
+.\scripts\dom8c-engine-inventory.ps1 -VoxelModule "..\godot_geo7\godot\modules\voxel" -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+No build or patch. Return inventory directory and collision index/source as needed for the anchored implementation. The installed custom source is not in this project's GitHub tree. Next implement exact collider build/install provenance and swept contact/recovery using the authenticated source and existing C5/GEO7 contracts. Full reservoir identity and complete natural-storage exclusion remain unproved; maintain INCONCLUSIVE where appropriate. No DOM8D, phase 6, LINKS, stock or publication before required closure; performance optimization deferred, thresholds not waived.
+
+---
+
 # CURRENT — DOM8C independent-basin owner Core PASS (2026-12-22)
 
 Owner console receipt `worlds/scout_certifications/dom8c_independent_basin_20261222_181822_909`: `DOM8C INDEPENDENT BASIN CORE FULL PASS (1/1)`. Positive capacity 4266601 ml at budgets 1, 17 and 4096. Receipt reported by owner; raw artifacts not independently inspected. Preserve this focal evidence while its implementation remains unchanged. Native integration, complete natural-storage exclusion and collider provenance remain pending. The following historical candidate section predates this owner result.

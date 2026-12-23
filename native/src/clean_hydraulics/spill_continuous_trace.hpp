@@ -256,9 +256,10 @@ private:
             throw std::invalid_argument("spill component epoch");
     }
 public:
-    // Only the retained assessment owner may nominate independently proven
-    // envelopes before advancement. This is a conservative blocking hint,
-    // never positive ownership or complete natural-storage exclusion.
+    // Only the retained assessment owner may nominate possible storage
+    // envelopes before advancement. A positive independent basin or an
+    // inconclusive contact nomination may both block a route; the envelope
+    // itself never proves ownership, storage, or complete exclusion.
     bool nominate_natural_storage(const Envelope& e,const SpillTraceEpoch& now){
         if(now!=epoch_||!valid(now)||cursor_||proof_||arbitration_||verifying_||
            result_.state!=SpillTraceState::Pending||natural_storage_.size()>=16)return false;

@@ -25,6 +25,7 @@ var _natural_lo := Vector3i.ZERO
 var _natural_hi := Vector3i.ZERO
 var _natural_topology := 0
 var _natural_capture: Dictionary = {}
+var _basin_captures: Array = []
 
 func set_snapshot(items: Array, complete: bool = false) -> bool:
     if items.size() > 256 or declaration_serial == 9223372036854775807:
@@ -87,6 +88,9 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
             _reset()
             return false
         host._dom_next_owner += 1
+        _basin_captures = spec.get("natural_basins",[]).duplicate(true)
+        if spec.has("natural_basin"):
+            _basin_captures.append(spec["natural_basin"].duplicate(true))
         _native_live = true
         _phase = "PROVING"
         _result = {"status":"PENDING","authorized":false,"certified":false}
@@ -110,6 +114,23 @@ func begin_lower(host: Node, source: RefCounted, lo: Vector3i, hi: Vector3i, cei
 func begin_lower_cut(host: Node, source: RefCounted, lo: Vector3i, hi: Vector3i, ceiling: int, material: int) -> bool:
     return _begin(host,source,{"kind":"LOWER_CUT","lo":lo,"hi":hi,"ceiling":ceiling},material)
 
+# Independent local origin witness: the Native binding checks the exact
+# retained source seed and level. A positive is local membership only.
+func begin_source_basin(host: Node, source: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, material: int) -> bool:
+    if not is_instance_valid(host) or not is_instance_valid(source):
+        return false
+    var basin := _capture_basin(host,seed,lo,hi,ceiling)
+    return not basin.is_empty() and _begin(host,source,{"kind":"SOURCE_BASIN","natural_basin":basin},material)
+
+func _capture_basin(host: Node, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> Dictionary:
+    var size := hi-lo+Vector3i(2,2,2)
+    if size.x < 2 or size.y < 2 or size.z < 2 or size.x > 32 or size.y > 32 or size.z > 32:
+        return {}
+    var fresh: Dictionary = host.geometry_query.capture_field(lo,size)
+    if not fresh.get("available",false) or fresh.get("revision",-1) != host.geometry_query.revision or fresh.get("generation",0) != host.geo7_observation_generation() or fresh.get("origin") != lo or fresh.get("size") != size:
+        return {}
+    return {"origin":lo,"size":size,"bytes":fresh["bytes"],"seed":seed,"lo":lo,"hi":hi,"ceiling":ceiling}
+
 func begin_job(host: Node, material: int, first_segment_only: bool = false) -> bool:
     if not is_instance_valid(host._hybrid_job) or not host.hybrid_spill_cursor_live():
         return false
@@ -131,21 +152,34 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false) -> b
             return false
         var nominations: Array = []
         var seen := {}
-        for contact in job.spill_contacts:
+        var contacts: Array = job.spill_contacts.duplicate(true)
+        # Preserve the actual final recurrent rest seed, not merely the
+        # first contact in the same root. The Native proof decides capacity.
+        var rest_root := Vector3i.ZERO
+        var has_rest: bool = not rest.is_empty() and rest.get("rest",false) and rest.get("terrain_hit",false)
+        if has_rest:
+            var rest_seed := Vector3i((Vector3(rest["to"])*16.0).floor())+Vector3i(0,2,0)
+            rest_root = Vector3i((Vector3(rest_seed)/16.0).floor())
+            contacts.append({"root":rest_root,"seed":rest_seed})
+        for contact in contacts:
             var root: Vector3i = contact["root"]
-            if seen.has(root):
+            if seen.has(root) and not (has_rest and root == rest_root and contact == contacts.back()):
                 continue
-            seen[root] = true
             var seed: Vector3i = contact["seed"]
-            var lo := root - Vector3i(5,2,5)
-            var hi := root + Vector3i(5,0,5)
-            var size := hi-lo+Vector3i(2,2,2)
-            var fresh: Dictionary = host.geometry_query.capture_field(lo,size)
-            if not fresh.get("available",false) or fresh.get("revision",-1) != host.geometry_query.revision or fresh.get("generation",0) != host.geo7_observation_generation() or fresh.get("origin") != lo or fresh.get("size") != size:
+            var basin := _capture_basin(host,seed,root-Vector3i(5,2,5),root+Vector3i(5,0,5),(root.y+1)*16)
+            if basin.is_empty():
                 return false
-            nominations.append({"origin":lo,"size":size,"bytes":fresh["bytes"],"seed":seed,"lo":lo,"hi":hi,"ceiling":(root.y+1)*16})
+            if seen.has(root):
+                nominations[int(seen[root])] = basin
+            else:
+                seen[root] = nominations.size()
+                nominations.append(basin)
+        if nominations.size() > 16:
+            return false
         if not nominations.is_empty():
             query["natural_basins"] = nominations
+            if has_rest:
+                query["rest_basin_index"] = int(seen[rest_root])
     return _begin(host,spec.spill_observer,query,material,int(spec.spill_cursor_id),rest)
 
 func _reset() -> void:
@@ -157,6 +191,7 @@ func _reset() -> void:
     _natural = null
     _native_live = false
     _natural_capture.clear()
+    _basin_captures.clear()
     _phase = "IDLE"
 
 func _retire_native() -> void:
@@ -273,6 +308,15 @@ func take() -> Dictionary:
         var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3.ZERO,Vector3.ZERO,_revision,_generation)
         if int(gate.get("topology_version",0)) != int(_result["topology_version"]):
             _result = {"status":"STALE","authorized":false,"certified":false}
+    # The Native lease has been cooperatively retired before READY. Check
+    # exact nomination bytes again at consumption; neither a same-epoch
+    # changed capture nor an unavailable root may retain positive evidence.
+    if _result.get("status") not in ["CANCELLED","STALE","UNKNOWN"] and int(_result.get("natural_basin_processed",0)) > 0:
+        for basin in _basin_captures:
+            var current: Dictionary = _host.geometry_query.capture_field(basin["origin"],basin["size"])
+            if not _live() or not current.get("available",false) or current.get("revision",-1) != _revision or current.get("generation",0) != _generation or current.get("origin") != basin["origin"] or current.get("size") != basin["size"] or current.get("bytes") != basin["bytes"]:
+                _result = {"status":"STALE","authorized":false,"certified":false}
+                break
     if _result.get("natural_storage",{}).get("status") == "NATURAL_STORAGE_WITNESS":
         var fresh: Dictionary = _host.geometry_query.capture_field(_natural_capture["origin"],_natural_capture["size"])
         var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3(_natural_lo),Vector3(_natural_hi)+Vector3.ONE,_revision,_generation)
