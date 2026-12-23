@@ -180,3 +180,17 @@ rev37 still reports the known `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN`.
   discharge is a design choice that needs a human decision (visual test).
 - **R5 ribbon.** `scout_ribbon_smoke` PASS (4 links, 1 mesh, 1 rebuild). Real in-game check is the user's visual test.
 - Not yet investigated: late rev37 Unresolved link `basin:148:overflow:0`, basins 150-154 with y -36..-67.
+
+### R2d/R2e diagnosis (runs 51210169103, 51214521053)
+
+Status unchanged: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, acceptance `NOT_ISSUED`; `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` on rev37 is the known gate, not relaxed.
+
+- Core check (test group 17): lake orifice 1242 L/s -> pit (66 m2) -> 0.75 m weir, 30 s transit -> big pit. The overflow rate settles (1239.6..1242.0 L/s)
+  at the analytic head (~0.98 m over the sill): the core does not oscillate and ~1 m of head over a 0.75 m weir is physical.
+- Per-link diagnostics (`h_m`, `sill_y`, `src_y`, `recv_y` in `scout_snapshot`) showed the real-run overflow collapsing (44 L/s) because
+  the receiver's in-flight back-pressure used a top area from the last, noisy curve segment (~3 m2): 12 k L in flight raised `recv_y` to +1.47 m
+  (real surface -2.2 m). Fix: `robust_top_area` = mean plan area of the upper half of the certified curve, refreshed with each capacity sync.
+- After the fix overflow rates follow the head (rev7 752 -> 1053 -> 538 -> 1480 L/s as the pit and the receiver fill), ledgers exact, lost 0.
+- Remaining: `go` (graph-only water) still grows (rev7 106 k L, rev37 115 k L at ~220-270 s) and credit_ok stays ~43 % of credit_req.
+  Cause: managed basins no longer receive parcels, which are what trigger the RPL certificate extension (G20 / r14 strict extension), so the RPL
+  capacity of a receiver never grows while the graph keeps delivering. This is the R3 proper work item (receiver extension / recertification).
