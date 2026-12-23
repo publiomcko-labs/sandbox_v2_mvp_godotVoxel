@@ -350,6 +350,12 @@ func ordered_piece(owner: int, step: int, kind: int, a: Vector3, b: Vector3, con
     var evidence: Dictionary = _native.inspect_ordered_piece(capture_scout_root,{"step":step,"kind":kind,"from":a,"to":b,"contact":contact,"recovery":recovery,"normal":normal},_ordered_host.geo7_observation_generation,_ordered_host.geo7_register_owned_dependency)
     return evidence if _ordered_current() else {"status":"STALE","authorized":false,"certified":false,"operations":evidence.get("operations",0)}
 
+func ordered_physical(owner: int, a: Vector3, b: Vector3) -> Dictionary:
+    if owner != _ordered_owner or _ordered_phase != "COLLECT" or not _ordered_current() or not a.is_finite() or not b.is_finite():
+        return {"status":"UNKNOWN","authorized":false,"certified":false}
+    var evidence: Dictionary = _native.inspect_ordered_physical(capture_scout_root,a,b,_ordered_host.geo7_observation_generation,_ordered_host.geo7_register_owned_dependency)
+    return evidence if _ordered_current() else {"status":"STALE","authorized":false,"certified":false,"operations":evidence.get("operations",0)}
+
 func ordered_seal(owner: int, steps: int, pieces: int) -> bool:
     if owner != _ordered_owner or _ordered_phase != "COLLECT":
         return false

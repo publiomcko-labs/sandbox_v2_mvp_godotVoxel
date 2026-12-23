@@ -74,6 +74,19 @@ public:
         if(evidence.contact==CapsuleContact::PenetrationRecovery)++penetration_;
         return evidence;
     }
+    // Pre/post applied chord guard: owns exact reads, but does not advance
+    // the ordered movement or certify a preview as an actual piece.
+    template<class Capture,class Current,class Retain>
+    CapsuleEvidence physical_sweep(Capture&& capture,Current&& current,Retain&& retain,
+        const CapsulePoint& a,const CapsulePoint& b,std::size_t budget){
+        if(sealed_||retiring_||failed_||current()!=gen_){failed_=true;return {};}
+        const auto provider=[&](const DependencyRoot& root){return read(capture,current,retain,root);};
+        auto recording=deps_.recording(provider);
+        auto evidence=scout_physical_sweep(recording,a,b,rev_,budget);
+        if(current()!=gen_||evidence.capsule==CapsuleState::Unknown)failed_=true;
+        if(failed_)return {};
+        return evidence;
+    }
     bool seal(std::size_t expected_steps,std::size_t expected_pieces,std::uint64_t current_rev,std::uint64_t current_gen){
         if(failed_||sealed_||retiring_||saw_cast_||!steps_||steps_!=expected_steps||pieces_!=expected_pieces||current_rev!=rev_||current_gen!=gen_){
             failed_=true;return false;

@@ -183,6 +183,61 @@ inline bool cap_normal_cone(const CapsulePolynomial& f,const CapsulePoint& a,con
     return proj_min>0.001&&perp_max+1e-10<=proj_min*std::sqrt(1/(cos_min*cos_min)-1)&&
         (!recovery||along_min>=0);
 }
+// Dedicated physical-only precommit proof. Independent of the support
+// classification: never derives a positive result from an outer block.
+// Exact same 0.025 sphere, 0.001 SDF guard and 256-operation cap.
+template<class Provider> CapsuleEvidence scout_physical_sweep(Provider&& get,
+    const CapsulePoint& a,const CapsulePoint& b,std::uint64_t rev,std::size_t budget){
+    CapsuleEvidence out;
+    if(!budget||budget>256||!cap_finite(a)||!cap_finite(b))return out;
+    constexpr double radius=0.025;
+    DependencyRoot lo{},hi{};
+    for(std::size_t i=0;i<3;++i){
+        const double l=std::floor(std::min(a[i],b[i])-radius-1e-8),h=std::floor(std::max(a[i],b[i])+radius+1e-8);
+        if(l<double(std::numeric_limits<std::int32_t>::min())||h>=double(std::numeric_limits<std::int32_t>::max())||h-l>4)return out;
+        lo[i]=static_cast<std::int32_t>(l);hi[i]=static_cast<std::int32_t>(h);
+    }
+    std::map<DependencyRoot,FieldCell> fields;
+    for(std::int64_t z=lo[2];z<=hi[2];++z)for(std::int64_t x=lo[0];x<=hi[0];++x)for(std::int64_t y=lo[1];y<=hi[1];++y){
+        if(out.operations==budget){out.capsule=out.physical=CapsuleState::Limit;return out;}++out.operations;
+        const DependencyRoot r{static_cast<std::int32_t>(x),static_cast<std::int32_t>(y),static_cast<std::int32_t>(z)};
+        auto f=get(r);if(classify(f,Box{},rev).state==Geometry::Unknown)return out;
+        fields.emplace(r,f);
+    }
+    bool mixed=false;
+    for(const auto& [root,f]:fields){
+        if(budget-out.operations<4){out.capsule=out.physical=CapsuleState::Limit;return out;}out.operations+=4;
+        for(std::size_t axis=0;axis<3;++axis){
+            auto next=root;++next[axis];const auto other=fields.find(next);
+            if(other==fields.end())continue;
+            const std::size_t stride=axis==0?2u:axis==1?1u:4u;
+            for(std::size_t i=0;i<8;++i)if((i&stride)==0&&f.corners[i+stride]!=other->second.corners[i])return out;
+        }
+        CapsulePoint p{},q{};for(std::size_t i=0;i<3;++i){p[i]=a[i]-root[i];q[i]=b[i]-root[i];}
+        if(capsule_box_relation(p,q,CapsuleBox{},radius)<0)continue;
+        const CapsulePolynomial poly(f);
+        const auto bound=cap_taylor_bounds(poly,p,q,radius);
+        if(bound.intersects&&bound.lo>0.001)continue;
+        if(cap_negative_point(poly,p,q,radius,{0,0,0})){out.capsule=out.physical=CapsuleState::Blocked;return out;}
+        std::vector<CapsuleBox> stack;stack.push_back({});
+        while(!stack.empty()){
+            if(out.operations==budget){out.capsule=out.physical=CapsuleState::Limit;return out;}++out.operations;
+            const auto box=stack.back();stack.pop_back();
+            const int relation=capsule_box_relation(p,q,box,radius);if(relation<0)continue;
+            const auto bounds=capsule_bounds(f,box,rev);
+            if(bounds.state==Geometry::Unknown)return out;
+            if(bounds.state==Geometry::Free)continue;
+            if(bounds.state==Geometry::Solid&&relation>0){out.capsule=out.physical=CapsuleState::Blocked;return out;}
+            std::size_t axis=0;
+            for(std::size_t i=1;i<3;++i)if(box.hi[i]-box.lo[i]>box.hi[axis]-box.lo[axis])axis=i;
+            if(box.hi[axis]-box.lo[axis]<=1){mixed=true;continue;}
+            auto left=box,right=box;const int mid=(box.lo[axis]+box.hi[axis])/2;
+            left.hi[axis]=mid;right.lo[axis]=mid;stack.push_back(right);stack.push_back(left);
+        }
+    }
+    out.capsule=out.physical=mixed?CapsuleState::Inconclusive:CapsuleState::Free;
+    return out;
+}
 template<class Provider> CapsuleEvidence scout_capsule_certificate(Provider&& get,
     const CapsulePoint& start,const CapsulePoint& end,bool contact,bool recovery,
     const CapsulePoint& contact_normal,std::uint64_t rev,std::size_t budget){

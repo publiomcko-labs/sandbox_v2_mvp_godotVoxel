@@ -52,6 +52,24 @@ int main(){
     auto broken_face=[&](const DependencyRoot& root){auto f=gentle(root);if(root[1]==-1)f.corners[1]+=0.1f;return f;};
     r=scout_capsule_certificate(broken_face,a,b,true,false,up,7,256);
     CHECK(!r.eligible&&r.capsule==CapsuleState::Unknown);
+    // Owner replay d45c98ac, exact SDF16 root (-1,19,18), step 64/65.
+    // The first native cast itself is not proved physically clear; the
+    // subsequent applied projection produces a guarded negative witness.
+    const DependencyRoot owner_root{-1,19,18};
+    const std::array<std::uint8_t,16> owner_bytes{207,255,16,0,224,255,32,0,207,255,16,0,224,255,32,0};
+    const auto real_field=[&](const DependencyRoot& root){
+        if(root!=owner_root)return FieldCell{};
+        return Sdf16Capture{root,{2,2,2},0,true,owner_bytes}.read(root,0);
+    };
+    const CapsulePoint p63{-0.46875,19.657848358154297,18.53125};
+    const CapsulePoint p64{-0.46875,19.64490509033203,18.53125};
+    const CapsulePoint p65{-0.45841115713119507,19.6416015625,18.53125};
+    CHECK(scout_physical_sweep(real_field,p63,p64,0,256).physical!=CapsuleState::Free);
+    CHECK(scout_physical_sweep(real_field,p64,p65,0,256).physical==CapsuleState::Blocked);
+    const CapsulePoint safe_prefix{p63[0],(p63[1]+p64[1])*0.5,p63[2]};
+    CHECK(scout_physical_sweep(real_field,p63,safe_prefix,0,256).physical==CapsuleState::Free);
+    CHECK(scout_physical_sweep(real_field,safe_prefix,p64,0,256).physical!=CapsuleState::Free);
+    CHECK(scout_physical_sweep(real_field,p63,safe_prefix,0,1).physical==CapsuleState::Limit);
     // Raw -32768/-32767 both decode to -500; byte identity must still reject.
     std::array<std::uint8_t,16> raw{};for(std::size_t i=0;i<16;i+=2){raw[i]=0x40;raw[i+1]=0x01;}
     std::uint64_t generation=9;std::set<DependencyRoot> owned;

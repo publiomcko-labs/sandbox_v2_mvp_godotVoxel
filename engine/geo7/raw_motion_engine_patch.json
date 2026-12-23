@@ -1,0 +1,85 @@
+{
+  "engine_head": "ed1daf0bf001b61586d9930840f2f1394092c079",
+  "files": [
+    {
+      "path": "scene/3d/physics/physics_body_3d.cpp",
+      "before": "59614416c0a4388f84575a8b316476240bc5d80466ab838eb3a6cc5fd13f099d",
+      "after": "20accea1721781f1e83b9258cbf34a04ea865810166ecee2946706f4f2f54312",
+      "hunks": [
+        {
+          "offset": 41,
+          "old": [],
+          "new": [
+            "\tClassDB::bind_method(D_METHOD(\"geo7_trace_motion_raw\", \"motion\", \"test_only\"), &PhysicsBody3D::geo7_trace_motion_raw);\n"
+          ]
+        },
+        {
+          "offset": 119,
+          "old": [],
+          "new": [
+            "    return _geo7_trace_motion_impl(p_motion, p_test_only, false);\n",
+            "}\n",
+            "\n",
+            "Dictionary PhysicsBody3D::geo7_trace_motion_raw(const Vector3 &p_motion, bool p_test_only) {\n",
+            "    return _geo7_trace_motion_impl(p_motion, p_test_only, true);\n",
+            "}\n",
+            "\n",
+            "// Scout-only opt-in: retain the solver recovery and use the already\n",
+            "// established outer envelope (0.025 sphere + 0.002 margin).\n",
+            "Dictionary PhysicsBody3D::_geo7_trace_motion_impl(const Vector3 &p_motion, bool p_test_only, bool p_raw) {\n"
+          ]
+        },
+        {
+          "offset": 128,
+          "old": [
+            "\tPhysicsServer3D::MotionParameters parameters(from, p_motion, 0.001);\n"
+          ],
+          "new": [
+            "\tPhysicsServer3D::MotionParameters parameters(from, p_motion, p_raw ? 0.002 : 0.001);\n"
+          ]
+        },
+        {
+          "offset": 133,
+          "old": [
+            "\tconst bool hit = move_and_collide(parameters, result, p_test_only);\n"
+          ],
+          "new": [
+            "\tconst bool hit = move_and_collide(parameters, result, p_test_only, !p_raw);\n"
+          ]
+        },
+        {
+          "offset": 160,
+          "old": [],
+          "new": [
+            "\tout[\"raw_mode\"] = p_raw;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scene/3d/physics/physics_body_3d.h",
+      "before": "b0682e4907ad6f670444f41886262993a78f2c8c3cad58d761eb7494fae63fd8",
+      "after": "ff3838479060eadceb0c52f875526d26c0a170a354038ba8bfb1420bd4c5d9e0",
+      "hunks": [
+        {
+          "offset": 56,
+          "old": [],
+          "new": [
+            "\tDictionary geo7_trace_motion_raw(const Vector3 &p_motion, bool p_test_only);\n",
+            "\tDictionary _geo7_trace_motion_impl(const Vector3 &p_motion, bool p_test_only, bool p_raw);\n"
+          ]
+        }
+      ]
+    }
+  ],
+  "unchanged": [
+    {
+      "path": "modules/godot_physics_3d/godot_space_3d.cpp",
+      "sha256": "0f2106e4f25a54a0746b48a3ddc7bff7c7657d4f91d5c7dff00c4ae874d051c2"
+    },
+    {
+      "path": "scene/3d/physics/geo7_motion_trace.h",
+      "sha256": "0b7be7dd9b9faf57ef0de76f272d710c0ce7ba7d8a6fd12d29cb2ef44a0f980e"
+    }
+  ]
+}

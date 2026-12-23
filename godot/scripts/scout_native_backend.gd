@@ -1,6 +1,7 @@
 extends CharacterBody3D
 # Experimental massless motion proposal. Call only at physics synchronization.
 var ordered_motion := false
+var raw_ordered_motion := false
 var motion_velocity := Vector3.ZERO
 var simulated_time := 0.0
 var supported_steps := 0
@@ -28,14 +29,19 @@ func next_motion_velocity(dt: float, gravity: float) -> Vector3:
     next.y -= gravity * dt
     return next
 
-func advance(dt: float, gravity: float, drag: float) -> Dictionary:
+func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = null) -> Dictionary:
     var from := terrain.to_local(global_position)
     motion_velocity = next_motion_velocity(dt,gravity)
-    var intended := terrain.to_local(global_position + motion_velocity * dt)
+    if raw_ordered_motion and selected_motion is Vector3:
+        # The precommit controller selected a bounded real displacement.
+        # Velocity corresponds to that request, never to rejected motion.
+        motion_velocity = selected_motion / dt
+    var actual_motion: Vector3 = selected_motion if raw_ordered_motion and selected_motion is Vector3 else motion_velocity * dt
+    var intended := terrain.to_local(global_position + actual_motion)
     var hit: KinematicCollision3D
     var solver := {}
     if ordered_motion:
-        solver = call("geo7_trace_motion",motion_velocity * dt,false)
+        solver = call("geo7_trace_motion_raw" if raw_ordered_motion else "geo7_trace_motion",actual_motion,false)
     else:
         hit = move_and_collide(motion_velocity * dt, false, 0.001)
     var collided: bool = solver.get("hit",false) if ordered_motion else hit != null

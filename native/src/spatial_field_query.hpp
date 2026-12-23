@@ -21,6 +21,7 @@ protected:
 
 public:
     bool begin_ordered_certificate(int64_t owner,int64_t revision,int64_t generation);
+    Dictionary inspect_ordered_physical(Callable capture,Vector3 a,Vector3 b,Callable current,Callable retain);
     Dictionary inspect_ordered_piece(Callable capture,Dictionary piece,Callable current,Callable retain);
     bool seal_ordered_certificate(int64_t steps,int64_t pieces,int64_t revision,int64_t generation);
     Dictionary advance_ordered_certificate(Callable capture,Callable current,Callable retain,int64_t revision,int64_t limit);

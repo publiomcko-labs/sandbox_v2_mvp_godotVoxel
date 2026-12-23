@@ -22,6 +22,11 @@ var physical_flags := PackedInt32Array()
 var physical_normals := PackedVector3Array()
 var requests := {}
 var last_request_frame := -1
+var raw_retry := 0
+var raw_next := Vector3.ZERO
+var raw_base := Vector3.ZERO
+var raw_tangent := Vector3.ZERO
+var raw_wait_frame := -1
 var stats := {"observed_steps":0,"clear_steps":0,"contact_steps":0,"recovery_unresolved_steps":0,"support_candidates":0,"first_unresolved_step":0,"peak_blocks":0,"requests":0,"waits":0,"native_ops":0,"authorized":false,"certified":false}
 
 func begin(runtime: Node, rev: int, gen: int) -> bool:
@@ -136,6 +141,19 @@ func _observe(blocks: Array[Vector3i], may_request: bool) -> Dictionary:
 func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     if not _current() or not motion.is_finite():
         return _fail("PREPARE_EPOCH_OR_MOTION","STALE",{"motion":motion})
+    var raw_mode: bool = body.raw_ordered_motion
+    if raw_mode:
+        if proof_owner == 0:
+            return _fail("RAW_PROOF_REQUIRED","UNKNOWN")
+        if raw_retry == 0:
+            raw_base = motion
+            raw_next = motion
+            raw_tangent = Vector3.ZERO
+        elif not motion.is_equal_approx(raw_base):
+            return _fail("RAW_RETRY_IDENTITY","UNKNOWN")
+        if raw_wait_frame == Engine.get_physics_frames():
+            return _status("PENDING")
+        motion = raw_next
     var start := terrain.to_local(body.global_position)
     var intended := start+motion
     var lower := start.min(intended)-Vector3.ONE*PAD
@@ -147,20 +165,22 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     var params := PhysicsTestMotionParameters3D.new()
     params.from = body.global_transform
     params.motion = motion
-    params.margin = 0.001
+    params.margin = 0.002 if raw_mode else 0.001
     params.max_collisions = 1
     params.recovery_as_collision = false
     var raw := PhysicsTestMotionResult3D.new()
     var raw_hit := PhysicsServer3D.body_test_motion(body.get_rid(),params,raw)
-    var preview := body.move_and_collide(motion,true,0.001)
+    var preview := body.move_and_collide(motion,true,params.margin)
     if preview != null and (not raw_hit or raw.get_collision_count() == 0 or raw.get_collider_rid(0) != preview.get_collider_rid()):
         return _fail("RAW_PREVIEW_CONTACT","UNKNOWN",{"start":start,"motion":motion,"raw_hit":raw_hit,"raw_count":raw.get_collision_count(),"raw_rid":raw.get_collider_rid(0) if raw.get_collision_count()>0 else RID(),"preview_rid":preview.get_collider_rid()})
     var ordered := {}
     if body.ordered_motion:
-        ordered = body.call("geo7_trace_motion",motion,true)
+        ordered = body.call("geo7_trace_motion_raw" if raw_mode else "geo7_trace_motion",motion,true)
         if not ORDERED.valid(ordered,body.get_rid(),Engine.get_physics_frames(),true,body.global_position,motion):
             return _fail("ORDERED_PREVIEW_INVALID","UNKNOWN",{"trace":ordered})
-        if ordered.hit != (preview != null) or ordered.raw_travel.distance_to(raw.get_travel())>EPS or (preview != null and (ordered.collider_rid!=preview.get_collider_rid() or ordered.adjusted_travel.distance_to(preview.get_travel())>EPS or ordered.contact.distance_to(preview.get_position())>EPS or ordered.normal.distance_to(preview.get_normal())>EPS)):
+        if ordered.hit != (preview != null) or ordered.raw_travel.distance_to(raw.get_travel())>EPS or (preview != null and (ordered.collider_rid!=preview.get_collider_rid() or (not raw_mode and ordered.adjusted_travel.distance_to(preview.get_travel())>EPS) or ordered.contact.distance_to(preview.get_position())>EPS or ordered.normal.distance_to(preview.get_normal())>EPS)):
+            return _fail("ORDERED_PREVIEW_DISAGREES","UNKNOWN",{"trace":ordered})
+        if raw_mode and (not ordered.get("raw_mode",false) or ordered.raw_travel != ordered.adjusted_travel):
             return _fail("ORDERED_PREVIEW_DISAGREES","UNKNOWN",{"trace":ordered})
     var recovery := raw.get_travel()-motion*raw.get_collision_safe_fraction()
     var sphere := SphereShape3D.new()
@@ -172,7 +192,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     query.collision_mask = 1
     query.exclude = [body.get_rid()]
     var overlap := not body.get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
-    var adjusted := start+(preview.get_travel() if preview != null else motion)
+    var adjusted: Vector3 = start+(ordered.raw_travel if raw_mode else (preview.get_travel() if preview != null else motion))
     var raw_end := start+raw.get_travel()
     var projected_end := start+projected_travel(motion,raw.get_travel())
     var possible_recovery := overlap or recovery.length() > EPS or raw_hit != (preview != null)
@@ -204,7 +224,31 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         return observed
     if not ordered.is_empty() and not ORDERED.owned(ordered,observed.records):
         return _fail("ORDERED_PREVIEW_RID_NOT_OWNED","UNKNOWN",{"trace":ordered,"records":observed.records})
-    return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
+    if raw_mode:
+        var physical: Dictionary = host.geometry_query.ordered_physical(proof_owner,start,adjusted)
+        stats.native_ops += int(physical.get("operations",0))
+        stats["raw_prechecks"] = int(stats.get("raw_prechecks",0))+1
+        if physical.get("status") != "OBSERVED":
+            return _fail("RAW_PHYSICAL_INPUT","UNKNOWN",physical)
+        if int(physical.get("physical",3)) != 0:
+            stats["raw_rejections"] = int(stats.get("raw_rejections",0))+1
+            if not stats.has("raw_first_rejection"):
+                stats["raw_first_rejection"] = {"step":int(stats.observed_steps)+1,"from":start,"to":adjusted,"physical":physical.get("physical"),"motion":motion}
+            # Conservative, bounded replanning. A contact normal from a
+            # rejected cast is only a steering input, never actual support.
+            if ordered.hit and ordered.normal.y>0.5 and ordered.normal.is_finite():
+                raw_tangent = raw_base.slide(ordered.normal)
+            raw_retry += 1
+            if raw_retry>=8:
+                return _fail("RAW_PHYSICAL_REPLAN_EXHAUSTED","INCONCLUSIVE",{"physical":physical,"start":start,"end":adjusted,"attempts":raw_retry})
+            if raw_retry==3 and raw_tangent.length()>EPS:
+                raw_next = raw_tangent
+            else:
+                raw_next = motion*0.5
+            raw_wait_frame = Engine.get_physics_frames()
+            return _status("PENDING")
+        stats["raw_preclear"] = int(stats.get("raw_preclear",0))+1
+    return {"status":"CURRENT","raw_mode":raw_mode,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 
 # A recovery normal comes from the actual owned solver contact pair,
 # never the path direction. Every relevant contribution must agree.
@@ -246,6 +290,18 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     # displacement still must match an observed engine alternative.
     if not segment.hit and p.distance_to(before.raw_end)>EPS and p.distance_to(before.projected_end)>EPS:
         return _fail("NO_HIT_TRAVEL_MISMATCH","UNKNOWN",{"actual":p,"raw":before.raw_end,"projected":before.projected_end,"intended":before.intended})
+    if before.get("raw_mode",false):
+        var actual_solver: Dictionary = segment.get("ordered_solver",{})
+        if not actual_solver.get("raw_mode",false) or actual_solver.get("raw_travel") != actual_solver.get("adjusted_travel") or p.distance_to(before.raw_end)>EPS:
+            return _fail("RAW_COMMIT_IDENTITY","UNKNOWN",{"actual":p,"raw":before.raw_end})
+        var physical: Dictionary = host.geometry_query.ordered_physical(proof_owner,segment.from,p)
+        stats.native_ops += int(physical.get("operations",0))
+        if physical.get("status") != "OBSERVED" or int(physical.get("physical",3)) != 0:
+            return _fail("RAW_POST_PHYSICAL","UNKNOWN",physical)
+        stats["raw_postclear"] = int(stats.get("raw_postclear",0))+1
+        stats["raw_replans_committed"] = int(stats.get("raw_replans_committed",0))+int(raw_retry>0)
+        raw_retry = 0
+        raw_wait_frame = -1
     if segment.hit:
         if p.distance_to(before.preview_end)>EPS:
             return _fail("PREVIEW_TRAVEL_MISMATCH","UNKNOWN",{"actual":p,"preview":before.preview_end})

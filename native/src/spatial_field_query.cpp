@@ -126,6 +126,30 @@ Dictionary SpatialFieldQuery::inspect_ordered_piece(Callable capture,Dictionary 
     out["physical"]=int(evidence.physical);out["support_normal"]=evidence.support_normal;
     out["authorized"]=false;out["certified"]=false;out["operations"]=int64_t(evidence.operations);return out;
 }
+Dictionary SpatialFieldQuery::inspect_ordered_physical(Callable capture,Vector3 a,Vector3 b,Callable current,Callable retain){
+    using namespace sandbox::clean_hydraulics;
+    if(!ordered_)return ordered_summary(nullptr,"UNKNOWN");
+    const auto reject=[&](){ordered_->fail();return ordered_summary(ordered_.get(),"UNKNOWN");};
+    if(!capture.is_valid()||!current.is_valid()||!retain.is_valid())return reject();
+    const int64_t revision=int64_t(ordered_->revision());
+    PackedByteArray bytes;
+    // The GEO lease registers each root BEFORE the live owner capture.
+    const auto read=[&](const DependencyRoot& root){
+        const Dictionary d=capture.call(Vector3i(root[0],root[1],root[2]),revision);
+        bytes=d.get("bytes",PackedByteArray());const Vector3i origin=d.get("origin",Vector3i());
+        const int64_t r=d.get("revision",-1),g=d.get("generation",0);
+        return ScoutGeoCapture{{origin.x,origin.y,origin.z},uint64_t(r),bool(d.get("available",false))&&r>=0,
+            std::span<const uint8_t>(bytes.ptr(),size_t(bytes.size())),g>0?uint64_t(g):0};
+    };
+    const auto generation=[&](){return ordered_generation(current);};
+    const auto reg=[&](uint64_t owner,const DependencyRoot& root,uint64_t g){return bool(retain.call(int64_t(owner),Vector3i(root[0],root[1],root[2]),int64_t(g)));};
+    const auto evidence=ordered_->physical_sweep(read,generation,reg,{a.x,a.y,a.z},{b.x,b.y,b.z},256);
+    Dictionary out;
+    out["status"]=evidence.capsule==CapsuleState::Unknown?"UNKNOWN":"OBSERVED";
+    out["physical"]=int(evidence.physical);
+    out["authorized"]=false;out["certified"]=false;out["operations"]=int64_t(evidence.operations);
+    return out;
+}
 bool SpatialFieldQuery::seal_ordered_certificate(int64_t steps,int64_t pieces,int64_t revision,int64_t generation){
     return ordered_&&steps>0&&pieces>0&&revision>=0&&generation>0&&ordered_->seal(size_t(steps),size_t(pieces),uint64_t(revision),uint64_t(generation));
 }
@@ -177,6 +201,7 @@ Dictionary SpatialFieldQuery::drain_ordered_certificate(Callable release,int64_t
 
 void SpatialFieldQuery::_bind_methods() {
     ClassDB::bind_method(D_METHOD("begin_ordered_certificate","owner","revision","generation"),&SpatialFieldQuery::begin_ordered_certificate);
+    ClassDB::bind_method(D_METHOD("inspect_ordered_physical","capture","a","b","current","retain"),&SpatialFieldQuery::inspect_ordered_physical);
     ClassDB::bind_method(D_METHOD("inspect_ordered_piece","capture","piece","current","retain"),&SpatialFieldQuery::inspect_ordered_piece);
     ClassDB::bind_method(D_METHOD("seal_ordered_certificate","steps","pieces","revision","generation"),&SpatialFieldQuery::seal_ordered_certificate);
     ClassDB::bind_method(D_METHOD("advance_ordered_certificate","capture","current","retain","revision","limit"),&SpatialFieldQuery::advance_ordered_certificate);

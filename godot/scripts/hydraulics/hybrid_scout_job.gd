@@ -10,6 +10,7 @@ var steps := 0
 var waiting_dom := false
 var awaiting_proof := false
 var proof_extra: Dictionary = {}
+var proof_terminal_status := "SPILL_REST_CANDIDATE"
 var trace := PackedVector3Array()
 var accepted_trace := PackedVector3Array()
 var linear_proposal := PackedVector3Array()
@@ -31,6 +32,10 @@ func begin(host: Node, spec: Dictionary) -> void:
         if OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1":
             swept_guard = SWEPT_GUARD.new()
             body.ordered_motion = OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1"
+            body.raw_ordered_motion = OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1"
+            if body.raw_ordered_motion and (not body.ordered_motion or not body.has_method("geo7_trace_motion_raw") or OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") != "1"):
+                finish("UNKNOWN")
+                return
             if (body.ordered_motion and not body.has_method("geo7_trace_motion")) or not swept_guard.begin(runtime,request.revision,request.generation):
                 finish("UNKNOWN")
 
@@ -39,9 +44,11 @@ func _exit_tree() -> void:
         swept_guard.release()
 
 func finish(status: String, extra: Dictionary = {}) -> void:
-    if status == "SPILL_REST_CANDIDATE" and swept_guard != null and swept_guard.proof_owner != 0 and not extra.has("route_certificate"):
+    var guarded_prefix: bool = status == "INCONCLUSIVE" and steps>0 and extra.get("failure",{}).get("stage")=="RAW_PHYSICAL_REPLAN_EXHAUSTED"
+    if (status == "SPILL_REST_CANDIDATE" or guarded_prefix) and swept_guard != null and swept_guard.proof_owner != 0 and not extra.has("route_certificate"):
         if runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps,swept_guard.ordered_pairs.size()/2):
             awaiting_proof = true
+            proof_terminal_status = status
             proof_extra = extra.duplicate(true)
             return
         status = "UNKNOWN"
@@ -89,7 +96,7 @@ func _physics_process(_delta: float) -> void:
         if proof.get("status") != "PENDING":
             proof_extra["route_certificate"] = proof
             awaiting_proof = false
-            finish("SPILL_REST_CANDIDATE" if proof.get("status") == "VALIDATED" else str(proof.get("status","UNKNOWN")),proof_extra)
+            finish(proof_terminal_status if proof.get("status") == "VALIDATED" else str(proof.get("status","UNKNOWN")),proof_extra)
         return
     if runtime._session_scan_owner != 0:
         if Time.get_ticks_msec() > int(request.deadline):
@@ -132,7 +139,7 @@ func _physics_process(_delta: float) -> void:
                 if prepared.status != "PENDING":
                     finish(prepared.status,{"failure":prepared.get("failure",{"stage":"PREPARE","step":steps+1})})
                 return
-        var segment: Dictionary = body.advance(DT, request.gravity, request.drag)
+        var segment: Dictionary = body.advance(DT, request.gravity, request.drag, prepared.get("selected_motion",null))
         var swept_clear := true
         if swept_guard != null:
             var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
