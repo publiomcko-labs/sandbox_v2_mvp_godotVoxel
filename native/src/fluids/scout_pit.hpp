@@ -39,6 +39,10 @@ struct PitExtension {
     Vec3 spill_dir{};            // horizontal direction towards the lower neighbour
     std::size_t cells = 0;
     std::string reason;
+    // certify_basin only: absolute layer index of layer_cells[0] relative to origin_y, and the pit floor.
+    std::int64_t layer_min = 0;
+    double origin_y = 0;
+    double floor_y = 0;
 };
 
 inline PitExtension certify_pit(const TerrainView& t, const std::vector<Vec3>& seeds, double start_y,
@@ -173,6 +177,125 @@ inline PitExtension certify_pit(const TerrainView& t, const std::vector<Vec3>& s
         }
     }
     out.state = PitExtension::State::Closed;  // no spill within the explored volume
+    out.cells = seen.size();
+    return out;
+}
+
+// Full capacity curve of the pit that contains `seeds`, from its lowest point up to the rim.
+// knots[i] = {level_y, TOTAL litres below that level}; layer_cells[l - layer_min] = wet (x,z) at layer l
+// (layer l spans origin_y + l*cell .. +cell). Phase A finds the water body below `ref_y` and its lowest
+// cell; phase B is the lowest-first flood from that cell, so the volume at each level counts only cells
+// connected to the pit floor at that level. Knots are valid up to the last explored level even when the
+// budget stops the flood (state Inconclusive).
+inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>& seeds, double ref_y,
+                                  const PitParams& p = {}) {
+    PitExtension out;
+    const double c = p.cell_m;
+    out.origin_y = ref_y;
+    const auto pack = [](std::int64_t x, std::int64_t y, std::int64_t z) {
+        return (static_cast<std::uint64_t>(x + (1 << 20)) << 42) | (static_cast<std::uint64_t>(y + (1 << 20)) << 21) |
+               static_cast<std::uint64_t>(z + (1 << 20));
+    };
+    const auto centre = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+        return Vec3{(static_cast<double>(x) + 0.5) * c, ref_y + (static_cast<double>(y) + 0.5) * c,
+                    (static_cast<double>(z) + 0.5) * c};
+    };
+    bool unknown = false;
+    const auto free_at = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+        const auto sd = t.sdf(centre(x, y, z));
+        if (!sd) {
+            unknown = true;
+            return false;
+        }
+        return *sd > 0.0;
+    };
+    struct Cell { std::int64_t x, y, z; };
+    static const int D[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    // Phase A: body at or below the reference level.
+    std::unordered_set<std::uint64_t> seen;
+    std::vector<Cell> stack;
+    for (const Vec3& s : seeds) {
+        const std::int64_t x = static_cast<std::int64_t>(std::floor(s.x / c));
+        const std::int64_t z = static_cast<std::int64_t>(std::floor(s.z / c));
+        if (free_at(x, -1, z) && seen.insert(pack(x, -1, z)).second) stack.push_back({x, -1, z});
+    }
+    if (unknown) { out.reason = "unknown_sdf_in_seed"; return out; }
+    if (stack.empty()) { out.reason = "no_free_seed"; return out; }
+    Cell low = stack.front();
+    while (!stack.empty()) {
+        const Cell a = stack.back();
+        stack.pop_back();
+        if (a.y < low.y) low = a;
+        if (seen.size() > p.max_cells) { out.reason = "cell_budget_body"; return out; }
+        for (const auto& d : D) {
+            const std::int64_t x = a.x + d[0], y = a.y + d[1], z = a.z + d[2];
+            if (y > -1 || seen.count(pack(x, y, z))) continue;
+            if (!free_at(x, y, z)) {
+                if (unknown) { out.reason = "unknown_sdf_in_body"; return out; }
+                continue;
+            }
+            seen.insert(pack(x, y, z));
+            stack.push_back({x, y, z});
+        }
+    }
+    // Phase B: lowest-first flood from the lowest cell.
+    seen.clear();
+    struct Item { std::int64_t y, x, z; bool operator>(const Item& o) const { return y > o.y; } };
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> heap;
+    seen.insert(pack(low.x, low.y, low.z));
+    heap.push({low.y, low.x, low.z});
+    out.layer_min = low.y;
+    out.floor_y = ref_y + static_cast<double>(low.y) * c;
+    const double cell_l = c * c * c * 1000.0;
+    std::int64_t level = low.y - 1;
+    double total = 0;
+    out.knots.push_back({out.floor_y, 0});
+    const std::int64_t max_level = low.y + static_cast<std::int64_t>(std::ceil(p.max_rise_m / c));
+    while (!heap.empty()) {
+        const Item it = heap.top();
+        heap.pop();
+        if (it.y > level) {
+            for (std::int64_t l = std::max(level + 1, low.y + 1); l <= it.y; ++l)
+                out.knots.push_back({ref_y + static_cast<double>(l) * c, total});
+            level = it.y;
+            if (level >= max_level) { out.reason = "max_rise"; out.cells = seen.size(); return out; }
+        }
+        total += cell_l;
+        const std::size_t li = static_cast<std::size_t>(it.y - low.y);
+        if (out.layer_cells.size() <= li) out.layer_cells.resize(li + 1);
+        out.layer_cells[li].emplace_back((static_cast<double>(it.x) + 0.5) * c, (static_cast<double>(it.z) + 0.5) * c);
+        if (out.layer_cells[li].size() >= p.max_layer_cells) {
+            out.reason = "open_terrain";
+            out.cells = seen.size();
+            return out;
+        }
+        if (seen.size() > p.max_cells) { out.reason = "cell_budget"; out.cells = seen.size(); return out; }
+        for (const auto& d : D) {
+            const std::int64_t x = it.x + d[0], y = it.y + d[1], z = it.z + d[2];
+            if (seen.count(pack(x, y, z))) continue;
+            if (!free_at(x, y, z)) {
+                if (unknown) { out.reason = "unknown_sdf"; return out; }
+                continue;
+            }
+            if (y < level) {
+                out.state = PitExtension::State::Spill;
+                out.spill_y = ref_y + static_cast<double>(level) * c;
+                out.spill_at = centre(it.x, it.y, it.z);
+                double sx = 0, sz = 0;
+                for (const Vec3& s : seeds) { sx += s.x; sz += s.z; }
+                sx /= static_cast<double>(seeds.size());
+                sz /= static_cast<double>(seeds.size());
+                const double dx = out.spill_at.x - sx, dz = out.spill_at.z - sz;
+                const double n = std::sqrt(dx * dx + dz * dz);
+                out.spill_dir = n > 1e-9 ? Vec3{dx / n, 0, dz / n} : Vec3{static_cast<double>(d[0]), 0, static_cast<double>(d[2])};
+                out.cells = seen.size();
+                return out;
+            }
+            seen.insert(pack(x, y, z));
+            heap.push({y, x, z});
+        }
+    }
+    out.state = PitExtension::State::Closed;
     out.cells = seen.size();
     return out;
 }

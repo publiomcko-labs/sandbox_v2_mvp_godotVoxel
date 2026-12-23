@@ -62,6 +62,35 @@ int main() {
         const PitExtension e = certify_pit(t, {{2.0, 1.0, 2.0}}, 1.0, pp);
         CHECK(e.state == PitExtension::State::Inconclusive && e.reason == "open_terrain");
     }
+    {
+        // Full curve from the pit floor: floor y=0, rim 2.0 (spill), 4x4 m => 32000 L at the rim; the seed sits at 1.0.
+        TerrainView t{[](Vec3 p) { return world(p, true, false); }, [](Vec3) { return std::uint64_t{0}; }};
+        const PitExtension e = certify_basin(t, {{2.0, 1.0, 2.0}}, 1.0);
+        CHECK(e.state == PitExtension::State::Spill);
+        CHECK(std::abs(e.floor_y - 0.0) < 1e-9);
+        CHECK(std::abs(e.spill_y - 2.0) < 1e-9);
+        CHECK(!e.knots.empty() && std::abs(e.knots.back().level_y - 2.0) < 1e-9);
+        CHECK(std::abs(e.knots.back().extra_litres - 32000.0) < 1.0);
+        // volume at level 1.0 = 16000 L
+        double v1 = -1;
+        for (const auto& k : e.knots) if (std::abs(k.level_y - 1.0) < 1e-9) v1 = k.extra_litres;
+        CHECK(std::abs(v1 - 16000.0) < 1.0);
+        CHECK(e.layer_cells.size() >= 4 && e.layer_cells[0].size() == 64);
+        std::cout << "basin curve: floor=" << e.floor_y << " spill=" << e.spill_y << " V=" << e.knots.back().extra_litres << "\n";
+    }
+    {
+        // Deep shaft: the certificate from the top of a 30 m deep hole must see the volume below.
+        TerrainView t{[](Vec3 p) -> std::optional<double> {
+            const bool shaft = p.x > 0 && p.x < 2 && p.z > 0 && p.z < 2;
+            if (shaft) return p.y > -30.0 ? 1.0 : -1.0;
+            return p.y > 2.0 ? 1.0 : -1.0;
+        }, [](Vec3) { return std::uint64_t{0}; }};
+        const PitExtension e = certify_basin(t, {{1.0, 0.5, 1.0}}, 0.0);
+        CHECK(std::abs(e.floor_y - (-30.0)) < 1e-9);
+        CHECK(e.knots.size() > 10);
+        std::cout << "deep shaft: floor=" << e.floor_y << " state=" << static_cast<int>(e.state) << " V_top=" << e.knots.back().extra_litres
+                  << " level_top=" << e.knots.back().level_y << "\n";
+    }
     if (failures == 0) std::cout << "SCOUT_PIT_CORE_PASS\n";
     return failures == 0 ? 0 : 1;
 }

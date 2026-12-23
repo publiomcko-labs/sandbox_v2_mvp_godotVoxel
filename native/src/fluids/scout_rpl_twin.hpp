@@ -69,8 +69,10 @@ struct PitState {
     Litres base_max = 0;               // RPL capacity maximum this certification extends
     std::vector<PitKnot> knots;
     std::vector<std::vector<std::pair<double, double>>> layer_cells;
-    double start_y = 0;
+    double start_y = 0;  // origin_y of the layer grid
     double cell_m = 0.5;
+    std::int64_t layer_min = 0;
+    double floor_y = 0;
     PitExtension::State state = PitExtension::State::Inconclusive;
     std::string reason;
     double spill_y = 0;
@@ -108,29 +110,17 @@ struct Twin {
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
 };
 
-// R3: a basin whose certified capacity is full and that keeps holding graph-only water gets its
-// volume above the current top certified from the terrain (bounded priority flood). The spill rim
-// becomes a regular mouth, scouted like any other. One certification per call, retried later when
-// inconclusive.
+// Graph-owned capacity: every basin that holds water gets its capacity curve certified from the terrain
+// (floor to rim, scout_pit.hpp). The RPL certificate is only a hint for where the pit is; its (often partial)
+// capacity no longer decides the water level. One certification per call; inconclusive ones are retried later.
 inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, double sim_s, TwinReport& rep) {
     for (const auto& id : tw.basin_ids) {
         const Basin& b = tw.graph->basin(id);
-        const Litres cap = b.capacity.maximum();
+        if (b.fixed) continue;
         auto it = tw.pits.find(id);
-        if (it != tw.pits.end() && sim_s < it->second.next_try_s) continue;
-        if (b.excess < std::max<Litres>(1000, cap / 50)) continue;
-        // A basin that already drains through a live outgoing link keeps that overflow as its rim:
-        // the water above the sill is weir head, not a reason to flood the surroundings.
-        {
-            bool drains = false;
-            for (const auto& [lid, l] : tw.graph->links())
-                if (l.state == LinkState::Active && l.mouth.rfind("pit:", 0) != 0) {
-                    const auto m = tw.graph->mouths().find(l.mouth);
-                    if (m != tw.graph->mouths().end() && m->second.basin == id) drains = true;
-                }
-            if (drains) continue;
-        }
-        if (it != tw.pits.end() && it->second.state != PitExtension::State::Inconclusive) continue;
+        if (it != tw.pits.end() && (it->second.state != PitExtension::State::Inconclusive || sim_s < it->second.next_try_s))
+            continue;
+        if (b.total() < 2000) continue;
         const auto& geo = sim.basins().at(id).geometry;
         const sandbox::fluids::DomainFootprint* top = nullptr;
         for (const auto& layer : geo.slices)
@@ -138,27 +128,30 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         if (!top || top->centers_xz.empty()) continue;
         std::vector<Vec3> seeds;
         const std::size_t n = top->centers_xz.size(), step = std::max<std::size_t>(1, n / 8);
-        const double start_y = b.floor_y_m + b.max_head_m();
+        const double ref_y = top->head;
         for (std::size_t i = 0; i < n && seeds.size() < 8; i += step)
-            seeds.push_back({top->centers_xz[i].first, start_y - 0.25, top->centers_xz[i].second});
+            seeds.push_back({top->centers_xz[i].first, ref_y - 0.25, top->centers_xz[i].second});
         PitParams pp;
         pp.cell_m = 0.5;
-        pp.max_cells = 120000;
+        pp.max_cells = 60000;
+        pp.max_rise_m = 60.0;
         const auto t0 = std::chrono::steady_clock::now();
-        const PitExtension ext = certify_pit(tw.terrain->view(), seeds, start_y, pp);
+        const PitExtension ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
         tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         ++tw.pit_runs;
         PitState st;
-        st.base_max = cap;
+        st.base_max = b.capacity.maximum();
         st.knots = ext.knots;
         st.layer_cells = ext.layer_cells;
-        st.start_y = start_y;
+        st.start_y = ext.origin_y;
         st.cell_m = pp.cell_m;
+        st.layer_min = ext.layer_min;
+        st.floor_y = ext.floor_y;
         st.state = ext.state;
         st.reason = ext.reason;
         st.spill_y = ext.spill_y;
         st.cells = ext.cells;
-        st.next_try_s = sim_s + 20.0;
+        st.next_try_s = sim_s + 30.0;
         if (ext.state == PitExtension::State::Spill) {
             const double sill_head = ext.spill_y - b.floor_y_m;
             bool have = false;
@@ -178,29 +171,10 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         }
         {
             std::ostringstream o;
-            o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << '|' << ext.spill_y << '|'
-              << (ext.knots.empty() ? 0.0 : ext.knots.back().extra_litres) << '|' << ext.cells;
-            // Cave diagnostics: wet cells that sit under a roof (solid within 8 m above) look like cave/overhang
-            // interior; also the wet bounding box.
-            {
-                std::size_t wet = 0, roofed = 0;
-                double x0 = 1e30, x1 = -1e30, z0 = 1e30, z1 = -1e30;
-                for (const auto& layer : ext.layer_cells) {
-                    const std::size_t stride = std::max<std::size_t>(1, layer.size() / 200);
-                    for (std::size_t i = 0; i < layer.size(); ++i) {
-                        x0 = std::min(x0, layer[i].first); x1 = std::max(x1, layer[i].first);
-                        z0 = std::min(z0, layer[i].second); z1 = std::max(z1, layer[i].second);
-                        if (i % stride) continue;
-                        ++wet;
-                        for (int k = 1; k <= 8; ++k) {
-                            const auto sd = tw.terrain->view().sdf({layer[i].first, ext.spill_y + k, layer[i].second});
-                            if (sd && *sd <= 0.0) { ++roofed; break; }
-                        }
-                    }
-                }
-                o << "|roofed=" << roofed << '/' << wet << "|bbox=" << x0 << ',' << z0 << ',' << x1 << ',' << z1
-                  << "|spill_at=" << ext.spill_at.x << ',' << ext.spill_at.y << ',' << ext.spill_at.z;
-            }
+            o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << "|floor=" << ext.floor_y
+              << "|top=" << (ext.knots.empty() ? 0.0 : ext.knots.back().level_y) << "|V="
+              << (ext.knots.empty() ? 0.0 : ext.knots.back().extra_litres) << "|rpl_cap=" << st.base_max
+              << "|cells=" << ext.cells << "|spill_at=" << ext.spill_at.x << ',' << ext.spill_at.y << ',' << ext.spill_at.z;
             rep.pits.push_back(o.str());
             tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|" + o.str());
             if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
@@ -217,25 +191,23 @@ struct VisualOverride {
     double spacing_m = 0.5;
     std::vector<std::pair<double, double>> cells;
 };
-inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::string& id, double rpl_head_m) {
+inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::string& id, double /*rpl_head_m*/) {
     if (!tw.graph || !tw.graph->has_basin(id)) return std::nullopt;
     const Basin& b = tw.graph->basin(id);
     if (b.fixed) return std::nullopt;
     const auto pit = tw.pits.find(id);
-    // Only a completed certification (rim found) has complete footprints below the spill level.
-    if (pit == tw.pits.end() || pit->second.layer_cells.empty() || pit->second.state != PitExtension::State::Spill)
-        return std::nullopt;
-    const double head = b.head();
-    if (head <= rpl_head_m + 1e-6) return std::nullopt;
+    if (pit == tw.pits.end() || pit->second.layer_cells.empty() || pit->second.knots.size() < 2) return std::nullopt;
     const PitState& st = pit->second;
-    const double level_y = std::min(b.floor_y_m + head, st.spill_y - 1e-6);  // above the sill the water leaves
-    std::int64_t k = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m));
-    if (k < 0) return std::nullopt;
-    k = std::min<std::int64_t>(k, static_cast<std::int64_t>(st.layer_cells.size()) - 1);
+    // Water may only be drawn where the certified footprint is complete: up to the rim, or the last explored level.
+    const double valid_top = st.state == PitExtension::State::Spill ? st.spill_y : st.knots.back().level_y;
+    const double level_y = std::min(b.surface_y(), valid_top - 1e-6);
+    if (level_y <= st.floor_y) return std::nullopt;
+    const std::int64_t l = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m)) - st.layer_min;
+    if (l < 0 || l >= static_cast<std::int64_t>(st.layer_cells.size())) return std::nullopt;
     VisualOverride o;
-    o.head_m = std::min(head, st.spill_y - b.floor_y_m);
-    o.cells = st.layer_cells[static_cast<std::size_t>(k)];
+    o.head_m = level_y - b.floor_y_m;
     o.spacing_m = st.cell_m;
+    o.cells = st.layer_cells[static_cast<std::size_t>(l)];
     if (o.cells.empty()) return std::nullopt;
     return o;
 }
@@ -407,18 +379,16 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 std::vector<sandbox::rpl::CapacityPoint> k;
                 for (const auto& cp : geo) k.push_back({cp.head_m, cp.litres});
                 const Litres rpl_max = k.back().litres;
-                auto pit = tw.pits.find(id);
-                if (pit != tw.pits.end() && pit->second.base_max != rpl_max) {  // RPL grew/edited: recertify
-                    tw.pits.erase(pit);
-                    pit = tw.pits.end();
-                }
+                (void)rpl_max;
                 auto want = k;
-                if (pit != tw.pits.end())
+                const auto pit = tw.pits.find(id);
+                if (pit != tw.pits.end() && pit->second.knots.size() >= 2) {
+                    // The certified curve (floor to rim/explored level) replaces the RPL certificate.
+                    want.clear();
                     for (const PitKnot& pk : pit->second.knots)
-                        if (pk.level_y - tw.graph->basin(id).floor_y_m > k.back().head_m + 1e-9 &&
-                            pk.extra_litres > 0)
-                            want.push_back({pk.level_y - tw.graph->basin(id).floor_y_m,
-                                            rpl_max + static_cast<Litres>(std::llround(pk.extra_litres))});
+                        want.push_back({pk.level_y - tw.graph->basin(id).floor_y_m,
+                                        static_cast<Litres>(std::llround(pk.extra_litres))});
+                }
                 if (want.back().litres != tw.graph->basin(id).capacity.maximum())
                     tw.graph->set_capacity(id, Capacity(want), robust_top_area(want));
             }
