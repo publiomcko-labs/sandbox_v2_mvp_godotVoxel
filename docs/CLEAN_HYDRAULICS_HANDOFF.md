@@ -1,3 +1,19 @@
+# CURRENT — DOM8C collider provenance Core owner PASS; exact-source inventory collected (2026-12-23)
+
+Repository HEAD verified before this documentation update: `906ea146749e56ea204f6720ea7c842707f02d19`. Owner reported:
+- `worlds/scout_certifications/dom8c_collider_contract_20261223_082040_440`: DOM8C COLLIDER PROVENANCE CORE PASS; DOM8C COLLIDER CONTRACT CORE FULL PASS (1/1), local MSVC.
+- `worlds/scout_certifications/dom8c_engine_inventory_20261223_082042_774`: DOM8C ENGINE INVENTORY COLLECTED (not a collider certificate).
+- Inventory package: `worlds/scout_certifications/dom8c_engine_inventory_20261223_082042_774.zip`. Owner supplied console, not the raw receipts, ZIP or SHA256 sidecar; independent source verification remains pending.
+
+The standalone Core candidate now has reported GCC and MSVC PASS. Retain prior scoped basin-route Core 2/2 and actual 16/16, and all previous accepted receipts. No need to rerun this Core or inventory absent changes.
+
+## Immediate prerequisite and next implementation
+Obtain the already-generated ZIP and, if available, its `.sha256.txt` receipt from the owner. Review exact module files, local differences, pinned comparisons and executable identity. Implement the actual producer/consumer hooks from this source: asynchronous padded input selection/copy identity, output propagation (including deferred and explicit empty), installed shape and later physics readback, fail-closed invalidation and full swept-volume coverage. Preserve existing C5, GEO-7 and DOM contracts. Do not presume public upstream is identical to the owner's custom engine. The source inventory is not evidence of actual collider freshness.
+
+No change to implementation, development procedures, budgets, tests, authorization, or closing criteria in this documentation update. DOM8C remains open; full source identity, natural-storage exclusion, real contact/recovery and budget/closure criteria are still binding. DOM8D/LINKS/transfer/publication/default activation remain blocked.
+
+---
+
 # CURRENT — DOM8C basin-route R2 owner PASS; collider provenance Core candidate (2026-12-22)
 
 Verified repository base `1961d234fad59dd28f798baad5d82ba18dfff49c`. Owner supplied the console for `worlds/scout_certifications/dom8c_basin_route_20261222_231536_153` at the intended R2 candidate. Raw owner receipt files have not been independently retrieved online.
