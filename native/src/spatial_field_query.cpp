@@ -1,5 +1,6 @@
 #include "spatial_field_query.hpp"
 #include "clean_hydraulics/scout_geo.hpp"
+#include "clean_hydraulics/scout_swept_observation.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
@@ -40,7 +41,33 @@ PackedFloat32Array SpatialFieldQuery::scout_root_corners(const PackedByteArray& 
     return out;
 }
 
+Dictionary SpatialFieldQuery::inspect_scout_swept(const PackedByteArray& bytes, Vector3i origin, Vector3i size, Vector3 lower, Vector3 upper, Vector3 endpoint, bool contact, bool possible_recovery, int64_t revision, int64_t budget) const {
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;
+    out["envelope"]="UNKNOWN";out["continuous_clear"]=false;out["authorized"]=false;out["certified"]=false;
+    out["support_candidate"]=false;out["operations"]=0;
+    if(revision<0||budget<1||budget>256||!valid_field_size(size)||size.x>9||size.y>9||size.z>9||
+        bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
+    const Sdf16Capture capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,
+        std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
+    const auto r=scout_swept_observation(capture,{lower.x,lower.y,lower.z},{upper.x,upper.y,upper.z},
+        {endpoint.x,endpoint.y,endpoint.z},contact,possible_recovery,static_cast<uint64_t>(revision),static_cast<size_t>(budget));
+    switch(r.envelope){
+        case PathState::Free:out["envelope"]="FREE";break;
+        case PathState::Blocked:out["envelope"]="BLOCKED";break;
+        case PathState::Pending:out["envelope"]="PENDING";break;
+        case PathState::Inconclusive:out["envelope"]="INCONCLUSIVE";break;
+        case PathState::Stale:out["envelope"]="STALE";break;
+        default:break;
+    }
+    out["continuous_clear"]=r.continuous_clear;
+    out["support_candidate"]=r.support.state==ScoutSupportState::Candidate;
+    out["operations"]=static_cast<int64_t>(r.operations);
+    return out;
+}
+
 void SpatialFieldQuery::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("inspect_scout_swept","bytes","origin","size","lower","upper","endpoint","contact","possible_recovery","revision","budget"),&SpatialFieldQuery::inspect_scout_swept);
     ClassDB::bind_method(D_METHOD("scout_root_corners","bytes","origin","root","revision","current","available"),&SpatialFieldQuery::scout_root_corners);
     ClassDB::bind_method(
         D_METHOD("interpolate_sdf16_grid",

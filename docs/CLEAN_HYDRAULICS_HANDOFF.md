@@ -1,3 +1,28 @@
+# CURRENT — DOM8C collider-integrated Scout swept-route candidate (2026-12-23)
+
+## Owner collider-engine result — preserve the completed gate
+
+Owner console at project candidate `e1ffd0b9fad59309766a9ecbb3374d3c8984d418`: evidence `worlds/scout_certifications/dom8c_collider_engine_20261223_084307_721`. Prior basin-route Native DLL authenticated/reused; exact patch preflight and application 15/15 files; incremental Windows editor MSVC/SCons -j8 build PASS; real engine matrix PASS, **15/15 gates**. CURRENT SHAPE actual ray/sphere body RID, wrong request rejected, missing box rejected, explicit empty and two-block box CURRENT, configuration stale, two real deferred installs, real edit stale, streaming stale, release/drain and no authority. Clean close revision 1, command 1, tick 93, checkpoint 1, backlog/queued events 0. This is an owner-reported PASS (console supplied); raw engine binary and receipt files are not independently downloaded in this turn. Do not rerun the prior campaign. Next runner authenticates receipt source, build and matrix verdict, ancestry, unchanged engine inputs and actual editor SHA256 before reuse.
+
+## Implemented next cohesive slice — actual Scout collider + independent C5 envelope
+
+- Opt-in unpublished spill observation only (`HYD_SCOUT_DOM8C_COLLIDER_TRACE=1`), default runtime/stock/publication semantics unchanged. Request fresh LOD0 collider provenance for every mesh block in the observed motion enclosure; no step while pending. Bounded 125 retained requests, at most one new request per physics frame; an admitted lost/stale ticket is not replaced. Verify actual epoch, frame, body/shape RID or explicit empty, identity before and after actual motion; reject mismatching collision RID/contact/normal and uncovered endpoint. Release on finish/cancel/tree exit. Existing deadline and motion budget accounting retained.
+- Preview the actual Godot motion query and compare actual displacement/contact, include intended motion, reported raw travel and net recovery, preview and contact in the observed enclosure. Initial expanded-sphere overlap and nonzero net recovery prevent positive free-flight classification. **Godot's hidden iterative solver recovery is not certified**: net displacement and endpoint agreement cannot represent that full path. Contact, overlap, possible recovery and unproved C5 envelopes are not admitted to the continuous positive prefix. Raw contact/route/rest remain non-authoritative diagnostics.
+- Added bounded independent native C5 swept-volume diagnostic using immutable live SDF16 owner capture, outward tick rounding and existing envelope/support proofs; no supplied caller geometry or authority. Native support is candidate only; full supported-path/recovery proof remains required. Positive prefix stops at first unresolved step; raw trace remains separate. No new stock, owner, storage exclusion or transfer publication. No assertion of a complete swept route certificate.
+- New deterministic Core controls for positive free envelope, contact/recovery denial, revision mismatch, missing data, invalid endpoint, budget exhaustion and independent support candidate. Strict GCC C++20 -Wall -Wextra -Werror PASS. Official Godot 4.8 parser PASS for new guard, hybrid job, backend and real fixture; custom engine/GDExtension build and actual real matrix still pending. Native binding and custom geometry capture are new candidate inputs, not an approved binary. No performance certification claimed.
+- New real runner requires authenticated engine evidence, builds only the new Core and Native incrementally, selects the same retained real spill tile, attempts actual rest with collider receipts for every observed step, positive contiguous free prefix, rejection of contact as free, no authority and final drain. Prior basin and provenance matrices unchanged. Runtime failure or timeout remains a failure, not a lower gate.
+
+Run locally from project root in the existing MSVC Developer PowerShell:
+```powershell
+git fetch origin
+git merge --ff-only origin/exp/v3-clean-hydraulics
+.\scripts\dom8c-swept-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+
+Expected candidate marker `DOM8C SWEPT ROUTE CANDIDATE REAL FULL PASS (14/14 gates)`. This is not DOM8C closure. After real result, complete the explicit ordered supported-contact/recovery motion proof (including any unexposed solver motion), native dependency/lease integration and independent route/destination/minimality closure gates under the existing handoff criteria. Preserve the previous passes, do not change procedures or loosen any acceptance criteria. Implementation first, measured improvement afterward without waiving original gates.
+
+---
+
 # CURRENT — DOM8C actual Voxel Tools collider producer candidate (2026-12-23)
 
 Verified project documentation base `2f171db514bea4b0505652b1463d6961d2405838`. Received owner ZIP `dom8c_engine_inventory_20261223_082042_774.zip` (received SHA256 `a9d27f8dd57d592785e6d29ece4d94d2a2b6ba33dbfe0ae8fbca679a79fe95a1`). Inventory reports actual module HEAD `2ac9f5f8a8219bf499314cc0fad54ffc47df908f`, six tracked GEO-7 custom modifications, one added GEO-7 journal, and actual editor SHA256 `D72A0DF0695AD5FEC533D3DE8FAAAFB5661005D951FA7D30E8374393A15F8BA0`. Checked all 47 reconstructed/collected source files against inventory SHA256, including upstream voxel_data_grid.h reconstructed with exact recorded CRLF bytes and the existing journal independently reconstructed from project source with exact recorded SHA256. The ZIP has been received and checked internally, but executable bytes and owner Core raw receipts have not been independently retrieved.

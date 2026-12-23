@@ -294,3 +294,21 @@ func scout_region_available(lo: Vector3i, hi: Vector3i, expected_revision: int, 
         return false
     var size := hi - lo + Vector3i(2,2,2)
     return _is_region_available(AABB(Vector3(lo), Vector3(size))) and revision == expected_revision and _generation_matches(generation)
+
+
+# Owner capture for the observational collider/C5 conjunction. No caller bytes.
+func inspect_scout_swept_field(lower: Vector3, upper: Vector3, endpoint: Vector3, contact: bool, recovery: bool, expected_revision: int, generation: int) -> Dictionary:
+    var unknown := {"envelope":"UNKNOWN","continuous_clear":false,"support_candidate":false,"authorized":false,"certified":false}
+    if revision != expected_revision or not _generation_matches(generation) or not _native.has_method("inspect_scout_swept"):
+        return unknown
+    if not lower.is_finite() or not upper.is_finite() or not endpoint.is_finite():
+        return unknown
+    var origin := Vector3i(lower.floor()) - Vector3i.ONE
+    var size := Vector3i(upper.floor()) + Vector3i(3,3,3) - origin
+    if mini(size.x,mini(size.y,size.z)) < 2 or maxi(size.x,maxi(size.y,size.z)) > 9:
+        return unknown
+    var capture := capture_field(origin,size)
+    if not capture.get("available",false) or capture.get("generation") != generation or capture.get("revision") != expected_revision:
+        return unknown
+    var evidence: Dictionary = _native.inspect_scout_swept(capture.bytes,origin,size,lower,upper,endpoint,contact,recovery,expected_revision,256)
+    return evidence if revision == expected_revision and _generation_matches(generation) else unknown

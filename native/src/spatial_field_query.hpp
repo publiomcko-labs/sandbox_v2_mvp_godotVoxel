@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 
 namespace godot {
 
@@ -15,6 +16,7 @@ protected:
     static void _bind_methods();
 
 public:
+    Dictionary inspect_scout_swept(const PackedByteArray& bytes, Vector3i origin, Vector3i size, Vector3 lower, Vector3 upper, Vector3 endpoint, bool contact, bool possible_recovery, int64_t revision, int64_t budget) const;
     PackedFloat32Array scout_root_corners(const PackedByteArray& bytes, Vector3i origin, Vector3i root, int64_t revision, int64_t current, bool available) const;
     PackedFloat32Array interpolate_sdf16_batch(
         const PackedByteArray &bytes,

@@ -60,7 +60,7 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
         # native SDF envelope must independently prove it. Recovery/contact
         # are never certified from endpoint samples.
         "line_proposal":hit == null and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
-        "hit":hit != null,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
+        "hit":hit != null,"collider_rid":hit.get_collider_rid() if hit != null else RID(),"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
         "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
 
 # One-shot observational discovery request. Caller supplies a bounded search

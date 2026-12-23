@@ -1,4 +1,6 @@
 extends Node
+const SWEPT_GUARD = preload("res://scripts/hydraulics/scout_collider_swept_guard.gd")
+var swept_guard: RefCounted
 const BACKEND = preload("res://scripts/scout_native_backend.gd")
 var runtime: Node
 var body: CharacterBody3D
@@ -24,6 +26,14 @@ func begin(host: Node, spec: Dictionary) -> void:
     accepted_trace.append(request.start)
     if request.get("unpublished_spill", false):
         linear_proposal.append(request.start)
+        if OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1":
+            swept_guard = SWEPT_GUARD.new()
+            if not swept_guard.begin(runtime,request.revision,request.generation):
+                finish("UNKNOWN")
+
+func _exit_tree() -> void:
+    if swept_guard != null:
+        swept_guard.release()
 
 func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
@@ -34,6 +44,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
         result["linear_closed"] = linear_closed
         result["spill_contacts"] = spill_contacts.duplicate(true)
         result["spill_contacts_overflow"] = spill_contacts_overflow
+    if swept_guard != null:
+        result["collider_swept"] = swept_guard.stats.duplicate(true)
+        swept_guard.release()
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):
         body.queue_free()
@@ -84,7 +97,25 @@ func _physics_process(_delta: float) -> void:
             runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
             finish(coverage.status)
             return
+        var prepared := {}
+        if swept_guard != null:
+            var next_velocity: Vector3 = body.motion_velocity
+            next_velocity.y -= float(request.gravity)/120.0
+            prepared = swept_guard.prepare(body,next_velocity*(1.0/120.0))
+            if prepared.status != "CURRENT":
+                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+                if prepared.status != "PENDING":
+                    finish(prepared.status)
+                return
         var segment: Dictionary = body.advance(1.0/120.0, request.gravity, request.drag)
+        var swept_clear := true
+        if swept_guard != null:
+            var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
+            if observed.status != "CURRENT":
+                runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
+                finish(observed.status)
+                return
+            swept_clear = observed.get("continuous_clear",false)
         steps += 1
         trace.append(segment.to)
         var status := ""
@@ -139,11 +170,11 @@ func _physics_process(_delta: float) -> void:
             elif steps >= 20000 or segment.distance >= 400.0 or Time.get_ticks_msec() > int(request.deadline):
                 status = "LIMIT"
         if request.get("unpublished_spill", false) and not linear_closed:
-            if status != "UNKNOWN" and segment.get("line_proposal",false) and linear_proposal.size() < 4096 and linear_proposal[linear_proposal.size()-1] == segment.from:
+            if swept_clear and status != "UNKNOWN" and segment.get("line_proposal",false) and linear_proposal.size() < 4096 and linear_proposal[linear_proposal.size()-1] == segment.from:
                 linear_proposal.append(segment.to)
             else:
                 linear_closed = true
-        if status in ["","LIMIT","SPILL_REST_CANDIDATE"]:
+        if status in ["","LIMIT","SPILL_REST_CANDIDATE"] and (swept_guard == null or (swept_clear and not linear_closed)):
             accepted_trace.append(segment.to)
         runtime.hybrid_charge_physics(Time.get_ticks_usec()-started)
         if not status.is_empty():
