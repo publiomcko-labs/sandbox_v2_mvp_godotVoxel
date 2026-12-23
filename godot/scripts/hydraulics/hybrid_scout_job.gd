@@ -28,7 +28,8 @@ func begin(host: Node, spec: Dictionary) -> void:
         linear_proposal.append(request.start)
         if OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1":
             swept_guard = SWEPT_GUARD.new()
-            if not swept_guard.begin(runtime,request.revision,request.generation):
+            body.ordered_motion = OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1"
+            if (body.ordered_motion and not body.has_method("geo7_trace_motion")) or not swept_guard.begin(runtime,request.revision,request.generation):
                 finish("UNKNOWN")
 
 func _exit_tree() -> void:
@@ -46,6 +47,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
         result["spill_contacts_overflow"] = spill_contacts_overflow
     if swept_guard != null:
         result["collider_swept"] = swept_guard.stats.duplicate(true)
+        if body != null and body.ordered_motion:
+            result["ordered_pairs"] = swept_guard.ordered_pairs
+            result["ordered_meta"] = swept_guard.ordered_meta
         swept_guard.release()
     result.merge({"status":status,"authorized":false,"certified":false,"steps":steps}, true)
     if is_instance_valid(body):

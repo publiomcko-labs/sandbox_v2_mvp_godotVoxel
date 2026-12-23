@@ -1,3 +1,30 @@
+# CURRENT — DOM8C actual ordered solver recovery observation candidate (2026-12-23)
+
+## Accepted owner swept-route result (preserve)
+
+Candidate `469958208bb11015fc55b0929a00eb2c0437d00f` owner evidence `worlds/scout_certifications/dom8c_swept_route_20261223_094250_573`: authenticated prior engine 15/15 and Core 1/1, Native DLL SHA256 reuse, custom Godot 4.7.2 enclosure focal PASS, **real swept route 14/14 PASS**. Real actual rest at 698 steps, all 698 observed, 60 independent free observations, 391 actual contact steps and 391 support candidates, 602 unresolved-recovery steps, first unresolved 61 / prefix 61 points, 199 projected no-hit steps, 2 collider requests, peak 2 blocks, 4 waits, 15411 Native ops. No authorization, certification or publication; final drain PASS and clean close revision/command 0, tick 129, checkpoint 1, no backlog/events. These are owner console results, not independently retrieved artifact files. Projection is demonstrably present; exact cause at the earlier failed step 245 was not independently recorded. Do not repeat approved campaigns or rebuild the Native DLL.
+
+## Next implemented cohesive slice: ordered GodotPhysics producer and consumer
+
+The prior endpoint/box witness cannot expose the internal actual solver recovery. New exact source patch targets pinned Godot `ed1daf0bf001b61586d9930840f2f1394092c079` (three existing files plus one added header). Original normalized source hashes, exact line hunks, postimage hashes, LF/CRLF-only canonicalization, preflight for all files and backup/rollback. Existing Voxel Tools producer patch remains untouched and must be verified applied. Online patch preflight, CRLF application, idempotence and corrupted-postimage rejection PASS using downloaded pinned source; custom Windows editor build is still pending.
+
+- New opt-in PhysicsBody3D method calls the **same** move_and_collide implementation (same gravity/motion/drag/safe margin/max_collisions; default runtime unchanged). Scoped stack receipt targets actual body RID on synchronous GodotPhysics solver thread, fails closed for uninstrumented backend/thread or incomplete/overflow receipts. Records up to four actual internal recovery transforms and up to 128 correction contributions, actual contact-pair points, body RID and shape index, delta and accumulated correction, including replacement of full callback contact slots (original callback remains responsible for selection). Zero-net attempted recovery remains represented. Separately records safe/unsafe cast query positions/fractions, raw returned travel, adjusted travel and final node transform. Unsafe probes and internal virtual recovery are not falsely represented as actual applied node moves.
+- Preview and actual traced call must agree (identity, frame, motion, chronology, all correction contributors and transforms, raw/adjusted motion, final contact). Existing raw Godot query and high-level preview checked independently. Every observed recovery point, correction pair, cast query and applied endpoint included in collider enclosure before the real move; actual before/after fresh collider receipts unchanged, with the actual PhysicsServer shape RID readback for each correction and final contact. Fail closed on any mismatch, missing receipt, uncovered point, change of epoch or capacity. All previous contact SDF, storage guard, cursor/rest and drain criteria stay binding. No repeated actual motion or substituted preview.
+- Each chronological recovery piece, returned cast and separately applied node chord classified with existing independent owner SDF16/C5 envelope; recovery/contact cannot become positive free segments from endpoint agreement. Bounded route ledger (8192 pieces, pairs plus step/kind/clear labels) kept separately from raw trajectory, no silent truncation; checked for chronology and matching actual trace anchors. Existing scheduler/time accounting retained; no performance certification. Full independent supported/recovery swept-sphere clearance (not just observing and classifying the ordered pieces), dependency/lease integration, source owner/exclusion and global route/minimality/budget closure remain mandatory. No hydraulic authority gained.
+- Focal receipt replay executed PASS in ordinary Godot 4.8: real PhysicsServer shape identity and rejection of missing corrections, changed frame, wrong shape index, altered correction and displacement. Parser checks PASS for new consumer, guarded backend/job and fixtures. New custom-engine focal uses actual overlapping sphere/plane motion to obtain nonempty actual recovery receipt; must pass locally. Real route matrix retains the original 14 gates and adds three: ORDERED_ALL_STEPS, RECOVERY_LEDGER_OWNED, ORDERED_C5_CLASSIFICATION. Prior scripts and native source unchanged. This is a candidate, not a completed supported-path proof or DOM8C closure.
+
+Local command from project root (existing MSVC Developer PowerShell):
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-ordered-route.ps1 `
+    -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe" `
+    -VoxelModule "..\godot_geo7\godot\modules\voxel"
+```
+Runner authenticates exact prior 14/14 source and DLL/editor hashes, checks prior collider source, applies only four-file motion patch, backs up editor and source, incremental editor build using existing MSVC/SCons -j8, reuses Native DLL, executes receipt and actual solver focals then new real matrix. No cold build/Native build/historical campaigns. Expected `DOM8C ORDERED ROUTE CANDIDATE REAL FULL PASS (17/17 gates)`. If needed, same-HEAD authenticated build reuse is explicit. Preserve all prior passing evidence; no criteria relaxation and no DOM8D/LINKS/default activation. Full supported/contact proof and earlier-natural-storage exclusion still required after this producer/consumer gate.
+
+---
+
 # CURRENT — DOM8C swept-route focal recovery (2026-12-23)
 
 ## Owner result at `8f5ee4ddccdb5019a49507c8e41f010fba11378b`

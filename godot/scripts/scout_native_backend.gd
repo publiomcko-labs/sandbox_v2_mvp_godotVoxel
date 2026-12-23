@@ -1,5 +1,6 @@
 extends CharacterBody3D
 # Experimental massless motion proposal. Call only at physics synchronization.
+var ordered_motion := false
 var motion_velocity := Vector3.ZERO
 var simulated_time := 0.0
 var supported_steps := 0
@@ -31,15 +32,29 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
     var from := terrain.to_local(global_position)
     motion_velocity = next_motion_velocity(dt,gravity)
     var intended := terrain.to_local(global_position + motion_velocity * dt)
-    var hit := move_and_collide(motion_velocity * dt, false, 0.001)
+    var hit: KinematicCollision3D
+    var solver := {}
+    if ordered_motion:
+        solver = call("geo7_trace_motion",motion_velocity * dt,false)
+    else:
+        hit = move_and_collide(motion_velocity * dt, false, 0.001)
+    var collided: bool = solver.get("hit",false) if ordered_motion else hit != null
     var supported := false
     var normal := Vector3.ZERO
-    var terrain_hit := true
+    var terrain_hit: bool = not ordered_motion or solver.get("status") == "OBSERVED"
     var contact := Vector3.ZERO
-    if hit != null:
-        terrain_hit = hit.get_collider() == terrain
-        normal = hit.get_normal()
-        contact = hit.get_position()
+    var collider_rid := RID()
+    if collided:
+        if ordered_motion:
+            terrain_hit = terrain_hit and int(solver.get("collider_id",0)) != 0 and is_instance_id_valid(solver.collider_id) and instance_from_id(solver.collider_id) == terrain
+            normal = solver.normal
+            contact = solver.contact
+            collider_rid = solver.collider_rid
+        else:
+            terrain_hit = hit.get_collider() == terrain
+            normal = hit.get_normal()
+            contact = hit.get_position()
+            collider_rid = hit.get_collider_rid()
         supported = normal.y > 0.5
         motion_velocity = motion_velocity.slide(normal)
         if supported:
@@ -61,13 +76,16 @@ func advance(dt: float, gravity: float, drag: float) -> Dictionary:
         rest_support_count = 1 if supported else 0
     distance += from.distance_to(to)
     simulated_time += dt
-    return {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
+    var out := {"from":from,"to":to,"velocity":motion_velocity,"normal":normal,
         # A no-contact displacement is only a continuous line proposal; the
         # native SDF envelope must independently prove it. Recovery/contact
         # are never certified from endpoint samples.
-        "line_proposal":hit == null and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
-        "hit":hit != null,"collider_rid":hit.get_collider_rid() if hit != null else RID(),"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
+        "line_proposal":not collided and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
+        "hit":collided,"collider_rid":collider_rid,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
         "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
+    if ordered_motion:
+        out["ordered_solver"] = solver
+    return out
 
 # One-shot observational discovery request. Caller supplies a bounded search
 # envelope and ceiling policy; rest alone does not establish containment.

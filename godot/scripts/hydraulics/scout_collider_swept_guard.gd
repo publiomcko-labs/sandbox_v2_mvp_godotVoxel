@@ -1,9 +1,14 @@
 extends RefCounted
 # Opt-in diagnostic for one unpublished Scout. The solver's unexposed
 # iterative recovery is NOT represented as a certified path.
+const ORDERED = preload("res://scripts/hydraulics/scout_ordered_motion.gd")
 const PAD := 0.027
 const EPS := 0.00001
 const MAX_RECORDS := 125
+# Two points and three int32 values per piece; never silently truncate.
+const MAX_ORDERED_PIECES := 8192
+var ordered_pairs := PackedVector3Array()
+var ordered_meta := PackedInt32Array()
 var host: Node
 var terrain: Node3D
 var revision := -1
@@ -137,6 +142,13 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     var preview := body.move_and_collide(motion,true,0.001)
     if preview != null and (not raw_hit or raw.get_collision_count() == 0 or raw.get_collider_rid(0) != preview.get_collider_rid()):
         return _fail("RAW_PREVIEW_CONTACT","UNKNOWN",{"start":start,"motion":motion,"raw_hit":raw_hit,"raw_count":raw.get_collision_count(),"raw_rid":raw.get_collider_rid(0) if raw.get_collision_count()>0 else RID(),"preview_rid":preview.get_collider_rid()})
+    var ordered := {}
+    if body.ordered_motion:
+        ordered = body.call("geo7_trace_motion",motion,true)
+        if not ORDERED.valid(ordered,body.get_rid(),Engine.get_physics_frames(),true,body.global_position,motion):
+            return _fail("ORDERED_PREVIEW_INVALID","UNKNOWN",{"trace":ordered})
+        if ordered.hit != (preview != null) or ordered.raw_travel.distance_to(raw.get_travel())>EPS or (preview != null and (ordered.collider_rid!=preview.get_collider_rid() or ordered.adjusted_travel.distance_to(preview.get_travel())>EPS or ordered.contact.distance_to(preview.get_position())>EPS or ordered.normal.distance_to(preview.get_normal())>EPS)):
+            return _fail("ORDERED_PREVIEW_DISAGREES","UNKNOWN",{"trace":ordered})
     var recovery := raw.get_travel()-motion*raw.get_collision_safe_fraction()
     var sphere := SphereShape3D.new()
     sphere.radius = 0.025
@@ -161,6 +173,13 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         var contact := terrain.to_local(preview.get_position())
         lower = lower.min(contact-Vector3.ONE*PAD)
         upper = upper.max(contact+Vector3.ONE*PAD)
+    if not ordered.is_empty():
+        for world in ORDERED.enclosure_points(ordered):
+            var local := terrain.to_local(world)
+            if not local.is_finite():
+                return _fail("ORDERED_ENCLOSURE_NONFINITE","UNKNOWN")
+            lower = lower.min(local-Vector3.ONE*PAD)
+            upper = upper.max(local+Vector3.ONE*PAD)
     var lo := Vector3i(lower.floor())
     var hi := Vector3i(upper.floor())
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4 or not host.geometry_query.scout_region_available(lo,hi,revision,generation):
@@ -170,7 +189,9 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     if observed.status != "CURRENT":
         stats.waits += int(observed.status == "PENDING")
         return observed
-    return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit}
+    if not ordered.is_empty() and not ORDERED.owned(ordered,observed.records):
+        return _fail("ORDERED_PREVIEW_RID_NOT_OWNED","UNKNOWN",{"trace":ordered,"records":observed.records})
+    return {"status":"CURRENT","start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 
 func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if not _current():
@@ -200,7 +221,53 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
             found = found or (record[5] == "SHAPE" and record[3] == segment.collider_rid)
         if not found:
             return _fail("CONTACT_RID_NOT_COVERED","UNKNOWN",{"rid":segment.collider_rid,"records":after.records,"contact":segment.contact_world})
-    var recovery: bool = before.recovery or (not segment.hit and p.distance_to(before.intended) > EPS)
+    var ordered: Dictionary = before.get("ordered",{})
+    if not ordered.is_empty():
+        var actual: Dictionary = segment.get("ordered_solver",{})
+        if not ORDERED.valid(actual,ordered.body,Engine.get_physics_frames(),false,ordered.start,ordered.motion) or not ORDERED.same(ordered,actual) or not ORDERED.owned(actual,after.records) or terrain.to_local(actual.actual_end).distance_to(p)>EPS:
+            return _fail("ORDERED_ACTUAL_DISAGREES","UNKNOWN",{"preview":ordered,"actual":actual})
+        for world in ORDERED.enclosure_points(actual):
+            var point := terrain.to_local(world)
+            for axis in range(3):
+                if point[axis]-PAD<before.lower[axis]-EPS or point[axis]+PAD>before.upper[axis]+EPS:
+                    return _fail("ORDERED_ACTUAL_OUTSIDE","UNKNOWN",{"point":point,"axis":axis})
+        # Existing owner snapshot/C5 classifier for every chronological
+        # recovery segment, returned cast and actual node chord. Unsafe
+        # probes are covered but NEVER counted as applied movement.
+        var points: PackedVector3Array = actual.recovery_points
+        var pieces: Array[Array] = []
+        for i in range(1,points.size()):
+            pieces.append([points[i-1],points[i],true,0])
+        pieces.append([points[points.size()-1],actual.start+actual.raw_travel,actual.hit or points.size()>1,1])
+        pieces.append([actual.start,actual.actual_end,actual.hit or points.size()>1 or before.recovery,2])
+        if ordered_pairs.size()/2+pieces.size()>MAX_ORDERED_PIECES:
+            return _fail("ORDERED_LEDGER_LIMIT","RESOURCE_LIMIT",{"pieces":ordered_pairs.size()/2})
+        var resolved := 0
+        var unresolved := 0
+        for piece in pieces:
+            var a := terrain.to_local(piece[0])
+            var b := terrain.to_local(piece[1])
+            var witness: Dictionary = host.geometry_query.inspect_scout_swept_field(a.min(b)-Vector3.ONE*PAD,a.max(b)+Vector3.ONE*PAD,b,actual.hit,bool(piece[2]),revision,generation)
+            var piece_clear: bool = witness.get("continuous_clear",false)
+            ordered_pairs.append(a)
+            ordered_pairs.append(b)
+            ordered_meta.append(step)
+            ordered_meta.append(int(piece[3]))
+            ordered_meta.append(int(piece_clear))
+            if piece_clear:
+                resolved += 1
+            else:
+                unresolved += 1
+            stats.native_ops += int(witness.get("operations",0))
+        if not _current():
+            return _fail("ORDERED_C5_EPOCH","STALE")
+        stats["ordered_steps"] = int(stats.get("ordered_steps",0))+1
+        stats["ordered_recovery_transforms"] = int(stats.get("ordered_recovery_transforms",0))+points.size()-1
+        stats["ordered_corrections"] = int(stats.get("ordered_corrections",0))+actual.corrections.size()
+        stats["ordered_segments"] = int(stats.get("ordered_segments",0))+pieces.size()
+        stats["ordered_clear_segments"] = int(stats.get("ordered_clear_segments",0))+resolved
+        stats["ordered_unresolved_segments"] = int(stats.get("ordered_unresolved_segments",0))+unresolved
+    var recovery: bool = before.recovery or (not ordered.is_empty() and ordered.recovery_points.size()>1) or (not segment.hit and p.distance_to(before.intended) > EPS)
     var field: Dictionary = host.geometry_query.inspect_scout_swept_field(before.lower,before.upper,p,segment.hit,recovery,revision,generation)
     if not _current():
         return _fail("C5_CAPTURE_EPOCH","STALE")

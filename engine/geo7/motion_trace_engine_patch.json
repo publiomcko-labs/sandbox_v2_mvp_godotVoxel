@@ -1,0 +1,347 @@
+{
+  "engine_head": "ed1daf0bf001b61586d9930840f2f1394092c079",
+  "files": [
+    {
+      "path": "modules/godot_physics_3d/godot_space_3d.cpp",
+      "before": "1f8f112d1d72c87201fd714b1f67ab6acdaad4e501d25106a7de059cd311dc5a",
+      "after": "0f2106e4f25a54a0746b48a3ddc7bff7c7657d4f91d5c7dff00c4ae874d051c2",
+      "hunks": [
+        {
+          "offset": 31,
+          "old": [],
+          "new": [
+            "#include \"scene/3d/physics/geo7_motion_trace.h\"\n"
+          ]
+        },
+        {
+          "offset": 665,
+          "old": [],
+          "new": [
+            "\tGeo7MotionTrace *geo7 = Geo7MotionTrace::active;\n",
+            "\tif (geo7 && geo7->body == p_body->get_self() && !geo7->started) {\n",
+            "\t\tgeo7->started = true;\n",
+            "\t\tgeo7->points[0] = p_parameters.from.origin;\n",
+            "\t} else {\n",
+            "\t\tgeo7 = nullptr;\n",
+            "\t}\n",
+            "\n"
+          ]
+        },
+        {
+          "offset": 711,
+          "old": [],
+          "new": [
+            "\t\tRID geo7_rids[max_results];\n",
+            "\t\tint geo7_shapes[max_results];\n"
+          ]
+        },
+        {
+          "offset": 718,
+          "old": [
+            "\t\t\tGodotPhysicsServer3D::CollCbkData *cbkptr = &cbk;\n"
+          ],
+          "new": [
+            "\t\t\t// The actual callback replaces a least-deep slot when full.\n",
+            "\t\t\t// Attribute each retained pair to its actual producer, including\n",
+            "\t\t\t// replacements; delegate unchanged contact selection to Godot.\n",
+            "\t\t\tstruct Geo7CallbackData {\n",
+            "\t\t\t\tGodotPhysicsServer3D::CollCbkData *base;\n",
+            "\t\t\t\tRID *rids;\n",
+            "\t\t\t\tint *shapes;\n",
+            "\t\t\t\tRID collider;\n",
+            "\t\t\t\tint shape;\n",
+            "\t\t\t} tracked{ &cbk, geo7_rids, geo7_shapes, RID(), -1 };\n",
+            "\t\t\tvoid *cbkptr = &cbk;\n"
+          ]
+        },
+        {
+          "offset": 720,
+          "old": [],
+          "new": [
+            "\t\t\tif (geo7) {\n",
+            "\t\t\t\tcbkptr = &tracked;\n",
+            "\t\t\t\tcbkres = [](const Vector3 &a, int ia, const Vector3 &b, int ib, const Vector3 &normal, void *userdata) {\n",
+            "\t\t\t\t\tauto &data = *static_cast<Geo7CallbackData *>(userdata);\n",
+            "\t\t\t\t\tauto *base = data.base;\n",
+            "\t\t\t\t\tint slot = base->amount;\n",
+            "\t\t\t\t\tif (base->max == 0) {\n",
+            "\t\t\t\t\t\tslot = -1;\n",
+            "\t\t\t\t\t} else if (base->amount == base->max) {\n",
+            "\t\t\t\t\t\treal_t min_depth = 1e20;\n",
+            "\t\t\t\t\t\tslot = 0;\n",
+            "\t\t\t\t\t\tfor (int k = 0; k < base->amount; ++k) {\n",
+            "\t\t\t\t\t\t\tconst real_t depth = base->ptr[k * 2].distance_squared_to(base->ptr[k * 2 + 1]);\n",
+            "\t\t\t\t\t\t\tif (depth < min_depth) {\n",
+            "\t\t\t\t\t\t\t\tmin_depth = depth;\n",
+            "\t\t\t\t\t\t\t\tslot = k;\n",
+            "\t\t\t\t\t\t\t}\n",
+            "\t\t\t\t\t\t}\n",
+            "\t\t\t\t\t\tif (a.distance_squared_to(b) < min_depth) {\n",
+            "\t\t\t\t\t\t\tslot = -1;\n",
+            "\t\t\t\t\t\t}\n",
+            "\t\t\t\t\t}\n",
+            "\t\t\t\t\tGodotPhysicsServer3D::_shape_col_cbk(a, ia, b, ib, normal, base);\n",
+            "\t\t\t\t\tif (slot >= 0) {\n",
+            "\t\t\t\t\t\tdata.rids[slot] = data.collider;\n",
+            "\t\t\t\t\t\tdata.shapes[slot] = data.shape;\n",
+            "\t\t\t\t\t}\n",
+            "\t\t\t\t};\n",
+            "\t\t\t}\n"
+          ]
+        },
+        {
+          "offset": 744,
+          "old": [],
+          "new": [
+            "\t\t\t\t\tif (geo7) {\n",
+            "\t\t\t\t\t\ttracked.collider = col_obj->get_self();\n",
+            "\t\t\t\t\t\ttracked.shape = shape_idx;\n",
+            "\t\t\t\t\t}\n"
+          ]
+        },
+        {
+          "offset": 768,
+          "old": [],
+          "new": [
+            "\t\t\tconst int geo7_correction_start = geo7 ? geo7->correction_count : 0;\n"
+          ]
+        },
+        {
+          "offset": 780,
+          "old": [],
+          "new": [
+            "\t\t\t\t\tconst Vector3 geo7_before = recover_motion;\n"
+          ]
+        },
+        {
+          "offset": 781,
+          "old": [],
+          "new": [
+            "\t\t\t\t\tif (geo7 && recover_motion != geo7_before) {\n",
+            "\t\t\t\t\t\tgeo7->correction(geo7_rids[i], geo7_shapes[i], a, b, recover_motion - geo7_before, recover_motion);\n",
+            "\t\t\t\t\t}\n"
+          ]
+        },
+        {
+          "offset": 785,
+          "old": [],
+          "new": [
+            "\t\t\t\tif (geo7 && geo7->correction_count > geo7_correction_start) {\n",
+            "\t\t\t\t\tgeo7->recovery(body_transform.origin);\n",
+            "\t\t\t\t}\n"
+          ]
+        },
+        {
+          "offset": 790,
+          "old": [],
+          "new": [
+            "\t\t\tif (geo7) {\n",
+            "\t\t\t\tgeo7->recovery(body_transform.origin);\n",
+            "\t\t\t}\n"
+          ]
+        },
+        {
+          "offset": 926,
+          "old": [],
+          "new": [
+            "\tif (geo7) {\n",
+            "\t\tgeo7->safe = safe;\n",
+            "\t\tgeo7->unsafe = unsafe;\n",
+            "\t\tgeo7->safe_end = body_transform.origin + p_parameters.motion * safe;\n",
+            "\t\tgeo7->unsafe_end = body_transform.origin + p_parameters.motion * unsafe;\n",
+            "\t}\n",
+            "\n"
+          ]
+        },
+        {
+          "offset": 1029,
+          "old": [],
+          "new": [
+            "\tif (geo7 && r_result) {\n",
+            "\t\tgeo7->collided = collided;\n",
+            "\t\tgeo7->raw_travel = r_result->travel;\n",
+            "\t\tgeo7->complete = true;\n",
+            "\t}\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scene/3d/physics/geo7_motion_trace.h",
+      "before": null,
+      "after": "0b7be7dd9b9faf57ef0de76f272d710c0ce7ba7d8a6fd12d29cb2ef44a0f980e",
+      "hunks": [
+        {
+          "offset": 0,
+          "old": [],
+          "new": [
+            "#pragma once\n",
+            "\n",
+            "#include \"core/math/vector3.h\"\n",
+            "#include \"core/templates/rid.h\"\n",
+            "\n",
+            "// Scoped, opt-in diagnostic for the synchronously executing GodotPhysics\n",
+            "// motion solver. No change to solver arithmetic; no retained world state.\n",
+            "// If another backend/thread executes the query, no producer receipt exists.\n",
+            "struct Geo7MotionTrace {\n",
+            "\tstruct Correction {\n",
+            "\t\tint iteration = 0;\n",
+            "\t\tRID collider;\n",
+            "\t\tint shape = -1;\n",
+            "\t\tVector3 a, b, delta, accumulated;\n",
+            "\t};\n",
+            "\tstatic constexpr int MAX_RECOVERY = 4;\n",
+            "\tstatic constexpr int MAX_CORRECTIONS = 128;\n",
+            "\tinline static thread_local Geo7MotionTrace *active = nullptr;\n",
+            "\tRID body;\n",
+            "\tbool started = false;\n",
+            "\tbool complete = false;\n",
+            "\tbool overflow = false;\n",
+            "\tint count = 0;\n",
+            "\tint correction_count = 0;\n",
+            "\tVector3 points[MAX_RECOVERY + 1];\n",
+            "\tCorrection corrections[MAX_CORRECTIONS];\n",
+            "\tVector3 safe_end, unsafe_end, raw_travel;\n",
+            "\treal_t safe = 0;\n",
+            "\treal_t unsafe = 0;\n",
+            "\tbool collided = false;\n",
+            "\n",
+            "\tvoid correction(RID p_collider, int p_shape, const Vector3 &p_a, const Vector3 &p_b, const Vector3 &p_delta, const Vector3 &p_accumulated) {\n",
+            "\t\tif (correction_count >= MAX_CORRECTIONS || count >= MAX_RECOVERY) {\n",
+            "\t\t\toverflow = true;\n",
+            "\t\t\treturn;\n",
+            "\t\t}\n",
+            "\t\tcorrections[correction_count++] = { count, p_collider, p_shape, p_a, p_b, p_delta, p_accumulated };\n",
+            "\t}\n",
+            "\tvoid recovery(const Vector3 &p_position) {\n",
+            "\t\tif (count >= MAX_RECOVERY) {\n",
+            "\t\t\toverflow = true;\n",
+            "\t\t\treturn;\n",
+            "\t\t}\n",
+            "\t\tpoints[++count] = p_position;\n",
+            "\t}\n",
+            "};\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scene/3d/physics/physics_body_3d.cpp",
+      "before": "c071f6e22ed283fe20429246643a0f004b86e50737afb19a1465d45a3498e112",
+      "after": "59614416c0a4388f84575a8b316476240bc5d80466ab838eb3a6cc5fd13f099d",
+      "hunks": [
+        {
+          "offset": 31,
+          "old": [],
+          "new": [
+            "#include \"geo7_motion_trace.h\"\n",
+            "#include \"core/config/engine.h\"\n",
+            "#include \"core/variant/array.h\"\n",
+            "#include \"core/variant/dictionary.h\"\n"
+          ]
+        },
+        {
+          "offset": 36,
+          "old": [],
+          "new": [
+            "\tClassDB::bind_method(D_METHOD(\"geo7_trace_motion\", \"motion\", \"test_only\"), &PhysicsBody3D::geo7_trace_motion);\n"
+          ]
+        },
+        {
+          "offset": 109,
+          "old": [],
+          "new": [
+            "}\n",
+            "\n",
+            "// Same motion operation as _move; the solver writes its hidden recovery\n",
+            "// sequence into this stack-owned receipt. No geometry or solver alteration.\n",
+            "Dictionary PhysicsBody3D::geo7_trace_motion(const Vector3 &p_motion, bool p_test_only) {\n",
+            "\tDictionary out;\n",
+            "\tout[\"status\"] = \"UNKNOWN\";\n",
+            "\tout[\"authorized\"] = false;\n",
+            "\tout[\"certified\"] = false;\n",
+            "\tif (!is_inside_tree() || !Engine::get_singleton()->is_in_physics_frame() ||\n",
+            "\t\t\tGeo7MotionTrace::active || locked_axis || !p_motion.is_finite()) {\n",
+            "\t\treturn out;\n",
+            "\t}\n",
+            "\tconst Transform3D from = get_global_transform();\n",
+            "\tPhysicsServer3D::MotionParameters parameters(from, p_motion, 0.001);\n",
+            "\tPhysicsServer3D::MotionResult result;\n",
+            "\tGeo7MotionTrace trace;\n",
+            "\ttrace.body = get_rid();\n",
+            "\tGeo7MotionTrace::active = &trace;\n",
+            "\tconst bool hit = move_and_collide(parameters, result, p_test_only);\n",
+            "\tGeo7MotionTrace::active = nullptr;\n",
+            "\tif (!trace.started || !trace.complete || trace.overflow || hit != trace.collided ||\n",
+            "\t\t\tresult.collision_count > 1 || (hit && result.collision_count != 1)) {\n",
+            "\t\treturn out;\n",
+            "\t}\n",
+            "\tPackedVector3Array points;\n",
+            "\tfor (int i = 0; i <= trace.count; ++i) {\n",
+            "\t\tpoints.push_back(trace.points[i]);\n",
+            "\t}\n",
+            "\tArray corrections;\n",
+            "\tfor (int i = 0; i < trace.correction_count; ++i) {\n",
+            "\t\tconst Geo7MotionTrace::Correction &c = trace.corrections[i];\n",
+            "\t\tArray rec;\n",
+            "\t\trec.push_back(c.iteration);\n",
+            "\t\trec.push_back(c.collider);\n",
+            "\t\trec.push_back(c.shape);\n",
+            "\t\trec.push_back(c.a);\n",
+            "\t\trec.push_back(c.b);\n",
+            "\t\trec.push_back(c.delta);\n",
+            "\t\trec.push_back(c.accumulated);\n",
+            "\t\tcorrections.push_back(rec);\n",
+            "\t}\n",
+            "\tout[\"status\"] = \"OBSERVED\";\n",
+            "\tout[\"body\"] = get_rid();\n",
+            "\tout[\"physics_frame\"] = int64_t(Engine::get_singleton()->get_physics_frames());\n",
+            "\tout[\"test_only\"] = p_test_only;\n",
+            "\tout[\"start\"] = from.origin;\n",
+            "\tout[\"motion\"] = p_motion;\n",
+            "\tout[\"recovery_points\"] = points;\n",
+            "\tout[\"corrections\"] = corrections;\n",
+            "\tout[\"solver_safe_end\"] = trace.safe_end;\n",
+            "\tout[\"solver_unsafe_end\"] = trace.unsafe_end;\n",
+            "\tout[\"solver_safe\"] = trace.safe;\n",
+            "\tout[\"solver_unsafe\"] = trace.unsafe;\n",
+            "\tout[\"raw_travel\"] = trace.raw_travel;\n",
+            "\tout[\"returned_safe\"] = result.collision_safe_fraction;\n",
+            "\tout[\"returned_unsafe\"] = result.collision_unsafe_fraction;\n",
+            "\tout[\"adjusted_travel\"] = result.travel;\n",
+            "\tout[\"actual_end\"] = get_global_transform().origin;\n",
+            "\tout[\"hit\"] = hit;\n",
+            "\tout[\"collider_rid\"] = hit ? result.collisions[0].collider : RID();\n",
+            "\tout[\"collider_shape\"] = hit ? result.collisions[0].collider_shape : -1;\n",
+            "\tout[\"collider_id\"] = hit ? int64_t(result.collisions[0].collider_id) : int64_t(0);\n",
+            "\tout[\"contact\"] = hit ? result.collisions[0].position : Vector3();\n",
+            "\tout[\"normal\"] = hit ? result.collisions[0].normal : Vector3();\n",
+            "\treturn out;\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scene/3d/physics/physics_body_3d.h",
+      "before": "995cd1ae5e9eb30754fa3ceccb1a64c3946d6fa6ac8876301960e2ff9922bed4",
+      "after": "b0682e4907ad6f670444f41886262993a78f2c8c3cad58d761eb7494fae63fd8",
+      "hunks": [
+        {
+          "offset": 32,
+          "old": [],
+          "new": [
+            "#include \"core/variant/dictionary.h\"\n"
+          ]
+        },
+        {
+          "offset": 54,
+          "old": [],
+          "new": [
+            "\tDictionary geo7_trace_motion(const Vector3 &p_motion, bool p_test_only);\n",
+            "\n"
+          ]
+        }
+      ]
+    }
+  ]
+}
