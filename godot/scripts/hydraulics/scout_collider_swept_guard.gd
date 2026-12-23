@@ -27,6 +27,17 @@ var raw_next := Vector3.ZERO
 var raw_base := Vector3.ZERO
 var raw_tangent := Vector3.ZERO
 var raw_wait_frame := -1
+var last_actual_support := Vector3.ZERO
+
+# Only actual owned contact or a rejected real preview may steer; neither
+# this helper nor an uncommitted preview can manufacture a support event.
+static func skin_retry_motion(base: Vector3, motion: Vector3, normal: Vector3, attempt: int) -> Vector3:
+    if normal.is_finite() and normal.y>0.5 and absf(normal.length()-1.0)<0.001:
+        if attempt==1:
+            return base.slide(normal)+normal*0.0005
+        if attempt==2:
+            return base.slide(normal)*0.5+normal*0.00025
+    return motion*0.5
 var stats := {"observed_steps":0,"clear_steps":0,"contact_steps":0,"recovery_unresolved_steps":0,"support_candidates":0,"first_unresolved_step":0,"peak_blocks":0,"requests":0,"waits":0,"native_ops":0,"authorized":false,"certified":false}
 
 func begin(runtime: Node, rev: int, gen: int) -> bool:
@@ -142,6 +153,10 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     if not _current() or not motion.is_finite():
         return _fail("PREPARE_EPOCH_OR_MOTION","STALE",{"motion":motion})
     var raw_mode: bool = body.raw_ordered_motion
+    var skin: bool = body.skin_proxy
+    var pad: float = body.motion_coverage_pad()
+    if skin and (not raw_mode or not body.collision_proxy_current()):
+        return _fail("SKIN_PROXY_SHAPE","UNKNOWN")
     if raw_mode:
         if proof_owner == 0:
             return _fail("RAW_PROOF_REQUIRED","UNKNOWN")
@@ -156,8 +171,8 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
         motion = raw_next
     var start := terrain.to_local(body.global_position)
     var intended := start+motion
-    var lower := start.min(intended)-Vector3.ONE*PAD
-    var upper := start.max(intended)+Vector3.ONE*PAD
+    var lower := start.min(intended)-Vector3.ONE*pad
+    var upper := start.max(intended)+Vector3.ONE*pad
     var observed := _observe(_blocks(lower,upper),true)
     if observed.status != "CURRENT":
         stats.waits += int(observed.status == "PENDING")
@@ -184,7 +199,7 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
             return _fail("ORDERED_PREVIEW_DISAGREES","UNKNOWN",{"trace":ordered})
     var recovery := raw.get_travel()-motion*raw.get_collision_safe_fraction()
     var sphere := SphereShape3D.new()
-    sphere.radius = 0.025
+    sphere.radius = body.collision_proxy_radius()
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = sphere
     query.transform = body.global_transform
@@ -200,19 +215,19 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
     for p in [start+recovery,start+recovery+motion,raw_end,projected_end,adjusted]:
         if not p.is_finite():
             return _fail("OBSERVED_ENDPOINT_NONFINITE","UNKNOWN",{"start":start,"motion":motion,"endpoint":p})
-        lower = lower.min(p-Vector3.ONE*PAD)
-        upper = upper.max(p+Vector3.ONE*PAD)
+        lower = lower.min(p-Vector3.ONE*pad)
+        upper = upper.max(p+Vector3.ONE*pad)
     if preview != null:
         var contact := terrain.to_local(preview.get_position())
-        lower = lower.min(contact-Vector3.ONE*PAD)
-        upper = upper.max(contact+Vector3.ONE*PAD)
+        lower = lower.min(contact-Vector3.ONE*pad)
+        upper = upper.max(contact+Vector3.ONE*pad)
     if not ordered.is_empty():
         for world in ORDERED.enclosure_points(ordered):
             var local := terrain.to_local(world)
             if not local.is_finite():
                 return _fail("ORDERED_ENCLOSURE_NONFINITE","UNKNOWN")
-            lower = lower.min(local-Vector3.ONE*PAD)
-            upper = upper.max(local+Vector3.ONE*PAD)
+            lower = lower.min(local-Vector3.ONE*pad)
+            upper = upper.max(local+Vector3.ONE*pad)
     var lo := Vector3i(lower.floor())
     var hi := Vector3i(upper.floor())
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4 or not host.geometry_query.scout_region_available(lo,hi,revision,generation):
@@ -241,14 +256,17 @@ func prepare(body: CharacterBody3D, motion: Vector3) -> Dictionary:
             raw_retry += 1
             if raw_retry>=8:
                 return _fail("RAW_PHYSICAL_REPLAN_EXHAUSTED","INCONCLUSIVE",{"physical":physical,"start":start,"end":adjusted,"attempts":raw_retry})
-            if raw_retry==3 and raw_tangent.length()>EPS:
+            if skin:
+                var steering_normal: Vector3 = ordered.normal if ordered.hit and ordered.normal.y>0.5 else last_actual_support
+                raw_next = skin_retry_motion(raw_base,motion,steering_normal,raw_retry)
+            elif raw_retry==3 and raw_tangent.length()>EPS:
                 raw_next = raw_tangent
             else:
                 raw_next = motion*0.5
             raw_wait_frame = Engine.get_physics_frames()
             return _status("PENDING")
         stats["raw_preclear"] = int(stats.get("raw_preclear",0))+1
-    return {"status":"CURRENT","raw_mode":raw_mode,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
+    return {"status":"CURRENT","raw_mode":raw_mode,"skin_proxy":skin,"proxy_radius":body.collision_proxy_radius(),"pad":pad,"selected_motion":motion if raw_mode else null,"start":start,"intended":intended,"lower":lower,"upper":upper,"blocks":blocks,"records":observed.records,"hit":preview != null,"rid":preview.get_collider_rid() if preview != null else RID(),"contact":preview.get_position() if preview != null else Vector3.ZERO,"normal":preview.get_normal() if preview != null else Vector3.ZERO,"recovery":possible_recovery,"raw_end":raw_end,"projected_end":projected_end,"preview_end":adjusted,"raw_hit":raw_hit,"ordered":ordered}
 
 # A recovery normal comes from the actual owned solver contact pair,
 # never the path direction. Every relevant contribution must agree.
@@ -281,10 +299,13 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if after.records != before.records:
         return _fail("POST_RECEIPTS_CHANGED","UNKNOWN",{"before":before.records,"after":after.records})
     var p: Vector3 = segment.to
+    var pad: float = before.get("pad",PAD)
+    if before.get("skin_proxy",false) and (not segment.get("skin_proxy_current",false) or absf(float(segment.get("proxy_radius",0))-float(before.proxy_radius))>EPS):
+        return _fail("SKIN_PROXY_CHANGED","UNKNOWN")
     if not p.is_finite() or segment.from.distance_to(before.start) > EPS or not segment.terrain_hit or segment.hit != before.hit:
         return _fail("ACTUAL_MOTION_IDENTITY","UNKNOWN",{"start":before.start,"actual_from":segment.from,"actual_to":p,"expected_hit":before.hit,"actual_hit":segment.hit,"terrain_hit":segment.terrain_hit})
     for axis in range(3):
-        if p[axis]-PAD < before.lower[axis]-EPS or p[axis]+PAD > before.upper[axis]+EPS:
+        if p[axis]-pad < before.lower[axis]-EPS or p[axis]+pad > before.upper[axis]+EPS:
             return _fail("ACTUAL_ENDPOINT_OUTSIDE","UNKNOWN",{"axis":axis,"actual":p,"lo":before.lower,"hi":before.upper,"raw":before.raw_end,"projected":before.projected_end,"preview":before.preview_end})
     # No contact result is returned by the high-level move API, but its
     # displacement still must match an observed engine alternative.
@@ -320,7 +341,7 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
         for world in ORDERED.enclosure_points(actual):
             var point := terrain.to_local(world)
             for axis in range(3):
-                if point[axis]-PAD<before.lower[axis]-EPS or point[axis]+PAD>before.upper[axis]+EPS:
+                if point[axis]-pad<before.lower[axis]-EPS or point[axis]+pad>before.upper[axis]+EPS:
                     return _fail("ORDERED_ACTUAL_OUTSIDE","UNKNOWN",{"point":point,"axis":axis})
         # Existing owner snapshot/C5 classifier for every chronological
         # recovery segment, returned cast and actual node chord. Unsafe
@@ -389,6 +410,13 @@ func complete(segment: Dictionary, before: Dictionary, step: int) -> Dictionary:
     if not _current():
         return _fail("C5_CAPTURE_EPOCH","STALE")
     var clear: bool = not recovery and not segment.hit and segment.line_proposal and field.get("continuous_clear",false)
+    if before.get("skin_proxy",false):
+        stats["skin_steps"] = int(stats.get("skin_steps",0))+1
+        stats["skin_radius"] = before.proxy_radius
+        stats["skin_enclosure_pad"] = pad
+        # Preserve only the latest actual owned contact for next-step steering.
+        if segment.hit and segment.normal.y>0.5:
+            last_actual_support = segment.normal
     stats.observed_steps += 1
     stats.clear_steps += int(clear)
     stats.contact_steps += int(segment.hit)

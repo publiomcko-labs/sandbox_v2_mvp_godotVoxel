@@ -23,6 +23,7 @@ func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
     request = spec.duplicate(true)
     body = BACKEND.new()
+    body.skin_proxy = request.get("unpublished_spill",false) and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
     trace.append(request.start)

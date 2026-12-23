@@ -2,6 +2,24 @@ extends CharacterBody3D
 # Experimental massless motion proposal. Call only at physics synchronization.
 var ordered_motion := false
 var raw_ordered_motion := false
+# A larger actual collision proxy is opt-in; the certified physical radius
+# is still independently checked by Native, never inferred from this shape.
+const PHYSICAL_RADIUS := 0.025
+const SKIN_PROXY_RADIUS := 0.030
+var skin_proxy := false
+var proxy_shape: CollisionShape3D
+
+func collision_proxy_radius() -> float:
+    return SKIN_PROXY_RADIUS if skin_proxy else PHYSICAL_RADIUS
+
+func collision_proxy_current() -> bool:
+    if not is_instance_valid(proxy_shape) or proxy_shape.disabled:
+        return false
+    var sphere := proxy_shape.shape as SphereShape3D
+    return sphere != null and absf(sphere.radius-collision_proxy_radius()) < 0.000001
+
+func motion_coverage_pad() -> float:
+    return collision_proxy_radius()+0.002 if skin_proxy else 0.027
 var motion_velocity := Vector3.ZERO
 var simulated_time := 0.0
 var supported_steps := 0
@@ -17,9 +35,10 @@ func setup(world_terrain: Node3D, start: Vector3, initial_velocity: Vector3) -> 
     collision_mask = 1
     var shape := CollisionShape3D.new()
     var sphere := SphereShape3D.new()
-    sphere.radius = 0.025
+    sphere.radius = collision_proxy_radius()
     shape.shape = sphere
     add_child(shape)
+    proxy_shape = shape
     global_position = terrain.to_global(start)
     motion_velocity = initial_velocity
 
@@ -91,6 +110,9 @@ func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = 
         "rest":rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
     if ordered_motion:
         out["ordered_solver"] = solver
+    if skin_proxy:
+        out["skin_proxy_current"] = collision_proxy_current()
+        out["proxy_radius"] = collision_proxy_radius()
     return out
 
 # One-shot observational discovery request. Caller supplies a bounded search
@@ -156,8 +178,8 @@ func inspect_motion_coverage(runtime: Node, dt: float, gravity: float, revision:
     var b := terrain.to_local(global_position + velocity_next*dt)
     if not a.is_finite() or not b.is_finite():
         return result
-    var lo := Vector3i((a.min(b)-Vector3.ONE*0.027).floor())
-    var hi := Vector3i((a.max(b)+Vector3.ONE*0.027).floor())
+    var lo := Vector3i((a.min(b)-Vector3.ONE*motion_coverage_pad()).floor())
+    var hi := Vector3i((a.max(b)+Vector3.ONE*motion_coverage_pad()).floor())
     if hi.x-lo.x > 4 or hi.y-lo.y > 4 or hi.z-lo.z > 4:
         return result
     if not runtime.geometry_query.scout_region_available(lo, hi, revision, generation):
