@@ -434,7 +434,7 @@ struct GraphParams {
 struct Certified {
     Basin basin;
     std::vector<Mouth> mouths;
-    std::function<bool(Vec3)> contains;  // membership for the scout (optional)
+    std::function<bool(Vec3)> contains = nullptr;  // membership for the scout (optional)
 };
 // Called when a scout stops in a pit with no known owner. nullopt means the
 // certifier could not close the pit (the link is left Unresolved, no debit).
