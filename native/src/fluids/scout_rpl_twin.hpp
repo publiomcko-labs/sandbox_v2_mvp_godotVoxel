@@ -20,6 +20,27 @@ struct TwinBasinRow {
     bool headwater = false;
     double twin_litres = 0, twin_excess = 0, twin_surface_y = 0, rpl_litres = 0, rpl_surface_y = 0;
 };
+// Plan area used above the certified maximum. The last knot segment of a growing RPL curve is
+// short and noisy (a 3 m2 area against a ~40 m2 real surface made the in-flight back-pressure
+// throttle a healthy link), so use the mean area over the upper half of the certified curve.
+inline double robust_top_area(const std::vector<sandbox::rpl::CapacityPoint>& k) {
+    if (k.size() < 2) return 10.0;
+    const double hmax = k.back().head_m;
+    if (hmax <= 1e-6) return 10.0;
+    const double hmid = 0.5 * hmax;
+    double vmid = 0;
+    for (std::size_t i = 1; i < k.size(); ++i)
+        if (k[i].head_m >= hmid) {
+            const auto& a = k[i - 1];
+            const auto& z = k[i];
+            const double t = z.head_m > a.head_m ? std::clamp((hmid - a.head_m) / (z.head_m - a.head_m), 0.0, 1.0) : 1.0;
+            vmid = static_cast<double>(a.litres) + t * static_cast<double>(z.litres - a.litres);
+            break;
+        }
+    const double area = (static_cast<double>(k.back().litres) - vmid) / 1000.0 / hmid;
+    return std::max(1.0, area);
+}
+
 struct TwinLinkRow {
     std::string mouth, receiver;
     double debited = 0, delivered = 0, in_transit = 0, transit_s = 0, channel_cap_lps = 0;
@@ -108,14 +129,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 in.id = id;
                 for (const auto& cp : b.geometry.capacity) in.capacity.push_back({cp.head_m, cp.litres});
                 in.bottom_y_m = 0;
-                in.top_area_m2 = 10.0;  // fallback; refined below from the last certified segment
-                if (in.capacity.size() >= 2) {
-                    const auto& a = in.capacity[in.capacity.size() - 2];
-                    const auto& z = in.capacity.back();
-                    if (z.head_m > a.head_m + 1e-6 && z.litres > a.litres)
-                        in.top_area_m2 = std::max(1.0, static_cast<double>(z.litres - a.litres) / 1000.0 /
-                                                           (z.head_m - a.head_m));
-                }
+                in.top_area_m2 = robust_top_area(in.capacity);
                 in.litres = std::min<Litres>(res.litres, in.capacity.back().litres);
                 in.excess = 0;
                 in.contains = make_domain_test(b.geometry, res.head());
@@ -239,7 +253,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 std::vector<sandbox::rpl::CapacityPoint> k;
                 for (const auto& cp : geo) k.push_back({cp.head_m, cp.litres});
                 if (k.back().litres != tw.graph->basin(id).capacity.maximum())
-                    tw.graph->set_capacity(id, Capacity(k));
+                    tw.graph->set_capacity(id, Capacity(k), robust_top_area(k));
             }
             // Inject exactly the litres the RPL says each headwater received since last call.
             for (const auto& id : (tw.inject_all ? tw.basin_ids : std::vector<std::string>(tw.headwater.begin(), tw.headwater.end()))) {

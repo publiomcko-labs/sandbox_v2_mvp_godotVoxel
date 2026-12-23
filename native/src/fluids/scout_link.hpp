@@ -460,8 +460,9 @@ public:
     }
     // The certified capacity of a basin can grow (reservoir extension) or shrink after an edit:
     // keep the total litres, re-split them between the curve and `excess`. Ledger unchanged.
-    void set_capacity(const Id& id, Capacity cap) {
+    void set_capacity(const Id& id, Capacity cap, double top_area_m2 = -1) {
         Basin& b = basins_.at(id);
+        if (top_area_m2 > 0) b.top_area_m2 = top_area_m2;
         const Litres total = b.total();
         b.capacity = std::move(cap);
         b.litres = std::min(total, b.capacity.maximum());
