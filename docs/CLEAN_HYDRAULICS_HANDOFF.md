@@ -1,3 +1,24 @@
+# CURRENT — DOM8C basin-route dispatch recovery R1 (2026-12-22)
+
+Owner run at intended candidate `225119181fc236ac6e1419b75704cd0e490ea225`, receipt `worlds/scout_certifications/dom8c_basin_route_20261222_213825_837`: Core 1/1 PASS; Native DLL built and actual Godot launched. Eight setup/identity gates PASS (A1, BEGIN, GROWTH_RETAINED, LEVEL_READY, CHAIN_EXPANDED, UNPROVED_TARGET, NO_PUBLICATION, REAL_TILE). First actual failure was SOURCE_BASIN TIMEOUT at existing 60 s scenario deadline; OPEN_SOURCE_NOT_OWNER FAIL, SOURCE_DRAIN FAIL. Rest case admission was RUNTIME_BUSY_OR_DISABLED because the cancelled assessment had not drained; subsequent ACTUAL_CONTACT_REST, NATIVE_BASIN_ROUTE, INDEPENDENT_REST_AGREEMENT and NO_AUTHORITY were not independently exercised. BASIN_LEASE_DRAIN, FINAL_DRAIN and V3_RUNTIME_CLEAN_CLOSE_PASS observed, matrix FAIL exit=0. Owner-reported console only; original raw files not retrieved independently online. Do not repeat the already passed chronology Core focal.
+
+## Causal correction
+- The driver dispatched exactly one operation per rendered frame irrespective of the scheduler's actual remaining time/ops. The independent probe may require tens of thousands of operations. Use the existing assigned budget within its elapsed-time allowance; cap immutable discovery/export slices at 64 ops when at least 1400 us remain (probe's existing 1000 us time cap), otherwise use single operations, stop before 300 us remain. Charge the whole requested batch conservatively. No increase to the shared 2000 us/4096 ops, 256 worker cap, probe limits, 60 s source deadline or 120 s route deadline. Native caps live GEO reads to one per basin dispatch even with a larger snapshot slice; separate export completion from live verification so the same slice is not spent twice. Epoch, exact bytes, existing shell/capacity and unknown/authorization guards unchanged.
+- The test's timeout remains a FAIL, but it now cooperatively cancels, drains and consumes within the existing 30 s cleanup allowance before independent rest admission; no busy session is considered ready. Added progress/dispatch accounting to isolate any next failure. Preserve all 16 original gates and clean close. No fake success, synthetic rest or relaxed storage criteria.
+- New focused GCC 14.2 C++20 dispatch contract PASS: positive capacity exactly 4266601 ml; budget 1/64/256 required 46460/801/257 calls with the same 75 live reads, at most one per dispatch. Open synthetic fixture remained Inconclusive (64745 vs 1012 calls at budget 1/64). These are deterministic geometric/dispatch results, not a real latency or performance certificate. Contradictory data/epoch fail closed. Godot 4.8 official syntax checks PASS for modified driver and real test. Custom Godot/MSVC/Native and real outcome pending.
+- Recovery runner can authenticate and reuse the unchanged chronology Core receipt (exact source ancestry and path whitelist, prior engine and executable SHA256, original gate/failure/clean-close markers and receipt hashes); compiles only the new dispatch focal and performs one incremental native build since the basin worker changed. Prior DLL is NOT reused.
+
+## Owner action
+Synchronize the explicit branch and run in MSVC Developer PowerShell:
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-basin-route.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe" -ReuseEvidence ".\worlds\scout_certifications\dom8c_basin_route_20261222_213825_837"
+```
+Expected CORE REUSED PASS (1/1), BASIN DISPATCH CORE PASS, BASIN ROUTE CORE FULL PASS (2/2) including reused focal, and real 16/16. No earlier approved campaigns. If another failure occurs recover only affected gates. All previous binding criteria including collider provenance, complete source ownership/natural-storage exclusion and performance remain pending; no DOM8D, LINKS, publication or transfer authority.
+
+---
+
 # CURRENT — DOM8C native basin-route integration candidate (2026-12-22)
 
 Resumed at verified HEAD `23b6991bb806cab9b33287181c5318cb83782d24`. Retain the owner independent-basin Core 1/1 (4266601 ml at budgets 1/17/4096), prior residual Core 8/8 and real 17/17, closure Core 2/2 and real 20/20, and R1 real 20/20 under their original scope. No repeated historical campaign. Owner directs architectural functionality first, later improvement; no relaxed proof, budget, authority or procedural criterion.

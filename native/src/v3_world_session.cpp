@@ -633,7 +633,7 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
     try{
         if(a.basin_cursor<a.basins.size()){
             auto& basin=*a.basins[a.basin_cursor];
-            const auto b=basin.advance(provider,identity,size_t(budget));
+            const auto b=basin.advance(provider,identity,size_t(budget),1);
             out["status"]="PENDING";
             if(b==SpillBasinState::LocalStorage||b==SpillBasinState::Inconclusive){
                 const bool positive=b==SpillBasinState::LocalStorage;

@@ -26,6 +26,10 @@ var _natural_hi := Vector3i.ZERO
 var _natural_topology := 0
 var _natural_capture: Dictionary = {}
 var _basin_captures: Array = []
+var _basin_pending := false
+var _dispatches := 0
+var _charged_ops := 0
+var _progress: Dictionary = {}
 
 func set_snapshot(items: Array, complete: bool = false) -> bool:
     if items.size() > 256 or declaration_serial == 9223372036854775807:
@@ -91,6 +95,7 @@ func _begin(host: Node, source: RefCounted, spec: Dictionary, material: int, cur
         _basin_captures = spec.get("natural_basins",[]).duplicate(true)
         if spec.has("natural_basin"):
             _basin_captures.append(spec["natural_basin"].duplicate(true))
+        _basin_pending = not _basin_captures.is_empty()
         _native_live = true
         _phase = "PROVING"
         _result = {"status":"PENDING","authorized":false,"certified":false}
@@ -192,6 +197,10 @@ func _reset() -> void:
     _native_live = false
     _natural_capture.clear()
     _basin_captures.clear()
+    _basin_pending = false
+    _dispatches = 0
+    _charged_ops = 0
+    _progress.clear()
     _phase = "IDLE"
 
 func _retire_native() -> void:
@@ -241,6 +250,9 @@ func _natural_begin() -> void:
         _result["natural_storage"] = {"status":begun.get("status","INCONCLUSIVE"),"authorized":false,"certified":false}
         _phase = "NATURAL_DRAIN"
 
+func dispatch_diagnostics() -> Dictionary:
+    return {"phase":_phase,"dispatches":_dispatches,"charged_ops":_charged_ops,"last":_progress.duplicate(true)}
+
 func work(ops: int, us: int) -> int:
     if ops < 1 or us < 300 or idle():
         return 0
@@ -249,13 +261,31 @@ func work(ops: int, us: int) -> int:
         return 1
     match _phase:
         "PROVING":
-            var r: Dictionary = _host.session.advance_spill_assessment(_host.geometry_query.capture_scout_root,_host.geo7_observation_generation,_host.geo7_register_owned_dependency,_live,_serial,1)
-            if r.get("status") != "PENDING":
-                _result = r
-                if r.get("status") in ["STALE","UNKNOWN","INVALID"]:
-                    _rest.clear()
-                _phase = "VALIDATE"
-            return 1
+            # Spend the assigned frame allowance, not exactly one operation
+            # per rendered frame. Only the independent immutable basin stage
+            # can use batches; Native caps live GEO verification to one read.
+            # IncrementalProbe already caps each snapshot slice at 1000 us.
+            var started := Time.get_ticks_usec()
+            var used := 0
+            while used < ops:
+                var remaining := us - (Time.get_ticks_usec()-started)
+                if remaining < 300:
+                    break
+                var batch := mini(ops-used,64) if _basin_pending and remaining >= 1400 else 1
+                var r: Dictionary = _host.session.advance_spill_assessment(_host.geometry_query.capture_scout_root,_host.geo7_observation_generation,_host.geo7_register_owned_dependency,_live,_serial,batch)
+                used += batch
+                _dispatches += 1
+                _charged_ops += batch
+                _progress = r
+                if _basin_pending and int(r.get("natural_basin_processed",0)) >= _basin_captures.size():
+                    _basin_pending = false
+                if r.get("status") != "PENDING":
+                    _result = r
+                    if r.get("status") in ["STALE","UNKNOWN","INVALID"]:
+                        _rest.clear()
+                    _phase = "VALIDATE"
+                    break
+            return used
         "VALIDATE":
             var live: String = _source.spill_capture_status()
             if live != "CURRENT":
@@ -323,5 +353,7 @@ func take() -> Dictionary:
         if not _live() or not fresh.get("available",false) or fresh.get("revision",-1) != _revision or fresh.get("generation",0) != _generation or fresh.get("origin") != _natural_capture["origin"] or fresh.get("size") != _natural_capture["size"] or fresh.get("bytes") != _natural_capture["bytes"] or gate.get("status") != "CLEAR" or int(gate.get("topology_version",0)) != _natural_topology:
             _result["natural_storage"] = {"status":"STALE","authorized":false,"certified":false}
     var out := _result.duplicate(true)
+    out["assessment_dispatches"] = _dispatches
+    out["assessment_charged_ops"] = _charged_ops
     _reset()
     return out

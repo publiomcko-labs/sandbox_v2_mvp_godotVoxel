@@ -191,10 +191,12 @@ func _run() -> void:
     var evidence: Dictionary = await _assessment(runtime) if started else {}
     print("P_TRAJECTORY DOM8C_SOURCE_BASIN ",evidence)
     ok = _check(started and evidence.get("status") == "INCONCLUSIVE" and evidence.get("natural_basin_processed",0) == 1 and not evidence.get("local_source_intersection",true) and not evidence.get("natural_storage_exclusion",true) and not evidence.has("connectivity_upper_ticks") and not evidence.get("authorized",true) and not evidence.get("certified",true),"OPEN_SOURCE_NOT_OWNER") and ok
-    ok = _check(runtime.geo7_observer_diagnostics().get("indexed_roots",-1) == baseline and driver.idle(),"SOURCE_DRAIN") and ok
+    var source_drained: bool = runtime.geo7_observer_diagnostics().get("indexed_roots",-1) == baseline and driver._phase == "IDLE"
+    ok = _check(source_drained,"SOURCE_DRAIN") and ok
 
-    # Actual motion/contact/rest, never a synthetic rest or nomination.
-    var cursor: RefCounted = _cursor_at(runtime,observer,index,material) if setup_ok else null
+    # Even a failed source verdict must not prevent this independent case
+    # after actual retirement/consumption. Never start it on a busy session.
+    var cursor: RefCounted = _cursor_at(runtime,observer,index,material) if setup_ok and source_drained else null
     var proposal: Dictionary = {}
     deadline = Time.get_ticks_msec()+120000
     while is_instance_valid(cursor) and Time.get_ticks_msec()<deadline:
@@ -213,9 +215,17 @@ func _run() -> void:
     ok = _check(natural.get("status") == "NATURAL_STORAGE_WITNESS" and natural.get("shell",false) and int(natural.get("capacity_ml",0)) > 0 and proof.get("rest_basin_capacity_ml",0) == natural.get("capacity_ml",-1),"INDEPENDENT_REST_AGREEMENT") and ok
     ok = _check(not proof.get("natural_storage_exclusion",true) and proof.get("status") in ["CLEAR","COMPONENT_OVERLAP","POSSIBLE_STORAGE","INCONCLUSIVE"] and not proof.has("connectivity_upper_ticks") and runtime.session.get_scout_session_state().get("accounts",-1) == 0 and not runtime._scout_publication_live and not runtime._scout_publication_pending,"NO_AUTHORITY") and ok
     if is_instance_valid(cursor):
+        if proposal.get("status") == "PENDING" or proposal.is_empty():
+            print("P_TRAJECTORY DOM8C_ROUTE_TIMEOUT ",driver.dispatch_diagnostics())
         cursor.cancel()
-    await process_frame
-    ok = _check(driver.idle() and not is_instance_valid(runtime._hybrid_job) and runtime.geo7_observer_diagnostics().get("indexed_roots",-1) == baseline,"BASIN_LEASE_DRAIN") and ok
+    deadline = Time.get_ticks_msec()+30000
+    while Time.get_ticks_msec()<deadline:
+        await process_frame
+        if driver.idle():
+            driver.take()
+        if driver._phase == "IDLE" and not is_instance_valid(runtime._hybrid_job) and runtime.geo7_observer_diagnostics().get("indexed_roots",-1) == baseline:
+            break
+    ok = _check(driver._phase == "IDLE" and not is_instance_valid(runtime._hybrid_job) and runtime.geo7_observer_diagnostics().get("indexed_roots",-1) == baseline,"BASIN_LEASE_DRAIN") and ok
 
     # Retire the source and require the world dependency index to drain.
     driver.cancel()
@@ -242,5 +252,16 @@ func _assessment(runtime: Node) -> Dictionary:
         var r: Dictionary = runtime.spill_assessment.take()
         if r.get("status") != "PENDING":
             return r
+    var diagnostics: Dictionary = runtime.spill_assessment.dispatch_diagnostics()
+    print("P_TRAJECTORY DOM8C_ASSESSMENT_TIMEOUT ",diagnostics," budget=",runtime.geo7_c_diagnostics()," observer=",runtime.geo7_observer_diagnostics())
     runtime.spill_assessment.cancel()
-    return {"status":"TIMEOUT","authorized":false,"certified":false}
+    # Keep the timeout failed. Retire/consume within the existing cleanup
+    # allowance so a subsequent independent case can really run.
+    deadline = Time.get_ticks_msec()+30000
+    while Time.get_ticks_msec()<deadline:
+        await process_frame
+        if runtime.spill_assessment.idle():
+            runtime.spill_assessment.take()
+        if runtime.spill_assessment._phase == "IDLE":
+            break
+    return {"status":"TIMEOUT","authorized":false,"certified":false,"diagnostics":diagnostics}

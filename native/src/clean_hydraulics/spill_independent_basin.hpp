@@ -56,9 +56,9 @@ public:
     }
     template<class Provider,class Current>
     SpillBasinState advance(Provider&& provider,Current&& current,
-                            std::size_t budget){
+                            std::size_t budget,std::size_t max_live_reads=4096){
         if(!live(current()))return state_=SpillBasinState::Stale;
-        if(state_!=SpillBasinState::Pending||!budget||budget>4096)return state_;
+        if(state_!=SpillBasinState::Pending||!budget||budget>4096||!max_live_reads||max_live_reads>4096)return state_;
         if(!exported_){
             const auto step=probe_.advance(epoch_.revision,true,budget,1000);
             if(!live(current()))return state_=SpillBasinState::Stale;
@@ -79,8 +79,13 @@ public:
             if(s!=DependencyState::Ready||exported_->reads.empty()||
                exported_->cells.empty())return state_=SpillBasinState::Unknown;
             read_=exported_->reads.cbegin();verifying_=true;
+            // Do not spend a second budget in the export-to-live transition.
+            return state_;
         }
-        while(budget--&&read_!=exported_->reads.cend()){
+        // Snapshot discovery/export is cheap and bounded; live GEO reads may
+        // dispatch engine work. The runtime uses one live read per slice.
+        auto live_budget=std::min(budget,max_live_reads);
+        while(live_budget--&&read_!=exported_->reads.cend()){
             const auto actual=provider(read_->first);
             if(!live(current()))return state_=SpillBasinState::Stale;
             const auto& expected=read_->second;
