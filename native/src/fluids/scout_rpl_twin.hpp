@@ -68,6 +68,9 @@ struct TwinReport {
 struct PitState {
     Litres base_max = 0;               // RPL capacity maximum this certification extends
     std::vector<PitKnot> knots;
+    std::vector<std::vector<std::pair<double, double>>> layer_cells;
+    double start_y = 0;
+    double cell_m = 0.5;
     PitExtension::State state = PitExtension::State::Inconclusive;
     std::string reason;
     double spill_y = 0;
@@ -137,6 +140,9 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         PitState st;
         st.base_max = cap;
         st.knots = ext.knots;
+        st.layer_cells = ext.layer_cells;
+        st.start_y = start_y;
+        st.cell_m = pp.cell_m;
         st.state = ext.state;
         st.reason = ext.reason;
         st.spill_y = ext.spill_y;
@@ -170,6 +176,36 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         tw.pits[id] = std::move(st);
         return;  // one certification per call
     }
+}
+
+// Visual authority (graph mode): when the graph surface of a basin is above the RPL certified top,
+// return the water head and the wet footprint (from the pit certification) at that head.
+struct VisualOverride {
+    double head_m = 0;
+    double spacing_m = 0.5;
+    std::vector<std::pair<double, double>> cells;
+};
+inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::string& id, double rpl_head_m) {
+    if (!tw.graph || !tw.graph->has_basin(id)) return std::nullopt;
+    const Basin& b = tw.graph->basin(id);
+    if (b.fixed) return std::nullopt;
+    const auto pit = tw.pits.find(id);
+    // Only a completed certification (rim found) has complete footprints below the spill level.
+    if (pit == tw.pits.end() || pit->second.layer_cells.empty() || pit->second.state != PitExtension::State::Spill)
+        return std::nullopt;
+    const double head = b.head();
+    if (head <= rpl_head_m + 1e-6) return std::nullopt;
+    const PitState& st = pit->second;
+    const double level_y = std::min(b.floor_y_m + head, st.spill_y - 1e-6);  // above the sill the water leaves
+    std::int64_t k = static_cast<std::int64_t>(std::floor((level_y - st.start_y) / st.cell_m));
+    if (k < 0) return std::nullopt;
+    k = std::min<std::int64_t>(k, static_cast<std::int64_t>(st.layer_cells.size()) - 1);
+    VisualOverride o;
+    o.head_m = std::min(head, st.spill_y - b.floor_y_m);
+    o.cells = st.layer_cells[static_cast<std::size_t>(k)];
+    o.spacing_m = st.cell_m;
+    if (o.cells.empty()) return std::nullopt;
+    return o;
 }
 
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,

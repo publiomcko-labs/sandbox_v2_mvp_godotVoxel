@@ -1626,7 +1626,28 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         // intersecting edit explicitly marks the basin dirty until surveyed.
         if(b.geometry.slices.empty() || simulation.basin_dirty(id))
             return result;
-        const double head=reservoir.head();
+        double head=reservoir.head();
+        if(scout_substitute_enabled()){
+            const auto& twin=twins_a()[this];
+            if(const auto ov=sandbox::scout::visual_override(twin,id,head)){
+                Array coords;
+                const std::size_t cap=16384;
+                const auto n=std::min<std::size_t>(ov->cells.size(),cap);
+                for(std::size_t i=0;i<n;++i)coords.push_back(Vector2(ov->cells[i].first,ov->cells[i].second));
+                result["known"]=true;
+                result["owner"]=owner;
+                result["head_m"]=ov->head_m;
+                result["revision"]=static_cast<int64_t>(b.revision);
+                result["spacing_m"]=ov->spacing_m;
+                result["g20_adaptive"]=b.g20.initialized;
+                result["capacity_knots"]=static_cast<int64_t>(b.geometry.capacity.size());
+                result["surface_generation"]=static_cast<int64_t>(b.surface_generation);
+                result["cells"]=coords;
+                result["truncated"]=ov->cells.size()>n;
+                result["graph_visual"]=true;
+                return result;
+            }
+        }
         const sandbox::fluids::DomainFootprint *footprint=nullptr;
         for(const auto& layer:b.geometry.slices){
             footprint=&layer;
@@ -1956,6 +1977,14 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
             item["capacity_litres"]=static_cast<int64_t>(
                 reservoir.capacity.maximum());
             item["head_m"]=reservoir.head();
+            if(scout_substitute_enabled()){
+                // Graph-owned water: above the certified top the graph level is the authority.
+                const auto& twin=twins_a()[this];
+                if(const auto ov=sandbox::scout::visual_override(twin,id,reservoir.head())){
+                    item["head_m"]=ov->head_m;
+                    item["graph_visual"]=true;
+                }
+            }
             item["spill_m"]=b.spill_m;
             // R14 geometry witnesses are revisioned and do NOT mint water.
             item["r14_certification_state"]=String::utf8(

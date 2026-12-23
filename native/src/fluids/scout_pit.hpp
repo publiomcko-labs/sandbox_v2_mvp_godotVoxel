@@ -31,6 +31,7 @@ struct PitKnot {
 };
 struct PitExtension {
     enum class State { Closed, Spill, Inconclusive } state = State::Inconclusive;
+    std::vector<std::vector<std::pair<double, double>>> layer_cells;  // wet (x,z) per layer above start_y
     std::vector<PitKnot> knots;  // level_y ascending, first knot = start_y with 0 extra
     double spill_y = 0;          // sill of the rim (State::Spill)
     Vec3 spill_at{};             // rim cell centre
@@ -131,6 +132,9 @@ inline PitExtension certify_pit(const TerrainView& t, const std::vector<Vec3>& s
             if (level >= max_layers) { out.reason = "max_rise"; out.cells = seen.size(); return out; }
         }
         extra += cell_l;
+        if (static_cast<std::int64_t>(out.layer_cells.size()) <= it.y) out.layer_cells.resize(static_cast<std::size_t>(it.y) + 1);
+        out.layer_cells[static_cast<std::size_t>(it.y)].emplace_back((static_cast<double>(it.x) + 0.5) * c,
+                                                                     (static_cast<double>(it.z) + 0.5) * c);
         if (seen.size() > p.max_cells) { out.reason = "cell_budget"; out.cells = seen.size(); return out; }
         for (const auto& d : D) {
             const std::int64_t x = it.x + d[0], y = it.y + d[1], z = it.z + d[2];

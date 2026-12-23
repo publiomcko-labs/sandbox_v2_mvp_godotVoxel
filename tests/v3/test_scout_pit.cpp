@@ -30,6 +30,7 @@ int main() {
         CHECK(!e.knots.empty());
         CHECK(std::abs(e.knots.back().level_y - 2.0) < 1e-9);
         CHECK(std::abs(e.knots.back().extra_litres - 16000.0) < 1.0);
+        CHECK(e.layer_cells.size() >= 2 && e.layer_cells[0].size() == 64);  // 4 m x 4 m at 0.5 m cells
         std::cout << "pit spill: y=" << e.spill_y << " at x=" << e.spill_at.x << " extra=" << e.knots.back().extra_litres
                   << " cells=" << e.cells << "\n";
     }
