@@ -1,13 +1,14 @@
 param(
     [Parameter(Mandatory=$true)][string]$GodotExe,
     [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_visual_demo_20261223_182946_066",
-    [int]$WorldSeed = 20261119
+    [int]$WorldSeed = 20261119,
+    [string]$ReuseProceduralEvidence = ""
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $root = $PWD.Path
 $godot = (Resolve-Path -LiteralPath $GodotExe).Path
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
+if (-not $ReuseProceduralEvidence -and (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue))) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
 $tracked = @(git status --porcelain --untracked-files=no)
 if ($LASTEXITCODE -ne 0 -or $tracked.Count -ne 0) { throw 'Tracked project source is not clean' }
 $head = (git rev-parse HEAD).Trim()
@@ -45,42 +46,84 @@ foreach ($name in @('visual_flow.png','visual_source.png','visual_destination.pn
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 $prior | Set-Content "$out/reuse_delivery3.txt"
 'HYD PROC DELIVERY 3 AND ENGINE EVIDENCE REUSED PASS (no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
-Push-Location $out
-try {
-    $ErrorActionPreference = 'Continue'
-    $cases = @(
-        @{ Test='test_hydraulic_source_preview.cpp'; Exe='source'; Marker='HYD PROC SOURCE CORE PASS' },
-        @{ Test='test_hydraulic_preview_link.cpp'; Exe='link'; Marker='HYD LINK CORE PASS' }
-    )
-    foreach ($case in $cases) {
-        $exe = $case.Exe
-        & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$($case.Test)" "/Fe:$exe.exe" *> "$exe.build.log"
-        if ($LASTEXITCODE -ne 0) { Get-Content "$exe.build.log" -Tail 80; throw "HYD PROC CORE compile failed $exe" }
-        & ".\$exe.exe" *> "$exe.log"
-        $run = $LASTEXITCODE
-        Get-Content "$exe.log"
-        if ($run -ne 0 -or -not (Select-String -LiteralPath "$exe.log" -Pattern ('^'+$case.Marker+'\s*$') -Quiet)) { throw "HYD PROC CORE failed $exe" }
-        Get-FileHash ".\$exe.exe" -Algorithm SHA256 | Out-File "$exe.exe.sha256.txt"
+if ($ReuseProceduralEvidence) {
+    $proc = (Resolve-Path -LiteralPath $ReuseProceduralEvidence).Path
+    $procBase = '664bad10bdf44af166e004d60f739c7d219ca842'
+    if ((Get-Content -LiteralPath (Join-Path $proc 'source.txt') -First 1).Trim() -ne $procBase) { throw 'Wrong original procedural source receipt' }
+    git merge-base --is-ancestor $procBase HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Procedural receipt not ancestral' }
+    # Only the handoff and this orchestration wrapper may differ; no changed
+    # runtime, native, test, engine, scene, or build input is eligible for reuse.
+    $procDiff = @(git diff --name-only $procBase HEAD -- . ':(exclude)docs/CLEAN_HYDRAULICS_HANDOFF.md' ':(exclude)scripts/hydraulic-procedural-preview.ps1')
+    if ($LASTEXITCODE -ne 0 -or $procDiff.Count -ne 0) { throw 'Procedural candidate changed; rerun without -ReuseProceduralEvidence' }
+    function AssertProceduralMarker([string]$file,[string]$pattern) {
+        if (-not (Select-String -LiteralPath (Join-Path $proc $file) -Pattern $pattern -Quiet)) { throw "Procedural receipt missing $file : $pattern" }
     }
-} finally {
-    Pop-Location
+    AssertProceduralMarker 'reuse_verdict.txt' '^HYD PROC DELIVERY 3 AND ENGINE EVIDENCE REUSED PASS \(no engine build\)\s*$'
+    AssertProceduralMarker 'core_verdict.txt' '^HYD PROC CORE FULL PASS \(2/2; changed link and source-only\)\s*$'
+    AssertProceduralMarker 'source.log' '^HYD PROC SOURCE CORE PASS\s*$'
+    AssertProceduralMarker 'link.log' '^HYD LINK CORE PASS\s*$'
+    AssertProceduralMarker 'controls.log' '^HYD PROC CONTROLS PASS\s*$'
+    AssertProceduralMarker 'runtime.log' '^HYD_PROC WORLD_NORMAL PASS .*fixture=0'
+    AssertProceduralMarker 'runtime.log' '^HYD_PROC SOURCE_RENDER PASS '
+    AssertProceduralMarker 'runtime.log' 'V3_RUNTIME_CLEAN_CLOSE_PASS'
+    AssertProceduralMarker 'verdict.txt' '^HYD PROC NORMAL WORLD SOURCE REAL PASS \(provisional only; full flow not qualified\)\s*$'
+    AssertProceduralMarker 'geometry_verdict.txt' '^DOM8C FULL ROUTE GEOMETRY INCONCLUSIVE'
+    foreach ($name in @('controls.stderr.log','runtime.stderr.log')) {
+        if (Select-String -LiteralPath (Join-Path $proc $name) -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet) { throw "Procedural error in $name" }
+    }
+    $dll = Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+    foreach ($item in @(
+        @{ Path=$godot; Receipt='engine.txt' },
+        @{ Path=$dll; Receipt='dll.txt' },
+        @{ Path=(Join-Path $proc 'source.exe'); Receipt='source.exe.sha256.txt' },
+        @{ Path=(Join-Path $proc 'link.exe'); Receipt='link.exe.sha256.txt' }
+    )) {
+        if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $proc $item.Receipt))) { throw "Procedural hash mismatch: $($item.Path)" }
+    }
+    $proc | Set-Content "$out/reuse_procedural.txt"
+    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD PROC SOURCE AND LINK CORE REUSED PASS (2/2; original owner receipt)' | Tee-Object -FilePath "$out/core_verdict.txt"
+    'HYD PROC CONTROLS REUSED PASS (original owner receipt)' | Tee-Object -FilePath "$out/controls_reuse.txt"
+    'HYD PROC NATIVE DLL REUSED PASS (authenticated SHA256; no build)' | Tee-Object -FilePath "$out/native_reuse.txt"
+} else {
+    Push-Location $out
+    try {
+        $ErrorActionPreference = 'Continue'
+        $cases = @(
+            @{ Test='test_hydraulic_source_preview.cpp'; Exe='source'; Marker='HYD PROC SOURCE CORE PASS' },
+            @{ Test='test_hydraulic_preview_link.cpp'; Exe='link'; Marker='HYD LINK CORE PASS' }
+        )
+        foreach ($case in $cases) {
+            $exe = $case.Exe
+            & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\$($case.Test)" "/Fe:$exe.exe" *> "$exe.build.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$exe.build.log" -Tail 80; throw "HYD PROC CORE compile failed $exe" }
+            & ".\$exe.exe" *> "$exe.log"
+            $run = $LASTEXITCODE
+            Get-Content "$exe.log"
+            if ($run -ne 0 -or -not (Select-String -LiteralPath "$exe.log" -Pattern ('^'+$case.Marker+'\s*$') -Quiet)) { throw "HYD PROC CORE failed $exe" }
+            Get-FileHash ".\$exe.exe" -Algorithm SHA256 | Out-File "$exe.exe.sha256.txt"
+        }
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = 'Stop'
+    }
+    'HYD PROC CORE FULL PASS (2/2; changed link and source-only)' | Tee-Object -FilePath "$out/core_verdict.txt"
+    $ErrorActionPreference = 'Continue'
+    & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
+    $build = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-}
-'HYD PROC CORE FULL PASS (2/2; changed link and source-only)' | Tee-Object -FilePath "$out/core_verdict.txt"
-$ErrorActionPreference = 'Continue'
-& scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
-$build = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
-if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD PROC NATIVE FAIL exit=$build" }
-Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-Write-Host 'HYD PROC NATIVE INCREMENTAL BUILD PASS'
+    if ($build -ne 0) { Get-Content "$out/native_build.log" -Tail 80; throw "HYD PROC NATIVE FAIL exit=$build" }
+    Get-FileHash godot/bin/sandbox_native.windows.template_debug.x86_64.dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    Write-Host 'HYD PROC NATIVE INCREMENTAL BUILD PASS'
 
-$focalLog = Join-Path $out 'controls.log'
-$focalErr = Join-Path $out 'controls.stderr.log'
-$f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_procedural_controls.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
-if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD PROC CONTROLS TIMEOUT' }
-Get-Content $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD PROC CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $focalErr; throw 'HYD PROC CONTROLS FAIL' }
+    $focalLog = Join-Path $out 'controls.log'
+    $focalErr = Join-Path $out 'controls.stderr.log'
+    $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_procedural_controls.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
+    if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD PROC CONTROLS TIMEOUT' }
+    Get-Content $focalLog
+    if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD PROC CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $focalErr; throw 'HYD PROC CONTROLS FAIL' }
+}
 $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
 $env:HYD_PROCEDURAL_WORLD_SEED = [string]$WorldSeed

@@ -1,3 +1,26 @@
+# CURRENT — normal procedural source owner real PASS; next natural connection (2026-12-23)
+
+Owner console, candidate `664bad10bdf44af166e004d60f739c7d219ca842`, evidence `worlds/scout_certifications/hydraulic_procedural_preview_20261223_194530_121`: **HYD PROC NORMAL WORLD SOURCE REAL PASS (provisional only; full flow not qualified)**. The owner report confirms prior delivery 3/engine reuse, two affected native Core cases (2/2), incremental Native build, all seven new controls and actual custom Godot 4.7.2 runtime on the normal generator (seed 20261119, fixture=0). No independent artifact download or visual review of this new world has been performed; console is the owner-provided evidence.
+
+- Actual player-selected surface (-24.69662, 0.500004, -28.37154), signed tick seed (-396,10,-454), trial ceiling 20 ticks, revision 0, generation 4377.
+- Discovery → level → profile → drain yielded OBSERVED_PROFILE, 7,563,964 mL observed capacity, INCONCLUSIVE/SOURCE_PROFILE_ONLY_NO_DESTINATION. This is a capacity at trial ceiling, NOT certified containment or a proved minimum spill.
+- Explicit 100,000 mL input, 100,000 mL source, zero pending/transit/destination/output, total 100,000 mL, conserved=true, tick 1, rendered source 37 quads at -0.20460733700781 m. Mesh visible=true; actual screen appearance/terrain occlusion not judged by the owner report. No authority or transfer authorization, no fabricated receiver/route.
+- Session summary source_exercised=true, provisional_link_admitted=false, flow=false, arrival=false. The owner deliberately exercised source-only mode; absence of a receiver is not evidence that full route mode failed. Clean close revision 0, completed tick 579, backlog/events 0, checkpoint 1, open=false.
+
+**Next action:** exercise the already implemented source+route path on normal terrain. In exploration press F7 before F9, select a depression with an adjacent downhill exit, allow observation to retire, then use Encher e transbordar if a provisional link is admitted and let the simulation run until input, transit and arrival are visible. F10 returns to exploration; try a second natural site if necessary. Capture the actual result, including blocked/inconclusive stages; do not pretend a source-only success establishes flow. No unrelated optimization or certification loops.
+
+The launcher now has explicit `-ReuseProceduralEvidence` for this original owner receipt: it reuses the two Core tests, controls, and DLL only after authenticating the original source, unchanged all non-documentation/non-wrapper files, prior case markers, original binary hashes and engine/DLL SHA256, and clean prior runtime. Previous visual receipt authentication remains unchanged. It still executes the new interactive normal-world scenario and applies the same runtime gates; no bypass, no claim of natural flow without observed new transit and arrival. Default invocation remains the original build/test procedure. No runtime or acceptance criteria changed. Use:
+
+```powershell
+git fetch origin refs/heads/exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\hydraulic-procedural-preview.ps1 -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe" -ReuseProceduralEvidence ".\worlds\scout_certifications\hydraulic_procedural_preview_20261223_194530_121"
+```
+
+DOM8C prior full route geometry INCONCLUSIVE; R5 closure and all prior production and certification gates unchanged. The owner's priority remains a visually working normal-world architecture before refinement and optimization.
+
+---
+
 # CURRENT — normal procedural-world hydraulic preview candidate (2026-12-23)
 
 Owner supplied the three visual captures corresponding to the earlier 14/14 PASS. They show the explicit V7 synthetic fixture (flat observation surface, controlled slope, trough), not the normal procedural world. The owner wants the existing architecture operating on the normal world before further refinements, deferring work whose meaningful completion requires that integration. No acceptance criteria or production authority have been relaxed.
