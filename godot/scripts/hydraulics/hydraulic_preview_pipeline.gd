@@ -57,6 +57,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
             return false
         if spec.get("procedural_mouth",false) and spec.has("exit_cell"):
             return false
+    if spec.has("lab_visual_cells") and (OS.get_environment("HYD_SCOUT_VISUAL_LAB") != "1" or typeof(spec.lab_visual_cells) != TYPE_BOOL or not spec.get("procedural_source_only",false)):
+        return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
         return false
     var generation: int = host.geo7_observation_generation()
@@ -285,7 +287,8 @@ func work(ops: int, us: int) -> int:
         "DISCOVERY":
             if ops < 2:
                 return 0
-            var r: Dictionary = _source.advance(mini(ops,256),mini(us,2000))
+            var discovery_ops := mini(ops,32 if _request.get("lab_visual_cells",false) else 256)
+            var r: Dictionary = _source.advance(discovery_ops,mini(us,2000))
             if _accept_growth(r):
                 _receipt.source["growth"] = r
                 _receipt.source["capacity_ml"] = int(r.capacity_ml)
@@ -296,7 +299,7 @@ func work(ops: int, us: int) -> int:
                 if _request.get("procedural_mouth",false) or _request.get("procedural_source_only",false):
                     _receipt.source["discovery_failure"] = r.duplicate(true)
                 _stop(str(r.get("status","UNKNOWN")))
-            return mini(ops,256)
+            return discovery_ops
         "LEVEL":
             var r: Dictionary = _source.advance_spill_level(mini(ops,256))
             if r.get("status") == "READY":
@@ -421,3 +424,9 @@ func work(ops: int, us: int) -> int:
             _stop("PROVISIONAL")
             return 1
     return 0
+
+
+func lab_discovery_cells() -> Dictionary:
+    if not _request.get("lab_visual_cells",false) or not _live() or not is_instance_valid(_source) or _phase not in ["DISCOVERY","LEVEL","PROFILE"]:
+        return {}
+    return _source.preview_discovery_cells()

@@ -1,4 +1,5 @@
 #include "domain_snapshot_probe.hpp"
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include "clean_hydraulics/snapshot_probe.hpp"
 #include "clean_hydraulics/scout_section.hpp"
 #include "hydraulic_preview_binding.hpp"
@@ -6,6 +7,7 @@
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
+    ClassDB::bind_method(D_METHOD("preview_discovery_cells","revision","generation","limit"),&DomainSnapshotProbe::preview_discovery_cells);
     ClassDB::bind_method(D_METHOD("spill_preview_profile","revision","generation"),&DomainSnapshotProbe::spill_preview_profile);
     ClassDB::bind_method(D_METHOD("preview_section","bytes","origin","size","anchor","axis","revision","generation"),&DomainSnapshotProbe::preview_section);
     ClassDB::bind_method(D_METHOD("spill_component_may_overlap","lo","hi","revision","generation"), &DomainSnapshotProbe::spill_component_may_overlap);
@@ -166,6 +168,25 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
   }
  }catch(const std::exception&){cancel_session();}
  return out;
+}
+Dictionary DomainSnapshotProbe::preview_discovery_cells(int64_t revision,int64_t generation,int64_t limit)const{
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="UNAVAILABLE";out["authorized"]=false;out["certified"]=false;
+    if(!session_||draining_||!adaptive_||revision<0||generation<=0||limit<1||limit>4096)return out;
+    const auto* d=session_->preview_discovery(uint64_t(revision),true);
+    if(!d)return out;
+    PackedInt32Array cells;
+    const auto total=int64_t(d->admitted().size());
+    for(const auto& item:d->admitted()){
+        if(cells.size()/4>=limit)break;
+        const auto& k=item.second;
+        const auto lo=global_lo(k);
+        for(int axis=0;axis<3;++axis)cells.push_back(int32_t(lo[axis]));
+        cells.push_back(int32_t(edge(k)));
+    }
+    out["status"]="OBSERVED_CELLS";out["revision"]=revision;out["generation"]=generation;
+    out["cells"]=cells;out["total"]=total;out["truncated"]=total>limit;
+    return out;
 }
 Dictionary DomainSnapshotProbe::spill_preview_profile(int64_t revision,int64_t generation)const{
     using namespace sandbox::clean_hydraulics;

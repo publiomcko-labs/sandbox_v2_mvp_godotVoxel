@@ -157,6 +157,14 @@ public:
     }
     // Borrow only for synchronous observation while the completed probe is
     // retained. No caller-owned capture or publication authority.
+    // Bounded presentation may sample admitted FREE leaves during growth;
+    // this does not make a partial discovery eligible for proof/export.
+    const DemandDiscovery* preview_discovery(std::uint64_t revision,bool available)const{
+        if(!progressive_||!expandable_||sealed_||growth_pending_||!available||
+           revision!=capture_.revision||
+           (terminal_&&result_.state!=DemandState::LevelReached))return nullptr;
+        return &discovery_;
+    }
     const DemandDiscovery* observation_discovery(std::uint64_t revision,bool available)const{
         if(!progressive_||sealed_||growth_pending_||!terminal_||
            result_.state!=DemandState::LevelReached||revision!=capture_.revision||

@@ -57,3 +57,31 @@ static func from_view(host: Node, camera: Camera3D, rise_ticks: int, radius: int
                 if not request.is_empty():
                     return {"status":"NOMINATED","request":request,"surface":surface,"revision":revision,"generation":generation}
     return {"status":"NO_FREE_SEED","surface":surface,"ceiling":ceiling}
+
+
+# Nominate a free tick above the actual supported rest; no camera ray or
+# replacement rest is accepted. Independent bounded DOM still owns admission.
+static func from_rest(host: Node, rest: Vector3, rise_ticks: int, radius: int, material: int) -> Dictionary:
+    var generation: int=host.geo7_observation_generation()
+    var revision: int=host.geometry_query.revision
+    if generation<=0 or not rest.is_finite() or rise_ticks<4 or rise_ticks>32:
+        return {"status":"UNKNOWN"}
+    var ceiling:=floori(rest.y*16.0)+rise_ticks
+    for offset in [0.0625,0.125,0.1875,0.25,0.375,0.5]:
+        var seed:=Vector3i(((rest+Vector3.UP*float(offset))*16.0).floor())
+        if seed.y>=ceiling:
+            continue
+        var free:=true
+        for corner in [Vector3.ZERO,Vector3.RIGHT,Vector3.UP,Vector3.BACK,Vector3(1,1,0),Vector3(1,0,1),Vector3(0,1,1),Vector3.ONE]:
+            var sample: Dictionary=host.geometry_query.sample(host.terrain.to_global((Vector3(seed)+Vector3(corner))/16.0))
+            if int(sample.get("state",0))!=2:
+                free=false
+                break
+        if host.geo7_observation_generation()!=generation or host.geometry_query.revision!=revision:
+            return {"status":"STALE"}
+        if free:
+            var spec:=request_for_seed(seed,ceiling,radius,material,true)
+            if not spec.is_empty():
+                spec["lab_visual_cells"]=true
+                return {"status":"NOMINATED","request":spec,"revision":revision,"generation":generation}
+    return {"status":"NO_FREE_SEED"}

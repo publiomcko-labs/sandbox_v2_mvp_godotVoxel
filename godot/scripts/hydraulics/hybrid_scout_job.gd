@@ -19,17 +19,20 @@ var linear_closed := false
 var spill_contacts: Array[Dictionary] = []
 var spill_contacts_overflow := false
 
+func _unpublished_motion() -> bool:
+    return request.get("unpublished_spill",false) or request.get("unpublished_seed",false)
+
 func begin(host: Node, spec: Dictionary) -> void:
     runtime = host
     request = spec.duplicate(true)
     body = BACKEND.new()
-    body.skin_proxy = request.get("unpublished_spill",false) and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
+    body.skin_proxy = _unpublished_motion() and OS.get_environment("HYD_SCOUT_DOM8C_SKIN_PROXY") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_RAW_MOTION") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_ORDERED_TRACE") == "1" and OS.get_environment("HYD_SCOUT_DOM8C_CERTIFIED_TRACE") == "1"
     body.recovery_rest_mode = body.skin_proxy and OS.get_environment("HYD_SCOUT_DOM8C_RECOVERY_SUPPORT") == "1"
     add_child(body)
     body.setup(runtime.terrain, request.start, request.velocity)
     trace.append(request.start)
     accepted_trace.append(request.start)
-    if request.get("unpublished_spill", false):
+    if _unpublished_motion():
         linear_proposal.append(request.start)
         if OS.get_environment("HYD_SCOUT_DOM8C_COLLIDER_TRACE") == "1":
             swept_guard = SWEPT_GUARD.new()
@@ -58,7 +61,7 @@ func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
-    if request.get("unpublished_spill", false):
+    if _unpublished_motion():
         result["linear_proposal"] = linear_proposal
         result["linear_closed"] = linear_closed
         result["spill_contacts"] = spill_contacts.duplicate(true)
@@ -82,6 +85,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
 func _physics_process(_delta: float) -> void:
     if runtime.closing or runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
         finish("STALE")
+        return
+    if request.get("unpublished_seed",false) and not runtime.hybrid_seed_observation_live(self):
+        finish("CANCELLED")
         return
     if request.get("unpublished_spill",false):
         if not runtime.hybrid_spill_cursor_live():
@@ -125,7 +131,7 @@ func _physics_process(_delta: float) -> void:
             runtime.geo7_cancel_dom_request()
             finish("TIMEOUT")
         return
-    for i in range(4):
+    for i in range(1 if request.get("unpublished_seed",false) else 4):
         var proof_active: bool = swept_guard != null and swept_guard.proof_owner != 0
         if not runtime.hybrid_physics_can_step(4096 if proof_active else 1):
             return
@@ -170,7 +176,7 @@ func _physics_process(_delta: float) -> void:
             status = "UNKNOWN"
             if swept_guard != null:
                 extra = {"failure":{"stage":"CONTACT_SDF","step":steps,"segment":segment,"detail":contact_check}}
-        elif request.get("unpublished_spill",false):
+        elif _unpublished_motion():
             if body.recovery_rest_mode:
                 # The correction contact has already passed actual receipt,
                 # shape ownership, coverage, epoch and physical postcheck.
@@ -244,7 +250,7 @@ func _physics_process(_delta: float) -> void:
                     status = "UNKNOWN"
             elif steps >= 20000 or segment.distance >= 400.0 or Time.get_ticks_msec() > int(request.deadline):
                 status = "LIMIT"
-        if request.get("unpublished_spill", false) and not linear_closed:
+        if _unpublished_motion() and not linear_closed:
             if swept_clear and status != "UNKNOWN" and segment.get("line_proposal",false) and linear_proposal.size() < 4096 and linear_proposal[linear_proposal.size()-1] == segment.from:
                 linear_proposal.append(segment.to)
             else:

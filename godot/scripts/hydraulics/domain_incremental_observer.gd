@@ -270,3 +270,15 @@ func spill_component_may_overlap(lo: Vector3i, hi: Vector3i) -> bool:
     if not spill_observation_valid(_revision, _generation):
         return true
     return _native.spill_component_may_overlap(lo, hi, _revision, _generation)
+
+
+# Presentation only; use the exact same current capture check as advance().
+func preview_discovery_cells() -> Dictionary:
+    if not _adaptive or not is_instance_valid(_geometry) or not _growth.is_empty() or not _native.has_method("preview_discovery_cells"):
+        return {}
+    if _geometry.revision != _revision or not _geometry._generation_matches(_generation):
+        return {}
+    var fresh: Dictionary = _geometry.capture_field(_origin,_size)
+    if not fresh.get("available",false) or fresh.get("revision",-1) != _revision or fresh.get("generation",0) != _generation or fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
+        return {}
+    return _native.preview_discovery_cells(_revision,_generation,4096)
