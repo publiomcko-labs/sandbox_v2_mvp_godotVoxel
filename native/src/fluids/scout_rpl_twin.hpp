@@ -7,7 +7,9 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <functional>
 #include <set>
+#include <unordered_set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -102,6 +104,9 @@ struct Twin {
     bool pits_enabled = false;  // R3: certify extra volume above full basins (substitute mode)
     std::map<std::string, PitState> pits;
     std::size_t pit_runs = 0;
+    std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
+    std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
+    std::size_t scout_seq = 0;
     std::vector<std::string> pit_log;  // last certifications (diagnostics)
     double pit_ms = 0;
     bool with_paths = false;  // copy link polylines into the report (ribbon / snapshot)
@@ -109,6 +114,92 @@ struct Twin {
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
 };
+
+// A scout stopped in a pit nobody owns (a cave, a hollow below a rim): certify that pit from the terrain
+// and hand the graph a new empty basin plus its spill mouth. The water that spilled in is NOT a
+// continuation of the basin it came from; this basin fills, then spills onwards by the same rule.
+inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::string& forced_id = "") {
+    if (tw.scout_points.size() >= 48) return std::nullopt;
+    PitParams pp;
+    pp.cell_m = 0.5;
+    pp.max_cells = 40000;
+    pp.max_rise_m = 60.0;
+    const double ref_y = pit.y + pp.cell_m;
+    const auto t0 = std::chrono::steady_clock::now();
+    const PitExtension ext = certify_basin(tw.terrain->view(), {{pit.x, ref_y - 0.25, pit.z}}, ref_y, pp);
+    tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    ++tw.pit_runs;
+    if (ext.knots.size() < 2 || ext.layer_cells.empty()) return std::nullopt;
+    const std::string id = forced_id.empty() ? "scout:basin:" + std::to_string(++tw.scout_seq) : forced_id;
+    Certified c;
+    c.basin.id = id;
+    std::vector<sandbox::rpl::CapacityPoint> pts;
+    for (const PitKnot& k : ext.knots) pts.push_back({k.level_y, static_cast<Litres>(std::llround(k.extra_litres))});
+    c.basin.capacity = Capacity(pts);
+    c.basin.floor_y_m = 0;
+    c.basin.top_area_m2 = robust_top_area(pts);
+    c.basin.dmin = {pit.x - 1, ext.floor_y, pit.z - 1};
+    c.basin.dmax = {pit.x + 1, ext.knots.back().level_y, pit.z + 1};
+    if (ext.state == PitExtension::State::Spill) {
+        Mouth m;
+        m.id = id + ":spill";
+        m.basin = id;
+        m.position = ext.spill_at;
+        m.outward = ext.spill_dir;
+        m.sill_head_m = ext.spill_y;
+        m.weir_width_m = 1.0;
+        c.mouths.push_back(std::move(m));
+    }
+    PitState st;
+    st.knots = ext.knots;
+    st.layer_cells = ext.layer_cells;
+    st.start_y = ext.origin_y;
+    st.cell_m = pp.cell_m;
+    st.layer_min = ext.layer_min;
+    st.floor_y = ext.floor_y;
+    st.state = ext.state;
+    st.reason = ext.reason;
+    st.spill_y = ext.spill_y;
+    st.cells = ext.cells;
+    {
+        std::ostringstream o;
+        o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << "|floor=" << ext.floor_y
+          << "|top=" << ext.knots.back().level_y << "|V=" << ext.knots.back().extra_litres << "|cells=" << ext.cells
+          << "|landing=" << pit.x << ',' << pit.y << ',' << pit.z << "|NEW_SCOUT_BASIN";
+        tw.pit_log.push_back("t=?|" + o.str());
+        if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
+    }
+    // Membership: wet columns of the layer that holds the point.
+    struct Cols {
+        std::vector<std::unordered_set<std::uint64_t>> layers;
+        double origin = 0, cell = 0.5;
+        std::int64_t layer_min = 0;
+    };
+    auto cols = std::make_shared<Cols>();
+    cols->origin = ext.origin_y;
+    cols->cell = pp.cell_m;
+    cols->layer_min = ext.layer_min;
+    const auto col_key = [](std::int64_t x, std::int64_t z) {
+        return (static_cast<std::uint64_t>(x + (1 << 30)) << 32) | static_cast<std::uint64_t>(z + (1 << 30));
+    };
+    for (const auto& layer : ext.layer_cells) {
+        std::unordered_set<std::uint64_t> set;
+        for (const auto& [x, z] : layer)
+            set.insert(col_key(static_cast<std::int64_t>(std::floor(x / pp.cell_m)), static_cast<std::int64_t>(std::floor(z / pp.cell_m))));
+        cols->layers.push_back(std::move(set));
+    }
+    tw.pits[id] = std::move(st);
+    tw.scout_points[id] = pit;
+    c.contains = [cols, col_key](Vec3 p) {
+        if (cols->layers.empty()) return false;
+        std::int64_t l = static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min;
+        l = std::clamp<std::int64_t>(l, 0, static_cast<std::int64_t>(cols->layers.size()) - 1);
+        return cols->layers[static_cast<std::size_t>(l)].count(
+                   col_key(static_cast<std::int64_t>(std::floor(p.x / cols->cell)),
+                           static_cast<std::int64_t>(std::floor(p.z / cols->cell)))) != 0;
+    };
+    return c;
+}
 
 // Graph-owned capacity: every basin that holds water gets its capacity curve certified from the terrain
 // (floor to rim, scout_pit.hpp). The RPL certificate is only a hint for where the pit is; its (often partial)
@@ -244,6 +335,20 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     for (const auto& pk : l.queue) tw.carry_inflight[l.receiver] += pk.litres;
                 }
             }
+            tw.scout_saved.clear();
+            if (tw.graph) {  // scout-discovered pits are graph-only: carry their water to the rebuilt graph
+                for (const auto& [sid, pt] : tw.scout_points) {
+                    if (!tw.graph->has_basin(sid)) continue;
+                    Litres n = tw.graph->basin(sid).total();
+                    for (const auto& [lid, l] : tw.graph->links())
+                        if (!l.sink && l.receiver == sid)
+                            for (const auto& pk : l.queue) n += pk.litres;
+                    tw.scout_saved.emplace_back(pt, n);
+                }
+                for (auto it2 = tw.carry_inflight.begin(); it2 != tw.carry_inflight.end();)
+                    it2 = it2->first.rfind("scout:", 0) == 0 ? tw.carry_inflight.erase(it2) : std::next(it2);
+            }
+            tw.scout_points.clear();
             tw.synced.clear();
             tw.pits.clear();
             std::vector<RplBasinIn> basins;
@@ -301,8 +406,23 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             }
             GraphParams gp;
             gp.channel_cap_enabled = false;  // twin: mouth weir law only, no placeholder cap
-            tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, nullptr);
+            BasinFactory factory;
+            if (tw.pits_enabled) factory = [&tw](Vec3 pit) { return make_scout_basin(tw, pit); };
+            tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, factory);
             const BridgeReport br = load_rpl(*tw.graph, basins, openings, true);
+            for (const auto& [pt, n] : tw.scout_saved) {  // restore carried scout pits with their water
+                auto c = make_scout_basin(tw, pt);
+                if (!c) {
+                    rep.lost_litres += static_cast<double>(n);
+                    continue;
+                }
+                const std::string sid = c->basin.id;
+                tw.graph->add_basin(std::move(c->basin));
+                if (c->contains) tw.graph->set_basin_test(sid, std::move(c->contains));
+                for (Mouth& m : c->mouths) tw.graph->add_mouth(std::move(m));
+                if (n > 0) tw.graph->inject(sid, n);
+            }
+            tw.scout_saved.clear();
             rep.mouths_loaded = br.mouths;
             tw.signature = sig;
             for (std::size_t i = 0; i < 600; ++i) {
@@ -435,6 +555,16 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             row.twin_surface_y = b.surface_y();
             row.rpl_litres = static_cast<double>(res.litres);
             row.rpl_surface_y = res.head();
+            rep.basins.push_back(row);
+        }
+        for (const auto& [sid, pt] : tw.scout_points) {
+            if (!tw.graph->has_basin(sid)) continue;
+            const auto& b = tw.graph->basin(sid);
+            TwinBasinRow row;
+            row.id = sid;
+            row.twin_litres = static_cast<double>(b.litres);
+            row.twin_excess = static_cast<double>(b.excess);
+            row.twin_surface_y = b.surface_y();
             rep.basins.push_back(row);
         }
         for (const auto& [lid, l] : tw.graph->links()) {
@@ -613,7 +743,9 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
                 st.go_debit += from_go;
             }
         }
-        if (dv > 0 && !l.sink) {
+        if (dv > 0 && !l.sink && !sim.basins().count(l.receiver)) {
+            // receiver is a scout-discovered pit (graph-only): the water simply stays in the graph basin
+        } else if (dv > 0 && !l.sink) {
             st.credit_req += dv;
             const Litres a = sim.scout_credit(l.receiver, dv);
             st.credit_ok += a;

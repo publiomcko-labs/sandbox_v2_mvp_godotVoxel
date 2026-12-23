@@ -1619,7 +1619,29 @@ Dictionary V3WorldSession::rpl3_surface_cells(const String &owner) const {
         const auto& simulation=*state_->rpl;
         const auto id=std::string(owner.utf8().get_data());
         const auto found=simulation.basins().find(id);
-        if(found==simulation.basins().end())return result;
+        if(found==simulation.basins().end()){
+            if(scout_substitute_enabled()&&id.rfind("scout:",0)==0){
+                const auto& twin=twins_a()[this];
+                if(const auto ov=sandbox::scout::visual_override(twin,id,0.0)){
+                    Array coords;
+                    const std::size_t cap=16384;
+                    const auto n=std::min<std::size_t>(ov->cells.size(),cap);
+                    for(std::size_t i=0;i<n;++i)coords.push_back(Vector2(ov->cells[i].first,ov->cells[i].second));
+                    result["known"]=true;
+                    result["owner"]=owner;
+                    result["head_m"]=ov->head_m;
+                    result["revision"]=static_cast<int64_t>(0);
+                    result["spacing_m"]=ov->spacing_m;
+                    result["g20_adaptive"]=false;
+                    result["capacity_knots"]=static_cast<int64_t>(0);
+                    result["surface_generation"]=static_cast<int64_t>(0);
+                    result["cells"]=coords;
+                    result["truncated"]=ov->cells.size()>n;
+                    result["graph_visual"]=true;
+                }
+            }
+            return result;
+        }
         const auto& b=found->second;
         const auto& reservoir=simulation.core().reservoir(id);
         // A remote edit does not invalidate this local mesh. A genuinely
@@ -2142,6 +2164,25 @@ Dictionary V3WorldSession::rpl2_snapshot(bool detailed) const {
                     from[String::utf8(outlet.c_str())]=static_cast<int64_t>(litres);
             item["received_from_outlet_litres"]=from;
             basins.push_back(item);
+        }
+        if(scout_substitute_enabled()){
+            // Scout-discovered pits (graph-only basins) are drawn like any other basin.
+            const auto& twin=twins_a()[this];
+            for(const auto& [sid,pt]:twin.scout_points){
+                const auto ov=sandbox::scout::visual_override(twin,sid,0.0);
+                if(!ov)continue;
+                Dictionary item;
+                item["id"]=String::utf8(sid.c_str());
+                item["material"]=String::utf8("hydro:water");
+                item["head_m"]=ov->head_m;
+                item["revision"]=static_cast<int64_t>(0);
+                item["g20_capacity_knots"]=static_cast<int64_t>(0);
+                item["surface_generation"]=static_cast<int64_t>(0);
+                item["geometry_dirty"]=false;
+                item["g20_adaptive"]=false;
+                item["graph_visual"]=true;
+                basins.push_back(item);
+            }
         }
         for(const auto& [oid,o]:core.openings()){
             Dictionary entry;

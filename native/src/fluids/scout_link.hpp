@@ -434,6 +434,7 @@ struct GraphParams {
 struct Certified {
     Basin basin;
     std::vector<Mouth> mouths;
+    std::function<bool(Vec3)> contains;  // membership for the scout (optional)
 };
 // Called when a scout stops in a pit with no known owner. nullopt means the
 // certifier could not close the pit (the link is left Unresolved, no debit).
@@ -554,6 +555,8 @@ public:
     // Optional: exact basin-domain membership. Without it the Basin dmin/dmax box is used.
     using DomainTest = std::function<bool(const Id&, Vec3)>;
     void set_domain_test(DomainTest f) { domain_test_ = std::move(f); }
+    // Membership test for a basin created after the domain test was installed (scout-discovered pits).
+    void set_basin_test(const Id& id, std::function<bool(Vec3)> f) { local_tests_[id] = std::move(f); }
     const Basin& basin(const Id& id) const { return basins_.at(id); }
     bool has_basin(const Id& id) const { return basins_.count(id) != 0; }
     const Sink& sink(const Id& id) const { return sinks_.at(id); }
@@ -570,6 +573,7 @@ public:
 
 private:
     DomainTest domain_test_;
+    std::map<Id, std::function<bool(Vec3)>> local_tests_;
     struct Pending {
         Pending(Scout s, Id src) : scout(std::move(s)), source(std::move(src)) {}
         Scout scout;
@@ -593,7 +597,7 @@ private:
                     return Hit{id, true};
             for (const auto& [id, b] : basins_)
                 if (id != exclude && p.y <= b.surface_y() + params_.receiver_tol_m &&
-                    domain_test_(id, p))
+                    (domain_test_(id, p) || (local_tests_.count(id) && local_tests_.at(id)(p))))
                     return Hit{id, false};
             return std::nullopt;
         }
@@ -658,6 +662,7 @@ private:
                     require(!basins_.count(id), "factory returned an existing basin");
                     injected_ = add_exact(injected_, nb->basin.total());  // declared source
                     basins_.emplace(id, std::move(nb->basin));
+                    if (nb->contains) local_tests_[id] = std::move(nb->contains);
                     for (Mouth& m : nb->mouths) {
                         require(m.basin == id && !mouths_.count(m.id), "invalid certified mouth");
                         const Id mid = m.id;
