@@ -1,3 +1,38 @@
+# CURRENT — DOM8C basin-route R2 owner PASS; collider provenance Core candidate (2026-12-22)
+
+Verified repository base `1961d234fad59dd28f798baad5d82ba18dfff49c`. Owner supplied the console for `worlds/scout_certifications/dom8c_basin_route_20261222_231536_153` at the intended R2 candidate. Raw owner receipt files have not been independently retrieved online.
+
+## R2 owner evidence — scoped basin-route acceptance
+- Original chronology Core reused 1/1, new dispatch Core PASS, aggregate 2/2. Positive capacity 4266601 ml, 75 exact live reads, dispatch counts 46535/803/424 at budgets 1/64/256; open cases one call at budgets 1 and 64. Preserve original receipt and all previously accepted campaigns.
+- Real Godot matrix FULL PASS (16/16): all eight setup/identity gates, OPEN_SOURCE_NOT_OWNER, SOURCE_DRAIN, ACTUAL_CONTACT_REST, NATIVE_BASIN_ROUTE, INDEPENDENT_REST_AGREEMENT, NO_AUTHORITY, BASIN_LEASE_DRAIN, FINAL_DRAIN. Actual open source INCONCLUSIVE with zero capacity and roots, one shell rejection, one dispatch and 256 charged ops. No ownership established.
+- Actual trajectory SPILL_REST_CANDIDATE in 698 steps, 16 contact records, eight distinct nominations processed; six positive, two inconclusive shell-rejected. Maximum local candidate capacity 11413574 ml; exact rest native and independent witness agree at 281738 ml. COMPONENT_OVERLAP with natural_basin_ready=false, natural_storage_exclusion=false, authorized=false and certified=false. 520 roots, 3211 assessment dispatches and 464761 charged ops. Candidate is neither global ownership nor exclusion of all earlier possible storage. Clean close, terrain_revision=0, last_command=0, completed_tick=468; zero queued events/backlog.
+- The R2 timeout recovery is demonstrated in the scoped scenario. Do not rerun its accepted gates absent affected dependencies. This is not a budget/performance certificate or DOM8C closure.
+
+## Next implementation — exact collider provenance
+Existing GEO-7 storage journal/generation identifies readable data, not necessarily the immutable input consumed by an asynchronous mesher or the physics shape currently active. Existing Godot trajectory contact is not enough to prove fresh collision geometry; the safe margin and recovery also need continuous C5-compatible swept validation.
+
+Public upstream Voxel Tools reviewed at pinned `2ac9f5f8a8219bf499314cc0fad54ffc47df908f` (not assumed identical to the owner's customized engine):
+- `terrain/variable_lod/voxel_lod_terrain_update_task.cpp` selects the padded task blocks and `meshers/mesh_block_task.cpp` gathers/copies CPU meshing input, builds mesh and publishes BlockMeshOutput. Capture the real selection and immutable bytes under stable edit/storage identity, including padding. Unsupported generator/GPU/other LOD routes must be inconclusive until proven.
+- `terrain/variable_lod/voxel_lod_terrain.cpp` updates collision_loaded before actual installation; has immediate and deferred collision shape paths, plus an empty-mesh branch that can delete the block. Carry provenance into the actual deferred/install path, retain a positive explicit-empty marker rather than treating missing blocks as empty; invalidate on edit, stream, collision disable/removal/config changes and competing active LOD.
+- `terrain/voxel_mesh_block.cpp` installs the actual static body shape. Read back actual body/shape/world/transform/layer and enabled state only after a later physics synchronization. Cover all blocks intersecting the conservative swept enclosure, require exclusive LOD0; do not substitute mesh-loaded state or current generation for installed geometry. Reuse existing C5 continuous evidence to address the actual sphere sweep and recovery separately.
+
+This delivery implements an independent C++20 producer/consumer state contract in `engine/geo7/collider_provenance.hpp`, with request/selection/copy/output/deferred/install/physics-observation stages, GEO journal and edit/config epochs, explicit empty vs shape, exact-live-input callback, invalidation, and bounded exclusive-LOD0 box coverage. Strict GCC focal PASS (`-Wall -Wextra -Werror -pedantic`) in the online environment. It is a fail-closed Core contract only: actual Voxel Tools hooks, live byte validator and PhysicsServer readback are not yet wired; no source/Scout default activation, hydraulic authority, or change to acceptance thresholds.
+
+The actual custom Voxel Tools source used by the owner is outside this project repository. The inventory runner now compares 24 critical upstream Git blob IDs against raw local files, copies full source of those files and matched pipeline files (including edition), records local hashes/diff and executable SHA256, and packages the capture as a local ZIP. A mismatch (including checkout line endings) is diagnostic, not proof of correctness or permission to overwrite local source. No engine rebuild or upload.
+
+## Next owner action
+In initialized MSVC Developer PowerShell, update only this branch, run the new Core focal and collect the exact local module inventory:
+```powershell
+git fetch origin exp/v3-clean-hydraulics
+git merge --ff-only FETCH_HEAD
+.\scripts\dom8c-collider-contract.ps1 `
+    -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe" `
+    -VoxelModule "..\godot_geo7\godot\modules\voxel"
+```
+Adjust VoxelModule to the actual module source directory if necessary. Expected DOM8C COLLIDER CONTRACT CORE FULL PASS (1/1), followed by DOM8C ENGINE INVENTORY COLLECTED and INVENTORY_ZIP. Return the console and attach the ZIP (and SHA256 receipt if available) for exact-source implementation. MSVC run and inventory script not exercised online. No prior accepted campaign or Native/engine rebuild in this command. Next use the actual captured engine source to implement and validate the selection/copy/install/empty/physics stage hooks and actual swept-contact coverage, including negative edit/stream/config and deferred cases. Complete source identity, global chronology/natural-storage exclusion, real budget evidence and all historical binding closure criteria remain pending. DOM8D/LINKS/transfer/publication/default activation remain blocked.
+
+---
+
 # CURRENT — DOM8C basin-route recovery R2: shell-first rejection (2026-12-22)
 
 Owner R1 run `worlds/scout_certifications/dom8c_basin_route_20261222_220133_276` at intended HEAD `c5fb371ac68c17f272fdfec4b6a154f897c91398`: reused chronology Core 1/1, new dispatch Core PASS, aggregate 2/2; original exact capacity 4266601 ml and 75 live reads preserved. Eight real setup/identity gates PASS, OPEN_SOURCE_NOT_OWNER PASS (INCONCLUSIVE, processed 1, zero roots/capacity/authority; 3303 dispatches and 48033 charged operations), SOURCE_DRAIN PASS. Actual cursor admitted (valid signed ID, SUBMITTED). Route timed out at existing 120 s limit with phase PROVING, 48452 dispatches, 767975 charged ops, 3/8 nominations processed, one positive local basin 11413574 ml, two inconclusive, 233 owned roots, no final rest capacity and no authority. ACTUAL_CONTACT_REST/NATIVE_BASIN_ROUTE/INDEPENDENT_REST_AGREEMENT/NO_AUTHORITY FAIL because the cursor did not deliver a completed observation. BASIN_LEASE_DRAIN, FINAL_DRAIN and V3_RUNTIME_CLEAN_CLOSE_PASS. Matrix FAIL exit=0. This is owner console evidence, not independently retrieved raw files. Source timeout recovery and resource cleanup established in this run; route proof still pending.
