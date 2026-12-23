@@ -67,6 +67,8 @@ var _scout_running := false
 var _scout_result: Dictionary = {}
 
 func geo7_request_scout(source: int, mouth: int, material: int, seed: Vector3i, outward: Vector3, speed: float) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if is_instance_valid(_hybrid_job):
         return false
     if not _geo7_enabled or _scout_owner != 0 or _dom_next_owner >= 4611686018427387904:
@@ -208,6 +210,8 @@ func _geo7_owner_ready(owner: int) -> bool:
     return owner > 0 and owner == int(_geo7_dom_result.get("domain", 0)) and geo7_dom_dependencies_ready()
 
 func geo7_session_admit_owner(command: int, owner: int, material: int, volume: int) -> int:
+    if _hydraulic_preview.busy():
+        return 1
     if not _scout_publication_enabled or not _scout_publication_live or closing or _session_scan_owner != 0:
         return 1
     if _recovery_phase != 0 or not _geo7_owner_ready(owner):
@@ -231,6 +235,8 @@ func geo7_session_begin_scan(lo: Vector3i, hi: Vector3i) -> bool:
     return geo7_session_begin_owner_scan(int(_geo7_dom_result.get("domain", 0)), lo, hi)
 
 func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if is_instance_valid(_hybrid_job):
         return false
     if (_recovery_phase != 0 and _recovery_phase != 5) or not _geo7_owner_ready(owner):
@@ -251,6 +257,8 @@ func geo7_session_begin_owner_scan(owner: int, lo: Vector3i, hi: Vector3i) -> bo
     return true
 
 func geo7_session_submit_mouth(index: int, material: int, speed: float) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if is_instance_valid(_hybrid_job):
         return false
     if _recovery_phase != 0 or not _session_scan_ready or closing or _session_retiring or not _scout_publication_live:
@@ -366,6 +374,8 @@ func _geo7_session_worker(ops: int, us: int, _defer_cleanup: bool = false) -> in
     return 0
 
 func geo7_request_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if closing or not _geo7_dom_request.is_empty() or _geo7_dom_draining or _scout_publication_pending or _scout_publication_live:
         return false
     for axis in range(3):
@@ -384,6 +394,8 @@ var _additional_previous: Dictionary = {}
 var _additional_failed: Dictionary = {}
 
 func geo7_request_additional_dom(seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if not _scout_publication_live or _session_scan_owner != 0 or _geo7_dom_draining or closing or _retained_domains.size() >= MAX_LIVE_DOMAINS - 1:
         return false
     var owner := int(_geo7_dom_result.get("domain", 0))
@@ -857,7 +869,7 @@ func _process(_delta: float) -> void:
     var prior_ops := _hybrid_pending_ops
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
-    e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle() or geometry_query.ordered_work_pending()
+    e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle() or geometry_query.ordered_work_pending() or _hydraulic_preview.busy()
     _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
         if OS.get_environment("HYD_GEO7_PROFILE") == "1":
@@ -939,6 +951,8 @@ func _process(_delta: float) -> void:
         geometry_query.ordered_discard_orphan()
     if geometry_query.ordered_work_pending():
         _c_session_ops += _c_charge(_e9_timed_advance(5,geometry_query.ordered_work,256))
+    if _hydraulic_preview.busy():
+        _c_session_ops += _c_charge(_e9_timed_advance(5,_hydraulic_preview.work,256))
     _c_cursor = (_c_cursor + 1) % 4
     var frame_charged := 4096 - _geometry_frame_budget.remaining_ops()
     _c_peak_charged = maxi(_c_peak_charged, frame_charged)
@@ -1063,6 +1077,7 @@ func request_flush() -> void:
 func request_close() -> void:
     if not running or closing:
         return
+    hydraulic_preview_cancel()
     hybrid_cancel_observation()
     spill_assessment.cancel()
     closing = true
@@ -1127,6 +1142,13 @@ func _save_async() -> void:
             return
         geometry_query.ordered_work(256,800)
         geometry_query.ordered_discard_orphan()
+        await get_tree().process_frame
+    var preview_cleanup_deadline := Time.get_ticks_msec()+60000
+    while _hydraulic_preview.busy():
+        if Time.get_ticks_msec() >= preview_cleanup_deadline:
+            _save_failure("hydraulic preview cleanup timeout")
+            return
+        _hydraulic_preview.work(256,800)
         await get_tree().process_frame
     if _scout_publication_enabled:
         geo7_cancel_dom_request()
@@ -1227,8 +1249,25 @@ func _geo7_recovery_worker(ops: int, us: int) -> int:
 var _hybrid_job: Node
 var _hybrid_last := {"status":"IDLE","authorized":false,"certified":false}
 var spill_assessment := preload("res://scripts/hydraulics/spill_assessment_driver.gd").new()
+var _hydraulic_preview := preload("res://scripts/hydraulics/hydraulic_preview_pipeline.gd").new()
+
+# Opt-in experimental workflow entrypoints. No default activation, actual
+# publication, stock input, rate calculation or simulation-side transfers.
+func hydraulic_preview_begin(spec: Dictionary) -> bool:
+    return OS.get_environment("HYD_HYDRAULIC_PREVIEW") == "1" and _hydraulic_preview.begin(self,spec)
+
+func hydraulic_preview_result() -> Dictionary:
+    return _hydraulic_preview.result()
+
+func hydraulic_preview_cancel() -> void:
+    _hydraulic_preview.cancel()
+
+func hydraulic_preview_idle() -> bool:
+    return not _hydraulic_preview.busy()
 
 func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:
+    if _hydraulic_preview.busy():
+        return false
     if OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or not _scout_publication_live or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or not _geo7_owner_ready(source) or is_instance_valid(_hybrid_job):
         return false
     if not start.is_finite() or not velocity.is_finite() or not is_finite(gravity) or not is_finite(drag) or gravity <= 0.0 or gravity > 100.0 or drag < 0.0 or velocity.length() > 100.0 or material <= 0:
@@ -1298,6 +1337,8 @@ var _hybrid_spill_admission_reason := "IDLE"
 
 func hybrid_submit_spill_proposal(observer: RefCounted, index: int, gravity: float, drag: float, speed: float, cursor_id: int) -> bool:
     _hybrid_spill_admission_reason = "RUNTIME_BUSY_OR_DISABLED"
+    if _hydraulic_preview.busy() and not _hydraulic_preview.owns_cursor(cursor_id):
+        return false
     if not geometry_query.ordered_idle() or spill_assessment._phase != "IDLE" or OS.get_environment("HYD_SCOUT_HYBRID_RUNTIME") != "1" or not running or closing or _session_scan_owner != 0 or _scout_owner != 0 or _session_job_pending or is_instance_valid(_hybrid_job):
         return false
     _hybrid_spill_admission_reason = "INVALID_PARAMETERS"

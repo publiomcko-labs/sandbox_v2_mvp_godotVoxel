@@ -30,6 +30,7 @@ var _basin_pending := false
 var _dispatches := 0
 var _charged_ops := 0
 var _progress: Dictionary = {}
+var _nominations_partial := false
 
 func set_snapshot(items: Array, complete: bool = false) -> bool:
     if items.size() > 256 or declaration_serial == 9223372036854775807:
@@ -136,7 +137,7 @@ func _capture_basin(host: Node, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceil
         return {}
     return {"origin":lo,"size":size,"bytes":fresh["bytes"],"seed":seed,"lo":lo,"hi":hi,"ceiling":ceiling}
 
-func begin_job(host: Node, material: int, first_segment_only: bool = false) -> bool:
+func begin_job(host: Node, material: int, first_segment_only: bool = false, allow_partial_nominations: bool = false) -> bool:
     if not is_instance_valid(host._hybrid_job) or not host.hybrid_spill_cursor_live():
         return false
     var job: Node = host._hybrid_job
@@ -152,9 +153,11 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false) -> b
     var query: Dictionary = {"kind":"TRACE" if first_segment_only else "TRACE_LINKED","tile":spec["tile_index"],"points":points} if points.size() >= 2 else {}
     # Contact nominations are chronological hints, not exhaustive coverage.
     # A missing capture or truncated nomination list cannot clear a route.
+    var partial := false
     if not query.is_empty() and not first_segment_only:
-        if job.spill_contacts_overflow:
+        if job.spill_contacts_overflow and not allow_partial_nominations:
             return false
+        partial = job.spill_contacts_overflow
         var nominations: Array = []
         var seen := {}
         var contacts: Array = job.spill_contacts.duplicate(true)
@@ -169,6 +172,14 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false) -> b
         for contact in contacts:
             var root: Vector3i = contact["root"]
             if seen.has(root) and not (has_rest and root == rest_root and contact == contacts.back()):
+                continue
+            # Retain the bounded earliest distinct nominations and reserve a
+            # slot for actual final rest. Bound this opt-in diagnostic to 12
+            # basins (existing Native reservation is 8+8 MiB per basin).
+            # A partial scan can only nominate,
+            # never certify chronological exclusion or a first destination.
+            if allow_partial_nominations and not seen.has(root) and nominations.size() >= (11 if has_rest and contact != contacts.back() else 12):
+                partial = true
                 continue
             var seed: Vector3i = contact["seed"]
             var basin := _capture_basin(host,seed,root-Vector3i(5,2,5),root+Vector3i(5,0,5),(root.y+1)*16)
@@ -185,7 +196,10 @@ func begin_job(host: Node, material: int, first_segment_only: bool = false) -> b
             query["natural_basins"] = nominations
             if has_rest:
                 query["rest_basin_index"] = int(seen[rest_root])
-    return _begin(host,spec.spill_observer,query,material,int(spec.spill_cursor_id),rest)
+    var begun := _begin(host,spec.spill_observer,query,material,int(spec.spill_cursor_id),rest)
+    if begun:
+        _nominations_partial = partial
+    return begun
 
 func _reset() -> void:
     _host = null
@@ -201,6 +215,7 @@ func _reset() -> void:
     _dispatches = 0
     _charged_ops = 0
     _progress.clear()
+    _nominations_partial = false
     _phase = "IDLE"
 
 func _retire_native() -> void:
@@ -357,6 +372,10 @@ func take() -> Dictionary:
         if not _live() or not fresh.get("available",false) or fresh.get("revision",-1) != _revision or fresh.get("generation",0) != _generation or fresh.get("origin") != _natural_capture["origin"] or fresh.get("size") != _natural_capture["size"] or fresh.get("bytes") != _natural_capture["bytes"] or gate.get("status") != "CLEAR" or int(gate.get("topology_version",0)) != _natural_topology:
             _result["natural_storage"] = {"status":"STALE","authorized":false,"certified":false}
     var out := _result.duplicate(true)
+    if _nominations_partial:
+        out["nominations_partial"] = true
+        out["natural_storage_exclusion"] = false
+        out.erase("connectivity_upper_ticks")
     out["assessment_dispatches"] = _dispatches
     out["assessment_charged_ops"] = _charged_ops
     _reset()

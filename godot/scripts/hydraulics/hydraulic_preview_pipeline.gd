@@ -1,0 +1,316 @@
+extends RefCounted
+# Single opt-in producer for an experimental hydraulic connection proposal.
+# No published domain, gameplay stock, transfer, sink execution or persisted water.
+const OBSERVER = preload("res://scripts/hydraulics/domain_incremental_observer.gd")
+const CURSOR = preload("res://scripts/hydraulics/spill_proposal_cursor.gd")
+const MAX_TILES := 262144
+var _host: Node
+var _source: RefCounted
+var _cursor: RefCounted
+var _phase := "IDLE"
+var _deadline := 0
+var _stage_deadline := 0
+var _revision := -1
+var _generation := 0
+var _declaration_serial := 0
+var _source_id := 0
+var _material := 0
+var _seed := Vector3i.ZERO
+var _ceiling := 0
+var _index := 0
+var _request: Dictionary = {}
+var _receipt: Dictionary = {"status":"IDLE","authorized":false,"certified":false}
+var _terminal := ""
+var _owns_assessment := false
+
+func busy() -> bool:
+    return _phase not in ["IDLE","READY"]
+
+func owns_cursor(id: int) -> bool:
+    return is_instance_valid(_cursor) and _cursor.get_instance_id() == id
+
+func _epoch_current() -> bool:
+    return is_instance_valid(_host) and not _host.closing and _host.geometry_query.revision == _revision and _host.geo7_observation_generation() == _generation and _generation > 0
+
+func _live() -> bool:
+    return _epoch_current() and _host.spill_assessment.declaration_serial == _declaration_serial and _host.spill_assessment.pinned_catalogue and _host.spill_assessment.complete_snapshot and _host.spill_assessment.declarations.is_empty()
+
+func begin(host: Node, spec: Dictionary) -> bool:
+    if busy() or not is_instance_valid(host) or not host.running or host.closing:
+        return false
+    # Only the R5 observational path is used by this integration. Never silently
+    # fall back to the historical cast-only or unguarded controller.
+    for flag in ["HYD_SCOUT_HYBRID_RUNTIME","HYD_SCOUT_DOM8C_COLLIDER_TRACE","HYD_SCOUT_DOM8C_ORDERED_TRACE","HYD_SCOUT_DOM8C_CERTIFIED_TRACE","HYD_SCOUT_DOM8C_RAW_MOTION","HYD_SCOUT_DOM8C_SKIN_PROXY","HYD_SCOUT_DOM8C_RECOVERY_SUPPORT"]:
+        if OS.get_environment(flag) != "1":
+            return false
+    if not host._geo7_enabled or host._session_retiring or not host._retained_domains.is_empty() or not host._dom_dependency_lease.idle() or host._scout_owner != 0 or host._session_scan_owner != 0 or host._session_job_pending or host._scout_publication_live or host._scout_publication_pending or host._geo7_dom_draining or not host._geo7_dom_request.is_empty() or host._recovery_phase != 0 or is_instance_valid(host._hybrid_job) or host.spill_assessment._phase != "IDLE" or not host.geometry_query.ordered_idle():
+        return false
+    for key in ["seed","lo","hi","allowed_lo","allowed_hi","source_lo","source_hi"]:
+        if typeof(spec.get(key)) != TYPE_VECTOR3I:
+            return false
+    if spec.has("exit_cell") and typeof(spec.exit_cell) != TYPE_VECTOR3I:
+        return false
+    if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
+        return false
+    var generation: int = host.geo7_observation_generation()
+    var material: int = spec.material
+    var fluid: Dictionary = host.session.get_fluid_properties(material)
+    if generation <= 0 or material <= 0 or fluid.is_empty() or host.session.get_scout_session_state().get("accounts",-1) != 0:
+        return false
+    # Reuse the R5 diagnostic motion parameters. Viscosity supplies the
+    # provisional drag; this is not a calibrated hydraulic discharge law.
+    var drag := float(fluid.get("viscosity",-1.0))
+    if not is_finite(drag) or drag < 0.0:
+        return false
+    if not host.session.get_spill_catalogue(host.geometry_query.revision,generation).get("valid",false) or not host.spill_assessment.set_pinned_catalogue():
+        return false
+    _host = host
+    _request = spec.duplicate(true)
+    _material = material
+    _seed = spec.seed
+    _ceiling = spec.ceiling
+    _revision = host.geometry_query.revision
+    _generation = generation
+    _declaration_serial = host.spill_assessment.declaration_serial
+    _source_id = 0
+    _index = 0
+    _terminal = ""
+    _owns_assessment = false
+    _source = OBSERVER.new()
+    _cursor = null
+    _deadline = Time.get_ticks_msec()+300000
+    _receipt = {"status":"PENDING","authorized":false,"certified":false,"schema":1,
+        "material":material,"motion_parameters":{"gravity":9.81,"drag":drag,"launch_speed":0.0},"revision":_revision,"generation":_generation,
+        "declaration_serial":_declaration_serial,"source":{"seed":_seed,"ceiling_ticks":_ceiling},
+        "joint_live_proof":false,"minimum_spill_proven":false,"earlier_storage_excluded":false,
+        "transfer_authorized":false,"observation_only":true}
+    _enter("DISCOVERY_BEGIN",60000)
+    return true
+
+func _enter(phase: String, milliseconds: int) -> void:
+    _phase = phase
+    _stage_deadline = mini(_deadline,Time.get_ticks_msec()+milliseconds)
+
+func _stop(status: String) -> void:
+    _terminal = status if status in ["PROVISIONAL","INCONCLUSIVE","STALE","UNKNOWN","CANCELLED","TIMEOUT","RESOURCE_LIMIT","INVALID"] else "INCONCLUSIVE"
+    if is_instance_valid(_cursor):
+        _cursor.cancel()
+    if _owns_assessment:
+        _host.spill_assessment.cancel(status if status in ["STALE","UNKNOWN"] else "CANCELLED")
+    if is_instance_valid(_source):
+        _source.cancel()
+    _phase = "DRAIN"
+
+func cancel() -> void:
+    if busy() and _phase != "DRAIN":
+        _stop("CANCELLED")
+    elif _phase == "READY":
+        _receipt = {"status":"CANCELLED","authorized":false,"certified":false}
+
+func _observation_current() -> bool:
+    return _live() and is_instance_valid(_source) and _source.spill_observation_valid(_revision,_generation,_source_id)
+
+# The final receipt is explicitly a historical observation, not a retained
+# proof handle. Do not reuse even a provisional preview after epoch change.
+func result() -> Dictionary:
+    if _phase == "READY" and _receipt.get("status") in ["PROVISIONAL","INCONCLUSIVE"]:
+        if not _live():
+            return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
+        var topology: int = int(_receipt.get("source",{}).get("local_basin",{}).get("topology_version",0))
+        if topology > 0:
+            var gate: Dictionary = _host.session.inspect_unpublished_spill_segment(Vector3.ZERO,Vector3.ZERO,_revision,_generation)
+            if int(gate.get("topology_version",0)) != topology:
+                return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
+    if _phase == "READY" or _phase == "IDLE":
+        return _receipt.duplicate(true)
+    return {"status":"PENDING","phase":_phase,"authorized":false,"certified":false}
+
+func _accept_growth(r: Dictionary) -> bool:
+    return r.get("status") == "SPILL_LEVEL_READY" and r.get("revision",-1) == _revision and r.get("generation",0) == _generation and not r.get("authorized",true) and not r.get("containment_certified",true) and int(r.get("capacity_ml",0)) > 0
+
+func _piece_clear(raw: Dictionary) -> bool:
+    var proof: Dictionary = raw.get("route_certificate",{})
+    var stats: Dictionary = raw.get("collider_swept",{})
+    var n: int = int(raw.get("steps",0))
+    var points: PackedVector3Array = raw.get("trace",PackedVector3Array())
+    return n > 0 and points.size() == n+1 and proof.get("status") == "VALIDATED" and not proof.get("authorized",true) and not proof.get("certified",true) and int(proof.get("steps",-1)) == n and int(proof.get("pieces",0)) > 0 and int(proof.get("roots",0)) > 0 and proof.get("physical_blocked_by_kind",Vector3i.ONE) == Vector3i.ZERO and proof.get("physical_free_by_kind",Vector3i.ZERO) == proof.get("pieces_by_kind",Vector3i.ONE) and int(stats.get("raw_preclear",-1)) == n and int(stats.get("raw_postclear",-1)) == n and int(stats.get("ordered_steps",-1)) == n
+
+# Classify only what the existing producers actually observed. Possible
+# earlier storage is never excluded by a positive final rest witness.
+func _join(raw: Dictionary) -> String:
+    var ev: Dictionary = raw.get("continuous_evidence",{})
+    var proof: Dictionary = raw.get("route_certificate",{}).duplicate(true)
+    proof.erase("replay_sdf16")
+    var points: PackedVector3Array = raw.get("trace",PackedVector3Array())
+    var prefix: PackedVector3Array = raw.get("linear_proposal",PackedVector3Array())
+    var segment: Dictionary = raw.get("segment",{})
+    _receipt["route"] = {"status":raw.get("status","UNKNOWN"),"trace":points,"strict_prefix":prefix,
+        "steps":int(raw.get("steps",0)),"contact_nominations":raw.get("spill_contacts",[]),
+        "nominations_overflow":raw.get("spill_contacts_overflow",false),"rest_segment":segment,
+        "certificate":proof,"contact_evidence":ev,"physical_clear":_piece_clear(raw)}
+    var destination := {"status":"INCONCLUSIVE","kind":"NONE","capacity_ml":0}
+    _receipt["destination"] = destination
+    _receipt["decision"] = "UNRESOLVED"
+    if raw.get("authorized",true) or raw.get("certified",true):
+        return "INCONCLUSIVE"
+    if raw.get("status") in ["STALE","UNKNOWN","CANCELLED","TIMEOUT","RESOURCE_LIMIT"]:
+        return str(raw.status)
+    if ev.get("status") in ["STALE","UNKNOWN","CANCELLED","TIMEOUT","INVALID","RESOURCE_LIMIT"] or ev.get("natural_storage",{}).get("status") == "STALE":
+        return str(ev.get("status")) if ev.get("natural_storage",{}).get("status") != "STALE" else "STALE"
+    if ev.get("authorized",true) or ev.get("certified",true) or ev.get("declaration_provenance") != "PINNED_MOD_SNAPSHOT" or ev.get("revision",-1) != _revision or ev.get("generation",0) != _generation or ev.get("declarations",-1) != _declaration_serial or ev.get("topology_version",-1) != _receipt.source.local_basin.get("topology_version",0):
+        return "INCONCLUSIVE"
+    if ev.get("status") == "SINK_CANDIDATE" and int(ev.get("sink",0)) > 0 and prefix.size() >= 2:
+        destination.merge({"status":"OBSERVED_CANDIDATE","kind":"DECLARED_SINK","sink":ev.sink},true)
+        _receipt["decision"] = "EARLIER_SINK_CANDIDATE"
+        return "PROVISIONAL"
+    if raw.get("status") == "POSSIBLE_STORAGE":
+        destination.merge({"status":"POSSIBLE_STORAGE","kind":"EARLIER_STORAGE","position":segment.get("to")},true)
+        _receipt["decision"] = "STOPPED_AT_POSSIBLE_STORAGE"
+        return "INCONCLUSIVE"
+    var natural: Dictionary = ev.get("natural_storage",{})
+    if raw.get("status") != "SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not _piece_clear(raw) or points.is_empty() or points[points.size()-1] != segment.get("to"):
+        return "INCONCLUSIVE"
+    if natural.get("status") == "NATURAL_STORAGE_WITNESS" and natural.get("shell",false) and not natural.get("authorized",true) and not natural.get("certified",true) and int(natural.get("capacity_ml",0)) > 0 and int(ev.get("rest_basin_capacity_ml",-1)) == int(natural.capacity_ml):
+        var rest_seed := Vector3i((Vector3(segment.to)*16.0).floor())+Vector3i(0,2,0)
+        var rest_root := Vector3i((Vector3(rest_seed)/16.0).floor())
+        destination.merge({"status":"LOCAL_STORAGE_WITNESS","kind":"NATURAL_REST","position":segment.to,
+            "seed":rest_seed,"ceiling_ticks":(rest_root.y+1)*16,"capacity_ml":natural.capacity_ml,
+            "native_agreement":true,"first_destination_proven":false},true)
+        _receipt["decision"] = "REST_ALTERNATIVE_EARLIER_STORAGE_UNRESOLVED"
+        return "PROVISIONAL"
+    return "INCONCLUSIVE"
+
+# Shared geometry frame budget worker. Callers do not step independent
+# producers or wait on GPU/builds from this state machine.
+func work(ops: int, us: int) -> int:
+    if not busy() or ops < 1 or us < 300:
+        return 0
+    if _phase == "DRAIN":
+        if _owns_assessment and _host.spill_assessment.idle():
+            _host.spill_assessment.take()
+            _owns_assessment = false
+        if _owns_assessment or _host.spill_assessment._phase != "IDLE" or not _host.geometry_query.ordered_idle() or is_instance_valid(_host._hybrid_job):
+            return 0
+        if is_instance_valid(_source):
+            var cleanup: Dictionary = _source.drain(mini(ops,256),mini(us,1000))
+            if cleanup.get("status") != "IDLE":
+                return mini(ops,256)
+        _source = null
+        _cursor = null
+        _receipt["status"] = _terminal if _terminal not in ["PROVISIONAL","INCONCLUSIVE"] or _live() else "STALE"
+        if _receipt.status in ["STALE","UNKNOWN","CANCELLED"]:
+            _receipt = {"status":_receipt.status,"authorized":false,"certified":false,"transfer_authorized":false}
+        _receipt["proof_retired"] = true
+        _phase = "READY"
+        return 1
+    if not _live():
+        _stop("STALE")
+        return 1
+    if Time.get_ticks_msec() > _stage_deadline:
+        _stop("TIMEOUT")
+        return 1
+    if _source_id > 0 and not _observation_current():
+        _stop("STALE")
+        return 1
+    match _phase:
+        "DISCOVERY_BEGIN":
+            var r: Dictionary = _source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true)
+            if r.get("status") == "PENDING":
+                _enter("DISCOVERY",60000)
+            else:
+                _stop(str(r.get("status","UNKNOWN")))
+            return 1
+        "DISCOVERY":
+            if ops < 2:
+                return 0
+            var r: Dictionary = _source.advance(mini(ops,256),mini(us,2000))
+            if _accept_growth(r):
+                _receipt.source["growth"] = r
+                _receipt.source["capacity_ml"] = int(r.capacity_ml)
+                _receipt.source["capacity_kind"] = "OBSERVED_COMPONENT_AT_CEILING"
+                _receipt.source["containment_certified"] = false
+                _enter("LEVEL",60000)
+            elif r.get("status") != "PENDING":
+                _stop(str(r.get("status","UNKNOWN")))
+            return mini(ops,256)
+        "LEVEL":
+            var r: Dictionary = _source.advance_spill_level(mini(ops,256))
+            if r.get("status") == "READY":
+                _source_id = _source.spill_observation_id()
+                if _source_id <= 0 or r.get("ceiling") != _ceiling or not _observation_current():
+                    _stop("STALE")
+                else:
+                    _receipt.source["observation_id"] = _source_id
+                    _receipt.source["level"] = r
+                    _enter("SOURCE_BASIN_BEGIN",60000)
+            elif r.get("status") != "PENDING":
+                _stop(str(r.get("status","UNKNOWN")))
+            return mini(ops,256)
+        "SOURCE_BASIN_BEGIN":
+            _owns_assessment = _host.spill_assessment.begin_source_basin(_host,_source,_seed,_request.source_lo,_request.source_hi,_ceiling,_material)
+            if _owns_assessment:
+                _enter("SOURCE_BASIN",60000)
+            else:
+                _stop("INCONCLUSIVE")
+            return 1
+        "SOURCE_BASIN":
+            if not _host.spill_assessment.idle():
+                return 0
+            var r: Dictionary = _host.spill_assessment.take()
+            _owns_assessment = false
+            _receipt.source["local_basin"] = r
+            if r.get("status") not in ["INCONCLUSIVE","LOCAL_SOURCE_MEMBER"]:
+                _stop(str(r.get("status","UNKNOWN")))
+            elif r.get("authorized",true) or r.get("certified",true) or r.get("declaration_provenance") != "PINNED_MOD_SNAPSHOT" or r.get("revision",-1) != _revision or r.get("generation",0) != _generation or r.get("declarations",-1) != _declaration_serial:
+                _stop("INCONCLUSIVE")
+            else:
+                _enter("MOUTH",30000)
+            return 1
+        "MOUTH":
+            var started := Time.get_ticks_usec()
+            var used := 0
+            while used < ops and _index < MAX_TILES and Time.get_ticks_usec()-started < mini(us,1000):
+                var tile: Dictionary = _source.spill_candidate(_index)
+                used += 1
+                if tile.get("status") not in ["SKIP","CANDIDATE"]:
+                    _stop(str(tile.get("status","UNKNOWN")))
+                    break
+                if tile.get("status") == "CANDIDATE" and (not _request.has("exit_cell") or tile.get("outside_cell") == _request.exit_cell):
+                    _receipt["mouth"] = {"index":_index,"tile":tile,"minimum_proven":false,"selection":"REQUESTED_CELL" if _request.has("exit_cell") else "FIRST_ENUMERATED_CANDIDATE"}
+                    _enter("CHAIN",30000)
+                    break
+                _index += 1
+            if _index >= MAX_TILES:
+                _stop("INCONCLUSIVE")
+            return used
+        "CHAIN":
+            var chain: Dictionary = _source.spill_chain(_receipt.mouth.tile.inside_cell)
+            _receipt.source["mouth_chain"] = chain
+            if chain.get("status") != "CONNECTED" or chain.get("authorized",true):
+                _stop("INCONCLUSIVE")
+                return 1
+            _cursor = CURSOR.new()
+            if not _cursor.begin(_host,_source,_index+1,9.81,_receipt.motion_parameters.drag,0.0) or not _cursor.enable_evidence(_material):
+                _stop("INCONCLUSIVE")
+                return 1
+            _cursor.cursor = _index
+            _cursor.allow_partial_nominations = true
+            _enter("ROUTE",180000)
+            return 1
+        "ROUTE":
+            # After motion's terminal receipt, let its owned native ledger
+            # drain before the basin worker reserves the next budget slot.
+            if _cursor.active and is_instance_valid(_host._hybrid_job) and _host._hybrid_job.result.get("status") != "PENDING" and not _host.geometry_query.ordered_idle():
+                return 0
+            if _cursor.active and not _host.spill_assessment.idle():
+                return 0
+            var r: Dictionary = _cursor.advance()
+            if r.get("status") == "PENDING":
+                return 1
+            if r.get("status") != "PROPOSAL" or r.get("tile_index",-1) != _index or not _observation_current():
+                _stop(str(r.get("status","UNKNOWN")) if r.get("status") != "PROPOSAL" else "STALE")
+                return 1
+            var raw: Dictionary = r.get("observation",{})
+            _stop(_join(raw))
+            return 1
+    return 0

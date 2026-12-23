@@ -12,6 +12,8 @@ var drag := 0.0
 var speed := 0.0
 var evidence_material := 0
 var _assessing := false
+# Opt-in joined preview only: a bounded contact prefix never excludes earlier storage.
+var allow_partial_nominations := false
 
 # Optional cohesive path/destination/rest assessment, not the historical raw
 # cursor default. The caller supplies a loaded fluid material and explicit
@@ -80,7 +82,7 @@ func advance() -> Dictionary:
         var evidence: Dictionary = {}
         if evidence_material > 0:
             if not _assessing:
-                _assessing = runtime.spill_assessment.begin_job(runtime,evidence_material)
+                _assessing = runtime.spill_assessment.begin_job(runtime,evidence_material,false,allow_partial_nominations)
                 if not _assessing:
                     evidence = {"status":"INCONCLUSIVE","authorized":false,"certified":false}
             if _assessing:
