@@ -169,6 +169,27 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
             std::ostringstream o;
             o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << '|' << ext.spill_y << '|'
               << (ext.knots.empty() ? 0.0 : ext.knots.back().extra_litres) << '|' << ext.cells;
+            // Cave diagnostics: wet cells that sit under a roof (solid within 8 m above) look like cave/overhang
+            // interior; also the wet bounding box.
+            {
+                std::size_t wet = 0, roofed = 0;
+                double x0 = 1e30, x1 = -1e30, z0 = 1e30, z1 = -1e30;
+                for (const auto& layer : ext.layer_cells) {
+                    const std::size_t stride = std::max<std::size_t>(1, layer.size() / 200);
+                    for (std::size_t i = 0; i < layer.size(); ++i) {
+                        x0 = std::min(x0, layer[i].first); x1 = std::max(x1, layer[i].first);
+                        z0 = std::min(z0, layer[i].second); z1 = std::max(z1, layer[i].second);
+                        if (i % stride) continue;
+                        ++wet;
+                        for (int k = 1; k <= 8; ++k) {
+                            const auto sd = tw.terrain->view().sdf({layer[i].first, ext.spill_y + k, layer[i].second});
+                            if (sd && *sd <= 0.0) { ++roofed; break; }
+                        }
+                    }
+                }
+                o << "|roofed=" << roofed << '/' << wet << "|bbox=" << x0 << ',' << z0 << ',' << x1 << ',' << z1
+                  << "|spill_at=" << ext.spill_at.x << ',' << ext.spill_at.y << ',' << ext.spill_at.z;
+            }
             rep.pits.push_back(o.str());
             tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|" + o.str());
             if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
