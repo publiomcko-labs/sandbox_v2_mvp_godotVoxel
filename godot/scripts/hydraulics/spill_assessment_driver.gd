@@ -271,7 +271,11 @@ func work(ops: int, us: int) -> int:
                 var remaining := us - (Time.get_ticks_usec()-started)
                 if remaining < 300:
                     break
-                var batch := mini(ops-used,64) if _basin_pending and remaining >= 1400 else 1
+                # The existing worker cap is 256; the snapshot already
+                # observes a 1000 us slice. Charge live verification singly
+                # instead of reserving an immutable batch for one GEO read.
+                var snapshot_stage: bool = _basin_pending and _progress.get("natural_basin_phase","SHELL_PREFLIGHT") != "LIVE_VERIFY"
+                var batch := mini(ops-used,256) if snapshot_stage and remaining >= 1400 else 1
                 var r: Dictionary = _host.session.advance_spill_assessment(_host.geometry_query.capture_scout_root,_host.geo7_observation_generation,_host.geo7_register_owned_dependency,_live,_serial,batch)
                 used += batch
                 _dispatches += 1

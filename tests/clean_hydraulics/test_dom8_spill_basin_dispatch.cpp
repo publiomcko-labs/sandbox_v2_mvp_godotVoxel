@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <string_view>
 using namespace sandbox::clean_hydraulics;
 
 int main(){
@@ -36,7 +37,7 @@ int main(){
             assert(per_slice<=1);
             assert(++calls<1000000);
         }while(state==SpillBasinState::Pending);
-        assert(state==SpillBasinState::LocalStorage);
+        assert(state==SpillBasinState::LocalStorage&&!basin.shell_rejected());
         assert(basin.capacity_ml()==4266601&&basin.local_member(seed,epoch));
         assert(reads>1);
         std::cout<<"DOM8C BASIN DISPATCH budget="<<budget<<" calls="<<calls<<" live_reads="<<reads<<" capacity_ml="<<basin.capacity_ml()<<"\n";
@@ -47,16 +48,24 @@ int main(){
     const Sdf16Capture open{{0,0,0},{6,6,6},7,true,free_bytes};
     for(std::size_t budget:{1u,64u}){
         SpillIndependentBasin basin(open,seed,env,48,epoch);
-        int calls=0;
+        int calls=0,reads=0;
         SpillBasinState state=SpillBasinState::Pending;
         do{
-            state=basin.advance([&](Root r){return open.read(r,7);},live,budget,1);
+            assert(std::string_view(basin.phase())=="SHELL_PREFLIGHT");
+            state=basin.advance([&](Root r){++reads;return open.read(r,7);},live,budget,1);
             assert(++calls<1000000);
         }while(state==SpillBasinState::Pending);
         assert(state==SpillBasinState::Inconclusive&&!basin.capacity_ml());
+        assert(basin.shell_rejected()&&!reads);
         assert(!basin.local_member(seed,epoch));
         std::cout<<"DOM8C BASIN DISPATCH OPEN budget="<<budget<<" calls="<<calls<<"\n";
     }
+    // A missing immutable shell root is UNKNOWN, never a positive
+    // witness or a trusted open-shell rejection.
+    const Sdf16Capture missing{{1,1,1},{6,6,6},7,true,bytes};
+    SpillIndependentBasin absent(missing,seed,env,48,epoch);
+    assert(absent.advance(field,live,64,1)==SpillBasinState::Unknown);
+    assert(!absent.shell_rejected()&&!absent.capacity_ml());
     SpillIndependentBasin contradictory(cap,seed,env,48,epoch);
     int calls=0;
     while(contradictory.advance([&](Root r){auto f=field(r);f.corners[0]+=1.0f;return f;},live,64,1)==SpillBasinState::Pending)

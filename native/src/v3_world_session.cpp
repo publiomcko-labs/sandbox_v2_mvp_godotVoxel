@@ -123,7 +123,7 @@ struct SpillRuntimeAssessment {
     std::unique_ptr<sandbox::clean_hydraulics::SpillShellWitness> shell;
     std::unique_ptr<sandbox::clean_hydraulics::SpillCutWitness> cut;
     std::vector<std::unique_ptr<sandbox::clean_hydraulics::SpillIndependentBasin>> basins;
-    size_t basin_cursor=0,basin_positive=0,basin_inconclusive=0;
+    size_t basin_cursor=0,basin_positive=0,basin_inconclusive=0,basin_shell_rejected=0;
     int64_t basin_capacity=0,rest_basin_capacity=0;
     int64_t rest_basin_index=-1;
     bool source_basin_only=false;
@@ -649,7 +649,10 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
                         a.basin_capacity=std::max(a.basin_capacity,basin.capacity_ml());
                         if(int64_t(a.basin_cursor)==a.rest_basin_index)a.rest_basin_capacity=basin.capacity_ml();
                         ++a.basin_positive;
-                    }else ++a.basin_inconclusive;
+                    }else{
+                        ++a.basin_inconclusive;
+                        if(basin.shell_rejected())++a.basin_shell_rejected;
+                    }
                     ++a.basin_cursor;
                     if(a.source_basin_only)out["status"]=a.source_member?"LOCAL_SOURCE_MEMBER":"INCONCLUSIVE";
                 }
@@ -696,6 +699,8 @@ Dictionary V3WorldSession::advance_spill_assessment(Callable capture,Callable cu
         out["natural_basin_processed"]=int64_t(a.basin_cursor);
         out["natural_basin_inconclusive"]=int64_t(a.basin_inconclusive);
         out["natural_basin_total"]=int64_t(a.basins.size());
+        out["natural_basin_shell_rejected"]=int64_t(a.basin_shell_rejected);
+        out["natural_basin_phase"]=a.basin_cursor<a.basins.size()?a.basins[a.basin_cursor]->phase():"DONE";
         out["local_source_intersection"]=valid&&a.source_member;
         if(a.rest_basin_index>=0)out["rest_basin_capacity_ml"]=valid?a.rest_basin_capacity:0;
     }

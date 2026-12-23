@@ -1,5 +1,6 @@
 #pragma once
 #include "spill_continuous_trace.hpp"
+#include <chrono>
 #include <map>
 #include <optional>
 
@@ -14,7 +15,14 @@ class SpillIndependentBasin {
     const SpillTraceEpoch epoch_;
     const TickPoint seed_;
     const Envelope envelope_;
-    IncrementalProbe probe_;
+    const std::int64_t level_;
+    // Own the immutable bytes until the existing positive probe takes over.
+    // A shell rejection never allocates the volumetric discovery.
+    std::vector<std::uint8_t> preflight_bytes_;
+    Sdf16Capture preflight_capture_;
+    SolidShellProof preflight_;
+    bool shell_rejected_=false;
+    std::optional<IncrementalProbe> probe_;
     std::optional<IncrementalProbe::Export> exported_;
     std::map<DependencyRoot,FieldCell>::const_iterator read_{};
     bool verifying_=false;
@@ -27,19 +35,32 @@ class SpillIndependentBasin {
 public:
     SpillIndependentBasin(const Sdf16Capture& capture,TickPoint seed,
         Envelope envelope,std::int64_t level,SpillTraceEpoch epoch):
-        epoch_(epoch),seed_(seed),envelope_(envelope),
-        probe_(capture,seed,envelope,level,true) {
+        epoch_(epoch),seed_(seed),envelope_(envelope),level_(level),
+        preflight_bytes_(capture.bytes.begin(),capture.bytes.end()),
+        preflight_capture_(capture),preflight_(envelope,epoch.revision,level) {
+        preflight_capture_.bytes=preflight_bytes_;
         if(!live(epoch)||capture.revision!=epoch.revision||!capture.available)
             state_=SpillBasinState::Inconclusive;
+        else if(!preflight_.interior_seed(seed)){
+            shell_rejected_=true;
+            state_=SpillBasinState::Inconclusive;
+        }
     }
     SpillBasinState state()const{return state_;}
+    bool shell_rejected()const{return shell_rejected_;}
+    const char* phase()const{
+        if(state_!=SpillBasinState::Pending)return "TERMINAL";
+        if(!probe_)return "SHELL_PREFLIGHT";
+        if(!exported_)return "DISCOVERY";
+        return verifying_?"LIVE_VERIFY":"EXPORT";
+    }
     std::int64_t capacity_ml()const {
         return state_==SpillBasinState::LocalStorage?capacity_ml_:0;
     }
     const TickPoint& seed()const{return seed_;}
     const Envelope& envelope()const{return envelope_;}
     bool retained(const SpillTraceEpoch& now)const {
-        return state_==SpillBasinState::LocalStorage&&live(now)&&probe_.export_ready();
+        return state_==SpillBasinState::LocalStorage&&live(now)&&probe_&&probe_->export_ready();
     }
     // A positive point belongs to the independently discovered local FREE
     // component enclosed by this witness. Absence is never an exclusion.
@@ -59,8 +80,44 @@ public:
                             std::size_t budget,std::size_t max_live_reads=4096){
         if(!live(current()))return state_=SpillBasinState::Stale;
         if(state_!=SpillBasinState::Pending||!budget||budget>4096||!max_live_reads||max_live_reads>4096)return state_;
+        if(!probe_){
+            // The positive contract already requires this exact side/bottom
+            // shell. An open or mixed shell can only yield INCONCLUSIVE,
+            // so do not flood the volume merely to discover that fact later.
+            // This preflight uses the identical SolidShellProof, on owned
+            // immutable bytes. A passing shell is NOT positive evidence:
+            // the existing full probe, shell, export and live byte checks
+            // still run without any relaxation.
+            using Clock=std::chrono::steady_clock;
+            const auto started=Clock::now();
+            bool unknown=false;
+            auto read=[&](const Root& root){
+                const auto field=preflight_capture_.read(root,epoch_.revision);
+                if(!field.available||field.revision!=epoch_.revision)unknown=true;
+                return field;
+            };
+            for(std::size_t n=0;n<budget&&
+                std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-started).count()<1000;++n){
+                const auto shell=preflight_.advance(read,epoch_.revision,1);
+                if(shell==ContainmentState::Pending)continue;
+                if(!live(current())||shell==ContainmentState::Stale)return state_=SpillBasinState::Stale;
+                if(unknown)return state_=SpillBasinState::Unknown;
+                if(shell==ContainmentState::Unproven){
+                    shell_rejected_=true;
+                    return state_=SpillBasinState::Inconclusive;
+                }
+                probe_.emplace(preflight_capture_,seed_,envelope_,level_,true);
+                // The positive IncrementalProbe owns and exports its own
+                // exact copy. No second retained capture is needed.
+                preflight_capture_.bytes={};
+                std::vector<std::uint8_t>().swap(preflight_bytes_);
+                return state_;
+            }
+            if(!live(current()))return state_=SpillBasinState::Stale;
+            return state_;
+        }
         if(!exported_){
-            const auto step=probe_.advance(epoch_.revision,true,budget,1000);
+            const auto step=probe_->advance(epoch_.revision,true,budget,1000);
             if(!live(current()))return state_=SpillBasinState::Stale;
             if(step.result.state==DemandState::Pending)return state_;
             if(step.result.state!=DemandState::LevelReached||
@@ -69,7 +126,7 @@ public:
                 return state_=step.result.state==DemandState::Unknown?
                     SpillBasinState::Unknown:SpillBasinState::Inconclusive;
             capacity_ml_=step.result.capacity_ml;
-            exported_.emplace(probe_);
+            exported_.emplace(*probe_);
             return state_;
         }
         if(!verifying_){
