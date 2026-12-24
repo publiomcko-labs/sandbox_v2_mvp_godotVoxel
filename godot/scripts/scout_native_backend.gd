@@ -13,16 +13,20 @@ const LAB_SEED_PROXY_RADIUS := 0.050
 # First functional visual runoff model. Zero restitution, dissipative
 # impact, viscous contact deceleration; gravity stays in the integrator.
 # These are lab parameters, not calibrated hydraulic flow coefficients.
-const LAB_IMPACT_RETENTION := 0.08
-const LAB_SUPPORT_DRAG := 12.0
+const LAB_IMPACT_RETENTION := 0.25
+const LAB_SUPPORT_DRAG := 2.0
 const LAB_WALL_DRAG := 3.0
-const LAB_SUPPORT_SPEED := 0.75
+# A small speed-independent resistance models cohesive runoff qualitatively;
+# it is not a calibrated surface-tension or water viscosity model.
+const LAB_COHESIVE_RESISTANCE := 0.25
+const LAB_SUPPORT_SPEED := 2.5
 const LAB_CONTACT_GAP := 0.075
 var lab_contact_age := 0.0
 var lab_motion_stats := {"verified_contacts":0,"verified_upward":0,"impacts":0,
     "first_impact_in_mps":0.0,"first_impact_out_mps":0.0,"first_impact_time_s":0.0,
     "peak_support_mps":0.0,"peak_horizontal_after_contact_mps":0.0,
-    "path_m":0.0,"time_s":0.0}
+    "path_m":0.0,"time_s":0.0,"uphill_steps":0,"uphill_limited_steps":0,
+    "uphill_rise_m":0.0,"downhill_drop_m":0.0,"uphill_energy_violations":0}
 var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
@@ -72,6 +76,7 @@ func next_motion_velocity(dt: float, gravity: float) -> Vector3:
 
 func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = null) -> Dictionary:
     var from := terrain.to_local(global_position)
+    var speed_before_gravity := motion_velocity.length()
     motion_velocity = next_motion_velocity(dt,gravity)
     if raw_ordered_motion and selected_motion is Vector3:
         # The precommit controller selected a bounded real displacement.
@@ -121,6 +126,9 @@ func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = 
         "line_proposal":not collided and from.is_finite() and to.is_finite() and to.distance_to(intended) <= 0.00001,
         "hit":collided,"collider_rid":collider_rid,"contact_world":contact,"terrain_hit":terrain_hit,"supported":supported,
         "rest":not recovery_rest_mode and rest_steps >= 24 and rest_support_count >= 12,"time":simulated_time,"distance":distance}
+    if lab_seed_proxy:
+        out["lab_speed_before_gravity"] = speed_before_gravity
+        out["lab_gravity"] = gravity
     if ordered_motion:
         out["ordered_solver"] = solver
     if skin_proxy:
@@ -160,8 +168,21 @@ static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: boo
         v*=LAB_IMPACT_RETENTION
     v*=exp(-maxf(drag,LAB_SUPPORT_DRAG if n.y>0.5 else LAB_WALL_DRAG)*contact_dt)
     if n.y>0.5:
+        # Both dissipative terms oppose the existing tangent velocity.
+        # Gravity was already applied in next_motion_velocity; its tangent
+        # component accelerates downhill and opposes uphill travel.
+        v=v.move_toward(Vector3.ZERO,LAB_COHESIVE_RESISTANCE*contact_dt)
         v=v.limit_length(LAB_SUPPORT_SPEED)
     return v
+
+# Recovery transforms are geometry, not a source of kinetic energy. On
+# actual uphill support bound the outgoing speed by the pre-step kinetic
+# energy minus the actual elevation gain. This is a ceiling (not another
+# gravity impulse); descents never get any additional energy here.
+static func lab_uphill_velocity(v: Vector3, speed_before: float, rise: float, gravity: float) -> Vector3:
+    if rise<=0.0 or gravity<=0.0:
+        return v
+    return v.limit_length(sqrt(maxf(0.0,speed_before*speed_before-2.0*gravity*rise)))
 
 func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> bool:
     lab_contact_age+=dt
@@ -183,6 +204,20 @@ func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt
         var impact: bool=first or lab_contact_age>LAB_CONTACT_GAP
         var incoming:=motion_velocity
         motion_velocity=lab_contact_velocity(incoming,n,impact,dt if impact else minf(lab_contact_age,LAB_CONTACT_GAP),drag)
+        if supported and n.y>0.5:
+            var rise: float=segment.to.y-segment.from.y
+            if rise>0.0:
+                var prior_speed: float=segment.lab_speed_before_gravity
+                var g: float=segment.lab_gravity
+                var response_speed:=motion_velocity.length()
+                motion_velocity=lab_uphill_velocity(motion_velocity,prior_speed,rise,g)
+                lab_motion_stats.uphill_steps+=1
+                lab_motion_stats.uphill_rise_m+=rise
+                lab_motion_stats.uphill_limited_steps+=int(motion_velocity.length()<response_speed-0.000001)
+                var maximum_sq:=maxf(0.0,prior_speed*prior_speed-2.0*g*rise)
+                lab_motion_stats.uphill_energy_violations+=int(motion_velocity.length_squared()>maximum_sq+0.00001)
+            else:
+                lab_motion_stats.downhill_drop_m-=rise
         if first:
             lab_motion_stats.first_impact_in_mps=incoming.length()
             lab_motion_stats.first_impact_out_mps=motion_velocity.length()

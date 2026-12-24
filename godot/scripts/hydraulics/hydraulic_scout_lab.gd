@@ -1,6 +1,7 @@
 extends SceneTree
 # Stage 1: observe actual Scout + progressive admitted DOM cells.
 # No water input, no links, no publication, no fixed fixture or camera path.
+const BACKEND := preload("res://scripts/scout_native_backend.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var runtime: Node
 var original_camera: Camera3D
@@ -426,7 +427,7 @@ func _on_frame() -> void:
             var proof: Dictionary=result.get("route_certificate",{})
             var dynamics: Dictionary=result.get("lab_motion",{})
             var incoming:=float(dynamics.get("first_impact_in_mps",0.0))
-            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*0.08+0.0001 and float(dynamics.get("peak_support_mps",INF))<=0.7501
+            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*BACKEND.LAB_IMPACT_RETENTION+0.0001 and float(dynamics.get("peak_support_mps",INF))<=BACKEND.LAB_SUPPORT_SPEED+0.0001 and int(dynamics.get("uphill_energy_violations",-1))==0
             print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
             print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
