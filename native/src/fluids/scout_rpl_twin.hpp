@@ -266,9 +266,30 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         if (!top || top->centers_xz.empty()) continue;
         std::vector<Vec3> seeds;
         const std::size_t n = top->centers_xz.size(), step = std::max<std::size_t>(1, n / 8);
-        const double ref_y = top->head;
-        for (std::size_t i = 0; i < n && seeds.size() < 8; i += step)
-            seeds.push_back({top->centers_xz[i].first, ref_y - 0.25, top->centers_xz[i].second});
+        // The RPL footprint is only a hint: its head may lie inside the bed after an edit, so lift each seed
+        // to the first free cell above it.
+        double ref_y = 1e30;
+        const TerrainView tv = tw.terrain->view();
+        for (std::size_t i = 0; i < n && seeds.size() < 8; i += step) {
+            for (int k = 0; k <= 10; ++k) {
+                const Vec3 q{top->centers_xz[i].first, top->head - 0.25 + 0.5 * k, top->centers_xz[i].second};
+                const auto sd = tv.sdf(q);
+                if (sd && *sd > 0.0) {
+                    seeds.push_back(q);
+                    ref_y = std::min(ref_y, q.y + 0.25);
+                    break;
+                }
+            }
+        }
+        if (seeds.empty()) {
+            PitState fail;
+            fail.state = PitExtension::State::Inconclusive;
+            fail.reason = "no_free_seed_lift";
+            fail.next_try_s = sim_s + 30.0;
+            fail.base_max = b.capacity.maximum();
+            tw.pits[id] = std::move(fail);
+            return;
+        }
         PitParams pp;
         pp.cell_m = 0.5;
         pp.max_cells = 60000;
@@ -396,6 +417,10 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         else if (tw.force_rebuild) why = "merge";
         const bool stale = !why.empty();
         rep.rebuild_reason = why;
+        if (!why.empty() && why != "first") {
+            tw.pit_log.push_back("t=" + std::to_string(sim_s) + "|REBUILD " + why + " rev=" + std::to_string(revision));
+            if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
+        }
         rep.openings_total = core.openings().size();
         if (!tw.terrain) tw.terrain = std::make_unique<AuthorityTerrain>();
         tw.terrain->bind(&authority, revision);
