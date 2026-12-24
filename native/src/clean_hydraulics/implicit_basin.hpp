@@ -1,0 +1,324 @@
+#pragma once
+#include "implicit_basin_geometry.hpp"
+#include <chrono>
+#include <queue>
+#include <tuple>
+
+namespace sandbox::clean_hydraulics {
+// Provisional CSG subtraction on a conforming native-root affine SDF.
+// Empty/solid native roots do not produce a microvoxel grid. Mixed roots
+// contain at most six convex clipped tetrahedra. No production authority.
+class ImplicitBasin {
+public:
+    using Point=implicit_geometry::Point;
+    using Root=DependencyRoot;
+    using Face=std::array<Root,3>;
+    enum class State { Pending, Ready, CaptureRequired, Unknown, Stale, Invalid, SeedBlocked, ResourceLimit, Cancelled };
+    struct Limits {
+        std::size_t samples=262144,roots=262144,parts=1048576,events=4194304;
+    };
+    struct Metrics {
+        std::size_t root_reads=0,solid_roots=0,free_roots=0,mixed_roots=0,non_affine_roots=0,
+            generated_parts=0,settled_parts=0,queue_pops=0,queue_peak=0,expansions=0;
+    };
+    struct Portal {
+        Face key{};
+        Root target{};
+        double level=0;
+    };
+    struct Piece {
+        Root root{};
+        int part=-1; // -1 means one full native cube
+        bool full=false;
+        implicit_geometry::Affine sdf{};
+        implicit_geometry::Polyhedron solid_cut; // positive SDF region
+        std::vector<Portal> portals;
+        double min_y=0,max_y=1,full_volume=0;
+        double activation=std::numeric_limits<double>::infinity();
+        // Cached cross-sections at the existing hydraulic 1/16m level
+        // quantum. They are scalar volumes, not geometric microcells.
+        std::array<double,17> volume_at_tick{};
+        double below(double world_height)const{
+            using namespace implicit_geometry;
+            const double h=world_height-root[1];
+            if(h<=min_y)return 0;
+            if(h>=max_y)return full_volume;
+            if(full)return std::clamp(h,0.0,1.0);
+            return volume(clip_polyhedron(solid_cut,[h](const Point& p){return h-p[1];}));
+        }
+        void prepare_curve(){
+            for(int i=0;i<=16;++i){
+                const double v=below(double(root[1])+double(i)/16.0);
+                // Guard only roundoff in the convex integration; no geometric
+                // interpolation or coercion of the connectivity result.
+                volume_at_tick[std::size_t(i)]=std::clamp(v,i?volume_at_tick[std::size_t(i-1)]:0.0,full_volume);
+            }
+        }
+        double below_tick(std::int64_t h)const{
+            return volume_at_tick[std::size_t(std::clamp(h-std::int64_t(root[1])*16,std::int64_t(0),std::int64_t(16)))];
+        }
+    };
+    struct Boundary {
+        Root target{};
+        Face face{};
+        double activation=0;
+    };
+    struct Profile {
+        std::int64_t floor_ticks=0,ceiling_ticks=0;
+        std::vector<std::int64_t> ml;
+    };
+private:
+    struct RootData { std::vector<Piece> pieces; };
+    struct Event {
+        double activation=0;
+        Root target{};
+        Face face{};
+        int seed_part=-2; // -2 is a shared-face event
+        // Deterministic ordering across work budgets and capture extension.
+        bool operator>(const Event& b)const{
+            return std::tie(activation,target,seed_part,face)>std::tie(b.activation,b.target,b.seed_part,b.face);
+        }
+    };
+    Limits limits_;
+    Root origin_{},size_{};
+    std::vector<std::uint8_t> bytes_;
+    std::uint64_t revision_=0,generation_=0;
+    std::int64_t ceiling_ticks_=0;
+    State state_=State::Invalid;
+    Metrics metrics_{};
+    std::map<Root,RootData> roots_;
+    std::priority_queue<Event,std::vector<Event>,std::greater<Event>> queue_;
+    std::vector<std::pair<Root,int>> settled_;
+    std::optional<Boundary> boundary_;
+    double settled_level_=-std::numeric_limits<double>::infinity();
+
+    static bool shape(const Sdf16Capture& c,std::size_t limit){
+        if(!c.available||!limit)return false;
+        std::size_t n=1;
+        for(int i=0;i<3;++i){
+            if(c.size[i]<2||c.origin[i]<-134217727||std::int64_t(c.origin[i])+c.size[i]>134217727||
+                n>limit/std::size_t(c.size[i]))return false;
+            n*=std::size_t(c.size[i]);
+        }
+        return c.bytes.size()==2*n;
+    }
+    static std::size_t offset(const Root& o,const Root& s,int x,int y,int z){
+        return 2*(std::size_t(z-o[2])*std::size_t(s[0])*std::size_t(s[1])+std::size_t(x-o[0])*std::size_t(s[1])+std::size_t(y-o[1]));
+    }
+    bool inside(const Root& r)const{
+        for(int i=0;i<3;++i)if(r[i]<origin_[i]||std::int64_t(r[i])>=std::int64_t(origin_[i])+size_[i]-1)return false;
+        return true;
+    }
+    static std::optional<Portal> make_portal(const Root& r,const implicit_geometry::Polygon& tri,
+            const implicit_geometry::Affine& sdf,bool external_only){
+        using namespace implicit_geometry;
+        Root target=r;bool external=false;
+        for(int a=0;a<3;++a)for(int d:{0,1}){
+            if(std::all_of(tri.begin(),tri.end(),[&](const Point& p){return p[a]==double(d);})){
+                target[a]+=d?1:-1;external=true;
+            }
+        }
+        if(external_only&&!external)return {};
+        if(std::none_of(tri.begin(),tri.end(),[&](const Point& p){return sdf(p)>0;}))return {};
+        const auto free=clip_polygon(tri,sdf);
+        if(free.empty())return {}; // no point/edge-only passage
+        Face key{};
+        for(std::size_t i=0;i<3;++i)for(int a=0;a<3;++a)key[i][a]=r[a]+int(tri[i][a]);
+        std::sort(key.begin(),key.end());
+        return Portal{key,target,double(r[1])+minimum_y(free)};
+    }
+    RootData* load(const Root& r){
+        using namespace implicit_geometry;
+        const auto found=roots_.find(r);
+        if(found!=roots_.end())return &found->second;
+        if(!inside(r))return nullptr;
+        if(roots_.size()>=limits_.roots){state_=State::ResourceLimit;return nullptr;}
+        const Sdf16Capture c{origin_,size_,revision_,true,bytes_};
+        const auto field=c.read(r,revision_);++metrics_.root_reads;
+        if(!field.available){state_=State::Unknown;return nullptr;}
+        if(std::any_of(field.corners.begin(),field.corners.end(),[](float v){return !std::isfinite(v);})){
+            state_=State::Invalid;return nullptr;
+        }
+        RootData data;
+        const auto [lo,hi]=std::minmax_element(field.corners.begin(),field.corners.end());
+        if(*hi<=0){++metrics_.solid_roots;}
+        else if(*lo>0){
+            ++metrics_.free_roots;
+            Piece p;p.root=r;p.full=true;p.full_volume=1;
+            for(int i=0;i<6;++i){
+                const auto t=tetra(i);
+                for(const auto& f:faces){
+                    auto portal=make_portal(r,{t[f[0]],t[f[1]],t[f[2]]},Affine{1,{}},true);
+                    if(portal)p.portals.push_back(*portal);
+                }
+            }
+            data.pieces.push_back(std::move(p));
+        }else{
+            ++metrics_.mixed_roots;
+            if(non_affine(field))++metrics_.non_affine_roots;
+            for(int i=0;i<6;++i){
+                Piece p;p.root=r;p.part=i;p.sdf=affine(field,i);
+                p.solid_cut=clip_polyhedron(tetrahedron(i),p.sdf);
+                p.full_volume=volume(p.solid_cut);
+                if(p.full_volume<=epsilon)continue;
+                p.min_y=1;p.max_y=0;
+                for(const auto& f:p.solid_cut)for(const auto& v:f){p.min_y=std::min(p.min_y,v[1]);p.max_y=std::max(p.max_y,v[1]);}
+                const auto t=tetra(i);
+                for(const auto& f:faces){
+                    auto portal=make_portal(r,{t[f[0]],t[f[1]],t[f[2]]},p.sdf,false);
+                    if(portal)p.portals.push_back(*portal);
+                }
+                data.pieces.push_back(std::move(p));
+            }
+        }
+        if(data.pieces.size()>limits_.parts-metrics_.generated_parts){state_=State::ResourceLimit;return nullptr;}
+        metrics_.generated_parts+=data.pieces.size();
+        return &roots_.emplace(r,std::move(data)).first->second;
+    }
+    bool push(Event e){
+        if(queue_.size()>=limits_.events){state_=State::ResourceLimit;return false;}
+        queue_.push(std::move(e));metrics_.queue_peak=std::max(metrics_.queue_peak,queue_.size());return true;
+    }
+    bool live(std::uint64_t revision,std::uint64_t generation,bool available){
+        if(state_==State::Cancelled||state_==State::Stale||state_==State::Invalid||state_==State::ResourceLimit||state_==State::SeedBlocked)return false;
+        if(revision!=revision_||generation!=generation_){state_=State::Stale;return false;}
+        if(!available){state_=State::Unknown;return false;}
+        return state_!=State::Unknown;
+    }
+    static bool valid_ceiling(std::int64_t h){return h>=INT32_MIN&&h<=INT32_MAX;}
+public:
+    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks)
+        :ImplicitBasin(c,generation,seed,ceiling_ticks,Limits{}){}
+    ImplicitBasin(const Sdf16Capture& c,std::uint64_t generation,Point seed,std::int64_t ceiling_ticks,Limits limits)
+        :limits_(limits),origin_(c.origin),size_(c.size),revision_(c.revision),generation_(generation),ceiling_ticks_(ceiling_ticks){
+        using namespace implicit_geometry;
+        if(!c.available){state_=State::Unknown;return;}
+        if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
+           limits_.samples>262144||limits_.roots>262144||limits_.parts>1048576||limits_.events>4194304||!shape(c,limits_.samples))return;
+        Root root{};Point local{};
+        for(int i=0;i<3;++i){
+            if(!std::isfinite(seed[i])||seed[i]<double(origin_[i])||seed[i]>=double(origin_[i])+size_[i]-1)return;
+            root[i]=int(std::floor(seed[i]));local[i]=seed[i]-root[i];
+        }
+        bytes_.assign(c.bytes.begin(),c.bytes.end());state_=State::Pending;
+        const auto* data=load(root);if(!data)return;
+        for(const auto& p:data->pieces){
+            if(!p.full&&(!contains_tetra(local,p.part)||p.sdf(local)<=0))continue;
+            // Descend within the initial convex free piece; do not nominate a
+            // disconnected lower region as the seed.
+            push(Event{double(root[1])+p.min_y,root,{},p.part});return;
+        }
+        state_=State::SeedBlocked;
+    }
+    State state()const{return state_;}
+    const Metrics& metrics()const{return metrics_;}
+    std::int64_t ceiling_ticks()const{return ceiling_ticks_;}
+    double settled_level()const{return settled_level_;}
+    std::optional<Boundary> boundary()const{return state_==State::CaptureRequired?boundary_:std::nullopt;}
+    const std::vector<std::pair<Root,int>>& settled()const{return settled_;}
+    const Piece* piece(const Root& r,int part)const{
+        const auto it=roots_.find(r);if(it==roots_.end())return nullptr;
+        for(const auto& p:it->second.pieces)if(p.part==part)return &p;
+        return nullptr;
+    }
+    double next_level()const{return queue_.empty()?std::numeric_limits<double>::infinity():queue_.top().activation;}
+    void cancel(){state_=State::Cancelled;boundary_.reset();}
+    // At most one settled convex piece per queue event, ordered by minimax elevation.
+    // An exterior portal enters the same queue; it is never a discovered mouth.
+    std::size_t advance(std::uint64_t revision,std::uint64_t generation,bool available,std::size_t budget,int time_us){
+        if(!live(revision,generation,available)||state_!=State::Pending||!budget||time_us<=0)return 0;
+        const auto start=std::chrono::steady_clock::now();
+        std::size_t work=0;
+        while(state_==State::Pending&&work<budget){
+            if(queue_.empty()||queue_.top().activation>=double(ceiling_ticks_)/16){state_=State::Ready;break;}
+            const auto e=queue_.top();
+            if(!inside(e.target)){
+                boundary_=Boundary{e.target,e.face,e.activation};state_=State::CaptureRequired;break;
+            }
+            queue_.pop();++work;++metrics_.queue_pops;
+            auto* data=load(e.target);
+            if(!data)break;
+            Piece* hit=nullptr;
+            for(auto& p:data->pieces){
+                if(e.seed_part!=-2?p.part==e.seed_part:
+                   std::any_of(p.portals.begin(),p.portals.end(),[&](const Portal& q){return q.key==e.face;})){
+                    // An internal face is shared by exactly two pieces. The
+                    // already-settled piece is the sender, not the recipient.
+                    if(std::isfinite(p.activation))continue;
+                    hit=&p;break;
+                }
+            }
+            if(hit){
+                hit->prepare_curve();
+                hit->activation=e.activation;settled_level_=e.activation;
+                settled_.emplace_back(hit->root,hit->part);++metrics_.settled_parts;
+                for(const auto& p:hit->portals)if(!push(Event{std::max(e.activation,p.level),p.target,p.key,-2}))break;
+            }else{
+                // A positive shared face must have a reciprocal free piece.
+                bool matched=false;
+                for(const auto& p:data->pieces)if(e.seed_part!=-2?p.part==e.seed_part:
+                    std::any_of(p.portals.begin(),p.portals.end(),[&](const Portal& q){return q.key==e.face;})){matched=true;break;}
+                if(!matched){state_=State::Invalid;break;}
+            }
+            if(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count()>=time_us)break;
+        }
+        return work;
+    }
+    // Raise only after the current sublevel has been exhausted. Previously
+    // settled parts and deferred portals are retained, with no repeated SDF reads.
+    bool raise(std::int64_t ceiling,std::uint64_t revision,std::uint64_t generation,bool available){
+        if(!live(revision,generation,available)||state_!=State::Ready||!valid_ceiling(ceiling)||ceiling<=ceiling_ticks_)return false;
+        ceiling_ticks_=ceiling;state_=State::Pending;return true;
+    }
+    // The caller captures a larger envelope. Compare ALL previously captured
+    // sample bytes, not just consumed roots, before resuming the same frontier.
+    bool extend(const Sdf16Capture& c,std::uint64_t generation){
+        if(!live(c.revision,generation,c.available)||state_!=State::CaptureRequired||!boundary_||!shape(c,limits_.samples))return false;
+        for(int a=0;a<3;++a){
+            if(c.origin[a]>origin_[a]||std::int64_t(c.origin[a])+c.size[a]<std::int64_t(origin_[a])+size_[a]||
+                boundary_->target[a]<c.origin[a]||std::int64_t(boundary_->target[a])>=std::int64_t(c.origin[a])+c.size[a]-1)return false;
+        }
+        for(int z=origin_[2];z<origin_[2]+size_[2];++z)for(int x=origin_[0];x<origin_[0]+size_[0];++x){
+            const auto a=offset(origin_,size_,x,origin_[1],z),b=offset(c.origin,c.size,x,origin_[1],z);
+            if(!std::equal(bytes_.begin()+std::ptrdiff_t(a),bytes_.begin()+std::ptrdiff_t(a+2*std::size_t(size_[1])),c.bytes.begin()+std::ptrdiff_t(b))){
+                state_=State::Stale;return false;
+            }
+        }
+        bytes_.assign(c.bytes.begin(),c.bytes.end());origin_=c.origin;size_=c.size;boundary_.reset();++metrics_.expansions;state_=State::Pending;return true;
+    }
+    // Connected volume, not the sum of every empty region below H. Strict
+    // activation avoids counting a second basin at a zero-area saddle.
+    // Partial observations are deliberately not returned as a final profile.
+    std::optional<Profile> profile()const{
+        if(state_!=State::Ready||settled_.empty())return {};
+        const auto* first=piece(settled_.front().first,settled_.front().second);
+        if(!first)return {};
+        const auto floor=std::int64_t(std::floor(first->activation*16));
+        if(ceiling_ticks_<=floor||ceiling_ticks_-floor>=512)return {};
+        const auto count=std::size_t(ceiling_ticks_-floor+1);
+        std::vector<long double> delta(count,0);
+        for(const auto& id:settled_){
+            const auto* p=piece(id.first,id.second);if(!p)return {};
+            const auto begin=std::max(floor+1,std::int64_t(std::floor(p->activation*16))+1);
+            if(begin>ceiling_ticks_)continue;
+            const auto end=std::min(ceiling_ticks_,std::max(begin,std::int64_t(std::ceil((p->root[1]+p->max_y)*16))));
+            long double prior=0;
+            for(auto h=begin;h<=end;++h){
+                const long double v=p->below_tick(h);
+                delta[std::size_t(h-floor)]+=v-prior;prior=v;
+            }
+        }
+        Profile out;out.floor_ticks=floor;out.ceiling_ticks=ceiling_ticks_;
+        long double total=0;
+        for(auto d:delta){
+            total+=d;
+            if(total<0||total>4096.0L)return {};
+            const auto ml=std::llround(total*1000000.0L);
+            if(!out.ml.empty()&&ml<out.ml.back())return {};
+            out.ml.push_back(ml);
+        }
+        if(out.ml.back()<=0)return {};
+        return out;
+    }
+};
+}
