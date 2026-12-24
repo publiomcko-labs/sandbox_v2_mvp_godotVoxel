@@ -826,6 +826,8 @@ func _geo7_budget_worker(ops: int, us: int) -> int:
 # process callback share one allowance, including multiple physics ticks.
 var _hybrid_pending_us := 0
 var _hybrid_pending_ops := 0
+var _hybrid_lab_dispatches := 0
+var _hybrid_lab_peak_dispatches := 0
 var _hybrid_samples: Array[int] = []
 var _hybrid_measure := false
 
@@ -836,10 +838,22 @@ func hybrid_budget_enable() -> void:
 func hybrid_budget_pause(paused: bool) -> void:
     _hybrid_measure = not paused
 
+func _hybrid_fast_lab() -> bool:
+    return OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit" and OS.get_environment("HYD_SCOUT_VISUAL_LAB")=="1" and is_instance_valid(_hybrid_job) and _hybrid_job.request.get("unpublished_seed",false)
+
 func hybrid_physics_can_step(reserve: int = 1) -> bool:
+    # The ordinary ordered guard reserves 4096 operations per dispatch,
+    # hence it previously allowed one actual step per rendered frame.
+    # In this isolated visual lab only, permit three guarded dispatches.
+    # The job's fixed 1/120 s physics integration does not change.
+    if _hybrid_fast_lab():
+        return _hybrid_lab_dispatches<3 and _hybrid_pending_us<4800 and _hybrid_pending_ops+maxi(1,reserve)<=12288
     return _hybrid_pending_us < 1600 and _hybrid_pending_ops + maxi(1,reserve) <= 4096
 
 func hybrid_charge_physics(us: int, ops: int = 1) -> void:
+    if _hybrid_fast_lab():
+        _hybrid_lab_dispatches+=1
+        _hybrid_lab_peak_dispatches=maxi(_hybrid_lab_peak_dispatches,_hybrid_lab_dispatches)
     _hybrid_pending_us += maxi(0, us)
     _hybrid_pending_ops += maxi(0, ops)
 
@@ -869,6 +883,7 @@ func _process(_delta: float) -> void:
     var prior_ops := _hybrid_pending_ops
     _hybrid_pending_us = 0
     _hybrid_pending_ops = 0
+    _hybrid_lab_dispatches = 0
     e9_active = e9_active or prior_ops > 0 or orphan_spill or not spill_assessment.idle() or geometry_query.ordered_work_pending() or _hydraulic_preview.busy()
     _geometry_frame_budget.begin_frame(prior_us, prior_ops)
     if _geo7_enabled:
@@ -1368,6 +1383,8 @@ func hybrid_submit_seed_observation(world_start: Vector3, direction: Vector3, ma
         return false
     if not session.prepare_empty_hydraulic_preview_epoch(revision,generation) or not session.prepare_unpublished_spill_epoch(revision,generation):
         return false
+    _hybrid_lab_peak_dispatches=0
+    _hybrid_lab_dispatches=0
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
     _hybrid_job.begin(self, {"start":terrain.to_local(world_start),"velocity":direction.normalized()*launch_speed,"gravity":9.81,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_seed":true})

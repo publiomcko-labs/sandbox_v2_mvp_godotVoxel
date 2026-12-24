@@ -1,5 +1,6 @@
 #pragma once
 #include "clean_hydraulics/preview_link.hpp"
+#include "clean_hydraulics/preview_cascade.hpp"
 #include "clean_hydraulics/path.hpp"
 #include "domain_snapshot_probe.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
@@ -87,6 +88,8 @@ class HydraulicLinkPreview : public RefCounted {
     GDCLASS(HydraulicLinkPreview,RefCounted)
     std::unique_ptr<sandbox::clean_hydraulics::PreviewLink> flow_;
     Ref<DomainSnapshotProbe> implicit_source_,implicit_receiver_;
+    std::unique_ptr<sandbox::clean_hydraulics::PreviewCascade> cascade_;
+    std::vector<Ref<DomainSnapshotProbe>> cascade_models_;
     static std::optional<sandbox::clean_hydraulics::PreviewCapacity> implicit_capacity(const Ref<DomainSnapshotProbe>& model){
         if(model.is_null()||!model->water_model_read())return {};
         const auto& profile=model->water_model_read()->profile();
@@ -101,6 +104,8 @@ protected:
         ClassDB::bind_method(D_METHOD("configure_source","source","material"),&HydraulicLinkPreview::configure_source);
         ClassDB::bind_method(D_METHOD("configure_implicit_source","model","material"),&HydraulicLinkPreview::configure_implicit_source);
         ClassDB::bind_method(D_METHOD("attach_implicit_receiver","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::attach_implicit_receiver);
+        ClassDB::bind_method(D_METHOD("configure_implicit_cascade","model","material"),&HydraulicLinkPreview::configure_implicit_cascade);
+        ClassDB::bind_method(D_METHOD("append_implicit_cascade","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::append_implicit_cascade);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
@@ -110,7 +115,7 @@ protected:
 public:
     bool configure(Dictionary src,Dictionary dst,Dictionary route,int64_t material,int64_t head_mm){
         using namespace sandbox::clean_hydraulics;
-        if(flow_||material<=0||src.get("revision",Variant())!=dst.get("revision",Variant())||src.get("generation",Variant())!=dst.get("generation",Variant()))return false;
+        if(flow_||cascade_||material<=0||src.get("revision",Variant())!=dst.get("revision",Variant())||src.get("generation",Variant())!=dst.get("generation",Variant()))return false;
         try{
             std::vector<CellKey> a,b;
             auto pa=hydraulic_preview_binding::read_profile(src,a);
@@ -130,7 +135,7 @@ public:
     }
     bool configure_source(Dictionary src,int64_t material){
         using namespace sandbox::clean_hydraulics;
-        if(flow_||material<=0)return false;
+        if(flow_||cascade_||material<=0)return false;
         try{
             std::vector<CellKey> cells;
             auto p=hydraulic_preview_binding::read_profile(src,cells,true);
@@ -143,7 +148,7 @@ public:
     }
     bool configure_implicit_source(const Ref<DomainSnapshotProbe>& model,int64_t material){
         using namespace sandbox::clean_hydraulics;
-        if(flow_||material<=0)return false;
+        if(flow_||cascade_||material<=0)return false;
         try{
             auto p=implicit_capacity(model);if(!p)return false;
             PreviewLink::Config c;c.material=uint64_t(material);c.source_only=true;c.source=std::move(*p);c.mouth_tiles=0;
@@ -159,20 +164,72 @@ public:
             implicit_receiver_=model;return true;
         }catch(const std::exception&){return false;}
     }
+    bool configure_implicit_cascade(const Ref<DomainSnapshotProbe>& model,int64_t material){
+        using namespace sandbox::clean_hydraulics;
+        if(flow_||cascade_||material<=0)return false;
+        try{
+            auto p=implicit_capacity(model);if(!p)return false;
+            cascade_models_.reserve(PreviewCascade::max_basins);
+            auto candidate=std::make_unique<PreviewCascade>(uint64_t(material),std::move(*p));
+            cascade_models_.push_back(model);cascade_=std::move(candidate);return true;
+        }catch(const std::exception&){return false;}
+    }
+    bool append_implicit_cascade(const Ref<DomainSnapshotProbe>& model,int64_t steps,double length,int64_t rate_ml_tick){
+        if(!cascade_||cascade_models_.empty()||model.is_null())return false;
+        try{
+            // Check against ALL previously admitted storage at the same
+            // epoch. Overlap, stale or invalid model never creates a link.
+            for(const auto& previous:cascade_models_)if(previous->water_overlaps(model))return false;
+            auto p=implicit_capacity(model);
+            if(!p||!cascade_->append(std::move(*p),steps,length,rate_ml_tick))return false;
+            cascade_models_.push_back(model);return true;
+        }catch(const std::exception&){return false;}
+    }
     int64_t input(int64_t command,int64_t volume_ml){
         using namespace sandbox::clean_hydraulics;
-        if(!flow_||command<=0)return int64_t(LedgerResult::Invalid);
+        if(command<=0)return int64_t(LedgerResult::Invalid);
+        if(cascade_){
+            try{return int64_t(cascade_->input(uint64_t(command),volume_ml));}
+            catch(const std::exception&){cascade_->freeze();return int64_t(LedgerResult::ResourceLimit);}
+        }
+        if(!flow_)return int64_t(LedgerResult::Invalid);
         try{return int64_t(flow_->input(uint64_t(command),volume_ml));}
         catch(const std::exception&){flow_->freeze();return int64_t(LedgerResult::ResourceLimit);}
     }
     bool step(){
+        if(cascade_){
+            try{return cascade_->advance();}
+            catch(const std::exception&){cascade_->freeze();return false;}
+        }
         if(!flow_)return false;
         try{return flow_->advance();}
         catch(const std::exception&){flow_->freeze();return false;}
     }
-    void freeze(){if(flow_)flow_->freeze();}
+    void freeze(){if(flow_)flow_->freeze();if(cascade_)cascade_->freeze();}
     Dictionary state()const{
         Dictionary d;d["status"]="IDLE";d["authorized"]=false;d["certified"]=false;d["transfer_authorized"]=false;
+        if(cascade_){
+            const auto s=cascade_->state();
+            d["status"]=s.frozen?"FROZEN":"EXPERIMENTAL";d["source_only"]=s.basins.size()==1;
+            d["material"]=int64_t(cascade_->material());d["tick"]=int64_t(s.tick);d["tick_ms"]=100;
+            d["source_capacity_ml"]=s.basins.front().capacity;d["source_ml"]=s.basins.front().stock;
+            d["source_height_m"]=s.basins.front().height;d["pending_ml"]=s.pending;d["transit_ml"]=s.transit;
+            d["input_ml"]=s.input;d["output_ml"]=int64_t(0);d["total_ml"]=s.total;
+            d["capacity_ml"]=s.capacity;d["remaining_ml"]=s.remaining;d["conserved"]=s.conserved;d["full"]=s.full;
+            d["basin_count"]=int64_t(s.basins.size());d["link_count"]=int64_t(cascade_->edges().size());
+            Array basins,links;
+            for(const auto& basin:s.basins){
+                Dictionary item;item["stock_ml"]=basin.stock;item["capacity_ml"]=basin.capacity;
+                item["pending_ml"]=basin.pending;item["height_m"]=basin.height;basins.push_back(item);
+            }
+            for(const auto& edge:cascade_->edges()){
+                Dictionary item;item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;
+                item["length_m"]=edge.length;item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;links.push_back(item);
+            }
+            d["basins"]=basins;d["links"]=links;
+            d["rate_model"]="DECLARED_LAB_RATE_OBSERVED_SCOUT_DELAY";d["global_bottleneck_proven"]=false;
+            return d;
+        }
         if(!flow_)return d;
         const auto s=flow_->state();const auto& c=flow_->config();
         d["status"]=s.frozen?"FROZEN":"EXPERIMENTAL";d["source_only"]=c.source_only;
@@ -191,7 +248,18 @@ public:
         return d;
     }
     Array packets()const{
-        Array out;if(!flow_)return out;
+        Array out;
+        if(cascade_){
+            const auto& edges=cascade_->edges();
+            for(std::size_t i=0;i<edges.size();++i){
+                for(const auto& packet:edges[i].packets){
+                    Dictionary item;item["link"]=int64_t(i);item["departure_tick"]=int64_t(packet.departure);
+                    item["due_tick"]=int64_t(packet.due);item["volume_ml"]=packet.ml;out.push_back(item);
+                }
+            }
+            return out;
+        }
+        if(!flow_)return out;
         for(const auto& p:flow_->packets()){
             Dictionary d;d["departure_tick"]=int64_t(p.departure);d["due_tick"]=int64_t(p.due);
             d["volume_ml"]=p.ml;out.push_back(d);
