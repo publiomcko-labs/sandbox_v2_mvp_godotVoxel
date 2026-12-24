@@ -79,12 +79,21 @@ func tick(delta_s: float) -> void:
             _nodes[mouth] = entry
         if String(entry["key"]) != key:
             entry["key"] = key
-            (entry["mi"] as MeshInstance3D).mesh = _build_mesh(poly, rate)
+            (entry["mi"] as MeshInstance3D).mesh = _build_mesh(_anchor_to_surface(poly, float(l.get("sill_y", poly[0].y))), rate)
             _rebuilds += 1
     for mouth: String in _nodes.keys():
         if not alive.has(mouth):
             (_nodes[mouth]["mi"] as MeshInstance3D).queue_free()
             _nodes.erase(mouth)
+
+# The ribbon leaves the reservoir at the exit level: the rim cell centre can sit up to half a cell above
+# the certified sill, which drew the start of the ribbon in the air beside the pool.
+func _anchor_to_surface(poly: PackedVector3Array, sill_y: float) -> PackedVector3Array:
+    if absf(poly[0].y - sill_y) > 1.0:
+        return poly
+    var out := poly.duplicate()
+    out[0] = Vector3(poly[0].x, sill_y, poly[0].z)
+    return out
 
 func _build_mesh(poly: PackedVector3Array, rate_lps: float) -> ArrayMesh:
     var width := clampf(0.18 + 0.05 * sqrt(rate_lps), 0.2, 1.4)

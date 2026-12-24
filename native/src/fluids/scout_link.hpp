@@ -413,6 +413,7 @@ struct Link {
     std::deque<Packet> queue;
     bool merge_candidate = false;
     Litres debited = 0, delivered = 0;
+    double scouted_at_s = 0;    // graph time of that scout (time-based Unresolved retry: terrain may have streamed in)
     double scouted_head_m = 0;  // head above the sill when the scout ran (Unresolved retry)
     double rate_lps = 0;        // last transfer rate (diagnostics / ribbon)
     double diag_h_m = 0, diag_sill_y = 0, diag_src_y = 0, diag_recv_y = 0;  // last transfer inputs
@@ -521,7 +522,8 @@ public:
             const auto mi = mouths_.find(l.mouth);
             if (mi == mouths_.end()) continue;
             const double h = basins_.at(mi->second.basin).head() - mi->second.sill_head_m;
-            if (h > std::max(2.0 * l.scouted_head_m, l.scouted_head_m + 0.1)) drop.push_back(id);
+            if (h > std::max(2.0 * l.scouted_head_m, l.scouted_head_m + 0.1) || (h > 0.0 && now_ - l.scouted_at_s >= 4.0))
+                drop.push_back(id);
         }
         for (const Id& id : drop) {
             mouth_link_.erase(links_.at(id).mouth);
@@ -705,8 +707,10 @@ private:
         l.state = state;
         l.path = r;
         l.transit_s = r.transit_s;
-        if (const auto mi = mouths_.find(mouth); mi != mouths_.end())
+        if (const auto mi = mouths_.find(mouth); mi != mouths_.end()) {
+            l.scouted_at_s = now_;
             l.scouted_head_m = basins_.at(mi->second.basin).head() - mi->second.sill_head_m;
+        }
         if (params_.channel_cap_enabled && std::isfinite(r.min_width_m))
             l.channel_cap_lps = 1000.0 * params_.channel_cw * r.min_width_m *
                                 std::pow(params_.channel_depth_m, 1.5);
