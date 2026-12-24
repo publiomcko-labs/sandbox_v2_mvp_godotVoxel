@@ -34,6 +34,8 @@ var _rim_cursor:=0
 var _rim_best_dist:=INF
 var _rim_best: Variant=null
 var _rim_downstream_overlap:=false
+var _surface_mode:=false
+var _surface_expansions:=0
 
 func busy() -> bool:
     return _phase not in ["IDLE","READY"]
@@ -101,6 +103,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
     _lab_candidate={}
     _rim=null
     _rim_result={}
+    _surface_mode=false
+    _surface_expansions=0
     _rim_cursor=0
     _rim_best_dist=INF
     _rim_best=null
@@ -368,7 +372,13 @@ func work(ops: int, us: int) -> int:
             return 1
         "DISCOVERY_BEGIN":
             var r: Dictionary
-            if _request.has("lab_rim_rest"):
+            if _request.has("lab_rim_rest") and OS.get_environment("HYD_LAB_VOLUME_DOM")!="1":
+                _surface_mode=true
+                r=_source.begin_surface(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling)
+                _receipt.source["discovery_capture_policy"]="SURFACE_12_5CM"
+                if r.get("status")!="PENDING":
+                    _receipt.source["rim_join_reason"]=r.get("status","UNKNOWN")
+            elif _request.has("lab_rim_rest"):
                 # The rim survey already nominated a bounded envelope. When
                 # all its bytes are live, settle connected low levels across
                 # the WHOLE envelope before climbing, without rescanning
@@ -389,6 +399,59 @@ func work(ops: int, us: int) -> int:
             if ops < 2:
                 return 0
             var discovery_ops := mini(ops,256) # Same scheduler budget in the lab and normal preview.
+            if _surface_mode:
+                var surface: Dictionary=_source.advance_surface(mini(ops,1024),mini(us,2000))
+                _receipt.source["discovery_work"]=surface
+                if int(surface.get("operations",0))>0:
+                    _deadline=Time.get_ticks_msec()+300000
+                    _stage_deadline=_deadline
+                if surface.get("status")=="READY":
+                    var profile: Dictionary=_source.surface_cells(true)
+                    if profile.get("status")!="OBSERVED_PROFILE" or profile.get("authorized",true) or profile.get("certified",true) or profile.get("ceiling_ticks")!=_ceiling:
+                        _receipt.source["rim_join_reason"]="SURFACE_PROFILE_UNAVAILABLE"
+                        _stop("INCONCLUSIVE")
+                        return 1
+                    var count:=int(profile.cells.size()/6.0)
+                    _receipt.source["capacity_ml"]=profile.capacity_ml
+                    _receipt.source["capacity_kind"]="OBSERVED_SURFACE_COLUMNS_AT_TRIAL_CEILING"
+                    _receipt.source["containment_certified"]=false
+                    _receipt.source["growth"]={"status":"SURFACE_PROFILE_READY","authorized":false,"containment_certified":false,"boundary_at_level":false,"leaves":count,"capacity_ml":profile.capacity_ml}
+                    _receipt.source["profile_diagnostic"]={"capture":"CURRENT","status":"OBSERVED_PROFILE","expected_leaves":count,"cells":count,"capacity_ml":profile.capacity_ml,"matches":true}
+                    _receipt.source["profile"]=profile
+                    _receipt["decision"]="SOURCE_PROFILE_ONLY_NO_DESTINATION"
+                    _enter("LAB_RIM_JOIN",30000)
+                elif surface.get("status")=="SEARCH_LIMIT":
+                    # The capture edge is not a mouth. Extend only the touched
+                    # side while its exact terrain bytes are available.
+                    var axis:=int(surface.get("edge_axis",-1))
+                    var direction:=int(surface.get("edge_direction",0))
+                    var lo: Vector3i=_request.allowed_lo
+                    var hi: Vector3i=_request.allowed_hi
+                    if axis not in [0,2] or direction not in [-1,1]:
+                        _stop("INVALID")
+                        return 1
+                    if direction<0:
+                        lo[axis]-=8
+                    else:
+                        hi[axis]+=8
+                    if not OBSERVER.capture_extent_allowed(lo,hi,true):
+                        _receipt.source["rim_join_reason"]="SURFACE_SNAPSHOT_SAMPLE_LIMIT"
+                        _stop("RESOURCE_LIMIT")
+                        return 1
+                    _request.allowed_lo=lo
+                    _request.allowed_hi=hi
+                    _surface_expansions+=1
+                    _receipt.source["surface_expansions"]=_surface_expansions
+                    _receipt.source["required_envelope"]={"lo":lo,"hi":hi,"samples":hi-lo+Vector3i(2,2,2),"sample_limit":OBSERVER.MAX_LAB_SNAPSHOT_SAMPLES}
+                    var next: Dictionary=_source.begin_surface(_host.geometry_query,_seed,lo,hi,_ceiling)
+                    if next.get("status")!="PENDING":
+                        _receipt.source["rim_join_reason"]="SURFACE_EXPANSION_"+str(next.get("status","UNKNOWN"))
+                        _stop(str(next.get("status","UNKNOWN")))
+                elif surface.get("status")!="PENDING":
+                    _receipt.source["discovery_failure"]=surface
+                    _receipt.source["rim_join_reason"]=surface.get("status","UNKNOWN")
+                    _stop(str(surface.get("status","UNKNOWN")))
+                return maxi(1,int(surface.get("operations",0)))
             var r: Dictionary = _source.advance(discovery_ops,mini(us,2000))
             if _request.has("lab_rim_rest"):
                 # The fixed lab has finite geometry/record bounds. Do not
@@ -479,13 +542,14 @@ func work(ops: int, us: int) -> int:
             while _rim_cursor<cells.size() and used<mini(ops,256) and Time.get_ticks_usec()-started<mini(us,1500):
                 var lo:=Vector3i(cells[_rim_cursor],cells[_rim_cursor+1],cells[_rim_cursor+2])
                 var edge:=cells[_rim_cursor+3]
-                var height:=cells[_rim_cursor+4] if stride==5 else edge
+                var height:=cells[_rim_cursor+4] if stride>=5 else edge
+                var depth:=cells[_rim_cursor+5] if stride==6 else edge
                 _rim_cursor+=stride
                 used+=1
                 var min_x:=float(lo.x)/16.0
                 var max_x:=float(lo.x+edge)/16.0
                 var min_z:=float(lo.z)/16.0
-                var max_z:=float(lo.z+edge)/16.0
+                var max_z:=float(lo.z+depth)/16.0
                 if downstream.x>=min_x and downstream.x<max_x and downstream.z>=min_z and downstream.z<max_z:
                     _rim_downstream_overlap=true
                 if lo.y+height!=_ceiling:
@@ -497,12 +561,16 @@ func work(ops: int, us: int) -> int:
                 var dist:=dx*dx+dz*dz
                 if dist<=1.0 and ax*ax+az*az<=0.75*0.75 and dist<_rim_best_dist:
                     _rim_best_dist=dist
-                    _rim_best=Vector3i(clampi(floori(crest.x*16.0),lo.x,lo.x+edge-1),lo.y+height-1,clampi(floori(crest.z*16.0),lo.z,lo.z+edge-1))
+                    _rim_best=Vector3i(clampi(floori(crest.x*16.0),lo.x,lo.x+edge-1),lo.y+height-1,clampi(floori(crest.z*16.0),lo.z,lo.z+depth-1))
             if _rim_cursor==cells.size():
                 var chain: Dictionary={}
-                if _rim_best!=null and not _rim_downstream_overlap and _rim.current() and _source.spill_capture_status()=="CURRENT":
-                    chain=_source.spill_chain(_rim_best)
-                if chain.get("status")=="CONNECTED" and not chain.get("authorized",true) and chain.get("ceiling")==_ceiling and _observation_current():
+                if _rim_best!=null and not _rim_downstream_overlap and _rim.current():
+                    if _surface_mode:
+                        if _source.surface_current(true) and _source._native.surface_contains(_rim_best,_revision,_generation):
+                            chain={"status":"CONNECTED","authorized":false,"certified":false,"ceiling":_ceiling,"kind":"SURFACE_COLUMNS_12_5CM"}
+                    elif _source.spill_capture_status()=="CURRENT":
+                        chain=_source.spill_chain(_rim_best)
+                if chain.get("status")=="CONNECTED" and not chain.get("authorized",true) and chain.get("ceiling")==_ceiling and (_source.surface_current() if _surface_mode else _observation_current()):
                     _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"revision":_revision,"generation":_generation,"activation_ticks":_ceiling,"position":crest,"downstream":downstream,"approach":approach,"inside_cell":_rim_best,"chain":chain,"grid_m":_rim_result.grid_m}
                     _receipt.source["rim_join_reason"]="SOURCE_APPROACH_AND_SEPARATE_DOWNSTREAM"
                     print("HYD_LAB RIM_JOIN PASS crest=",crest," water_ceiling=",float(_ceiling)/16.0," approach_distance_m=",sqrt(_rim_best_dist)," downstream=",downstream)
@@ -644,6 +712,8 @@ func work(ops: int, us: int) -> int:
 
 
 func lab_discovery_cells() -> Dictionary:
-    if not _request.get("lab_visual_cells",false) or not _live() or not is_instance_valid(_source) or _phase not in ["DISCOVERY","LEVEL","PROFILE"]:
+    if not _request.get("lab_visual_cells",false) or not _live() or not is_instance_valid(_source) or _phase not in ["DISCOVERY","LEVEL","PROFILE","LAB_RIM_JOIN"]:
         return {}
+    if _surface_mode:
+        return _source.surface_cells()
     return _source.preview_discovery_cells()

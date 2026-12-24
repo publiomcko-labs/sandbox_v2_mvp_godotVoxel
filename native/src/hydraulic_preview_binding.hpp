@@ -46,11 +46,20 @@ inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(co
     const PackedInt64Array samples=d["capacity_samples_ml"];
     const auto limit=source_only&&bool(d.get("fixed_lab",false))?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells;
     const int stride=d.get("cell_stride",4);
-    if((stride!=4&&stride!=5)||(stride==5&&(!source_only||!bool(d.get("fixed_lab",false))))||
+    if((stride!=4&&stride!=5&&stride!=6)||(stride>=5&&(!source_only||!bool(d.get("fixed_lab",false))))||
        coords.size()<=0||coords.size()%stride||coords.size()>int64_t(limit*stride)||
        samples.size()<=0||samples.size()>int64_t(PreviewCapacity::max_levels))return {};
     const int64_t rev=d.get("revision",-1);
     if(rev<0||int64_t(d.get("generation",0))<=0)return {};
+    if(stride==6){
+        if(!bool(d.get("surface_columns",false)))return {};
+        std::vector<int32_t> rows(coords.ptr(),coords.ptr()+coords.size());
+        auto p=preview_surface_capacity(std::move(rows),int64_t(d.get("ceiling_ticks",0)));
+        if(!p||p->floor_ticks!=int64_t(d.get("floor_ticks",0))||p->maximum()!=int64_t(d.get("capacity_ml",0))||
+           p->ml.size()!=std::size_t(samples.size()))return {};
+        for(int64_t i=0;i<samples.size();++i)if(samples[i]!=p->ml[std::size_t(i)])return {};
+        return p;
+    }
     for(int64_t i=0;i<coords.size();i+=stride){
         CellKey k;
         if(stride==5&&coords[i+3]>16){

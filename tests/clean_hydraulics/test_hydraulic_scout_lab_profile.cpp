@@ -1,4 +1,5 @@
 #include "clean_hydraulics/incremental_probe.hpp"
+#include "clean_hydraulics/surface_basin.hpp"
 #include "clean_hydraulics/preview_link.hpp"
 #include "clean_hydraulics/spill_level.hpp"
 #include <iostream>
@@ -385,6 +386,73 @@ int main(){
         CHECK(runs==std::vector<std::int32_t>({0,0,0,1,1,16}));
         append_visual_run(runs,CellKey{{0,0,1},{0,0,1},4});
         CHECK(runs.size()==12); // a gap is never bridged.
+    }
+    // Fixed 12.5 cm surface: compare integrated rows against independently
+    // sampled conservative corner floors. Negative coordinates, island and
+    // open edge are distinct controls.
+    {
+        const DependencyRoot origin{-17,-1,-17},size{35,5,35};
+        std::vector<uint8_t> data(std::size_t(size[0]*size[1]*size[2]*2));
+        auto fixture=[&](bool open,bool island){
+            for(int z=0;z<size[2];++z)for(int x=0;x<size[0];++x)for(int y=0;y<size[1];++y){
+                const bool wall=(!open&&(x==0||z==0||x==size[0]-1||z==size[2]-1))||(island&&x>=17&&x<=18&&z>=17&&z<=18);
+                const int value=(origin[1]+y)*64-(wall?128:16);
+                const auto idx=std::size_t(2*((z*size[0]+x)*size[1]+y));
+                data[idx]=uint8_t(value&255);data[idx+1]=uint8_t((value>>8)&255);
+            }
+        };
+        auto run=[&](bool open,bool island,std::size_t budget){
+            fixture(open,island);
+            SurfaceBasin basin(Sdf16Capture{origin,size,7,true,data},{-16,10,-16},16);
+            int calls=0;
+            while(std::string_view(basin.status())=="PENDING"&&++calls<2000000)basin.advance(budget,2000);
+            return basin;
+        };
+        auto b=run(false,false,256);
+        CHECK(std::string_view(b.status())=="READY"&&b.admitted()>60000);
+        auto profile=b.profile();
+        CHECK(profile&&profile->cell_stride==6&&profile->cells.size()/6<b.admitted()/8);
+        CHECK(b.reads()<std::size_t(size[0]*size[1]*size[2])&&b.tested()<80000);
+        // sum of individual conservative footprint columns equals merged rows.
+        std::int64_t volume_ticks=0,columns=0;
+        for(std::size_t i=0;i<profile->cells.size();i+=6){
+            const auto& r=profile->cells;
+            columns+=r[i+5]/2;
+            volume_ticks+=std::int64_t(r[i+3])*r[i+4]*r[i+5];
+        }
+        CHECK(columns==std::int64_t(b.admitted())&&profile->maximum()==volume_ticks*1000000/4096);
+        // Independent analytical reference: bilinear floor height of the
+        // given flat bottom and 1m-wide sloped walls, rounded upward.
+        auto height=[](int x,int z){
+            const int u=std::min(x/8,33),v=std::min(z/8,33);
+            const double a=(x-u*8)/8.0,beta=(z-v*8)/8.0;
+            auto vertex=[](int i,int j){return i==0||j==0||i==34||j==34?2.0:0.25;};
+            return (1-beta)*((1-a)*vertex(u,v)+a*vertex(u+1,v))+beta*((1-a)*vertex(u,v+1)+a*vertex(u+1,v+1));
+        };
+        std::int64_t reference=0,reference_columns=0;
+        for(int x=0;x<272;++x)for(int z=0;z<272;++z){
+            const auto h=std::max({height(x,z),height(x+1,z),height(x,z+1),height(x+1,z+1)});
+            const auto floor=int(std::ceil((h*16+0.0001)/2))*2;
+            if(floor<16){reference+=4*(16-floor);++reference_columns;}
+        }
+        CHECK(reference==volume_ticks&&reference_columns==columns);
+        CHECK(b.runs(true).size()<profile->cells.size());
+        auto again=run(false,false,1);
+        CHECK(again.profile()&&again.profile()->cells==profile->cells&&again.profile()->ml==profile->ml);
+        auto island=run(false,true,256);
+        CHECK(island.profile()&&island.profile()->maximum()<profile->maximum()&&!island.contains({8,15,8}));
+        auto open=run(true,false,256);
+        CHECK(std::string_view(open.status())=="SEARCH_LIMIT"&&!open.profile()&&open.edge_axis()>=0);
+        fixture(false,false);
+        for(int z=0;z<size[2];++z)for(int x=0;x<size[0];++x){
+            const auto idx=std::size_t(2*((z*size[0]+x)*size[1]));
+            data[idx]=16;data[idx+1]=0; // free below solid floor: unsupported
+        }
+        SurfaceBasin complex(Sdf16Capture{origin,size,7,true,data},{-16,10,-16},16);
+        CHECK(std::string_view(complex.status())=="UNSUPPORTED_VERTICAL_GEOMETRY"&&!complex.profile());
+        auto duplicate=profile->cells;duplicate.insert(duplicate.begin(),profile->cells.begin(),profile->cells.begin()+6);
+        CHECK(!preview_surface_capacity(duplicate,16));
+        std::cout<<"HYD LAB SURFACE 12.5CM CORE PASS columns="<<b.admitted()<<" rows="<<profile->cells.size()/6<<" perimeter_rows="<<b.runs(true).size()/6<<" sdf_reads="<<b.reads()<<" capacity_ml="<<profile->maximum()<<"\n";
     }
     std::cout<<"HYD LAB COMPACT MACRO CORE PASS\n";
     std::cout<<"HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\n";

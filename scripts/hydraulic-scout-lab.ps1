@@ -42,6 +42,7 @@ $allowed = @(
     'scripts/hydraulic-scout-lab.ps1',
     'tests/clean_hydraulics/test_hydraulic_scout_lab_cells.cpp',
     'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/surface_basin.hpp',
     'native/src/clean_hydraulics/spill_level.hpp',
     'native/src/hydraulic_preview_binding.hpp',
     'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
@@ -97,6 +98,7 @@ if ($ReuseContactEvidence) {
     'native/src/clean_hydraulics/mouth.hpp',
         'godot/scripts/hydraulics/hydraulic_lab_rim.gd',
         'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/surface_basin.hpp',
         'native/src/clean_hydraulics/spill_level.hpp',
         'native/src/hydraulic_preview_binding.hpp',
         'native/src/domain_snapshot_probe.cpp',
@@ -160,6 +162,7 @@ if ($ReuseContactEvidence) {
     'native/src/clean_hydraulics/mouth.hpp',
         'godot/scripts/hydraulics/hydraulic_lab_rim.gd',
         'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/surface_basin.hpp',
         'native/src/clean_hydraulics/spill_level.hpp',
         'native/src/hydraulic_preview_binding.hpp',
         'native/src/domain_snapshot_probe.cpp',
@@ -288,6 +291,7 @@ if ($ReuseProfileEvidence) {
     }
     foreach ($gate in @(
         @{ File='profile.log'; Regex='^HYD LAB ADAPTIVE FRONTIER CORE PASS\s*$' },
+        @{ File='profile.log'; Regex='^HYD LAB SURFACE 12\.5CM CORE PASS columns=\d+ rows=\d+ perimeter_rows=\d+ sdf_reads=\d+ capacity_ml=\d+\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB COMPACT MACRO CORE PASS\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' },
@@ -295,6 +299,7 @@ if ($ReuseProfileEvidence) {
         @{ File='profile.log'; Regex='^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' },
         @{ File='profile_native_verdict.txt'; Regex='^HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB VIEW FOCAL PASS\s*$' },
+        @{ File='profile_view.log'; Regex='^HYD LAB NATIVE SURFACE 12\.5CM PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB NATIVE COMPACT MACRO PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB COMPACT VIEW PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' },
@@ -326,7 +331,7 @@ if ($ReuseProfileEvidence) {
             & .\profile.exe *> profile.log
             $run = $LASTEXITCODE
             Get-Content profile.log
-            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB COMPACT MACRO CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB ADAPTIVE FRONTIER CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
+            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB SURFACE 12\.5CM CORE PASS ' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB COMPACT MACRO CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB ADAPTIVE FRONTIER CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
             Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
         } finally {
             Pop-Location
@@ -350,7 +355,7 @@ if ($ReuseProfileEvidence) {
         $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/profile_view.log" -RedirectStandardError "$out/profile_view.stderr.log" -PassThru
         if (-not $f.WaitForExit(90000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
         Get-Content "$out/profile_view.log"
-        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB COMPACT VIEW PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE COMPACT MACRO PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE WIDE CAPTURE PASS captures=3 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB LARGE VIEW PASS cells=69632\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB CHUNK CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE SURFACE 12\.5CM PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB COMPACT VIEW PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE COMPACT MACRO PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE WIDE CAPTURE PASS captures=3 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB LARGE VIEW PASS cells=69632\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB CHUNK CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
     } finally { Remove-Item Env:HYD_LAB_FOCAL,Env:HYD_LAB_NATIVE_LIVE_FOCAL -ErrorAction SilentlyContinue }
 
 # Reuse the unchanged signed-slope GDScript focal from its exact base if
@@ -389,7 +394,7 @@ try {
     $deadline = (Get-Date).AddSeconds(60)
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) {
-        Write-Host 'HYD LAB INTERACTIVE READY: explore; F9 lance da camera; WASD/EQ + mouse durante todas as fases; X raio-X; F10 cancelar/voltar. Mova a camera durante voo ou DOM; soleira automatica, busca por blocos ate terreno desconhecido; P encher/pausar, +/- dose de 100 L/s, C cubos. Esc para clicar nos botoes. Feche para salvar evidencias.'
+        Write-Host 'HYD LAB INTERACTIVE READY: explore; F9 lance da camera; WASD/EQ + mouse durante todas as fases; X raio-X; F10 cancelar/voltar. Mova a camera durante voo ou DOM; soleira automatica, DOM superficial 12.5 cm (HYD_LAB_VOLUME_DOM=1 para busca anterior); P encher/pausar, +/- dose de 100 L/s, C cubos. Esc para clicar nos botoes. Feche para salvar evidencias.'
         # One replaceable progress line, refreshed at most every five seconds.
         # The Godot window and the full redirected evidence remain untouched.
         try {

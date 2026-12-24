@@ -7,6 +7,10 @@
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
+    ClassDB::bind_method(D_METHOD("begin_surface","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_surface);
+    ClassDB::bind_method(D_METHOD("step_surface","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_surface);
+    ClassDB::bind_method(D_METHOD("surface_cells","revision","generation","profile"),&DomainSnapshotProbe::surface_cells);
+    ClassDB::bind_method(D_METHOD("surface_contains","point","revision","generation"),&DomainSnapshotProbe::surface_contains);
     ClassDB::bind_method(D_METHOD("preview_discovery_cells","revision","generation","limit"),&DomainSnapshotProbe::preview_discovery_cells);
     ClassDB::bind_method(D_METHOD("spill_preview_mouths","revision","generation","cursor","budget"),&DomainSnapshotProbe::spill_preview_mouths);
     ClassDB::bind_method(D_METHOD("spill_preview_profile","revision","generation"),&DomainSnapshotProbe::spill_preview_profile);
@@ -24,6 +28,62 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("drain_session","budget","time_us"), &DomainSnapshotProbe::drain_session);
     ClassDB::bind_method(D_METHOD("cancel_session"), &DomainSnapshotProbe::cancel_session);
     ClassDB::bind_method(D_METHOD("inspect","bytes","origin","size","available","revision","current","seed_ticks","envelope_lo","envelope_hi","ceiling_ticks","budget"), &DomainSnapshotProbe::inspect);
+}
+Dictionary DomainSnapshotProbe::begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling){
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="INVALID";out["authorized"]=false;
+    if(session_||surface_||revision<0||generation<=0||ceiling<INT32_MIN||ceiling>INT32_MAX)return out;
+    try{
+        surface_=std::make_unique<SurfaceBasin>(Sdf16Capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},uint64_t(revision),true,std::span<const uint8_t>(bytes.ptr(),std::size_t(bytes.size()))},std::array<int64_t,3>{seed.x,seed.y,seed.z},int(ceiling));
+        surface_revision_=revision;surface_generation_=generation;out["status"]=surface_->status();
+    }catch(const std::exception&){surface_.reset();}
+    return out;
+}
+Dictionary DomainSnapshotProbe::step_surface(int64_t revision,int64_t generation,int64_t budget,int64_t time_us){
+    Dictionary out;out["authorized"]=false;out["certified"]=false;out["status"]="STALE";
+    if(!surface_||revision!=surface_revision_||generation!=surface_generation_)return out;
+    if(budget<1||budget>4096||time_us<1||time_us>2000){out["status"]="INVALID";return out;}
+    try{
+        out["operations"]=int64_t(surface_->advance(std::size_t(budget),int(time_us)));
+        out["status"]=surface_->status();out["revision"]=revision;out["generation"]=generation;
+        out["admitted"]=int64_t(surface_->admitted());out["tested_columns"]=int64_t(surface_->tested());
+        out["sdf_reads"]=int64_t(surface_->reads());out["vertices_tested"]=int64_t(surface_->vertices_tested());
+        out["level_ticks"]=surface_->level();out["cell_m"]=0.125;
+        out["edge_axis"]=surface_->edge_axis();out["edge_direction"]=surface_->edge_direction();
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+Dictionary DomainSnapshotProbe::surface_cells(int64_t revision,int64_t generation,bool profile)const{
+    Dictionary out;out["authorized"]=false;out["certified"]=false;out["status"]="STALE";
+    if(!surface_||revision!=surface_revision_||generation!=surface_generation_)return out;
+    try{
+        std::vector<int32_t> rows;
+        if(profile){
+            const auto p=surface_->profile();
+            if(!p){out["status"]="INCONCLUSIVE";return out;}
+            rows=p->cells;
+            PackedInt64Array curve;for(auto v:p->ml)curve.push_back(v);
+            out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
+            out["capacity_ml"]=p->maximum();out["capacity_samples_ml"]=curve;
+            out["status"]="OBSERVED_PROFILE";out["fixed_lab"]=true;out["surface_columns"]=true;
+            const auto perimeter=surface_->runs(true);
+            PackedInt32Array render;
+            if(render.resize(int64_t(perimeter.size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+            std::copy(perimeter.begin(),perimeter.end(),render.ptrw());
+            out["render_boxes"]=render;out["render_stride"]=6;
+        }else{
+            rows=surface_->runs(true);out["status"]="OBSERVED_CELLS";
+        }
+        PackedInt32Array cells;if(cells.resize(int64_t(rows.size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+        std::copy(rows.begin(),rows.end(),cells.ptrw());
+        out["cells"]=cells;out["cell_stride"]=6;out["total"]=int64_t(rows.size()/6);
+        out["admitted_columns"]=int64_t(surface_->admitted());out["truncated"]=false;
+        out["revision"]=revision;out["generation"]=generation;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+bool DomainSnapshotProbe::surface_contains(Vector3i point,int64_t revision,int64_t generation)const{
+    return surface_&&revision==surface_revision_&&generation==surface_generation_&&surface_->contains({point.x,point.y,point.z});
 }
 Dictionary DomainSnapshotProbe::inspect(const PackedByteArray& bytes, Vector3i origin, Vector3i size, bool available, int64_t revision, int64_t current, Vector3i seed_ticks, Vector3i envelope_lo, Vector3i envelope_hi, int64_t ceiling_ticks, int64_t budget) const {
     using namespace sandbox::clean_hydraulics;
@@ -63,12 +123,12 @@ void add_telemetry(Dictionary& out, const sandbox::clean_hydraulics::Incremental
     if(p.resource_reason()[0])out["resource_reason"]=p.resource_reason();
 }
 }
-void DomainSnapshotProbe::cancel_session(){spill_level_.reset();draining_=bool(session_);}
+void DomainSnapshotProbe::cancel_session(){surface_.reset();spill_level_.reset();draining_=bool(session_);}
 Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     Dictionary out;out["authorized"]=false;out["status"]="INVALID";
     if(budget<1||budget>4096||time_us<1||time_us>2000)return out;
     const auto start=std::chrono::steady_clock::now();
-    if(session_ && !draining_)return out;
+    if(surface_||(session_ && !draining_))return out;
     if(session_ && session_.use_count()>1){out["status"]="DRAINING";out["session_live"]=true;return out;}
     if(session_){
         const bool done=session_->drain(static_cast<size_t>(budget),time_us);
@@ -83,7 +143,7 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
 Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness,bool clip_free_at_ceiling,bool compact_lab){
     using namespace sandbox::clean_hydraulics;
     Dictionary out; out["status"]="INVALID"; out["authorized"]=false;
-    if(session_){out["status"]="BUSY";return out;}
+    if(session_||surface_){out["status"]="BUSY";return out;}
     if(revision<0||(compact_lab&&!clip_free_at_ceiling)||(witness&&!adaptive)||(clip_free_at_ceiling&&(!adaptive||!witness||prove_shell)))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];

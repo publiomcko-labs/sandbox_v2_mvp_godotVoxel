@@ -18,6 +18,7 @@ static func capture_extent_allowed(lo: Vector3i,hi: Vector3i,fixed_lab: bool) ->
     return true
 
 var _fixed_lab := false
+var _surface := false
 var _native := DomainSnapshotProbe.new()
 var _geometry: RefCounted
 var _origin: Vector3i
@@ -40,6 +41,7 @@ func cancel() -> void:
     _growth.clear()
     _adaptive = false
     _fixed_lab = false
+    _surface = false
     _retain_spill_level = false
     _spill_level_ready = false
     _geometry = null
@@ -106,6 +108,50 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
     if result.get("status") != "PENDING":
         cancel()
     return result
+
+# Experimental 12.5 cm horizontal surface producer: no DOM publication.
+func begin_surface(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int) -> Dictionary:
+    cancel()
+    if not _clean and drain().get("status")!="IDLE":
+        return {"status":"BUSY","authorized":false}
+    if OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1" or not is_instance_valid(geometry) or not capture_extent_allowed(lo,hi,true):
+        return _fail("INVALID")
+    _geometry=geometry
+    _origin=lo
+    _size=hi-lo+Vector3i(2,2,2)
+    _revision=geometry.revision
+    var field: Dictionary=geometry.capture_field(_origin,_size)
+    _generation=int(field.get("generation",0))
+    _bytes=field.get("bytes",PackedByteArray())
+    if not field.get("available",false) or field.get("revision")!=_revision or field.get("origin")!=_origin or field.get("size")!=_size or _generation<=0:
+        return _fail("UNKNOWN")
+    _clean=false
+    _surface=true
+    var result: Dictionary=_native.begin_surface(_bytes,_origin,_size,_revision,_generation,seed,ceiling)
+    if result.get("status")!="PENDING":
+        cancel()
+    return result
+
+func surface_current(exact: bool=false) -> bool:
+    if not _surface or not is_instance_valid(_geometry) or _geometry.revision!=_revision or not _geometry._generation_matches(_generation):
+        return false
+    if not exact:
+        return true
+    var fresh: Dictionary=_geometry.capture_field(_origin,_size)
+    return surface_current() and fresh.get("available",false) and fresh.get("revision")==_revision and fresh.get("generation")==_generation and fresh.get("origin")==_origin and fresh.get("size")==_size and fresh.get("bytes")==_bytes
+
+func advance_surface(budget: int,time_us: int) -> Dictionary:
+    if not surface_current():
+        return _fail("STALE")
+    var r: Dictionary=_native.step_surface(_revision,_generation,budget,time_us)
+    if not surface_current():
+        return _fail("STALE")
+    return r
+
+func surface_cells(profile: bool=false) -> Dictionary:
+    if not surface_current(profile):
+        return {"status":"STALE","authorized":false}
+    return _native.surface_cells(_revision,_generation,profile)
 
 func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3WorldSession = null) -> Dictionary:
     if not is_instance_valid(_geometry):

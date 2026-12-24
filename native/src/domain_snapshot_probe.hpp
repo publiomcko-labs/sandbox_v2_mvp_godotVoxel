@@ -2,6 +2,7 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include "clean_hydraulics/spill_level.hpp"
 #include <memory>
+#include "clean_hydraulics/surface_basin.hpp"
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
@@ -11,6 +12,8 @@ class DomainSnapshotProbe : public RefCounted {
     std::shared_ptr<sandbox::clean_hydraulics::IncrementalProbe> session_;
     std::shared_ptr<sandbox::clean_hydraulics::SpillLevel> spill_level_;
     sandbox::clean_hydraulics::TickPoint spill_seed_{};
+    std::unique_ptr<sandbox::clean_hydraulics::SurfaceBasin> surface_;
+    int64_t surface_revision_=-1,surface_generation_=0;
     bool draining_ = false;
     bool adaptive_ = false;
 protected:
@@ -20,6 +23,10 @@ public:
     std::shared_ptr<const sandbox::clean_hydraulics::SpillLevel> spill_level_snapshot() const { return !draining_ ? spill_level_ : nullptr; }
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> spill_probe_snapshot() const { return spill_level_&&!draining_ ? session_ : nullptr; }
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
+    Dictionary begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling);
+    Dictionary step_surface(int64_t revision,int64_t generation,int64_t budget,int64_t time_us);
+    Dictionary surface_cells(int64_t revision,int64_t generation,bool profile)const;
+    bool surface_contains(Vector3i point,int64_t revision,int64_t generation)const;
     Dictionary preview_discovery_cells(int64_t revision,int64_t generation,int64_t limit) const;
     Dictionary spill_preview_mouths(int64_t revision,int64_t generation,int64_t cursor,int64_t budget) const;
     Dictionary spill_preview_profile(int64_t revision,int64_t generation) const;

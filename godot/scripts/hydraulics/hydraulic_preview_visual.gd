@@ -54,14 +54,20 @@ func _profile_valid(p: Dictionary, owner: Dictionary, source_only: bool = false)
     var floor_tick: int = p.get("floor_ticks",0)
     var ceiling_tick: int = p.get("ceiling_ticks",0)
     var stride:=int(p.get("cell_stride",4))
-    if stride!=4 and (stride!=5 or not source_only or not p.get("fixed_lab",false)):
+    if stride!=4 and (stride not in [5,6] or not source_only or not p.get("fixed_lab",false)):
+        return false
+    if stride==6 and not p.get("surface_columns",false):
         return false
     var limit:=MAX_LAB_CELLS if source_only and p.get("fixed_lab",false) else MAX_CELLS
     if p.get("status") != "OBSERVED_PROFILE" or p.get("authorized",true) or p.get("certified",true) or p.get("capacity_ml",0) <= 0 or p.get("capacity_ml") != owner.get("capacity_ml") or floor_tick >= ceiling_tick or c.is_empty() or c.size()%stride != 0 or c.size() > limit*stride:
         return false
     for i in range(0,c.size(),stride):
         var e: int = c[i+3]
-        var h: int = c[i+4] if stride==5 else e
+        var h: int = c[i+4] if stride>=5 else e
+        if stride==6:
+            if e!=2 or c[i+5]<=0 or c[i+5]%2!=0 or h<=0 or c[i+1]<floor_tick or c[i+1]+h!=ceiling_tick:
+                return false
+            continue
         if e not in ([1,2,4,8,16,32,64,128] if stride==5 else [1,2,4,8,16]) or h<=0 or h>e or c[i+1] < floor_tick or c[i+1]+h > ceiling_tick:
             return false
     return true

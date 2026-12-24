@@ -49,6 +49,34 @@ struct PreviewCapacity {
         return (double(floor_ticks)+double(i-1)+fraction)/16.0;
     }
 };
+// Read-only fixed 12.5 cm surface-column rows; sorted and disjoint in XZ.
+inline std::optional<PreviewCapacity> preview_surface_capacity(std::vector<std::int32_t> rows,std::int64_t ceiling){
+    if(rows.empty()||rows.size()%6||rows.size()/6>PreviewCapacity::max_lab_cells||ceiling<INT32_MIN||ceiling>INT32_MAX)return {};
+    PreviewCapacity p;p.cell_stride=6;p.ceiling_ticks=ceiling;p.floor_ticks=ceiling;
+    std::int64_t prev_x=INT64_MIN,prev_end=INT64_MIN;
+    for(std::size_t i=0;i<rows.size();i+=6){
+        const std::int64_t x=rows[i],y=rows[i+1],z=rows[i+2],w=rows[i+3],h=rows[i+4],d=rows[i+5];
+        if(w!=2||x%2||z%2||y%2||h<=0||d<=0||d%2||y+h!=ceiling||
+           x<prev_x||(x==prev_x&&z<prev_end)||z+d>INT32_MAX)return {};
+        prev_x=x;prev_end=z+d;p.floor_ticks=std::min(p.floor_ticks,y);
+    }
+    if(ceiling-p.floor_ticks<=0||ceiling-p.floor_ticks>=std::int64_t(PreviewCapacity::max_levels))return {};
+    std::array<std::int64_t,PreviewCapacity::max_levels> events{};
+    std::int64_t total_area=0;
+    for(std::size_t i=0;i<rows.size();i+=6){
+        const std::int64_t area=std::int64_t(rows[i+3])*rows[i+5];
+        total_area+=area;if(total_area>4194304)return {};
+        events[std::size_t(rows[i+1]-p.floor_ticks)]+=area;
+    }
+    std::int64_t area=0,ticks=0;
+    for(auto h=p.floor_ticks;h<=ceiling;++h){
+        p.ml.push_back(ticks*1000000/4096);
+        area+=events[std::size_t(h-p.floor_ticks)];ticks+=area;
+    }
+    p.cells=std::move(rows);
+    if(!p.valid())return {};
+    return p;
+}
 inline std::optional<PreviewCapacity> preview_capacity(const std::vector<CellKey>& cells,
         std::int64_t ceiling,std::uint64_t revision,std::size_t cell_limit=PreviewCapacity::max_cells,bool compact=false){
     if(!cell_limit||cell_limit>PreviewCapacity::max_lab_cells||cells.empty()||cells.size()>cell_limit||ceiling>INT32_MAX||ceiling<INT32_MIN)return {};
