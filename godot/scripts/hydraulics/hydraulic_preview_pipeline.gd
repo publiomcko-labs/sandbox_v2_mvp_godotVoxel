@@ -287,7 +287,7 @@ func work(ops: int, us: int) -> int:
         "DISCOVERY":
             if ops < 2:
                 return 0
-            var discovery_ops := mini(ops,32 if _request.get("lab_visual_cells",false) else 256)
+            var discovery_ops := mini(ops,256) # Same scheduler budget in the lab and normal preview.
             var r: Dictionary = _source.advance(discovery_ops,mini(us,2000))
             if _accept_growth(r):
                 _receipt.source["growth"] = r

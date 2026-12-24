@@ -469,6 +469,9 @@ func _on_frame() -> void:
                     var live: Dictionary=runtime._hydraulic_preview.lab_discovery_cells()
                     if live.get("status")=="OBSERVED_CELLS" and not live.get("authorized",true) and not live.get("certified",true) and live.get("revision")==_launch_revision and live.get("generation")==_launch_generation:
                         var cells: PackedInt32Array=live.cells
+                        if live.get("truncated",true) or cells.size()!=int(live.get("total",-1))*4:
+                            _inconclusive("DOM: visualizacao incompleta")
+                            return
                         if not cells.is_empty() and cells!=_last_cells and _draw_cells(cells):
                             _last_cells=cells
                             _cell_snapshots+=1
@@ -555,5 +558,52 @@ func _focal() -> void:
     var surface: ArrayMesh=visual._plane(large,33.0/16.0)
     ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
+    if OS.get_environment("HYD_LAB_NATIVE_LIVE_FOCAL")=="1":
+        var native_ok:=_native_live_focal()
+        ok=ok and native_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
+
+func _native_live_focal() -> bool:
+    if not ClassDB.class_exists("DomainSnapshotProbe"):
+        return false
+    var native: RefCounted=ClassDB.instantiate("DomainSnapshotProbe") as RefCounted
+    if not is_instance_valid(native):
+        return false
+    # Same exact mixed SDF layer as the Core profile test; 20 roots, 5120 leaves.
+    var bytes:=PackedByteArray()
+    for i in range(30):
+        bytes.append_array(PackedByteArray([216,255,216,0]))
+    var hi:=Vector3i(4,0,3)
+    var start: Dictionary=native.call("begin_session",bytes,Vector3i.ZERO,Vector3i(6,2,5),7,Vector3i(8,3,8),hi,4,false,true,true)
+    var ok: bool=start.get("status")=="PENDING"
+    var growth: Dictionary={}
+    var previous:=0
+    var changes:=0
+    var above_old_during_growth:=false
+    var live: Dictionary={}
+    for i in range(3000):
+        growth=native.call("step_adaptive",Vector3i.ZERO,hi,7,true,256,2000)
+        live=native.call("preview_discovery_cells",7,1,65536)
+        var cells: PackedInt32Array=live.get("cells",PackedInt32Array())
+        var total:=int(live.get("total",-1))
+        ok=ok and live.get("status")=="OBSERVED_CELLS" and not live.get("authorized",true) and not live.get("certified",true) and not live.get("truncated",true) and cells.size()==total*4 and total>=previous and int(growth.get("operations",257))<=256
+        changes+=int(total>previous)
+        previous=total
+        if growth.get("status")!="PENDING":
+            break
+        above_old_during_growth=above_old_during_growth or total>4096
+    var short: Dictionary=native.call("preview_discovery_cells",7,1,4096)
+    var oversized: Dictionary=native.call("preview_discovery_cells",7,1,65537)
+    var stale: Dictionary=native.call("preview_discovery_cells",8,1,65536)
+    ok=ok and growth.get("status") in ["SEARCH_LIMIT","NO_FRONTIER"] and growth.get("capacity_ml")==1250000 and growth.get("leaves")==5120 and previous==5120 and changes>=2 and above_old_during_growth and short.get("truncated",false) and short.get("cells",PackedInt32Array()).size()==4096*4 and oversized.get("status")=="UNAVAILABLE" and stale.get("status")=="UNAVAILABLE"
+    native.call("cancel_session")
+    var drained:=false
+    for i in range(3000):
+        var drain: Dictionary=native.call("drain_session",4096,2000)
+        if drain.get("status")=="IDLE":
+            drained=true
+            break
+    ok=ok and drained
+    print("HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256" if ok else "HYD LAB NATIVE LIVE FULL FAIL: "+str({"growth":growth,"total":previous,"changes":changes,"during_growth":above_old_during_growth,"drained":drained}))
+    return ok

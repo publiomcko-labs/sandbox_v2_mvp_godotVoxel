@@ -1,4 +1,6 @@
 extends RefCounted
+# Match the complete bounded DOM discovery, not the former live sample.
+const MAX_DOM_VISUAL_CELLS := 65536
 var _native := DomainSnapshotProbe.new()
 var _geometry: RefCounted
 var _origin: Vector3i
@@ -281,4 +283,4 @@ func preview_discovery_cells() -> Dictionary:
     var fresh: Dictionary = _geometry.capture_field(_origin,_size)
     if not fresh.get("available",false) or fresh.get("revision",-1) != _revision or fresh.get("generation",0) != _generation or fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
         return {}
-    return _native.preview_discovery_cells(_revision,_generation,4096)
+    return _native.preview_discovery_cells(_revision,_generation,MAX_DOM_VISUAL_CELLS)

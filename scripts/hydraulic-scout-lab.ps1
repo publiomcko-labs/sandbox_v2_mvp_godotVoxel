@@ -84,6 +84,7 @@ if ($ReuseContactEvidence) {
         'native/src/clean_hydraulics/incremental_probe.hpp',
         'native/src/clean_hydraulics/preview_capacity.hpp',
         'native/src/domain_snapshot_probe.cpp',
+        'godot/scripts/hydraulics/domain_incremental_observer.gd',
         'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
         'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
         'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
@@ -136,6 +137,7 @@ if ($ReuseContactEvidence) {
         'native/src/clean_hydraulics/incremental_probe.hpp',
         'native/src/clean_hydraulics/preview_capacity.hpp',
         'native/src/domain_snapshot_probe.cpp',
+        'godot/scripts/hydraulics/domain_incremental_observer.gd',
         'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
         'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
         'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
@@ -251,7 +253,8 @@ if ($ReuseProfileEvidence) {
     foreach ($gate in @(
         @{ File='profile.log'; Regex='^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' },
         @{ File='profile_native_verdict.txt'; Regex='^HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS\s*$' },
-        @{ File='profile_view.log'; Regex='^HYD LAB VIEW FOCAL PASS\s*$' }
+        @{ File='profile_view.log'; Regex='^HYD LAB VIEW FOCAL PASS\s*$' },
+        @{ File='profile_view.log'; Regex='^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' }
     )) {
         if (-not (Select-String -LiteralPath (Join-Path $profilePrior $gate.File) -Pattern $gate.Regex -Quiet)) { throw "Missing profile gate $($gate.File)" }
     }
@@ -260,19 +263,46 @@ if ($ReuseProfileEvidence) {
     Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
     'HYD LAB PROFILE CORE NATIVE VIEW REUSED PASS' | Tee-Object -FilePath "$out/profile_reuse_verdict.txt"
 } else {
-    Push-Location $out
-    try {
-        $ErrorActionPreference = 'Continue'
-        & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_scout_lab_profile.cpp" "/Fe:profile.exe" *> profile.build.log
-        if ($LASTEXITCODE -ne 0) { Get-Content profile.build.log -Tail 80; throw 'HYD LAB PROFILE CORE compile failed' }
-        & .\profile.exe *> profile.log
-        $run = $LASTEXITCODE
-        Get-Content profile.log
-        if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
-        Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
-    } finally {
-        Pop-Location
-        $ErrorActionPreference = 'Stop'
+    # Core geometry/capacity sources are unchanged by the live binding change.
+    # Reuse the exact original owner's Core binary and log where available.
+    $profileCoreBase = '583678358b231be2de702f267b211c1ce2a8b92c'
+    $profileCorePrior = $null
+    git diff --quiet $profileCoreBase HEAD -- native/src/clean_hydraulics tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp
+    if ($LASTEXITCODE -eq 0) {
+        foreach ($candidate in @(Get-ChildItem -LiteralPath "$root/worlds/scout_certifications" -Directory -Filter 'hydraulic_scout_lab_*' | Sort-Object Name -Descending)) {
+            $complete = $true
+            foreach ($file in @('source.txt','profile.exe','profile.exe.sha256.txt','profile.log')) {
+                if (-not (Test-Path -LiteralPath (Join-Path $candidate.FullName $file))) { $complete = $false; break }
+            }
+            if (-not $complete) { continue }
+            if ((Get-Content -LiteralPath (Join-Path $candidate.FullName 'source.txt') -First 1).Trim() -ne $profileCoreBase) { continue }
+            if (-not (Select-String -LiteralPath (Join-Path $candidate.FullName 'profile.log') -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet)) { continue }
+            if ((Get-FileHash -LiteralPath (Join-Path $candidate.FullName 'profile.exe') -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $candidate.FullName 'profile.exe.sha256.txt'))) { continue }
+            $profileCorePrior = $candidate.FullName
+            break
+        }
+    }
+    if ($profileCorePrior) {
+        foreach ($file in @('profile.exe','profile.exe.sha256.txt','profile.log')) {
+            Copy-Item -LiteralPath (Join-Path $profileCorePrior $file) -Destination (Join-Path $out $file)
+        }
+        $profileCorePrior | Set-Content "$out/reuse_profile_core.txt"
+        'HYD LAB PROFILE CORE REUSED PASS (original owner receipt)' | Tee-Object -FilePath "$out/profile_core_reuse_verdict.txt"
+    } else {
+        Push-Location $out
+        try {
+            $ErrorActionPreference = 'Continue'
+            & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_scout_lab_profile.cpp" "/Fe:profile.exe" *> profile.build.log
+            if ($LASTEXITCODE -ne 0) { Get-Content profile.build.log -Tail 80; throw 'HYD LAB PROFILE CORE compile failed' }
+            & .\profile.exe *> profile.log
+            $run = $LASTEXITCODE
+            Get-Content profile.log
+            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
+            Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
+        } finally {
+            Pop-Location
+            $ErrorActionPreference = 'Stop'
+        }
     }
     if ($ReuseContactEvidence -or $ReuseLabEvidence) {
         $ErrorActionPreference = 'Continue'
@@ -284,12 +314,13 @@ if ($ReuseProfileEvidence) {
     Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
     'HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/profile_native_verdict.txt"
     $env:HYD_LAB_FOCAL = '1'
+    $env:HYD_LAB_NATIVE_LIVE_FOCAL = '1'
     try {
         $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/profile_view.log" -RedirectStandardError "$out/profile_view.stderr.log" -PassThru
         if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
         Get-Content "$out/profile_view.log"
-        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
-    } finally { Remove-Item Env:HYD_LAB_FOCAL -ErrorAction SilentlyContinue }
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
+    } finally { Remove-Item Env:HYD_LAB_FOCAL,Env:HYD_LAB_NATIVE_LIVE_FOCAL -ErrorAction SilentlyContinue }
 }
 
 # Reuse the unchanged signed-slope GDScript focal from its exact base if

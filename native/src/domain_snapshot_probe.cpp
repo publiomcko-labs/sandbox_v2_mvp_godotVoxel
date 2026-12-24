@@ -172,7 +172,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
 Dictionary DomainSnapshotProbe::preview_discovery_cells(int64_t revision,int64_t generation,int64_t limit)const{
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="UNAVAILABLE";out["authorized"]=false;out["certified"]=false;
-    if(!session_||draining_||!adaptive_||revision<0||generation<=0||limit<1||limit>4096)return out;
+    if(!session_||draining_||!adaptive_||revision<0||generation<=0||limit<1||limit>int64_t(PreviewCapacity::max_cells))return out;
     const auto* d=session_->preview_discovery(uint64_t(revision),true);
     if(!d)return out;
     PackedInt32Array cells;
