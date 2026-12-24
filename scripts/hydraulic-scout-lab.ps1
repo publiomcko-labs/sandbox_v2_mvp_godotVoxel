@@ -261,7 +261,7 @@ if ($ReuseProfileEvidence) {
     $profilePrior = (Resolve-Path -LiteralPath $ReuseProfileEvidence).Path
     $profileSource = (Get-Content -LiteralPath (Join-Path $profilePrior 'source.txt') -First 1).Trim()
     if ($profileSource -ne $head) {
-        if ($profileSource -ne '48db0ea7d984c84aac33a8c6e6d5ac7b4ad1e9e2') { throw 'Unknown profile receipt source' }
+        if ($profileSource -notin @('48db0ea7d984c84aac33a8c6e6d5ac7b4ad1e9e2','6c26bf6637d6d5308a1cc8d1b4ea57b4451fb766')) { throw 'Unknown profile receipt source' }
         git merge-base --is-ancestor $profileSource HEAD
         if ($LASTEXITCODE -ne 0) { throw 'Profile receipt is not ancestral' }
         git diff --quiet $profileSource HEAD -- native tests/clean_hydraulics
@@ -397,17 +397,106 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) {
         Write-Host 'HYD LAB INTERACTIVE READY: explore; F9 lance da camera; WASD/EQ + mouse durante todas as fases; X raio-X; F10 cancelar/voltar. Mova a camera durante voo ou DOM; soleira automatica, busca por blocos ate terreno desconhecido; P encher/pausar, +/- dose de 100 L/s, C cubos. Esc para clicar nos botoes. Feche para salvar evidencias.'
-        $p.WaitForExit()
-        $run = $p.ExitCode
+        # One replaceable progress line, refreshed at most every five seconds.
+        # The Godot window and the full redirected evidence remain untouched.
+        try {
+            while (-not $p.WaitForExit(5000)) {
+                try {
+                    $latest = Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue |
+                        Where-Object { $_ -match '^HYD_LAB (DOM_CELLS|DOM_PHASE|LAUNCH PASS|REST_CANDIDATE|INCONCLUSIVE)\b' } |
+                        Select-Object -Last 1
+                    if ($latest) {
+                        Write-Progress -Id 81 -Activity 'Hydraulic Scout Lab' -Status $latest -ErrorAction SilentlyContinue
+                    }
+                } catch {
+                    # Display-only: never interrupt the interactive process.
+                }
+            }
+            $run = $p.ExitCode
+        } finally { Write-Progress -Id 81 -Activity 'Hydraulic Scout Lab' -Completed -ErrorAction SilentlyContinue }
     } elseif ($p.HasExited) { $run = $p.ExitCode }
     else { $p.Kill(); $p.WaitForExit() }
 } finally { Remove-Item Env:HYD_PROCEDURAL_WORLD_SEED -ErrorAction SilentlyContinue }
-Get-Content $log | Where-Object { $_ -match 'HYD_LAB|CLOSE|SAVE|A1_TERRAIN_READY' }
+
+# Console output is only an index into the complete owner receipt. The
+# acceptance gates below still read runtime.log and runtime.stderr.log.
+function Get-HydLabSummary([string]$Path) {
+    $reports = [ordered]@{}
+    $current = ''
+    foreach ($line in [IO.File]::ReadLines($Path)) {
+        if ($line -match '^HYD_LAB LAUNCH PASS scenario=(\d+)\b') { $current = $Matches[1] }
+        if ($line -match '^HYD_LAB .*?\bscenario=(\d+)\b') {
+            $scenario = $Matches[1]
+        } elseif ($line -match '^HYD_LAB (RIM_NOMINATED|RIM_JOIN|SURFACE_DESCENT_NOMINATION)\b') {
+            $scenario = $current
+        } else {
+            if ($line -match '^(HYD_LAB WORLD_NORMAL PASS|V3_RUNTIME_CLEAN_CLOSE_PASS|A4_SAVE_PASS)\b') { $line }
+            continue
+        }
+        if (-not $scenario) { continue }
+        if (-not $reports.Contains($scenario)) { $reports[$scenario] = [ordered]@{} }
+        $report = $reports[$scenario]
+        if ($line -match '^HYD_LAB (LAUNCH|REST_CANDIDATE|DISSIPATION|DOM_PROGRESS|DOM_PROFILE_DIAGNOSTIC|DOM_FINAL|FILL_READY|INCONCLUSIVE|SCENARIO|SURFACE_SCENARIO)\b') {
+            $report[$Matches[1]] = $line
+        } elseif ($line -match '^HYD_LAB SCOUT_(RESULT|FAILURE) scenario=\d+ status=(\S+) steps=(\S+)') {
+            $kind = $Matches[1]; $status = $Matches[2]; $steps = $Matches[3]
+            $compact = "HYD_LAB SCOUT_$kind scenario=$scenario status=$status steps=$steps"
+            $index = $line.LastIndexOf(' failure=')
+            if ($index -ge 0) {
+                $failure = $line.Substring($index)
+                foreach ($key in @('stage','status','step','attempts','physical')) {
+                    $m = [regex]::Match($failure, '"' + $key + '":\s*("[^"]*"|-?\d+)')
+                    if ($m.Success) { $compact += " $key=$($m.Groups[1].Value)" }
+                }
+            }
+            foreach ($key in @('chunks','proof_status','blocked','last')) {
+                $m = [regex]::Match($line, '\b' + $key + '=(\([^)]*\)|\S+)')
+                if ($m.Success) { $compact += " $key=$($m.Groups[1].Value)" }
+            }
+            # Prefer the explicit failure line; never print the giant replay proof.
+            if ($kind -eq 'FAILURE' -or -not $report.Contains('SCOUT')) { $report['SCOUT'] = $compact }
+        } elseif ($line -match '^HYD_LAB DOM_CELLS\b') {
+            # Last actual rendered snapshot, not thousands of intermediate counts.
+            $report['DOM_CELLS'] = $line
+        } elseif ($line -match '^HYD_LAB (RIM_NOMINATED|RIM_JOIN|SURFACE_DESCENT_NOMINATION)\b') {
+            $report[$Matches[1]] = $line
+        } elseif ($line -match '^HYD_LAB RIM_DIAGNOSTIC\b') {
+            $compact = "HYD_LAB RIM_DIAGNOSTIC scenario=$scenario"
+            foreach ($key in @('reason','radius','crest','ceiling_ticks','resource_reason','seen_count','seen_limit','admitted_count','pending_count','resolved_count','outside_count','peak_bytes','sdf_reads')) {
+                $m = [regex]::Match($line, '"' + $key + '":\s*("[^"]*"|\([^)]*\)|-?\d+)')
+                if ($m.Success) { $compact += " $key=$($m.Groups[1].Value)" }
+            }
+            $report['RIM_DIAGNOSTIC'] = $compact
+        } elseif ($line -match '^HYD_LAB (MOUTHS_OBSERVED|MOUTH_REACHED|MOUTH_PAUSE|SURFACE_MOUTH_PAUSE|FILL_RETIRED|FILL_LIMIT_NO_MOUTH)\b') {
+            $key = $Matches[1]
+            $compact = "HYD_LAB $key scenario=$scenario"
+            if ($line -match '^(?:HYD_LAB \S+) (PASS|INCONCLUSIVE)\b') { $compact += " result=$($Matches[1])" }
+            if ($line -match '\blimit_ml=(\d+)') { $compact += " limit_ml=$($Matches[1])" }
+            foreach ($field in @('position','activation_ticks','source_ml','source_capacity_ml','total_ml','transit_ml','conserved')) {
+                $m = [regex]::Match($line, '"' + $field + '":\s*("[^"]*"|\([^)]*\)|-?\d+|true|false)')
+                if ($m.Success) { $compact += " $field=$($m.Groups[1].Value)" }
+            }
+            $report[$key] = $compact
+        }
+    }
+    foreach ($scenario in $reports.Keys) {
+        "----- HYD LAB SCENARIO $scenario -----"
+        foreach ($value in $reports[$scenario].Values) {
+            # Safeguard unexpected verbose dictionaries; the original stays on disk.
+            if ($value.Length -gt 600) { $value.Substring(0,600) + ' ... [runtime.log]' } else { $value }
+        }
+    }
+}
+
+$summary = Join-Path $out 'runtime_summary.log'
+Get-HydLabSummary -Path $log | Tee-Object -FilePath $summary
+Write-Host "SUMMARY=$summary"
+Write-Host "FULL_LOG=$log"
+Write-Host "STDERR=$err"
 $ok = $run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^A1_TERRAIN_READY seed=' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet) -and (Select-String -LiteralPath $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
 $pass = Select-String -LiteralPath $log -Pattern '^HYD_LAB SCENARIO PASS scenario=\d+ camera=true motion=true dynamics=true rest=true live_cells=true profile=true no_authority=true\s*$' -Quiet
 $verdict = if (-not $ok) { "HYD LAB CANDIDATE FAIL exit=$run" } elseif ($pass) { 'HYD LAB STAGE 1 NORMAL WORLD SCOUT AND DOM VISUAL REAL PASS (provisional only)' } else { 'HYD LAB STAGE 1 INCONCLUSIVE (no complete visual scenario; inspect runtime.log)' }
 $verdict | Tee-Object -FilePath "$out/verdict.txt"
-Select-String -LiteralPath $log -Pattern '^HYD_LAB SCOUT_FAILURE ' | ForEach-Object { $_.Line }
 $mouthPass = Select-String -LiteralPath $log -Pattern '^HYD_LAB MOUTH_PAUSE PASS scenario=\d+ tile=\{ "status": "OBSERVED_LOCAL_RIM"' -Quiet
 $stage2 = if (-not $ok) { "HYD LAB STAGE 2 CANDIDATE FAIL exit=$run" } elseif ($pass -and $mouthPass) { 'HYD LAB STAGE 2 NORMAL WORLD FILL AND MOUTH PAUSE REAL PASS (provisional only)' } else { 'HYD LAB STAGE 2 INCONCLUSIVE (no complete observed local rim pause; inspect runtime.log)' }
 $stage2 | Tee-Object -FilePath "$out/stage2_verdict.txt"
@@ -417,5 +506,5 @@ $surfaceVerdict = if ($ok -and $surfacePass -and $surfacePause) { 'HYD LAB SURFA
 $surfaceVerdict | Tee-Object -FilePath "$out/surface_verdict.txt"
 
 'DOM8C FULL ROUTE GEOMETRY INCONCLUSIVE (prior R5 closure still blocked; not requalified)' | Tee-Object -FilePath "$out/geometry_verdict.txt"
-if (-not $ok) { Get-Content $err; exit 1 }
+if (-not $ok) { Get-Content -LiteralPath $err -Tail 30; exit 1 }
 if (-not $pass -or -not $mouthPass) { exit 2 }
