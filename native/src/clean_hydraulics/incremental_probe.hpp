@@ -33,6 +33,21 @@ class IncrementalProbe {
     std::int64_t ticks_=0;
     std::uint64_t observation_version_=1;
 public:
+    // Fixed-height visual observations may be long and shallow rather than
+    // cubic. Bound actual sample storage, not the horizontal distance.
+    // All authoritative / historical probe paths retain their 32-axis cap.
+    static constexpr std::int64_t max_lab_snapshot_samples=262144;
+    static bool snapshot_shape_allowed(std::array<std::int64_t,3> size,bool fixed_lab){
+        std::int64_t count=1;
+        for(auto n:size){
+            if(n<2||(!fixed_lab&&n>32)||n>max_lab_snapshot_samples/count)return false;
+            count*=n;
+        }
+        return true;
+    }
+    static bool envelope_shape_allowed(Envelope e,bool fixed_lab){
+        return snapshot_shape_allowed({std::int64_t(e.hi[0])-e.lo[0]+2,std::int64_t(e.hi[1])-e.lo[1]+2,std::int64_t(e.hi[2])-e.lo[2]+2},fixed_lab);
+    }
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
     IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,clip_free_at_ceiling?32768:4096,&allocation_),discovery_(seed,e,c.revision,clip_free_at_ceiling?DemandDiscovery::max_records:65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
@@ -58,9 +73,10 @@ public:
     enum class CaptureGrowth { Pending, Ready, Rejected, Changed, Stale };
     bool begin_capture_growth(const Sdf16Capture& next){
         if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||!next.available||next.revision!=capture_.revision)return false;
+        if(!snapshot_shape_allowed({next.size[0],next.size[1],next.size[2]},clip_free_at_ceiling_))return false;
         std::int64_t count=1;bool larger=false;
         for(int i=0;i<3;++i){
-            if(next.size[i]<2||next.size[i]>32||next.origin[i]>capture_.origin[i]||std::int64_t(next.origin[i])+next.size[i]<std::int64_t(capture_.origin[i])+capture_.size[i])return false;
+            if(next.origin[i]>capture_.origin[i]||std::int64_t(next.origin[i])+next.size[i]<std::int64_t(capture_.origin[i])+capture_.size[i])return false;
             larger=larger||next.size[i]>capture_.size[i];count*=next.size[i];
         }
         if(!larger||next.bytes.size()!=static_cast<std::size_t>(count*2))return false;
@@ -87,7 +103,8 @@ public:
         growth_capture_={};growth_bytes_.clear();growth_pending_=false;return CaptureGrowth::Ready;
     }
     bool fits_capture(Envelope e)const{
-        for(int i=0;i<3;++i)if(e.lo[i]>e.hi[i]||e.lo[i]<capture_.origin[i]||std::int64_t(e.hi[i])>=std::int64_t(capture_.origin[i])+capture_.size[i]-1||std::int64_t(e.hi[i])-e.lo[i]>30)return false;
+        if(!envelope_shape_allowed(e,clip_free_at_ceiling_))return false;
+        for(int i=0;i<3;++i)if(e.lo[i]>e.hi[i]||e.lo[i]<capture_.origin[i]||std::int64_t(e.hi[i])>=std::int64_t(capture_.origin[i])+capture_.size[i]-1)return false;
         return true;
     }
     bool expand_envelope(Envelope next,std::uint64_t revision,bool available){
@@ -102,7 +119,8 @@ public:
     // authorized search volume. Caller obtains bytes from the GEO owner.
     std::optional<Envelope> capture_request(Envelope allowed,std::uint64_t revision,bool available)const{
         if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available)return {};
-        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i]||std::int64_t(allowed.hi[i])-allowed.lo[i]>30)return {};
+        if(!envelope_shape_allowed(allowed,clip_free_at_ceiling_))return {};
+        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i])return {};
         auto next=discovery_.expansion_target(allowed);
         if(!next||fits_capture(*next))return {};
         // Preserve all previous samples, including any pre-captured halo.
@@ -111,15 +129,16 @@ public:
             const auto old_hi=std::int64_t(capture_.origin[i])+capture_.size[i]-2;
             if(old_hi>std::numeric_limits<std::int32_t>::max())return {};
             next->hi[i]=std::max(next->hi[i],static_cast<std::int32_t>(old_hi));
-            if(std::int64_t(next->hi[i])-next->lo[i]>30)return {};
         }
+        if(!envelope_shape_allowed(*next,clip_free_at_ceiling_))return {};
         return next;
     }
     // One bounded policy decision per completed level. NoFrontier is not
     // containment: mixed geometry and higher levels still require proof.
     GrowthState grow_at_level(Envelope allowed,std::uint64_t revision,bool available){
         if(!expandable_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available)return GrowthState::Rejected;
-        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i]||std::int64_t(allowed.hi[i])-allowed.lo[i]>30)return GrowthState::Rejected;
+        if(!envelope_shape_allowed(allowed,clip_free_at_ceiling_))return GrowthState::Rejected;
+        for(int i=0;i<3;++i)if(allowed.lo[i]>envelope_.lo[i]||allowed.hi[i]<envelope_.hi[i])return GrowthState::Rejected;
         if(!result_.boundary_at_level)return GrowthState::NoFrontier;
         const auto next=discovery_.expansion_target(allowed);
         if(!next)return GrowthState::Limit;

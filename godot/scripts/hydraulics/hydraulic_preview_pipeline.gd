@@ -348,10 +348,10 @@ func work(ops: int, us: int) -> int:
             # if it would exceed the native capture contract, say so explicitly.
             var allowed_lo:=Vector3i(mini(root.x,floori(float(low.x)/2.0)-2),root.y-2,mini(root.z,floori(float(low.y)/2.0)-2))
             var allowed_hi:=Vector3i(maxi(root.x,floori(float(high.x)/2.0)+2),upper+1,maxi(root.z,floori(float(high.y)/2.0)+2))
-            var span:=allowed_hi-allowed_lo
-            if span.x>30 or span.y>30 or span.z>30:
-                _receipt.source["rim_join_reason"]="DOM_SNAPSHOT_LIMIT_AFTER_RIM_FOUND"
-                _receipt.source["required_envelope"]={"lo":allowed_lo,"hi":allowed_hi}
+            var capture_size:=allowed_hi-allowed_lo+Vector3i(2,2,2)
+            _receipt.source["required_envelope"]={"lo":allowed_lo,"hi":allowed_hi,"samples":capture_size,"sample_limit":OBSERVER.MAX_LAB_SNAPSHOT_SAMPLES}
+            if not OBSERVER.capture_extent_allowed(allowed_lo,allowed_hi,true):
+                _receipt.source["rim_join_reason"]="DOM_SNAPSHOT_SAMPLE_BUDGET_AFTER_RIM_FOUND"
                 _stop("RESOURCE_LIMIT")
                 return 1
             _request.lo=root
@@ -361,7 +361,7 @@ func work(ops: int, us: int) -> int:
             _request.source_lo=allowed_lo
             _request.source_hi=allowed_hi
             _receipt.source["ceiling_ticks"]=_ceiling
-            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," explored_radius=",survey.radius," tiles=",survey.tiles)
+            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," explored_radius=",survey.radius," tiles=",survey.tiles," snapshot_size=",capture_size)
             _enter("DISCOVERY_BEGIN",60000)
             return 1
         "DISCOVERY_BEGIN":

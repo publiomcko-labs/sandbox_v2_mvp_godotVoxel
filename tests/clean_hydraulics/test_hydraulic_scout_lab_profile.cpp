@@ -138,6 +138,72 @@ int main(){
     CHECK(wide_link.state().source==17000000&&wide_link.state().conserved&&wide_link.state().transit==0);
     while(!wide.drain(4096,2000)){}
     std::cout<<"HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records="<<peak_records<<"\n";
+    // Owner scenario: signed rim survey required 35 x 8 x 31 SDF
+    // samples. Its width alone used to reject the DOM before any search.
+    const Envelope owner_env{{-49,-4,-43},{-16,2,-14}};
+    CHECK(IncrementalProbe::envelope_shape_allowed(owner_env,true));
+    CHECK(!IncrementalProbe::envelope_shape_allowed(owner_env,false));
+    CHECK(IncrementalProbe::snapshot_shape_allowed({64,64,64},true));
+    CHECK(!IncrementalProbe::snapshot_shape_allowed({65,64,64},true));
+    CHECK(!IncrementalProbe::snapshot_shape_allowed({2,1,2},true));
+    // Grow a signed 31-root corridor to 34 roots through the actual
+    // capture request / byte-check / frontier reopening path.
+    const Root start_origin{-49,-2,-43},start_size{32,2,2};
+    const Envelope start_env{start_origin,{-19,-2,-43}};
+    const Envelope long_env{start_origin,{-16,-2,-43}};
+    const TickPoint long_seed{-49*16+8,-2*16+1,-43*16+8};
+    std::vector<std::uint8_t> start_bytes(32*2*2*2,0);
+    for(std::size_t i=0;i<start_bytes.size();i+=2)start_bytes[i]=127;
+    const Sdf16Capture start_capture{start_origin,start_size,7,true,start_bytes};
+    auto capture_for=[&](const Envelope& e,std::vector<std::uint8_t>& bytes){
+        Root size{};for(int i=0;i<3;++i)size[i]=e.hi[i]-e.lo[i]+2;
+        bytes.assign(static_cast<std::size_t>(size[0])*size[1]*size[2]*2,0);
+        for(std::size_t i=0;i<bytes.size();i+=2)bytes[i]=127;
+        return Sdf16Capture{e.lo,size,7,true,bytes};
+    };
+    using A=IncrementalProbe::AutoState;
+    using G=IncrementalProbe::CaptureGrowth;
+    {
+        IncrementalProbe legacy(start_capture,long_seed,start_env,-16,false,true,true,true);
+        do{a=legacy.advance_auto(long_env,7,true,256,2000);}while(a.state==A::Pending);
+        CHECK(a.state==A::Rejected);
+        while(!legacy.drain(4096,2000)){}
+    }
+    {
+        IncrementalProbe enlarged(start_capture,long_seed,start_env,-16,false,true,true,true,true);
+        int captures=0;calls=0;
+        do{
+            a=enlarged.advance_auto(long_env,7,true,256,2000);
+            CHECK(a.work.operations<=256&&++calls<30000);
+            if(a.state==A::CaptureRequired){
+                auto request=enlarged.capture_request(long_env,7,true);
+                CHECK(request&&request->hi[0]>-19&&request->lo==start_origin);
+                std::vector<std::uint8_t> next_bytes;
+                auto next=capture_for(*request,next_bytes);
+                CHECK(enlarged.begin_capture_growth(next));
+                auto state=G::Pending;
+                while(state==G::Pending)state=enlarged.advance_capture_growth(7,true,17,2000);
+                CHECK(state==G::Ready);
+                ++captures;
+                a.state=A::Pending;
+            }
+        }while(a.state==A::Pending);
+        CHECK(captures==3&&a.state==A::Limit&&a.work.result.leaves==34&&a.work.result.capacity_ml==34000000);
+        CHECK(enlarged.preview_profile_cells(cells,ceiling,7,true,PreviewCapacity::max_lab_cells)&&cells.size()==34);
+        CHECK(!enlarged.export_ready()&&!enlarged.seal_level(7,true));
+        auto last_capture=capture_for(long_env,start_bytes);
+        CHECK(enlarged.observation_capture_matches(last_capture));
+        start_bytes[0]=126;CHECK(!enlarged.observation_capture_matches(last_capture));start_bytes[0]=127;
+        {
+            SpillLevel level(enlarged,7,1,true);
+            auto provider=[&](const Root& root){return last_capture.read(root,7);};
+            auto state=SpillLevelState::Pending;calls=0;
+            while(state==SpillLevelState::Pending){state=level.advance(provider,7,1,true,256);CHECK(++calls<30000);}
+            CHECK(state==SpillLevelState::Ready&&level.contains_source(long_seed));
+        }
+        while(!enlarged.drain(4096,2000)){}
+    }
+    std::cout<<"HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\n";
     std::cout<<"HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\n";
     std::cout<<"HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\n";
 }

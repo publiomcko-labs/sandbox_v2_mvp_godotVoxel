@@ -86,8 +86,9 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
     if(revision<0||(witness&&!adaptive)||(clip_free_at_ceiling&&(!adaptive||!witness||prove_shell)))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];
-        if(lo< -134217728 || hi>134217726 || hi<lo || hi-lo>30 || size[i]!=hi-lo+2 || seed_ticks[i]<lo*16 || seed_ticks[i]>=(hi+1)*16)return out;
+        if(lo< -134217728 || hi>134217726 || hi<lo || size[i]!=hi-lo+2 || seed_ticks[i]<lo*16 || seed_ticks[i]>=(hi+1)*16)return out;
     }
+    if(!IncrementalProbe::snapshot_shape_allowed({size.x,size.y,size.z},clip_free_at_ceiling))return out;
     if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
     try {
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
@@ -118,9 +119,10 @@ Dictionary DomainSnapshotProbe::step_adaptive(Vector3i lo,Vector3i hi,int64_t re
  using namespace sandbox::clean_hydraulics;
  Dictionary out;out["authorized"]=false;out["status"]="INVALID";
  if(!session_||draining_||spill_level_||!adaptive_||revision<0||budget<2||budget>4096||time_us<1||time_us>2000)return out;
- for(int i=0;i<3;++i)if(lo[i]<-134217728||hi[i]>134217726||hi[i]<lo[i]||int64_t(hi[i])-lo[i]>30)return out;
+ for(int i=0;i<3;++i)if(lo[i]<-134217728||hi[i]>134217726||hi[i]<lo[i])return out;
  try{
   Envelope allowed{{lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z}};
+  if(!IncrementalProbe::envelope_shape_allowed(allowed,session_->fixed_visual_level()))return out;
   auto a=session_->advance_auto(allowed,revision,available,budget,time_us);
   using A=IncrementalProbe::AutoState;
   out["capacity_ml"]=a.work.result.capacity_ml;out["leaves"]=int64_t(a.work.result.leaves);out["operations"]=int64_t(a.work.operations);
@@ -160,7 +162,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
  using namespace sandbox::clean_hydraulics;
  Dictionary out;out["status"]="INVALID";out["authorized"]=false;
  if(!session_||draining_||!adaptive_||revision<0||generation<=0||budget<1||budget>4096)return out;
- for(int i=0;i<3;++i)if(size[i]<2||size[i]>32)return out;
+ if(!IncrementalProbe::snapshot_shape_allowed({size.x,size.y,size.z},session_->fixed_visual_level()))return out;
  if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
  try{
   const Sdf16Capture capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),available,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};

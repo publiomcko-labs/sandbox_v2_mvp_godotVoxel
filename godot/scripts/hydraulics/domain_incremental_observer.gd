@@ -2,6 +2,21 @@ extends RefCounted
 # Match the complete bounded DOM discovery, not the former live sample.
 const MAX_DOM_VISUAL_CELLS := 65536
 const MAX_LAB_VISUAL_CELLS := 262144
+const MAX_LAB_SNAPSHOT_SAMPLES := 262144
+
+# Same volume contract as IncrementalProbe::snapshot_shape_allowed.
+# For a fixed-level lab, a long shallow capture is not a large cubic one.
+static func capture_extent_allowed(lo: Vector3i,hi: Vector3i,fixed_lab: bool) -> bool:
+    var count:=1
+    for axis in range(3):
+        var n:=int(hi[axis])-int(lo[axis])+2
+        if n<2 or (not fixed_lab and n>32) or n>MAX_LAB_SNAPSHOT_SAMPLES:
+            return false
+        count*=n
+        if count>MAX_LAB_SNAPSHOT_SAMPLES:
+            return false
+    return true
+
 var _fixed_lab := false
 var _native := DomainSnapshotProbe.new()
 var _geometry: RefCounted
@@ -47,14 +62,16 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
             return {"status": "BUSY", "authorized": false}
     if not is_instance_valid(geometry):
         return _fail("INVALID")
+    if not capture_extent_allowed(lo,hi,clip_free_at_ceiling) or (adaptive and not capture_extent_allowed(allowed_lo,allowed_hi,clip_free_at_ceiling)):
+        return _fail("INVALID")
     for axis in range(3):
-        if lo[axis] < -134217728 or hi[axis] > 134217726 or hi[axis] < lo[axis] or int(hi[axis]) - int(lo[axis]) > 30:
+        if lo[axis] < -134217728 or hi[axis] > 134217726 or hi[axis] < lo[axis]:
             return _fail("INVALID")
         if int(seed[axis]) < int(lo[axis])*16 or int(seed[axis]) >= (int(hi[axis])+1)*16:
             return _fail("INVALID")
     if adaptive:
         for axis in range(3):
-            if allowed_lo[axis] > lo[axis] or allowed_hi[axis] < hi[axis] or int(allowed_hi[axis]) - int(allowed_lo[axis]) > 30 or allowed_lo[axis] < -134217728 or allowed_hi[axis] > 134217726:
+            if allowed_lo[axis] > lo[axis] or allowed_hi[axis] < hi[axis] or allowed_lo[axis] < -134217728 or allowed_hi[axis] > 134217726:
                 return _fail("INVALID")
     if (retain_spill_level and not adaptive) or (clip_free_at_ceiling and (not retain_spill_level or not adaptive or prove_shell or OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1")):
         return _fail("INVALID")

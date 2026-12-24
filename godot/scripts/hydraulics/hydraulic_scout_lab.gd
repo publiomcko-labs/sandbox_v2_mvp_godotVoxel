@@ -608,7 +608,7 @@ func _on_frame() -> void:
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
             if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
                 _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("discovery_failure",{}).get("resource_reason",source.get("level_failure",{}).get("resource_reason",source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil utilizavel"))))))
-                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{})," level=",source.get("level_failure",{}))
+                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{})," level=",source.get("level_failure",{})," envelope=",source.get("required_envelope",{}))
                 return
             _dom_final=true
             _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
@@ -908,7 +908,8 @@ func _focal() -> void:
         var native_ok:=_native_live_focal()
         var clip_ok:=_native_clip_focal()
         var large_ok:=_native_large_focal()
-        ok=ok and native_ok and clip_ok and large_ok
+        var wide_ok:=_native_wide_capture_focal()
+        ok=ok and native_ok and clip_ok and large_ok and wide_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
 
@@ -1215,6 +1216,75 @@ func _native_large_focal() -> bool:
             break
     ok=ok and drained
     print("HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000" if ok else "HYD LAB NATIVE LARGE DOM FAIL: "+str({"growth":growth,"level":level,"profile_count":profile.get("cells",PackedInt32Array()).size()/4,"ledger":ledger_ok,"drained":drained}))
+    return ok
+
+# Exercise the same widened Native admission, capture growth and level
+# contracts on signed coordinates. No receiver or authority is created.
+func _native_wide_capture_focal() -> bool:
+    var observer: Script=load("res://scripts/hydraulics/domain_incremental_observer.gd")
+    var ok: bool=observer.capture_extent_allowed(Vector3i(-49,-4,-43),Vector3i(-16,2,-14),true)
+    ok=ok and not observer.capture_extent_allowed(Vector3i(-49,-4,-43),Vector3i(-16,2,-14),false)
+    ok=ok and observer.capture_extent_allowed(Vector3i.ZERO,Vector3i(62,62,62),true)
+    ok=ok and not observer.capture_extent_allowed(Vector3i.ZERO,Vector3i(63,62,62),true)
+    var native: RefCounted=ClassDB.instantiate("DomainSnapshotProbe") as RefCounted
+    if not is_instance_valid(native):
+        return false
+    var origin:=Vector3i(-49,-2,-43)
+    var size:=Vector3i(32,2,2)
+    var seed:=origin*16+Vector3i(8,1,8)
+    var allowed_hi:=Vector3i(-16,-2,-43)
+    var bytes:=PackedByteArray()
+    for i in range(35*2*2):
+        bytes.append_array(PackedByteArray([127,0]))
+    var legacy: Dictionary=native.call("begin_session",bytes,origin,Vector3i(35,2,2),7,seed,allowed_hi,-16,false,true,true,false)
+    ok=ok and legacy.get("status")=="INVALID"
+    bytes.resize(32*2*2*2)
+    var start: Dictionary=native.call("begin_session",bytes,origin,size,7,seed,Vector3i(-19,-2,-43),-16,false,true,true,true)
+    ok=ok and start.get("status")=="PENDING"
+    var growth: Dictionary={}
+    var captures:=0
+    for i in range(30000):
+        growth=native.call("step_adaptive",origin,allowed_hi,7,true,256,2000)
+        if growth.get("status")=="CAPTURE_REQUIRED":
+            var next_size: Vector3i=growth.size
+            if growth.origin!=origin or next_size.x!=size.x+1 or next_size.y!=2 or next_size.z!=2:
+                ok=false
+                break
+            size=next_size
+            bytes.resize(0)
+            for j in range(size.x*size.y*size.z):
+                bytes.append_array(PackedByteArray([127,0]))
+            if not native.call("begin_growth",bytes,origin,size,7):
+                ok=false
+                break
+            var expanded: Dictionary={}
+            for j in range(30000):
+                expanded=native.call("step_growth",7,true,17,2000)
+                if expanded.get("status")!="PENDING":
+                    break
+            if expanded.get("status")!="READY":
+                ok=false
+                break
+            captures+=1
+        elif growth.get("status")!="PENDING":
+            break
+    ok=ok and captures==3 and size==Vector3i(35,2,2) and growth.get("status")=="SEARCH_LIMIT" and growth.get("leaves")==34 and growth.get("capacity_ml")==34000000
+    var level: Dictionary={}
+    for i in range(30000):
+        level=native.call("step_spill_level",bytes,origin,size,7,1,true,256)
+        if level.get("status")!="PENDING":
+            break
+    var profile: Dictionary=native.call("spill_preview_profile",7,1)
+    ok=ok and level.get("status")=="READY" and profile.get("fixed_lab",false) and profile.get("cells",PackedInt32Array()).size()==34*4 and profile.get("capacity_ml")==34000000 and not profile.get("authorized",true) and not profile.get("certified",true)
+    native.call("cancel_session")
+    var drained:=false
+    for i in range(30000):
+        var cleanup: Dictionary=native.call("drain_session",4096,2000)
+        if cleanup.get("status")=="IDLE":
+            drained=true
+            break
+    ok=ok and drained
+    print("HYD LAB NATIVE WIDE CAPTURE PASS captures=3 roots=34 capacity_ml=34000000" if ok else "HYD LAB NATIVE WIDE CAPTURE FAIL: "+str({"captures":captures,"growth":growth,"level":level,"drained":drained}))
     return ok
 
 func _large_view_focal(camera_before: Transform3D) -> bool:
