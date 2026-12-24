@@ -210,3 +210,21 @@ Status unchanged: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, accepta
   (and its mesh) only holds what its own certificate covers. Two decisions are needed from a human: (1) the intended discharge of the lake mouths
   (physical orifice gives ~1240 L/s, the old RPL emitted ~100 L/s); (2) whether certified extensions should be published back into the RPL core
   (`revise_capacity`) so that the reservoir mesh grows, which can only be judged in the visual test.
+
+### G2-G4: graph-owned water, scout-discovered basins, merged pits (runs 51333517816, 51335255945, 51484978144, 51561289718)
+
+Status unchanged: `PROPOSED / NOT_AUTHORIZED`, `HOLD_HUMAN_FLOW_REVIEW`, acceptance `NOT_ISSUED`; rev37 `G21_HUMAN_CAUSAL_PROGRESS_NOT_PROVEN` is the known gate, not relaxed. Human decision (2026-12-23): keep the physical lake
+discharge (~1 240 L/s per mouth); the hybrid "RPL holds the water" mode is abandoned in favour of graph-owned water. All behind `SCOUT_SUBSTITUTE=1` (default off).
+
+- `scout_pit.hpp`: `certify_basin` (lowest-first flood on the SDF from one or several seeds) returns the full floor-to-rim volume curve, per-layer wet footprints and the spill rim.
+  Unknown SDF, cell budget, rise limit or a wet layer > 4096 cells => INCONCLUSIVE (never "closed").
+- Screenshot finding (user, 2026-12-23): water filled a big pit although no link fed it and the pit is deep: the RPL certificate (119 k L) covered only part of the volume and the
+  level was drawn too high. The new rule: a pit that nobody owns is not a continuation of the basin that spills into it. The scout that lands there asks the factory, which certifies
+  the pit and creates a NEW basin (own curve, spill mouth, membership test); it fills, then spills onwards by the same rule ("creating and spilling").
+- rev7 (G3b/G4b): lake 1 246 L/s -> pit (floor -1.5 m, 57 250 L) -> pit (floor -3.7 m, 129 125 L) -> deep cave pits (floor -70.8 m, 39 375 L; -73.9 m). Link rates 1 246 L/s at ~0.81 m weir head.
+- rev37 (G4b): pits that spill into each other (communicating vessels) are detected and certified together (multi-seed flood; synthetic test: 98 000 L, spill 2.5 m instead of 1.5 m); one merge,
+  flow reaches the cave pits (-68.7 m, -71.3 m), links 1 239 -> 1 976 L/s.
+- In-flight back-pressure is now optional and off: it throttled sources whose receiver was full but passing the water on.
+- Ledgers (graph and RPL) exact, lost 0 in all samples. Cost: ~113 ms (rev7), ~817 ms (rev37, 41 certifications, repeated on every rebuild: cache by landing point is open work).
+- Not yet verified: the in-game picture (this is the human visual test), the water mesh of scout basins (G1/G3 draw them through `rpl3_surface_cells`/snapshot entries), persistence format,
+  edit fixtures beyond rev7/rev37, moving the RPL to `legacy/` (R6, after the visual test).
