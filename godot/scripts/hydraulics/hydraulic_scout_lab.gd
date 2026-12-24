@@ -38,6 +38,7 @@ var _marker_material: StandardMaterial3D
 var _xray := true
 var _camera_moved := false
 var _motion_observed := false
+var _dynamics_observed := false
 var _rest_observed := false
 var _dom_final := false
 var _dom_progress := false
@@ -265,6 +266,7 @@ func _start_inspection() -> void:
     _scenario+=1
     _camera_moved=false
     _motion_observed=false
+    _dynamics_observed=false
     _rest_observed=false
     _dom_final=false
     _dom_progress=false
@@ -413,7 +415,7 @@ func _on_frame() -> void:
                     if job.steps>1 and not _motion_observed:
                         _motion_observed=true
                         print("HYD_LAB MOTION_OBSERVED PASS scenario=",_scenario," steps=",job.steps)
-                    _show("Scout: %d passos fisicos | camera livre"%job.steps)
+                    _show("Scout: %d passos | %.2f m/s | camera livre"%[job.steps,job.body.motion_velocity.length() if is_instance_valid(job.body) else 0.0])
             var result: Dictionary=runtime.hybrid_observation_result()
             if result.get("status")=="PENDING":
                 return
@@ -422,10 +424,18 @@ func _on_frame() -> void:
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
             var proof: Dictionary=result.get("route_certificate",{})
+            var dynamics: Dictionary=result.get("lab_motion",{})
+            var incoming:=float(dynamics.get("first_impact_in_mps",0.0))
+            _dynamics_observed=int(dynamics.get("verified_contacts",0))>0 and incoming>0.0 and float(dynamics.get("first_impact_out_mps",INF))<=incoming*0.08+0.0001 and float(dynamics.get("peak_support_mps",INF))<=0.7501
+            print("HYD_LAB DYNAMICS scenario=",_scenario," ",dynamics)
+            print("HYD_LAB DISSIPATION ", "PASS" if _dynamics_observed else "INCONCLUSIVE"," scenario=",_scenario)
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
             print("HYD_LAB SCOUT_RESULT scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," proof=",proof," failure=",result.get("failure",{}))
             if result.get("status")!="SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not segment.get("terrain_hit",false) or proof.get("status")!="VALIDATED" or Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z!=0 or result.get("authorized",true) or result.get("certified",true):
                 _inconclusive("Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado")))
+                return
+            if not _dynamics_observed:
+                _inconclusive("Resposta dissipativa nao observada")
                 return
             _rest=segment.to
             _rest_observed=true
@@ -494,7 +504,7 @@ func _report() -> void:
     if _scenario==0:
         return
     var no_authority: bool=runtime.session.get_scout_session_state().get("accounts",-1)==0 and not runtime._scout_publication_live and not is_instance_valid(runtime._hydraulic_link)
-    print("HYD_LAB SCENARIO ", "PASS" if _camera_moved and _motion_observed and _rest_observed and _dom_progress and _dom_final and no_authority else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
+    print("HYD_LAB SCENARIO ", "PASS" if _camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
     _report()

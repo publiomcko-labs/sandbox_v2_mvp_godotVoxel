@@ -62,6 +62,8 @@ func finish(status: String, extra: Dictionary = {}) -> void:
     result = extra.duplicate(true)
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
+    if is_instance_valid(body) and body.lab_seed_proxy:
+        result["lab_motion"] = body.lab_motion_stats.duplicate(true)
     if _unpublished_motion():
         result["linear_proposal"] = linear_proposal
         result["linear_closed"] = linear_closed

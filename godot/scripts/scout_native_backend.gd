@@ -10,6 +10,19 @@ const SKIN_PROXY_RADIUS := 0.030
 # while the actual collider makes contact earlier on irregular meshes.
 # Not a publication/transfer certificate or a change to the R5 spill path.
 const LAB_SEED_PROXY_RADIUS := 0.050
+# First functional visual runoff model. Zero restitution, dissipative
+# impact, viscous contact deceleration; gravity stays in the integrator.
+# These are lab parameters, not calibrated hydraulic flow coefficients.
+const LAB_IMPACT_RETENTION := 0.08
+const LAB_SUPPORT_DRAG := 12.0
+const LAB_WALL_DRAG := 3.0
+const LAB_SUPPORT_SPEED := 0.75
+const LAB_CONTACT_GAP := 0.075
+var lab_contact_age := 0.0
+var lab_motion_stats := {"verified_contacts":0,"verified_upward":0,"impacts":0,
+    "first_impact_in_mps":0.0,"first_impact_out_mps":0.0,"first_impact_time_s":0.0,
+    "peak_support_mps":0.0,"peak_horizontal_after_contact_mps":0.0,
+    "path_m":0.0,"time_s":0.0}
 var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
@@ -90,9 +103,12 @@ func advance(dt: float, gravity: float, drag: float, selected_motion: Variant = 
             contact = hit.get_position()
             collider_rid = hit.get_collider_rid()
         supported = normal.y > 0.5
-        motion_velocity = motion_velocity.slide(normal)
-        if supported:
-            motion_velocity *= exp(-drag * dt)
+        # The lab responds only AFTER the job verifies the actual ordered
+        # collider receipt, physical sweep and signed contact SDF.
+        if not (lab_seed_proxy and recovery_rest_mode):
+            motion_velocity = motion_velocity.slide(normal)
+            if supported:
+                motion_velocity *= exp(-drag * dt)
     var to := terrain.to_local(global_position)
     if not recovery_rest_mode:
         _legacy_rest_update(from,to,terrain_hit,supported)
@@ -131,9 +147,68 @@ func _legacy_rest_update(from: Vector3, to: Vector3, terrain_hit: bool, supporte
 # Invoked once, only after actual ordered solver, collider epoch and physical
 # postcheck have succeeded, plus the existing signed contact SDF checks.
 # A wider proxy's contact is only a motion/rest nomination, not certification.
+# No restitution and no correction-derived velocity: remove the normal
+# component, dissipate tangential momentum at new contact, then apply
+# time-based contact drag. A cap applies only to verified upward support.
+# No velocity or position modification during contact-free flight.
+static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: bool, contact_dt: float, drag: float) -> Vector3:
+    if not incoming.is_finite() or not normal.is_finite() or normal.length_squared()<0.9 or contact_dt<=0.0:
+        return incoming
+    var n:=normal.normalized()
+    var v:=incoming.slide(n)
+    if impact:
+        v*=LAB_IMPACT_RETENTION
+    v*=exp(-maxf(drag,LAB_SUPPORT_DRAG if n.y>0.5 else LAB_WALL_DRAG)*contact_dt)
+    if n.y>0.5:
+        v=v.limit_length(LAB_SUPPORT_SPEED)
+    return v
+
+func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> bool:
+    lab_contact_age+=dt
+    var supported: bool=segment.supported
+    var verified:=false
+    var n:=Vector3.ZERO
+    if segment.hit and segment.terrain_hit:
+        # The caller has already validated the cast and signed contact SDF.
+        n=segment.normal
+        verified=true
+    elif not segment.hit and recovery_contact.get("status")=="OBSERVED":
+        n=recovery_contact.normal
+        if motion_velocity.dot(n)<0.0:
+            verified=true
+            supported=true
+            segment["recovery_support"]=recovery_contact
+    if verified:
+        var first: bool=int(lab_motion_stats.verified_contacts)==0
+        var impact: bool=first or lab_contact_age>LAB_CONTACT_GAP
+        var incoming:=motion_velocity
+        motion_velocity=lab_contact_velocity(incoming,n,impact,dt if impact else minf(lab_contact_age,LAB_CONTACT_GAP),drag)
+        if first:
+            lab_motion_stats.first_impact_in_mps=incoming.length()
+            lab_motion_stats.first_impact_out_mps=motion_velocity.length()
+            lab_motion_stats.first_impact_time_s=simulated_time
+            lab_motion_stats["first_impact_in"]=incoming
+            lab_motion_stats["first_impact_out"]=motion_velocity
+            lab_motion_stats["first_impact_normal"]=n
+        lab_motion_stats.verified_contacts+=1
+        lab_motion_stats.impacts+=int(impact)
+        if supported:
+            lab_motion_stats.verified_upward+=1
+            lab_motion_stats.peak_support_mps=maxf(lab_motion_stats.peak_support_mps,motion_velocity.length())
+        lab_contact_age=0.0
+    # A short interval between contacts changes the next damping duration,
+    # not the support flag. No manufactured support on an airborne step.
+    if int(lab_motion_stats.verified_contacts)>0:
+        lab_motion_stats.peak_horizontal_after_contact_mps=maxf(lab_motion_stats.peak_horizontal_after_contact_mps,Vector2(motion_velocity.x,motion_velocity.z).length())
+    lab_motion_stats.path_m=distance
+    lab_motion_stats.time_s=simulated_time
+    return supported
+
 func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> void:
     var supported: bool = segment.supported
-    if not segment.hit and recovery_contact.get("status")=="OBSERVED":
+    if lab_seed_proxy:
+        supported=_lab_finalize_contact(segment,recovery_contact,dt,drag)
+    elif not segment.hit and recovery_contact.get("status")=="OBSERVED":
         var n: Vector3 = recovery_contact.normal
         if motion_velocity.dot(n)<0.0:
             motion_velocity = motion_velocity.slide(n)
