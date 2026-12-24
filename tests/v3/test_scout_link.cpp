@@ -377,6 +377,7 @@ int main() {
         r.capacity = Capacity({{0, 0}, {0.5, 100}, {1.0, 200}});
         r.floor_y_m = 0.5;
         GraphParams gp;
+        gp.inflight_backpressure = true;  // this case is about transit overshoot
         Graph g(view(w), gp, nullptr);
         g.add_basin(s);
         g.add_basin(r);

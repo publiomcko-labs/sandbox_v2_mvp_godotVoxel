@@ -426,6 +426,9 @@ struct GraphParams {
     std::size_t scout_budget_steps = 512;  // per step(), shared by all scouts
     double exit_velocity_coeff = 0.97, min_exit_mps = 0.3;
     double channel_cw = 1.7, channel_depth_m = 0.15;  // placeholder capacity law
+    // Water still in transit raises the receiver's apparent surface (anti-overshoot). It also throttles a
+    // source whose receiver is full but passes the water on, so it is off unless a test asks for it.
+    bool inflight_backpressure = false;
     bool channel_cap_enabled = true;  // false: rate comes only from the mouth law
     double receiver_tol_m = 0.05;
 };
@@ -707,7 +710,9 @@ private:
             Basin& src = basins_.at(m.basin);
             const double sill_abs = src.floor_y_m + m.sill_head_m;
             const double recv_surf =
-                l.sink ? -inf : basins_.at(l.receiver).surface_y_if(inflight[l.receiver]);
+                l.sink ? -inf
+                       : (params_.inflight_backpressure ? basins_.at(l.receiver).surface_y_if(inflight[l.receiver])
+                                                        : basins_.at(l.receiver).surface_y());
             l.merge_candidate = !l.sink && recv_surf >= sill_abs - 1e-9;
             const double h = src.surface_y() - std::max(sill_abs, recv_surf);
             l.rate_lps = 0;
