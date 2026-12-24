@@ -59,9 +59,10 @@ Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 Push-Location $out
 try {
     $ErrorActionPreference = 'Continue'
-    # The Windows RPC headers can define small as char. Exercise that
-    # include context without repeating the legacy DOM runtime campaign.
-    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Zs /Dsmall=char "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_scout_lab_profile.cpp" *> preview_macro.build.log
+    # Isolate the RPC macro test from unrelated legacy fixture warnings.
+    # The inline preview_capacity body is parsed with small defined as char.
+    '#include "clean_hydraulics/preview_capacity.hpp"' | Set-Content -LiteralPath preview_macro.cpp -Encoding ascii
+    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /Zs /Dsmall=char "/I$root\native\src" preview_macro.cpp *> preview_macro.build.log
     if ($LASTEXITCODE -ne 0) { Get-Content preview_macro.build.log -Tail 80; throw 'Preview capacity Windows macro preflight failed' }
     'HYD IMPLICIT PREVIEW WINDOWS MACRO PASS' | Tee-Object -FilePath preview_macro.log
     & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_implicit_view.cpp" "/Fe:implicit_view.exe" *> view_core.build.log
