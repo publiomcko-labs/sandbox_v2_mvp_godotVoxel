@@ -12,6 +12,17 @@ func _run() -> void:
     var old:=incoming.slide(n)*exp(-0.2*DT)
     var after:=BACKEND.lab_contact_velocity(incoming,n,true,DT,0.2)
     var ok:=after.length()>old.length()*0.15 and after.length()<=old.length()*0.25 and after.length()<=BACKEND.LAB_SUPPORT_SPEED and absf(after.dot(n))<0.00001
+    # For each contact type the damping exponent must be exactly two
+    # thirds of the preceding lab model, including material-dominated drag.
+    for pair in [[Vector3.UP,2.0],[Vector3(0.25,1.0,0).normalized(),0.7],[Vector3.RIGHT,3.0]]:
+        var normal: Vector3=pair[0]
+        var old_drag: float=pair[1]
+        var tangent_probe:=Vector3(0,0,1)
+        for material_drag in [0.2,4.0]:
+            var sample:=BACKEND.lab_contact_velocity(tangent_probe,normal,false,0.25,material_drag)
+            var expected:=exp(-maxf(material_drag,old_drag)*0.25*2.0/3.0)
+            ok=ok and absf(sample.length()-expected)<0.00001
+    print("HYD LAB FRICTION SCALE target=0.6666667 verified=",ok)
     # Gravity accelerates down the actual tangent; friction dissipates,
     # without injecting energy or forcing a supported Scout to stand still.
     var slope:=Vector3(0.25,1.0,0).normalized()
@@ -24,7 +35,7 @@ func _run() -> void:
         ok=ok and v.length()<=accelerated.length()+0.00001 and absf(v.dot(slope))<0.00001
         distance+=v.length()*DT
         peak=maxf(peak,v.length())
-    ok=ok and v.x>2.4 and v.y<0.0 and peak<=BACKEND.LAB_SUPPORT_SPEED and distance>8.0
+    ok=ok and v.x>2.4 and v.y<0.0 and peak<=BACKEND.LAB_SUPPORT_SPEED+0.00001 and distance>8.0
     # Intermittent contacts: elapsed contact-to-contact simulated time
     # determines damping, no artificial drag in each free-flight sample.
     var intermittent:=Vector3.ZERO
@@ -32,7 +43,7 @@ func _run() -> void:
         intermittent+=G*DT
         if (i+1)%4==0:
             intermittent=BACKEND.lab_contact_velocity(intermittent,slope,false,4*DT,0.2)
-    ok=ok and intermittent.x>2.4 and intermittent.length()<=BACKEND.LAB_SUPPORT_SPEED
+    ok=ok and intermittent.x>2.4 and intermittent.length()<=BACKEND.LAB_SUPPORT_SPEED+0.00001
     # Small but real downhill gravity must not be cancelled by a static
     # resistance threshold. Keep the same no-energy-injection bound.
     var shallow:=Vector3(0.015,1.0,0.0).normalized()

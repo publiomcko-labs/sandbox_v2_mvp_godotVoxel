@@ -34,7 +34,7 @@ public:
         std::vector<BasinState> basins;
     };
 private:
-    std::uint64_t material_,tick_=0;
+    std::uint64_t material_,tick_=0,merges_=0;
     bool frozen_=false;
     Ledger ledger_;
     std::vector<PreviewCapacity> basins_;
@@ -87,6 +87,25 @@ public:
         edges_.emplace_back(std::uint64_t((route_steps+11)/12),rate_ml_tick,length);
         try{basins_.push_back(std::move(child));}
         catch(...){edges_.pop_back();throw;}
+        return true;
+    }
+    // Only the adjacent saturated tail pair can coalesce. Binding owns
+    // geometry/epoch checks; topology transfer never changes input history.
+    bool merge_tail(PreviewCapacity joined){
+        const auto before=state();
+        const auto n=basins_.size();
+        if(frozen_||n<2||!before.full||!joined.valid()||merges_>=4096||
+           basins_[n-2].ceiling_ticks!=basins_[n-1].ceiling_ticks||
+           joined.ceiling_ticks<=basins_[n-1].ceiling_ticks||
+           (n>2&&joined.ceiling_ticks>basins_[n-3].ceiling_ticks))return false;
+        const auto old_tick=basins_[n-1].ceiling_ticks;
+        const auto stock=before.basins[n-2].stock+before.basins[n-1].stock;
+        if(joined.floor_ticks>old_tick||joined.ml[std::size_t(old_tick-joined.floor_ticks)]!=stock||
+           joined.maximum()<=stock||!edges_.back().packets.empty())return false;
+        const std::vector<Ledger::Transfer> move{{account(n-1,LedgerOwner::Stock),account(n-2,LedgerOwner::Stock),before.basins[n-1].stock}};
+        if(ledger_.transfer(merges_+1,move,true)!=LedgerResult::Accepted)return false;
+        ++merges_;
+        basins_[n-2]=std::move(joined);basins_.pop_back();edges_.pop_back();
         return true;
     }
     LedgerResult input(std::uint64_t id,std::int64_t ml){

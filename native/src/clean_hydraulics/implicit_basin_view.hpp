@@ -107,6 +107,68 @@ public:
         }
         return false;
     }
+    // A single-seed expanded component must reach BOTH previously disjoint
+    // shapes through positive-area portals at the shared saddle's upper
+    // tick. Preserve their separate low-level activations in the merged
+    // curve: they were already full, not newly discovered empty hollows.
+    std::optional<WaterModel> coalesce(const WaterModel& a,const WaterModel& b,std::int64_t upper)const{
+        if(a.profile_.ceiling_ticks!=b.profile_.ceiling_ticks||
+           upper!=a.profile_.ceiling_ticks+1||profile_.ceiling_ticks<upper||a.overlaps(b))return {};
+        using Key=std::pair<ImplicitBasin::Root,int>;
+        std::map<Key,const ImplicitBasin::Piece*> prior;
+        for(const auto* model:{&a,&b})for(const auto& p:model->pieces_)
+            if(!prior.emplace(Key{p.root,p.part},&p).second)return {};
+        auto result=*this;
+        const double crossing=double(upper)/16.0,old_level=a.ceiling();
+        for(auto& p:result.pieces_){
+            const auto it=prior.find(Key{p.root,p.part});
+            if(it==prior.end()){
+                // No unaccounted low-level region may become wet during the
+                // atomic topology change.
+                if(p.activation<old_level)return {};
+                continue;
+            }
+            const auto& old=*it->second;
+            if(p.activation>=crossing||p.full!=old.full||p.sdf.c!=old.sdf.c||
+               p.sdf.gradient!=old.sdf.gradient||p.solid_cut!=old.solid_cut)return {};
+            p.activation=old.activation;
+            prior.erase(it);
+        }
+        if(!prior.empty())return {};
+        const auto floor=std::min({profile_.floor_ticks,a.profile_.floor_ticks,b.profile_.floor_ticks});
+        if(profile_.ceiling_ticks-floor>=512||floor>=profile_.ceiling_ticks)return {};
+        const auto count=std::size_t(profile_.ceiling_ticks-floor+1);
+        std::vector<long double> delta(count,0);
+        for(const auto& p:result.pieces_){
+            const auto begin=std::max(floor+1,std::int64_t(std::floor(p.activation*16))+1);
+            if(begin>profile_.ceiling_ticks)continue;
+            const auto end=std::min(profile_.ceiling_ticks,std::max(begin,std::int64_t(std::ceil((p.root[1]+p.max_y)*16))));
+            long double previous=0;
+            for(auto h=begin;h<=end;++h){
+                const long double v=p.below(double(h)/16.0);
+                delta[std::size_t(h-floor)]+=v-previous;previous=v;
+            }
+        }
+        result.profile_.floor_ticks=floor;
+        result.profile_.ml.clear();
+        long double total=0;
+        for(auto d:delta){
+            total+=d;
+            if(total<0||total>4096.0L)return {};
+            const auto ml=std::llround(total*1000000.0L);
+            if(!result.profile_.ml.empty()&&ml<result.profile_.ml.back())return {};
+            result.profile_.ml.push_back(ml);
+        }
+        const auto stock=a.profile_.ml.back()+b.profile_.ml.back();
+        const auto junction=std::size_t(upper-1-floor);
+        if(junction>=result.profile_.ml.size()||std::abs(result.profile_.ml[junction]-stock)>1||
+           result.profile_.ml.back()<=stock)return {};
+        // Two independent rounding operations may differ by a single mL.
+        // Anchor the already-filled level exactly, without counting twice.
+        result.profile_.ml[junction]=stock;
+        if(!std::is_sorted(result.profile_.ml.begin(),result.profile_.ml.end()))return {};
+        return result;
+    }
     bool overlaps(const WaterModel& other)const{
         // Same epoch/conforming tessellation: a common positive-volume
         // settled piece is an alias. A full root also aliases any part.

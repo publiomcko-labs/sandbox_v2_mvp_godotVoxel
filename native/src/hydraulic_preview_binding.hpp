@@ -106,6 +106,7 @@ protected:
         ClassDB::bind_method(D_METHOD("attach_implicit_receiver","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::attach_implicit_receiver);
         ClassDB::bind_method(D_METHOD("configure_implicit_cascade","model","material"),&HydraulicLinkPreview::configure_implicit_cascade);
         ClassDB::bind_method(D_METHOD("append_implicit_cascade","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::append_implicit_cascade);
+        ClassDB::bind_method(D_METHOD("merge_implicit_tail","expanded","crossing_upper_ticks"),&HydraulicLinkPreview::merge_implicit_tail);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
@@ -184,6 +185,19 @@ public:
             if(!p||!cascade_->append(std::move(*p),steps,length,rate_ml_tick))return false;
             cascade_models_.push_back(model);return true;
         }catch(const std::exception&){return false;}
+    }
+    Ref<DomainSnapshotProbe> merge_implicit_tail(const Ref<DomainSnapshotProbe>& expanded,int64_t upper){
+        if(!cascade_||cascade_models_.size()<2||expanded.is_null())return {};
+        try{
+            const auto n=cascade_models_.size();
+            auto joined=expanded->water_coalesce(cascade_models_[n-2],cascade_models_[n-1],upper);
+            if(joined.is_null())return {};
+            for(std::size_t i=0;i+2<n;++i)if(cascade_models_[i]->water_overlaps(joined))return {};
+            auto p=implicit_capacity(joined);
+            if(!p||!cascade_->merge_tail(std::move(*p)))return {};
+            cascade_models_[n-2]=joined;cascade_models_.pop_back();
+            return joined;
+        }catch(const std::exception&){return {};}
     }
     int64_t input(int64_t command,int64_t volume_ml){
         using namespace sandbox::clean_hydraulics;

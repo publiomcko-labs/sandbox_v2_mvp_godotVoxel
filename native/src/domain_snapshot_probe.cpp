@@ -168,6 +168,19 @@ Dictionary DomainSnapshotProbe::water_section(int64_t revision,int64_t generatio
 bool DomainSnapshotProbe::water_covers(int64_t revision,int64_t generation,Vector3 point)const{
     return water_model_&&revision==implicit_revision_&&generation==implicit_generation_&&water_model_->covers(double(point.x),double(point.z));
 }
+Ref<DomainSnapshotProbe> DomainSnapshotProbe::water_coalesce(const Ref<DomainSnapshotProbe>& a,const Ref<DomainSnapshotProbe>& b,int64_t upper)const{
+    if(!water_model_||a.is_null()||b.is_null()||!a->water_model_||!b->water_model_||
+       implicit_revision_!=a->implicit_revision_||implicit_revision_!=b->implicit_revision_||
+       implicit_generation_!=a->implicit_generation_||implicit_generation_!=b->implicit_generation_)return {};
+    try{
+        auto joined=water_model_->coalesce(*a->water_model_,*b->water_model_,upper);
+        if(!joined)return {};
+        Ref<DomainSnapshotProbe> result;result.instantiate();
+        result->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(std::move(*joined));
+        result->implicit_revision_=implicit_revision_;result->implicit_generation_=implicit_generation_;
+        return result;
+    }catch(const std::exception&){return {};}
+}
 bool DomainSnapshotProbe::water_overlaps(const Ref<DomainSnapshotProbe>& other)const{
     // Unknown or different epoch is treated as overlap for stock admission.
     try{return !water_model_||other.is_null()||!other->water_model_||implicit_revision_!=other->implicit_revision_||

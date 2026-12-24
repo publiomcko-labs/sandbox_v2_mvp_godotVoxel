@@ -89,6 +89,10 @@ var _implicit_flow: RefCounted
 var _implicit_views: Array[Node3D]=[]
 var _implicit_models: Array[RefCounted]=[]
 var _implicit_marks: Array[MeshInstance3D]=[]
+var _implicit_mouths: Array[Dictionary]=[]
+var _implicit_merge_search:=false
+var _implicit_merge_upper:=0
+var _implicit_merge_pending_fill:=false
 var _implicit_routes: Array[PackedVector3Array]=[]
 var _implicit_link_nodes: Array[MeshInstance3D]=[]
 var _implicit_current_model: RefCounted
@@ -390,6 +394,7 @@ func _clear_visuals() -> void:
     _implicit_views.clear()
     _implicit_models.clear()
     _implicit_marks.clear()
+    _implicit_mouths.clear()
     _implicit_routes.clear()
     _implicit_link_nodes.clear()
     for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail,_implicit_view,_implicit_packets]:
@@ -433,6 +438,8 @@ func _start_inspection() -> void:
     _implicit_source_ready=false
     _implicit_flow_pass=false
     _implicit_cascade_pass=false
+    _implicit_merge_search=false
+    _implicit_merge_pending_fill=false
     _implicit_all_live=true
     _implicit_water_seen=false
     _implicit_mouth={}
@@ -631,7 +638,7 @@ func _on_frame() -> void:
                 return
             _mode="VOO"
             print("HYD_LAB LAUNCH PASS scenario=",_scenario," origin=",_launch_transform.origin," velocity=",-_launch_transform.basis.z.normalized()*6.0," generation=",generation)
-            _show("Scout em voo; amarelo = caminho observado. Despacho ate 3x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
+            _show("Scout em voo; amarelo = caminho observado. Despacho ate 6x." if _implicit_mode else "Scout em voo; amarelo = posicao e caminho realmente observados.")
         "VOO":
             var job: Node=runtime._hybrid_job
             if is_instance_valid(job):
@@ -650,7 +657,7 @@ func _on_frame() -> void:
                 return
             result=runtime.hybrid_take_observation()
             if _implicit_mode:
-                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=3 peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120")
+                print("HYD_LAB SCOUT_SPEED scenario=",_scenario," target=6 peak_dispatches=",runtime._hybrid_lab_peak_dispatches," dt=1/120")
             var points: PackedVector3Array=result.get("trace",PackedVector3Array())
             _draw_trace(points)
             var segment: Dictionary=result.get("segment",{})
@@ -891,6 +898,9 @@ func _draw_implicit_final() -> void:
     print("HYD_LAB IMPLICIT_FINAL PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," parts=",_last_total," shell_triangles=",int(_implicit_view.shell_count/3.0)," top_triangles=",int(_implicit_view.top_count/3.0)," live_pages=",_cell_snapshots," containment_certified=false")
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
+    if _implicit_merge_search:
+        _commit_implicit_merge()
+        return
     if not _implicit_receiver:
         _report()
     _implicit_fill_ready()
@@ -940,6 +950,7 @@ func _implicit_fill_ready() -> void:
     _implicit_views.append(_implicit_view)
     _implicit_models.append(_implicit_current_model)
     _implicit_marks.append(_selected_mark)
+    _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
     _implicit_mouth=_implicit_current_mouth
     _implicit_pause_seen=false
     _implicit_fill_hud()
@@ -955,7 +966,7 @@ func _implicit_fill_hud() -> void:
     var source: Dictionary=basins[0]
     var note:="Soleira local observada; minimo global nao provado." if not _implicit_mouth.is_empty() else "Sem boca unida; parada na cota observada."
     if _mode=="IMPLICIT_BOCA_PAUSADA":
-        note="PAUSA na boca vermelha da bacia %d. Posicione a camera; P emite Scout."%basins.size()
+        note="BOCA COMPARTILHADA: P verifica fusao sem lancar Scout." if _shared_tail_rim() else "PAUSA na boca vermelha da bacia %d. Posicione a camera; P emite Scout."%basins.size()
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m
@@ -991,6 +1002,15 @@ func _launch_implicit_overflow() -> void:
     if not state.conserved or not state.full or state.pending_ml!=0 or state.transit_ml!=0:
         _inconclusive("Pausa de transbordamento invalida")
         return
+    if _shared_tail_rim():
+        _begin_implicit_merge()
+        return
+    # A known receiver is not a new dry basin. Non-adjacent convergence
+    # and one-way return routes are a later graph operation.
+    for i in range(_implicit_models.size()-1):
+        if _implicit_models[i].water_covers(_launch_revision,_launch_generation,_implicit_mouth.downstream):
+            _inconclusive("Boca aponta para bacia existente; sem novo link circular")
+            return
     var crest: Vector3=_implicit_mouth.position
     var direction: Vector3=_implicit_mouth.launch_direction
     direction.y=minf(0.0,direction.y)
@@ -1029,6 +1049,104 @@ func _launch_implicit_overflow() -> void:
     _mode="VOO"
     print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_implicit_views.size()," start=",start," direction=",direction.normalized()," speed=0.8")
     _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
+
+# Nomination only: opposite approaches to the same observed rim,
+# equal trial level, and reciprocal projected coverage. Native will
+# independently require the original positive-volume pieces connected at
+# the next 1/16 m tick, not just matching markers/height.
+func _shared_tail_rim() -> bool:
+    if _implicit_models.size()<2 or _implicit_mouths.size()!=_implicit_models.size():
+        return false
+    var a: Dictionary=_implicit_mouths[-2]
+    var b: Dictionary=_implicit_mouths[-1]
+    if a.is_empty() or b.is_empty() or a.get("activation_ticks")!=b.get("activation_ticks"):
+        return false
+    if a.revision!=_launch_revision or b.revision!=_launch_revision or a.generation!=_launch_generation or b.generation!=_launch_generation:
+        return false
+    if Vector3(a.position).distance_to(b.position)>0.0625 or Vector3(a.launch_direction).normalized().dot(Vector3(b.launch_direction).normalized())>=-0.5:
+        return false
+    return _implicit_models[-2].water_covers(_launch_revision,_launch_generation,b.downstream) and _implicit_models[-1].water_covers(_launch_revision,_launch_generation,a.downstream)
+
+func _begin_implicit_merge() -> void:
+    if not _shared_tail_rim() or not runtime.hydraulic_preview_idle() or not _epoch_current():
+        return
+    var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
+    if nomination.get("status")!="NOMINATED":
+        _inconclusive("Seed de fusao indisponivel; volumes preservados")
+        return
+    _implicit_merge_upper=int(_implicit_mouth.activation_ticks)+1
+    nomination.request["lab_implicit"]=true
+    nomination.request["lab_merge_upper"]=_implicit_merge_upper
+    nomination.request["lab_merge_models"]=[_implicit_models[-2],_implicit_models[-1]]
+    if not runtime.hydraulic_preview_begin(nomination.request):
+        _inconclusive("Busca conjunta recusada")
+        return
+    _implicit_merge_search=true
+    _implicit_view=IMPLICIT_VIEW.new()
+    runtime.terrain.add_child(_implicit_view)
+    _implicit_view.set_xray(_xray)
+    _implicit_view.set_search_visible(_show_cubes)
+    _selected_mark=null
+    _selected_material=null
+    _implicit_cursor=0
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
+    _implicit_current_model=null
+    _implicit_current_mouth={}
+    _cell_snapshots=0
+    _cell_changes=0
+    _dom_progress=false
+    _dom_final=false
+    _last_draw=0
+    _last_phase=""
+    _mode="DOM"
+    print("HYD_LAB IMPLICIT_MERGE_BEGIN scenario=",_scenario," basins=",_implicit_models.size()," crossing_upper_ticks=",_implicit_merge_upper," crest=",_implicit_mouth.position)
+    _show("Verificando conexao e nova soleira. Agua antiga preservada.")
+
+func _commit_implicit_merge() -> void:
+    if not _epoch_current() or not _no_authority() or not _shared_tail_rim() or _implicit_current_mouth.is_empty() or _implicit_final_ceiling<_implicit_merge_upper:
+        _inconclusive("Fusao: nova soleira/epoch nao observada")
+        return
+    var before: Dictionary=_implicit_flow.state()
+    if not before.conserved or not before.full or before.pending_ml!=0 or before.transit_ml!=0:
+        _inconclusive("Fusao: ledger nao drenado")
+        return
+    var joined: RefCounted=_implicit_flow.merge_implicit_tail(_implicit_current_model,_implicit_merge_upper)
+    if not is_instance_valid(joined):
+        _inconclusive("Fusao recusada: componente, volume ou cota externa incompatível")
+        return
+    var after: Dictionary=_implicit_flow.state()
+    if not after.conserved or after.total_ml!=before.total_ml or after.input_ml!=before.input_ml or after.basin_count!=before.basin_count-1 or after.link_count!=before.link_count-1:
+        _inconclusive("Fusao: auditoria invalida",true)
+        return
+    var tail: Dictionary=after.basins[-1]
+    if not _implicit_water_sync(_implicit_view,joined,int(tail.stock_ml),float(tail.height_m)):
+        _inconclusive("Fusao: recorte de agua indisponivel",true)
+        return
+    for i in range(2):
+        var old_view: Node3D=_implicit_views.pop_back()
+        old_view.queue_free()
+        _implicit_models.pop_back()
+        var old_mark: MeshInstance3D=_implicit_marks.pop_back()
+        if is_instance_valid(old_mark):
+            old_mark.queue_free()
+        _implicit_mouths.pop_back()
+    _implicit_link_nodes.pop_back().queue_free()
+    _implicit_routes.pop_back()
+    _trail.mesh=null
+    _implicit_views.append(_implicit_view)
+    _implicit_models.append(joined)
+    _implicit_marks.append(_selected_mark)
+    _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
+    _implicit_mouth=_implicit_current_mouth
+    _implicit_current_model=joined
+    _implicit_merge_search=false
+    _implicit_merge_pending_fill=true
+    _implicit_pause_seen=false
+    _mode="IMPLICIT_FLUXO_PAUSADO"
+    print("HYD_LAB IMPLICIT_MERGE_COMMIT PASS scenario=",_scenario," old_basins=",before.basin_count," basins=",after.basin_count," links=",after.link_count," total_ml=",after.total_ml," input_ml=",after.input_ml," stock_ml=",tail.stock_ml," ceiling_ticks=",_implicit_final_ceiling," conserved=true no_authority=true")
+    _implicit_fill_hud()
+    _show("FUSAO CONFIRMADA | %.1f L na bacia unificada. P retoma enchimento; nova soleira externa."%(float(tail.stock_ml)/1000.0))
 
 func _implicit_water_sync(view: Node3D,model: RefCounted,volume: int,height: float) -> bool:
     if not is_instance_valid(view) or not is_instance_valid(model):
@@ -1133,9 +1251,15 @@ func _advance_implicit_fill(now: int) -> void:
             print("HYD_LAB IMPLICIT_FLOW PASS scenario=",_scenario," source_ml=",state.source_ml," destination_ml=",basins[1].stock_ml," pending_ml=",state.pending_ml," transit_ml=",state.transit_ml," input_ml=",state.input_ml," conserved=true camera=true no_authority=true")
         if state.full and all_visible and _camera_moved and _implicit_flow_pass and _no_authority():
             print("HYD_LAB IMPLICIT_CASCADE_FULL PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=",state.transit_ml," pending_ml=",state.pending_ml," conserved=true")
+            if _implicit_merge_pending_fill and not _implicit_mouth.is_empty():
+                _implicit_merge_pending_fill=false
+                print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
             if basins.size()>=3 and _implicit_all_live and not _implicit_cascade_pass:
                 _implicit_cascade_pass=true
                 print("HYD_LAB IMPLICIT_CASCADE PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    if basins.size()==1 and state.full and all_visible and _camera_moved and _implicit_merge_pending_fill and not _implicit_mouth.is_empty() and _no_authority():
+        _implicit_merge_pending_fill=false
+        print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _implicit_fill_hud()
 
 # Exact native curve, integer mL. Never add pending overflow before the

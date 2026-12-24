@@ -14,9 +14,10 @@ const LAB_SEED_PROXY_RADIUS := 0.050
 # impact, viscous contact deceleration; gravity stays in the integrator.
 # These are lab parameters, not calibrated hydraulic flow coefficients.
 const LAB_IMPACT_RETENTION := 0.25
-const LAB_SUPPORT_DRAG := 0.7
-const LAB_FLAT_DRAG := 2.0
-const LAB_WALL_DRAG := 3.0
+const LAB_FRICTION_SCALE := 2.0/3.0
+const LAB_SUPPORT_DRAG := 0.7*LAB_FRICTION_SCALE
+const LAB_FLAT_DRAG := 2.0*LAB_FRICTION_SCALE
+const LAB_WALL_DRAG := 3.0*LAB_FRICTION_SCALE
 # A small speed-independent resistance models cohesive runoff qualitatively;
 # it is not a calibrated surface-tension or water viscosity model.
 const LAB_COHESIVE_RESISTANCE := 0.0
@@ -170,7 +171,7 @@ static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: boo
     var contact_drag:=LAB_WALL_DRAG
     if n.y>0.5:
         contact_drag=LAB_FLAT_DRAG if Vector2(n.x,n.z).length()<0.02 else LAB_SUPPORT_DRAG
-    v*=exp(-maxf(drag,contact_drag)*contact_dt)
+    v*=exp(-maxf(drag*LAB_FRICTION_SCALE,contact_drag)*contact_dt)
     if n.y>0.5:
         # Both dissipative terms oppose the existing tangent velocity.
         # Gravity was already applied in next_motion_velocity; its tangent

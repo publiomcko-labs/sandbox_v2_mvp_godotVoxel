@@ -31,9 +31,15 @@ var _popped := 0
 var _unknown: Vector3i
 var _height_failure := "SURVEY_SURFACE_UNAVAILABLE"
 var _radius := 0
+var _merge_upper := -2147483648
+var _merge_models: Array=[]
 
-func begin(geo: RefCounted,rest: Vector3,revision: int,generation: int,_initial_radius: int=4) -> bool:
+func begin(geo: RefCounted,rest: Vector3,revision: int,generation: int,_initial_radius: int=4,merge_upper: int=-2147483648,merge_models: Array=[]) -> bool:
     if not is_instance_valid(geo) or not rest.is_finite() or generation<=0:
+        return false
+    _merge_upper=merge_upper
+    _merge_models=merge_models.duplicate()
+    if not _merge_models.is_empty() and (_merge_models.size()!=2 or not is_instance_valid(_merge_models[0]) or not is_instance_valid(_merge_models[1])):
         return false
     _geo=geo
     _rest=rest
@@ -293,11 +299,24 @@ func work(budget: int,time_us: int) -> Dictionary:
             _start_flood(id)
             continue
         if cost>_ticks(_start)+1 and _ticks(id)<=cost-MIN_DROP_TICKS:
-            var result:=_nominate(id,cost)
-            if result.get("status")=="RIM_CANDIDATE" and not current():
-                return _finish("STALE","SURVEY_CAPTURE_CHANGED")
-            result["operations"]=used
-            return result
+            # The two old filled components are internal at their shared
+            # saddle; never mistake their downhill side for a new outlet.
+            # A third escape at or below that saddle is not silently skipped.
+            var internal:=false
+            for model in _merge_models:
+                if model.water_covers(_revision,_generation,_point(id)):
+                    internal=true
+                    break
+            if not _merge_models.is_empty() and not internal and cost<=_merge_upper:
+                return _finish("INCONCLUSIVE","EXTERNAL_ESCAPE_AT_SHARED_LEVEL")
+            if not internal:
+                var result:=_nominate(id,cost)
+                if not _merge_models.is_empty() and int(result.get("ceiling_ticks",-2147483648))<_merge_upper:
+                    return _finish("INCONCLUSIVE","NEW_RIM_BELOW_SHARED_CONNECTION")
+                if result.get("status")=="RIM_CANDIDATE" and not current():
+                    return _finish("STALE","SURVEY_CAPTURE_CHANGED")
+                result["operations"]=used
+                return result
         for offset in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
             var next: Vector2i=id+offset
             var h:=_height(next,float(_heights[id]))

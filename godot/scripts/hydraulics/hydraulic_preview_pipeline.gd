@@ -79,6 +79,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
         return false
     if spec.has("lab_implicit") and (typeof(spec.lab_implicit)!=TYPE_BOOL or not spec.get("lab_visual_cells",false) or not spec.has("lab_rim_rest") or OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1"):
         return false
+    if spec.has("lab_merge_models") and (not spec.get("lab_implicit",false) or typeof(spec.lab_merge_models)!=TYPE_ARRAY or spec.lab_merge_models.size()!=2 or typeof(spec.get("lab_merge_upper"))!=TYPE_INT):
+        return false
     if spec.has("lab_rim_rest") and (not spec.get("lab_visual_cells",false) or typeof(spec.lab_rim_rest)!=TYPE_VECTOR3 or not Vector3(spec.lab_rim_rest).is_finite()):
         return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
@@ -135,7 +137,7 @@ func begin(host: Node, spec: Dictionary) -> bool:
         "transfer_authorized":false,"observation_only":true}
     if spec.has("lab_rim_rest"):
         _rim=RIM.new()
-        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation):
+        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation,4,int(spec.get("lab_merge_upper",-2147483648)),spec.get("lab_merge_models",[])):
             _source=null
             return false
         _enter("LAB_RIM_SURVEY",120000)
@@ -540,7 +542,7 @@ func work(ops: int, us: int) -> int:
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
         "LAB_IMPLICIT_EXPORT":
-            if not _implicit_final or not _source.implicit_current():
+            if not _implicit_final or not _source.implicit_current(_request.has("lab_merge_models")):
                 _stop("STALE")
                 return 1
             if _implicit_cursor<int(_implicit_metrics.get("admitted",0)):

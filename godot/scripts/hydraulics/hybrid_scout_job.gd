@@ -226,7 +226,7 @@ func _physics_process(_delta: float) -> void:
             runtime.geo7_cancel_dom_request()
             finish("TIMEOUT")
         return
-    for i in range(3 if request.get("unpublished_seed",false) else 4):
+    for i in range((6 if runtime._hybrid_fast_lab() else 3) if request.get("unpublished_seed",false) else 4):
         # Worst-case one ordered motion needs six pieces. Seal before that
         # boundary, including if a preceding step ended just below the cap.
         if request.get("unpublished_seed",false) and swept_guard!=null and steps>lab_chunk_start and swept_guard.ordered_pairs.size()/2>=SWEPT_GUARD.MAX_ORDERED_PIECES-6:
