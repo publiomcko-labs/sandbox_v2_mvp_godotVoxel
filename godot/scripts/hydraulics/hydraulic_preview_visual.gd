@@ -1,7 +1,7 @@
 extends Node3D
 # Read-only portrayal of a current provisional receipt and the isolated Ledger.
 # All geometry is in terrain-local coordinates. Never writes terrain or stock.
-const MAX_CELLS := 4096
+const MAX_CELLS := 65536 # complete bounded DOM profile, not the live sample
 const MAX_ROUTE_POINTS := 20001
 const MAX_PACKETS := 1668
 var _source_cells := PackedInt32Array()

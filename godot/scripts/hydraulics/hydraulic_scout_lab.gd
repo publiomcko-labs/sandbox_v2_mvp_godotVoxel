@@ -229,7 +229,7 @@ func _cell_transform(cells: PackedInt32Array,i: int) -> Transform3D:
     return Transform3D(Basis.from_scale(Vector3.ONE*edge),lo)
 
 func _draw_cells(cells: PackedInt32Array) -> bool:
-    if not is_instance_valid(_cubes) or cells.is_empty() or cells.size()%4!=0 or cells.size()>16384:
+    if not is_instance_valid(_cubes) or cells.is_empty() or cells.size()%4!=0 or cells.size()>65536*4:
         return false
     var mm:=MultiMesh.new()
     mm.transform_format=MultiMesh.TRANSFORM_3D
@@ -474,18 +474,21 @@ func _on_frame() -> void:
                             _cell_snapshots+=1
                             if live.total!=_last_total:
                                 _cell_changes+=1
+                            _dom_progress=_cell_changes>=2
                             _last_total=live.total
                             print("HYD_LAB DOM_CELLS scenario=",_scenario," admitted=",_last_total," visible=",cells.size()/4," truncated=",live.truncated)
                     _show("DOM: %s | %d celulas admitidas | %d visiveis"%[_last_phase,maxi(0,_last_total),_last_cells.size()/4])
                 return
-            var profile: Dictionary=result.get("source",{}).get("profile",{})
+            _dom_progress=_cell_changes>=2
+            print("HYD_LAB DOM_PROGRESS ", "PASS" if _dom_progress else "INCONCLUSIVE"," scenario=",_scenario," snapshots=",_cell_snapshots," distinct_counts=",_cell_changes)
+            var source: Dictionary=result.get("source",{})
+            print("HYD_LAB DOM_PROFILE_DIAGNOSTIC scenario=",_scenario," status=",result.get("status")," stop_phase=",result.get("stop_phase")," growth_leaves=",source.get("growth",{}).get("leaves")," profile=",source.get("profile_diagnostic",{}))
+            var profile: Dictionary=source.get("profile",{})
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
-            if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or not _draw_cells(cells):
+            if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
                 _inconclusive("DOM: "+str(result.get("status"))+" sem perfil utilizavel")
                 return
             _dom_final=true
-            _dom_progress=_cell_changes>=2
-            print("HYD_LAB DOM_PROGRESS ", "PASS" if _dom_progress else "INCONCLUSIVE"," scenario=",_scenario," snapshots=",_cell_snapshots," distinct_counts=",_cell_changes)
             print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/4," containment_certified=false")
             _mode="PRONTO"
             _show("Perfil observado: %.3f L | %d cubos | contencao NAO certificada. Sem agua nesta etapa."%[float(profile.get("capacity_ml",0))/1000.0,cells.size()/4])
@@ -534,5 +537,23 @@ func _focal() -> void:
     var ok:=valid and mm!=null and mm.instance_count==2 and _cell_transform(data,0).origin.is_equal_approx(Vector3(-1,2,3)) and _cell_transform(data,1).basis.get_scale().is_equal_approx(Vector3.ONE*0.5)
     ok=ok and _marker.position==points[-1] and inspection.global_transform==camera_before
     ok=ok and not _draw_cells(PackedInt32Array([0,0,0,0])) and not _draw_cells(PackedInt32Array([1,2,3]))
+    var large:=PackedInt32Array()
+    for i in range(4867):
+        large.append_array(PackedInt32Array([i%128,32,int(i/128.0),1]))
+    ok=ok and _draw_cells(large) and _cubes.multimesh.instance_count==4867 and inspection.global_transform==camera_before
+    # The same complete profile must also be accepted by the water renderer
+    # used in the next lab stage, with one exact surface quad per cell.
+    var visual: Node3D=load("res://scripts/hydraulics/hydraulic_preview_visual.gd").new()
+    runtime.terrain.add_child(visual)
+    var capacity:=int(4867.0*1000000.0/4096.0)
+    var profile: Dictionary={"status":"OBSERVED_PROFILE","authorized":false,"certified":false,
+        "revision":7,"generation":1,"floor_ticks":32,"ceiling_ticks":33,"capacity_ml":capacity,"cells":large}
+    var receipt: Dictionary={"status":"INCONCLUSIVE","authorized":false,"certified":false,
+        "transfer_authorized":false,"proof_retired":true,"revision":7,"generation":1,
+        "source":{"seed":Vector3i(0,32,0),"capacity_ml":capacity,"profile":profile}}
+    var configured: bool=visual.configure(receipt,true)
+    var surface: ArrayMesh=visual._plane(large,33.0/16.0)
+    ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
+    print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)

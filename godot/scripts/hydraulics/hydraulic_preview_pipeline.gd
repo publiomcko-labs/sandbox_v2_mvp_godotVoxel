@@ -314,10 +314,22 @@ func work(ops: int, us: int) -> int:
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
         "PROFILE":
-            if _source._native.has_method("spill_preview_profile") and _source.spill_capture_status() == "CURRENT":
+            var capture_status: String = _source.spill_capture_status()
+            var diagnostic := {"capture":capture_status,"status":"NOT_ATTEMPTED","expected_leaves":_receipt.source.get("growth",{}).get("leaves",-1)}
+            if _source._native.has_method("spill_preview_profile") and capture_status == "CURRENT":
                 var profile: Dictionary = _source._native.spill_preview_profile(_revision,_generation)
-                if _profile_matches(profile,_receipt.source):
+                var count := int(profile.get("cells",PackedInt32Array()).size()/4.0)
+                diagnostic["status"] = profile.get("status","MISSING")
+                diagnostic["cells"] = count
+                diagnostic["capacity_ml"] = profile.get("capacity_ml",-1)
+                var matches: bool = _profile_matches(profile,_receipt.source)
+                if _request.get("lab_visual_cells",false):
+                    matches = matches and count == int(diagnostic.expected_leaves)
+                diagnostic["matches"] = matches
+                if matches:
                     _receipt.source["profile"] = profile
+            if _request.get("lab_visual_cells",false):
+                _receipt.source["profile_diagnostic"] = diagnostic
             if _request.get("procedural_source_only",false):
                 _receipt["decision"] = "SOURCE_PROFILE_ONLY_NO_DESTINATION"
                 _receipt.source["local_basin"] = {"status":"NOT_ASSESSED","authorized":false,"certified":false}

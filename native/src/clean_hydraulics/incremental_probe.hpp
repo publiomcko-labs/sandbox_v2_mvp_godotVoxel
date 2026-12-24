@@ -171,6 +171,18 @@ public:
            !available||!result_.leaves)return nullptr;
         return &discovery_;
     }
+    // Full, bounded *presentation* profile of a completed observation.
+    // Preserve observation_cells()'s old 4096-leaf contract for proof clients.
+    // Never export an incomplete/truncated discovery or a stale epoch.
+    bool preview_profile_cells(std::vector<CellKey>& cells,std::int64_t& ceiling,
+        std::uint64_t revision,bool available,std::size_t limit)const{
+        const auto* d=observation_discovery(revision,available);
+        if(!d||!limit||limit>65536||result_.leaves>limit||
+            d->admitted().size()!=result_.leaves)return false;
+        std::vector<CellKey> next;next.reserve(result_.leaves);
+        for(const auto& item:d->admitted())next.push_back(item.second);
+        cells.swap(next);ceiling=ceiling_;return true;
+    }
     // A borrowed level is valid only for this exact completed observation.
     // The existing 4096-cell copy contract remains unchanged. The scanner
     // may instead walk the already bounded retained discovery in place.

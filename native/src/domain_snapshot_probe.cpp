@@ -192,9 +192,9 @@ Dictionary DomainSnapshotProbe::spill_preview_profile(int64_t revision,int64_t g
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
     if(!session_||draining_||!spill_level_||revision<0||generation<=0||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return out;
-    std::vector<CellKey> cells;Envelope env;int64_t ceiling=0;
+    std::vector<CellKey> cells;int64_t ceiling=0;
     try{
-        if(!session_->observation_cells(cells,env,ceiling,uint64_t(revision),true,PreviewCapacity::max_cells))return out;
+        if(!session_->preview_profile_cells(cells,ceiling,uint64_t(revision),true,PreviewCapacity::max_cells))return out;
         return hydraulic_preview_binding::profile(cells,ceiling,uint64_t(revision),generation);
     }catch(const std::exception&){return out;}
 }

@@ -3,13 +3,14 @@ param(
     [string]$ReuseEvidence = ".\worlds\scout_certifications\hydraulic_procedural_preview_20261223_200958_061",
     [int]$WorldSeed = 20261119,
     [string]$ReuseLabEvidence = ".\worlds\scout_certifications\hydraulic_scout_lab_20261223_204034_278",
-    [string]$ReuseContactEvidence = ".\worlds\scout_certifications\hydraulic_scout_lab_20261223_211301_844"
+    [string]$ReuseContactEvidence = ".\worlds\scout_certifications\hydraulic_scout_lab_20261223_211301_844",
+    [string]$ReuseProfileEvidence = ""
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $root = $PWD.Path
 $godot = (Resolve-Path -LiteralPath $GodotExe).Path
-if (-not $ReuseContactEvidence -and (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or (-not $ReuseLabEvidence -and -not (Get-Command scons -ErrorAction SilentlyContinue)))) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
+if ((-not $ReuseProfileEvidence -or -not $ReuseContactEvidence) -and (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue))) { throw 'Initialize existing MSVC Developer PowerShell and SCons first.' }
 if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked project source is not clean' }
 $head = (git rev-parse HEAD).Trim()
 $prior = (Resolve-Path -LiteralPath $ReuseEvidence).Path
@@ -33,7 +34,10 @@ $allowed = @(
     'native/src/domain_snapshot_probe.cpp',
     'native/src/domain_snapshot_probe.hpp',
     'scripts/hydraulic-scout-lab.ps1',
-    'tests/clean_hydraulics/test_hydraulic_scout_lab_cells.cpp'
+    'tests/clean_hydraulics/test_hydraulic_scout_lab_cells.cpp',
+    'native/src/clean_hydraulics/preview_capacity.hpp',
+    'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
+    'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
 )
 $diff = @(git diff --name-only $base HEAD)
 if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unreviewed input changes; cannot reuse engine or prior receipts.' }
@@ -76,10 +80,16 @@ if ($ReuseContactEvidence) {
         'godot/scripts/hydraulics/hybrid_scout_job.gd',
         'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
         'godot/tests/test_hydraulic_scout_lab_dynamics.gd',
-        'scripts/hydraulic-scout-lab.ps1'
+        'scripts/hydraulic-scout-lab.ps1',
+        'native/src/clean_hydraulics/incremental_probe.hpp',
+        'native/src/clean_hydraulics/preview_capacity.hpp',
+        'native/src/domain_snapshot_probe.cpp',
+        'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
+        'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
+        'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
     )
     $contactDiff = @(git diff --name-only $contactBase HEAD)
-    if ($LASTEXITCODE -ne 0 -or @($contactDiff | Where-Object { $_ -notin $contactAllowed }).Count -ne 0) { throw 'Unexpected dynamics changes; no prior DLL/engine reuse' }
+    if ($LASTEXITCODE -ne 0 -or @($contactDiff | Where-Object { $_ -notin $contactAllowed }).Count -ne 0) { throw 'Unexpected changes; no prior engine/contact reuse' }
     function AssertContact([string]$file,[string]$pattern) {
         if (-not (Select-String -LiteralPath (Join-Path $contact $file) -Pattern $pattern -Quiet)) { throw "Contact receipt missing $file : $pattern" }
     }
@@ -101,14 +111,12 @@ if ($ReuseContactEvidence) {
     $dll = Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
     foreach ($item in @(
         @{ Path=$godot; Receipt='engine.txt' },
-        @{ Path=$dll; Receipt='dll.txt' },
         @{ Path=(Join-Path $contact 'contact.exe'); Receipt='contact.exe.sha256.txt' }
     )) {
         if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $contact $item.Receipt))) { throw "Contact hash mismatch: $($item.Path)" }
     }
     $contact | Set-Content "$out/reuse_contact.txt"
-    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-    'HYD LAB CONTACT CORE ENGINE DLL REUSED PASS (no build; original runtime inconclusive)' | Tee-Object -FilePath "$out/contact_reuse_verdict.txt"
+    'HYD LAB CONTACT CORE AND ENGINE EVIDENCE REUSED PASS (profile DLL requires separate receipt)' | Tee-Object -FilePath "$out/contact_reuse_verdict.txt"
 } else {
     if ($ReuseLabEvidence) {
         $lab = (Resolve-Path -LiteralPath $ReuseLabEvidence).Path
@@ -124,7 +132,13 @@ if ($ReuseContactEvidence) {
             'godot/tests/test_hydraulic_scout_lab_contact.gd',
         'godot/tests/test_hydraulic_scout_lab_dynamics.gd',
             'tests/clean_hydraulics/test_hydraulic_scout_lab_contact.cpp',
-            'scripts/hydraulic-scout-lab.ps1'
+            'scripts/hydraulic-scout-lab.ps1',
+        'native/src/clean_hydraulics/incremental_probe.hpp',
+        'native/src/clean_hydraulics/preview_capacity.hpp',
+        'native/src/domain_snapshot_probe.cpp',
+        'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
+        'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
+        'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
         )
         $labDiff = @(git diff --name-only $labBase HEAD)
         if ($LASTEXITCODE -ne 0 -or @($labDiff | Where-Object { $_ -notin $labAllowed }).Count -ne 0) { throw 'Unexpected lab recovery changes; no DLL reuse' }
@@ -220,12 +234,91 @@ if ($ReuseContactEvidence) {
     Get-Content $contactLog
     if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $contactLog -Pattern '^HYD LAB CONTACT ENGINE FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath $contactErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $contactErr; throw 'HYD LAB CONTACT ENGINE FAIL' }
 }
+
+# Full profile is a new native output; historical 4096-cell contact/engine
+# receipts do not qualify the new DLL. Only same-source profile receipt may.
+$dll = Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
+if ($ReuseProfileEvidence) {
+    $profilePrior = (Resolve-Path -LiteralPath $ReuseProfileEvidence).Path
+    if ((Get-Content -LiteralPath (Join-Path $profilePrior 'source.txt') -First 1).Trim() -ne $head) { throw 'Profile receipt source differs' }
+    foreach ($item in @(
+        @{ Path=$godot; Receipt='engine.txt' },
+        @{ Path=$dll; Receipt='dll.txt' },
+        @{ Path=(Join-Path $profilePrior 'profile.exe'); Receipt='profile.exe.sha256.txt' }
+    )) {
+        if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $profilePrior $item.Receipt))) { throw "Profile hash mismatch: $($item.Path)" }
+    }
+    foreach ($gate in @(
+        @{ File='profile.log'; Regex='^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' },
+        @{ File='profile_native_verdict.txt'; Regex='^HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS\s*$' },
+        @{ File='profile_view.log'; Regex='^HYD LAB VIEW FOCAL PASS\s*$' }
+    )) {
+        if (-not (Select-String -LiteralPath (Join-Path $profilePrior $gate.File) -Pattern $gate.Regex -Quiet)) { throw "Missing profile gate $($gate.File)" }
+    }
+    if (Select-String -LiteralPath (Join-Path $profilePrior 'profile_view.stderr.log') -Pattern 'SCRIPT ERROR|Parse Error' -Quiet) { throw 'Profile view receipt errors' }
+    $profilePrior | Set-Content "$out/reuse_profile.txt"
+    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD LAB PROFILE CORE NATIVE VIEW REUSED PASS' | Tee-Object -FilePath "$out/profile_reuse_verdict.txt"
+} else {
+    Push-Location $out
+    try {
+        $ErrorActionPreference = 'Continue'
+        & cl.exe /nologo /std:c++20 /EHsc /W4 /WX "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_scout_lab_profile.cpp" "/Fe:profile.exe" *> profile.build.log
+        if ($LASTEXITCODE -ne 0) { Get-Content profile.build.log -Tail 80; throw 'HYD LAB PROFILE CORE compile failed' }
+        & .\profile.exe *> profile.log
+        $run = $LASTEXITCODE
+        Get-Content profile.log
+        if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
+        Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = 'Stop'
+    }
+    if ($ReuseContactEvidence -or $ReuseLabEvidence) {
+        $ErrorActionPreference = 'Continue'
+        & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/profile_native_build.log"
+        $build = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($build -ne 0) { Get-Content "$out/profile_native_build.log" -Tail 80; throw "HYD LAB PROFILE NATIVE FAIL exit=$build" }
+    }
+    Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
+    'HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/profile_native_verdict.txt"
+    $env:HYD_LAB_FOCAL = '1'
+    try {
+        $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/profile_view.log" -RedirectStandardError "$out/profile_view.stderr.log" -PassThru
+        if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
+        Get-Content "$out/profile_view.log"
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
+    } finally { Remove-Item Env:HYD_LAB_FOCAL -ErrorAction SilentlyContinue }
+}
+
+# Reuse the unchanged signed-slope GDScript focal from its exact base if
+# an owner receipt exists and engine hash matches. Otherwise run the focal.
+$dynamicsBase = '63e63ecd84f81f5cfad989f4bdd2f7c764e7ad82'
+$dynamicsPrior = $null
+git diff --quiet $dynamicsBase HEAD -- godot/scripts/scout_native_backend.gd godot/tests/test_hydraulic_scout_lab_dynamics.gd
+if ($LASTEXITCODE -eq 0) {
+    foreach ($candidate in @(Get-ChildItem -LiteralPath "$root/worlds/scout_certifications" -Directory -Filter 'hydraulic_scout_lab_*' | Sort-Object Name -Descending)) {
+        if (-not (Test-Path (Join-Path $candidate.FullName 'dynamics.log')) -or -not (Test-Path (Join-Path $candidate.FullName 'source.txt')) -or -not (Test-Path (Join-Path $candidate.FullName 'dynamics.stderr.log')) -or -not (Test-Path (Join-Path $candidate.FullName 'engine.txt'))) { continue }
+        if ((Get-Content -LiteralPath (Join-Path $candidate.FullName 'source.txt') -First 1).Trim() -ne $dynamicsBase) { continue }
+        if ((Get-FileHash -LiteralPath $godot -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $candidate.FullName 'engine.txt'))) { continue }
+        if (-not (Select-String -LiteralPath (Join-Path $candidate.FullName 'dynamics.log') -Pattern '^HYD LAB DYNAMICS FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath (Join-Path $candidate.FullName 'dynamics.stderr.log') -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { continue }
+        $dynamicsPrior = $candidate.FullName
+        break
+    }
+}
+if ($dynamicsPrior) {
+    $dynamicsPrior | Set-Content "$out/reuse_dynamics.txt"
+    'HYD LAB DYNAMICS FOCAL REUSED PASS' | Tee-Object -FilePath "$out/dynamics_reuse_verdict.txt"
+} else {
 $dynamicsLog = Join-Path $out 'dynamics.log'
 $dynamicsErr = Join-Path $out 'dynamics.stderr.log'
 $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_scout_lab_dynamics.gd') -WorkingDirectory $root -RedirectStandardOutput $dynamicsLog -RedirectStandardError $dynamicsErr -PassThru
 if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB DYNAMICS TIMEOUT' }
 Get-Content $dynamicsLog
 if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $dynamicsLog -Pattern '^HYD LAB DYNAMICS FOCAL PASS\s*$' -Quiet) -or (Select-String -LiteralPath $dynamicsErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $dynamicsErr; throw 'HYD LAB DYNAMICS FOCAL FAIL' }
+}
+
 $log = Join-Path $out 'runtime.log'
 $err = Join-Path $out 'runtime.stderr.log'
 $env:HYD_PROCEDURAL_WORLD_SEED = [string]$WorldSeed

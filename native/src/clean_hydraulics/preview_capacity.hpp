@@ -8,7 +8,9 @@ namespace sandbox::clean_hydraulics {
 // It represents the admitted FREE cells at the observed ceiling, not an
 // equilibrium/containment certificate or an assertion about lower connectivity.
 struct PreviewCapacity {
-    static constexpr std::size_t max_cells=4096, max_levels=512;
+    // Full retired preview can represent the complete bounded DOM discovery.
+    // The 4096-leaf live/debug sample and old proof-copy contract are separate.
+    static constexpr std::size_t max_cells=65536, max_levels=512;
     std::int64_t floor_ticks=0, ceiling_ticks=0;
     std::vector<std::int64_t> ml;
     std::vector<std::int32_t> cells; // x,y,z,edge for read-only rendering
