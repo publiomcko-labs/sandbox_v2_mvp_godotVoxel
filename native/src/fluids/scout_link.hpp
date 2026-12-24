@@ -477,6 +477,21 @@ public:
         const Id id = m.id;
         mouths_.emplace(id, std::move(m));
     }
+    // The mouth was superseded (a better spill point was certified): stop new outflow, let in-flight litres land.
+    void retire_mouth(const Id& id) {
+        pending_.erase(id);
+        if (const auto ml = mouth_link_.find(id); ml != mouth_link_.end()) {
+            const Id lid = ml->second;
+            mouth_link_.erase(ml);
+            if (const auto li = links_.find(lid); li != links_.end()) {
+                if (li->second.state == LinkState::Active && !li->second.queue.empty())
+                    li->second.state = LinkState::Draining;
+                else
+                    links_.erase(li);
+            }
+        }
+        mouths_.erase(id);
+    }
     void inject(const Id& basin, Litres l) {
         basins_.at(basin).receive(l);
         injected_ = add_exact(injected_, l);

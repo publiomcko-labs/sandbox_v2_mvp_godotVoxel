@@ -81,6 +81,8 @@ struct PitState {
     std::size_t cells = 0;
     double next_try_s = 0;
     bool mouth_added = false;
+    bool spill_dir_valid = false;
+    Vec3 spill_at{}, spill_dir{};
 };
 struct Twin {
     std::uint64_t revision = ~0ull;
@@ -214,6 +216,38 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     return c;
 }
 
+// The certified rim is the truth for where a graph-owned basin spills: the RPL opening of that basin (found by
+// the old outlet search) is retired and replaced by a mouth at the certified lowest rim cell. Re-applied after
+// every rebuild because a rebuild reloads the RPL openings.
+inline void apply_certified_mouths(Twin& tw) {
+    if (!tw.graph) return;
+    for (const auto& id : tw.basin_ids) {
+        const auto it = tw.pits.find(id);
+        if (it == tw.pits.end() || it->second.state != PitExtension::State::Spill || !tw.graph->has_basin(id)) continue;
+        const Basin& b = tw.graph->basin(id);
+        if (b.fixed) continue;
+        PitState& st = it->second;
+        const std::string mid = "pit:" + id + ":spill";
+        std::vector<std::string> old;
+        for (const auto& [m_id, m] : tw.graph->mouths())
+            if (m.basin == id && m_id != mid) old.push_back(m_id);
+        for (const auto& m_id : old) tw.graph->retire_mouth(m_id);
+        if (!st.spill_dir_valid) continue;
+        const double sill_head = st.spill_y - b.floor_y_m;
+        const auto& ms = tw.graph->mouths();
+        if (ms.count(mid)) continue;
+        Mouth m;
+        m.id = mid;
+        m.basin = id;
+        m.position = st.spill_at;
+        m.outward = st.spill_dir;
+        m.sill_head_m = sill_head;
+        m.weir_width_m = 1.0;
+        tw.graph->add_mouth(std::move(m));
+        st.mouth_added = true;
+    }
+}
+
 // Graph-owned capacity: every basin that holds water gets its capacity curve certified from the terrain
 // (floor to rim, scout_pit.hpp). The RPL certificate is only a hint for where the pit is; its (often partial)
 // capacity no longer decides the water level. One certification per call; inconclusive ones are retried later.
@@ -256,23 +290,9 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
         st.spill_y = ext.spill_y;
         st.cells = ext.cells;
         st.next_try_s = sim_s + 30.0;
-        if (ext.state == PitExtension::State::Spill) {
-            const double sill_head = ext.spill_y - b.floor_y_m;
-            bool have = false;
-            for (const auto& [mid, m] : tw.graph->mouths())
-                if (m.basin == id && std::abs(m.sill_head_m - sill_head) < 0.3) have = true;
-            if (!have) {
-                Mouth m;
-                m.id = "pit:" + id + ":spill";
-                m.basin = id;
-                m.position = ext.spill_at;
-                m.outward = ext.spill_dir;
-                m.sill_head_m = sill_head;
-                m.weir_width_m = 1.0;
-                tw.graph->add_mouth(std::move(m));
-                st.mouth_added = true;
-            }
-        }
+        st.spill_at = ext.spill_at;
+        st.spill_dir = ext.spill_dir;
+        st.spill_dir_valid = ext.state == PitExtension::State::Spill;
         {
             std::ostringstream o;
             o << id << '|' << static_cast<int>(ext.state) << '|' << ext.reason << "|floor=" << ext.floor_y
@@ -284,6 +304,7 @@ inline void pit_extend(Twin& tw, const sandbox::rpl::ReservoirSystem& sim, doubl
             if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
         }
         tw.pits[id] = std::move(st);
+        apply_certified_mouths(tw);
         return;  // one certification per call
     }
 }
@@ -488,6 +509,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                 }
             }
             tw.scout_saved.clear();
+            apply_certified_mouths(tw);
             rep.mouths_loaded = br.mouths;
             tw.signature = sig;
             for (std::size_t i = 0; i < 600; ++i) {
