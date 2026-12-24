@@ -102,7 +102,7 @@ inline std::optional<PreviewCapacity> preview_capacity(const std::vector<CellKey
         }else{
             using Point=std::array<std::int64_t,3>;
             std::set<Point> occupied_roots;
-            std::set<std::pair<Point,int>> small;
+            std::set<std::pair<Point,int>> fine_cells;
             std::array<std::int64_t,PreviewCapacity::max_levels> events{};
             auto anchor=[](std::int64_t v,int n){return v/n*n-(v%n<0?n:0);};
             for(const auto& k:cells){
@@ -110,7 +110,7 @@ inline std::optional<PreviewCapacity> preview_capacity(const std::vector<CellKey
                 // Clipped cells end at H; full slabs/cubes may end below H.
                 if(n<=16){
                     if(h!=n&&lo[1]+h!=ceiling)return {};
-                    if(!small.emplace(lo,n).second)return {};
+                    if(!fine_cells.emplace(lo,n).second)return {};
                 }else{
                     if(h>16&&h!=n&&lo[1]+h!=ceiling)return {};
                     if(h<16&&lo[1]+h!=ceiling)return {};
@@ -121,12 +121,12 @@ inline std::optional<PreviewCapacity> preview_capacity(const std::vector<CellKey
                 events[std::size_t(lo[1]-p.floor_ticks)]+=std::int64_t(n)*n;
                 events[std::size_t(lo[1]+h-p.floor_ticks)]-=std::int64_t(n)*n;
             }
-            for(const auto& [lo,n]:small){
+            for(const auto& [lo,n]:fine_cells){
                 Point root{};for(int a=0;a<3;++a)root[a]=anchor(lo[a],16);
                 if(occupied_roots.count(root))return {};
                 for(int s=n*2;s<=16;s*=2){
                     Point parent{};for(int a=0;a<3;++a)parent[a]=anchor(lo[a],s);
-                    if(small.count({parent,s}))return {};
+                    if(fine_cells.count({parent,s}))return {};
                 }
             }
             std::int64_t area=0,ticks=0;
