@@ -106,6 +106,7 @@ struct Twin {
     bool pits_enabled = false;  // R3: certify extra volume above full basins (substitute mode)
     std::map<std::string, PitState> pits;
     std::size_t pit_runs = 0;
+    std::map<std::string, std::vector<Vec3>> scout_landings;  // every landing certified into a scout basin
     std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
     std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
     bool force_rebuild = false;                        // communicating scout pits must be certified as one
@@ -134,7 +135,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
         bool hit = false;
         for (const Vec3& q : g)
             if (std::abs(q.x - pit.x) < 1.0 && std::abs(q.z - pit.z) < 1.0 && std::abs(q.y - pit.y) < 1.0) hit = true;
-        if (hit) landings = g;
+        if (hit && g.size() >= landings.size()) landings = g;
     }
     double ref_y = 1e30;
     std::vector<Vec3> seeds;
@@ -144,7 +145,14 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     const PitExtension ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
     tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     ++tw.pit_runs;
-    if (ext.knots.size() < 2 || ext.layer_cells.empty()) return std::nullopt;
+    if (ext.knots.size() < 2 || ext.layer_cells.empty()) {
+        std::ostringstream o;
+        o << "SCOUT_PIT_FAIL|reason=" << ext.reason << "|state=" << static_cast<int>(ext.state) << "|cells=" << ext.cells
+          << "|landings=" << landings.size() << "|at=" << pit.x << ',' << pit.y << ',' << pit.z;
+        tw.pit_log.push_back(o.str());
+        if (tw.pit_log.size() > 64) tw.pit_log.erase(tw.pit_log.begin());
+        return std::nullopt;
+    }
     const std::string id = forced_id.empty() ? "scout:basin:" + std::to_string(++tw.scout_seq) : forced_id;
     Certified c;
     c.basin.id = id;
@@ -205,6 +213,7 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     }
     tw.pits[id] = std::move(st);
     tw.scout_points[id] = pit;
+    tw.scout_landings[id] = landings;
     c.contains = [cols, col_key](Vec3 p) {
         if (cols->layers.empty()) return false;
         std::int64_t l = static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min;
@@ -387,9 +396,32 @@ inline void detect_merges(Twin& tw) {
     }
     if (!any) return;
     std::map<std::string, std::vector<Vec3>> groups;
-    for (const auto& [id, par] : parent) groups[find(id)].push_back(tw.scout_points.at(id));
+    const auto same = [](const Vec3& a, const Vec3& b) {
+        return std::abs(a.x - b.x) < 1.0 && std::abs(a.z - b.z) < 1.0 && std::abs(a.y - b.y) < 1.0;
+    };
+    for (const auto& [id, par] : parent) {
+        auto& g = groups[find(id)];
+        const auto lit = tw.scout_landings.find(id);
+        const std::vector<Vec3> mine = lit != tw.scout_landings.end() ? lit->second : std::vector<Vec3>{tw.scout_points.at(id)};
+        for (const Vec3& q : mine) {
+            bool dup = false;
+            for (const Vec3& e : g) dup = dup || same(e, q);
+            if (!dup) g.push_back(q);
+        }
+    }
     for (auto& [root, pts] : groups) {
         if (pts.size() < 2) continue;
+        bool known = false;  // a group already certified together (or a subset of one) is not asked for again
+        for (const auto& old_g : tw.merge_groups) {
+            bool all = true;
+            for (const Vec3& q : pts) {
+                bool in = false;
+                for (const Vec3& e : old_g) in = in || same(e, q);
+                all = all && in;
+            }
+            known = known || all;
+        }
+        if (known) continue;
         tw.merge_groups.push_back(pts);
         tw.force_rebuild = true;
         ++tw.merges;
@@ -448,6 +480,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     it2 = it2->first.rfind("scout:", 0) == 0 ? tw.carry_inflight.erase(it2) : std::next(it2);
             }
             tw.scout_points.clear();
+            tw.scout_landings.clear();
             tw.synced.clear();
             tw.pits.clear();
             std::vector<RplBasinIn> basins;
