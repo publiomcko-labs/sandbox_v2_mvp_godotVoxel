@@ -1,12 +1,19 @@
 #include "domain_snapshot_probe.hpp"
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include "clean_hydraulics/snapshot_probe.hpp"
+#include "clean_hydraulics/implicit_basin_view.hpp"
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include "clean_hydraulics/scout_section.hpp"
 #include "hydraulic_preview_binding.hpp"
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
+    ClassDB::bind_method(D_METHOD("begin_implicit","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_implicit);
+    ClassDB::bind_method(D_METHOD("step_implicit","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_implicit);
+    ClassDB::bind_method(D_METHOD("extend_implicit","bytes","origin","size","revision","generation"),&DomainSnapshotProbe::extend_implicit);
+    ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
+    ClassDB::bind_method(D_METHOD("implicit_profile","revision","generation"),&DomainSnapshotProbe::implicit_profile);
     ClassDB::bind_method(D_METHOD("begin_surface","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_surface);
     ClassDB::bind_method(D_METHOD("step_surface","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_surface);
     ClassDB::bind_method(D_METHOD("surface_cells","revision","generation","profile"),&DomainSnapshotProbe::surface_cells);
@@ -29,10 +36,100 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("cancel_session"), &DomainSnapshotProbe::cancel_session);
     ClassDB::bind_method(D_METHOD("inspect","bytes","origin","size","available","revision","current","seed_ticks","envelope_lo","envelope_hi","ceiling_ticks","budget"), &DomainSnapshotProbe::inspect);
 }
+namespace {
+using Implicit=sandbox::clean_hydraulics::ImplicitBasin;
+const char* implicit_status(Implicit::State state){
+    using S=Implicit::State;
+    switch(state){
+        case S::Pending:return "PENDING";
+        case S::Ready:return "READY";
+        case S::CaptureRequired:return "CAPTURE_REQUIRED";
+        case S::Unknown:return "UNKNOWN";
+        case S::Stale:return "STALE";
+        case S::Invalid:return "INVALID";
+        case S::SeedBlocked:return "SEED_BLOCKED";
+        case S::ResourceLimit:return "RESOURCE_LIMIT";
+        case S::Cancelled:return "CANCELLED";
+    }
+    return "INVALID";
+}
+sandbox::clean_hydraulics::Sdf16Capture implicit_capture(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision){
+    return {{origin.x,origin.y,origin.z},{size.x,size.y,size.z},uint64_t(revision),true,std::span<const uint8_t>(bytes.ptr(),std::size_t(bytes.size()))};
+}
+Dictionary implicit_observation(int64_t revision,int64_t generation){
+    Dictionary out;out["status"]="STALE";out["authorized"]=false;out["certified"]=false;
+    out["revision"]=revision;out["generation"]=generation;return out;
+}
+}
+Dictionary DomainSnapshotProbe::begin_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling){
+    auto out=implicit_observation(revision,generation);out["status"]="INVALID";
+    if(session_||surface_||implicit_||revision<0||generation<=0)return out;
+    try{
+        implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling);
+        implicit_revision_=revision;implicit_generation_=generation;
+        out["status"]=implicit_status(implicit_->state());
+    }catch(const std::exception&){implicit_.reset();out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+Dictionary DomainSnapshotProbe::step_implicit(int64_t revision,int64_t generation,int64_t budget,int64_t time_us){
+    auto out=implicit_observation(revision,generation);
+    if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
+    if(budget<1||budget>4096||time_us<1||time_us>2000){out["status"]="INVALID";return out;}
+    try{
+        out["operations"]=int64_t(implicit_->advance(uint64_t(revision),uint64_t(generation),true,std::size_t(budget),int(time_us)));
+        out["status"]=implicit_status(implicit_->state());
+        const auto& m=implicit_->metrics();
+        out["admitted"]=int64_t(m.settled_parts);out["roots"]=int64_t(m.root_reads);out["full_roots"]=int64_t(m.free_roots);
+        out["mixed_roots"]=int64_t(m.mixed_roots);out["non_affine_roots"]=int64_t(m.non_affine_roots);
+        out["generated_parts"]=int64_t(m.generated_parts);out["queue_pops"]=int64_t(m.queue_pops);
+        out["queue_peak"]=int64_t(m.queue_peak);out["expansions"]=int64_t(m.expansions);
+        out["level_m"]=std::isfinite(implicit_->settled_level())?implicit_->settled_level():0.0;
+        out["ceiling_ticks"]=implicit_->ceiling_ticks();
+        const auto edge=implicit_->boundary();
+        if(edge)out["target"]=Vector3i(edge->target[0],edge->target[1],edge->target[2]);
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+bool DomainSnapshotProbe::extend_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation){
+    if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return false;
+    try{return implicit_->extend(implicit_capture(bytes,origin,size,revision),uint64_t(generation));}
+    catch(const std::exception&){return false;}
+}
+Dictionary DomainSnapshotProbe::implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const{
+    auto out=implicit_observation(revision,generation);
+    if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
+    if(cursor<0||budget<1||budget>512){out["status"]="INVALID";return out;}
+    try{
+        const auto p=sandbox::clean_hydraulics::implicit_view::page(*implicit_,std::size_t(cursor),std::size_t(budget));
+        if(!p){out["status"]="INVALID";return out;}
+        PackedVector3Array shell,top;
+        if(shell.resize(int64_t(p->shell.size()))!=0||top.resize(int64_t(p->top.size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+        auto* shell_ptr=shell.ptrw();auto* top_ptr=top.ptrw();
+        for(std::size_t i=0;i<p->shell.size();++i){const auto& v=p->shell[i];shell_ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
+        for(std::size_t i=0;i<p->top.size();++i){const auto& v=p->top[i];top_ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
+        out["status"]="OBSERVED_GEOMETRY";out["cursor"]=int64_t(p->cursor);out["total"]=int64_t(p->total);
+        out["shell"]=shell;out["top"]=top;out["ceiling_ticks"]=implicit_->ceiling_ticks();
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+Dictionary DomainSnapshotProbe::implicit_profile(int64_t revision,int64_t generation)const{
+    auto out=implicit_observation(revision,generation);
+    if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
+    try{
+        const auto p=implicit_->profile();
+        if(!p){out["status"]="INCONCLUSIVE";return out;}
+        PackedInt64Array curve;for(const auto v:p->ml)curve.push_back(v);
+        out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
+        out["capacity_ml"]=p->ml.back();out["capacity_samples_ml"]=curve;
+        out["parts"]=int64_t(implicit_->settled().size());out["implicit_sdf"]=true;
+        out["status"]="OBSERVED_PROFILE";out["containment_certified"]=false;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
 Dictionary DomainSnapshotProbe::begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling){
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="INVALID";out["authorized"]=false;
-    if(session_||surface_||revision<0||generation<=0||ceiling<INT32_MIN||ceiling>INT32_MAX)return out;
+    if(session_||surface_||implicit_||revision<0||generation<=0||ceiling<INT32_MIN||ceiling>INT32_MAX)return out;
     try{
         surface_=std::make_unique<SurfaceBasin>(Sdf16Capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},uint64_t(revision),true,std::span<const uint8_t>(bytes.ptr(),std::size_t(bytes.size()))},std::array<int64_t,3>{seed.x,seed.y,seed.z},int(ceiling));
         surface_revision_=revision;surface_generation_=generation;out["status"]=surface_->status();
@@ -123,12 +220,12 @@ void add_telemetry(Dictionary& out, const sandbox::clean_hydraulics::Incremental
     if(p.resource_reason()[0])out["resource_reason"]=p.resource_reason();
 }
 }
-void DomainSnapshotProbe::cancel_session(){surface_.reset();spill_level_.reset();draining_=bool(session_);}
+void DomainSnapshotProbe::cancel_session(){implicit_.reset();surface_.reset();spill_level_.reset();draining_=bool(session_);}
 Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     Dictionary out;out["authorized"]=false;out["status"]="INVALID";
     if(budget<1||budget>4096||time_us<1||time_us>2000)return out;
     const auto start=std::chrono::steady_clock::now();
-    if(surface_||(session_ && !draining_))return out;
+    if(implicit_||surface_||(session_ && !draining_))return out;
     if(session_ && session_.use_count()>1){out["status"]="DRAINING";out["session_live"]=true;return out;}
     if(session_){
         const bool done=session_->drain(static_cast<size_t>(budget),time_us);
@@ -143,7 +240,7 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
 Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness,bool clip_free_at_ceiling,bool compact_lab){
     using namespace sandbox::clean_hydraulics;
     Dictionary out; out["status"]="INVALID"; out["authorized"]=false;
-    if(session_||surface_){out["status"]="BUSY";return out;}
+    if(session_||surface_||implicit_){out["status"]="BUSY";return out;}
     if(revision<0||(compact_lab&&!clip_free_at_ceiling)||(witness&&!adaptive)||(clip_free_at_ceiling&&(!adaptive||!witness||prove_shell)))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];

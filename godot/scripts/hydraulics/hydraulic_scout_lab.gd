@@ -5,6 +5,7 @@ const BACKEND := preload("res://scripts/scout_native_backend.gd")
 const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
+const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 var runtime: Node
 var original_camera: Camera3D
 var inspection: Camera3D
@@ -76,11 +77,20 @@ var _surface_scenario_pass := false
 var _surface_pause_pass := false
 var _fill_exercised := false
 var _show_cubes := true
+var _implicit_view: Node3D
+var _implicit_cursor:=0
+var _implicit_mode:=false
+var _implicit_pass:=false
+var _implicit_final_shell:=PackedVector3Array()
+var _implicit_final_top:=PackedVector3Array()
+var _implicit_final_ceiling:=0
+var _implicit_final_capacity:=0
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
 
 func _start() -> void:
+    _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -121,6 +131,7 @@ func _start() -> void:
     process_frame.connect(_on_frame)
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
+    print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
     print("HYD_LAB READY")
     _show("Explore, mire na direcao desejada e lance com F9.")
 
@@ -164,6 +175,8 @@ func _build_hud() -> void:
     for b in [_fill_button,_less_button,_more_button]:
         b.focus_mode=Control.FOCUS_NONE
         b.disabled=true
+    if _implicit_mode:
+        row.hide()
     _crosshair=Control.new()
     _crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
     _crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -186,7 +199,10 @@ func _show(message: String) -> void:
         _fill_button.text="Pausar (P)" if _mode=="ENCHENDO" else "Encher (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
-    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | busca ate terreno desconhecido | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%["sim" if _xray else "nao"]
+    if _implicit_mode:
+        _hud.text="SCOUT + DOM IMPLICITO | PROVISORIO | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nX raio-X: %s | C superficie | camera livre\nCota candidata; sem agua injetada nem boca confirmada."%["sim" if _xray else "nao"]
+    else:
+        _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | busca ate terreno desconhecido | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%["sim" if _xray else "nao"]
 
 func _lock_player() -> void:
     if _player_locked:
@@ -344,7 +360,7 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
-    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail]:
+    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail,_implicit_view]:
         if is_instance_valid(item):
             item.queue_free()
     _marker=null
@@ -356,6 +372,10 @@ func _clear_visuals() -> void:
     _surface_marker=null
     _surface_trail=null
     _surface_path=PackedVector3Array()
+    _implicit_view=null
+    _implicit_cursor=0
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
 
 func _start_inspection() -> void:
     _launch_transform=original_camera.global_transform
@@ -371,6 +391,15 @@ func _start_inspection() -> void:
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     _create_visuals()
     _scenario+=1
+    _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
+    _implicit_pass=false
+    _implicit_cursor=0
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
+    if _implicit_mode:
+        _implicit_view=IMPLICIT_VIEW.new()
+        runtime.terrain.add_child(_implicit_view)
+        _implicit_view.set_xray(_xray)
     _camera_moved=false
     _motion_observed=false
     _dynamics_observed=false
@@ -441,6 +470,8 @@ func _on_input(event: InputEvent) -> void:
                     m.no_depth_test=_xray
                 if is_instance_valid(_fill_visual):
                     _fill_visual.set_xray(_xray)
+                if is_instance_valid(_implicit_view):
+                    _implicit_view.set_xray(_xray)
                 for m in [_mouth_material,_selected_material]:
                     if is_instance_valid(m):
                         m.no_depth_test=_xray
@@ -452,6 +483,8 @@ func _on_input(event: InputEvent) -> void:
                 _show_cubes=not _show_cubes
                 if is_instance_valid(_cubes):
                     _cubes.visible=_show_cubes
+                if is_instance_valid(_implicit_view):
+                    _implicit_view.visible=_show_cubes
             KEY_F10:
                 _retire()
             _: return
@@ -508,7 +541,7 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
     if _mode in ["VOO","REPOUSO","DOM"] and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
@@ -585,6 +618,8 @@ func _on_frame() -> void:
             if nomination.get("status")!="NOMINATED":
                 _inconclusive("Busca DOM recusada: "+str(nomination.get("status")))
                 return
+            if _implicit_mode:
+                nomination.request["lab_implicit"]=true
             if not runtime.hydraulic_preview_begin(nomination.request):
                 _inconclusive("Busca de soleira/DOM recusada")
                 return
@@ -594,6 +629,9 @@ func _on_frame() -> void:
             _show("Buscando soleira natural a partir do repouso real; sem cota fixa.")
         "DOM":
             var result: Dictionary=runtime.hydraulic_preview_result()
+            if _implicit_mode:
+                _implicit_frame(result,now)
+                return
             if result.get("status")=="PENDING":
                 var phase_changed: bool=result.get("phase")!=_last_phase
                 if phase_changed:
@@ -662,6 +700,8 @@ func _on_frame() -> void:
                 _inconclusive("Sem soleira local unida ao DOM: "+str(source.get("rim_join_reason","perfil preservado")))
                 return
             _fill_hud()
+        "IMPLICIT_FINAL_DRAW":
+            _draw_implicit_final()
         "PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO":
             _advance_fill(now)
         "DRENAR":
@@ -674,6 +714,100 @@ func _on_frame() -> void:
                 Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
                 _mode="EXPLORAR"
                 _show("Explore e lance outro Scout com F9.")
+
+# Live provisional shell: native geometry is exported in bounded append-only
+# pages. The final plane appears only after the complete capture/profile.
+func _implicit_frame(result: Dictionary,now: int) -> void:
+    if not is_instance_valid(_implicit_view):
+        _inconclusive("Visual implicito indisponivel",true)
+        return
+    if result.get("status")=="PENDING":
+        var phase:=str(result.get("phase",""))
+        if phase!=_last_phase:
+            _last_phase=phase
+            print("HYD_LAB DOM_PHASE scenario=",_scenario," phase=",phase)
+        if phase=="LAB_RIM_SURVEY":
+            if now-_last_draw>=100:
+                _last_draw=now
+                var survey: Dictionary=result.get("survey_progress",{})
+                _draw_surface_scout(survey.get("descent_path",PackedVector3Array()))
+                _show("Buscando cota de escape: %d m | %d colunas"%[int(survey.get("radius",0)),int(survey.get("columns",0))])
+            return
+        if now-_last_draw<80:
+            return
+        _last_draw=now
+        var page: Dictionary=runtime._hydraulic_preview.lab_implicit_geometry(_implicit_cursor)
+        if page.get("status")=="OBSERVED_GEOMETRY":
+            var shell: PackedVector3Array=page.get("shell",PackedVector3Array())
+            if page.get("authorized",true) or page.get("certified",true) or page.get("revision")!=_launch_revision or page.get("generation")!=_launch_generation or page.get("cursor")!=_implicit_cursor+shell.size() or not _implicit_view.append_shell(shell):
+                _inconclusive("Pagina visual invalida",true)
+                return
+            _implicit_cursor=int(page.cursor)
+            if not shell.is_empty():
+                _cell_snapshots+=1
+                _cell_changes+=1
+                _dom_progress=true
+            _last_total=int(page.parts)
+            var stats: Dictionary=result.get("implicit_progress",{})
+            _show("Busca: %.2f m | cota candidata %.2f m\n%d blocos SDF | %d fragmentos | %d triangulos"%[float(page.level_m),float(page.ceiling_ticks)/16.0,int(stats.get("roots",0)),_last_total,int(_implicit_cursor/3.0)])
+        return
+    var source: Dictionary=result.get("source",{})
+    var profile: Dictionary=source.get("profile",{})
+    var geometry: Dictionary=source.get("implicit_geometry",{})
+    print("HYD_LAB DOM_SEARCH_METRICS scenario=",_scenario," capture=",source.get("discovery_capture_policy","NONE")," work=",source.get("discovery_work",{}))
+    if result.get("status")!="INCONCLUSIVE" or result.get("decision")!="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING" or result.get("authorized",true) or result.get("certified",true) or result.get("transfer_authorized",true) or not result.get("proof_retired",false) or profile.get("status")!="OBSERVED_PROFILE" or not profile.get("implicit_sdf",false) or profile.get("revision")!=_launch_revision or profile.get("generation")!=_launch_generation or profile.get("parts")!=geometry.get("parts") or profile.get("ceiling_ticks")!=geometry.get("ceiling_ticks"):
+        _inconclusive("DOM implicito: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil"))))
+        return
+    _implicit_final_shell=geometry.get("shell",PackedVector3Array())
+    _implicit_final_top=geometry.get("top",PackedVector3Array())
+    _implicit_final_ceiling=int(profile.ceiling_ticks)
+    _implicit_final_capacity=int(profile.capacity_ml)
+    _last_total=int(profile.parts)
+    _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+    _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
+    # Distinct marker for the earlier terrain survey's candidate, NOT a
+    # validated opening and never a fill/transfer trigger.
+    var survey: Dictionary=source.get("rim_survey",{})
+    if typeof(survey.get("crest"))==TYPE_VECTOR3:
+        _selected_material=_material_for(Color(1.0,0.58,0.09))
+        _selected_mark=MeshInstance3D.new()
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.18
+        sphere.height=0.36
+        _selected_mark.mesh=sphere
+        _selected_mark.material_override=_selected_material
+        runtime.terrain.add_child(_selected_mark)
+        _selected_mark.position=survey.crest
+    if _implicit_cursor>_implicit_final_shell.size() or _implicit_final_capacity<=0:
+        _inconclusive("DOM implicito: perfil inconsistente",true)
+        return
+    _mode="IMPLICIT_FINAL_DRAW"
+    _show("Perfil observado; finalizando a malha externa.")
+
+func _draw_implicit_final() -> void:
+    if _implicit_cursor<_implicit_final_shell.size():
+        var end:=mini(_implicit_final_shell.size(),_implicit_cursor+IMPLICIT_VIEW.CHUNK_VERTICES)
+        if not _implicit_view.append_shell(_implicit_final_shell.slice(_implicit_cursor,end)):
+            _inconclusive("Malha final invalida",true)
+            return
+        _implicit_cursor=end
+        return
+    if _implicit_view.top_count<_implicit_final_top.size():
+        var start: int=_implicit_view.top_count
+        var end:=mini(_implicit_final_top.size(),start+IMPLICIT_VIEW.CHUNK_VERTICES)
+        if not _implicit_view.append_top(_implicit_final_top.slice(start,end),_implicit_final_ceiling):
+            _inconclusive("Recorte final invalido",true)
+        return
+    if _implicit_view.top_count==0:
+        _inconclusive("Recorte final vazio",true)
+        return
+    _dom_final=true
+    _mode="IMPLICIT_PRONTO"
+    _show("%.3f L | cota %.3f m | %d fragmentos\nLaranja: soleira candidata; enchimento na proxima entrega."%[float(_implicit_final_capacity)/1000.0,float(_implicit_final_ceiling)/16.0,_last_total])
+    print("HYD_LAB IMPLICIT_FINAL PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," parts=",_last_total," shell_triangles=",int(_implicit_view.shell_count/3.0)," top_triangles=",int(_implicit_view.top_count/3.0)," live_pages=",_cell_snapshots," containment_certified=false")
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
+    _report()
 
 # Exact native curve, integer mL. Never add pending overflow before the
 # explicit mouth pause, and never treat the observation ceiling as a mouth.
@@ -884,6 +1018,12 @@ func _report() -> void:
     if is_instance_valid(runtime._hydraulic_link):
         return
     var no_authority: bool=_no_authority()
+    if _implicit_mode:
+        # A fast search can finish between frames. Mark that distinction
+        # separately; visual live qualification needs actual nonempty pages.
+        _implicit_pass=_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_final and _dom_progress and no_authority
+        print("HYD_LAB IMPLICIT_SCENARIO ", "PASS" if _implicit_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_shell=",_dom_progress," profile=",_dom_final," no_authority=",no_authority," live_pages=",_cell_snapshots," relocated=",_surface_relocated)
+        return
     var visual_ok: bool=_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority
     _stage1_pass=_stage1_pass or (visual_ok and not _surface_relocated)
     _surface_scenario_pass=_surface_scenario_pass or (visual_ok and _surface_relocated)

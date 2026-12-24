@@ -19,6 +19,7 @@ static func capture_extent_allowed(lo: Vector3i,hi: Vector3i,fixed_lab: bool) ->
 
 var _fixed_lab := false
 var _surface := false
+var _implicit := false
 var _native := DomainSnapshotProbe.new()
 var _geometry: RefCounted
 var _origin: Vector3i
@@ -42,6 +43,7 @@ func cancel() -> void:
     _adaptive = false
     _fixed_lab = false
     _surface = false
+    _implicit = false
     _retain_spill_level = false
     _spill_level_ready = false
     _geometry = null
@@ -152,6 +154,108 @@ func surface_cells(profile: bool=false) -> Dictionary:
     if not surface_current(profile):
         return {"status":"STALE","authorized":false}
     return _native.surface_cells(_revision,_generation,profile)
+
+# Separate experimental producer. It reads the same owner capture, never
+# falls back to column/voxel discovery, and retains the frontier on extension.
+func _implicit_capture(lo: Vector3i, hi: Vector3i) -> Dictionary:
+    if not capture_extent_allowed(lo,hi,true):
+        return {"status":"RESOURCE_LIMIT"}
+    var size:=hi-lo+Vector3i(2,2,2)
+    var field: Dictionary=_geometry.capture_field(lo,size)
+    if _geometry.revision!=_revision or not _geometry._generation_matches(_generation) or field.get("revision")!=_revision:
+        return {"status":"STALE"}
+    if not field.get("available",false):
+        return {"status":"UNKNOWN"}
+    if field.get("generation")!=_generation or field.get("origin")!=lo or field.get("size")!=size or field.get("bytes",PackedByteArray()).size()!=size.x*size.y*size.z*2:
+        return {"status":"INVALID"}
+    field["status"]="CURRENT"
+    return field
+
+func begin_implicit(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, generation: int) -> Dictionary:
+    cancel()
+    if not _clean and drain().get("status")!="IDLE":
+        return {"status":"BUSY","authorized":false}
+    if OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1" or not is_instance_valid(geometry) or generation<=0 or not _native.has_method("begin_implicit"):
+        return _fail("INVALID")
+    _geometry=geometry
+    _revision=geometry.revision
+    _generation=generation
+    var field:=_implicit_capture(lo,hi)
+    # If a rectangular envelope straddles unknown terrain, start from the
+    # actual free seed's root, not a different producer or fabricated wall.
+    if field.get("status") in ["UNKNOWN","RESOURCE_LIMIT"]:
+        var r:=Vector3i((Vector3(seed)/16.0).floor())
+        field=_implicit_capture(r,r)
+    if field.get("status")!="CURRENT":
+        return _fail(str(field.get("status","UNKNOWN")))
+    _origin=field.origin
+    _size=field.size
+    _bytes=field.bytes
+    _clean=false
+    _implicit=true
+    var result: Dictionary=_native.begin_implicit(_bytes,_origin,_size,_revision,_generation,(Vector3(seed)+Vector3.ONE*0.5)/16.0,ceiling)
+    if result.get("status")!="PENDING":
+        cancel()
+    return result
+
+func implicit_current(exact: bool=false) -> bool:
+    if not _implicit or not is_instance_valid(_geometry) or _geometry.revision!=_revision or not _geometry._generation_matches(_generation):
+        return false
+    if not exact:
+        return true
+    var fresh:=_implicit_capture(_origin,_origin+_size-Vector3i(2,2,2))
+    return fresh.get("status")=="CURRENT" and fresh.get("bytes")==_bytes
+
+func advance_implicit(budget: int,time_us: int) -> Dictionary:
+    if not implicit_current():
+        return _fail("STALE")
+    var r: Dictionary=_native.step_implicit(_revision,_generation,budget,time_us)
+    if not implicit_current():
+        return _fail("STALE")
+    if r.get("status")!="CAPTURE_REQUIRED":
+        return r
+    if typeof(r.get("target"))!=TYPE_VECTOR3I:
+        return _fail("INVALID")
+    var target: Vector3i=r.target
+    var old_hi:=_origin+_size-Vector3i(2,2,2)
+    var field: Dictionary={}
+    # Extend only the side reached by a positive-area portal. Try a real
+    # four-root page first, then the smallest exact containing envelope.
+    for padding in [3,0]:
+        var lo:=_origin
+        var hi:=old_hi
+        for axis in range(3):
+            if target[axis]<_origin[axis]:
+                lo[axis]=target[axis]-padding
+            elif target[axis]>old_hi[axis]:
+                hi[axis]=target[axis]+padding
+        field=_implicit_capture(lo,hi)
+        if field.get("status")=="CURRENT":
+            break
+        if field.get("status") in ["STALE","INVALID"]:
+            break
+    if field.get("status")!="CURRENT":
+        r["status"]=field.get("status","UNKNOWN")
+        r["capture_boundary"]=target
+        return r
+    if not _native.extend_implicit(field.bytes,field.origin,field.size,_revision,_generation) or not implicit_current():
+        return _fail("STALE")
+    _origin=field.origin
+    _size=field.size
+    _bytes=field.bytes
+    r["status"]="PENDING"
+    r["capture_extended"]=true
+    return r
+
+func implicit_page(cursor: int,budget: int=256) -> Dictionary:
+    if not implicit_current():
+        return {"status":"STALE","authorized":false}
+    return _native.implicit_geometry_page(_revision,_generation,cursor,budget)
+
+func implicit_profile() -> Dictionary:
+    if not implicit_current(true):
+        return {"status":"STALE","authorized":false}
+    return _native.implicit_profile(_revision,_generation)
 
 func advance(budget: int = 4096, time_us: int = 1000, publication_session: V3WorldSession = null) -> Dictionary:
     if not is_instance_valid(_geometry):

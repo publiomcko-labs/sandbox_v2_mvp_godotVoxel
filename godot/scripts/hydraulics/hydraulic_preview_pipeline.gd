@@ -36,6 +36,12 @@ var _rim_best: Variant=null
 var _rim_downstream_overlap:=false
 var _surface_mode:=false
 var _surface_expansions:=0
+var _implicit_mode:=false
+var _implicit_cursor:=0
+var _implicit_shell:=PackedVector3Array()
+var _implicit_top:=PackedVector3Array()
+var _implicit_metrics: Dictionary={}
+var _implicit_final:=false
 
 func busy() -> bool:
     return _phase not in ["IDLE","READY"]
@@ -71,6 +77,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
             return false
     if spec.has("lab_visual_cells") and (OS.get_environment("HYD_SCOUT_VISUAL_LAB") != "1" or typeof(spec.lab_visual_cells) != TYPE_BOOL or not spec.get("procedural_source_only",false)):
         return false
+    if spec.has("lab_implicit") and (typeof(spec.lab_implicit)!=TYPE_BOOL or not spec.get("lab_visual_cells",false) or not spec.has("lab_rim_rest") or OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1"):
+        return false
     if spec.has("lab_rim_rest") and (not spec.get("lab_visual_cells",false) or typeof(spec.lab_rim_rest)!=TYPE_VECTOR3 or not Vector3(spec.lab_rim_rest).is_finite()):
         return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
@@ -105,6 +113,12 @@ func begin(host: Node, spec: Dictionary) -> bool:
     _rim_result={}
     _surface_mode=false
     _surface_expansions=0
+    _implicit_mode=spec.get("lab_implicit",false)
+    _implicit_cursor=0
+    _implicit_shell=PackedVector3Array()
+    _implicit_top=PackedVector3Array()
+    _implicit_metrics={}
+    _implicit_final=false
     _rim_cursor=0
     _rim_best_dist=INF
     _rim_best=null
@@ -174,6 +188,9 @@ func result() -> Dictionary:
     var pending := {"status":"PENDING","phase":_phase,"authorized":false,"certified":false}
     if _phase=="LAB_RIM_SURVEY" and is_instance_valid(_rim):
         pending["survey_progress"]=_rim.progress()
+    if _implicit_mode:
+        pending["implicit_progress"]=_implicit_metrics
+        pending["implicit_parts_exported"]=_implicit_cursor
     return pending
 
 func _accept_growth(r: Dictionary) -> bool:
@@ -356,7 +373,7 @@ func work(ops: int, us: int) -> int:
             var allowed_hi:=Vector3i(maxi(root.x,floori(float(high.x)/2.0)+2),upper+1,maxi(root.z,floori(float(high.y)/2.0)+2))
             var capture_size:=allowed_hi-allowed_lo+Vector3i(2,2,2)
             _receipt.source["required_envelope"]={"lo":allowed_lo,"hi":allowed_hi,"samples":capture_size,"sample_limit":OBSERVER.MAX_LAB_SNAPSHOT_SAMPLES}
-            if not OBSERVER.capture_extent_allowed(allowed_lo,allowed_hi,true):
+            if not _implicit_mode and not OBSERVER.capture_extent_allowed(allowed_lo,allowed_hi,true):
                 _receipt.source["rim_join_reason"]="DOM_SNAPSHOT_SAMPLE_BUDGET_AFTER_RIM_FOUND"
                 _stop("RESOURCE_LIMIT")
                 return 1
@@ -372,7 +389,12 @@ func work(ops: int, us: int) -> int:
             return 1
         "DISCOVERY_BEGIN":
             var r: Dictionary
-            if _request.has("lab_rim_rest") and OS.get_environment("HYD_LAB_VOLUME_DOM")!="1":
+            if _implicit_mode:
+                r=_source.begin_implicit(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling,_generation)
+                _receipt.source["discovery_capture_policy"]="IMPLICIT_SDF_AFFINE"
+                if r.get("status")!="PENDING":
+                    _receipt.source["rim_join_reason"]=r.get("status","UNKNOWN")
+            elif _request.has("lab_rim_rest") and OS.get_environment("HYD_LAB_VOLUME_DOM")!="1":
                 _surface_mode=true
                 r=_source.begin_surface(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling)
                 _receipt.source["discovery_capture_policy"]="SURFACE_12_5CM"
@@ -399,6 +421,29 @@ func work(ops: int, us: int) -> int:
             if ops < 2:
                 return 0
             var discovery_ops := mini(ops,256) # Same scheduler budget in the lab and normal preview.
+            if _implicit_mode:
+                if _implicit_cursor<int(_implicit_metrics.get("admitted",0)):
+                    if not _export_implicit_page(mini(ops,256)):
+                        _receipt.source["rim_join_reason"]="IMPLICIT_GEOMETRY_EXPORT_FAILED"
+                        _stop("INCONCLUSIVE")
+                    return mini(ops,256)
+                var progress: Dictionary=_source.advance_implicit(discovery_ops,mini(us,2000))
+                _implicit_metrics=progress
+                _receipt.source["discovery_work"]=progress
+                if progress.get("status") not in ["PENDING","READY"]:
+                    _receipt.source["rim_join_reason"]="IMPLICIT_"+str(progress.get("status","UNKNOWN"))
+                    print("HYD_LAB IMPLICIT_STOP status=",progress.get("status")," target=",progress.get("capture_boundary",Vector3i.ZERO)," roots=",progress.get("roots",0)," admitted=",progress.get("admitted",0))
+                    _stop(str(progress.get("status","INCONCLUSIVE")))
+                    return 1
+                if int(progress.get("operations",0))>0 or progress.get("capture_extended",false):
+                    _deadline=Time.get_ticks_msec()+300000
+                    _stage_deadline=_deadline
+                if progress.get("status")=="READY":
+                    _implicit_final=true
+                    _enter("LAB_IMPLICIT_EXPORT",300000)
+                # Export the settled prefix separately from search work;
+                # avoid repeatedly converting the entire component.
+                return maxi(1,mini(ops,int(progress.get("operations",1))))
             if _surface_mode:
                 var surface: Dictionary=_source.advance_surface(mini(ops,1024),mini(us,2000))
                 _receipt.source["discovery_work"]=surface
@@ -494,6 +539,31 @@ func work(ops: int, us: int) -> int:
                 _receipt.source["level_failure"]=r.duplicate(true)
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
+        "LAB_IMPLICIT_EXPORT":
+            if not _implicit_final or not _source.implicit_current():
+                _stop("STALE")
+                return 1
+            if _implicit_cursor<int(_implicit_metrics.get("admitted",0)):
+                if not _export_implicit_page(mini(ops,256)):
+                    _receipt.source["rim_join_reason"]="IMPLICIT_GEOMETRY_EXPORT_FAILED"
+                    _stop("INCONCLUSIVE")
+                return mini(ops,256)
+            var profile: Dictionary=_source.implicit_profile()
+            if profile.get("status")!="OBSERVED_PROFILE" or profile.get("authorized",true) or profile.get("certified",true) or profile.get("revision")!=_revision or profile.get("generation")!=_generation or profile.get("ceiling_ticks")!=_ceiling or profile.get("parts")!=_implicit_cursor or int(profile.get("capacity_ml",0))<=0 or _implicit_shell.is_empty() or _implicit_top.is_empty():
+                _receipt.source["rim_join_reason"]="IMPLICIT_PROFILE_OR_SURFACE_UNAVAILABLE"
+                _stop("INCONCLUSIVE")
+                return 1
+            _receipt.source["profile"]=profile
+            _receipt.source["capacity_ml"]=profile.capacity_ml
+            _receipt.source["capacity_kind"]="IMPLICIT_CONNECTED_SUBLEVEL_AT_TRIAL_CEILING"
+            _receipt.source["containment_certified"]=false
+            _receipt.source["growth"]={"status":"IMPLICIT_PROFILE_READY","authorized":false,"containment_certified":false,"boundary_at_level":false,"leaves":_implicit_cursor,"capacity_ml":profile.capacity_ml}
+            _receipt.source["profile_diagnostic"]={"status":"OBSERVED_PROFILE","parts":_implicit_cursor,"shell_triangles":int(_implicit_shell.size()/3.0),"top_triangles":int(_implicit_top.size()/3.0),"capacity_ml":profile.capacity_ml,"matches":true}
+            _receipt.source["implicit_geometry"]={"shell":_implicit_shell,"top":_implicit_top,"parts":_implicit_cursor,"ceiling_ticks":_ceiling}
+            _receipt.source["rim_join_reason"]="TRIAL_CEILING_ONLY_MOUTH_NOT_QUALIFIED"
+            _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
+            _stop("INCONCLUSIVE")
+            return 1
         "PROFILE":
             var capture_status: String = _source.spill_capture_status()
             var diagnostic := {"capture":capture_status,"status":"NOT_ATTEMPTED","expected_leaves":_receipt.source.get("growth",{}).get("leaves",-1)}
@@ -714,6 +784,35 @@ func work(ops: int, us: int) -> int:
 func lab_discovery_cells() -> Dictionary:
     if not _request.get("lab_visual_cells",false) or not _live() or not is_instance_valid(_source) or _phase not in ["DISCOVERY","LEVEL","PROFILE","LAB_RIM_JOIN"]:
         return {}
+    if _implicit_mode:
+        return {}
     if _surface_mode:
         return _source.surface_cells()
     return _source.preview_discovery_cells()
+
+
+# Bounded, append-only pages. Native pieces are stable throughout capture
+# expansion. Presentation retains only true SDF cut and trial-plane triangles.
+func _export_implicit_page(budget: int) -> bool:
+    var page: Dictionary=_source.implicit_page(_implicit_cursor,budget)
+    if page.get("status")!="OBSERVED_GEOMETRY" or page.get("authorized",true) or page.get("certified",true) or page.get("revision")!=_revision or page.get("generation")!=_generation or page.get("ceiling_ticks")!=_ceiling:
+        return false
+    var next:=int(page.get("cursor",-1))
+    if next<=_implicit_cursor or next-_implicit_cursor>budget or next>int(page.get("total",-1)):
+        return false
+    var shell: PackedVector3Array=page.get("shell",PackedVector3Array())
+    var top: PackedVector3Array=page.get("top",PackedVector3Array())
+    if shell.size()%3!=0 or top.size()%3!=0:
+        return false
+    _implicit_shell.append_array(shell)
+    _implicit_top.append_array(top)
+    _implicit_cursor=next
+    return true
+
+# Render cursor is independent from solver work. Only new triangles are
+# copied during live search; no artificial delay or per-frame full rebuild.
+func lab_implicit_geometry(cursor: int) -> Dictionary:
+    if not _implicit_mode or not _live() or cursor<0 or cursor>_implicit_shell.size() or cursor%3!=0 or _phase not in ["DISCOVERY","LAB_IMPLICIT_EXPORT","DRAIN"]:
+        return {}
+    var end:=mini(_implicit_shell.size(),cursor+12288)
+    return {"status":"OBSERVED_GEOMETRY","authorized":false,"certified":false,"revision":_revision,"generation":_generation,"cursor":end,"total":_implicit_shell.size(),"parts":_implicit_cursor,"shell":_implicit_shell.slice(cursor,end),"level_m":_implicit_metrics.get("level_m",0.0),"ceiling_ticks":_ceiling}

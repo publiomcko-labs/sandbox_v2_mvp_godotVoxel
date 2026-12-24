@@ -1,3 +1,22 @@
+# CURRENT — Implicit basin delivery 2: normal-world live exterior visualization (2026-12-24)
+
+**Priority:** functional and visual hydraulic architecture on normal procedural terrain before refinements. Preserve the camera-controlled visible Scout, gravity and dissipation, free camera and previous evidence. The dense DOM producer remains available for historical validation, but the new explicit implicit-basin lab must not fall back to dense interior microcube enumeration.
+
+Delivery 2 candidate integrates the Delivery 1 connected SDF subtraction core with the real owner, incremental scheduler, snapshot epoch checks, envelope extension, bounded exterior geometry pages and visual lab. It exports actual terrain-interface triangles and the horizontal final section, not a solid interior grid. During discovery the cyan exterior grows as pieces are admitted, clipped at the nominated trial ceiling; the HUD reports true activation height. The orange marker is the topographic rim candidate, not a confirmed minimum outlet. No fill or transfer authority is granted in this delivery. Missing/unknown terrain remains explicit and capture extensions preserve overlap bytes and epoch; no fabricated volume or destination.
+
+Online evidence: strict GCC core view PASS, 4,406 admitted parts, 4,382 shell triangles, 1,994 top triangles, 470.107 m² final section, 703,800,623 mL, exact page equivalence; 13 incremental envelope expansions reproduced full-envelope capacity. Stock Godot headless renderer PASS. Custom engine native binding, MSVC and procedural interactive validation remain owner-only pending. Do not claim full route geometry or production authority. No R5 rerun.
+
+Owner validation (MSVC Developer PowerShell, V3 clean root):
+```powershell
+git fetch origin refs/heads/exp/v3-clean-hydraulics:refs/remotes/origin/exp/v3-clean-hydraulics
+git merge --ff-only origin/exp/v3-clean-hydraulics
+.\scripts\hydraulic-implicit-lab.ps1 `
+    -GodotExe "..\godot_geo7\godot\bin\godot.windows.editor.x86_64.exe"
+```
+F9 launch from camera, WASD/EQ+mouse freely during all stages, X ray-X, C show/hide geometry, F10 cancel/return. Move the camera during observation. Close the window for compact scenario summary and full evidence paths. Expected owner marker: HYD IMPLICIT LAB DELIVERY 2 NORMAL WORLD VISUAL REAL PASS. Delivery 3 is actual mouth/topology validation, filling and pause/resume-driven overflow Scout/link integration; do not claim those are complete yet.
+
+---
+
 # CURRENT — Implicit basin delivery 1: connected SDF subtraction core (2026-12-24)
 
 **User priority:** functional and visual entire hydraulic architecture on normal procedural terrain before refinements/optimizations. The new implicit approach replaces exhaustive microcube filling in the experimental basin producer once integrated. Preserve the existing visible camera-controlled Scout, gravity/dissipation, free camera, water accounting, and previous qualified evidence; do not reopen R5 geometry closure as a prerequisite of the provisional demo. No production hydraulic authority is enabled.
