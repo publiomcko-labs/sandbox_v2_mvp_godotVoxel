@@ -24,6 +24,145 @@ class DemandDiscovery {
     bool adaptive_faces_, queue_cache_, batch_queue_;
     // Fixed-level visual observation only: split FREE leaves straddling H.
     bool clip_free_at_ceiling_=false;
+    // Fixed-lab only: canonical maximal leaves, min activation height first.
+    // Face patches are dyadic; expand only when a neighbor is finer.
+    using LabEntry=std::tuple<std::int64_t,int,Point>;
+    struct LabOffer { CellKey cell; std::int64_t cost; std::optional<Point> parent; };
+    using LabOffers=std::map<Point,LabOffer,std::less<Point>,MeteredAllocator<std::pair<const Point,LabOffer>>>;
+    bool lab_frontier_=false,lab_seed_pending_=false;
+    std::set<LabEntry,std::less<LabEntry>,MeteredAllocator<LabEntry>> lab_queue_;
+    LabOffers lab_offers_;
+    struct Patch { Point p; int edge; int axis; };
+    // A DFS split at most four times: 1+3*4 pending patches.
+    std::array<Patch,13> lab_patches_{};
+    std::size_t lab_patch_count_=0;
+    std::int64_t lab_expansion_cost_=0,lab_last_activation_=std::numeric_limits<std::int64_t>::min();
+    std::size_t lab_activation_rewinds_=0;
+    const LabOffer* lab_offer_at(const Point& p)const{
+        for(int n=16;n>=1;n/=2){
+            Point lo{};for(int i=0;i<3;++i)lo[i]=p[i]/n*n-(p[i]%n<0?n:0);
+            const auto it=lab_offers_.find(lo);
+            if(it!=lab_offers_.end()&&edge(it->second.cell)==n)return &it->second;
+        }
+        return nullptr;
+    }
+    template<class Provider> DemandState lab_resolve(Provider& provider,const Point& p,std::int64_t cost,const std::optional<Point>& parent,CellKey& found){
+        ++counters_.queue_tree_checks;
+        if(const auto* k=resolved_cell(p)){found=*k;return DemandState::Pending;}
+        if(const auto* offer=lab_offer_at(p)){
+            found=offer->cell;
+            // A reopened envelope can introduce a cheaper entry. Reparent
+            // only to an already-admitted face neighbor.
+            const auto next=std::max(cost,global_lo(found)[1]+edge(found));
+            if(next<offer->cost){
+                auto& item=lab_offers_.at(global_lo(found));
+                lab_queue_.erase({item.cost,-edge(found),global_lo(found)});
+                item.cost=next;item.parent=parent;
+                lab_queue_.emplace(next,-edge(found),global_lo(found));
+            }else ++counters_.queue_cache_hits;
+            return DemandState::Pending;
+        }
+        Root r{};for(int i=0;i<3;++i)r[i]=static_cast<std::int32_t>(root_coord(p[i]));
+        ++counters_.root_requests;const auto field=provider(r);CellKey k{r,{0,0,0},0};
+        bool parent_free=false;
+        for(;;){
+            // Once a parent is proved FREE, every dyadic child is also
+            // FREE. Subdivision solely clips it against the fixed level.
+            Geometry geometry=Geometry::Free;
+            if(!parent_free){++counters_.classifications;geometry=classify(field,box_of(k),revision_).state;}
+            if(geometry==Geometry::Unknown)return DemandState::Unknown;
+            const auto lo=global_lo(k);const int s=edge(k);
+            if(geometry==Geometry::Solid||(geometry==Geometry::Mixed&&k.level==4)){
+                if(seen_count()>=limit_)return DemandState::ResourceLimit;
+                resolved_.emplace(lo,k);mixed_=mixed_||geometry==Geometry::Mixed;found=k;
+                return DemandState::Pending;
+            }
+            if(geometry==Geometry::Free&&lo[1]+s<=ceiling_){
+                if(seen_count()>=limit_)return DemandState::ResourceLimit;
+                const auto activation=std::max(cost,lo[1]+s);
+                lab_offers_.emplace(lo,LabOffer{k,activation,parent});
+                lab_queue_.emplace(activation,-s,lo);found=k;
+                return DemandState::Pending;
+            }
+            // Caller excludes above-H points; a unit FREE cell therefore fits.
+            if(k.level==4)return DemandState::Unknown;
+            parent_free=geometry==Geometry::Free;
+            ++k.level;for(int i=0;i<3;++i)if(p[i]>=lo[i]+s/2)k.offset[i]+=s/2;
+        }
+    }
+    void lab_split(Patch patch){
+        const int u=(patch.axis+1)%3,v=(patch.axis+2)%3,h=patch.edge/2;
+        // Reverse insertion keeps deterministic low-coordinate traversal.
+        for(int a=1;a>=0;--a)for(int b=1;b>=0;--b){
+            auto p=patch.p;p[u]+=a*h;p[v]+=b*h;lab_patches_[lab_patch_count_++]={p,h,patch.axis};
+        }
+    }
+    template<class Provider> DemandState lab_advance(Provider& provider,std::size_t budget){
+        while(budget--){
+            if(reopening_){
+                if(reopen_==outside_.end()){reopening_=false;continue;}
+                const auto p=reopen_->first;const auto cost=reopen_->second;
+                if(inside(p)){
+                    std::optional<Point> parent;
+                    const auto it=entry_parent_.find(p);
+                    if(it!=entry_parent_.end()){parent=it->second;entry_parent_.erase(it);}
+                    reopen_=outside_.erase(reopen_);CellKey found{};
+                    const auto status=lab_resolve(provider,p,cost,parent,found);
+                    if(status!=DemandState::Pending)return state_=status;
+                }else{mark_frontier(p,cost);boundary_=true;if(!outside_cost_||cost<*outside_cost_)outside_cost_=cost;++reopen_;}
+                continue;
+            }
+            if(lab_seed_pending_){
+                lab_seed_pending_=false;CellKey found{};
+                if(seed_[1]>=ceiling_)return state_=DemandState::LevelReached;
+                const auto status=lab_resolve(provider,seed_,seed_[1]+1,{},found);
+                if(status!=DemandState::Pending)return state_=status;
+                continue;
+            }
+            if(expanding_){
+                const auto lo=global_lo(*expanding_);const int s=edge(*expanding_);
+                if(!lab_patch_count_){
+                    if(face_==6){face_=0;expanding_.reset();continue;}
+                    const auto face=face_++;const int axis=static_cast<int>(face/2);
+                    auto p=lo;p[axis]+=face%2?s:-1;
+                    lab_patches_[lab_patch_count_++]={p,s,axis};
+                }
+                const auto patch=lab_patches_[--lab_patch_count_];
+                const auto& p=patch.p;const int u=(patch.axis+1)%3,v=(patch.axis+2)%3;
+                ++counters_.face_tiles;
+                if(p[1]>=ceiling_)continue;
+                if(!inside(p)){
+                    // Preserve exact reopenable outside points and parent
+                    // provenance. Nonexpandable probes need only the bound.
+                    if(expandable_&&patch.edge>1){lab_split(patch);continue;}
+                    if(!record_outside(p,lab_expansion_cost_))return state_=DemandState::ResourceLimit;
+                    if(witness_&&expandable_)entry_parent_.try_emplace(p,lo);
+                    continue;
+                }
+                CellKey neighbor{};
+                const auto status=lab_resolve(provider,p,lab_expansion_cost_,lo,neighbor);
+                if(status!=DemandState::Pending)return state_=status;
+                const auto nlo=global_lo(neighbor);const int n=edge(neighbor);
+                if(p[u]+patch.edge>nlo[u]+n||p[v]+patch.edge>nlo[v]+n)lab_split(patch);
+                continue;
+            }
+            if(lab_queue_.empty())return state_=DemandState::LevelReached;
+            const auto [cost,negative_edge,lo]=*lab_queue_.begin();
+            (void)negative_edge;
+            const auto offer=lab_offers_.at(lo);
+            lab_queue_.erase(lab_queue_.begin());lab_offers_.erase(lo);
+            ++counters_.queue_pops;
+            if(cost<lab_last_activation_)++lab_activation_rewinds_;
+            lab_last_activation_=cost;
+            if(witness_){
+                if(offer.parent)cell_parent_.emplace(lo,*offer.parent);
+                else if(!admitted_.empty())return state_=DemandState::Unknown;
+            }
+            resolved_.emplace(lo,offer.cell);admitted_.emplace(lo,offer.cell);
+            expanding_=offer.cell;lab_expansion_cost_=cost;
+        }
+        return state_=DemandState::Pending;
+    }
     // Positive-only cache: resolved leaves are immutable until draining.
     struct QueueCache { Point lo{}; int size=0; };
     QueueCache last_queue_cell_;
@@ -101,9 +240,10 @@ class DemandDiscovery {
     }
 public:
     static constexpr std::size_t max_records=262144;
-    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),clip_free_at_ceiling_(clip_free_at_ceiling),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
+    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false,bool lab_frontier=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),clip_free_at_ceiling_(clip_free_at_ceiling),lab_frontier_(lab_frontier),lab_seed_pending_(lab_frontier),lab_queue_(std::less<LabEntry>{},MeteredAllocator<LabEntry>(stats)),lab_offers_(std::less<Point>{},MeteredAllocator<std::pair<const Point,LabOffer>>(stats)),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
         if(!limit||limit>max_records||!inside(seed))throw std::invalid_argument("demand limits");
-        enqueue(seed,seed[1]+1);
+        if(lab_frontier_&&!clip_free_at_ceiling_)throw std::invalid_argument("lab frontier requires fixed clip");
+        if(!lab_frontier_)enqueue(seed,seed[1]+1);
     }
     // Constant-size summary maintained during frontier insertion/reopening.
     // Only frontier at the current level drives growth; higher faces wait.
@@ -134,6 +274,7 @@ public:
         if(ceiling<ceiling_||(clip_free_at_ceiling_&&ceiling_!=std::numeric_limits<std::int64_t>::min()&&ceiling!=ceiling_))throw std::invalid_argument("ceiling change not supported");
         if(expandable_&&ceiling>ceiling_&&!reopening_){frontier_low_={};frontier_high_={};reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();}
         ceiling_=ceiling;
+        if(lab_frontier_)return lab_advance(provider,budget);
         while(budget){
             if(reopening_){
                 if(reopen_==outside_.end()){reopening_=false;continue;}
@@ -216,7 +357,7 @@ public:
         return state_=DemandState::Pending;
     }
     const DiscoveryCounters& counters() const{return counters_;}
-    std::size_t seen_count() const{return seen_.size()+resolved_.size()+outside_.size();}
+    std::size_t seen_count() const{return seen_.size()+lab_offers_.size()+resolved_.size()+outside_.size();}
     std::size_t seen_limit() const{return limit_;}
     std::size_t resolved_count()const{return resolved_.size();}
     std::size_t outside_count()const{return outside_.size();}
@@ -224,6 +365,9 @@ public:
         state_=DemandState::Stale;
         if(!entry_parent_.empty()){entry_parent_.erase(entry_parent_.begin());return false;}
         if(!cell_parent_.empty()){cell_parent_.erase(cell_parent_.begin());return false;}
+        lab_seed_pending_=false;lab_patch_count_=0;expanding_.reset();
+        if(!lab_queue_.empty()){lab_queue_.erase(lab_queue_.begin());return false;}
+        if(!lab_offers_.empty()){lab_offers_.erase(lab_offers_.begin());return false;}
         last_queue_cell_={};
         reopening_=false;if(!outside_.empty()){outside_.erase(outside_.begin());return false;}
         if(!pending_.empty()){pending_.erase(pending_.begin());return false;}
@@ -274,6 +418,7 @@ public:
     // requested level prevents an envelope-closure claim. Not a leak proof.
     bool touches_envelope_at_level()const{return outside_cost_&&*outside_cost_<=ceiling_;}
     bool unresolved_mixed()const{return mixed_;}
-    std::size_t pending()const{return pending_.size();}
+    std::size_t pending()const{return pending_.size()+lab_queue_.size()+(lab_seed_pending_?1:0);}
+    std::size_t activation_rewinds()const{return lab_activation_rewinds_;}
 };
 }

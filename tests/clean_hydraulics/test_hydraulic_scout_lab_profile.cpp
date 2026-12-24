@@ -138,6 +138,84 @@ int main(){
     CHECK(wide_link.state().source==17000000&&wide_link.state().conserved&&wide_link.state().transit==0);
     while(!wide.drain(4096,2000)){}
     std::cout<<"HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records="<<peak_records<<"\n";
+    // Differential: the new fixed-level queue must discover precisely the
+    // same maximal FREE leaves as the historical point queue. Test a signed
+    // irregular bowl with mixed slopes and a non-dyadic rim, plus large
+    // completely empty regions where one face patch should replace 256 ticks.
+    {
+        const Envelope e{{-2,-1,-2},{1,1,1}};
+        const TickPoint seed{-8,1,-8};
+        constexpr std::int64_t h=27;
+        auto field=[&](const Root& root){
+            FieldCell f;f.available=true;f.revision=7;
+            for(int z=0;z<2;++z)for(int x=0;x<2;++x)for(int y=0;y<2;++y){
+                const double wx=root[0]+x+0.5,wz=root[2]+z+0.5;
+                const double floor=-0.40+0.20*wx*wx+0.14*wz*wz+0.04*wx*wz;
+                f.corners[z*4+x*2+y]=static_cast<float>(root[1]+y-floor);
+            }
+            return f;
+        };
+        auto free_field=[](const Root&){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1.0f);return f;};
+        auto face_connected=[](const CellKey& a,const CellKey& b){
+            const auto x=global_lo(a),y=global_lo(b);const int sa=edge(a),sb=edge(b);
+            for(int axis=0;axis<3;++axis){
+                if(x[axis]+sa!=y[axis]&&y[axis]+sb!=x[axis])continue;
+                bool overlaps=true;
+                for(int j=0;j<3;++j)if(j!=axis&&(x[j]+sa<=y[j]||y[j]+sb<=x[j]))overlaps=false;
+                if(overlaps)return true;
+            }
+            return false;
+        };
+        for(int scenario=0;scenario<2;++scenario){
+            auto provider=[&](const Root& root){return scenario==0?field(root):free_field(root);};
+            DemandDiscovery legacy(seed,e,7,DemandDiscovery::max_records,nullptr,true,true,true,true,true,true);
+            DemandDiscovery adaptive(seed,e,7,DemandDiscovery::max_records,nullptr,true,true,true,true,true,true,true);
+            DemandDiscovery batched(seed,e,7,DemandDiscovery::max_records,nullptr,true,true,true,true,true,true,true);
+            auto state=DemandState::Pending;std::size_t old_calls=0,new_calls=0;
+            while(state==DemandState::Pending){state=legacy.advance(provider,7,h,1);CHECK(++old_calls<4000000);}
+            CHECK(state==DemandState::LevelReached);
+            state=DemandState::Pending;
+            while(state==DemandState::Pending){state=adaptive.advance(provider,7,h,1);CHECK(++new_calls<4000000);}
+            CHECK(state==DemandState::LevelReached);
+            state=DemandState::Pending;
+            while(state==DemandState::Pending)state=batched.advance(provider,7,h,256);
+            CHECK(state==DemandState::LevelReached);
+            CHECK(adaptive.admitted()==legacy.admitted()&&batched.admitted()==legacy.admitted());
+            CHECK(adaptive.activation_rewinds()==0&&batched.activation_rewinds()==0);
+            CHECK(adaptive.touches_envelope_at_level()==legacy.touches_envelope_at_level());
+            CHECK(adaptive.unresolved_mixed()==legacy.unresolved_mixed());
+            std::size_t coarse=0,fine=0;std::int64_t volume=0;
+            for(const auto& item:adaptive.admitted()){
+                const auto& k=item.second;const auto n=edge(k);
+                CHECK(global_lo(k)[1]+n<=h&&classify(provider(k.root),box_of(k),7).state==Geometry::Free);
+                volume+=std::int64_t(n)*n*n;
+                if(n==16)++coarse;
+                if(n==1)++fine;
+            }
+            CHECK(coarse>0&&fine>0);
+            const auto target=adaptive.admitted().rbegin()->first;
+            const auto chain=adaptive.observed_chain(target,7);
+            CHECK(!chain.empty()&&global_lo(chain.back())==target);
+            for(std::size_t i=1;i<chain.size();++i)CHECK(face_connected(chain[i-1],chain[i]));
+            CHECK(!adaptive.observed_member(target,8));
+            CHECK(new_calls<old_calls);
+            std::cout<<"HYD LAB ADAPTIVE DIFF case="<<scenario<<" leaves="<<adaptive.admitted().size()<<" coarse="<<coarse<<" fine="<<fine<<" volume_ticks="<<volume<<" old_ops="<<old_calls<<" new_ops="<<new_calls<<" old_faces="<<legacy.counters().face_tiles<<" new_patches="<<adaptive.counters().face_tiles<<" rewinds="<<adaptive.activation_rewinds()<<"\n";
+            while(!adaptive.drain_one()){}
+            CHECK(adaptive.seen_count()==0&&adaptive.pending()==0&&adaptive.admitted().empty());
+        }
+        DemandDiscovery unknown(seed,e,7,100,nullptr,true,true,true,true,true,true,true);
+        auto missing=[](const Root&){return FieldCell{};};
+        auto failed=DemandState::Pending;
+        while(failed==DemandState::Pending)failed=unknown.advance(missing,7,h,1);
+        CHECK(failed==DemandState::Unknown);
+        DemandDiscovery stale(seed,e,7,100,nullptr,true,true,true,true,true,true,true);
+        CHECK(stale.advance(field,8,h,1)==DemandState::Stale);
+        DemandDiscovery limited(seed,e,7,2,nullptr,true,true,true,true,true,true,true);
+        auto stopped=DemandState::Pending;
+        while(stopped==DemandState::Pending)stopped=limited.advance(free_field,7,h,1);
+        CHECK(stopped==DemandState::ResourceLimit&&limited.seen_count()<=2);
+        std::cout<<"HYD LAB ADAPTIVE FRONTIER CORE PASS\n";
+    }
     // Owner scenario: signed rim survey required 35 x 8 x 31 SDF
     // samples. Its width alone used to reject the DOM before any search.
     const Envelope owner_env{{-49,-4,-43},{-16,2,-14}};

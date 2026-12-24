@@ -59,6 +59,7 @@ void add_telemetry(Dictionary& out, const sandbox::clean_hydraulics::Incremental
     out["pending_count"]=static_cast<int64_t>(p.pending_count());
     out["resolved_count"]=static_cast<int64_t>(p.resolved_count());
     out["outside_count"]=static_cast<int64_t>(p.outside_count());
+    if(p.fixed_visual_level()){out["adaptive_leaf_frontier"]=true;out["activation_rewinds"]=int64_t(p.activation_rewinds());}
     if(p.resource_reason()[0])out["resource_reason"]=p.resource_reason();
 }
 }
@@ -187,12 +188,18 @@ Dictionary DomainSnapshotProbe::preview_discovery_cells(int64_t revision,int64_t
     if(!d)return out;
     PackedInt32Array cells;
     const auto total=int64_t(d->admitted().size());
+    // Allocate once and copy directly, not four GDExtension array calls
+    // per live cell. Keep the complete original sorted representation.
+    const auto count=std::min(total,limit);
+    if(cells.resize(count*4)!=0)return out;
+    auto* data=cells.ptrw();
+    int64_t i=0;
     for(const auto& item:d->admitted()){
-        if(cells.size()/4>=limit)break;
+        if(i>=count)break;
         const auto& k=item.second;
         const auto lo=global_lo(k);
-        for(int axis=0;axis<3;++axis)cells.push_back(int32_t(lo[axis]));
-        cells.push_back(int32_t(edge(k)));
+        for(int axis=0;axis<3;++axis)data[i*4+axis]=int32_t(lo[axis]);
+        data[i*4+3]=int32_t(edge(k));++i;
     }
     out["status"]="OBSERVED_CELLS";out["revision"]=revision;out["generation"]=generation;
     out["cells"]=cells;out["total"]=total;out["truncated"]=total>limit;

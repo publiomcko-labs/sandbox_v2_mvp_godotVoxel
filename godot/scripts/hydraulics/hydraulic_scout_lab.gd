@@ -307,18 +307,36 @@ func _cell_transform(cells: PackedInt32Array,i: int) -> Transform3D:
     var edge:=float(cells[i*4+3])/16.0
     return Transform3D(Basis.from_scale(Vector3.ONE*edge),lo)
 
+func _cell_buffer(cells: PackedInt32Array) -> PackedFloat32Array:
+    if cells.is_empty() or cells.size()%4!=0 or cells.size()>262144*4:
+        return PackedFloat32Array()
+    var transforms:=PackedFloat32Array()
+    transforms.resize(int(cells.size()/4)*12)
+    for i in range(int(cells.size()/4)):
+        var edge:=float(cells[i*4+3])/16.0
+        if edge<=0.0 or edge>1.0:
+            return PackedFloat32Array()
+        # Godot MultiMesh 3D buffer layout: three rows of basis + origin.
+        var b:=i*12
+        transforms[b]=edge
+        transforms[b+3]=float(cells[i*4])/16.0
+        transforms[b+5]=edge
+        transforms[b+7]=float(cells[i*4+1])/16.0
+        transforms[b+10]=edge
+        transforms[b+11]=float(cells[i*4+2])/16.0
+    return transforms
+
 func _draw_cells(cells: PackedInt32Array) -> bool:
-    if not is_instance_valid(_cubes) or cells.is_empty() or cells.size()%4!=0 or cells.size()>262144*4:
+    if not is_instance_valid(_cubes):
+        return false
+    var transforms:=_cell_buffer(cells)
+    if transforms.is_empty():
         return false
     var mm:=MultiMesh.new()
     mm.transform_format=MultiMesh.TRANSFORM_3D
     mm.mesh=_wire
     mm.instance_count=cells.size()/4
-    for i in range(mm.instance_count):
-        var edge:=float(cells[i*4+3])/16.0
-        if edge<=0.0 or edge>1.0:
-            return false
-        mm.set_instance_transform(i,_cell_transform(cells,i))
+    mm.buffer=transforms
     _cubes.multimesh=mm
     return true
 
@@ -573,12 +591,17 @@ func _on_frame() -> void:
         "DOM":
             var result: Dictionary=runtime.hydraulic_preview_result()
             if result.get("status")=="PENDING":
-                if result.get("phase")!=_last_phase:
+                var phase_changed: bool=result.get("phase")!=_last_phase
+                if phase_changed:
                     _last_phase=result.get("phase","")
                     print("HYD_LAB DOM_PHASE scenario=",_scenario," phase=",_last_phase)
-                if now-_last_draw>=(100 if _last_total>10000 else 30):
+                # Decouple actual native work from debug mesh refresh.
+                # Never truncate; the final profile is always redrawn exactly.
+                if phase_changed or now-_last_draw>=(250 if _last_total>10000 else 100):
                     _last_draw=now
-                    var live: Dictionary=runtime._hydraulic_preview.lab_discovery_cells()
+                    var live: Dictionary={}
+                    if _last_phase=="DISCOVERY" or phase_changed:
+                        live=runtime._hydraulic_preview.lab_discovery_cells()
                     if live.get("status")=="OBSERVED_CELLS" and not live.get("authorized",true) and not live.get("certified",true) and live.get("revision")==_launch_revision and live.get("generation")==_launch_generation:
                         var cells: PackedInt32Array=live.cells
                         if live.get("truncated",true) or cells.size()!=int(live.get("total",-1))*4:
@@ -602,6 +625,7 @@ func _on_frame() -> void:
             _dom_progress=_cell_changes>=2
             print("HYD_LAB DOM_PROGRESS ", "PASS" if _dom_progress else "INCONCLUSIVE"," scenario=",_scenario," snapshots=",_cell_snapshots," distinct_counts=",_cell_changes)
             var source: Dictionary=result.get("source",{})
+            print("HYD_LAB DOM_SEARCH_METRICS scenario=",_scenario," capture=",source.get("discovery_capture_policy","NONE")," work=",source.get("discovery_work",{})," capture_wait_us=",source.get("capture_wait_us",0))
             _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
             print("HYD_LAB DOM_PROFILE_DIAGNOSTIC scenario=",_scenario," status=",result.get("status")," stop_phase=",result.get("stop_phase")," growth_leaves=",source.get("growth",{}).get("leaves")," profile=",source.get("profile_diagnostic",{}))
             var profile: Dictionary=source.get("profile",{})
@@ -878,6 +902,8 @@ func _focal() -> void:
     var valid:=_draw_cells(data)
     var mm:=_cubes.multimesh
     var ok:=valid and mm!=null and mm.instance_count==2 and _cell_transform(data,0).origin.is_equal_approx(Vector3(-1,2,3)) and _cell_transform(data,1).basis.get_scale().is_equal_approx(Vector3.ONE*0.5)
+    var expected_buffer:=PackedFloat32Array([1,0,0,-1,0,1,0,2,0,0,1,3,0.5,0,0,0,0,0.5,0,2,0,0,0.5,3])
+    ok=ok and _cell_buffer(data)==expected_buffer
     ok=ok and _marker.position==points[-1] and inspection.global_transform==camera_before
     ok=ok and not _draw_cells(PackedInt32Array([0,0,0,0])) and not _draw_cells(PackedInt32Array([1,2,3]))
     var large:=PackedInt32Array()
@@ -1188,7 +1214,7 @@ func _native_large_focal() -> bool:
         growth=native.call("step_adaptive",origin,hi,7,true,256,2000)
         if growth.get("status")!="PENDING":
             break
-    ok=ok and growth.get("status") in ["NO_FRONTIER","SEARCH_LIMIT"] and growth.get("leaves")==69632 and growth.get("capacity_ml")==17000000 and growth.get("seen_count",0)>65536 and growth.get("seen_limit")==262144
+    ok=ok and growth.get("adaptive_leaf_frontier",false) and growth.get("activation_rewinds",-1)==0 and growth.get("status") in ["NO_FRONTIER","SEARCH_LIMIT"] and growth.get("leaves")==69632 and growth.get("capacity_ml")==17000000 and growth.get("seen_count",0)>65536 and growth.get("seen_limit")==262144
     var live: Dictionary=native.call("preview_discovery_cells",7,1,262144)
     var cells: PackedInt32Array=live.get("cells",PackedInt32Array())
     ok=ok and live.get("status")=="OBSERVED_CELLS" and not live.get("truncated",true) and cells.size()==69632*4 and _draw_cells(cells) and _cubes.multimesh.instance_count==69632

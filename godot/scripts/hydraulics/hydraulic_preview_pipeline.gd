@@ -302,6 +302,8 @@ func work(ops: int, us: int) -> int:
         _stop("STALE")
         return 1
     if Time.get_ticks_msec() > _stage_deadline:
+        if _request.has("lab_rim_rest") and _phase in ["DISCOVERY","LEVEL"]:
+            _receipt.source["rim_join_reason"]="DOM_NO_PROGRESS_TIMEOUT"
         _stop("TIMEOUT")
         return 1
     if _source_id > 0 and not _observation_current():
@@ -365,7 +367,19 @@ func work(ops: int, us: int) -> int:
             _enter("DISCOVERY_BEGIN",60000)
             return 1
         "DISCOVERY_BEGIN":
-            var r: Dictionary = _source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,_request.has("lab_rim_rest"))
+            var r: Dictionary
+            if _request.has("lab_rim_rest"):
+                # The rim survey already nominated a bounded envelope. When
+                # all its bytes are live, settle connected low levels across
+                # the WHOLE envelope before climbing, without rescanning
+                # concentric captures. Missing data is never treated as solid.
+                r=_source.begin(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,true)
+                _receipt.source["discovery_capture_policy"]="FULL_RIM_SNAPSHOT"
+                if r.get("status")=="UNKNOWN" and _live():
+                    r=_source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,true)
+                    _receipt.source["discovery_capture_policy"]="DEMAND_FRONTIER"
+            else:
+                r=_source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,false)
             if r.get("status") == "PENDING":
                 _enter("DISCOVERY",60000)
             else:
@@ -376,6 +390,17 @@ func work(ops: int, us: int) -> int:
                 return 0
             var discovery_ops := mini(ops,256) # Same scheduler budget in the lab and normal preview.
             var r: Dictionary = _source.advance(discovery_ops,mini(us,2000))
+            if _request.has("lab_rim_rest"):
+                # The fixed lab has finite geometry/record bounds. Do not
+                # abort a progressing bounded search because of wall time.
+                # A capture-only PENDING without native work never renews it.
+                if int(r.get("operations",0))>0 or r.get("capture_requested",false):
+                    _deadline=Time.get_ticks_msec()+300000
+                    _stage_deadline=_deadline
+                if r.has("queue_pops"):
+                    _receipt.source["discovery_work"]={"admitted":r.get("admitted_count",0),"records":r.get("seen_count",0),"face_patches":r.get("face_tiles",0),"queue_pops":r.get("queue_pops",0),"classifications":r.get("classifications",0),"activation_rewinds":r.get("activation_rewinds",-1),"adaptive_leaf_frontier":r.get("adaptive_leaf_frontier",false)}
+                elif r.has("capture_us"):
+                    _receipt.source["capture_wait_us"]=r.capture_us
             if _accept_growth(r):
                 _receipt.source["growth"] = r
                 _receipt.source["capacity_ml"] = int(r.capacity_ml)
@@ -389,6 +414,11 @@ func work(ops: int, us: int) -> int:
             return discovery_ops
         "LEVEL":
             var r: Dictionary = _source.advance_spill_level(mini(ops,256))
+            # A valid native PENDING here always consumes a bounded scan
+            # batch (or moves from boundary to mouth scan).
+            if _request.has("lab_rim_rest") and r.get("status")=="PENDING":
+                _deadline=Time.get_ticks_msec()+300000
+                _stage_deadline=_deadline
             if r.get("status") == "READY":
                 _source_id = _source.spill_observation_id()
                 if _source_id <= 0 or r.get("ceiling") != _ceiling or not _observation_current():

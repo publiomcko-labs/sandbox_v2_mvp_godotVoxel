@@ -275,6 +275,7 @@ if ($ReuseProfileEvidence) {
         if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ne (ReceiptHash (Join-Path $profilePrior $item.Receipt))) { throw "Profile hash mismatch: $($item.Path)" }
     }
     foreach ($gate in @(
+        @{ File='profile.log'; Regex='^HYD LAB ADAPTIVE FRONTIER CORE PASS\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\s*$' },
@@ -310,7 +311,7 @@ if ($ReuseProfileEvidence) {
             & .\profile.exe *> profile.log
             $run = $LASTEXITCODE
             Get-Content profile.log
-            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
+            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB ADAPTIVE FRONTIER CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
             Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
         } finally {
             Pop-Location
@@ -413,7 +414,7 @@ function Get-HydLabSummary([string]$Path) {
         if (-not $scenario) { continue }
         if (-not $reports.Contains($scenario)) { $reports[$scenario] = [ordered]@{} }
         $report = $reports[$scenario]
-        if ($line -match '^HYD_LAB (LAUNCH|REST_CANDIDATE|DISSIPATION|DOM_PROGRESS|DOM_PROFILE_DIAGNOSTIC|DOM_FINAL|FILL_READY|INCONCLUSIVE|SCENARIO|SURFACE_SCENARIO)\b') {
+        if ($line -match '^HYD_LAB (LAUNCH|REST_CANDIDATE|DISSIPATION|DOM_PROGRESS|DOM_SEARCH_METRICS|DOM_PROFILE_DIAGNOSTIC|DOM_FINAL|FILL_READY|INCONCLUSIVE|SCENARIO|SURFACE_SCENARIO)\b') {
             $report[$Matches[1]] = $line
         } elseif ($line -match '^HYD_LAB SCOUT_(RESULT|FAILURE) scenario=\d+ status=(\S+) steps=(\S+)') {
             $kind = $Matches[1]; $status = $Matches[2]; $steps = $Matches[3]
