@@ -1,6 +1,6 @@
 extends SceneTree
-# Stage 1: observe actual Scout + progressive admitted DOM cells.
-# No water input, no links, no publication, no fixed fixture or camera path.
+# Stage 1 + 2: actual Scout, DOM, isolated source filling and mouth pause.
+# No downstream transfer, publication, fixed fixture or camera path.
 const BACKEND := preload("res://scripts/scout_native_backend.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var runtime: Node
@@ -47,6 +47,26 @@ var _scenario := 0
 var _last_trace := PackedVector3Array()
 var _message := ""
 var _previous_camera := Transform3D.IDENTITY
+var _fill_visual: Node3D
+var _mouth_marks: MultiMeshInstance3D
+var _selected_mark: MeshInstance3D
+var _selected_material: StandardMaterial3D
+var _mouth_material: StandardMaterial3D
+var _fill_button: Button
+var _less_button: Button
+var _more_button: Button
+var _dose_l := 100
+var _fill_limit := 0
+var _fill_command := 0
+var _fill_due := 0
+var _pause_tick := -1
+var _pause_since := 0
+var _selected: Dictionary = {}
+var _mouth_count := 0
+var _stage1_pass := false
+var _stage2_pass := false
+var _fill_exercised := false
+var _show_cubes := true
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
@@ -103,7 +123,7 @@ func _build_hud() -> void:
     panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     panel.offset_left=12
     panel.offset_right=700
-    panel.offset_top=-140
+    panel.offset_top=-190
     panel.offset_bottom=-12
     panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
     var style:=StyleBoxFlat.new()
@@ -112,10 +132,29 @@ func _build_hud() -> void:
     style.set_content_margin_all(10)
     panel.add_theme_stylebox_override("panel",style)
     layer.add_child(panel)
+    var column:=VBoxContainer.new()
+    panel.add_child(column)
     _hud=Label.new()
     _hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
     _hud.add_theme_font_size_override("font_size",15)
-    panel.add_child(_hud)
+    column.add_child(_hud)
+    var row:=HBoxContainer.new()
+    column.add_child(row)
+    _fill_button=Button.new()
+    _fill_button.text="Encher (P)"
+    _fill_button.pressed.connect(_toggle_fill)
+    row.add_child(_fill_button)
+    _less_button=Button.new()
+    _less_button.text="-100 L"
+    _less_button.pressed.connect(func(): _adjust_dose(-100))
+    row.add_child(_less_button)
+    _more_button=Button.new()
+    _more_button.text="+100 L"
+    _more_button.pressed.connect(func(): _adjust_dose(100))
+    row.add_child(_more_button)
+    for b in [_fill_button,_less_button,_more_button]:
+        b.focus_mode=Control.FOCUS_NONE
+        b.disabled=true
     _crosshair=Control.new()
     _crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
     _crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -132,7 +171,13 @@ func _show(message: String) -> void:
     _message=message
     if not is_instance_valid(_hud):
         return
-    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nF5/F6 cota %.2f m | [ / ] raio %d m | X raio-X: %s\nDurante a prova: streaming fixado no jogador; camera livre, sem rastreamento automatico."%[float(_rise_ticks)/16.0,_radius,"sim" if _xray else "nao"]
+    if is_instance_valid(_fill_button):
+        var ready:=_mode in ["PRONTO","ENCHENDO","PAUSADO"]
+        _fill_button.disabled=not ready
+        _fill_button.text="Pausar (P)" if _mode=="ENCHENDO" else "Encher (P)"
+        _less_button.disabled=not ready or _dose_l<=100
+        _more_button.disabled=not ready or _dose_l>=100000
+    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nF5/F6 cota %.2f m | [ / ] raio %d m | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%[float(_rise_ticks)/16.0,_radius,"sim" if _xray else "nao"]
 
 func _lock_player() -> void:
     if _player_locked:
@@ -244,12 +289,15 @@ func _draw_cells(cells: PackedInt32Array) -> bool:
     return true
 
 func _clear_visuals() -> void:
-    for item in [_marker,_trail,_cubes]:
+    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark]:
         if is_instance_valid(item):
             item.queue_free()
     _marker=null
     _trail=null
     _cubes=null
+    _fill_visual=null
+    _mouth_marks=null
+    _selected_mark=null
 
 func _start_inspection() -> void:
     _launch_transform=original_camera.global_transform
@@ -271,6 +319,16 @@ func _start_inspection() -> void:
     _rest_observed=false
     _dom_final=false
     _dom_progress=false
+    _stage1_pass=false
+    _stage2_pass=false
+    _fill_exercised=false
+    _fill_limit=0
+    _fill_command=0
+    _pause_tick=-1
+    _pause_since=0
+    _selected={}
+    _mouth_count=0
+    _show_cubes=true
     _stable_generation=0
     _stable_since=Time.get_ticks_msec()
     _deadline=_stable_since+10000
@@ -319,7 +377,19 @@ func _on_input(event: InputEvent) -> void:
                 _xray=not _xray
                 for m in [_marker_material,_trail_material,_cube_material]:
                     m.no_depth_test=_xray
+                if is_instance_valid(_fill_visual):
+                    _fill_visual.set_xray(_xray)
+                for m in [_mouth_material,_selected_material]:
+                    if is_instance_valid(m):
+                        m.no_depth_test=_xray
                 _show(_message)
+            KEY_P: _toggle_fill()
+            KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: _adjust_dose(100)
+            KEY_MINUS, KEY_KP_SUBTRACT: _adjust_dose(-100)
+            KEY_C:
+                _show_cubes=not _show_cubes
+                if is_instance_valid(_cubes):
+                    _cubes.visible=_show_cubes
             KEY_F10:
                 _retire()
             _: return
@@ -346,6 +416,7 @@ func _on_input(event: InputEvent) -> void:
 func _retire() -> void:
     if _mode=="DRENAR":
         return
+    _end_fill()
     runtime.hybrid_cancel_observation()
     runtime.hydraulic_preview_cancel()
     _clear_visuals()
@@ -356,6 +427,7 @@ func _inconclusive(reason: String, hide: bool=false) -> void:
     if hide:
         _clear_visuals()
         _dom_final=false
+    _end_fill()
     runtime.hybrid_cancel_observation()
     runtime.hydraulic_preview_cancel()
     _mode="INCONCLUSIVO"
@@ -378,7 +450,7 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
     if _mode in ["VOO","REPOUSO","DOM"] and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
@@ -494,8 +566,13 @@ func _on_frame() -> void:
             _dom_final=true
             print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/4," containment_certified=false")
             _mode="PRONTO"
-            _show("Perfil observado: %.3f L | %d cubos | contencao NAO certificada. Sem agua nesta etapa."%[float(profile.get("capacity_ml",0))/1000.0,cells.size()/4])
             _report()
+            if not _begin_fill(result):
+                _inconclusive("Enchimento experimental recusado; perfil preservado")
+                return
+            _fill_hud()
+        "PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO":
+            _advance_fill(now)
         "DRENAR":
             if runtime.hydraulic_preview_idle() and runtime.geometry_query.ordered_idle() and not is_instance_valid(runtime._hybrid_job):
                 _report()
@@ -507,13 +584,204 @@ func _on_frame() -> void:
                 _mode="EXPLORAR"
                 _show("Explore e lance outro Scout com F9.")
 
+# Exact native curve, integer mL. Never add pending overflow before the
+# explicit mouth pause, and never treat the observation ceiling as a mouth.
+func _fill_plan(receipt: Dictionary) -> Dictionary:
+    var source: Dictionary=receipt.get("source",{})
+    var profile: Dictionary=source.get("profile",{})
+    var curve: PackedInt64Array=profile.get("capacity_samples_ml",PackedInt64Array())
+    var floor_tick:=int(profile.get("floor_ticks",0))
+    var ceiling:=int(profile.get("ceiling_ticks",0))
+    var capacity:=int(profile.get("capacity_ml",0))
+    var mouths: Dictionary=source.get("lab_mouths",{})
+    if curve.size()<2 or curve.size()!=ceiling-floor_tick+1 or curve[0]!=0 or curve[-1]!=capacity or capacity<=0:
+        return {}
+    if mouths.get("status")!="OBSERVED_MOUTHS" or mouths.get("authorized",true) or mouths.get("certified",true) or mouths.get("minimum_proven",true) or mouths.get("revision")!=receipt.get("revision") or mouths.get("generation")!=receipt.get("generation") or mouths.get("ceiling_ticks")!=ceiling:
+        return {}
+    var groups: PackedInt32Array=mouths.get("groups",PackedInt32Array())
+    if groups.size()!=int(mouths.get("count",-1))*8:
+        return {}
+    for i in range(0,groups.size(),8):
+        if groups[i+3] not in [0,1,2] or groups[i+4] not in [-1,1] or groups[i+7]<=0:
+            return {}
+    var selected: Dictionary=mouths.get("selected",{})
+    if selected.is_empty():
+        return {"limit":capacity,"groups":groups,"selected":{}}
+    var activation:=int(selected.get("activation_ticks",floor_tick))
+    var axis:=int(selected.get("axis",-1))
+    var inside: Vector3i=selected.get("inside_cell",Vector3i.ZERO)
+    var outside: Vector3i=selected.get("outside_cell",Vector3i.ZERO)
+    var direction:=int(selected.get("direction",0))
+    var chain: Dictionary=mouths.get("selected_chain",{})
+    if selected.get("status")!="CANDIDATE" or selected.get("authorized",true) or selected.get("revision")!=receipt.get("revision") or selected.get("generation")!=receipt.get("generation") or axis not in [0,2] or direction not in [-1,1] or activation!=inside.y+1 or activation<=floor_tick or activation>ceiling or chain.get("status")!="CONNECTED" or chain.get("authorized",true) or chain.get("ceiling")!=ceiling:
+        return {}
+    var adjacent:=inside
+    adjacent[axis]+=direction
+    if adjacent!=outside or curve[activation-floor_tick]<=0:
+        return {}
+    return {"limit":curve[activation-floor_tick],"groups":groups,"selected":selected}
+
+func _no_authority() -> bool:
+    return runtime.session.get_scout_session_state().get("accounts",-1)==0 and not runtime._scout_publication_live and not runtime._scout_publication_pending
+
+func _draw_mouths(groups: PackedInt32Array) -> void:
+    _mouth_material=_material_for(Color.WHITE)
+    _mouth_material.vertex_color_use_as_albedo=true
+    _mouth_marks=MultiMeshInstance3D.new()
+    runtime.terrain.add_child(_mouth_marks)
+    var mm:=MultiMesh.new()
+    mm.transform_format=MultiMesh.TRANSFORM_3D
+    mm.use_colors=true
+    var sphere:=SphereMesh.new()
+    sphere.radius=0.075
+    sphere.height=0.15
+    mm.mesh=sphere
+    mm.instance_count=int(groups.size()/8.0)
+    for i in range(mm.instance_count):
+        var j:=i*8
+        var axis:=groups[j+3]
+        var direction:=groups[j+4]
+        var center:=Vector3(groups[j],groups[j+1],groups[j+2])+Vector3.ONE*0.5
+        center[axis]+=0.5*direction
+        mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,center/16.0))
+        mm.set_instance_color(i,Color(1.0,0.58,0.12) if axis!=1 else Color(0.58,0.58,0.70))
+    _mouth_marks.multimesh=mm
+    _mouth_marks.material_override=_mouth_material
+    if not _selected.is_empty():
+        _selected_material=_material_for(Color(1.0,0.4,0.02))
+        _selected_mark=MeshInstance3D.new()
+        runtime.terrain.add_child(_selected_mark)
+        var marker:=SphereMesh.new()
+        marker.radius=0.16
+        marker.height=0.32
+        _selected_mark.mesh=marker
+        _selected_mark.material_override=_selected_material
+        var point:=Vector3(_selected.inside_cell)+Vector3.ONE*0.5
+        point[int(_selected.axis)]+=0.5*float(_selected.direction)
+        _selected_mark.position=point/16.0
+
+func _begin_fill(receipt: Dictionary) -> bool:
+    var plan:=_fill_plan(receipt)
+    if plan.is_empty() or not _no_authority():
+        return false
+    _fill_visual=preload("res://scripts/hydraulics/hydraulic_preview_visual.gd").new()
+    runtime.terrain.add_child(_fill_visual)
+    if not _fill_visual.configure(receipt,true) or not runtime.hydraulic_source_preview_begin():
+        _fill_visual.queue_free()
+        _fill_visual=null
+        return false
+    _fill_visual.set_xray(_xray)
+    _fill_limit=plan.limit
+    _selected=plan.selected
+    _mouth_count=int(plan.groups.size()/8.0)
+    _draw_mouths(plan.groups)
+    var initial: Dictionary=runtime.hydraulic_link_state()
+    if not _fill_visual.sync(initial,[]) or initial.get("source_ml",-1)!=0 or not _fill_state_ok(initial):
+        _end_fill()
+        return false
+    print("HYD_LAB MOUTHS_OBSERVED PASS scenario=",_scenario," groups=",_mouth_count," selected=",_selected," limit_ml=",_fill_limit," minimum_proven=false")
+    print("HYD_LAB FILL_READY PASS scenario=",_scenario," capacity_ml=",initial.source_capacity_ml," source_ml=0")
+    return true
+
+func _fill_state_ok(state: Dictionary) -> bool:
+    return _no_authority() and state.get("status")=="EXPERIMENTAL" and state.get("source_only",false) and not state.get("authorized",true) and not state.get("certified",true) and not state.get("transfer_authorized",true) and state.get("conserved",false) and state.get("source_ml",-1)>=0 and state.get("source_ml",_fill_limit+1)<=_fill_limit and state.get("source_ml") == state.get("total_ml") and state.get("total_ml")==state.get("input_ml") and state.get("pending_ml",-1)==0 and state.get("output_ml",-1)==0 and state.get("destination_ml",-1)==0 and state.get("transit_ml",-1)==0
+
+func _adjust_dose(change: int) -> void:
+    if _mode not in ["PRONTO","ENCHENDO","PAUSADO"]:
+        return
+    _dose_l=clampi(_dose_l+change,100,100000)
+    _fill_hud()
+
+func _toggle_fill() -> void:
+    if _mode=="BOCA_PAUSADA":
+        _show("Boca candidata identificada. Emissao automatica sera ligada na entrega 3; agua permanece conservada.")
+        return
+    if _mode=="ENCHENDO":
+        _mode="PAUSADO"
+    elif _mode in ["PRONTO","PAUSADO"] and is_instance_valid(runtime._hydraulic_link):
+        _mode="ENCHENDO"
+        _fill_due=Time.get_ticks_msec()
+    else:
+        return
+    _fill_hud()
+
+func _fill_hud() -> void:
+    var state: Dictionary=runtime.hydraulic_link_state()
+    var note: String="Laranja: boca lateral candidata | cinza: face horizontal (nao e vertedouro)."
+    if _selected.is_empty():
+        note="Sem boca lateral observada. A cota de busca NAO e uma soleira."
+    if _mode=="BOCA_PAUSADA":
+        note="PAUSA na boca destacada em vermelho; posicione a camera. Sem emissao nesta entrega."
+    if _mode=="LIMITE_OBSERVADO":
+        note="Limite do perfil atingido sem saida comprovada. F10 para novo cenario."
+    _show("%.3f / %.3f L | nivel %.4f m | dose %d L/s | %d grupos
+%s"%[float(state.get("source_ml",0))/1000.0,float(_fill_limit)/1000.0,float(state.get("source_height_m",0.0)),_dose_l,_mouth_count,note])
+
+static func _next_dose(limit_ml: int, volume_ml: int, liters_per_second: int) -> int:
+    return maxi(0,mini(liters_per_second*100,limit_ml-volume_ml))
+
+func _advance_fill(now: int) -> void:
+    var before: Dictionary=runtime.hydraulic_link_state()
+    if not _fill_state_ok(before):
+        _inconclusive("Ledger desatualizado ou invalido",true)
+        return
+    if _mode=="BOCA_PAUSADA" and not _stage2_pass and _pause_tick>=0 and now-_pause_since>=300:
+        _stage2_pass=_stage1_pass and _fill_exercised and before.tick==_pause_tick and before.source_ml==_fill_limit and absf(float(before.source_height_m)-float(_selected.activation_ticks)/16.0)<0.00001
+        print("HYD_LAB MOUTH_PAUSE ", "PASS" if _stage2_pass else "INCONCLUSIVE"," scenario=",_scenario," tile=",_selected," state=",before)
+        _pause_tick=-1
+    if _mode!="ENCHENDO" or now<_fill_due:
+        return
+    # Native tick = 100 ms. Wall-clock presentation at one tick/100 ms,
+    # never run catch-up doses across a mouth or while paused.
+    _fill_due=now+100
+    var amount:=_next_dose(_fill_limit,int(before.source_ml),_dose_l)
+    if amount<=0:
+        _inconclusive("Dose invalida")
+        return
+    _fill_command+=1
+    if runtime.hydraulic_link_input(_fill_command,amount)!=0 or runtime.hydraulic_link_advance()!=1:
+        _inconclusive("Ledger recusou a dose",true)
+        return
+    var state: Dictionary=runtime.hydraulic_link_state()
+    if not _fill_state_ok(state) or int(state.source_ml)!=int(before.source_ml)+amount or not _fill_visual.sync(state,runtime.hydraulic_link_packets()):
+        _inconclusive("Massa ou visual invalido",true)
+        return
+    if not _fill_exercised:
+        _fill_exercised=true
+        print("HYD_LAB FILL_CONSERVATION PASS scenario=",_scenario," ",state)
+    if state.source_ml==_fill_limit:
+        if _selected.is_empty():
+            _mode="LIMITE_OBSERVADO"
+            print("HYD_LAB FILL_LIMIT_NO_MOUTH scenario=",_scenario," ",state)
+        else:
+            _mode="BOCA_PAUSADA"
+            _selected_material.albedo_color=Color(1.0,0.03,0.02)
+            _selected_mark.scale=Vector3.ONE*1.6
+            _pause_tick=int(state.tick)
+            _pause_since=now
+            print("HYD_LAB MOUTH_REACHED scenario=",_scenario," tile=",_selected," state=",state)
+    _fill_hud()
+
+func _end_fill() -> void:
+    if is_instance_valid(runtime._hydraulic_link):
+        var frozen: Dictionary=runtime.hydraulic_link_end()
+        if is_instance_valid(_fill_visual):
+            _fill_visual.hide_stale()
+        print("HYD_LAB FILL_RETIRED scenario=",_scenario," state=",frozen)
+
 func _report() -> void:
     if _scenario==0:
         return
-    var no_authority: bool=runtime.session.get_scout_session_state().get("accounts",-1)==0 and not runtime._scout_publication_live and not is_instance_valid(runtime._hydraulic_link)
-    print("HYD_LAB SCENARIO ", "PASS" if _camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
+    # Never reinterpret an active experimental Ledger as production stock,
+    # and preserve the original stage-1 gate before admitting that ledger.
+    if is_instance_valid(runtime._hydraulic_link):
+        return
+    var no_authority: bool=_no_authority()
+    _stage1_pass=_stage1_pass or (_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority)
+    print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
+    _end_fill()
     _report()
 
 
@@ -558,11 +826,36 @@ func _focal() -> void:
     var surface: ArrayMesh=visual._plane(large,33.0/16.0)
     ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
+    var fill_ok:=_fill_focal(camera_before)
+    ok=ok and fill_ok
     if OS.get_environment("HYD_LAB_NATIVE_LIVE_FOCAL")=="1":
         var native_ok:=_native_live_focal()
         ok=ok and native_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
+
+func _fill_focal(camera_before: Transform3D) -> bool:
+    # Synthetic receipt for the UI/threshold control only. Real terrain
+    # mouth candidates are exported exclusively from the retained DOM.
+    var profile: Dictionary={"floor_ticks":-4,"ceiling_ticks":0,"capacity_ml":100000,"capacity_samples_ml":PackedInt64Array([0,10000,30000,60000,100000])}
+    var groups:=PackedInt32Array([1,-3,2,0,1,-3,-2,3, 4,-1,4,1,1,0,0,2])
+    var tile: Dictionary={"status":"CANDIDATE","authorized":false,"revision":7,"generation":1,"inside_cell":Vector3i(1,-3,2),"outside_cell":Vector3i(2,-3,2),"axis":0,"direction":1,"activation_ticks":-2}
+    var catalogue: Dictionary={"status":"OBSERVED_MOUTHS","authorized":false,"certified":false,"minimum_proven":false,"revision":7,"generation":1,"ceiling_ticks":0,"count":2,"groups":groups,"selected":tile,"selected_chain":{"status":"CONNECTED","authorized":false,"ceiling":0}}
+    var receipt: Dictionary={"revision":7,"generation":1,"source":{"profile":profile,"lab_mouths":catalogue}}
+    var plan:=_fill_plan(receipt)
+    var valid: bool=plan.get("limit")==30000 and plan.get("selected")==tile and _next_dose(30000,29000,100)==1000 and _next_dose(30000,30000,100)==0
+    _selected=tile
+    _draw_mouths(groups)
+    valid=valid and _mouth_marks.multimesh.instance_count==2 and _selected_mark.position.is_equal_approx(Vector3(2,-2.5,2.5)/16.0) and inspection.global_transform==camera_before
+    tile["axis"]=1
+    valid=valid and _fill_plan(receipt).is_empty()
+    catalogue["selected"]={}
+    plan=_fill_plan(receipt)
+    valid=valid and plan.get("limit")==100000 and plan.get("selected",{})=={} # no invented outlet
+    catalogue["generation"]=2
+    valid=valid and _fill_plan(receipt).is_empty()
+    print("HYD LAB FILL CONTROLS PASS" if valid else "HYD LAB FILL CONTROLS FAIL")
+    return valid
 
 func _native_live_focal() -> bool:
     if not ClassDB.class_exists("DomainSnapshotProbe"):
@@ -597,6 +890,49 @@ func _native_live_focal() -> bool:
     var oversized: Dictionary=native.call("preview_discovery_cells",7,1,65537)
     var stale: Dictionary=native.call("preview_discovery_cells",8,1,65536)
     ok=ok and growth.get("status") in ["SEARCH_LIMIT","NO_FRONTIER"] and growth.get("capacity_ml")==1250000 and growth.get("leaves")==5120 and previous==5120 and changes>=2 and above_old_during_growth and short.get("truncated",false) and short.get("cells",PackedInt32Array()).size()==4096*4 and oversized.get("status")=="UNAVAILABLE" and stale.get("status")=="UNAVAILABLE"
+    var level: Dictionary={}
+    for i in range(3000):
+        level=native.call("step_spill_level",bytes,Vector3i.ZERO,Vector3i(6,2,5),7,1,true,256)
+        if level.get("status")!="PENDING":
+            break
+    var mouths: Dictionary={}
+    var cursor:=0
+    var groups:=PackedInt32Array()
+    var flat_ok: bool=level.get("status")=="READY"
+    for i in range(3000):
+        mouths=native.call("spill_preview_mouths",7,1,cursor,256)
+        var used:=int(mouths.get("operations",-1))
+        flat_ok=flat_ok and mouths.get("status") in ["PENDING","OBSERVED_MOUTHS"] and used>=0 and used<=256 and mouths.get("cursor")==cursor+used and mouths.get("selected",{})=={}
+        if not flat_ok:
+            break
+        groups.append_array(mouths.groups)
+        cursor+=used
+        if mouths.get("status")!="PENDING":
+            break
+    var wrong_epoch: Dictionary=native.call("spill_preview_mouths",7,2,0,256)
+    var profile: Dictionary=native.call("spill_preview_profile",7,1)
+    flat_ok=flat_ok and mouths.get("status")=="OBSERVED_MOUTHS" and mouths.get("count")==level.get("mouths") and groups.size()==int(mouths.get("count",-1))*8 and wrong_epoch.get("status")=="UNAVAILABLE" and profile.get("capacity_ml")==1250000
+    for i in range(0,groups.size(),8):
+        flat_ok=flat_ok and groups[i+3]==1
+    # Real Native source-only ledger: last dose clamps exactly to the trial
+    # capacity. It produces no packets or overflow without a receiver.
+    var link: RefCounted=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+    var ledger_ok: bool=is_instance_valid(link) and link.configure_source(profile,1)
+    if ledger_ok:
+        for id in range(1,20):
+            var before: Dictionary=link.state()
+            var dose:=_next_dose(1250000,int(before.source_ml),1000)
+            if dose==0:
+                break
+            if link.input(id,dose)!=0 or not link.step():
+                ledger_ok=false
+                break
+        var final: Dictionary=link.state()
+        ledger_ok=ledger_ok and final.get("source_ml")==1250000 and final.get("input_ml")==1250000 and final.get("pending_ml")==0 and final.get("transit_ml")==0 and final.get("destination_ml")==0 and final.get("conserved",false) and link.packets().is_empty()
+        link.freeze()
+        ledger_ok=ledger_ok and not link.step()
+    ok=ok and flat_ok and ledger_ok
+    print("HYD LAB NATIVE MOUTHS AND FILL PASS" if flat_ok and ledger_ok else "HYD LAB NATIVE MOUTHS AND FILL FAIL: "+str({"level":level,"mouths":mouths,"ledger":ledger_ok}))
     native.call("cancel_session")
     var drained:=false
     for i in range(3000):

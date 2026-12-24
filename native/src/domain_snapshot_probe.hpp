@@ -21,6 +21,7 @@ public:
     std::shared_ptr<const sandbox::clean_hydraulics::IncrementalProbe> spill_probe_snapshot() const { return spill_level_&&!draining_ ? session_ : nullptr; }
     sandbox::clean_hydraulics::TickPoint spill_seed() const { return spill_seed_; }
     Dictionary preview_discovery_cells(int64_t revision,int64_t generation,int64_t limit) const;
+    Dictionary spill_preview_mouths(int64_t revision,int64_t generation,int64_t cursor,int64_t budget) const;
     Dictionary spill_preview_profile(int64_t revision,int64_t generation) const;
     Dictionary preview_section(const PackedByteArray& bytes,Vector3i origin,Vector3i size,Vector3i anchor,int64_t axis,int64_t revision,int64_t generation) const;
     bool spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation) const;
@@ -38,3 +39,4 @@ public:
     Dictionary inspect(const PackedByteArray& bytes, Vector3i origin, Vector3i size, bool available, int64_t revision, int64_t current, Vector3i seed_ticks, Vector3i envelope_lo, Vector3i envelope_hi, int64_t ceiling_ticks, int64_t budget) const;
 };
 }
+

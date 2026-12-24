@@ -8,6 +8,7 @@
 namespace godot {
 void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("preview_discovery_cells","revision","generation","limit"),&DomainSnapshotProbe::preview_discovery_cells);
+    ClassDB::bind_method(D_METHOD("spill_preview_mouths","revision","generation","cursor","budget"),&DomainSnapshotProbe::spill_preview_mouths);
     ClassDB::bind_method(D_METHOD("spill_preview_profile","revision","generation"),&DomainSnapshotProbe::spill_preview_profile);
     ClassDB::bind_method(D_METHOD("preview_section","bytes","origin","size","anchor","axis","revision","generation"),&DomainSnapshotProbe::preview_section);
     ClassDB::bind_method(D_METHOD("spill_component_may_overlap","lo","hi","revision","generation"), &DomainSnapshotProbe::spill_component_may_overlap);
@@ -186,6 +187,56 @@ Dictionary DomainSnapshotProbe::preview_discovery_cells(int64_t revision,int64_t
     }
     out["status"]="OBSERVED_CELLS";out["revision"]=revision;out["generation"]=generation;
     out["cells"]=cells;out["total"]=total;out["truncated"]=total>limit;
+    return out;
+}
+// Export the existing complete MouthScan and the lowest observed lateral
+// FREE exterior tile. A bounded adjacency is not a physical spill proof.
+Dictionary DomainSnapshotProbe::spill_preview_mouths(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const{
+    using namespace sandbox::clean_hydraulics;
+    Dictionary out;out["status"]="UNAVAILABLE";out["authorized"]=false;out["certified"]=false;
+    if(!session_||draining_||!spill_level_||revision<0||generation<=0||cursor<0||budget<1||budget>256||
+       !spill_level_->matches(uint64_t(revision),uint64_t(generation)))return out;
+    const auto* mouths=spill_level_->mouths();
+    const auto* boundary=spill_level_->boundary();
+    if(!mouths||!boundary||!boundary->result())return out;
+    const auto& tiles=*boundary->result();
+    const auto group_count=int64_t(mouths->size());
+    const auto end=group_count+int64_t(tiles.size());
+    if(cursor>end)return out;
+    const auto begin=cursor;
+    PackedInt32Array groups;
+    int64_t best=-1;
+    // Bounded page: each group or boundary tile costs one operation.
+    // Group anchors remain unchanged (existing identity contract).
+    while(cursor<end&&cursor-begin<budget){
+        if(cursor<group_count){
+            const auto& m=(*mouths)[std::size_t(cursor)];
+            for(const auto v:m.anchor)if(v<INT32_MIN||v>INT32_MAX)return out;
+            if(m.sill_lower<INT32_MIN||m.sill_upper>INT32_MAX||m.area_tiles>262144)return out;
+            for(const auto v:m.anchor)groups.push_back(int32_t(v));
+            groups.push_back(m.axis);groups.push_back(m.direction);
+            groups.push_back(int32_t(m.sill_lower));groups.push_back(int32_t(m.sill_upper));
+            groups.push_back(int32_t(m.area_tiles));
+        }else{
+            const auto i=cursor-group_count;
+            const auto& t=tiles[std::size_t(i)];
+            if(t.kind==BoundaryKind::FreeExterior&&t.axis!=1&&t.inside[1]+1<=spill_level_->ceiling()&&
+               (best<0||t.inside[1]<tiles[std::size_t(best)].inside[1]))best=i;
+        }
+        ++cursor;
+    }
+    Dictionary candidate;
+    if(best>=0){
+        candidate=spill_tile(best,revision,generation);
+        if(String(candidate.get("status",""))!="CANDIDATE")return out;
+        candidate["revision"]=revision;candidate["generation"]=generation;
+        candidate["index"]=best;
+        candidate["activation_ticks"]=tiles[std::size_t(best)].inside[1]+1;
+    }
+    out["status"]=cursor==end?"OBSERVED_MOUTHS":"PENDING";out["revision"]=revision;out["generation"]=generation;
+    out["ceiling_ticks"]=spill_level_->ceiling();out["groups"]=groups;
+    out["count"]=group_count;out["selected"]=candidate;out["cursor"]=cursor;out["operations"]=cursor-begin;
+    out["minimum_proven"]=false;
     return out;
 }
 Dictionary DomainSnapshotProbe::spill_preview_profile(int64_t revision,int64_t generation)const{

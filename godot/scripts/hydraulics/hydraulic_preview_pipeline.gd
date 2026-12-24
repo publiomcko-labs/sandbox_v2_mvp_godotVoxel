@@ -24,6 +24,8 @@ var _request: Dictionary = {}
 var _receipt: Dictionary = {"status":"IDLE","authorized":false,"certified":false}
 var _terminal := ""
 var _owns_assessment := false
+var _lab_groups := PackedInt32Array()
+var _lab_candidate: Dictionary = {}
 
 func busy() -> bool:
     return _phase not in ["IDLE","READY"]
@@ -85,6 +87,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
     _index = 0
     _first_mouth.clear()
     _first_mouth_index = -1
+    _lab_groups=PackedInt32Array()
+    _lab_candidate={}
     _terminal = ""
     _owns_assessment = false
     _source = OBSERVER.new()
@@ -333,10 +337,44 @@ func work(ops: int, us: int) -> int:
             if _request.get("procedural_source_only",false):
                 _receipt["decision"] = "SOURCE_PROFILE_ONLY_NO_DESTINATION"
                 _receipt.source["local_basin"] = {"status":"NOT_ASSESSED","authorized":false,"certified":false}
-                _stop("INCONCLUSIVE")
+                if _request.get("lab_visual_cells",false) and diagnostic.get("matches",false):
+                    _enter("LAB_MOUTHS",30000)
+                else:
+                    _stop("INCONCLUSIVE")
             else:
                 _enter("SOURCE_BASIN_BEGIN",60000)
             return 1
+        "LAB_MOUTHS":
+            # Bounded pages of the already complete MouthScan and boundary.
+            # Validate the exact retained capture at admission and consumption.
+            if not _source._native.has_method("spill_preview_mouths") or (_index==0 and _source.spill_capture_status()!="CURRENT"):
+                _stop("INCONCLUSIVE")
+                return 1
+            var budget:=mini(ops,256)
+            var page: Dictionary=_source._native.spill_preview_mouths(_revision,_generation,_index,budget)
+            var used:=int(page.get("operations",-1))
+            if page.get("status") not in ["PENDING","OBSERVED_MOUTHS"] or page.get("authorized",true) or page.get("certified",true) or page.get("revision")!=_revision or page.get("generation")!=_generation or page.get("count",-1)!=_receipt.source.level.get("mouths",-2) or used<0 or used>budget or page.get("cursor")!=_index+used or (used==0 and page.get("status")=="PENDING"):
+                _stop("INCONCLUSIVE")
+                return 1
+            _index+=used
+            _lab_groups.append_array(page.groups)
+            var tile: Dictionary=page.get("selected",{})
+            if not tile.is_empty() and (_lab_candidate.is_empty() or tile.activation_ticks<_lab_candidate.activation_ticks):
+                _lab_candidate=tile
+            if page.status=="OBSERVED_MOUTHS":
+                if _lab_groups.size()==int(page.count)*8 and _source.spill_capture_status()=="CURRENT":
+                    page["groups"]=_lab_groups
+                    page["selected"]=_lab_candidate
+                    if not _lab_candidate.is_empty():
+                        var chain: Dictionary=_source.spill_chain(_lab_candidate.inside_cell)
+                        if chain.get("status")=="CONNECTED" and not chain.get("authorized",true) and chain.get("ceiling")==_ceiling:
+                            page["selected_chain"]=chain
+                        else:
+                            page["selected"]={}
+                    if _observation_current():
+                        _receipt.source["lab_mouths"]=page
+                _stop("INCONCLUSIVE")
+            return maxi(1,used)
         "SOURCE_BASIN_BEGIN":
             if _request.get("procedural_mouth",false):
                 var before: Dictionary = _host.session.get_scout_session_state()
