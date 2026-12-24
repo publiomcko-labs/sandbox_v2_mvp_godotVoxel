@@ -1,9 +1,10 @@
 #pragma once
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/classes/ref.hpp>
 #include "clean_hydraulics/spill_level.hpp"
 #include <memory>
 #include "clean_hydraulics/surface_basin.hpp"
-#include "clean_hydraulics/implicit_basin.hpp"
+#include "clean_hydraulics/implicit_basin_view.hpp"
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
@@ -17,6 +18,7 @@ class DomainSnapshotProbe : public RefCounted {
     std::unique_ptr<sandbox::clean_hydraulics::SurfaceBasin> surface_;
     std::unique_ptr<sandbox::clean_hydraulics::ImplicitBasin> implicit_;
     int64_t implicit_revision_=-1,implicit_generation_=0;
+    std::unique_ptr<sandbox::clean_hydraulics::implicit_view::WaterModel> water_model_;
     int64_t surface_revision_=-1,surface_generation_=0;
     bool draining_ = false;
     bool adaptive_ = false;
@@ -32,6 +34,14 @@ public:
     bool extend_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation);
     Dictionary implicit_geometry_page(int64_t revision,int64_t generation,int64_t cursor,int64_t budget)const;
     Dictionary implicit_profile(int64_t revision,int64_t generation)const;
+    Ref<DomainSnapshotProbe> implicit_water_model(int64_t revision,int64_t generation)const;
+    Dictionary water_profile(int64_t revision,int64_t generation)const;
+    Dictionary water_section(int64_t revision,int64_t generation,double height)const;
+    bool water_covers(int64_t revision,int64_t generation,Vector3 point)const;
+    bool water_overlaps(const Ref<DomainSnapshotProbe>& other)const;
+    const sandbox::clean_hydraulics::implicit_view::WaterModel* water_model_read()const{return water_model_.get();}
+    int64_t water_revision()const{return implicit_revision_;}
+    int64_t water_generation()const{return implicit_generation_;}
     Dictionary begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling);
     Dictionary step_surface(int64_t revision,int64_t generation,int64_t budget,int64_t time_us);
     Dictionary surface_cells(int64_t revision,int64_t generation,bool profile)const;

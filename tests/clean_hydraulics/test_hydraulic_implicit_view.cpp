@@ -1,4 +1,5 @@
 #include "clean_hydraulics/implicit_basin_view.hpp"
+#include "clean_hydraulics/preview_link.hpp"
 #include <iostream>
 using namespace sandbox::clean_hydraulics;
 using namespace sandbox::clean_hydraulics::implicit_geometry;
@@ -105,6 +106,31 @@ int main(){
     CHECK(std::abs(triangle_area(top)-reference)/reference<.02);
     std::cout<<"HYD IMPLICIT VIEW PAGE PASS parts="<<cursor<<" pages="<<pages<<" live_pages="<<live_pages<<" shell_triangles="<<shell.size()/3<<" top_triangles="<<top.size()/3<<" top_area_m2="<<triangle_area(top)<<" capacity_ml="<<profile->ml.back()<<"\n";
     CHECK(!implicit_view::page(b,cursor+1,17)&&!implicit_view::page(b,0,513));
+    implicit_view::WaterModel water(b,*profile);
+    const auto final_water=water.water(1.5),low_water=water.water(0.0);
+    CHECK(final_water&&*final_water==top&&low_water&&!low_water->empty());
+    CHECK(triangle_area(*low_water)<triangle_area(*final_water));
+    CHECK(std::all_of(low_water->begin(),low_water->end(),[](const Point& v){return std::abs(v[1])<epsilon;}));
+    CHECK(water.covers(0,0)&&!water.covers(100,100)&&water.overlaps(water)&&!water.water(2.0));
+    const Field shifted({33,-4,-15},{35,8,31},[&](int x,int y,int z){return sample(x-50,y,z);});
+    Basin receiver(shifted.capture(),3,Point{50,-1.375,0},24);
+    for(int i=0;i<200000&&receiver.state()==Basin::State::Pending;++i)receiver.advance(7,3,true,61,2000);
+    CHECK(receiver.state()==Basin::State::Ready&&receiver.profile());
+    implicit_view::WaterModel other(receiver,*receiver.profile());
+    CHECK(!water.overlaps(other)&&other.covers(50,0));
+    PreviewCapacity cap;cap.floor_ticks=profile->floor_ticks;cap.ceiling_ticks=profile->ceiling_ticks;cap.ml=profile->ml;
+    PreviewLink::Config config;config.material=2;config.source_only=true;config.mouth_tiles=0;config.source=cap;
+    PreviewLink link(config);
+    CHECK(!link.attach_test_receiver(cap,24,5.0,1000));
+    CHECK(link.input(1,cap.maximum())==LedgerResult::Accepted&&link.advance());
+    CHECK(link.state().source==cap.maximum()&&link.state().pending==0);
+    CHECK(link.attach_test_receiver(cap,24,5.0,1000)&&!link.attach_test_receiver(cap,24,5.0,1000));
+    CHECK(link.input(2,1000)==LedgerResult::Accepted&&link.advance());
+    CHECK(link.state().transit==1000&&link.state().destination==0&&link.state().conserved);
+    CHECK(link.advance()&&link.state().destination==0);
+    CHECK(link.advance()&&link.state().destination==1000&&link.state().transit==0&&link.state().conserved);
     b.cancel();CHECK(!implicit_view::page(b,0,17));
+    CHECK(water.water(1.5)==final_water);
+    std::cout<<"HYD IMPLICIT WATER FLOW CORE PASS\n";
     std::cout<<"HYD IMPLICIT VIEW CORE PASS\n";
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "clean_hydraulics/preview_link.hpp"
 #include "clean_hydraulics/path.hpp"
+#include "domain_snapshot_probe.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -85,10 +86,21 @@ inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(co
 class HydraulicLinkPreview : public RefCounted {
     GDCLASS(HydraulicLinkPreview,RefCounted)
     std::unique_ptr<sandbox::clean_hydraulics::PreviewLink> flow_;
+    Ref<DomainSnapshotProbe> implicit_source_,implicit_receiver_;
+    static std::optional<sandbox::clean_hydraulics::PreviewCapacity> implicit_capacity(const Ref<DomainSnapshotProbe>& model){
+        if(model.is_null()||!model->water_model_read())return {};
+        const auto& profile=model->water_model_read()->profile();
+        sandbox::clean_hydraulics::PreviewCapacity p;
+        p.floor_ticks=profile.floor_ticks;p.ceiling_ticks=profile.ceiling_ticks;p.ml=profile.ml;
+        if(!p.valid())return {};
+        return p;
+    }
 protected:
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("configure","source","destination","route","material","head_mm"),&HydraulicLinkPreview::configure);
         ClassDB::bind_method(D_METHOD("configure_source","source","material"),&HydraulicLinkPreview::configure_source);
+        ClassDB::bind_method(D_METHOD("configure_implicit_source","model","material"),&HydraulicLinkPreview::configure_implicit_source);
+        ClassDB::bind_method(D_METHOD("attach_implicit_receiver","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::attach_implicit_receiver);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
@@ -129,6 +141,24 @@ public:
             return true;
         }catch(const std::exception&){return false;}
     }
+    bool configure_implicit_source(const Ref<DomainSnapshotProbe>& model,int64_t material){
+        using namespace sandbox::clean_hydraulics;
+        if(flow_||material<=0)return false;
+        try{
+            auto p=implicit_capacity(model);if(!p)return false;
+            PreviewLink::Config c;c.material=uint64_t(material);c.source_only=true;c.source=std::move(*p);c.mouth_tiles=0;
+            flow_=std::make_unique<PreviewLink>(std::move(c));implicit_source_=model;return true;
+        }catch(const std::exception&){return false;}
+    }
+    bool attach_implicit_receiver(const Ref<DomainSnapshotProbe>& model,int64_t steps,double length,int64_t rate_ml_tick){
+        if(!flow_||implicit_source_.is_null()||implicit_receiver_.is_valid())return false;
+        try{
+            if(implicit_source_->water_overlaps(model))return false;
+            auto p=implicit_capacity(model);
+            if(!p||!flow_->attach_test_receiver(std::move(*p),steps,length,rate_ml_tick))return false;
+            implicit_receiver_=model;return true;
+        }catch(const std::exception&){return false;}
+    }
     int64_t input(int64_t command,int64_t volume_ml){
         using namespace sandbox::clean_hydraulics;
         if(!flow_||command<=0)return int64_t(LedgerResult::Invalid);
@@ -156,7 +186,7 @@ public:
         d["emitted_ml"]=s.emitted;d["arrived_ml"]=s.arrived;d["q_weir_ul_s"]=s.q_weir_ul_s;
         d["q_channel_ul_s"]=s.q_channel_ul_s;d["q_effective_ul_s"]=s.q_effective_ul_s;
         d["remainder"]=s.remainder;d["conserved"]=s.conserved;
-        d["rate_model"]=c.source_only?"NO_OBSERVED_LINK":"HYPOTHETICAL_IMPOSED_HEAD_LOCAL_AXIAL_APERTURE";
+        d["rate_model"]=c.source_only?"NO_OBSERVED_LINK":flow_->controlled_test_link()?"DECLARED_LAB_RATE_OBSERVED_SCOUT_DELAY":"HYPOTHETICAL_IMPOSED_HEAD_LOCAL_AXIAL_APERTURE";
         d["global_bottleneck_proven"]=false;
         return d;
     }

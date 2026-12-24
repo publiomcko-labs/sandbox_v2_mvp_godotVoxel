@@ -17,6 +17,9 @@ $allowed = @(
     'docs/CLEAN_HYDRAULICS_HANDOFF.md',
     'native/src/clean_hydraulics/implicit_basin_view.hpp',
     'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/preview_link.hpp',
+    'native/src/hydraulic_preview_binding.hpp',
+    'godot/scripts/v3_runtime.gd',
     'native/src/domain_snapshot_probe.cpp',
     'native/src/domain_snapshot_probe.hpp',
     'godot/scripts/hydraulics/domain_incremental_observer.gd',
@@ -70,7 +73,7 @@ try {
     & .\implicit_view.exe *> view_core.log
     $run = $LASTEXITCODE
     Get-Content view_core.log
-    if ($run -ne 0 -or -not (Select-String -LiteralPath view_core.log -Pattern '^HYD IMPLICIT VIEW CORE PASS\s*$' -Quiet)) { throw 'Implicit visual Core failed' }
+    if ($run -ne 0 -or -not (Select-String -LiteralPath view_core.log -Pattern '^HYD IMPLICIT VIEW CORE PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath view_core.log -Pattern '^HYD IMPLICIT WATER FLOW CORE PASS\s*$' -Quiet)) { throw 'Implicit visual Core failed' }
     Get-FileHash -LiteralPath implicit_view.exe -Algorithm SHA256 | Out-File view_core.exe.sha256.txt
 } finally {
     Pop-Location
@@ -90,7 +93,7 @@ $focalErr="$out/focal.stderr.log"
 $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_implicit_lab.gd') -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
 if (-not $f.WaitForExit(90000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD IMPLICIT FOCAL TIMEOUT' }
 Get-Content $focalLog
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD IMPLICIT NATIVE AND OWNER PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD IMPLICIT GODOT VIEW PASS\s*$' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $focalErr; throw 'HYD IMPLICIT FOCAL FAIL' }
+if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD IMPLICIT NATIVE AND OWNER PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD IMPLICIT GODOT VIEW PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath $focalLog -Pattern '^HYD IMPLICIT NATIVE WATER FLOW PASS\s*$' -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $focalErr; throw 'HYD IMPLICIT FOCAL FAIL' }
 $env:HYD_LAB_BASIN_PRODUCER='implicit'
 $env:HYD_PROCEDURAL_WORLD_SEED=[string]$WorldSeed
 $log="$out/runtime.log"
@@ -102,7 +105,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'HYD IMPLICIT STARTUP TIMEOUT' }
     if (-not $p.HasExited) {
-        Write-Host 'HYD IMPLICIT INTERACTIVE READY: F9 lance; WASD/EQ + mouse camera livre; X raio-X; C superficie; F10 cancelar/voltar. Laranja e soleira candidata, ainda sem enchimento. Feche para salvar evidencias.'
+        Write-Host 'HYD IMPLICIT INTERACTIVE READY: F9 lance; WASD/EQ + mouse camera livre; C busca clara, agua escura; P encher/pausar/emitir Scout da boca vermelha; +/- 100 L/s; F8 1x/10x/100x; X raio-X; F10 cancelar/voltar. Feche para salvar evidencias.'
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -113,7 +116,7 @@ try {
 $summary="$out/runtime_summary.log"
 $lines=@(Get-Content -LiteralPath $log | ForEach-Object {
     if ($_ -match '^(HYD_LAB SCOUT_RESULT scenario=\d+ status=\S+ steps=\S+)') { $Matches[1] }
-    elseif ($_ -match '^(HYD_LAB (WORLD_NORMAL PASS|BASIN_PRODUCER|LAUNCH PASS|SCOUT_FAILURE|REST_CANDIDATE PASS|RIM_NOMINATED|IMPLICIT_STOP|DOM_SEARCH_METRICS|IMPLICIT_FINAL|IMPLICIT_SCENARIO|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
+    elseif ($_ -match '^(HYD_LAB (WORLD_NORMAL PASS|BASIN_PRODUCER|LAUNCH PASS|SCOUT_FAILURE|REST_CANDIDATE PASS|RIM_NOMINATED|IMPLICIT_STOP|DOM_SEARCH_METRICS|IMPLICIT_FINAL|IMPLICIT_SCENARIO|IMPLICIT_FILL_READY|IMPLICIT_WATER_VISIBLE|IMPLICIT_MOUTH_PAUSE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_ROUTE|IMPLICIT_LINK_READY|IMPLICIT_FLOW PASS|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
 })
 $lines | Select-Object -Last 40 | ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0,600)+' ... [runtime.log]' } else { $_ } } | Tee-Object -FilePath $summary
 Write-Host "SUMMARY=$summary"
@@ -121,8 +124,10 @@ Write-Host "FULL_LOG=$log"
 Write-Host "STDERR=$err"
 $ok=$run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB WORLD_NORMAL PASS .*fixture=0' -Quiet) -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB BASIN_PRODUCER IMPLICIT_SDF_AFFINE\s*$' -Quiet) -and (Select-String -LiteralPath $log -SimpleMatch 'V3_RUNTIME_CLEAN_CLOSE_PASS' -Quiet) -and (-not (Select-String -LiteralPath $err -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet))
 $pass=Select-String -LiteralPath $log -Pattern '^HYD_LAB IMPLICIT_SCENARIO PASS scenario=\d+ camera=true motion=true dynamics=true rest=true live_shell=true profile=true no_authority=true live_pages=[1-9]\d* relocated=(true|false)\s*$' -Quiet
-$verdict=if (-not $ok) { "HYD IMPLICIT LAB CANDIDATE FAIL exit=$run" } elseif ($pass) { 'HYD IMPLICIT LAB DELIVERY 2 NORMAL WORLD VISUAL REAL PASS (provisional trial ceiling; no water or confirmed mouth)' } else { 'HYD IMPLICIT LAB DELIVERY 2 INCONCLUSIVE (inspect runtime_summary.log)' }
+$flow=Select-String -LiteralPath $log -Pattern '^HYD_LAB IMPLICIT_FLOW PASS scenario=\d+ .*conserved=true camera=true no_authority=true\s*$' -Quiet
+$water=Select-String -LiteralPath $log -Pattern '^HYD_LAB IMPLICIT_WATER_VISIBLE PASS scenario=\d+' -Quiet
+$verdict=if (-not $ok) { "HYD IMPLICIT LAB CANDIDATE FAIL exit=$run" } elseif ($flow) { 'HYD IMPLICIT LAB DELIVERY 3 NORMAL WORLD VISUAL FLOW REAL PASS (provisional single link; declared rate)' } elseif ($water) { 'HYD IMPLICIT LAB DELIVERY 3 SOURCE WATER OBSERVED; LINK INCONCLUSIVE' } elseif ($pass) { 'HYD IMPLICIT LAB DELIVERY 2 NORMAL WORLD VISUAL REAL PASS; DELIVERY 3 INCONCLUSIVE' } else { 'HYD IMPLICIT LAB DELIVERY 3 INCONCLUSIVE (inspect runtime_summary.log)' }
 $verdict | Tee-Object -FilePath "$out/verdict.txt"
 'DOM8C FULL ROUTE GEOMETRY INCONCLUSIVE (prior R5 closure still blocked; not requalified)' | Tee-Object -FilePath "$out/geometry_verdict.txt"
 if (-not $ok) { Get-Content -LiteralPath $err -Tail 30; exit 1 }
-if (-not $pass) { exit 2 }
+if (-not $flow) { exit 2 }

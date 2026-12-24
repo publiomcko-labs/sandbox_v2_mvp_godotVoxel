@@ -85,6 +85,23 @@ var _implicit_final_shell:=PackedVector3Array()
 var _implicit_final_top:=PackedVector3Array()
 var _implicit_final_ceiling:=0
 var _implicit_final_capacity:=0
+var _implicit_flow: RefCounted
+var _implicit_source_view: Node3D
+var _implicit_source_model: RefCounted
+var _implicit_current_model: RefCounted
+var _implicit_source_mark: MeshInstance3D
+var _implicit_mouth: Dictionary={}
+var _implicit_current_mouth: Dictionary={}
+var _implicit_receiver:=false
+var _implicit_pause_seen:=false
+var _implicit_source_ready:=false
+var _implicit_route_steps:=0
+var _implicit_route_length:=0.0
+var _implicit_route:=PackedVector3Array()
+var _implicit_packets: MultiMeshInstance3D
+var _implicit_flow_pass:=false
+var _implicit_water_seen:=false
+var _implicit_speed:=10
 
 func _initialize() -> void:
     call_deferred("_focal" if OS.get_environment("HYD_LAB_FOCAL")=="1" else "_start")
@@ -176,7 +193,9 @@ func _build_hud() -> void:
         b.focus_mode=Control.FOCUS_NONE
         b.disabled=true
     if _implicit_mode:
-        row.hide()
+        _dose_l=1000
+        _less_button.text="-100 L/s"
+        _more_button.text="+100 L/s"
     _crosshair=Control.new()
     _crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
     _crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -194,13 +213,13 @@ func _show(message: String) -> void:
     if not is_instance_valid(_hud):
         return
     if is_instance_valid(_fill_button):
-        var ready:=_mode in ["PRONTO","ENCHENDO","PAUSADO"]
+        var ready:=_mode in ["PRONTO","ENCHENDO","PAUSADO","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO"]
         _fill_button.disabled=not ready
-        _fill_button.text="Pausar (P)" if _mode=="ENCHENDO" else "Encher (P)"
+        _fill_button.text="Observar vazamento (P)" if _mode=="IMPLICIT_BOCA_PAUSADA" else "Pausar (P)" if _mode in ["ENCHENDO","IMPLICIT_ENCHENDO","IMPLICIT_FLUXO"] else "Encher/retomar (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
     if _implicit_mode:
-        _hud.text="SCOUT + DOM IMPLICITO | PROVISORIO | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nX raio-X: %s | C superficie | camera livre\nCota candidata; sem agua injetada nem boca confirmada."%["sim" if _xray else "nao"]
+        _hud.text="SCOUT + DOM IMPLICITO | PROVISORIO | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nX raio-X: %s | C busca | P encher/pausar | F8 velocidade\nAzul claro = busca/limite; azul escuro = agua do ledger."%["sim" if _xray else "nao"]
     else:
         _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | busca ate terreno desconhecido | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%["sim" if _xray else "nao"]
 
@@ -360,8 +379,8 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
-    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail,_implicit_view]:
-        if is_instance_valid(item):
+    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail,_implicit_view,_implicit_source_view,_implicit_source_mark,_implicit_packets]:
+        if is_instance_valid(item) and not item.is_queued_for_deletion():
             item.queue_free()
     _marker=null
     _trail=null
@@ -373,6 +392,11 @@ func _clear_visuals() -> void:
     _surface_trail=null
     _surface_path=PackedVector3Array()
     _implicit_view=null
+    _implicit_source_view=null
+    _implicit_source_model=null
+    _implicit_current_model=null
+    _implicit_source_mark=null
+    _implicit_packets=null
     _implicit_cursor=0
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
@@ -393,6 +417,17 @@ func _start_inspection() -> void:
     _scenario+=1
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _implicit_pass=false
+    _implicit_flow=null
+    _implicit_receiver=false
+    _implicit_pause_seen=false
+    _implicit_source_ready=false
+    _implicit_flow_pass=false
+    _implicit_water_seen=false
+    _implicit_mouth={}
+    _implicit_current_mouth={}
+    _implicit_route=PackedVector3Array()
+    _implicit_route_steps=0
+    _implicit_route_length=0.0
     _implicit_cursor=0
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
@@ -400,6 +435,7 @@ func _start_inspection() -> void:
         _implicit_view=IMPLICIT_VIEW.new()
         runtime.terrain.add_child(_implicit_view)
         _implicit_view.set_xray(_xray)
+        _implicit_view.set_search_visible(_show_cubes)
     _camera_moved=false
     _motion_observed=false
     _dynamics_observed=false
@@ -472,11 +508,18 @@ func _on_input(event: InputEvent) -> void:
                     _fill_visual.set_xray(_xray)
                 if is_instance_valid(_implicit_view):
                     _implicit_view.set_xray(_xray)
+                if is_instance_valid(_implicit_source_view):
+                    _implicit_source_view.set_xray(_xray)
                 for m in [_mouth_material,_selected_material]:
                     if is_instance_valid(m):
                         m.no_depth_test=_xray
                 _show(_message)
             KEY_P: _toggle_fill()
+            KEY_F8:
+                if _implicit_mode:
+                    _implicit_speed=10 if _implicit_speed==1 else 100 if _implicit_speed==10 else 1
+                    if is_instance_valid(_implicit_flow) and _mode.begins_with("IMPLICIT_"):
+                        _implicit_fill_hud()
             KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: _adjust_dose(100)
             KEY_MINUS, KEY_KP_SUBTRACT: _adjust_dose(-100)
             KEY_C:
@@ -484,7 +527,9 @@ func _on_input(event: InputEvent) -> void:
                 if is_instance_valid(_cubes):
                     _cubes.visible=_show_cubes
                 if is_instance_valid(_implicit_view):
-                    _implicit_view.visible=_show_cubes
+                    _implicit_view.set_search_visible(_show_cubes)
+                if is_instance_valid(_implicit_source_view):
+                    _implicit_source_view.set_search_visible(_show_cubes)
             KEY_F10:
                 _retire()
             _: return
@@ -541,10 +586,10 @@ func _on_frame() -> void:
         _previous_camera=inspection.global_transform
     if _mode=="INCONCLUSIVO" and _launch_generation>0 and not _epoch_current() and is_instance_valid(_marker):
         _clear_visuals()
-    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO"] and not _epoch_current():
+    if _mode in ["VOO","REPOUSO","DOM","PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO","IMPLICIT_FINAL_DRAW","IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"] and not _epoch_current():
         _inconclusive("STALE: terreno/streaming mudou",true)
         return
-    if _mode in ["VOO","REPOUSO","DOM"] and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
+    if (_mode in ["VOO","REPOUSO","DOM"] or (_implicit_mode and _mode.begins_with("IMPLICIT_"))) and not _camera_moved and is_instance_valid(inspection) and _epoch_current() and camera_changed:
         _camera_moved=true
         print("HYD_LAB CAMERA_FREE PASS scenario=",_scenario," generation=",_launch_generation)
     match _mode:
@@ -602,6 +647,16 @@ func _on_frame() -> void:
             if not _dynamics_observed:
                 _inconclusive("Resposta dissipativa nao observada")
                 return
+            if _implicit_mode and _implicit_receiver:
+                _implicit_route=points
+                _implicit_route_steps=int(result.get("steps",0))
+                _implicit_route_length=0.0
+                for i in range(1,points.size()):
+                    _implicit_route_length+=points[i-1].distance_to(points[i])
+                if _implicit_route_steps<=0 or points.size()!=_implicit_route_steps+1 or _implicit_route_length<=0.0:
+                    _inconclusive("Rota de transbordamento incompleta")
+                    return
+                print("HYD_LAB IMPLICIT_OVERFLOW_ROUTE PASS scenario=",_scenario," steps=",_implicit_route_steps," length_m=",_implicit_route_length)
             _rest=segment.to
             _rest_observed=true
             print("HYD_LAB REST_CANDIDATE PASS scenario=",_scenario," rest=",_rest," full_geometry=",proof.get("full_geometry",false))
@@ -702,6 +757,8 @@ func _on_frame() -> void:
             _fill_hud()
         "IMPLICIT_FINAL_DRAW":
             _draw_implicit_final()
+        "IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_LIMITE","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO":
+            _advance_implicit_fill(now)
         "PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO":
             _advance_fill(now)
         "DRENAR":
@@ -762,13 +819,18 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
     _implicit_final_top=geometry.get("top",PackedVector3Array())
     _implicit_final_ceiling=int(profile.ceiling_ticks)
     _implicit_final_capacity=int(profile.capacity_ml)
+    _implicit_current_model=source.get("water_model")
+    _implicit_current_mouth=source.get("lab_rim_witness",{})
+    if not is_instance_valid(_implicit_current_model):
+        _inconclusive("Modelo de agua implicito indisponivel",true)
+        return
     _last_total=int(profile.parts)
     _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
     _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
-    # Distinct marker for the earlier terrain survey's candidate, NOT a
-    # validated opening and never a fill/transfer trigger.
+    # Distinct marker for the terrain survey's candidate. Only the joined
+    # local rim witness can pause fill and launch the overflow Scout.
     var survey: Dictionary=source.get("rim_survey",{})
-    if typeof(survey.get("crest"))==TYPE_VECTOR3:
+    if typeof(survey.get("crest"))==TYPE_VECTOR3 and not _implicit_receiver:
         _selected_material=_material_for(Color(1.0,0.58,0.09))
         _selected_mark=MeshInstance3D.new()
         var sphere:=SphereMesh.new()
@@ -803,11 +865,209 @@ func _draw_implicit_final() -> void:
         return
     _dom_final=true
     _mode="IMPLICIT_PRONTO"
-    _show("%.3f L | cota %.3f m | %d fragmentos\nLaranja: soleira candidata; enchimento na proxima entrega."%[float(_implicit_final_capacity)/1000.0,float(_implicit_final_ceiling)/16.0,_last_total])
+    _show("%.3f L | cota %.3f m | %d fragmentos"%[float(_implicit_final_capacity)/1000.0,float(_implicit_final_ceiling)/16.0,_last_total])
     print("HYD_LAB IMPLICIT_FINAL PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," parts=",_last_total," shell_triangles=",int(_implicit_view.shell_count/3.0)," top_triangles=",int(_implicit_view.top_count/3.0)," live_pages=",_cell_snapshots," containment_certified=false")
     _implicit_final_shell=PackedVector3Array()
     _implicit_final_top=PackedVector3Array()
-    _report()
+    if not _implicit_receiver:
+        _report()
+    _implicit_fill_ready()
+
+# One detached experimental ledger owns water throughout the entire scenario.
+# The active Scout/DOM owner is independent; no production accounts are used.
+func _implicit_fill_ready() -> void:
+    if not _epoch_current() or not _no_authority():
+        _inconclusive("Epoch de agua invalido",true)
+        return
+    if not _implicit_receiver:
+        _implicit_source_ready=_motion_observed and _dynamics_observed and _rest_observed and _dom_final and _dom_progress
+        _implicit_source_view=_implicit_view
+        _implicit_source_model=_implicit_current_model
+        _implicit_mouth=_implicit_current_mouth
+        _implicit_source_mark=_selected_mark
+        _implicit_flow=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+        if not is_instance_valid(_implicit_flow) or not _implicit_flow.configure_implicit_source(_implicit_source_model,material):
+            _inconclusive("Ledger implicito recusado")
+            return
+        _mode="IMPLICIT_PRONTO"
+        _fill_command=0
+        print("HYD_LAB IMPLICIT_FILL_READY PASS scenario=",_scenario," capacity_ml=",_implicit_final_capacity," local_rim=",not _implicit_mouth.is_empty())
+    else:
+        # The exact settled parts must not overlap the source. The receiver
+        # stays dry until delayed packets leave the single source ledger.
+        if not is_instance_valid(_implicit_flow) or _implicit_source_model.water_overlaps(_implicit_current_model) or not _implicit_flow.attach_implicit_receiver(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100):
+            _inconclusive("Receptor sobreposto ou link recusado; sem transferencia")
+            return
+        _mode="IMPLICIT_FLUXO"
+        _fill_due=Time.get_ticks_msec()
+        print("HYD_LAB IMPLICIT_LINK_READY PASS scenario=",_scenario," destination_ml=",_implicit_final_capacity," steps=",_implicit_route_steps," rate_model=DECLARED_LAB_RATE")
+    _implicit_fill_hud()
+
+func _implicit_fill_hud() -> void:
+    if not is_instance_valid(_implicit_flow):
+        return
+    var state: Dictionary=_implicit_flow.state()
+    var note:="Soleira local observada (bracket 6,25 cm); minimo global nao provado." if not _implicit_mouth.is_empty() else "Sem boca unida ao volume; enchimento para na cota observada."
+    if _mode=="IMPLICIT_BOCA_PAUSADA":
+        note="PAUSA na soleira vermelha. Posicione a camera; P emite o Scout jusante."
+    elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
+        note="Link experimental: taxa de teste, atraso do Scout. Destino sem fonte externa."
+    _show("Origem %.1f / %.1f L | nivel %.3f m\nDestino %.1f / %.1f L | transito %.1f L | excedente %.1f L\nDose %d L/s | tempo %dx | massa %s\n%s"%[float(state.source_ml)/1000.0,float(state.source_capacity_ml)/1000.0,float(state.source_height_m),float(state.destination_ml)/1000.0,float(state.destination_capacity_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA",note])
+
+func _toggle_implicit_fill() -> void:
+    if _mode=="IMPLICIT_BOCA_PAUSADA":
+        _launch_implicit_overflow()
+        return
+    if _mode in ["IMPLICIT_PRONTO","IMPLICIT_PAUSADO"]:
+        _mode="IMPLICIT_ENCHENDO"
+        _fill_due=Time.get_ticks_msec()
+    elif _mode=="IMPLICIT_ENCHENDO":
+        _mode="IMPLICIT_PAUSADO"
+    elif _mode=="IMPLICIT_FLUXO":
+        _mode="IMPLICIT_FLUXO_PAUSADO"
+    elif _mode=="IMPLICIT_FLUXO_PAUSADO":
+        _mode="IMPLICIT_FLUXO"
+        _fill_due=Time.get_ticks_msec()
+    else:
+        return
+    _implicit_fill_hud()
+
+func _launch_implicit_overflow() -> void:
+    if not is_instance_valid(_implicit_flow) or not _implicit_pause_seen or not _epoch_current() or _implicit_mouth.is_empty():
+        return
+    var state: Dictionary=_implicit_flow.state()
+    if not state.conserved or state.source_ml!=state.source_capacity_ml or state.pending_ml!=0 or state.transit_ml!=0 or not state.source_only:
+        _inconclusive("Pausa de transbordamento invalida")
+        return
+    var crest: Vector3=_implicit_mouth.position
+    var direction: Vector3=_implicit_mouth.launch_direction
+    direction.y=minf(0.0,direction.y)
+    # The observed rim supplies origin and direction; no camera teleport or
+    # arbitrary downstream destination. The slow launch differs from F9.
+    var start: Vector3=crest+Vector3.UP*0.12
+    if not runtime.hybrid_submit_seed_observation(runtime.terrain.to_global(start),direction,material,0.8):
+        _inconclusive("Scout de transbordamento recusado na soleira")
+        return
+    _implicit_receiver=true
+    _implicit_view=IMPLICIT_VIEW.new()
+    runtime.terrain.add_child(_implicit_view)
+    _implicit_view.set_xray(_xray)
+    _implicit_view.set_search_visible(_show_cubes)
+    _implicit_cursor=0
+    _implicit_final_shell=PackedVector3Array()
+    _implicit_final_top=PackedVector3Array()
+    _implicit_current_model=null
+    _implicit_current_mouth={}
+    _last_total=-1
+    _cell_snapshots=0
+    _cell_changes=0
+    _dom_final=false
+    _dom_progress=false
+    _motion_observed=false
+    _dynamics_observed=false
+    _rest_observed=false
+    _last_steps=-1
+    _last_phase=""
+    _last_draw=0
+    _marker.position=start
+    _draw_trace(PackedVector3Array([start]))
+    _mode="VOO"
+    print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," start=",start," direction=",direction.normalized()," speed=0.8")
+    _show("Scout da soleira em voo; origem cheia, sem transferencia ate receptor.")
+
+func _implicit_water_sync(view: Node3D,model: RefCounted,volume: int,height: float) -> bool:
+    if not is_instance_valid(view) or not is_instance_valid(model):
+        return false
+    if volume==0:
+        return view.set_water(PackedVector3Array(),height)
+    if view.water_count>0 and is_equal_approx(view.water_height,height):
+        return true
+    var section: Dictionary=model.water_section(_launch_revision,_launch_generation,height)
+    if section.get("status")!="OBSERVED_WATER_SECTION" or section.get("authorized",true) or section.get("certified",true) or section.get("revision")!=_launch_revision or section.get("generation")!=_launch_generation:
+        return false
+    return view.set_water(section.vertices,height)
+
+func _draw_implicit_packets(state: Dictionary) -> void:
+    if _implicit_route.size()<2:
+        return
+    if not is_instance_valid(_implicit_packets):
+        _implicit_packets=MultiMeshInstance3D.new()
+        runtime.terrain.add_child(_implicit_packets)
+        _implicit_packets.material_override=_material_for(Color(0.025,0.28,0.95))
+    _implicit_packets.material_override.no_depth_test=_xray
+    var packets: Array=_implicit_flow.packets()
+    var mm:=MultiMesh.new()
+    mm.transform_format=MultiMesh.TRANSFORM_3D
+    var ball:=SphereMesh.new()
+    ball.radius=0.08
+    ball.height=0.16
+    mm.mesh=ball
+    mm.instance_count=packets.size()
+    for i in range(packets.size()):
+        var packet: Dictionary=packets[i]
+        var phase:=clampf(float(int(state.tick)-int(packet.departure_tick))/float(maxi(1,int(packet.due_tick)-int(packet.departure_tick))),0.0,1.0)
+        var f:=phase*float(_implicit_route.size()-1)
+        var n:=mini(floori(f),_implicit_route.size()-2)
+        mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,_implicit_route[n].lerp(_implicit_route[n+1],f-float(n))))
+    _implicit_packets.multimesh=mm
+
+func _advance_implicit_fill(now: int) -> void:
+    if not is_instance_valid(_implicit_flow) or not _epoch_current() or not _no_authority():
+        _inconclusive("Ledger implicito desatualizado",true)
+        return
+    var state: Dictionary=_implicit_flow.state()
+    if state.get("status")!="EXPERIMENTAL" or not state.get("conserved",false) or state.get("authorized",true) or state.get("certified",true) or state.get("transfer_authorized",true):
+        _inconclusive("Massa implicita invalida",true)
+        return
+    if _mode not in ["IMPLICIT_ENCHENDO","IMPLICIT_FLUXO"] or now<_fill_due:
+        return
+    _fill_due=now+100
+    # The test clock can run faster; each actual 100 ms ledger tick is
+    # retained, and the source stops exactly at its observed capacity.
+    for i in range(_implicit_speed):
+        var free: int=int(state.source_capacity_ml)-int(state.source_ml) if state.source_only else int(state.destination_capacity_ml)-int(state.destination_committed_ml)-int(state.pending_ml)
+        var amount:=_next_dose(maxi(0,free),0,_dose_l)
+        if amount>0:
+            _fill_command+=1
+            if _implicit_flow.input(_fill_command,amount)!=0:
+                _inconclusive("Entrada recusada pelo ledger implicito",true)
+                return
+        if not _implicit_flow.step():
+            _inconclusive("Tick recusado pelo ledger implicito",true)
+            return
+        state=_implicit_flow.state()
+        if not state.conserved:
+            _inconclusive("Conservacao violada",true)
+            return
+        if state.source_only and state.source_ml==state.source_capacity_ml:
+            if _implicit_mouth.is_empty():
+                _mode="IMPLICIT_LIMITE"
+            else:
+                _mode="IMPLICIT_BOCA_PAUSADA"
+                _implicit_pause_seen=true
+                if is_instance_valid(_implicit_source_mark):
+                    _implicit_source_mark.material_override.albedo_color=Color(1.0,0.04,0.02)
+                    _implicit_source_mark.scale=Vector3.ONE*1.6
+                print("HYD_LAB IMPLICIT_MOUTH_PAUSE PASS scenario=",_scenario," source_ml=",state.source_ml," tick=",state.tick," pending_ml=",state.pending_ml," crest=",_implicit_mouth.position)
+            break
+        if not state.source_only and state.destination_ml==state.destination_capacity_ml and state.transit_ml==0:
+            _mode="IMPLICIT_DESTINO_CHEIO"
+            break
+    if not _implicit_water_sync(_implicit_source_view,_implicit_source_model,int(state.source_ml),float(state.source_height_m)):
+        _inconclusive("Recorte de agua da origem invalido",true)
+        return
+    if _implicit_source_view.water_count>0 and not _implicit_water_seen:
+        _implicit_water_seen=true
+        print("HYD_LAB IMPLICIT_WATER_VISIBLE PASS scenario=",_scenario," source_ml=",state.source_ml," triangles=",int(_implicit_source_view.water_count/3.0))
+    if not state.source_only:
+        if not _implicit_water_sync(_implicit_view,_implicit_current_model,int(state.destination_ml),float(state.destination_height_m)):
+            _inconclusive("Recorte de agua do receptor invalido",true)
+            return
+        _draw_implicit_packets(state)
+        if not _implicit_flow_pass and _implicit_source_ready and _implicit_pause_seen and _implicit_water_seen and _motion_observed and _dynamics_observed and _rest_observed and _dom_final and _dom_progress and _camera_moved and state.destination_ml>0 and _implicit_view.water_count>0 and _no_authority():
+            _implicit_flow_pass=true
+            print("HYD_LAB IMPLICIT_FLOW PASS scenario=",_scenario," source_ml=",state.source_ml," destination_ml=",state.destination_ml," pending_ml=",state.pending_ml," transit_ml=",state.transit_ml," input_ml=",state.input_ml," conserved=true camera=true no_authority=true")
+    _implicit_fill_hud()
 
 # Exact native curve, integer mL. Never add pending overflow before the
 # explicit mouth pause, and never treat the observation ceiling as a mouth.
@@ -923,12 +1183,21 @@ func _fill_state_ok(state: Dictionary) -> bool:
     return _no_authority() and state.get("status")=="EXPERIMENTAL" and state.get("source_only",false) and not state.get("authorized",true) and not state.get("certified",true) and not state.get("transfer_authorized",true) and state.get("conserved",false) and state.get("source_ml",-1)>=0 and state.get("source_ml",_fill_limit+1)<=_fill_limit and state.get("source_ml") == state.get("total_ml") and state.get("total_ml")==state.get("input_ml") and state.get("pending_ml",-1)==0 and state.get("output_ml",-1)==0 and state.get("destination_ml",-1)==0 and state.get("transit_ml",-1)==0
 
 func _adjust_dose(change: int) -> void:
+    if _implicit_mode:
+        if _mode not in ["IMPLICIT_PRONTO","IMPLICIT_ENCHENDO","IMPLICIT_PAUSADO","IMPLICIT_BOCA_PAUSADA","IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO"]:
+            return
+        _dose_l=clampi(_dose_l+change,100,100000)
+        _implicit_fill_hud()
+        return
     if _mode not in ["PRONTO","ENCHENDO","PAUSADO"]:
         return
     _dose_l=clampi(_dose_l+change,100,100000)
     _fill_hud()
 
 func _toggle_fill() -> void:
+    if _implicit_mode:
+        _toggle_implicit_fill()
+        return
     if _mode=="BOCA_PAUSADA":
         _show("Boca candidata identificada. Emissao automatica sera ligada na entrega 3; agua permanece conservada.")
         return
@@ -1004,6 +1273,10 @@ func _advance_fill(now: int) -> void:
     _fill_hud()
 
 func _end_fill() -> void:
+    if is_instance_valid(_implicit_flow):
+        _implicit_flow.freeze()
+        print("HYD_LAB IMPLICIT_FLOW_RETIRED scenario=",_scenario," state=",_implicit_flow.state())
+        _implicit_flow=null
     if is_instance_valid(runtime._hydraulic_link):
         var frozen: Dictionary=runtime.hydraulic_link_end()
         if is_instance_valid(_fill_visual):
@@ -1019,6 +1292,8 @@ func _report() -> void:
         return
     var no_authority: bool=_no_authority()
     if _implicit_mode:
+        if _implicit_receiver:
+            return
         # A fast search can finish between frames. Mark that distinction
         # separately; visual live qualification needs actual nonempty pages.
         _implicit_pass=_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_final and _dom_progress and no_authority

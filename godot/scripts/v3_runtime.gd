@@ -1350,13 +1350,13 @@ const LAB_SCOUT_SPEED := 6.0
 func hybrid_seed_observation_live(job: Node) -> bool:
     return OS.get_environment("HYD_SCOUT_VISUAL_LAB") == "1" and running and not closing and is_instance_valid(job) and _hybrid_job == job and job.request.get("unpublished_seed",false) and not _hydraulic_preview.busy() and not is_instance_valid(_hydraulic_link) and not _scout_publication_pending and not _scout_publication_live and not _session_job_pending and _session_scan_owner == 0 and _scout_owner == 0 and _recovery_phase == 0 and not _geo7_dom_draining and _geo7_dom_request.is_empty()
 
-func hybrid_submit_seed_observation(world_start: Vector3, direction: Vector3, material: int) -> bool:
+func hybrid_submit_seed_observation(world_start: Vector3, direction: Vector3, material: int, launch_speed: float=LAB_SCOUT_SPEED) -> bool:
     for flag in ["HYD_SCOUT_VISUAL_LAB","HYD_SCOUT_HYBRID_RUNTIME","HYD_SCOUT_DOM8C_COLLIDER_TRACE","HYD_SCOUT_DOM8C_ORDERED_TRACE","HYD_SCOUT_DOM8C_CERTIFIED_TRACE","HYD_SCOUT_DOM8C_RAW_MOTION","HYD_SCOUT_DOM8C_SKIN_PROXY","HYD_SCOUT_DOM8C_RECOVERY_SUPPORT"]:
         if OS.get_environment(flag) != "1":
             return false
     if not running or closing or not _geo7_enabled or _session_retiring or not _retained_domains.is_empty() or not _dom_dependency_lease.idle() or _scout_owner != 0 or _session_scan_owner != 0 or _session_job_pending or _scout_publication_live or _scout_publication_pending or _geo7_dom_draining or not _geo7_dom_request.is_empty() or _recovery_phase != 0 or is_instance_valid(_hybrid_job) or spill_assessment._phase != "IDLE" or not geometry_query.ordered_idle() or _hydraulic_preview.busy() or is_instance_valid(_hydraulic_link):
         return false
-    if not world_start.is_finite() or not direction.is_finite() or direction.length_squared() < 0.000001 or not terrain.global_transform.basis.is_equal_approx(Basis.IDENTITY):
+    if not world_start.is_finite() or not direction.is_finite() or direction.length_squared() < 0.000001 or not is_finite(launch_speed) or launch_speed<0.1 or launch_speed>LAB_SCOUT_SPEED or not terrain.global_transform.basis.is_equal_approx(Basis.IDENTITY):
         return false
     var generation := geo7_observation_generation()
     var revision: int = geometry_query.revision
@@ -1370,7 +1370,7 @@ func hybrid_submit_seed_observation(world_start: Vector3, direction: Vector3, ma
         return false
     _hybrid_job = preload("res://scripts/hydraulics/hybrid_scout_job.gd").new()
     add_child(_hybrid_job)
-    _hybrid_job.begin(self, {"start":terrain.to_local(world_start),"velocity":direction.normalized()*LAB_SCOUT_SPEED,"gravity":9.81,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_seed":true})
+    _hybrid_job.begin(self, {"start":terrain.to_local(world_start),"velocity":direction.normalized()*launch_speed,"gravity":9.81,"drag":drag,"revision":revision,"generation":generation,"deadline":Time.get_ticks_msec()+300000,"spill_observation":true,"unpublished_seed":true})
     return true
 
 func hybrid_submit_observation(source: int, material: int, start: Vector3, velocity: Vector3, gravity: float, drag: float, lo: Vector3i, hi: Vector3i, ceiling: int, spill_observation: bool = false) -> bool:

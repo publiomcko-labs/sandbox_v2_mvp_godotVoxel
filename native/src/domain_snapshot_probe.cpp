@@ -14,6 +14,11 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("extend_implicit","bytes","origin","size","revision","generation"),&DomainSnapshotProbe::extend_implicit);
     ClassDB::bind_method(D_METHOD("implicit_geometry_page","revision","generation","cursor","budget"),&DomainSnapshotProbe::implicit_geometry_page);
     ClassDB::bind_method(D_METHOD("implicit_profile","revision","generation"),&DomainSnapshotProbe::implicit_profile);
+    ClassDB::bind_method(D_METHOD("implicit_water_model","revision","generation"),&DomainSnapshotProbe::implicit_water_model);
+    ClassDB::bind_method(D_METHOD("water_profile","revision","generation"),&DomainSnapshotProbe::water_profile);
+    ClassDB::bind_method(D_METHOD("water_section","revision","generation","height"),&DomainSnapshotProbe::water_section);
+    ClassDB::bind_method(D_METHOD("water_covers","revision","generation","point"),&DomainSnapshotProbe::water_covers);
+    ClassDB::bind_method(D_METHOD("water_overlaps","other"),&DomainSnapshotProbe::water_overlaps);
     ClassDB::bind_method(D_METHOD("begin_surface","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_surface);
     ClassDB::bind_method(D_METHOD("step_surface","revision","generation","budget","time_us"),&DomainSnapshotProbe::step_surface);
     ClassDB::bind_method(D_METHOD("surface_cells","revision","generation","profile"),&DomainSnapshotProbe::surface_cells);
@@ -63,7 +68,7 @@ Dictionary implicit_observation(int64_t revision,int64_t generation){
 }
 Dictionary DomainSnapshotProbe::begin_implicit(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3 seed,int64_t ceiling){
     auto out=implicit_observation(revision,generation);out["status"]="INVALID";
-    if(session_||surface_||implicit_||revision<0||generation<=0)return out;
+    if(water_model_||session_||surface_||implicit_||revision<0||generation<=0)return out;
     try{
         implicit_=std::make_unique<Implicit>(implicit_capture(bytes,origin,size,revision),uint64_t(generation),Implicit::Point{double(seed.x),double(seed.y),double(seed.z)},ceiling);
         implicit_revision_=revision;implicit_generation_=generation;
@@ -126,10 +131,53 @@ Dictionary DomainSnapshotProbe::implicit_profile(int64_t revision,int64_t genera
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
     return out;
 }
+Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_water_model(int64_t revision,int64_t generation)const{
+    if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return {};
+    try{
+        auto p=implicit_->profile();if(!p)return {};
+        Ref<DomainSnapshotProbe> model;model.instantiate();
+        model->water_model_=std::make_unique<sandbox::clean_hydraulics::implicit_view::WaterModel>(*implicit_,std::move(*p));
+        model->implicit_revision_=revision;model->implicit_generation_=generation;
+        return model;
+    }catch(const std::exception&){return {};}
+}
+Dictionary DomainSnapshotProbe::water_profile(int64_t revision,int64_t generation)const{
+    auto out=implicit_observation(revision,generation);
+    if(!water_model_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
+    const auto& p=water_model_->profile();
+    PackedInt64Array curve;for(auto v:p.ml)curve.push_back(v);
+    out["status"]="OBSERVED_PROFILE";out["implicit_sdf"]=true;out["floor_ticks"]=p.floor_ticks;
+    out["ceiling_ticks"]=p.ceiling_ticks;out["capacity_ml"]=p.ml.back();out["capacity_samples_ml"]=curve;
+    out["parts"]=int64_t(water_model_->parts());out["containment_certified"]=false;
+    return out;
+}
+Dictionary DomainSnapshotProbe::water_section(int64_t revision,int64_t generation,double height)const{
+    auto out=implicit_observation(revision,generation);
+    if(!water_model_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
+    try{
+        const auto section=water_model_->water(height);
+        if(!section){out["status"]="INVALID";return out;}
+        PackedVector3Array points;
+        if(points.resize(int64_t(section->size()))!=0){out["status"]="RESOURCE_LIMIT";return out;}
+        auto* ptr=points.ptrw();
+        for(std::size_t i=0;i<section->size();++i){const auto& v=(*section)[i];ptr[i]=Vector3(real_t(v[0]),real_t(v[1]),real_t(v[2]));}
+        out["status"]="OBSERVED_WATER_SECTION";out["vertices"]=points;out["height_m"]=height;
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    return out;
+}
+bool DomainSnapshotProbe::water_covers(int64_t revision,int64_t generation,Vector3 point)const{
+    return water_model_&&revision==implicit_revision_&&generation==implicit_generation_&&water_model_->covers(double(point.x),double(point.z));
+}
+bool DomainSnapshotProbe::water_overlaps(const Ref<DomainSnapshotProbe>& other)const{
+    // Unknown or different epoch is treated as overlap for stock admission.
+    try{return !water_model_||other.is_null()||!other->water_model_||implicit_revision_!=other->implicit_revision_||
+        implicit_generation_!=other->implicit_generation_||water_model_->overlaps(*other->water_model_);}
+    catch(const std::exception&){return true;}
+}
 Dictionary DomainSnapshotProbe::begin_surface(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,Vector3i seed,int64_t ceiling){
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="INVALID";out["authorized"]=false;
-    if(session_||surface_||implicit_||revision<0||generation<=0||ceiling<INT32_MIN||ceiling>INT32_MAX)return out;
+    if(water_model_||session_||surface_||implicit_||revision<0||generation<=0||ceiling<INT32_MIN||ceiling>INT32_MAX)return out;
     try{
         surface_=std::make_unique<SurfaceBasin>(Sdf16Capture{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},uint64_t(revision),true,std::span<const uint8_t>(bytes.ptr(),std::size_t(bytes.size()))},std::array<int64_t,3>{seed.x,seed.y,seed.z},int(ceiling));
         surface_revision_=revision;surface_generation_=generation;out["status"]=surface_->status();
@@ -225,7 +273,7 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     Dictionary out;out["authorized"]=false;out["status"]="INVALID";
     if(budget<1||budget>4096||time_us<1||time_us>2000)return out;
     const auto start=std::chrono::steady_clock::now();
-    if(implicit_||surface_||(session_ && !draining_))return out;
+    if(water_model_||implicit_||surface_||(session_ && !draining_))return out;
     if(session_ && session_.use_count()>1){out["status"]="DRAINING";out["session_live"]=true;return out;}
     if(session_){
         const bool done=session_->drain(static_cast<size_t>(budget),time_us);
@@ -240,7 +288,7 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
 Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness,bool clip_free_at_ceiling,bool compact_lab){
     using namespace sandbox::clean_hydraulics;
     Dictionary out; out["status"]="INVALID"; out["authorized"]=false;
-    if(session_||surface_||implicit_){out["status"]="BUSY";return out;}
+    if(water_model_||session_||surface_||implicit_){out["status"]="BUSY";return out;}
     if(revision<0||(compact_lab&&!clip_free_at_ceiling)||(witness&&!adaptive)||(clip_free_at_ceiling&&(!adaptive||!witness||prove_shell)))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];

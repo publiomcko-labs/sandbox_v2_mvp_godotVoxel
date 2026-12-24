@@ -560,7 +560,27 @@ func work(ops: int, us: int) -> int:
             _receipt.source["growth"]={"status":"IMPLICIT_PROFILE_READY","authorized":false,"containment_certified":false,"boundary_at_level":false,"leaves":_implicit_cursor,"capacity_ml":profile.capacity_ml}
             _receipt.source["profile_diagnostic"]={"status":"OBSERVED_PROFILE","parts":_implicit_cursor,"shell_triangles":int(_implicit_shell.size()/3.0),"top_triangles":int(_implicit_top.size()/3.0),"capacity_ml":profile.capacity_ml,"matches":true}
             _receipt.source["implicit_geometry"]={"shell":_implicit_shell,"top":_implicit_top,"parts":_implicit_cursor,"ceiling_ticks":_ceiling}
+            # Detach a read-only shape, not the active search or proof handle.
+            # Both volumes and sections use the same settled affine pieces.
+            var water: RefCounted=_source._native.implicit_water_model(_revision,_generation)
+            if not is_instance_valid(water) or not _source.implicit_current():
+                _receipt.source["rim_join_reason"]="IMPLICIT_WATER_MODEL_UNAVAILABLE"
+                _stop("INCONCLUSIVE")
+                return 1
+            _receipt.source["water_model"]=water
             _receipt.source["rim_join_reason"]="TRIAL_CEILING_ONLY_MOUTH_NOT_QUALIFIED"
+            # The surveyed route is known in the pinned snapshot. Join the
+            # approach to the actual connected 3D section, reject downstream
+            # already in that section. Still only a local observed rim.
+            var crest: Vector3=_rim_result.crest
+            var approach: Vector3=_rim_result.approach
+            var downstream: Vector3=_rim_result.downstream
+            var path: PackedVector3Array=_rim_result.path
+            if crest.is_finite() and approach.is_finite() and downstream.is_finite() and crest.y-downstream.y>=0.20 and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and water.water_covers(_revision,_generation,approach) and not water.water_covers(_revision,_generation,downstream):
+                var crest_index:=path.find(crest)
+                if crest_index>0 and crest_index<path.size()-1:
+                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"activation_ticks":_ceiling,"revision":_revision,"generation":_generation}
+                    _receipt.source["rim_join_reason"]="IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
             _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
             _stop("INCONCLUSIVE")
             return 1

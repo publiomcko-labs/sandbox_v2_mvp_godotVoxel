@@ -40,6 +40,7 @@ private:
     std::int64_t remainder_=0,emitted_=0,arrived_=0,weir_=0,channel_=0,effective_=0;
     double net_head_=0;
     bool frozen_=false;
+    std::int64_t test_rate_ml_tick_=0; // explicit lab rate, not inferred aperture/head
     static bool accepted(LedgerResult r){return r==LedgerResult::Accepted;}
     static std::int64_t rate(double cubic_m_per_s){
         const auto scaled=cubic_m_per_s*1e9;
@@ -73,6 +74,21 @@ public:
         const double area=double(std::min(c_.mouth_tiles,c_.section_tiles))/256.0;
         channel_=rate(area*c_.length_m/(double(c_.route_steps)/120.0));
     }
+    // Transition the SAME isolated ledger, without re-injecting prior stock.
+    // Only the lab may nominate a disjoint receiver after observed overflow
+    // Scout motion. The transfer rate is a declared test boundary, not Q
+    // computed from an unmeasured hydraulic section.
+    bool attach_test_receiver(PreviewCapacity receiver,std::int64_t steps,double length,std::int64_t rate_ml_tick){
+        const auto s=state();
+        if(frozen_||!c_.source_only||!s.conserved||s.source!=c_.source.maximum()||
+           s.pending||s.transit||s.destination||!receiver.valid()||steps<=0||steps>100000||
+           !std::isfinite(length)||length<=0||length>10000||rate_ml_tick<=0||rate_ml_tick>10000000)return false;
+        c_.destination=std::move(receiver);c_.source_only=false;c_.route_steps=steps;c_.length_m=length;
+        travel_ticks_=static_cast<std::uint64_t>((steps+11)/12);
+        test_rate_ml_tick_=rate_ml_tick;channel_=rate_ml_tick*rate_denominator;
+        return true;
+    }
+    bool controlled_test_link()const{return test_rate_ml_tick_>0;}
     const Config& config()const{return c_;}
     const std::deque<Packet>& packets()const{return packets_;}
     void freeze(){frozen_=true;}
@@ -121,7 +137,9 @@ public:
         // Receptor committed level includes water already in flight.
         const double net=std::max(0.0,crest+imposed-std::max(crest,s.committed_height));
         std::int64_t qw=0,qe=0,dispatch=0,new_remainder=0;
-        if(overflow>0&&free>0&&s.source+fill==c_.source.maximum()&&net>0){
+        if(test_rate_ml_tick_>0&&overflow>0&&free>0&&s.source+fill==c_.source.maximum()){
+            qe=channel_;dispatch=std::min({test_rate_ml_tick_,overflow,free});
+        }else if(!test_rate_ml_tick_&&overflow>0&&free>0&&s.source+fill==c_.source.maximum()&&net>0){
             const double width=1.0/16.0;
             qw=rate(c_.coefficient*width*std::sqrt(2*c_.gravity)*net*std::sqrt(net));
             qe=std::min(qw,channel_);

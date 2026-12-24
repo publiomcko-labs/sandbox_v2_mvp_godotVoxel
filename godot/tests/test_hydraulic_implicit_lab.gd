@@ -27,6 +27,16 @@ func _renderer() -> bool:
     ok=ok and not view.append_top(triangle,16) and view.top_count==0
     var plane:=PackedVector3Array([Vector3(0,1,0),Vector3(1,1,0),Vector3(0,1,1)])
     ok=ok and view.append_top(plane,16) and view.top_count==3
+    var water_plane:=PackedVector3Array([Vector3(0,0.5,0),Vector3(1,0.5,0),Vector3(0,0.5,1)])
+    ok=ok and view.set_water(water_plane,0.5) and view.water_count==3
+    var water_mesh: MeshInstance3D=view.get_child(view.get_child_count()-1)
+    ok=ok and water_mesh.material_override.albedo_color!=first.material_override.albedo_color
+    view.set_search_visible(false)
+    ok=ok and not first.visible and water_mesh.visible
+    view.set_search_visible(true)
+    ok=ok and first.visible and water_mesh.visible
+    ok=ok and not view.set_water(plane,0.5) and view.water_count==3
+    ok=ok and view.set_water(PackedVector3Array(),0.0) and view.water_count==0 and not water_mesh.visible
     view.set_xray(false)
     ok=ok and not first.material_override.no_depth_test and camera.global_transform==before and view.global_position==terrain.global_position
     view.visible=false
@@ -41,6 +51,7 @@ class FixtureGeometry extends RefCounted:
     var captures:=0
     var available:=true
     var changed:=false
+    var offset:=Vector3i.ZERO
     const LO:=Vector3i(-17,-4,-15)
     const HI:=Vector3i(17,3,15)
     func _generation_matches(value: int) -> bool:
@@ -51,7 +62,7 @@ class FixtureGeometry extends RefCounted:
         if not available:
             return result
         for axis in range(3):
-            if origin[axis]<LO[axis] or end[axis]>HI[axis]:
+            if origin[axis]<LO[axis]+offset[axis] or end[axis]>HI[axis]+offset[axis]:
                 return result
         captures+=1
         var bytes:=PackedByteArray()
@@ -59,8 +70,8 @@ class FixtureGeometry extends RefCounted:
         for z in range(size.z):
             for x in range(size.x):
                 for y in range(size.y):
-                    var dx:=origin.x+x
-                    var dz:=origin.z+z
+                    var dx:=origin.x+x-offset.x
+                    var dz:=origin.z+z-offset.z
                     var h:=origin.y+y
                     var raw:=roundi(64.0*(float(h)+1.5-float(dx*dx+dz*dz)/50.0))
                     # A byte mutation with unchanged revision must fail the
@@ -122,12 +133,47 @@ func _native_and_owner() -> bool:
     ok=ok and view.shell_count==shell.size() and view.top_count==top.size()
     var wrong_epoch: Dictionary=source._native.call("implicit_geometry_page",8,3,0,17)
     ok=ok and wrong_epoch.get("status")=="STALE"
+    var model: RefCounted=source._native.implicit_water_model(7,3)
+    if not is_instance_valid(model):
+        return false
+    var section: Dictionary=model.water_section(7,3,1.5)
+    ok=ok and section.get("status")=="OBSERVED_WATER_SECTION" and section.vertices==top
+    ok=ok and model.water_overlaps(model) and model.water_covers(7,3,Vector3.ZERO)
+    ok=ok and model.water_section(8,3,1.5).get("status")=="STALE"
     geo.changed=true
     ok=ok and source.implicit_profile().get("status")=="STALE"
     geo.revision+=1
     ok=ok and source.advance_implicit(61,2000).get("status")=="STALE"
     source.cancel()
     ok=ok and source.drain().get("status")=="IDLE"
+    ok=ok and model.water_profile(7,3).get("capacity_ml")==profile.capacity_ml
+    var geo2:=FixtureGeometry.new()
+    geo2.offset=Vector3i(50,0,0)
+    var receiver: RefCounted=observer_script.new()
+    var start2: Dictionary=receiver.begin_implicit(geo2,Vector3i(800,-22,0),Vector3i(33,-4,-15),Vector3i(66,2,14),24,3)
+    if start2.get("status")!="PENDING":
+        return false
+    var progress2: Dictionary={}
+    for i in range(30000):
+        progress2=receiver.advance_implicit(256,2000)
+        if progress2.get("status")!="PENDING":
+            break
+    if progress2.get("status")!="READY":
+        return false
+    var model2: RefCounted=receiver._native.implicit_water_model(7,3)
+    if not is_instance_valid(model2):
+        return false
+    receiver.cancel()
+    ok=ok and receiver.drain().get("status")=="IDLE" and not model.water_overlaps(model2)
+    var flow: RefCounted=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+    ok=ok and is_instance_valid(flow) and flow.configure_implicit_source(model,2)
+    ok=ok and flow.input(1,profile.capacity_ml)==0 and flow.step() and flow.state().source_ml==profile.capacity_ml
+    ok=ok and not flow.attach_implicit_receiver(model,24,5.0,1000)
+    ok=ok and flow.attach_implicit_receiver(model2,24,5.0,1000) and flow.input(2,1000)==0 and flow.step()
+    ok=ok and flow.state().transit_ml==1000 and flow.state().destination_ml==0
+    ok=ok and flow.step() and flow.state().destination_ml==0 and flow.step()
+    ok=ok and flow.state().destination_ml==1000 and flow.state().conserved and not flow.state().authorized
+    print("HYD IMPLICIT NATIVE WATER FLOW ","PASS" if ok else "FAIL")
     view.queue_free()
     print("HYD IMPLICIT OWNER ", "PASS" if ok else "FAIL"," parts=",cursor," expansions=",progress.get("expansions")," live_pages=",live_pages," capacity_ml=",profile.get("capacity_ml"))
     return ok

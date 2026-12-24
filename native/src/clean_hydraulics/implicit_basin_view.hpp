@@ -60,4 +60,63 @@ inline std::optional<Page> page(const ImplicitBasin& basin,std::size_t cursor,st
     }
     return out;
 }
+// A retired, read-only shape for rendering and provisional stock. It owns
+// neither the frontier nor a terrain capture. Store only settled geometry.
+class WaterModel {
+    std::vector<ImplicitBasin::Piece> pieces_;
+    ImplicitBasin::Profile profile_;
+public:
+    explicit WaterModel(const ImplicitBasin& basin,ImplicitBasin::Profile p):profile_(std::move(p)){
+        pieces_.reserve(basin.settled().size());
+        for(const auto& id:basin.settled()){
+            const auto* piece=basin.piece(id.first,id.second);
+            if(!piece)throw std::invalid_argument("missing settled piece");
+            // Avoid retaining the search portals or cached integration data.
+            ImplicitBasin::Piece copy;
+            copy.root=piece->root;copy.part=piece->part;copy.full=piece->full;
+            copy.sdf=piece->sdf;copy.solid_cut=piece->solid_cut;
+            copy.min_y=piece->min_y;copy.max_y=piece->max_y;
+            copy.activation=piece->activation;copy.full_volume=piece->full_volume;
+            pieces_.push_back(std::move(copy));
+        }
+    }
+    const ImplicitBasin::Profile& profile()const{return profile_;}
+    std::size_t parts()const{return pieces_.size();}
+    double ceiling()const{return double(profile_.ceiling_ticks)/16.0;}
+    std::optional<std::vector<Point>> water(double h)const{
+        if(!std::isfinite(h)||h<double(profile_.floor_ticks)/16.0||h>ceiling()+epsilon)return {};
+        std::vector<Point> out;
+        for(const auto& p:pieces_)triangles(section(p,h),p.root,out);
+        return out;
+    }
+    // Test a horizontal point against the connected top section, not the
+    // capture box. Boundary points of positive-area polygons are included.
+    bool covers(double x,double z)const{
+        if(!std::isfinite(x)||!std::isfinite(z))return false;
+        for(const auto& p:pieces_){
+            if(x<double(p.root[0])||x>double(p.root[0])+1||z<double(p.root[2])||z>double(p.root[2])+1)continue;
+            const auto poly=section(p,ceiling());
+            if(poly.size()<3)continue;
+            const Point q{x-double(p.root[0]),ceiling()-double(p.root[1]),z-double(p.root[2])};
+            bool pos=false,neg=false;
+            for(std::size_t i=0;i<poly.size();++i){
+                const double d=cross(sub(poly[(i+1)%poly.size()],poly[i]),sub(q,poly[i]))[1];
+                pos=pos||d>epsilon;neg=neg||d< -epsilon;
+            }
+            if(!(pos&&neg))return true;
+        }
+        return false;
+    }
+    bool overlaps(const WaterModel& other)const{
+        // Same epoch/conforming tessellation: a common positive-volume
+        // settled piece is an alias. A full root also aliases any part.
+        std::map<ImplicitBasin::Root,unsigned> masks;
+        for(const auto& p:pieces_)masks[p.root]|=p.full?63u:(1u<<unsigned(p.part));
+        for(const auto& p:other.pieces_){
+            const auto it=masks.find(p.root);
+            if(it!=masks.end()&&(it->second&(p.full?63u:(1u<<unsigned(p.part)))))return true;
+        }
+        return false;
+    }
+};
 }
