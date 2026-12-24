@@ -593,6 +593,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             while (left > 1e-9) {
                 const double h = std::min(0.1, left);
                 tw.graph->step(h);
+                detect_merges(tw);
                 left -= h;
             }
             tw.last_sim_s = sim_s;
@@ -734,7 +735,6 @@ inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& au
                 }
             }
             tw.graph->step(dt);
-            detect_merges(tw);
             t += dt;
         }
         rep.ok = true;
