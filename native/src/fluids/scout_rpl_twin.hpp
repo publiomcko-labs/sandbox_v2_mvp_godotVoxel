@@ -391,9 +391,9 @@ inline void detect_merges(Twin& tw) {
         if (!tw.scout_points.count(src) || !tw.scout_points.count(l.receiver) || src == l.receiver) continue;
         const Basin& a = tw.graph->basin(src);
         const Basin& r = tw.graph->basin(l.receiver);
-        // An overfull receiver (excess) has a surface that says nothing about communication: a breach drains
-        // the excess; only a receiver whose level lies inside its own curve can prove one vessel.
-        if (r.excess == 0 && a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
+        // Communicating pits are overfull together (their shared level is above each own rim), so excess is
+        // expected here; a group already certified together is never requested again (loop guard).
+        if (a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
             parent.emplace(src, src);
             parent.emplace(l.receiver, l.receiver);
             parent[find(src)] = find(l.receiver);
