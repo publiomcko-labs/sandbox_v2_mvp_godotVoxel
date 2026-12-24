@@ -49,7 +49,7 @@ public:
         return snapshot_shape_allowed({std::int64_t(e.hi[0])-e.lo[0]+2,std::int64_t(e.hi[1])-e.lo[1]+2,std::int64_t(e.hi[2])-e.lo[2]+2},fixed_lab);
     }
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,clip_free_at_ceiling?32768:4096,&allocation_),discovery_(seed,e,c.revision,clip_free_at_ceiling?DemandDiscovery::max_records:65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling,clip_free_at_ceiling),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false,bool compact_lab=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,clip_free_at_ceiling?32768:4096,&allocation_),discovery_(seed,e,c.revision,clip_free_at_ceiling?DemandDiscovery::max_records:65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling,clip_free_at_ceiling,compact_lab),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -64,6 +64,7 @@ public:
     std::size_t outside_count()const{return discovery_.outside_count();}
     std::size_t activation_rewinds()const{return discovery_.activation_rewinds();}
     bool fixed_visual_level()const{return clip_free_at_ceiling_;}
+    bool compact_lab()const{return discovery_.compact_lab();}
     std::size_t preview_cell_limit()const{return fixed_visual_level()?DemandDiscovery::max_records:65536;}
     const char* resource_reason()const{
         if(result_.state!=DemandState::ResourceLimit)return "";
@@ -179,7 +180,7 @@ public:
     // generation and discard the snapshot before raising or growing.
     bool observation_cells(std::vector<CellKey>& cells,Envelope& envelope,
         std::int64_t& ceiling,std::uint64_t revision,bool available,std::size_t limit)const{
-        if(!progressive_||sealed_||growth_pending_||!terminal_||
+        if(compact_lab()||!progressive_||sealed_||growth_pending_||!terminal_||
            result_.state!=DemandState::LevelReached||revision!=capture_.revision||
            !available||!limit||limit>4096||!result_.leaves||result_.leaves>limit)return false;
         std::vector<CellKey> next;next.reserve(result_.leaves);
@@ -197,7 +198,7 @@ public:
         return &discovery_;
     }
     const DemandDiscovery* observation_discovery(std::uint64_t revision,bool available)const{
-        if(!progressive_||sealed_||growth_pending_||!terminal_||
+        if(compact_lab()||!progressive_||sealed_||growth_pending_||!terminal_||
            result_.state!=DemandState::LevelReached||revision!=capture_.revision||
            !available||!result_.leaves)return nullptr;
         return &discovery_;
@@ -311,7 +312,7 @@ public:
                 if(cursor_==discovery_.admitted().end()){
                     result_.state=DemandState::LevelReached;result_.leaves=discovery_.admitted().size();result_.capacity_ml=ticks_*1000000/4096;
                     if(shell_&&result_.leaves&&!discovery_.touches_envelope_at_level()){shell_phase_=true;result_.state=DemandState::Pending;}else terminal_=true;
-                }else{const auto& k=cursor_->second;const auto n=std::int64_t(edge(k));ticks_+=n*n*n;++cursor_;}
+                }else{const auto& k=cursor_->second;const auto n=std::int64_t(edge(k));ticks_+=n*n*extent(k,1);++cursor_;}
                 s.capacity_us+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-t).count();
             }
         }

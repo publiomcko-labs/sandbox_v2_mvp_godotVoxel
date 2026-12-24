@@ -6,6 +6,7 @@ const MAX_CELLS := 65536 # complete bounded DOM profile, not the live sample
 const MAX_ROUTE_POINTS := 20001
 const MAX_PACKETS := 1668
 var _source_cells := PackedInt32Array()
+var _source_stride := 4
 var _destination_cells := PackedInt32Array()
 var _trace := PackedVector3Array()
 var _source_capacity := 0
@@ -52,12 +53,16 @@ func _profile_valid(p: Dictionary, owner: Dictionary, source_only: bool = false)
     var c: PackedInt32Array = p.get("cells",PackedInt32Array())
     var floor_tick: int = p.get("floor_ticks",0)
     var ceiling_tick: int = p.get("ceiling_ticks",0)
-    var limit:=MAX_LAB_CELLS if source_only and p.get("fixed_lab",false) else MAX_CELLS
-    if p.get("status") != "OBSERVED_PROFILE" or p.get("authorized",true) or p.get("certified",true) or p.get("capacity_ml",0) <= 0 or p.get("capacity_ml") != owner.get("capacity_ml") or floor_tick >= ceiling_tick or c.is_empty() or c.size()%4 != 0 or c.size() > limit*4:
+    var stride:=int(p.get("cell_stride",4))
+    if stride!=4 and (stride!=5 or not source_only or not p.get("fixed_lab",false)):
         return false
-    for i in range(0,c.size(),4):
+    var limit:=MAX_LAB_CELLS if source_only and p.get("fixed_lab",false) else MAX_CELLS
+    if p.get("status") != "OBSERVED_PROFILE" or p.get("authorized",true) or p.get("certified",true) or p.get("capacity_ml",0) <= 0 or p.get("capacity_ml") != owner.get("capacity_ml") or floor_tick >= ceiling_tick or c.is_empty() or c.size()%stride != 0 or c.size() > limit*stride:
+        return false
+    for i in range(0,c.size(),stride):
         var e: int = c[i+3]
-        if e not in [1,2,4,8,16] or c[i+1] < floor_tick or c[i+1]+e > ceiling_tick:
+        var h: int = c[i+4] if stride==5 else e
+        if e not in ([1,2,4,8,16,32,64,128] if stride==5 else [1,2,4,8,16]) or h<=0 or h>e or c[i+1] < floor_tick or c[i+1]+h > ceiling_tick:
             return false
     return true
 
@@ -108,7 +113,7 @@ func configure(receipt: Dictionary, source_only: bool = false) -> bool:
     # Rim outlines are the cross-sections of actual admitted leaves at the
     # respective observed ceilings, not an invented enclosing reservoir wall.
     var source_rim := _instance(_material(Color(0.10,0.74,1.0)))
-    source_rim.mesh = _plane(_source_cells,_source_ceiling,true)
+    source_rim.mesh = _plane(_source_cells,_source_ceiling,true,_source_stride)
     var destination_rim := _instance(_material(Color(0.22,0.95,0.96)))
     destination_rim.mesh = _plane(_destination_cells,_destination_ceiling,true)
     # Prefix and remaining observed trace are deliberately distinguishable.
@@ -155,6 +160,12 @@ func _configure_source(receipt: Dictionary) -> bool:
     _source_only=true
     _source_capacity=p.capacity_ml
     _source_cells=p.cells
+    _source_stride=int(p.get("cell_stride",4))
+    if _source_stride==5 and p.get("render_stride",0)==6:
+        var runs: PackedInt32Array=p.get("render_boxes",PackedInt32Array())
+        if not runs.is_empty() and runs.size()%6==0:
+            _source_cells=runs
+            _source_stride=6
     _source_floor=float(p.floor_ticks)/16.0
     _source_ceiling=float(p.ceiling_ticks)/16.0
     source_focus=(Vector3(source.seed)+Vector3.ONE*0.5)/16.0
@@ -162,7 +173,7 @@ func _configure_source(receipt: Dictionary) -> bool:
     destination_focus=source_focus
     _source_water=_instance(_material(Color(0.035,0.58,0.92,0.88),true))
     var rim:=_instance(_material(Color(0.10,0.74,1.0)))
-    rim.mesh=_plane(_source_cells,_source_ceiling,true)
+    rim.mesh=_plane(_source_cells,_source_ceiling,true,_source_stride)
     _label("ORIGEM OBSERVADA",source_focus+Vector3.UP*0.30,Color(0.35,0.82,1.0))
     _ready_geometry=true
     return true
@@ -189,22 +200,24 @@ func _mesh(vertices: PackedVector3Array, primitive: Mesh.PrimitiveType) -> Array
     m.add_surface_from_arrays(primitive,arrays)
     return m
 
-func _plane(cells: PackedInt32Array, height_m: float, wire: bool = false) -> ArrayMesh:
+func _plane(cells: PackedInt32Array, height_m: float, wire: bool = false, stride: int = 4) -> ArrayMesh:
     var v := PackedVector3Array()
     var y_ticks := height_m*16.0
-    for i in range(0,cells.size(),4):
+    for i in range(0,cells.size(),stride):
         var edge: int = cells[i+3]
+        var h: int = cells[i+4] if stride>=5 else edge
         # Half-open cross-section in Y: pick the cell below an exact boundary,
         # never both stacked cells. Each face lies inside the observed FREE cell.
-        if y_ticks <= float(cells[i+1]) or y_ticks > float(cells[i+1]+edge):
+        if y_ticks <= float(cells[i+1]) or y_ticks > float(cells[i+1]+h):
             continue
         var x := float(cells[i])/16.0
         var z := float(cells[i+2])/16.0
         var n := float(edge)/16.0
+        var d_z := float(cells[i+5])/16.0 if stride==6 else n
         var a := Vector3(x,height_m,z)
         var b := Vector3(x+n,height_m,z)
-        var c := Vector3(x+n,height_m,z+n)
-        var d := Vector3(x,height_m,z+n)
+        var c := Vector3(x+n,height_m,z+d_z)
+        var d := Vector3(x,height_m,z+d_z)
         if wire:
             v.append_array(PackedVector3Array([a,b,b,c,c,d,d,a]))
         else:
@@ -221,8 +234,8 @@ func packet_position(tick: int, departure: int) -> Vector3:
     var index := clampi((tick-departure)*12,0,_trace.size()-1)
     return _trace[index]
 
-func _water(inst: MeshInstance3D, cells: PackedInt32Array, height_m: float, volume: int) -> int:
-    inst.mesh = _plane(cells,height_m) if volume > 0 else null
+func _water(inst: MeshInstance3D, cells: PackedInt32Array, height_m: float, volume: int, stride: int = 4) -> int:
+    inst.mesh = _plane(cells,height_m,false,stride) if volume > 0 else null
     if inst.mesh == null:
         return 0
     return int(inst.mesh.surface_get_array_len(0)/6.0)
@@ -289,7 +302,7 @@ func _sync_source(state: Dictionary, packets: Array) -> bool:
         hide_stale()
         return false
     if height_m!=_source_height or volume!=_source_volume:
-        _source_quads=_water(_source_water,_source_cells,height_m,volume)
+        _source_quads=_water(_source_water,_source_cells,height_m,volume,_source_stride)
     _source_height=height_m
     _source_volume=volume
     visible=true

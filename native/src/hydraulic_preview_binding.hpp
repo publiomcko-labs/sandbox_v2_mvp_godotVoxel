@@ -12,19 +12,28 @@
 namespace godot {
 namespace hydraulic_preview_binding {
 inline Dictionary profile(const std::vector<sandbox::clean_hydraulics::CellKey>& cells,
-        int64_t ceiling,uint64_t revision,int64_t generation,bool fixed_lab=false){
+        int64_t ceiling,uint64_t revision,int64_t generation,bool fixed_lab=false,bool compact=false){
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
-    auto p=preview_capacity(cells,ceiling,revision,fixed_lab?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells);
+    auto p=preview_capacity(cells,ceiling,revision,fixed_lab?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells,compact);
     if(!p)return out;
     PackedInt32Array geometry;
-    for(const auto v:p->cells)geometry.push_back(v);
+    if(geometry.resize(int64_t(p->cells.size()))!=0)return out;
+    std::copy(p->cells.begin(),p->cells.end(),geometry.ptrw());
     PackedInt64Array curve;
     for(const auto v:p->ml)curve.push_back(v);
     out["status"]="OBSERVED_PROFILE";out["revision"]=int64_t(revision);out["generation"]=generation;
     out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
     out["capacity_ml"]=p->maximum();out["capacity_samples_ml"]=curve;out["cells"]=geometry;
     if(fixed_lab)out["fixed_lab"]=true;
+    if(compact){
+        std::vector<int32_t> runs;
+        for(const auto& k:cells)append_visual_run(runs,k);
+        PackedInt32Array render;
+        if(render.resize(int64_t(runs.size()))!=0){out["status"]="INCONCLUSIVE";return out;}
+        std::copy(runs.begin(),runs.end(),render.ptrw());
+        out["render_boxes"]=render;out["render_stride"]=6;out["cell_stride"]=5;
+    }
     return out;
 }
 inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(const Dictionary& d,
@@ -36,13 +45,19 @@ inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(co
     const PackedInt32Array coords=d["cells"];
     const PackedInt64Array samples=d["capacity_samples_ml"];
     const auto limit=source_only&&bool(d.get("fixed_lab",false))?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells;
-    if(coords.size()<=0||coords.size()%4||coords.size()>int64_t(limit*4)||
+    const int stride=d.get("cell_stride",4);
+    if((stride!=4&&stride!=5)||(stride==5&&(!source_only||!bool(d.get("fixed_lab",false))))||
+       coords.size()<=0||coords.size()%stride||coords.size()>int64_t(limit*stride)||
        samples.size()<=0||samples.size()>int64_t(PreviewCapacity::max_levels))return {};
     const int64_t rev=d.get("revision",-1);
     if(rev<0||int64_t(d.get("generation",0))<=0)return {};
-    for(int64_t i=0;i<coords.size();i+=4){
+    for(int64_t i=0;i<coords.size();i+=stride){
         CellKey k;
-        while(k.level<=4&&(16>>k.level)!=coords[i+3])++k.level;
+        if(stride==5&&coords[i+3]>16){
+            for(k.level=-1;k.level>=-3&&(16<<(-k.level))!=coords[i+3];--k.level){}
+            if(k.level< -3)return {};
+        }else while(k.level<=4&&(16>>k.level)!=coords[i+3])++k.level;
+        if(stride==5){k.height_ticks=coords[i+4];if(k.height_ticks<=0)return {};}
         if(k.level>4)return {};
         for(int a=0;a<3;++a){
             const auto tick=int64_t(coords[i+a]);
@@ -51,7 +66,7 @@ inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(co
         }
         (void)edge(k);cells.push_back(k);
     }
-    auto p=preview_capacity(cells,int64_t(d.get("ceiling_ticks",0)),uint64_t(rev),limit);
+    auto p=preview_capacity(cells,int64_t(d.get("ceiling_ticks",0)),uint64_t(rev),limit,stride==5);
     if(!p||p->floor_ticks!=int64_t(d.get("floor_ticks",0))||p->maximum()!=int64_t(d.get("capacity_ml",0))||
        p->ml.size()!=std::size_t(samples.size()))return {};
     for(int64_t i=0;i<samples.size();++i)if(samples[i]!=p->ml[std::size_t(i)])return {};

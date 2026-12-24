@@ -8,17 +8,29 @@ struct CellKey {
     std::array<std::int32_t,3> root{};
     std::array<int,3> offset{};
     int level=0;
+    int height_ticks=0; // lab only: clipped cube or aligned multi-root prism
     bool operator==(const CellKey&) const = default;
 };
 inline int edge(const CellKey& k) {
-    if(k.level<0 || k.level>4) throw std::invalid_argument("level");
+    if(k.level<0){
+        if(k.level< -3)throw std::invalid_argument("macro level");
+        const int s=16<<(-k.level),r=s/16;
+        if(k.offset!=std::array<int,3>{}||k.root[0]%r||k.root[2]%r||
+           k.height_ticks<1||k.height_ticks>s||(k.height_ticks>16&&k.root[1]%r))
+            throw std::invalid_argument("macro alignment");
+        return s;
+    }
+    if(k.level>4) throw std::invalid_argument("level");
     const int s=16>>k.level;
     for(int v:k.offset) if(v<0 || v>16-s || v%s!=0) throw std::invalid_argument("offset");
+    if(k.height_ticks<0||k.height_ticks>s)throw std::invalid_argument("height");
     return s;
 }
+inline int extent(const CellKey& k,int axis){const int s=edge(k);return axis==1&&k.height_ticks?k.height_ticks:s;}
 inline Box box_of(const CellKey& k) {
-    const int s=edge(k); Box b; b.lo=k.offset;
-    for(int i=0;i<3;++i) b.hi[i]=b.lo[i]+s;
+    if(k.level<0)throw std::invalid_argument("macro box");
+    Box b; b.lo=k.offset;
+    for(int i=0;i<3;++i) b.hi[i]=b.lo[i]+extent(k,i);
     return b;
 }
 inline std::array<std::int64_t,3> global_lo(const CellKey& k) {
@@ -27,6 +39,7 @@ inline std::array<std::int64_t,3> global_lo(const CellKey& k) {
     return p;
 }
 inline std::array<CellKey,8> children(const CellKey& k) {
+    if(k.level<0||k.height_ticks)throw std::invalid_argument("lab children");
     const int s=edge(k)/2; if(!s) throw std::invalid_argument("minimum cell");
     std::array<CellKey,8> out{};
     for(int n=0;n<8;++n) { auto c=k; ++c.level;

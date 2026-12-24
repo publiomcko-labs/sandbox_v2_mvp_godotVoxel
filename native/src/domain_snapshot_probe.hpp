@@ -26,7 +26,7 @@ public:
     Dictionary preview_section(const PackedByteArray& bytes,Vector3i origin,Vector3i size,Vector3i anchor,int64_t axis,int64_t revision,int64_t generation) const;
     bool spill_component_may_overlap(Vector3i lo,Vector3i hi,int64_t revision,int64_t generation) const;
     bool raise_spill_level(int64_t ceiling,int64_t revision,int64_t generation);
-    Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false, bool witness=false, bool clip_free_at_ceiling=false);
+    Dictionary begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell=false, bool adaptive=false, bool witness=false, bool clip_free_at_ceiling=false,bool compact_lab=false);
     Dictionary step_adaptive(Vector3i allowed_lo, Vector3i allowed_hi, int64_t revision, bool available, int64_t budget, int64_t time_us);
     Dictionary step_spill_level(const PackedByteArray& bytes,Vector3i origin,Vector3i size,int64_t revision,int64_t generation,bool available,int64_t budget);
     Dictionary spill_chain(Vector3i target,int64_t revision,int64_t generation,bool available) const;

@@ -373,8 +373,8 @@ func work(ops: int, us: int) -> int:
                 # all its bytes are live, settle connected low levels across
                 # the WHOLE envelope before climbing, without rescanning
                 # concentric captures. Missing data is never treated as solid.
-                r=_source.begin(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,true)
-                _receipt.source["discovery_capture_policy"]="FULL_RIM_SNAPSHOT"
+                r=_source.begin(_host.geometry_query,_seed,_request.allowed_lo,_request.allowed_hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,true,true)
+                _receipt.source["discovery_capture_policy"]="COMPACT_FULL_RIM_SNAPSHOT"
                 if r.get("status")=="UNKNOWN" and _live():
                     r=_source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,true)
                     _receipt.source["discovery_capture_policy"]="DEMAND_FRONTIER"
@@ -398,7 +398,7 @@ func work(ops: int, us: int) -> int:
                     _deadline=Time.get_ticks_msec()+300000
                     _stage_deadline=_deadline
                 if r.has("queue_pops"):
-                    _receipt.source["discovery_work"]={"admitted":r.get("admitted_count",0),"records":r.get("seen_count",0),"face_patches":r.get("face_tiles",0),"queue_pops":r.get("queue_pops",0),"classifications":r.get("classifications",0),"activation_rewinds":r.get("activation_rewinds",-1),"adaptive_leaf_frontier":r.get("adaptive_leaf_frontier",false)}
+                    _receipt.source["discovery_work"]={"admitted":r.get("admitted_count",0),"records":r.get("seen_count",0),"face_patches":r.get("face_tiles",0),"queue_pops":r.get("queue_pops",0),"classifications":r.get("classifications",0),"activation_rewinds":r.get("activation_rewinds",-1),"adaptive_leaf_frontier":r.get("adaptive_leaf_frontier",false),"compact_lab":r.get("compact_lab",false)}
                 elif r.has("capture_us"):
                     _receipt.source["capture_wait_us"]=r.capture_us
             if _accept_growth(r):
@@ -436,7 +436,7 @@ func work(ops: int, us: int) -> int:
             var diagnostic := {"capture":capture_status,"status":"NOT_ATTEMPTED","expected_leaves":_receipt.source.get("growth",{}).get("leaves",-1)}
             if _source._native.has_method("spill_preview_profile") and capture_status == "CURRENT":
                 var profile: Dictionary = _source._native.spill_preview_profile(_revision,_generation)
-                var count := int(profile.get("cells",PackedInt32Array()).size()/4.0)
+                var count := int(profile.get("cells",PackedInt32Array()).size()/float(profile.get("cell_stride",4)))
                 diagnostic["status"] = profile.get("status","MISSING")
                 diagnostic["cells"] = count
                 diagnostic["capacity_ml"] = profile.get("capacity_ml",-1)
@@ -473,12 +473,14 @@ func work(ops: int, us: int) -> int:
             var approach: Vector3=_rim_result.approach
             var crest: Vector3=_rim_result.crest
             var downstream: Vector3=_rim_result.downstream
+            var stride:=int(_receipt.source.profile.get("cell_stride",4))
             var used:=0
             var started:=Time.get_ticks_usec()
             while _rim_cursor<cells.size() and used<mini(ops,256) and Time.get_ticks_usec()-started<mini(us,1500):
                 var lo:=Vector3i(cells[_rim_cursor],cells[_rim_cursor+1],cells[_rim_cursor+2])
                 var edge:=cells[_rim_cursor+3]
-                _rim_cursor+=4
+                var height:=cells[_rim_cursor+4] if stride==5 else edge
+                _rim_cursor+=stride
                 used+=1
                 var min_x:=float(lo.x)/16.0
                 var max_x:=float(lo.x+edge)/16.0
@@ -486,7 +488,7 @@ func work(ops: int, us: int) -> int:
                 var max_z:=float(lo.z+edge)/16.0
                 if downstream.x>=min_x and downstream.x<max_x and downstream.z>=min_z and downstream.z<max_z:
                     _rim_downstream_overlap=true
-                if lo.y+edge!=_ceiling:
+                if lo.y+height!=_ceiling:
                     continue
                 var dx:=maxf(0.0,maxf(min_x-crest.x,crest.x-max_x))
                 var dz:=maxf(0.0,maxf(min_z-crest.z,crest.z-max_z))
@@ -495,7 +497,7 @@ func work(ops: int, us: int) -> int:
                 var dist:=dx*dx+dz*dz
                 if dist<=1.0 and ax*ax+az*az<=0.75*0.75 and dist<_rim_best_dist:
                     _rim_best_dist=dist
-                    _rim_best=lo+Vector3i(edge/2,edge-1,edge/2)
+                    _rim_best=Vector3i(clampi(floori(crest.x*16.0),lo.x,lo.x+edge-1),lo.y+height-1,clampi(floori(crest.z*16.0),lo.z,lo.z+edge-1))
             if _rim_cursor==cells.size():
                 var chain: Dictionary={}
                 if _rim_best!=null and not _rim_downstream_overlap and _rim.current() and _source.spill_capture_status()=="CURRENT":

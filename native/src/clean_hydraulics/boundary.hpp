@@ -59,9 +59,20 @@ public:
         // generation before and after the call. Never cache unavailable data.
         Root cached_root{}; FieldCell cached_field{}; bool cached=false;
         while(budget&&has_cell()){
-            --budget;const auto& k=current_cell();const int s=edge(k),axis=static_cast<int>(face_/2),dir=face_%2?1:-1,u=(axis+1)%3,v=(axis+2)%3;
-            auto p=global_lo(k);p[axis]+=dir>0?s-1:0;p[u]+=static_cast<std::int64_t>(tile_/static_cast<std::size_t>(s));p[v]+=static_cast<std::int64_t>(tile_%static_cast<std::size_t>(s));auto q=p;q[axis]+=dir;
-            if(!member(q)){
+            --budget;const auto& k=current_cell();const int axis=static_cast<int>(face_/2),dir=face_%2?1:-1,u=(axis+1)%3,v=(axis+2)%3;
+            const int su=extent(k,u),sv=extent(k,v);
+            const auto lo=global_lo(k);
+            auto p=lo;p[axis]+=dir>0?extent(k,axis)-1:0;p[u]+=static_cast<std::int64_t>(tile_/static_cast<std::size_t>(sv));p[v]+=static_cast<std::int64_t>(tile_%static_cast<std::size_t>(sv));auto q=p;q[axis]+=dir;
+            std::size_t skip=1;
+            const auto* neighbor=borrowed_&&borrowed_->compact_lab()?borrowed_->observed_leaf(q,revision_):nullptr;
+            if(neighbor){
+                const auto nlo=global_lo(*neighbor);
+                // Internal faces need no individual tiles. Skip covered
+                // runs, or the entire remaining face when one neighbor covers it.
+                if(nlo[u]<=lo[u]&&nlo[u]+extent(*neighbor,u)>=lo[u]+su&&nlo[v]<=lo[v]&&nlo[v]+extent(*neighbor,v)>=lo[v]+sv)
+                    skip=std::size_t(su*sv)-tile_;
+                else skip=std::size_t(std::min(lo[v]+sv,nlo[v]+extent(*neighbor,v))-q[v]);
+            }else if((borrowed_&&borrowed_->compact_lab())||!member(q)){
                 BoundaryKind kind=BoundaryKind::SearchLimit;Root r{};bool inside=true;Box box;
                 for(int i=0;i<3;++i){const auto root=floor_div(q[i],16);if(root<envelope_.lo[i]||root>envelope_.hi[i]){inside=false;break;}r[i]=static_cast<std::int32_t>(root);box.lo[i]=static_cast<int>(q[i]-root*16);box.hi[i]=box.lo[i]+1;}
                 if(inside){
@@ -87,7 +98,7 @@ public:
                 if(result_.size()==limit_)return state_=BoundaryState::ResourceLimit;
                 result_.push_back({p,axis,dir,kind});
             }
-            if(++tile_==static_cast<std::size_t>(s*s)){tile_=0;if(++face_==6){face_=0;next_cell();}}
+            tile_+=skip;if(tile_==static_cast<std::size_t>(su*sv)){tile_=0;if(++face_==6){face_=0;next_cell();}}
         }
         return state_=!has_cell()?BoundaryState::Complete:BoundaryState::Pending;
     }

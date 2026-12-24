@@ -24,7 +24,7 @@ public:
     // Incremental path requires externally validated disjoint ownership.
     explicit CapacityCurve(std::uint64_t revision):revision_(revision),building_(true){}
     bool stage_validated_cell(const CellKey& k){
-        if(!building_||sealed_||count_>=262144)return false;
+        if(!building_||sealed_||count_>=262144||k.level<0||k.height_ticks)return false;
         const auto y=global_lo(k)[1],n=std::int64_t(edge(k));
         events_[y]+=n*n;events_[y+n]-=n*n;++count_;return true;
     }
@@ -47,7 +47,7 @@ public:
         if(cells.size()>262144)throw std::invalid_argument("capacity cell limit");
         // Dyadic aligned cells overlap only if equal or ancestor/descendant.
         std::set<std::pair<Point,int>> keys;
-        for(const auto& k:cells)if(!keys.emplace(global_lo(k),edge(k)).second)throw std::invalid_argument("duplicate cell");
+        for(const auto& k:cells)if(k.level<0||k.height_ticks||!keys.emplace(global_lo(k),edge(k)).second)throw std::invalid_argument("invalid or duplicate cell");
         for(const auto& k:cells)for(int level=0;level<k.level;++level){
             auto parent=k;parent.level=level;const int s=16>>level;
             for(auto& v:parent.offset)v=(v/s)*s;

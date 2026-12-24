@@ -199,6 +199,24 @@ int main(){
             for(std::size_t i=1;i<chain.size();++i)CHECK(face_connected(chain[i-1],chain[i]));
             CHECK(!adaptive.observed_member(target,8));
             CHECK(new_calls<old_calls);
+            DemandDiscovery compact(seed,e,7,262144,nullptr,true,true,true,true,true,true,true,true);
+            state=DemandState::Pending;std::size_t compact_ops=0;
+            while(state==DemandState::Pending){state=compact.advance(provider,7,h,1);CHECK(++compact_ops<4000000);}
+            CHECK(state==DemandState::LevelReached);
+            CHECK(compact.activation_rewinds()==0&&compact.touches_envelope_at_level()==adaptive.touches_envelope_at_level());
+            std::vector<CellKey> compact_cells,old_cells;
+            for(const auto& item:adaptive.admitted())old_cells.push_back(item.second);
+            for(const auto& item:compact.admitted())compact_cells.push_back(item.second);
+            auto old_profile=preview_capacity(old_cells,h,7,262144);
+            auto compact_profile=preview_capacity(compact_cells,h,7,262144,true);
+            CHECK(old_profile&&compact_profile&&old_profile->ml==compact_profile->ml);
+            for(int x=-32;x<32;++x)for(int y=-16;y<h;++y)for(int z=-32;z<32;++z){
+                const TickPoint point{x,y,z};
+                CHECK(adaptive.observed_member(point,7)==compact.observed_member(point,7));
+            }
+            CHECK(compact_cells.size()<old_cells.size()&&compact_ops<new_calls);
+            std::cout<<"HYD LAB COMPACT DIFF case="<<scenario<<" old_cells="<<old_cells.size()<<" new_cells="<<compact_cells.size()<<" old_ops="<<new_calls<<" new_ops="<<compact_ops<<"\n";
+
             std::cout<<"HYD LAB ADAPTIVE DIFF case="<<scenario<<" leaves="<<adaptive.admitted().size()<<" coarse="<<coarse<<" fine="<<fine<<" volume_ticks="<<volume<<" old_ops="<<old_calls<<" new_ops="<<new_calls<<" old_faces="<<legacy.counters().face_tiles<<" new_patches="<<adaptive.counters().face_tiles<<" rewinds="<<adaptive.activation_rewinds()<<"\n";
             while(!adaptive.drain_one()){}
             CHECK(adaptive.seen_count()==0&&adaptive.pending()==0&&adaptive.admitted().empty());
@@ -283,5 +301,91 @@ int main(){
     }
     std::cout<<"HYD LAB WIDE CAPTURE CORE PASS samples=8680 roots=34 capacity_ml=34000000\n";
     std::cout<<"HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\n";
+
+    // Exact signed slab with an odd ceiling; compare membership, full
+    // capacity curve and every external boundary tile, not just volume.
+    {
+        const Envelope e{{-8,0,-8},{-1,0,-1}};
+        const TickPoint seed{-1,0,-1};
+        auto field=[](const Root&){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1.f);return f;};
+        DemandDiscovery old(seed,e,7,262144,nullptr,true,true,true,true,true,true,true);
+        DemandDiscovery compact(seed,e,7,262144,nullptr,true,true,true,true,true,true,true,true);
+        const int h=11;
+        std::size_t old_ops=0,new_ops=0;
+        auto state=DemandState::Pending;
+        while(state==DemandState::Pending){state=old.advance(field,7,h,1);CHECK(++old_ops<2000000);}
+        CHECK(state==DemandState::LevelReached);
+        state=DemandState::Pending;
+        while(state==DemandState::Pending){state=compact.advance(field,7,h,1);CHECK(++new_ops<10000);}
+        CHECK(state==DemandState::LevelReached&&compact.admitted().size()==1);
+        const auto k=compact.admitted().begin()->second;
+        CHECK(edge(k)==128&&extent(k,1)==h&&compact.touches_envelope_at_level());
+        CHECK(compact.observed_chain(seed,7).size()==1&&!compact.observed_member(seed,8));
+        CHECK(!compact.observed_member({-1,h,-1},7)&&!compact.observed_member({0,0,-1},7));
+        std::vector<CellKey> legacy,merged;
+        for(const auto& it:old.admitted())legacy.push_back(it.second);
+        for(const auto& it:compact.admitted())merged.push_back(it.second);
+        auto a=preview_capacity(legacy,h,7,262144),b=preview_capacity(merged,h,7,262144,true);
+        CHECK(a&&b&&a->ml==b->ml&&b->cell_stride==5&&b->maximum()==44000000);
+        CHECK(!preview_capacity(merged,h,7,262144));
+        auto bad=merged;bad.push_back(legacy.front());CHECK(!preview_capacity(bad,h,7,262144,true));
+        bad=merged;bad.push_back(k);CHECK(!preview_capacity(bad,h,7,262144,true));
+        CHECK(new_ops<old_ops/100);
+        BoundaryScan before(old,e,7,1048576),after(compact,e,7,1048576);
+        auto scan=[&](BoundaryScan& x){
+            auto status=BoundaryState::Pending;
+            while(status==BoundaryState::Pending)status=x.advance(field,7,4096);
+            return status;
+        };
+        CHECK(scan(before)==BoundaryState::Complete&&scan(after)==BoundaryState::Complete);
+        auto key=[](const BoundaryTile& t){return std::tuple{t.inside,t.axis,t.direction,t.kind};};
+        std::set<decltype(key(BoundaryTile{}))> x,y;
+        for(const auto& t:*before.result())x.insert(key(t));
+        for(const auto& t:*after.result())y.insert(key(t));
+        CHECK(x==y&&x.size()==before.result()->size()&&y.size()==after.result()->size());
+        MouthScan mouths(after,true);
+        auto mouth_state=BoundaryState::Pending;
+        while(mouth_state==BoundaryState::Pending)mouth_state=mouths.advance(7,4096);
+        CHECK(mouth_state==BoundaryState::Complete&&mouths.result()->size()==1);
+        CHECK(mouths.result()->front().axis==1&&mouths.result()->front().area_tiles==128*128);
+
+        std::cout<<"HYD LAB COMPACT SLAB old_cells="<<legacy.size()<<" new_cells="<<merged.size()<<" old_ops="<<old_ops<<" new_ops="<<new_ops<<" capacity_ml="<<b->maximum()<<"\n";
+        while(!compact.drain_one()){}
+        CHECK(compact.seen_count()==0&&compact.admitted().empty());
+    }
+    // Actual 2/4/8m cubes when all constituent root layers have the same
+    // maximal horizontal partition. A signed, shallow cap is also tested.
+    for(int n:{2,4,8}){
+        const Envelope e{{-n,-n,-n},{-1,-1,-1}};
+        const TickPoint seed{-1,-1,-1};
+        auto field=[](const Root&){FieldCell f;f.available=true;f.revision=7;f.corners.fill(1.f);return f;};
+        DemandDiscovery compact(seed,e,7,262144,nullptr,true,true,true,true,true,true,true,true);
+        auto state=DemandState::Pending;
+        while(state==DemandState::Pending)state=compact.advance(field,7,0,256);
+        CHECK(state==DemandState::LevelReached&&compact.admitted().size()==1);
+        const auto k=compact.admitted().begin()->second;
+        CHECK(edge(k)==16*n&&extent(k,1)==16*n&&compact.observed_member({-16*n,-16*n,-16*n},7));
+        CHECK(!compact.observed_member({0,-1,-1},7));
+        const auto profile=preview_capacity({k},0,7,262144,true);
+        CHECK(profile&&profile->maximum()==std::int64_t(n)*n*n*1000000);
+    }
+    // An unavailable root cannot be crossed via a speculative macro.
+    {
+        const Envelope e{{0,0,0},{1,0,1}};
+        auto field=[](const Root& r){FieldCell f;f.available=r[0]==0;f.revision=7;f.corners.fill(1.f);return f;};
+        DemandDiscovery compact({1,1,1},e,7,262144,nullptr,true,true,true,true,true,true,true,true);
+        auto state=DemandState::Pending;
+        while(state==DemandState::Pending)state=compact.advance(field,7,11,1);
+        CHECK(state==DemandState::Unknown);
+        CHECK(!compact.observed_member({1,1,1},7));
+    }
+    {
+        std::vector<std::int32_t> runs;
+        for(int z=0;z<16;++z)append_visual_run(runs,CellKey{{0,0,0},{0,0,z},4});
+        CHECK(runs==std::vector<std::int32_t>({0,0,0,1,1,16}));
+        append_visual_run(runs,CellKey{{0,0,1},{0,0,1},4});
+        CHECK(runs.size()==12); // a gap is never bridged.
+    }
+    std::cout<<"HYD LAB COMPACT MACRO CORE PASS\n";
     std::cout<<"HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\n";
 }

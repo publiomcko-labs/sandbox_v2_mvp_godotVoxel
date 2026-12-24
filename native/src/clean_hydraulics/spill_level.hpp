@@ -29,7 +29,7 @@ class SpillLevel {
         constexpr double min_tick=-34359738368.0,max_tick=34359738368.0;
         if(low_x<min_tick||high_x>max_tick)return true;
         const auto& cells=discovery_->admitted();
-        const TickPoint first{static_cast<std::int64_t>(std::floor(low_x))-16,
+        const TickPoint first{static_cast<std::int64_t>(std::floor(low_x))-(probe_.compact_lab()?128:16),
             std::numeric_limits<std::int64_t>::min(),std::numeric_limits<std::int64_t>::min()};
         std::size_t inspected=0;
         for(auto it=cells.lower_bound(first);it!=cells.end()&&double(it->first[0])<=high_x;++it){
@@ -104,9 +104,9 @@ public:
     // Conservative swept box; half-open source cells, closed segment bounds.
     bool may_cross_source(const TickPoint& a,const TickPoint& b)const{
         return may_overlap(double(std::min(a[0],b[0])),double(std::max(a[0],b[0])),[&](const CellKey& cell){
-            const auto lo=global_lo(cell);const auto size=edge(cell);
+            const auto lo=global_lo(cell);
             for(int i=0;i<3;++i)
-                if(std::max(a[i],b[i])<lo[i]||std::min(a[i],b[i])>=lo[i]+size)return false;
+                if(std::max(a[i],b[i])<lo[i]||std::min(a[i],b[i])>=lo[i]+extent(cell,i))return false;
             return true;
         });
     }
@@ -115,10 +115,10 @@ public:
         for(std::size_t i=0;i<3;++i)
             if(!std::isfinite(a[i])||!std::isfinite(b[i]))return true;
         return may_overlap(std::min(a[0],b[0])*16-0.0001,std::max(a[0],b[0])*16+0.0001,[&](const CellKey& cell){
-            const auto lo=global_lo(cell);const auto size=edge(cell);
+            const auto lo=global_lo(cell);
             for(int i=0;i<3;++i)
                 if(std::max(a[i],b[i])*16<double(lo[i])-0.0001||
-                   std::min(a[i],b[i])*16>double(lo[i]+size)+0.0001)return false;
+                   std::min(a[i],b[i])*16>double(lo[i]+extent(cell,i))+0.0001)return false;
             return true;
         });
     }

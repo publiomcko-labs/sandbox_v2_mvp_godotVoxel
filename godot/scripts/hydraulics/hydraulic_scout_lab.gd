@@ -30,6 +30,7 @@ var _last_draw := 0
 var _last_steps := -1
 var _last_phase := ""
 var _last_cells := PackedInt32Array()
+var _last_stride := 4
 var _last_total := -1
 var _cell_snapshots := 0
 var _cell_changes := 0
@@ -307,35 +308,37 @@ func _cell_transform(cells: PackedInt32Array,i: int) -> Transform3D:
     var edge:=float(cells[i*4+3])/16.0
     return Transform3D(Basis.from_scale(Vector3.ONE*edge),lo)
 
-func _cell_buffer(cells: PackedInt32Array) -> PackedFloat32Array:
-    if cells.is_empty() or cells.size()%4!=0 or cells.size()>262144*4:
+func _cell_buffer(cells: PackedInt32Array,stride: int = 4) -> PackedFloat32Array:
+    if stride not in [4,5,6] or cells.is_empty() or cells.size()%stride!=0 or cells.size()>262144*stride:
         return PackedFloat32Array()
     var transforms:=PackedFloat32Array()
-    transforms.resize(int(cells.size()/4)*12)
-    for i in range(int(cells.size()/4)):
-        var edge:=float(cells[i*4+3])/16.0
-        if edge<=0.0 or edge>1.0:
+    transforms.resize(int(cells.size()/stride)*12)
+    for i in range(int(cells.size()/stride)):
+        var edge:=float(cells[i*stride+3])/16.0
+        var height:=float(cells[i*stride+4])/16.0 if stride>=5 else edge
+        var depth:=float(cells[i*stride+5])/16.0 if stride==6 else edge
+        if edge<=0.0 or edge>(8.0 if stride>=5 else 1.0) or height<=0.0 or height>edge or depth<edge:
             return PackedFloat32Array()
         # Godot MultiMesh 3D buffer layout: three rows of basis + origin.
         var b:=i*12
         transforms[b]=edge
-        transforms[b+3]=float(cells[i*4])/16.0
-        transforms[b+5]=edge
-        transforms[b+7]=float(cells[i*4+1])/16.0
-        transforms[b+10]=edge
-        transforms[b+11]=float(cells[i*4+2])/16.0
+        transforms[b+3]=float(cells[i*stride])/16.0
+        transforms[b+5]=height
+        transforms[b+7]=float(cells[i*stride+1])/16.0
+        transforms[b+10]=depth
+        transforms[b+11]=float(cells[i*stride+2])/16.0
     return transforms
 
-func _draw_cells(cells: PackedInt32Array) -> bool:
+func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     if not is_instance_valid(_cubes):
         return false
-    var transforms:=_cell_buffer(cells)
+    var transforms:=_cell_buffer(cells,stride)
     if transforms.is_empty():
         return false
     var mm:=MultiMesh.new()
     mm.transform_format=MultiMesh.TRANSFORM_3D
     mm.mesh=_wire
-    mm.instance_count=cells.size()/4
+    mm.instance_count=cells.size()/stride
     mm.buffer=transforms
     _cubes.multimesh=mm
     return true
@@ -397,6 +400,7 @@ func _start_inspection() -> void:
     _cell_snapshots=0
     _cell_changes=0
     _last_cells=PackedInt32Array()
+    _last_stride=4
     _last_trace=PackedVector3Array()
     _launch_revision=-1
     _launch_generation=0
@@ -604,25 +608,29 @@ func _on_frame() -> void:
                         live=runtime._hydraulic_preview.lab_discovery_cells()
                     if live.get("status")=="OBSERVED_CELLS" and not live.get("authorized",true) and not live.get("certified",true) and live.get("revision")==_launch_revision and live.get("generation")==_launch_generation:
                         var cells: PackedInt32Array=live.cells
-                        if live.get("truncated",true) or cells.size()!=int(live.get("total",-1))*4:
+                        var stride:=int(live.get("cell_stride",4))
+                        if stride not in [4,5] or live.get("truncated",true) or cells.size()!=int(live.get("total",-1))*stride:
                             _inconclusive("DOM: visualizacao incompleta")
                             return
-                        if not cells.is_empty() and cells!=_last_cells and _draw_cells(cells):
+                        var rendered: PackedInt32Array=live.get("render_boxes",cells)
+                        var render_stride:=int(live.get("render_stride",stride))
+                        if not cells.is_empty() and (cells!=_last_cells or stride!=_last_stride) and _draw_cells(rendered,render_stride):
                             _last_cells=cells
+                            _last_stride=stride
                             _cell_snapshots+=1
                             if live.total!=_last_total:
                                 _cell_changes+=1
-                            _dom_progress=_cell_changes>=2
+                            _dom_progress=_cell_changes>=2 or (_last_stride==5 and _cell_changes>=1)
                             _last_total=live.total
-                            print("HYD_LAB DOM_CELLS scenario=",_scenario," admitted=",_last_total," visible=",cells.size()/4," truncated=",live.truncated)
+                            print("HYD_LAB DOM_CELLS scenario=",_scenario," admitted=",_last_total," visible=",rendered.size()/render_stride," truncated=",live.truncated)
                     if _last_phase=="LAB_RIM_SURVEY":
                         var survey: Dictionary=result.get("survey_progress",{})
                         _draw_surface_scout(survey.get("descent_path",PackedVector3Array()))
                         _show("Scout de superficie (roxo): %d m explorados | %d colunas | %d blocos SDF | camera livre"%[int(survey.get("radius",0)),int(survey.get("columns",0)),int(survey.get("tiles",0))])
                     else:
-                        _show("DOM: %s | %d celulas admitidas | %d visiveis"%[_last_phase,maxi(0,_last_total),_last_cells.size()/4])
+                        _show("DOM: %s | %d celulas admitidas | %d visiveis"%[_last_phase,maxi(0,_last_total),_cubes.multimesh.instance_count if is_instance_valid(_cubes.multimesh) else 0])
                 return
-            _dom_progress=_cell_changes>=2
+            _dom_progress=_cell_changes>=2 or (_last_stride==5 and _cell_changes>=1)
             print("HYD_LAB DOM_PROGRESS ", "PASS" if _dom_progress else "INCONCLUSIVE"," scenario=",_scenario," snapshots=",_cell_snapshots," distinct_counts=",_cell_changes)
             var source: Dictionary=result.get("source",{})
             print("HYD_LAB DOM_SEARCH_METRICS scenario=",_scenario," capture=",source.get("discovery_capture_policy","NONE")," work=",source.get("discovery_work",{})," capture_wait_us=",source.get("capture_wait_us",0))
@@ -630,7 +638,10 @@ func _on_frame() -> void:
             print("HYD_LAB DOM_PROFILE_DIAGNOSTIC scenario=",_scenario," status=",result.get("status")," stop_phase=",result.get("stop_phase")," growth_leaves=",source.get("growth",{}).get("leaves")," profile=",source.get("profile_diagnostic",{}))
             var profile: Dictionary=source.get("profile",{})
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
-            if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
+            var stride:=int(profile.get("cell_stride",4))
+            var rendered: PackedInt32Array=profile.get("render_boxes",cells)
+            var render_stride:=int(profile.get("render_stride",stride))
+            if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*stride or not _draw_cells(rendered,render_stride):
                 _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("discovery_failure",{}).get("resource_reason",source.get("level_failure",{}).get("resource_reason",source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil utilizavel"))))))
                 print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{})," level=",source.get("level_failure",{})," envelope=",source.get("required_envelope",{}))
                 return
@@ -638,7 +649,7 @@ func _on_frame() -> void:
             _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
             if _surface_relocated:
                 print("HYD_LAB SURFACE_SEED observed_only=true physical_rest_at_seed=false")
-            print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/4," containment_certified=false")
+            print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/stride," render_boxes=",rendered.size()/render_stride," containment_certified=false")
             _mode="PRONTO"
             _report()
             if not _begin_fill(result):
@@ -924,6 +935,9 @@ func _focal() -> void:
     var surface: ArrayMesh=visual._plane(large,33.0/16.0)
     ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
+    var compact_view_ok:=_draw_cells(PackedInt32Array([-128,0,-128,128,11,256]),6) and _cubes.multimesh.instance_count==1 and _cell_buffer(PackedInt32Array([-128,0,-128,128,11,256]),6)==PackedFloat32Array([8,0,0,-8,0,0.6875,0,0,0,0,16,-8])
+    print("HYD LAB COMPACT VIEW PASS" if compact_view_ok else "HYD LAB COMPACT VIEW FAIL")
+    ok=ok and compact_view_ok
     var large_view_ok:=_large_view_focal(camera_before)
     ok=ok and large_view_ok
     var fill_ok:=_fill_focal(camera_before)
@@ -935,7 +949,8 @@ func _focal() -> void:
         var clip_ok:=_native_clip_focal()
         var large_ok:=_native_large_focal()
         var wide_ok:=_native_wide_capture_focal()
-        ok=ok and native_ok and clip_ok and large_ok and wide_ok
+        var compact_ok:=_native_compact_focal(camera_before)
+        ok=ok and native_ok and clip_ok and large_ok and wide_ok and compact_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
 
@@ -1334,4 +1349,66 @@ func _large_view_focal(camera_before: Transform3D) -> bool:
     ok=ok and surface!=null and surface.surface_get_array_len(0)==69632*6 and inspection.global_transform==camera_before
     visual.queue_free()
     print("HYD LAB LARGE VIEW PASS cells=69632" if ok else "HYD LAB LARGE VIEW FAIL")
+    return ok
+
+# Native macro slab, exact capacity, visual scale and isolated source ledger.
+func _native_compact_focal(camera_before: Transform3D) -> bool:
+    var native: RefCounted=ClassDB.instantiate("DomainSnapshotProbe") as RefCounted
+    if not is_instance_valid(native):
+        return false
+    var origin:=Vector3i(-8,0,-8)
+    var hi:=Vector3i(-1,0,-1)
+    var size:=Vector3i(9,2,9)
+    var bytes:=PackedByteArray()
+    for i in range(9*2*9):
+        bytes.append_array(PackedByteArray([127,0]))
+    var start: Dictionary=native.call("begin_session",bytes,origin,size,7,Vector3i(-1,0,-1),hi,11,false,true,true,true,true)
+    var ok: bool=start.get("status")=="PENDING"
+    var growth: Dictionary={}
+    for i in range(3000):
+        growth=native.call("step_adaptive",origin,hi,7,true,256,2000)
+        if growth.get("status")!="PENDING":
+            break
+    ok=ok and growth.get("status")=="SEARCH_LIMIT" and growth.get("leaves")==1 and growth.get("capacity_ml")==44000000
+    var live: Dictionary=native.call("preview_discovery_cells",7,1,262144)
+    var cells: PackedInt32Array=live.get("cells",PackedInt32Array())
+    var wanted:=PackedInt32Array([-128,0,-128,128,11])
+    ok=ok and live.get("cell_stride")==5 and not live.get("truncated",true) and cells==wanted and live.get("render_boxes",PackedInt32Array())==PackedInt32Array([-128,0,-128,128,11,128]) and _draw_cells(cells,5)
+    ok=ok and _cell_buffer(wanted,5)==PackedFloat32Array([8,0,0,-8,0,0.6875,0,0,0,0,8,-8])
+    var level: Dictionary={}
+    for i in range(3000):
+        level=native.call("step_spill_level",bytes,origin,size,7,1,true,256)
+        if level.get("status")!="PENDING":
+            break
+    var profile: Dictionary=native.call("spill_preview_profile",7,1)
+    ok=ok and level.get("status")=="READY" and profile.get("cell_stride")==5 and profile.get("cells",PackedInt32Array())==wanted and profile.get("capacity_ml")==44000000
+    var visual: Node3D=load("res://scripts/hydraulics/hydraulic_preview_visual.gd").new()
+    runtime.terrain.add_child(visual)
+    var receipt: Dictionary={"status":"INCONCLUSIVE","authorized":false,"certified":false,"transfer_authorized":false,
+        "proof_retired":true,"revision":7,"generation":1,"source":{"seed":Vector3i(-1,0,-1),"capacity_ml":44000000,"profile":profile}}
+    var configured: bool=visual.configure(receipt,true)
+    var surface: ArrayMesh=visual._plane(wanted,11.0/16.0,false,5)
+    ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==6
+    ok=ok and inspection.global_transform==camera_before
+    var link: RefCounted=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+    var ledger_ok: bool=is_instance_valid(link) and link.configure_source(profile,1)
+    if ledger_ok:
+        ledger_ok=link.input(1,44000000)==0 and link.step()
+        var state: Dictionary=link.state()
+        ledger_ok=ledger_ok and state.get("source_ml")==44000000 and state.get("conserved",false) and state.get("transit_ml")==0
+        link.freeze()
+    var forged: Dictionary=profile.duplicate(true)
+    forged["cells"]=PackedInt32Array([-128,0,-128,128,11,-128,0,-128,16,11])
+    var invalid: RefCounted=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+    ok=ok and ledger_ok and is_instance_valid(invalid) and not invalid.configure_source(forged,1)
+    visual.queue_free()
+    native.call("cancel_session")
+    var drained:=false
+    for i in range(3000):
+        var cleanup: Dictionary=native.call("drain_session",4096,2000)
+        if cleanup.get("status")=="IDLE":
+            drained=true
+            break
+    ok=ok and drained
+    print("HYD LAB NATIVE COMPACT MACRO PASS" if ok else "HYD LAB NATIVE COMPACT MACRO FAIL: "+str({"growth":growth,"level":level,"ledger":ledger_ok,"drained":drained}))
     return ok

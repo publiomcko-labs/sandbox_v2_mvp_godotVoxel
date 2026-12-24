@@ -54,7 +54,7 @@ func _fail(status: String) -> Dictionary:
     cancel()
     return {"status": status, "authorized": false}
 
-func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false, adaptive: bool = false, allowed_lo: Vector3i = Vector3i.ZERO, allowed_hi: Vector3i = Vector3i.ZERO, retain_spill_level: bool = false, clip_free_at_ceiling: bool = false) -> Dictionary:
+func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, ceiling: int, prove_shell: bool = false, adaptive: bool = false, allowed_lo: Vector3i = Vector3i.ZERO, allowed_hi: Vector3i = Vector3i.ZERO, retain_spill_level: bool = false, clip_free_at_ceiling: bool = false, compact_lab: bool = false) -> Dictionary:
     cancel()
     if not _clean:
         var cleanup: Dictionary = drain()
@@ -74,6 +74,8 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
             if allowed_lo[axis] > lo[axis] or allowed_hi[axis] < hi[axis] or allowed_lo[axis] < -134217728 or allowed_hi[axis] > 134217726:
                 return _fail("INVALID")
     if (retain_spill_level and not adaptive) or (clip_free_at_ceiling and (not retain_spill_level or not adaptive or prove_shell or OS.get_environment("HYD_SCOUT_VISUAL_LAB")!="1")):
+        return _fail("INVALID")
+    if compact_lab and (not clip_free_at_ceiling or lo!=allowed_lo or hi!=allowed_hi):
         return _fail("INVALID")
     if retain_spill_level:
         if _spill_serial == 9223372036854775807:
@@ -100,7 +102,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         return _fail("UNKNOWN")
     _bytes = field.get("bytes", PackedByteArray())
     _clean = false
-    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell, adaptive, retain_spill_level, clip_free_at_ceiling)
+    var result: Dictionary = _native.begin_session(_bytes, lo, _size, _revision, seed, hi, ceiling, prove_shell, adaptive, retain_spill_level, clip_free_at_ceiling, compact_lab)
     if result.get("status") != "PENDING":
         cancel()
     return result
