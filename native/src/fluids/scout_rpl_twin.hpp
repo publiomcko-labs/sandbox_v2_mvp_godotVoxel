@@ -216,11 +216,15 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     tw.scout_landings[id] = landings;
     c.contains = [cols, col_key](Vec3 p) {
         if (cols->layers.empty()) return false;
-        std::int64_t l = static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min;
-        l = std::clamp<std::int64_t>(l, 0, static_cast<std::int64_t>(cols->layers.size()) - 1);
-        return cols->layers[static_cast<std::size_t>(l)].count(
-                   col_key(static_cast<std::int64_t>(std::floor(p.x / cols->cell)),
-                           static_cast<std::int64_t>(std::floor(p.z / cols->cell)))) != 0;
+        const std::int64_t last = static_cast<std::int64_t>(cols->layers.size()) - 1;
+        const std::int64_t l0 = std::clamp<std::int64_t>(
+            static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min, 0, last);
+        const std::uint64_t key = col_key(static_cast<std::int64_t>(std::floor(p.x / cols->cell)),
+                                          static_cast<std::int64_t>(std::floor(p.z / cols->cell)));
+        // A scout rests on the bed, up to one cell below the first wet layer of its column: look 1 m up.
+        for (std::int64_t l = l0; l <= std::min<std::int64_t>(last, l0 + 2); ++l)
+            if (cols->layers[static_cast<std::size_t>(l)].count(key) != 0) return true;
+        return false;
     };
     return c;
 }
@@ -387,7 +391,9 @@ inline void detect_merges(Twin& tw) {
         if (!tw.scout_points.count(src) || !tw.scout_points.count(l.receiver) || src == l.receiver) continue;
         const Basin& a = tw.graph->basin(src);
         const Basin& r = tw.graph->basin(l.receiver);
-        if (a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
+        // An overfull receiver (excess) has a surface that says nothing about communication: a breach drains
+        // the excess; only a receiver whose level lies inside its own curve can prove one vessel.
+        if (r.excess == 0 && a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
             parent.emplace(src, src);
             parent.emplace(l.receiver, l.receiver);
             parent[find(src)] = find(l.receiver);
