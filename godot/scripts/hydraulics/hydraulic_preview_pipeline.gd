@@ -81,6 +81,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
         return false
     if spec.has("lab_merge_models") and (not spec.get("lab_implicit",false) or typeof(spec.lab_merge_models)!=TYPE_ARRAY or spec.lab_merge_models.size()!=2 or typeof(spec.get("lab_merge_upper"))!=TYPE_INT):
         return false
+    if spec.has("lab_merge_upstream") and (not spec.has("lab_merge_models") or not is_instance_valid(spec.lab_merge_upstream) or typeof(spec.get("lab_merge_upstream_ceiling"))!=TYPE_INT):
+        return false
     if spec.has("lab_rim_rest") and (not spec.get("lab_visual_cells",false) or typeof(spec.lab_rim_rest)!=TYPE_VECTOR3 or not Vector3(spec.lab_rim_rest).is_finite()):
         return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
@@ -137,7 +139,7 @@ func begin(host: Node, spec: Dictionary) -> bool:
         "transfer_authorized":false,"observation_only":true}
     if spec.has("lab_rim_rest"):
         _rim=RIM.new()
-        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation,4,int(spec.get("lab_merge_upper",-2147483648)),spec.get("lab_merge_models",[])):
+        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation,4,int(spec.get("lab_merge_upper",-2147483648)),spec.get("lab_merge_models",[]),spec.get("lab_merge_upstream"),int(spec.get("lab_merge_upstream_ceiling",2147483647))):
             _source=null
             return false
         _enter("LAB_RIM_SURVEY",120000)
@@ -386,7 +388,7 @@ func work(ops: int, us: int) -> int:
             _request.source_lo=allowed_lo
             _request.source_hi=allowed_hi
             _receipt.source["ceiling_ticks"]=_ceiling
-            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," explored_radius=",survey.radius," tiles=",survey.tiles," snapshot_size=",capture_size)
+            print("HYD_LAB RIM_NOMINATED reason=",survey.get("reason")," crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," explored_radius=",survey.radius," tiles=",survey.tiles," snapshot_size=",capture_size)
             _enter("DISCOVERY_BEGIN",60000)
             return 1
         "DISCOVERY_BEGIN":
@@ -578,11 +580,16 @@ func work(ops: int, us: int) -> int:
             var approach: Vector3=_rim_result.approach
             var downstream: Vector3=_rim_result.downstream
             var path: PackedVector3Array=_rim_result.path
-            if crest.is_finite() and approach.is_finite() and downstream.is_finite() and crest.y-downstream.y>=0.20 and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and water.water_covers(_revision,_generation,approach) and not water.water_covers(_revision,_generation,downstream):
+            var upstream_contact: bool=_rim_result.get("upstream_contact",false)
+            var upstream: RefCounted=_request.get("lab_merge_upstream")
+            var drop_ok: bool=crest.y-downstream.y>=0.20
+            if upstream_contact:
+                drop_ok=is_instance_valid(upstream) and downstream.y<float(_ceiling)/16.0-0.00001 and upstream.water_covers(_revision,_generation,downstream) and _ceiling==int(_request.get("lab_merge_upstream_ceiling"))
+            if crest.is_finite() and approach.is_finite() and downstream.is_finite() and drop_ok and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and water.water_covers(_revision,_generation,approach) and not water.water_covers(_revision,_generation,downstream):
                 var crest_index:=path.find(crest)
                 if crest_index>0 and crest_index<path.size()-1:
-                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"activation_ticks":_ceiling,"revision":_revision,"generation":_generation}
-                    _receipt.source["rim_join_reason"]="IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
+                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"activation_ticks":_ceiling,"revision":_revision,"generation":_generation,"upstream_contact":upstream_contact}
+                    _receipt.source["rim_join_reason"]="IMPLICIT_KNOWN_UPSTREAM_CONTACT" if upstream_contact else "IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
             _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
             _stop("INCONCLUSIVE")
             return 1

@@ -26,6 +26,13 @@ public:
     struct BasinState {
         std::int64_t stock,pending,capacity;
         double height;
+        std::uint64_t group;
+    };
+    // Stable topology IDs are separate from recyclable serial ledger slots.
+    // Group 1 is the original source leaf; a merge creates a new parent.
+    struct MergeNode {
+        std::uint64_t group,left,right;
+        std::int64_t stock,ceiling_ticks;
     };
     struct State {
         std::uint64_t tick=0;
@@ -36,6 +43,9 @@ public:
 private:
     std::uint64_t material_,tick_=0,merges_=0;
     bool frozen_=false;
+    std::uint64_t next_group_=2;
+    std::vector<std::uint64_t> groups_;
+    std::vector<MergeNode> history_;
     Ledger ledger_;
     std::vector<PreviewCapacity> basins_;
     std::vector<Edge> edges_;
@@ -44,11 +54,15 @@ public:
     PreviewCascade(std::uint64_t material,PreviewCapacity source):material_(material){
         if(!material||!source.valid())throw std::invalid_argument("cascade source");
         basins_.reserve(max_basins);edges_.reserve(max_basins-1);
-        basins_.push_back(std::move(source));
+        groups_.reserve(max_basins);history_.reserve(4096);
+        basins_.push_back(std::move(source));groups_.push_back(1);
     }
     void freeze(){frozen_=true;}
     std::uint64_t material()const{return material_;}
     const std::vector<Edge>& edges()const{return edges_;}
+    std::uint64_t source_identity()const{return 1;}
+    std::uint64_t source_group()const{return groups_.front();}
+    const std::vector<MergeNode>& merge_history()const{return history_;}
     State state()const{
         State s;s.tick=tick_;s.frozen=frozen_;
         const auto audit=ledger_.audit(material_);s.input=audit.incoming;s.total=audit.total;
@@ -59,7 +73,7 @@ public:
             const auto volume=ledger_.balance(account(i,LedgerOwner::Stock));
             const auto pending=ledger_.balance(account(i,LedgerOwner::Pending));
             const auto cap=basins_[i].maximum();
-            s.basins.push_back({volume,pending,cap,basins_[i].height(volume)});
+            s.basins.push_back({volume,pending,cap,basins_[i].height(volume),groups_[i]});
             stock+=volume;s.pending+=pending;s.capacity+=cap;
             valid=valid&&volume>=0&&volume<=cap&&pending>=0;
             // All upstream basins have already reached their observed crest.
@@ -87,6 +101,7 @@ public:
         edges_.emplace_back(std::uint64_t((route_steps+11)/12),rate_ml_tick,length);
         try{basins_.push_back(std::move(child));}
         catch(...){edges_.pop_back();throw;}
+        groups_.push_back(next_group_++);
         return true;
     }
     // Only the adjacent saturated tail pair can coalesce. Binding owns
@@ -104,6 +119,10 @@ public:
            joined.maximum()<=stock||!edges_.back().packets.empty())return false;
         const std::vector<Ledger::Transfer> move{{account(n-1,LedgerOwner::Stock),account(n-2,LedgerOwner::Stock),before.basins[n-1].stock}};
         if(ledger_.transfer(merges_+1,move,true)!=LedgerResult::Accepted)return false;
+        // All group/history storage is pre-reserved. Record the parents
+        // after the atomic transfer, without changing external source ID 1.
+        history_.push_back({next_group_,groups_[n-2],groups_[n-1],stock,joined.ceiling_ticks});
+        groups_[n-2]=next_group_++;groups_.pop_back();
         ++merges_;
         basins_[n-2]=std::move(joined);basins_.pop_back();edges_.pop_back();
         return true;

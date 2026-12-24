@@ -1063,7 +1063,7 @@ func _shared_tail_rim() -> bool:
         return false
     if a.revision!=_launch_revision or b.revision!=_launch_revision or a.generation!=_launch_generation or b.generation!=_launch_generation:
         return false
-    if Vector3(a.position).distance_to(b.position)>0.0625 or Vector3(a.launch_direction).normalized().dot(Vector3(b.launch_direction).normalized())>=-0.5:
+    if not b.get("upstream_contact",false) and (Vector3(a.position).distance_to(b.position)>0.0625 or Vector3(a.launch_direction).normalized().dot(Vector3(b.launch_direction).normalized())>=-0.5):
         return false
     return _implicit_models[-2].water_covers(_launch_revision,_launch_generation,b.downstream) and _implicit_models[-1].water_covers(_launch_revision,_launch_generation,a.downstream)
 
@@ -1078,6 +1078,14 @@ func _begin_implicit_merge() -> void:
     nomination.request["lab_implicit"]=true
     nomination.request["lab_merge_upper"]=_implicit_merge_upper
     nomination.request["lab_merge_models"]=[_implicit_models[-2],_implicit_models[-1]]
+    if _implicit_models.size()>2:
+        var upstream_profile: Dictionary=_implicit_models[-3].water_profile(_launch_revision,_launch_generation)
+        if upstream_profile.get("status")!="OBSERVED_PROFILE":
+            _inconclusive("Perfil da bacia anterior indisponivel")
+            return
+        nomination.request["lab_merge_upstream"]=_implicit_models[-3]
+        nomination.request["lab_merge_upstream_ceiling"]=int(upstream_profile.ceiling_ticks)
+        print("HYD_LAB IMPLICIT_MERGE_UPSTREAM_BOUND scenario=",_scenario," ceiling_ticks=",upstream_profile.ceiling_ticks)
     if not runtime.hydraulic_preview_begin(nomination.request):
         _inconclusive("Busca conjunta recusada")
         return
@@ -1113,10 +1121,10 @@ func _commit_implicit_merge() -> void:
         return
     var joined: RefCounted=_implicit_flow.merge_implicit_tail(_implicit_current_model,_implicit_merge_upper)
     if not is_instance_valid(joined):
-        _inconclusive("Fusao recusada: componente, volume ou cota externa incompatível")
+        _inconclusive("Fusao recusada: "+str(_implicit_flow.state().get("merge_reason","UNKNOWN"))+"; estoque preservado")
         return
     var after: Dictionary=_implicit_flow.state()
-    if not after.conserved or after.total_ml!=before.total_ml or after.input_ml!=before.input_ml or after.basin_count!=before.basin_count-1 or after.link_count!=before.link_count-1:
+    if not after.conserved or after.total_ml!=before.total_ml or after.input_ml!=before.input_ml or after.basin_count!=before.basin_count-1 or after.link_count!=before.link_count-1 or after.source_identity!=before.source_identity or after.merge_count!=before.merge_count+1 or after.last_merge.left!=before.basins[-2].group_id or after.last_merge.right!=before.basins[-1].group_id:
         _inconclusive("Fusao: auditoria invalida",true)
         return
     var tail: Dictionary=after.basins[-1]
@@ -1133,6 +1141,8 @@ func _commit_implicit_merge() -> void:
         _implicit_mouths.pop_back()
     _implicit_link_nodes.pop_back().queue_free()
     _implicit_routes.pop_back()
+    if is_instance_valid(_implicit_packets):
+        _implicit_packets.multimesh=null
     _trail.mesh=null
     _implicit_views.append(_implicit_view)
     _implicit_models.append(joined)
@@ -1144,6 +1154,7 @@ func _commit_implicit_merge() -> void:
     _implicit_merge_pending_fill=true
     _implicit_pause_seen=false
     _mode="IMPLICIT_FLUXO_PAUSADO"
+    print("HYD_LAB IMPLICIT_MERGE_HIERARCHY scenario=",_scenario," source_identity=",after.source_identity," source_group=",after.source_group," merge_count=",after.merge_count," parent=",after.last_merge.group," children=",after.last_merge.left,",",after.last_merge.right," ceiling_ticks=",after.last_merge.ceiling_ticks)
     print("HYD_LAB IMPLICIT_MERGE_COMMIT PASS scenario=",_scenario," old_basins=",before.basin_count," basins=",after.basin_count," links=",after.link_count," total_ml=",after.total_ml," input_ml=",after.input_ml," stock_ml=",tail.stock_ml," ceiling_ticks=",_implicit_final_ceiling," conserved=true no_authority=true")
     _implicit_fill_hud()
     _show("FUSAO CONFIRMADA | %.1f L na bacia unificada. P retoma enchimento; nova soleira externa."%(float(tail.stock_ml)/1000.0))
@@ -1253,13 +1264,13 @@ func _advance_implicit_fill(now: int) -> void:
             print("HYD_LAB IMPLICIT_CASCADE_FULL PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=",state.transit_ml," pending_ml=",state.pending_ml," conserved=true")
             if _implicit_merge_pending_fill and not _implicit_mouth.is_empty():
                 _implicit_merge_pending_fill=false
-                print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+                print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
             if basins.size()>=3 and _implicit_all_live and not _implicit_cascade_pass:
                 _implicit_cascade_pass=true
                 print("HYD_LAB IMPLICIT_CASCADE PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     if basins.size()==1 and state.full and all_visible and _camera_moved and _implicit_merge_pending_fill and not _implicit_mouth.is_empty() and _no_authority():
         _implicit_merge_pending_fill=false
-        print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+        print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     _implicit_fill_hud()
 
 # Exact native curve, integer mL. Never add pending overflow before the

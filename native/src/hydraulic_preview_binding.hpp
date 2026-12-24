@@ -90,6 +90,7 @@ class HydraulicLinkPreview : public RefCounted {
     Ref<DomainSnapshotProbe> implicit_source_,implicit_receiver_;
     std::unique_ptr<sandbox::clean_hydraulics::PreviewCascade> cascade_;
     std::vector<Ref<DomainSnapshotProbe>> cascade_models_;
+    const char* merge_reason_="NOT_ATTEMPTED";
     static std::optional<sandbox::clean_hydraulics::PreviewCapacity> implicit_capacity(const Ref<DomainSnapshotProbe>& model){
         if(model.is_null()||!model->water_model_read())return {};
         const auto& profile=model->water_model_read()->profile();
@@ -107,6 +108,7 @@ protected:
         ClassDB::bind_method(D_METHOD("configure_implicit_cascade","model","material"),&HydraulicLinkPreview::configure_implicit_cascade);
         ClassDB::bind_method(D_METHOD("append_implicit_cascade","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::append_implicit_cascade);
         ClassDB::bind_method(D_METHOD("merge_implicit_tail","expanded","crossing_upper_ticks"),&HydraulicLinkPreview::merge_implicit_tail);
+        ClassDB::bind_method(D_METHOD("implicit_merge_history"),&HydraulicLinkPreview::implicit_merge_history);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
         ClassDB::bind_method(D_METHOD("step"),&HydraulicLinkPreview::step);
         ClassDB::bind_method(D_METHOD("freeze"),&HydraulicLinkPreview::freeze);
@@ -187,17 +189,28 @@ public:
         }catch(const std::exception&){return false;}
     }
     Ref<DomainSnapshotProbe> merge_implicit_tail(const Ref<DomainSnapshotProbe>& expanded,int64_t upper){
+        merge_reason_="INVALID_REQUEST";
         if(!cascade_||cascade_models_.size()<2||expanded.is_null())return {};
         try{
             const auto n=cascade_models_.size();
+            for(std::size_t i=0;i+2<n;++i)if(cascade_models_[i]->water_overlaps(expanded)){
+                merge_reason_="EXPANDED_COMPONENT_OVERLAPS_UPSTREAM";return {};
+            }
             auto joined=expanded->water_coalesce(cascade_models_[n-2],cascade_models_[n-1],upper);
-            if(joined.is_null())return {};
-            for(std::size_t i=0;i+2<n;++i)if(cascade_models_[i]->water_overlaps(joined))return {};
+            if(joined.is_null()){merge_reason_="CONNECTED_UNION_OR_EPOCH_REJECTED";return {};}
             auto p=implicit_capacity(joined);
-            if(!p||!cascade_->merge_tail(std::move(*p)))return {};
+            if(!p||!cascade_->merge_tail(std::move(*p))){merge_reason_="LEDGER_OR_LEVEL_REJECTED";return {};}
             cascade_models_[n-2]=joined;cascade_models_.pop_back();
-            return joined;
-        }catch(const std::exception&){return {};}
+            merge_reason_="COMMITTED";return joined;
+        }catch(const std::exception&){merge_reason_="RESOURCE_LIMIT";return {};}
+    }
+    Array implicit_merge_history()const{
+        Array result;if(!cascade_)return result;
+        for(const auto& merge:cascade_->merge_history()){
+            Dictionary node;node["group"]=int64_t(merge.group);node["left"]=int64_t(merge.left);node["right"]=int64_t(merge.right);
+            node["stock_ml"]=merge.stock;node["ceiling_ticks"]=merge.ceiling_ticks;result.push_back(node);
+        }
+        return result;
     }
     int64_t input(int64_t command,int64_t volume_ml){
         using namespace sandbox::clean_hydraulics;
@@ -231,10 +244,17 @@ public:
             d["input_ml"]=s.input;d["output_ml"]=int64_t(0);d["total_ml"]=s.total;
             d["capacity_ml"]=s.capacity;d["remaining_ml"]=s.remaining;d["conserved"]=s.conserved;d["full"]=s.full;
             d["basin_count"]=int64_t(s.basins.size());d["link_count"]=int64_t(cascade_->edges().size());
+            d["source_identity"]=int64_t(cascade_->source_identity());d["source_group"]=int64_t(cascade_->source_group());
+            const auto& history=cascade_->merge_history();d["merge_count"]=int64_t(history.size());d["merge_reason"]=merge_reason_;
+            if(!history.empty()){
+                const auto& merge=history.back();Dictionary last;
+                last["group"]=int64_t(merge.group);last["left"]=int64_t(merge.left);last["right"]=int64_t(merge.right);
+                last["stock_ml"]=merge.stock;last["ceiling_ticks"]=merge.ceiling_ticks;d["last_merge"]=last;
+            }
             Array basins,links;
             for(const auto& basin:s.basins){
                 Dictionary item;item["stock_ml"]=basin.stock;item["capacity_ml"]=basin.capacity;
-                item["pending_ml"]=basin.pending;item["height_m"]=basin.height;basins.push_back(item);
+                item["pending_ml"]=basin.pending;item["height_m"]=basin.height;item["group_id"]=int64_t(basin.group);basins.push_back(item);
             }
             for(const auto& edge:cascade_->edges()){
                 Dictionary item;item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;

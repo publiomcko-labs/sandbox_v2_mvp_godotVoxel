@@ -65,6 +65,9 @@ inline std::optional<Page> page(const ImplicitBasin& basin,std::size_t cursor,st
 class WaterModel {
     std::vector<ImplicitBasin::Piece> pieces_;
     ImplicitBasin::Profile profile_;
+    // Index only roots that intersect the top section. Repeated upstream
+    // contact queries must not scan every fragment of a large merged basin.
+    std::map<std::pair<int,int>,std::vector<std::size_t>> top_columns_;
 public:
     explicit WaterModel(const ImplicitBasin& basin,ImplicitBasin::Profile p):profile_(std::move(p)){
         pieces_.reserve(basin.settled().size());
@@ -77,6 +80,9 @@ public:
             copy.sdf=piece->sdf;copy.solid_cut=piece->solid_cut;
             copy.min_y=piece->min_y;copy.max_y=piece->max_y;
             copy.activation=piece->activation;copy.full_volume=piece->full_volume;
+            const double h=ceiling()-double(copy.root[1]);
+            if(h>copy.min_y&&h<=copy.max_y&&copy.activation<ceiling())
+                top_columns_[{copy.root[0],copy.root[2]}].push_back(pieces_.size());
             pieces_.push_back(std::move(copy));
         }
     }
@@ -92,18 +98,27 @@ public:
     // Test a horizontal point against the connected top section, not the
     // capture box. Boundary points of positive-area polygons are included.
     bool covers(double x,double z)const{
-        if(!std::isfinite(x)||!std::isfinite(z))return false;
-        for(const auto& p:pieces_){
-            if(x<double(p.root[0])||x>double(p.root[0])+1||z<double(p.root[2])||z>double(p.root[2])+1)continue;
-            const auto poly=section(p,ceiling());
-            if(poly.size()<3)continue;
-            const Point q{x-double(p.root[0]),ceiling()-double(p.root[1]),z-double(p.root[2])};
-            bool pos=false,neg=false;
-            for(std::size_t i=0;i<poly.size();++i){
-                const double d=cross(sub(poly[(i+1)%poly.size()],poly[i]),sub(q,poly[i]))[1];
-                pos=pos||d>epsilon;neg=neg||d< -epsilon;
+        if(!std::isfinite(x)||!std::isfinite(z)||x<double(INT32_MIN)||z<double(INT32_MIN)||x>double(INT32_MAX)+1||z>double(INT32_MAX)+1)return false;
+        const auto gx=std::int64_t(std::floor(x)),gz=std::int64_t(std::floor(z));
+        // Inclusive root boundaries: query the neighbouring column only
+        // when exactly on its integer edge.
+        const auto lo_x=x==double(gx)?gx-1:gx,lo_z=z==double(gz)?gz-1:gz;
+        for(auto ix=lo_x;ix<=gx;++ix)for(auto iz=lo_z;iz<=gz;++iz){
+            if(ix<INT32_MIN||ix>INT32_MAX||iz<INT32_MIN||iz>INT32_MAX)continue;
+            const auto found=top_columns_.find({int(ix),int(iz)});
+            if(found==top_columns_.end())continue;
+            for(const auto index:found->second){
+                const auto& p=pieces_[index];
+                const auto poly=section(p,ceiling());
+                if(poly.size()<3)continue;
+                const Point q{x-double(p.root[0]),ceiling()-double(p.root[1]),z-double(p.root[2])};
+                bool pos=false,neg=false;
+                for(std::size_t i=0;i<poly.size();++i){
+                    const double d=cross(sub(poly[(i+1)%poly.size()],poly[i]),sub(q,poly[i]))[1];
+                    pos=pos||d>epsilon;neg=neg||d< -epsilon;
+                }
+                if(!(pos&&neg))return true;
             }
-            if(!(pos&&neg))return true;
         }
         return false;
     }

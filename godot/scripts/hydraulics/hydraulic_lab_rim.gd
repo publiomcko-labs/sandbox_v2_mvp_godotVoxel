@@ -33,13 +33,19 @@ var _height_failure := "SURVEY_SURFACE_UNAVAILABLE"
 var _radius := 0
 var _merge_upper := -2147483648
 var _merge_models: Array=[]
+var _upstream: RefCounted
+var _upstream_ceiling := UNREACHED
 
-func begin(geo: RefCounted,rest: Vector3,revision: int,generation: int,_initial_radius: int=4,merge_upper: int=-2147483648,merge_models: Array=[]) -> bool:
+func begin(geo: RefCounted,rest: Vector3,revision: int,generation: int,_initial_radius: int=4,merge_upper: int=-2147483648,merge_models: Array=[],upstream: RefCounted=null,upstream_ceiling: int=UNREACHED) -> bool:
     if not is_instance_valid(geo) or not rest.is_finite() or generation<=0:
         return false
     _merge_upper=merge_upper
     _merge_models=merge_models.duplicate()
     if not _merge_models.is_empty() and (_merge_models.size()!=2 or not is_instance_valid(_merge_models[0]) or not is_instance_valid(_merge_models[1])):
+        return false
+    _upstream=upstream
+    _upstream_ceiling=upstream_ceiling
+    if is_instance_valid(_upstream) and (_merge_models.size()!=2 or _upstream_ceiling<_merge_upper or _upstream_ceiling==UNREACHED):
         return false
     _geo=geo
     _rest=rest
@@ -234,7 +240,7 @@ func _path(target: Vector2i) -> PackedVector3Array:
         at=_parent[at]
     return PackedVector3Array()
 
-func _nominate(target: Vector2i,cost: int) -> Dictionary:
+func _nominate(target: Vector2i,cost: int,upstream_contact: bool=false) -> Dictionary:
     var path:=_path(target)
     if path.size()<3:
         return _finish("INCONCLUSIVE","RIM_PATH_INVALID")
@@ -244,7 +250,11 @@ func _nominate(target: Vector2i,cost: int) -> Dictionary:
         if path[i].y>=peak:
             peak=path[i].y
             crest_index=i
-    if crest_index<=0 or crest_index>=path.size()-1 or peak-path[-1].y<0.20 or peak-path[0].y<0.10:
+    # An existing shallow reservoir is a contact, not a free waterfall.
+    # Its live connected volume is the witness, so require positive depth
+    # instead of the ordinary 20cm descent. Never fake an outlet.
+    var drop:=0.00001 if upstream_contact else 0.20
+    if crest_index<=0 or crest_index>=path.size()-1 or peak-path[-1].y<drop or peak-path[0].y<0.10:
         return _finish("INCONCLUSIVE","NO_INTERIOR_RIDGE_DESCENT")
     var ceiling:=ceili(peak*16.0)-1
     if ceiling<=_ticks(_start) or cost!=ceili(peak*16.0):
@@ -254,7 +264,9 @@ func _nominate(target: Vector2i,cost: int) -> Dictionary:
         if path[i].y<float(ceiling)/16.0-0.0625:
             approach=path[i]
             break
-    return _finish("RIM_CANDIDATE","INTERIOR_RISE_AND_DESCENT",{"crest":path[crest_index],"approach":approach,"downstream":path[-1],"path":path,"ceiling_ticks":ceiling,"crest_upper_ticks":cost,"source_surface":path[0],"surface_min":_min,"surface_max":_max,"relocated":_descent.size()>1})
+    if upstream_contact and ceiling!=_upstream_ceiling:
+        return _finish("INCONCLUSIVE","UPSTREAM_CONTACT_AT_DIFFERENT_LEVEL")
+    return _finish("RIM_CANDIDATE","KNOWN_UPSTREAM_CONTACT" if upstream_contact else "INTERIOR_RISE_AND_DESCENT",{"upstream_contact":upstream_contact,"crest":path[crest_index],"approach":approach,"downstream":path[-1],"path":path,"ceiling_ticks":ceiling,"crest_upper_ticks":cost,"source_surface":path[0],"surface_min":_min,"surface_max":_max,"relocated":_descent.size()>1})
 
 func work(budget: int,time_us: int) -> Dictionary:
     if _phase=="DONE":
@@ -284,9 +296,23 @@ func work(budget: int,time_us: int) -> Dictionary:
         used+=1
         if int(_distance.get(id,UNREACHED))!=cost:
             continue
-        _popped+=1
         _min=Vector2i(mini(_min.x,id.x),mini(_min.y,id.y))
         _max=Vector2i(maxi(_max.x,id.x),maxi(_max.y,id.y))
+        # Minimax priority is monotone: do not let the enlarged tail expand
+        # above the next upstream account. First live contact caps this
+        # transaction; the upstream shape remains independent until filled.
+        if is_instance_valid(_upstream):
+            if cost>_upstream_ceiling+1:
+                return _finish("INCONCLUSIVE","UPSTREAM_CEILING_REACHED_WITHOUT_CONTACT")
+            if float(_heights[id])<float(_upstream_ceiling)/16.0-0.00001 and _upstream.water_covers(_revision,_generation,_point(id)):
+                if cost!=_upstream_ceiling+1:
+                    return _finish("INCONCLUSIVE","UPSTREAM_CONTACT_AT_DIFFERENT_LEVEL")
+                var contact:=_nominate(id,cost,true)
+                if contact.get("status")=="RIM_CANDIDATE" and not current():
+                    return _finish("STALE","SURVEY_CAPTURE_CHANGED")
+                contact["operations"]=used
+                return contact
+        _popped+=1
         # The ballistic scout may have lost momentum before the basin floor.
         # Continue its surface nomination via the observed connected sublevel.
         # No teleport of the physical body; this path is independently labelled.
