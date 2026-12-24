@@ -2,6 +2,7 @@ extends SceneTree
 # Stage 1 + 2: actual Scout, DOM, isolated source filling and mouth pause.
 # No downstream transfer, publication, fixed fixture or camera path.
 const BACKEND := preload("res://scripts/scout_native_backend.gd")
+const JOB := preload("res://scripts/hydraulics/hybrid_scout_job.gd")
 const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var runtime: Node
@@ -11,7 +12,9 @@ var material := 0
 var _mode := "EXPLORAR"
 var _rise_ticks := 32 # seed nomination allowance only; not volume ceiling
 var _radius := 2 # seed nomination envelope only
-var _rim_radius := 4
+var _surface_marker: MeshInstance3D
+var _surface_trail: MeshInstance3D
+var _surface_path := PackedVector3Array()
 var _hud: Label
 var _crosshair: Control
 var _player_locked := false
@@ -67,6 +70,9 @@ var _selected: Dictionary = {}
 var _mouth_count := 0
 var _stage1_pass := false
 var _stage2_pass := false
+var _surface_relocated := false
+var _surface_scenario_pass := false
+var _surface_pause_pass := false
 var _fill_exercised := false
 var _show_cubes := true
 
@@ -179,7 +185,7 @@ func _show(message: String) -> void:
         _fill_button.text="Pausar (P)" if _mode=="ENCHENDO" else "Encher (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
-    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | [ / ] raio inicial %d m (ate 15 m) | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%[_rim_radius,"sim" if _xray else "nao"]
+    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | busca ate terreno desconhecido | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%["sim" if _xray else "nao"]
 
 func _lock_player() -> void:
     if _player_locked:
@@ -270,6 +276,32 @@ func _draw_trace(points: PackedVector3Array) -> void:
     mesh.surface_end()
     _trail.mesh=mesh
 
+# Distinct from the yellow physical trajectory. This violet marker shows
+# observed topographic continuation, not a simulated/collision-checked move.
+func _draw_surface_scout(path: PackedVector3Array) -> void:
+    if path.is_empty() or path==_surface_path:
+        return
+    _surface_path=path
+    if not is_instance_valid(_surface_marker):
+        _surface_marker=MeshInstance3D.new()
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.12
+        sphere.height=0.24
+        _surface_marker.mesh=sphere
+        _surface_marker.material_override=_material_for(Color(0.95,0.3,1.0))
+        runtime.terrain.add_child(_surface_marker)
+        _surface_trail=MeshInstance3D.new()
+        _surface_trail.material_override=_surface_marker.material_override
+        runtime.terrain.add_child(_surface_trail)
+    _surface_marker.position=path[-1]+Vector3.UP*0.08
+    if path.size()>1:
+        var mesh:=ImmediateMesh.new()
+        mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+        for point in path:
+            mesh.surface_add_vertex(point+Vector3.UP*0.08)
+        mesh.surface_end()
+        _surface_trail.mesh=mesh
+
 func _cell_transform(cells: PackedInt32Array,i: int) -> Transform3D:
     var lo:=Vector3(cells[i*4],cells[i*4+1],cells[i*4+2])/16.0
     var edge:=float(cells[i*4+3])/16.0
@@ -291,7 +323,7 @@ func _draw_cells(cells: PackedInt32Array) -> bool:
     return true
 
 func _clear_visuals() -> void:
-    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark]:
+    for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail]:
         if is_instance_valid(item):
             item.queue_free()
     _marker=null
@@ -300,6 +332,9 @@ func _clear_visuals() -> void:
     _fill_visual=null
     _mouth_marks=null
     _selected_mark=null
+    _surface_marker=null
+    _surface_trail=null
+    _surface_path=PackedVector3Array()
 
 func _start_inspection() -> void:
     _launch_transform=original_camera.global_transform
@@ -323,6 +358,9 @@ func _start_inspection() -> void:
     _dom_progress=false
     _stage1_pass=false
     _stage2_pass=false
+    _surface_relocated=false
+    _surface_scenario_pass=false
+    _surface_pause_pass=false
     _fill_exercised=false
     _fill_limit=0
     _fill_command=0
@@ -400,8 +438,6 @@ func _on_input(event: InputEvent) -> void:
     if _mode!="EXPLORAR":
         return
     match event.keycode:
-        KEY_BRACKETLEFT: _rim_radius=maxi(4,_rim_radius-4)
-        KEY_BRACKETRIGHT: _rim_radius=mini(15,_rim_radius+4)
         KEY_F9:
             if not runtime.hydraulic_preview_idle() or not runtime.geometry_query.ordered_idle():
                 _show("Aguarde a liberacao do cenario anterior.")
@@ -526,7 +562,6 @@ func _on_frame() -> void:
             if nomination.get("status")!="NOMINATED":
                 _inconclusive("Busca DOM recusada: "+str(nomination.get("status")))
                 return
-            nomination.request["lab_rim_radius"]=_rim_radius
             if not runtime.hydraulic_preview_begin(nomination.request):
                 _inconclusive("Busca de soleira/DOM recusada")
                 return
@@ -556,19 +591,28 @@ func _on_frame() -> void:
                             _dom_progress=_cell_changes>=2
                             _last_total=live.total
                             print("HYD_LAB DOM_CELLS scenario=",_scenario," admitted=",_last_total," visible=",cells.size()/4," truncated=",live.truncated)
-                    _show("DOM: %s | %d celulas admitidas | %d visiveis"%[_last_phase,maxi(0,_last_total),_last_cells.size()/4])
+                    if _last_phase=="LAB_RIM_SURVEY":
+                        var survey: Dictionary=result.get("survey_progress",{})
+                        _draw_surface_scout(survey.get("descent_path",PackedVector3Array()))
+                        _show("Scout de superficie (roxo): %d m explorados | %d colunas | %d blocos SDF | camera livre"%[int(survey.get("radius",0)),int(survey.get("columns",0)),int(survey.get("tiles",0))])
+                    else:
+                        _show("DOM: %s | %d celulas admitidas | %d visiveis"%[_last_phase,maxi(0,_last_total),_last_cells.size()/4])
                 return
             _dom_progress=_cell_changes>=2
             print("HYD_LAB DOM_PROGRESS ", "PASS" if _dom_progress else "INCONCLUSIVE"," scenario=",_scenario," snapshots=",_cell_snapshots," distinct_counts=",_cell_changes)
             var source: Dictionary=result.get("source",{})
+            _draw_surface_scout(source.get("rim_survey",{}).get("descent_path",PackedVector3Array()))
             print("HYD_LAB DOM_PROFILE_DIAGNOSTIC scenario=",_scenario," status=",result.get("status")," stop_phase=",result.get("stop_phase")," growth_leaves=",source.get("growth",{}).get("leaves")," profile=",source.get("profile_diagnostic",{}))
             var profile: Dictionary=source.get("profile",{})
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
             if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
-                _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("rim_survey",{}).get("reason",source.get("rim_join_reason","sem perfil utilizavel"))))
+                _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil utilizavel"))))
                 print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{}))
                 return
             _dom_final=true
+            _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+            if _surface_relocated:
+                print("HYD_LAB SURFACE_SEED observed_only=true physical_rest_at_seed=false")
             print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/4," containment_certified=false")
             _mode="PRONTO"
             _report()
@@ -743,8 +787,13 @@ func _advance_fill(now: int) -> void:
         _inconclusive("Ledger desatualizado ou invalido",true)
         return
     if _mode=="BOCA_PAUSADA" and not _stage2_pass and _pause_tick>=0 and now-_pause_since>=300:
-        _stage2_pass=_stage1_pass and _fill_exercised and _selected.get("status")=="OBSERVED_LOCAL_RIM" and before.tick==_pause_tick and before.source_ml==_fill_limit and absf(float(before.source_height_m)-float(_selected.activation_ticks)/16.0)<0.00001
-        print("HYD_LAB MOUTH_PAUSE ", "PASS" if _stage2_pass else "INCONCLUSIVE"," scenario=",_scenario," tile=",_selected," state=",before)
+        var valid_pause: bool=_fill_exercised and _selected.get("status")=="OBSERVED_LOCAL_RIM" and before.tick==_pause_tick and before.source_ml==_fill_limit and absf(float(before.source_height_m)-float(_selected.activation_ticks)/16.0)<0.00001
+        _stage2_pass=_stage1_pass and valid_pause
+        _surface_pause_pass=_surface_scenario_pass and valid_pause
+        if _surface_relocated:
+            print("HYD_LAB SURFACE_MOUTH_PAUSE ", "PASS" if _surface_pause_pass else "INCONCLUSIVE"," scenario=",_scenario," tile=",_selected," state=",before)
+        else:
+            print("HYD_LAB MOUTH_PAUSE ", "PASS" if _stage2_pass else "INCONCLUSIVE"," scenario=",_scenario," tile=",_selected," state=",before)
         _pause_tick=-1
     if _mode!="ENCHENDO" or now<_fill_due:
         return
@@ -794,8 +843,13 @@ func _report() -> void:
     if is_instance_valid(runtime._hydraulic_link):
         return
     var no_authority: bool=_no_authority()
-    _stage1_pass=_stage1_pass or (_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority)
-    print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
+    var visual_ok: bool=_camera_moved and _motion_observed and _dynamics_observed and _rest_observed and _dom_progress and _dom_final and no_authority
+    _stage1_pass=_stage1_pass or (visual_ok and not _surface_relocated)
+    _surface_scenario_pass=_surface_scenario_pass or (visual_ok and _surface_relocated)
+    if _surface_relocated:
+        print("HYD_LAB SURFACE_SCENARIO ", "PASS" if _surface_scenario_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority," physical_rest_at_seed=false")
+    else:
+        print("HYD_LAB SCENARIO ", "PASS" if _stage1_pass else "INCONCLUSIVE"," scenario=",_scenario," camera=",_camera_moved," motion=",_motion_observed," dynamics=",_dynamics_observed," rest=",_rest_observed," live_cells=",_dom_progress," profile=",_dom_final," no_authority=",no_authority)
 
 func _session_summary() -> void:
     _end_fill()
@@ -845,7 +899,8 @@ func _focal() -> void:
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
     var fill_ok:=_fill_focal(camera_before)
     var rim_ok:=_rim_focal()
-    ok=ok and fill_ok and rim_ok
+    var chunk_ok:=_chunk_focal()
+    ok=ok and fill_ok and rim_ok and chunk_ok
     if OS.get_environment("HYD_LAB_NATIVE_LIVE_FOCAL")=="1":
         var native_ok:=_native_live_focal()
         var clip_ok:=_native_clip_focal()
@@ -895,6 +950,8 @@ class RimFocalGeo extends RefCounted:
     func _generation_matches(value: int) -> bool:
         return value==generation
     func capture_field(origin: Vector3i,size: Vector3i) -> Dictionary:
+        if origin.x< -26 or origin.z< -26 or origin.x+size.x>27 or origin.z+size.z>27:
+            return {"available":false,"revision":revision,"generation":generation}
         var bytes:=PackedByteArray()
         bytes.resize(size.x*size.y*size.z*2)
         for z in range(size.z):
@@ -902,8 +959,10 @@ class RimFocalGeo extends RefCounted:
                 var wx:=origin.x+x
                 var wz:=origin.z+z
                 var height:=0.0
-                if fixture=="BOWL":
-                    if absi(wx)>=4 or absi(wz)>=4:
+                if fixture in ["BOWL","DESCENT"]:
+                    if fixture=="DESCENT" and wx==1 and wz==0:
+                        height=-0.5
+                    elif absi(wx)>=4 or absi(wz)>=4:
                         height=3.0
                     elif wx==2 and wz==0:
                         height=1.0
@@ -913,6 +972,13 @@ class RimFocalGeo extends RefCounted:
                         height=0.0
                     else:
                         height=2.0
+                elif fixture=="WIDE":
+                    if wx==18 and wz==0:
+                        height=1.0
+                    elif wx>=19 and wx<=20 and absi(wz)<=1:
+                        height=-0.5
+                    elif absi(wx)>=18 or absi(wz)>=3:
+                        height=3.0
                 elif fixture=="SLOPE":
                     height=float(wx)*0.2
                 for y in range(size.y):
@@ -936,10 +1002,16 @@ func _rim_focal() -> bool:
     var ok: bool=good.get("status")=="RIM_CANDIDATE" and good.get("ceiling_ticks")==15 and not good.get("minimum_proven",true) and not good.get("authorized",true)
     geo.fixture="FLAT"
     var flat:=_survey_control(geo)
-    ok=ok and flat.get("status")=="INCONCLUSIVE" and flat.get("radius")==15
+    ok=ok and flat.get("status")=="UNKNOWN" and flat.get("reason")=="SURVEY_SURFACE_UNAVAILABLE" and int(flat.get("radius",0))>15
     geo.fixture="SLOPE"
     var slope:=_survey_control(geo)
-    ok=ok and slope.get("status")=="INCONCLUSIVE" and slope.get("radius")==15
+    ok=ok and slope.get("status")=="UNKNOWN" and slope.get("reason")=="SURVEY_SURFACE_UNAVAILABLE" and int(slope.get("radius",0))>15 and slope.get("descent_path",PackedVector3Array()).size()>1
+    geo.fixture="WIDE"
+    var wide:=_survey_control(geo)
+    ok=ok and wide.get("status")=="RIM_CANDIDATE" and int(wide.get("radius",0))>15 and wide.get("ceiling_ticks")==15
+    geo.fixture="DESCENT"
+    var descent:=_survey_control(geo)
+    ok=ok and descent.get("status")=="RIM_CANDIDATE" and descent.get("relocated",false) and Vector3(descent.get("source_surface",Vector3.ZERO)).y< -0.2
     geo.fixture="BOWL"
     var stale: RefCounted=RIM.new()
     ok=ok and stale.begin(geo,Vector3(0,0.05,0),7,1,4)
@@ -948,7 +1020,27 @@ func _rim_focal() -> bool:
     ok=ok and not stale.current()
     geo.generation=2
     ok=ok and stale.work(256,5000).get("status")=="STALE"
-    print("HYD LAB RIM CONTROLS PASS" if ok else "HYD LAB RIM CONTROLS FAIL: "+str({"bowl":good,"flat":flat,"slope":slope}))
+    print("HYD LAB RIM CONTROLS PASS" if ok else "HYD LAB RIM CONTROLS FAIL: "+str({"bowl":good,"flat":flat,"slope":slope,"wide":wide,"descent":descent}))
+    return ok
+
+func _chunk_focal() -> bool:
+    # Synthetic independent receipts; join can't skip a piece/step or
+    # cross a discontinuous position, and cannot promote full geometry.
+    var proof: Dictionary={"status":"VALIDATED","authorized":false,"certified":false,"full_geometry":true,"steps":2,"pieces":4,"roots":1,"physical_blocked_by_kind":Vector3i.ZERO,"physical_free_by_kind":Vector3i(0,2,2),"pieces_by_kind":Vector3i(0,2,2)}
+    var chunks: Array[Dictionary]=[
+        {"start_step":0,"end_step":2,"pieces":4,"start":Vector3.ZERO,"end":Vector3.RIGHT,"proof":proof.duplicate(true)},
+        {"start_step":2,"end_step":4,"pieces":4,"start":Vector3.RIGHT,"end":Vector3(2,0,0),"proof":proof.duplicate(true)}]
+    var joined: Dictionary=JOB.lab_join_chunks(chunks,4)
+    var ok: bool=joined.get("status")=="VALIDATED" and joined.get("steps")==4 and joined.get("pieces")==8 and not joined.get("full_geometry",true) and not joined.get("authorized",true)
+    chunks[1]["start"]=Vector3(1.01,0,0)
+    ok=ok and JOB.lab_join_chunks(chunks,4).is_empty()
+    chunks[1]["start"]=Vector3.RIGHT
+    chunks[1].proof["physical_blocked_by_kind"]=Vector3i(0,0,1)
+    ok=ok and JOB.lab_join_chunks(chunks,4).is_empty()
+    chunks[1].proof["physical_blocked_by_kind"]=Vector3i.ZERO
+    chunks[1]["start_step"]=3
+    ok=ok and JOB.lab_join_chunks(chunks,4).is_empty()
+    print("HYD LAB CHUNK CONTROLS PASS" if ok else "HYD LAB CHUNK CONTROLS FAIL")
     return ok
 
 func _native_clip_focal() -> bool:

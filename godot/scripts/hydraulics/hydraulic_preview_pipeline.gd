@@ -5,6 +5,7 @@ const OBSERVER = preload("res://scripts/hydraulics/domain_incremental_observer.g
 const CURSOR = preload("res://scripts/hydraulics/spill_proposal_cursor.gd")
 const MAX_TILES := 262144
 const RIM = preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
+const REQUEST = preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var _host: Node
 var _source: RefCounted
 var _cursor: RefCounted
@@ -116,7 +117,7 @@ func begin(host: Node, spec: Dictionary) -> bool:
         "transfer_authorized":false,"observation_only":true}
     if spec.has("lab_rim_rest"):
         _rim=RIM.new()
-        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation,clampi(int(spec.get("lab_rim_radius",4)),4,15)):
+        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation):
             _source=null
             return false
         _enter("LAB_RIM_SURVEY",120000)
@@ -166,7 +167,10 @@ func result() -> Dictionary:
         return {"status":"STALE","authorized":false,"certified":false,"transfer_authorized":false}
     if _phase == "READY" or _phase == "IDLE":
         return _receipt.duplicate(true)
-    return {"status":"PENDING","phase":_phase,"authorized":false,"certified":false}
+    var pending := {"status":"PENDING","phase":_phase,"authorized":false,"certified":false}
+    if _phase=="LAB_RIM_SURVEY" and is_instance_valid(_rim):
+        pending["survey_progress"]=_rim.progress()
+    return pending
 
 func _accept_growth(r: Dictionary) -> bool:
     return r.get("status") == "SPILL_LEVEL_READY" and r.get("revision",-1) == _revision and r.get("generation",0) == _generation and not r.get("authorized",true) and not r.get("containment_certified",true) and int(r.get("capacity_ml",0)) > 0
@@ -310,28 +314,54 @@ func work(ops: int, us: int) -> int:
                 return clampi(int(survey.get("operations",1)),1,ops)
             _receipt.source["rim_survey"]=survey
             if survey.get("status")!="RIM_CANDIDATE" or survey.get("authorized",true) or survey.get("certified",true) or survey.get("revision")!=_revision or survey.get("generation")!=_generation or not _rim.current():
-                _stop("STALE" if survey.get("status")=="STALE" else "INCONCLUSIVE")
+                _stop("STALE" if survey.get("status")=="STALE" else "RESOURCE_LIMIT" if survey.get("status")=="RESOURCE_LIMIT" else "INCONCLUSIVE")
                 return 1
             _rim_result=survey
             _ceiling=int(survey.ceiling_ticks)
+            if survey.get("relocated",false):
+                # The surface search can continue down a connected sublevel
+                # when physical inertia died early. Its new seed is NOT a
+                # second physical rest or a certified motion trajectory.
+                var nomination := REQUEST.from_rest(_host,Vector3(survey.source_surface)+Vector3.UP*0.05,32,2,_material)
+                if nomination.get("status")!="NOMINATED" or nomination.get("revision")!=_revision or nomination.get("generation")!=_generation:
+                    _receipt.source["rim_join_reason"]="LOWER_SURFACE_SEED_UNAVAILABLE"
+                    _stop("INCONCLUSIVE")
+                    return 1
+                _seed=nomination.request.seed
+                _request.seed=_seed
+                _receipt.source["seed"]=_seed
+                _receipt.source["seed_provenance"]="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
+                _receipt.source["actual_scout_rest"]=_request.lab_rim_rest
+                print("HYD_LAB SURFACE_DESCENT_NOMINATION rest=",_request.lab_rim_rest," bottom=",survey.source_surface," points=",survey.descent_path.size()," physical_route=false")
+            else:
+                _receipt.source["seed_provenance"]="ACTUAL_SCOUT_REST"
             if _ceiling<=_seed.y:
                 _receipt.source["rim_join_reason"]="RIM_BELOW_FREE_SEED"
                 _stop("INCONCLUSIVE")
                 return 1
             var root:=Vector3i((Vector3(_seed)/16.0).floor())
-            var center:=Vector3i(Vector3(_request.lab_rim_rest).floor())
-            var radius:=int(survey.radius)
             var upper:=maxi(root.y,floori(float(_ceiling-1)/16.0))
-            # Allow actual DOM expansion across the surveyed horizontal
-            # extent. Do not use its edge as an outlet. Native cap unchanged.
+            var low: Vector2i=survey.surface_min
+            var high: Vector2i=survey.surface_max
+            # Surface exploration itself is not constrained to this envelope.
+            # Size the existing 3D snapshot from the real visited sublevel;
+            # if it would exceed the native capture contract, say so explicitly.
+            var allowed_lo:=Vector3i(mini(root.x,floori(float(low.x)/2.0)-2),root.y-2,mini(root.z,floori(float(low.y)/2.0)-2))
+            var allowed_hi:=Vector3i(maxi(root.x,floori(float(high.x)/2.0)+2),upper+1,maxi(root.z,floori(float(high.y)/2.0)+2))
+            var span:=allowed_hi-allowed_lo
+            if span.x>30 or span.y>30 or span.z>30:
+                _receipt.source["rim_join_reason"]="DOM_SNAPSHOT_LIMIT_AFTER_RIM_FOUND"
+                _receipt.source["required_envelope"]={"lo":allowed_lo,"hi":allowed_hi}
+                _stop("RESOURCE_LIMIT")
+                return 1
             _request.lo=root
             _request.hi=Vector3i(root.x,upper,root.z)
-            _request.allowed_lo=Vector3i(center.x-radius,root.y-2,center.z-radius)
-            _request.allowed_hi=Vector3i(center.x+radius,upper+1,center.z+radius)
-            _request.source_lo=_request.allowed_lo
-            _request.source_hi=_request.allowed_hi
+            _request.allowed_lo=allowed_lo
+            _request.allowed_hi=allowed_hi
+            _request.source_lo=allowed_lo
+            _request.source_hi=allowed_hi
             _receipt.source["ceiling_ticks"]=_ceiling
-            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," radius=",radius)
+            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," explored_radius=",survey.radius," tiles=",survey.tiles)
             _enter("DISCOVERY_BEGIN",60000)
             return 1
         "DISCOVERY_BEGIN":

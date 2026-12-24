@@ -248,11 +248,19 @@ if ($ReuseContactEvidence) {
 }
 
 # Full profile is a new native output; historical 4096-cell contact/engine
-# receipts do not qualify the new DLL. Only same-source profile receipt may.
+# receipts do not qualify the new DLL. Authenticate the original clipped profile
+# receipt and prove Native/Core inputs unchanged before reusing.
 $dll = Join-Path $root 'godot/bin/sandbox_native.windows.template_debug.x86_64.dll'
 if ($ReuseProfileEvidence) {
     $profilePrior = (Resolve-Path -LiteralPath $ReuseProfileEvidence).Path
-    if ((Get-Content -LiteralPath (Join-Path $profilePrior 'source.txt') -First 1).Trim() -ne $head) { throw 'Profile receipt source differs' }
+    $profileSource = (Get-Content -LiteralPath (Join-Path $profilePrior 'source.txt') -First 1).Trim()
+    if ($profileSource -ne $head) {
+        if ($profileSource -ne '48db0ea7d984c84aac33a8c6e6d5ac7b4ad1e9e2') { throw 'Unknown profile receipt source' }
+        git merge-base --is-ancestor $profileSource HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Profile receipt is not ancestral' }
+        git diff --quiet $profileSource HEAD -- native tests/clean_hydraulics
+        if ($LASTEXITCODE -ne 0) { throw 'Native or Core profile inputs changed; cannot reuse DLL or Core' }
+    }
     foreach ($item in @(
         @{ Path=$godot; Receipt='engine.txt' },
         @{ Path=$dll; Receipt='dll.txt' },
@@ -276,7 +284,10 @@ if ($ReuseProfileEvidence) {
     if (Select-String -LiteralPath (Join-Path $profilePrior 'profile_view.stderr.log') -Pattern 'SCRIPT ERROR|Parse Error' -Quiet) { throw 'Profile view receipt errors' }
     $profilePrior | Set-Content "$out/reuse_profile.txt"
     Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
-    'HYD LAB PROFILE CORE NATIVE VIEW REUSED PASS' | Tee-Object -FilePath "$out/profile_reuse_verdict.txt"
+    foreach ($file in @('profile.exe','profile.exe.sha256.txt','profile.log','profile_native_verdict.txt')) {
+        Copy-Item -LiteralPath (Join-Path $profilePrior $file) -Destination (Join-Path $out $file)
+    }
+    'HYD LAB PROFILE CORE NATIVE REUSED PASS (authenticated SHA256; no build; rerun changed view)' | Tee-Object -FilePath "$out/profile_reuse_verdict.txt"
 } else {
     # The fixed-level clipped visual DOM changes Core. Reuse is only
     # allowed by exact source comparison and the new gate markers.
@@ -328,15 +339,17 @@ if ($ReuseProfileEvidence) {
     }
     Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
     'HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/profile_native_verdict.txt"
+}
+
+# GDScript survey and motion-chunk controls changed; rerun even if the DLL and Core are reused.
     $env:HYD_LAB_FOCAL = '1'
     $env:HYD_LAB_NATIVE_LIVE_FOCAL = '1'
     try {
         $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/profile_view.log" -RedirectStandardError "$out/profile_view.stderr.log" -PassThru
         if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
         Get-Content "$out/profile_view.log"
-        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB CHUNK CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
     } finally { Remove-Item Env:HYD_LAB_FOCAL,Env:HYD_LAB_NATIVE_LIVE_FOCAL -ErrorAction SilentlyContinue }
-}
 
 # Reuse the unchanged signed-slope GDScript focal from its exact base if
 # an owner receipt exists and engine hash matches. Otherwise run the focal.
@@ -374,7 +387,7 @@ try {
     $deadline = (Get-Date).AddSeconds(60)
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) {
-        Write-Host 'HYD LAB INTERACTIVE READY: explore; F9 lance da camera; WASD/EQ + mouse durante todas as fases; X raio-X; F10 cancelar/voltar. Mova a camera durante voo ou DOM; soleira automatica, [ / ] raio inicial; P encher/pausar, +/- dose de 100 L/s, C cubos. Esc para clicar nos botoes. Feche para salvar evidencias.'
+        Write-Host 'HYD LAB INTERACTIVE READY: explore; F9 lance da camera; WASD/EQ + mouse durante todas as fases; X raio-X; F10 cancelar/voltar. Mova a camera durante voo ou DOM; soleira automatica, busca por blocos ate terreno desconhecido; P encher/pausar, +/- dose de 100 L/s, C cubos. Esc para clicar nos botoes. Feche para salvar evidencias.'
         $p.WaitForExit()
         $run = $p.ExitCode
     } elseif ($p.HasExited) { $run = $p.ExitCode }
@@ -388,6 +401,10 @@ $verdict | Tee-Object -FilePath "$out/verdict.txt"
 $mouthPass = Select-String -LiteralPath $log -Pattern '^HYD_LAB MOUTH_PAUSE PASS scenario=\d+ tile=\{ "status": "OBSERVED_LOCAL_RIM"' -Quiet
 $stage2 = if (-not $ok) { "HYD LAB STAGE 2 CANDIDATE FAIL exit=$run" } elseif ($pass -and $mouthPass) { 'HYD LAB STAGE 2 NORMAL WORLD FILL AND MOUTH PAUSE REAL PASS (provisional only)' } else { 'HYD LAB STAGE 2 INCONCLUSIVE (no complete observed local rim pause; inspect runtime.log)' }
 $stage2 | Tee-Object -FilePath "$out/stage2_verdict.txt"
+$surfacePass = Select-String -LiteralPath $log -Pattern '^HYD_LAB SURFACE_SCENARIO PASS scenario=\d+ ' -Quiet
+$surfacePause = Select-String -LiteralPath $log -Pattern '^HYD_LAB SURFACE_MOUTH_PAUSE PASS scenario=\d+ ' -Quiet
+$surfaceVerdict = if ($ok -and $surfacePass -and $surfacePause) { 'HYD LAB SURFACE CONTINUATION VISUAL FILL PASS (provisional only; physical rest at source not qualified)' } else { 'HYD LAB SURFACE CONTINUATION NOT QUALIFIED' }
+$surfaceVerdict | Tee-Object -FilePath "$out/surface_verdict.txt"
 
 'DOM8C FULL ROUTE GEOMETRY INCONCLUSIVE (prior R5 closure still blocked; not requalified)' | Tee-Object -FilePath "$out/geometry_verdict.txt"
 if (-not $ok) { Get-Content $err; exit 1 }

@@ -14,19 +14,20 @@ const LAB_SEED_PROXY_RADIUS := 0.050
 # impact, viscous contact deceleration; gravity stays in the integrator.
 # These are lab parameters, not calibrated hydraulic flow coefficients.
 const LAB_IMPACT_RETENTION := 0.25
-const LAB_SUPPORT_DRAG := 2.0
+const LAB_SUPPORT_DRAG := 0.7
+const LAB_FLAT_DRAG := 2.0
 const LAB_WALL_DRAG := 3.0
 # A small speed-independent resistance models cohesive runoff qualitatively;
 # it is not a calibrated surface-tension or water viscosity model.
-const LAB_COHESIVE_RESISTANCE := 0.25
-const LAB_SUPPORT_SPEED := 2.5
+const LAB_COHESIVE_RESISTANCE := 0.0
+const LAB_SUPPORT_SPEED := 3.5
 const LAB_CONTACT_GAP := 0.075
 var lab_contact_age := 0.0
 var lab_motion_stats := {"verified_contacts":0,"verified_upward":0,"impacts":0,
     "first_impact_in_mps":0.0,"first_impact_out_mps":0.0,"first_impact_time_s":0.0,
     "peak_support_mps":0.0,"peak_horizontal_after_contact_mps":0.0,
     "path_m":0.0,"time_s":0.0,"uphill_steps":0,"uphill_limited_steps":0,
-    "uphill_rise_m":0.0,"downhill_drop_m":0.0,"uphill_energy_violations":0}
+    "uphill_rise_m":0.0,"downhill_drop_m":0.0,"uphill_energy_violations":0,"downhill_recovery_rises":0}
 var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
@@ -166,7 +167,10 @@ static func lab_contact_velocity(incoming: Vector3, normal: Vector3, impact: boo
     var v:=incoming.slide(n)
     if impact:
         v*=LAB_IMPACT_RETENTION
-    v*=exp(-maxf(drag,LAB_SUPPORT_DRAG if n.y>0.5 else LAB_WALL_DRAG)*contact_dt)
+    var contact_drag:=LAB_WALL_DRAG
+    if n.y>0.5:
+        contact_drag=LAB_FLAT_DRAG if Vector2(n.x,n.z).length()<0.02 else LAB_SUPPORT_DRAG
+    v*=exp(-maxf(drag,contact_drag)*contact_dt)
     if n.y>0.5:
         # Both dissipative terms oppose the existing tangent velocity.
         # Gravity was already applied in next_motion_velocity; its tangent
@@ -206,7 +210,15 @@ func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt
         motion_velocity=lab_contact_velocity(incoming,n,impact,dt if impact else minf(lab_contact_age,LAB_CONTACT_GAP),drag)
         if supported and n.y>0.5:
             var rise: float=segment.to.y-segment.from.y
-            if rise>0.0:
+            # Ordered collision recovery may move the centre slightly
+            # upwards while travelling down the actual support tangent.
+            # Do not repeatedly erase gravity on that downhill correction.
+            var delta: Vector3=segment.to-segment.from
+            var downhill:=Vector2(delta.x,delta.z).dot(Vector2(n.x,n.z))>0.00000001
+            var points: PackedVector3Array=segment.get("ordered_solver",{}).get("recovery_points",PackedVector3Array())
+            var correction_rise:=points[-1].y-points[0].y if points.size()>1 else 0.0
+            var downhill_recovery:=downhill and correction_rise>0.0 and rise<=correction_rise+0.000001
+            if rise>0.0 and not downhill_recovery:
                 var prior_speed: float=segment.lab_speed_before_gravity
                 var g: float=segment.lab_gravity
                 var response_speed:=motion_velocity.length()
@@ -216,8 +228,10 @@ func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt
                 lab_motion_stats.uphill_limited_steps+=int(motion_velocity.length()<response_speed-0.000001)
                 var maximum_sq:=maxf(0.0,prior_speed*prior_speed-2.0*g*rise)
                 lab_motion_stats.uphill_energy_violations+=int(motion_velocity.length_squared()>maximum_sq+0.00001)
-            else:
+            elif rise<=0.0:
                 lab_motion_stats.downhill_drop_m-=rise
+            else:
+                lab_motion_stats.downhill_recovery_rises+=1
         if first:
             lab_motion_stats.first_impact_in_mps=incoming.length()
             lab_motion_stats.first_impact_out_mps=motion_velocity.length()

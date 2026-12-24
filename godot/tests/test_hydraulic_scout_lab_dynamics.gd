@@ -24,7 +24,7 @@ func _run() -> void:
         ok=ok and v.length()<=accelerated.length()+0.00001 and absf(v.dot(slope))<0.00001
         distance+=v.length()*DT
         peak=maxf(peak,v.length())
-    ok=ok and v.x>0.8 and v.y<0.0 and peak<1.3 and distance>3.0
+    ok=ok and v.x>2.4 and v.y<0.0 and peak<=BACKEND.LAB_SUPPORT_SPEED and distance>8.0
     # Intermittent contacts: elapsed contact-to-contact simulated time
     # determines damping, no artificial drag in each free-flight sample.
     var intermittent:=Vector3.ZERO
@@ -32,7 +32,17 @@ func _run() -> void:
         intermittent+=G*DT
         if (i+1)%4==0:
             intermittent=BACKEND.lab_contact_velocity(intermittent,slope,false,4*DT,0.2)
-    ok=ok and intermittent.x>0.75 and intermittent.length()<1.3
+    ok=ok and intermittent.x>2.4 and intermittent.length()<=BACKEND.LAB_SUPPORT_SPEED
+    # Small but real downhill gravity must not be cancelled by a static
+    # resistance threshold. Keep the same no-energy-injection bound.
+    var shallow:=Vector3(0.015,1.0,0.0).normalized()
+    var slow:=Vector3.ZERO
+    for i in range(600):
+        var accelerated:=slow+G*DT
+        slow=BACKEND.lab_contact_velocity(accelerated,shallow,false,DT,0.2)
+        ok=ok and slow.length()<=accelerated.length()+0.00001
+    ok=ok and slow.x>0.05 and slow.y<0.0
+    print("HYD LAB SHALLOW DESCENT mps=",slow.length())
     print("HYD LAB DYNAMICS response old_mps=",old.length()," new_mps=",after.length()," slope_mps=",v.length()," intermittent_mps=",intermittent.length())
     # Same slope, opposite initial direction: gravity and cohesive drag
     # both brake the ascent, then gravity reverses the candidate downhill.
@@ -52,7 +62,7 @@ func _run() -> void:
             ok=ok and uphill.length()<=prior_speed+0.00001
         reversed=reversed or uphill.dot(tangent)>0.0
     var ballistic_height:=4.0/(2.0*9.81)
-    ok=ok and reversed and peak_climb>0.03 and peak_climb<ballistic_height and uphill.dot(tangent)>0.8
+    ok=ok and reversed and peak_climb>0.03 and peak_climb<ballistic_height and uphill.dot(tangent)>2.4
     # No launch from recovery and no downhill double-gravity.
     var probe:=Vector3(2,0,0)
     ok=ok and BACKEND.lab_uphill_velocity(probe,1.0,0.05,9.81).length()<0.14

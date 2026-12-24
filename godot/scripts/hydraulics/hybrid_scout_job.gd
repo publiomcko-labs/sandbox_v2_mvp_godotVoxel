@@ -18,6 +18,84 @@ var linear_closed := false
 # Bounded chronological contact nominations, not certified storage.
 var spill_contacts: Array[Dictionary] = []
 var spill_contacts_overflow := false
+# Only for the camera lab: retire a bounded ordered witness before its
+# ledger fills; continue the same physical body, position and velocity.
+var lab_chunk_start := 0
+var lab_chunks: Array[Dictionary]=[]
+var lab_rollover := ""
+var lab_rollover_position := Vector3.ZERO
+var lab_rollover_velocity := Vector3.ZERO
+var lab_rollover_support := Vector3.ZERO
+
+static func lab_chunk_valid(proof: Dictionary,step_count: int,pieces: int) -> bool:
+    return step_count>0 and pieces>0 and proof.get("status")=="VALIDATED" and not proof.get("authorized",true) and not proof.get("certified",true) and int(proof.get("steps",-1))==step_count and int(proof.get("pieces",-1))==pieces and Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z==0 and Vector3i(proof.get("physical_free_by_kind",Vector3i(-1,-1,-1))).z==step_count and Vector3i(proof.get("pieces_by_kind",Vector3i(-1,-1,-1))).z==step_count
+
+static func lab_join_chunks(chunks: Array[Dictionary],total_steps: int) -> Dictionary:
+    var steps_seen:=0
+    var pieces:=0
+    var blocked:=Vector3i.ZERO
+    var free:=Vector3i.ZERO
+    var kinds:=Vector3i.ZERO
+    var roots:=0
+    var end:=Vector3.ZERO
+    for chunk in chunks:
+        var proof: Dictionary=chunk.proof
+        var count:=int(chunk.end_step)-int(chunk.start_step)
+        var part_count:=int(chunk.pieces)
+        if int(chunk.start_step)!=steps_seen or not lab_chunk_valid(proof,count,part_count) or (steps_seen>0 and end!=Vector3(chunk.start)):
+            return {}
+        steps_seen+=count
+        pieces+=part_count
+        blocked+=Vector3i(proof.get("physical_blocked_by_kind",Vector3i.ZERO))
+        free+=Vector3i(proof.get("physical_free_by_kind",Vector3i.ZERO))
+        kinds+=Vector3i(proof.get("pieces_by_kind",Vector3i.ZERO))
+        roots+=int(proof.get("roots",0))
+        end=chunk.end
+    if steps_seen!=total_steps or total_steps<=0:
+        return {}
+    # Individual chunk receipts are verified and retired. This is merely
+    # their ordered provisional join, never a new full geometry certificate.
+    return {"status":"VALIDATED","authorized":false,"certified":false,"full_geometry":false,"chunked_observation":true,"chunks":chunks.size(),"steps":total_steps,"pieces":pieces,"roots":roots,"physical_blocked_by_kind":blocked,"physical_free_by_kind":free,"pieces_by_kind":kinds}
+
+func _lab_record_chunk(proof: Dictionary) -> bool:
+    var count:=steps-lab_chunk_start
+    var pieces:=int(swept_guard.ordered_pairs.size()/2)
+    if not lab_chunk_valid(proof,count,pieces) or trace.size()!=steps+1 or int(swept_guard.stats.get("raw_preclear",-1))!=count or int(swept_guard.stats.get("raw_postclear",-1))!=count:
+        return false
+    lab_chunks.append({"start_step":lab_chunk_start,"end_step":steps,"pieces":pieces,"start":trace[lab_chunk_start],"end":trace[steps],"proof":proof.duplicate(true),"motion_stats":swept_guard.stats.duplicate(true)})
+    return true
+
+func _lab_rollover_work() -> bool:
+    if lab_rollover=="VERIFY":
+        var proof: Dictionary=runtime.geometry_query.ordered_take(swept_guard.proof_owner)
+        if proof.get("status")=="PENDING":
+            return true
+        if not _lab_record_chunk(proof):
+            finish("INCONCLUSIVE",{"failure":{"stage":"LAB_CHUNK_REJECTED","proof":proof}})
+            return true
+        print("HYD_LAB SCOUT_CHUNK PASS chunk=",lab_chunks.size()," steps=",steps," pieces=",swept_guard.ordered_pairs.size()/2," endpoint=",trace[-1])
+        swept_guard.release()
+        swept_guard=null
+        lab_rollover="DRAIN"
+        return true
+    if lab_rollover=="DRAIN":
+        if not runtime.geometry_query.ordered_idle():
+            return true
+        var diag: Dictionary=runtime.terrain.geo7_collider_diagnostics()
+        if diag.get("records",-1)!=0 or diag.get("retained_bytes",-1)!=0:
+            return true
+        if body.global_position!=lab_rollover_position or body.motion_velocity!=lab_rollover_velocity:
+            finish("INCONCLUSIVE",{"failure":{"stage":"LAB_CHUNK_DISCONTINUITY"}})
+            return true
+        swept_guard=SWEPT_GUARD.new()
+        if not swept_guard.begin(runtime,request.revision,request.generation):
+            finish("UNKNOWN",{"failure":{"stage":"LAB_CHUNK_REACQUIRE"}})
+            return true
+        swept_guard.last_actual_support=lab_rollover_support
+        lab_chunk_start=steps
+        lab_rollover=""
+        return true
+    return false
 
 func _unpublished_motion() -> bool:
     return request.get("unpublished_spill",false) or request.get("unpublished_seed",false)
@@ -53,13 +131,15 @@ func finish(status: String, extra: Dictionary = {}) -> void:
     var failure: Dictionary = extra.get("failure",{})
     var guarded_prefix: bool = steps>0 and ((status == "INCONCLUSIVE" and failure.get("stage")=="RAW_PHYSICAL_REPLAN_EXHAUSTED") or (status == "RESOURCE_LIMIT" and failure.get("stage")=="ORDERED_LEDGER_LIMIT" and failure.get("details",{}).get("before_motion",false)))
     if (status == "SPILL_REST_CANDIDATE" or guarded_prefix) and swept_guard != null and swept_guard.proof_owner != 0 and not extra.has("route_certificate"):
-        if runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps,swept_guard.ordered_pairs.size()/2):
+        if runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps-lab_chunk_start,swept_guard.ordered_pairs.size()/2):
             awaiting_proof = true
             proof_terminal_status = status
             proof_extra = extra.duplicate(true)
             return
         status = "UNKNOWN"
     result = extra.duplicate(true)
+    if not lab_chunks.is_empty():
+        result["lab_chunks"]=lab_chunks.duplicate(true)
     result["trace"] = trace
     result["accepted_trace"] = accepted_trace
     if is_instance_valid(body) and body.lab_seed_proxy:
@@ -71,6 +151,9 @@ func finish(status: String, extra: Dictionary = {}) -> void:
         result["spill_contacts_overflow"] = spill_contacts_overflow
     if swept_guard != null:
         result["collider_swept"] = swept_guard.stats.duplicate(true)
+        if not lab_chunks.is_empty():
+            result["collider_swept"]["chunk_start_step"]=lab_chunk_start
+            result["collider_swept"]["verified_chunks"]=lab_chunks.size()
         if body != null and body.ordered_motion:
             result["ordered_pairs"] = swept_guard.ordered_pairs
             result["ordered_meta"] = swept_guard.ordered_meta
@@ -103,6 +186,8 @@ func _physics_process(_delta: float) -> void:
     if request.get("spill_observation",false) and Time.get_ticks_msec() > int(request.deadline):
         finish("TIMEOUT")
         return
+    if _lab_rollover_work():
+        return
     if awaiting_proof:
         var proof: Dictionary = runtime.geometry_query.ordered_take(swept_guard.proof_owner)
         if proof.get("status") != "PENDING":
@@ -110,6 +195,13 @@ func _physics_process(_delta: float) -> void:
                 proof["prefix_geometry"] = proof.get("full_geometry",false)
                 proof["prefix_only"] = true
                 proof["full_geometry"] = false
+            if not lab_chunks.is_empty() and proof_terminal_status=="SPILL_REST_CANDIDATE":
+                if _lab_record_chunk(proof):
+                    proof=lab_join_chunks(lab_chunks,steps)
+                else:
+                    proof={}
+                if proof.is_empty():
+                    proof={"status":"INCONCLUSIVE","authorized":false,"certified":false,"full_geometry":false}
             proof_extra["route_certificate"] = proof
             awaiting_proof = false
             finish(proof_terminal_status if proof.get("status") == "VALIDATED" else str(proof.get("status","UNKNOWN")),proof_extra)
@@ -134,7 +226,18 @@ func _physics_process(_delta: float) -> void:
             runtime.geo7_cancel_dom_request()
             finish("TIMEOUT")
         return
-    for i in range(1 if request.get("unpublished_seed",false) else 4):
+    for i in range(3 if request.get("unpublished_seed",false) else 4):
+        # Worst-case one ordered motion needs six pieces. Seal before that
+        # boundary, including if a preceding step ended just below the cap.
+        if request.get("unpublished_seed",false) and swept_guard!=null and steps>lab_chunk_start and swept_guard.ordered_pairs.size()/2>=SWEPT_GUARD.MAX_ORDERED_PIECES-6:
+            lab_rollover_position=body.global_position
+            lab_rollover_velocity=body.motion_velocity
+            lab_rollover_support=swept_guard.last_actual_support
+            if not runtime.geometry_query.ordered_seal(swept_guard.proof_owner,steps-lab_chunk_start,swept_guard.ordered_pairs.size()/2):
+                finish("UNKNOWN",{"failure":{"stage":"LAB_CHUNK_SEAL"}})
+                return
+            lab_rollover="VERIFY"
+            return
         var proof_active: bool = swept_guard != null and swept_guard.proof_owner != 0
         if not runtime.hybrid_physics_can_step(4096 if proof_active else 1):
             return
@@ -159,7 +262,7 @@ func _physics_process(_delta: float) -> void:
         var swept_clear := true
         var recovery_contact := {}
         if swept_guard != null:
-            var observed: Dictionary = swept_guard.complete(segment,prepared,steps+1)
+            var observed: Dictionary = swept_guard.complete(segment,prepared,steps-lab_chunk_start+1)
             if observed.status != "CURRENT":
                 runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native if proof_active else 1)
                 finish(observed.status,{"failure":observed.get("failure",{"stage":"COMPLETE","step":steps+1})})
