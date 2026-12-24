@@ -27,6 +27,8 @@ var rpl_diagnostic_layer: Node3D
 var g20_halo: Node3D
 var last_rpl2_step: Dictionary = {}
 var scout_ribbon: Node3D
+var _live_log_path:String=OS.get_environment("SCOUT_LIVE_LOG")
+var _live_log_next:int=0
 var _rf_c123_enabled:bool=not OS.get_environment("RF_C123_TRACE_PATH").is_empty()
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
@@ -212,6 +214,30 @@ func _set_status(message: String) -> void:
         status.text = message
     print(message)
 
+func _scout_live_log() -> void:
+    # Read-only telemetry for the visual session: one compact JSON line every 5 s (SCOUT_LIVE_LOG=<file>).
+    if _live_log_path=="" or Time.get_ticks_msec()<_live_log_next:
+        return
+    _live_log_next=Time.get_ticks_msec()+5000
+    var sn:Dictionary=session.scout_snapshot(world)
+    var ls:Array=[]
+    for l:Dictionary in sn.get("links",[]):
+        ls.append([l.get("mouth",""),l.get("receiver",""),int(l.get("state",-1)),snappedf(float(l.get("rate_lps",0)),0.1),
+            int(l.get("in_transit",0)),snappedf(float(l.get("h_m",0)),0.001),snappedf(float(l.get("sill_y",0)),0.001),
+            snappedf(float(l.get("src_y",0)),0.001),snappedf(float(l.get("recv_y",0)),0.001)])
+    var bs:Array=[]
+    for b:Dictionary in sn.get("basins",[]):
+        bs.append([b.get("id",""),int(b.get("litres",0)),int(b.get("excess",0)),snappedf(float(b.get("surface_y",0)),0.001)])
+    var f:=FileAccess.open(_live_log_path,FileAccess.READ_WRITE if FileAccess.file_exists(_live_log_path) else FileAccess.WRITE)
+    if f==null:
+        return
+    f.seek_end()
+    f.store_line(JSON.stringify({"sim_s":snappedf(float(sn.get("sim_s",0)),0.01),"ok":sn.get("ok",false),"err":sn.get("error",""),
+        "exact":sn.get("ledger_exact",true),"sub":sn.get("sub",{}),"pit_runs":sn.get("pit_runs",0),"merges":sn.get("merges",0),
+        "player":[snappedf(player.global_position.x,0.1),snappedf(player.global_position.y,0.1),snappedf(player.global_position.z,0.1)],
+        "basins":bs,"links":ls,"pits":(sn.get("pits",[]) as Array).slice(-6)}))
+    f.close()
+
 func _process(_delta: float) -> void:
     if not running or closing:
         return
@@ -232,6 +258,7 @@ func _process(_delta: float) -> void:
         var rf_visual_us:int=0
         if scout_ribbon!=null:
             scout_ribbon.tick(float(elapsed)/1000000.0)
+            _scout_live_log()
         if int(last_rpl2_step.get("ticks",0))>0:
             g20_halo.update_demands(last_rpl2_step)
             var rf_start:int=Time.get_ticks_usec() if _rf_c123_enabled else 0
