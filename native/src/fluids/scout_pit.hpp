@@ -211,39 +211,51 @@ inline PitExtension certify_basin(const TerrainView& t, const std::vector<Vec3>&
     };
     struct Cell { std::int64_t x, y, z; };
     static const int D[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-    // Phase A: body at or below the reference level.
+    // Phase A: for each seed, the water body at or below that seed's own level (its y, one cell above the
+    // landing) and its lowest cell. Several seeds describe pits that are one basin (communicating vessels).
     std::unordered_set<std::uint64_t> seen;
-    std::vector<Cell> stack;
-    for (const Vec3& s : seeds) {
-        const std::int64_t x = static_cast<std::int64_t>(std::floor(s.x / c));
-        const std::int64_t z = static_cast<std::int64_t>(std::floor(s.z / c));
-        if (free_at(x, -1, z) && seen.insert(pack(x, -1, z)).second) stack.push_back({x, -1, z});
-    }
-    if (unknown) { out.reason = "unknown_sdf_in_seed"; return out; }
-    if (stack.empty()) { out.reason = "no_free_seed"; return out; }
-    Cell low = stack.front();
-    while (!stack.empty()) {
-        const Cell a = stack.back();
-        stack.pop_back();
-        if (a.y < low.y) low = a;
-        if (seen.size() > p.max_cells) { out.reason = "cell_budget_body"; return out; }
-        for (const auto& d : D) {
-            const std::int64_t x = a.x + d[0], y = a.y + d[1], z = a.z + d[2];
-            if (y > -1 || seen.count(pack(x, y, z))) continue;
-            if (!free_at(x, y, z)) {
-                if (unknown) { out.reason = "unknown_sdf_in_body"; return out; }
-                continue;
-            }
-            seen.insert(pack(x, y, z));
-            stack.push_back({x, y, z});
+    std::vector<Cell> lows;
+    for (const Vec3& sd : seeds) {
+        const std::int64_t cap = static_cast<std::int64_t>(std::floor((sd.y - ref_y) / c));
+        const std::int64_t x = static_cast<std::int64_t>(std::floor(sd.x / c));
+        const std::int64_t z = static_cast<std::int64_t>(std::floor(sd.z / c));
+        if (seen.count(pack(x, cap, z))) continue;
+        if (!free_at(x, cap, z)) {
+            if (unknown) { out.reason = "unknown_sdf_in_seed"; return out; }
+            continue;
         }
+        std::vector<Cell> stack;
+        seen.insert(pack(x, cap, z));
+        stack.push_back({x, cap, z});
+        Cell low = stack.front();
+        while (!stack.empty()) {
+            const Cell a2 = stack.back();
+            stack.pop_back();
+            if (a2.y < low.y) low = a2;
+            if (seen.size() > p.max_cells) { out.reason = "cell_budget_body"; return out; }
+            for (const auto& d : D) {
+                const std::int64_t nx = a2.x + d[0], ny = a2.y + d[1], nz = a2.z + d[2];
+                if (ny > cap || seen.count(pack(nx, ny, nz))) continue;
+                if (!free_at(nx, ny, nz)) {
+                    if (unknown) { out.reason = "unknown_sdf_in_body"; return out; }
+                    continue;
+                }
+                seen.insert(pack(nx, ny, nz));
+                stack.push_back({nx, ny, nz});
+            }
+        }
+        lows.push_back(low);
     }
+    if (lows.empty()) { out.reason = "no_free_seed"; return out; }
+    Cell low = lows.front();
+    for (const Cell& l : lows)
+        if (l.y < low.y) low = l;
     // Phase B: lowest-first flood from the lowest cell.
     seen.clear();
     struct Item { std::int64_t y, x, z; bool operator>(const Item& o) const { return y > o.y; } };
     std::priority_queue<Item, std::vector<Item>, std::greater<Item>> heap;
-    seen.insert(pack(low.x, low.y, low.z));
-    heap.push({low.y, low.x, low.z});
+    for (const Cell& l : lows)
+        if (seen.insert(pack(l.x, l.y, l.z)).second) heap.push({l.y, l.x, l.z});
     out.layer_min = low.y;
     out.floor_y = ref_y + static_cast<double>(low.y) * c;
     const double cell_l = c * c * c * 1000.0;

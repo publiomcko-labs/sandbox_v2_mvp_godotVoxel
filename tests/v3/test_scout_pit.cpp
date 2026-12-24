@@ -65,7 +65,7 @@ int main() {
     {
         // Full curve from the pit floor: floor y=0, rim 2.0 (spill), 4x4 m => 32000 L at the rim; the seed sits at 1.0.
         TerrainView t{[](Vec3 p) { return world(p, true, false); }, [](Vec3) { return std::uint64_t{0}; }};
-        const PitExtension e = certify_basin(t, {{2.0, 1.0, 2.0}}, 1.0);
+        const PitExtension e = certify_basin(t, {{2.0, 0.75, 2.0}}, 1.0);
         CHECK(e.state == PitExtension::State::Spill);
         CHECK(std::abs(e.floor_y - 0.0) < 1e-9);
         CHECK(std::abs(e.spill_y - 2.0) < 1e-9);
@@ -85,11 +85,36 @@ int main() {
             if (shaft) return p.y > -30.0 ? 1.0 : -1.0;
             return p.y > 2.0 ? 1.0 : -1.0;
         }, [](Vec3) { return std::uint64_t{0}; }};
-        const PitExtension e = certify_basin(t, {{1.0, 0.5, 1.0}}, 0.0);
+        const PitExtension e = certify_basin(t, {{1.0, -0.25, 1.0}}, 0.0);
         CHECK(std::abs(e.floor_y - (-30.0)) < 1e-9);
         CHECK(e.knots.size() > 10);
         std::cout << "deep shaft: floor=" << e.floor_y << " state=" << static_cast<int>(e.state) << " V_top=" << e.knots.back().extra_litres
                   << " level_top=" << e.knots.back().level_y << "\n";
+    }
+    {
+        // Two pits A (floor 0) and B (floor -1) sharing a saddle at 1.5; B's east rim at 2.5 spills.
+        const auto sdf = [](Vec3 p) -> std::optional<double> {
+            const bool zin = p.z > 0 && p.z < 4;
+            double floor_y = 3.0;
+            if (p.x > 0 && p.x < 4 && zin) floor_y = 0.0;
+            else if (p.x >= 4 && p.x <= 4.5 && zin) floor_y = 1.5;
+            else if (p.x > 4.5 && p.x < 8.5 && zin) floor_y = -1.0;
+            else if (p.x >= 8.5 && p.x <= 9.0 && zin) floor_y = 2.5;
+            else if (p.x > 9.0 && p.x < 14 && zin) floor_y = 0.0;
+            return p.y > floor_y ? 1.0 : -1.0;
+        };
+        TerrainView t{sdf, [](Vec3) { return std::uint64_t{0}; }};
+        const PitExtension a = certify_basin(t, {{2.0, 0.25, 2.0}}, 0.5);
+        const PitExtension b = certify_basin(t, {{6.5, -0.75, 2.0}}, -0.5);
+        CHECK(a.state == PitExtension::State::Spill && std::abs(a.spill_y - 1.5) < 1e-9);  // A alone spills into B
+        CHECK(b.state == PitExtension::State::Spill && std::abs(b.spill_y - 1.5) < 1e-9);  // B alone spills into A
+        const PitExtension m = certify_basin(t, {{2.0, 0.25, 2.0}, {6.5, -0.75, 2.0}}, -0.5);
+        CHECK(m.state == PitExtension::State::Spill);
+        CHECK(std::abs(m.floor_y - (-1.0)) < 1e-9);
+        CHECK(std::abs(m.spill_y - 2.5) < 1e-9);
+        CHECK(std::abs(m.knots.back().extra_litres - 98000.0) < 100.0);
+        std::cout << "merge: A spill=" << a.spill_y << " B spill=" << b.spill_y << " merged spill=" << m.spill_y
+                  << " V=" << m.knots.back().extra_litres << "\n";
     }
     if (failures == 0) std::cout << "SCOUT_PIT_CORE_PASS\n";
     return failures == 0 ? 0 : 1;

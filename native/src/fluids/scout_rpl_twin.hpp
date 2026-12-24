@@ -106,6 +106,9 @@ struct Twin {
     std::size_t pit_runs = 0;
     std::map<std::string, Vec3> scout_points;  // scout-discovered pit basins (graph-only): id -> landing point
     std::vector<std::pair<Vec3, Litres>> scout_saved;  // carried across a rebuild
+    bool force_rebuild = false;                        // communicating scout pits must be certified as one
+    std::vector<std::vector<Vec3>> merge_groups;       // landing points of pits that proved to be one basin
+    std::size_t merges = 0;
     std::size_t scout_seq = 0;
     std::vector<std::string> pit_log;  // last certifications (diagnostics)
     double pit_ms = 0;
@@ -124,9 +127,19 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     pp.cell_m = 0.5;
     pp.max_cells = 40000;
     pp.max_rise_m = 60.0;
-    const double ref_y = pit.y + pp.cell_m;
+    std::vector<Vec3> landings{pit};
+    for (const auto& g : tw.merge_groups) {  // pits that proved to be one basin are certified together
+        bool hit = false;
+        for (const Vec3& q : g)
+            if (std::abs(q.x - pit.x) < 1.0 && std::abs(q.z - pit.z) < 1.0 && std::abs(q.y - pit.y) < 1.0) hit = true;
+        if (hit) landings = g;
+    }
+    double ref_y = 1e30;
+    std::vector<Vec3> seeds;
+    for (const Vec3& q : landings) ref_y = std::min(ref_y, q.y + pp.cell_m);
+    for (const Vec3& q : landings) seeds.push_back({q.x, q.y + 0.25, q.z});
     const auto t0 = std::chrono::steady_clock::now();
-    const PitExtension ext = certify_basin(tw.terrain->view(), {{pit.x, ref_y - 0.25, pit.z}}, ref_y, pp);
+    const PitExtension ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
     tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     ++tw.pit_runs;
     if (ext.knots.size() < 2 || ext.layer_cells.empty()) return std::nullopt;
@@ -303,6 +316,44 @@ inline std::optional<VisualOverride> visual_override(const Twin& tw, const std::
     return o;
 }
 
+// Scout pits whose spills end in each other's water level are communicating vessels: one basin that was
+// certified as several. Union them (surface of the receiver at the source level while the source is above
+// its own sill) and ask for a rebuild that certifies each group together.
+inline void detect_merges(Twin& tw) {
+    if (!tw.graph || tw.scout_points.size() < 2 || tw.force_rebuild) return;
+    std::map<std::string, std::string> parent;
+    const std::function<std::string(const std::string&)> find = [&](const std::string& x) {
+        auto it = parent.find(x);
+        if (it == parent.end() || it->second == x) return x;
+        return it->second = find(it->second);
+    };
+    bool any = false;
+    for (const auto& [lid, l] : tw.graph->links()) {
+        if (l.sink || l.state != LinkState::Active) continue;
+        const auto m = tw.graph->mouths().find(l.mouth);
+        if (m == tw.graph->mouths().end()) continue;
+        const std::string& src = m->second.basin;
+        if (!tw.scout_points.count(src) || !tw.scout_points.count(l.receiver) || src == l.receiver) continue;
+        const Basin& a = tw.graph->basin(src);
+        const Basin& r = tw.graph->basin(l.receiver);
+        if (a.surface_y() > l.diag_sill_y + 0.05 && r.surface_y() >= a.surface_y() - 0.1) {
+            parent.emplace(src, src);
+            parent.emplace(l.receiver, l.receiver);
+            parent[find(src)] = find(l.receiver);
+            any = true;
+        }
+    }
+    if (!any) return;
+    std::map<std::string, std::vector<Vec3>> groups;
+    for (const auto& [id, par] : parent) groups[find(id)].push_back(tw.scout_points.at(id));
+    for (auto& [root, pts] : groups) {
+        if (pts.size() < 2) continue;
+        tw.merge_groups.push_back(pts);
+        tw.force_rebuild = true;
+        ++tw.merges;
+    }
+}
+
 inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                             sandbox::fluids::SdfAuthority& authority, std::uint64_t revision) {
     TwinReport rep;
@@ -321,6 +372,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
         else if (sim_s < tw.last_sim_s) why = "time_back";
         else if (sim_s - tw.last_sim_s > 30.0) why = "time_gap";
         else if (tw.signature != sig) why = "topology";
+        else if (tw.force_rebuild) why = "merge";
         const bool stale = !why.empty();
         rep.rebuild_reason = why;
         rep.openings_total = core.openings().size();
@@ -335,6 +387,7 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
                     for (const auto& pk : l.queue) tw.carry_inflight[l.receiver] += pk.litres;
                 }
             }
+            tw.force_rebuild = false;
             tw.scout_saved.clear();
             if (tw.graph) {  // scout-discovered pits are graph-only: carry their water to the rebuilt graph
                 for (const auto& [sid, pt] : tw.scout_points) {
@@ -410,17 +463,29 @@ inline TwinReport twin_step(Twin& tw, const sandbox::rpl::ReservoirSystem& sim,
             if (tw.pits_enabled) factory = [&tw](Vec3 pit) { return make_scout_basin(tw, pit); };
             tw.graph = std::make_unique<Graph>(tw.terrain->view(), gp, factory);
             const BridgeReport br = load_rpl(*tw.graph, basins, openings, true);
-            for (const auto& [pt, n] : tw.scout_saved) {  // restore carried scout pits with their water
-                auto c = make_scout_basin(tw, pt);
-                if (!c) {
-                    rep.lost_litres += static_cast<double>(n);
-                    continue;
+            {
+                std::vector<std::pair<std::string, std::function<bool(Vec3)>>> made;
+                for (const auto& [pt, n] : tw.scout_saved) {  // restore carried scout pits with their water
+                    bool merged = false;
+                    for (const auto& [mid, test] : made)
+                        if (test(pt)) {
+                            if (n > 0) tw.graph->inject(mid, n);
+                            merged = true;
+                            break;
+                        }
+                    if (merged) continue;
+                    auto c = make_scout_basin(tw, pt);
+                    if (!c) {
+                        rep.lost_litres += static_cast<double>(n);
+                        continue;
+                    }
+                    const std::string sid = c->basin.id;
+                    made.emplace_back(sid, c->contains);
+                    tw.graph->add_basin(std::move(c->basin));
+                    if (c->contains) tw.graph->set_basin_test(sid, std::move(c->contains));
+                    for (Mouth& m : c->mouths) tw.graph->add_mouth(std::move(m));
+                    if (n > 0) tw.graph->inject(sid, n);
                 }
-                const std::string sid = c->basin.id;
-                tw.graph->add_basin(std::move(c->basin));
-                if (c->contains) tw.graph->set_basin_test(sid, std::move(c->contains));
-                for (Mouth& m : c->mouths) tw.graph->add_mouth(std::move(m));
-                if (n > 0) tw.graph->inject(sid, n);
             }
             tw.scout_saved.clear();
             rep.mouths_loaded = br.mouths;
@@ -669,6 +734,7 @@ inline ExtrapReport twin_extrapolate(Twin& tw, sandbox::fluids::SdfAuthority& au
                 }
             }
             tw.graph->step(dt);
+            detect_merges(tw);
             t += dt;
         }
         rep.ok = true;

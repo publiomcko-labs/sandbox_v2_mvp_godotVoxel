@@ -1416,6 +1416,7 @@ Dictionary V3WorldSession::scout_snapshot(WorldBootstrap *world){
         for(const auto& line:tw.pit_log) pl.push_back(String::utf8(line.c_str()));
         d["pits"]=pl;
         d["pit_runs"]=static_cast<int64_t>(tw.pit_runs);
+        d["merges"]=static_cast<int64_t>(tw.merges);
         d["pit_ms"]=tw.pit_ms;
     }
     {

@@ -82,7 +82,7 @@ func _snapshot_line() -> String:
         bs.append([b.get("id",""),int(b.get("litres",0)),int(b.get("excess",0)),snappedf(float(b.get("surface_y",0)),0.0001)])
     return JSON.stringify({"ok":sn.get("ok",false),"error":sn.get("error",""),"flag":sn.get("substitute_flag",false),
         "shadow_only":sn.get("shadow_only",true),"exact":sn.get("ledger_exact",true),"sim_s":snappedf(float(sn.get("sim_s",0)),0.001),
-        "sub":sn.get("sub",{}),"pits":sn.get("pits",[]),"pit_runs":sn.get("pit_runs",0),"pit_ms":snappedf(float(sn.get("pit_ms",0)),0.1),"basins":bs,"links":ls})
+        "sub":sn.get("sub",{}),"pits":sn.get("pits",[]),"pit_runs":sn.get("pit_runs",0),"merges":sn.get("merges",0),"pit_ms":snappedf(float(sn.get("pit_ms",0)),0.1),"basins":bs,"links":ls})
 
 func _twin_line() -> String:
     var tw:Dictionary=runtime.session.scout_twin_step(runtime.world)
