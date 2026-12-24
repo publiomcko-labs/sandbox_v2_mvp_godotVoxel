@@ -308,7 +308,7 @@ func _cell_transform(cells: PackedInt32Array,i: int) -> Transform3D:
     return Transform3D(Basis.from_scale(Vector3.ONE*edge),lo)
 
 func _draw_cells(cells: PackedInt32Array) -> bool:
-    if not is_instance_valid(_cubes) or cells.is_empty() or cells.size()%4!=0 or cells.size()>65536*4:
+    if not is_instance_valid(_cubes) or cells.is_empty() or cells.size()%4!=0 or cells.size()>262144*4:
         return false
     var mm:=MultiMesh.new()
     mm.transform_format=MultiMesh.TRANSFORM_3D
@@ -541,6 +541,7 @@ func _on_frame() -> void:
             print("HYD_LAB SCOUT_MOTION_STATS scenario=",_scenario," ",result.get("collider_swept",{}))
             print("HYD_LAB SCOUT_RESULT scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," proof=",proof," failure=",result.get("failure",{}))
             if result.get("status")!="SPILL_REST_CANDIDATE" or not segment.get("rest",false) or not segment.get("terrain_hit",false) or proof.get("status")!="VALIDATED" or Vector3i(proof.get("physical_blocked_by_kind",Vector3i(-1,-1,-1))).z!=0 or result.get("authorized",true) or result.get("certified",true):
+                print("HYD_LAB SCOUT_FAILURE scenario=",_scenario," status=",result.get("status")," steps=",result.get("steps")," chunks=",result.get("lab_chunks",[]).size()," failure=",result.get("failure",{})," proof_status=",proof.get("status")," blocked=",proof.get("physical_blocked_by_kind")," last=",points[-1] if not points.is_empty() else Vector3.ZERO)
                 _inconclusive("Scout: "+str(result.get("status","UNKNOWN"))+" / "+str(result.get("failure",{}).get("stage","sem repouso observado")))
                 return
             if not _dynamics_observed:
@@ -575,7 +576,7 @@ func _on_frame() -> void:
                 if result.get("phase")!=_last_phase:
                     _last_phase=result.get("phase","")
                     print("HYD_LAB DOM_PHASE scenario=",_scenario," phase=",_last_phase)
-                if now-_last_draw>=30:
+                if now-_last_draw>=(100 if _last_total>10000 else 30):
                     _last_draw=now
                     var live: Dictionary=runtime._hydraulic_preview.lab_discovery_cells()
                     if live.get("status")=="OBSERVED_CELLS" and not live.get("authorized",true) and not live.get("certified",true) and live.get("revision")==_launch_revision and live.get("generation")==_launch_generation:
@@ -606,8 +607,8 @@ func _on_frame() -> void:
             var profile: Dictionary=source.get("profile",{})
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
             if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
-                _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil utilizavel"))))
-                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{}))
+                _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("discovery_failure",{}).get("resource_reason",source.get("level_failure",{}).get("resource_reason",source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil utilizavel"))))))
+                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{})," level=",source.get("level_failure",{}))
                 return
             _dom_final=true
             _surface_relocated=source.get("seed_provenance")=="OBSERVED_SUBLEVEL_DESCENT_FROM_ACTUAL_REST"
@@ -897,6 +898,8 @@ func _focal() -> void:
     var surface: ArrayMesh=visual._plane(large,33.0/16.0)
     ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
+    var large_view_ok:=_large_view_focal(camera_before)
+    ok=ok and large_view_ok
     var fill_ok:=_fill_focal(camera_before)
     var rim_ok:=_rim_focal()
     var chunk_ok:=_chunk_focal()
@@ -904,7 +907,8 @@ func _focal() -> void:
     if OS.get_environment("HYD_LAB_NATIVE_LIVE_FOCAL")=="1":
         var native_ok:=_native_live_focal()
         var clip_ok:=_native_clip_focal()
-        ok=ok and native_ok and clip_ok
+        var large_ok:=_native_large_focal()
+        ok=ok and native_ok and clip_ok and large_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
 
@@ -1162,4 +1166,76 @@ func _native_live_focal() -> bool:
             break
     ok=ok and drained
     print("HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256" if ok else "HYD LAB NATIVE LIVE FULL FAIL: "+str({"growth":growth,"total":previous,"changes":changes,"during_growth":above_old_during_growth,"drained":drained}))
+    return ok
+
+# Larger than the former combined record and profile budgets, through the
+# actual registered extension, not only a synthetic GDScript receipt.
+func _native_large_focal() -> bool:
+    var native: RefCounted=ClassDB.instantiate("DomainSnapshotProbe") as RefCounted
+    if not is_instance_valid(native):
+        return false
+    var bytes:=PackedByteArray()
+    for i in range(18*17):
+        bytes.append_array(PackedByteArray([216,255,216,0]))
+    var origin:=Vector3i(-9,-2,-8)
+    var size:=Vector3i(18,2,17)
+    var hi:=Vector3i(7,-2,7)
+    var start: Dictionary=native.call("begin_session",bytes,origin,size,7,Vector3i(-8,-29,-8),hi,-28,false,true,true,true)
+    var ok: bool=start.get("status")=="PENDING"
+    var growth: Dictionary={}
+    for i in range(30000):
+        growth=native.call("step_adaptive",origin,hi,7,true,256,2000)
+        if growth.get("status")!="PENDING":
+            break
+    ok=ok and growth.get("status") in ["NO_FRONTIER","SEARCH_LIMIT"] and growth.get("leaves")==69632 and growth.get("capacity_ml")==17000000 and growth.get("seen_count",0)>65536 and growth.get("seen_limit")==262144
+    var live: Dictionary=native.call("preview_discovery_cells",7,1,262144)
+    var cells: PackedInt32Array=live.get("cells",PackedInt32Array())
+    ok=ok and live.get("status")=="OBSERVED_CELLS" and not live.get("truncated",true) and cells.size()==69632*4 and _draw_cells(cells) and _cubes.multimesh.instance_count==69632
+    var level: Dictionary={}
+    for i in range(30000):
+        level=native.call("step_spill_level",bytes,origin,size,7,1,true,256)
+        if level.get("status")!="PENDING":
+            break
+    var profile: Dictionary=native.call("spill_preview_profile",7,1)
+    ok=ok and level.get("status")=="READY" and profile.get("fixed_lab",false) and profile.get("cells",PackedInt32Array())==cells and profile.get("capacity_ml")==17000000
+    var link: RefCounted=ClassDB.instantiate("HydraulicLinkPreview") as RefCounted
+    var ledger_ok: bool=is_instance_valid(link) and link.configure_source(profile,1)
+    if ledger_ok:
+        ledger_ok=link.input(1,17000000)==0 and link.step()
+        var final: Dictionary=link.state()
+        ledger_ok=ledger_ok and final.get("source_ml")==17000000 and final.get("conserved",false) and final.get("transit_ml")==0 and link.packets().is_empty()
+        link.freeze()
+    ok=ok and ledger_ok
+    native.call("cancel_session")
+    var drained:=false
+    for i in range(30000):
+        var cleanup: Dictionary=native.call("drain_session",4096,2000)
+        if cleanup.get("status")=="IDLE":
+            drained=true
+            break
+    ok=ok and drained
+    print("HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000" if ok else "HYD LAB NATIVE LARGE DOM FAIL: "+str({"growth":growth,"level":level,"profile_count":profile.get("cells",PackedInt32Array()).size()/4,"ledger":ledger_ok,"drained":drained}))
+    return ok
+
+func _large_view_focal(camera_before: Transform3D) -> bool:
+    var cells:=PackedInt32Array()
+    cells.resize(69632*4)
+    for i in range(69632):
+        cells[i*4]=i%272-144
+        cells[i*4+1]=-29
+        cells[i*4+2]=int(i/272.0)-128
+        cells[i*4+3]=1
+    var profile: Dictionary={"status":"OBSERVED_PROFILE","authorized":false,"certified":false,
+        "revision":7,"generation":1,"floor_ticks":-29,"ceiling_ticks":-28,"capacity_ml":17000000,"cells":cells}
+    var receipt: Dictionary={"status":"INCONCLUSIVE","authorized":false,"certified":false,"transfer_authorized":false,
+        "proof_retired":true,"revision":7,"generation":1,"source":{"seed":Vector3i(-8,-29,-8),"capacity_ml":17000000,"profile":profile}}
+    var visual: Node3D=load("res://scripts/hydraulics/hydraulic_preview_visual.gd").new()
+    runtime.terrain.add_child(visual)
+    var ok: bool=not visual.configure(receipt,true)
+    profile["fixed_lab"]=true
+    ok=ok and visual.configure(receipt,true) and _draw_cells(cells) and _cubes.multimesh.instance_count==69632
+    var surface: ArrayMesh=visual._plane(cells,-28.0/16.0)
+    ok=ok and surface!=null and surface.surface_get_array_len(0)==69632*6 and inspection.global_transform==camera_before
+    visual.queue_free()
+    print("HYD LAB LARGE VIEW PASS cells=69632" if ok else "HYD LAB LARGE VIEW FAIL")
     return ok

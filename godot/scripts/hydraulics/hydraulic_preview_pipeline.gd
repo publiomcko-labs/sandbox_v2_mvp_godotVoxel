@@ -127,7 +127,7 @@ func begin(host: Node, spec: Dictionary) -> bool:
 
 func _enter(phase: String, milliseconds: int) -> void:
     _phase = phase
-    _stage_deadline = mini(_deadline,Time.get_ticks_msec()+milliseconds)
+    _stage_deadline = _deadline if _request.has("lab_rim_rest") and phase in ["DISCOVERY","LEVEL","LAB_RIM_JOIN"] else mini(_deadline,Time.get_ticks_msec()+milliseconds)
 
 func _stop(status: String) -> void:
     if _request.get("procedural_source_only",false) or _request.get("procedural_mouth",false):
@@ -398,6 +398,7 @@ func work(ops: int, us: int) -> int:
                     _receipt.source["level"] = r
                     _enter("PROFILE" if OS.get_environment("HYD_HYDRAULIC_LINK_PREVIEW") == "1" else "SOURCE_BASIN_BEGIN",60000)
             elif r.get("status") != "PENDING":
+                _receipt.source["level_failure"]=r.duplicate(true)
                 _stop(str(r.get("status","UNKNOWN")))
             return mini(ops,256)
         "PROFILE":

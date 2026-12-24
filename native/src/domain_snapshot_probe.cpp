@@ -53,6 +53,13 @@ void add_telemetry(Dictionary& out, const sandbox::clean_hydraulics::Incremental
     out["root_requests"]=static_cast<int64_t>(c.root_requests);
     out["sdf_reads"]=static_cast<int64_t>(p.sdf_reads());
     out["capacity_ops"]=static_cast<int64_t>(p.capacity_ops());
+    out["seen_count"]=static_cast<int64_t>(p.seen_count());
+    out["seen_limit"]=static_cast<int64_t>(p.seen_limit());
+    out["admitted_count"]=static_cast<int64_t>(p.admitted_count());
+    out["pending_count"]=static_cast<int64_t>(p.pending_count());
+    out["resolved_count"]=static_cast<int64_t>(p.resolved_count());
+    out["outside_count"]=static_cast<int64_t>(p.outside_count());
+    if(p.resource_reason()[0])out["resource_reason"]=p.resource_reason();
 }
 }
 void DomainSnapshotProbe::cancel_session(){spill_level_.reset();draining_=bool(session_);}
@@ -165,7 +172,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
    case SpillLevelState::Pending:out["status"]="PENDING";break;
    case SpillLevelState::Ready:out["status"]="READY";out["ceiling"]=spill_level_->ceiling();out["mouths"]=int64_t(spill_level_->mouths()->size());break;
    case SpillLevelState::Stale:out["status"]="STALE";break;
-   case SpillLevelState::Inconclusive:out["status"]="INCONCLUSIVE";break;
+   case SpillLevelState::Inconclusive:out["status"]="INCONCLUSIVE";out["resource_reason"]=spill_level_->failure_reason();break;
   }
  }catch(const std::exception&){cancel_session();}
  return out;
@@ -173,7 +180,7 @@ Dictionary DomainSnapshotProbe::step_spill_level(const PackedByteArray& bytes,Ve
 Dictionary DomainSnapshotProbe::preview_discovery_cells(int64_t revision,int64_t generation,int64_t limit)const{
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="UNAVAILABLE";out["authorized"]=false;out["certified"]=false;
-    if(!session_||draining_||!adaptive_||revision<0||generation<=0||limit<1||limit>int64_t(PreviewCapacity::max_cells))return out;
+    if(!session_||draining_||!adaptive_||revision<0||generation<=0||limit<1||limit>int64_t(session_->preview_cell_limit()))return out;
     const auto* d=session_->preview_discovery(uint64_t(revision),true);
     if(!d)return out;
     PackedInt32Array cells;
@@ -245,8 +252,8 @@ Dictionary DomainSnapshotProbe::spill_preview_profile(int64_t revision,int64_t g
     if(!session_||draining_||!spill_level_||revision<0||generation<=0||!spill_level_->matches(uint64_t(revision),uint64_t(generation)))return out;
     std::vector<CellKey> cells;int64_t ceiling=0;
     try{
-        if(!session_->preview_profile_cells(cells,ceiling,uint64_t(revision),true,PreviewCapacity::max_cells))return out;
-        return hydraulic_preview_binding::profile(cells,ceiling,uint64_t(revision),generation);
+        if(!session_->preview_profile_cells(cells,ceiling,uint64_t(revision),true,session_->preview_cell_limit()))return out;
+        return hydraulic_preview_binding::profile(cells,ceiling,uint64_t(revision),generation,session_->fixed_visual_level());
     }catch(const std::exception&){return out;}
 }
 Dictionary DomainSnapshotProbe::preview_section(const PackedByteArray& bytes,Vector3i origin,Vector3i size,

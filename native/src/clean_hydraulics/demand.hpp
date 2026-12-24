@@ -84,6 +84,11 @@ class DemandDiscovery {
         return true;
     }
     bool enqueue(const Point& p,std::int64_t cost){
+        // A clipped observation can NEVER raise its ceiling. Above-H entries
+        // cannot contribute to connectivity at H or drive envelope growth.
+        // Unlike a progressive probe, there is no reason to retain them.
+        if(clip_free_at_ceiling_&&ceiling_!=std::numeric_limits<std::int64_t>::min()&&
+           std::max(cost,p[1]+1)>ceiling_)return true;
         if(!inside(p)){
             if(!record_outside(p,cost))return false;
             if(witness_&&expandable_&&expanding_)entry_parent_.try_emplace(p,global_lo(*expanding_));
@@ -95,8 +100,9 @@ class DemandDiscovery {
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
     }
 public:
+    static constexpr std::size_t max_records=262144;
     DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),clip_free_at_ceiling_(clip_free_at_ceiling),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
-        if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
+        if(!limit||limit>max_records||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
     }
     // Constant-size summary maintained during frontier insertion/reopening.
@@ -212,6 +218,8 @@ public:
     const DiscoveryCounters& counters() const{return counters_;}
     std::size_t seen_count() const{return seen_.size()+resolved_.size()+outside_.size();}
     std::size_t seen_limit() const{return limit_;}
+    std::size_t resolved_count()const{return resolved_.size();}
+    std::size_t outside_count()const{return outside_.size();}
     bool drain_one(){
         state_=DemandState::Stale;
         if(!entry_parent_.empty()){entry_parent_.erase(entry_parent_.begin());return false;}

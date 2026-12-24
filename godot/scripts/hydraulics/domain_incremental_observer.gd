@@ -1,6 +1,8 @@
 extends RefCounted
 # Match the complete bounded DOM discovery, not the former live sample.
 const MAX_DOM_VISUAL_CELLS := 65536
+const MAX_LAB_VISUAL_CELLS := 262144
+var _fixed_lab := false
 var _native := DomainSnapshotProbe.new()
 var _geometry: RefCounted
 var _origin: Vector3i
@@ -22,6 +24,7 @@ func cancel() -> void:
         _native.cancel_session()
     _growth.clear()
     _adaptive = false
+    _fixed_lab = false
     _retain_spill_level = false
     _spill_level_ready = false
     _geometry = null
@@ -61,6 +64,7 @@ func begin(geometry: RefCounted, seed: Vector3i, lo: Vector3i, hi: Vector3i, cei
         _spill_serial += 1
     _retain_spill_level = retain_spill_level
     _adaptive = adaptive
+    _fixed_lab = clip_free_at_ceiling
     _allowed_lo = allowed_lo
     _allowed_hi = allowed_hi
     _geometry = geometry
@@ -283,4 +287,4 @@ func preview_discovery_cells() -> Dictionary:
     var fresh: Dictionary = _geometry.capture_field(_origin,_size)
     if not fresh.get("available",false) or fresh.get("revision",-1) != _revision or fresh.get("generation",0) != _generation or fresh.get("origin") != _origin or fresh.get("size") != _size or fresh.get("bytes") != _bytes:
         return {}
-    return _native.preview_discovery_cells(_revision,_generation,MAX_DOM_VISUAL_CELLS)
+    return _native.preview_discovery_cells(_revision,_generation,MAX_LAB_VISUAL_CELLS if _fixed_lab else MAX_DOM_VISUAL_CELLS)

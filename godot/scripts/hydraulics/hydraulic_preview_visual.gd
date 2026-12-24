@@ -1,6 +1,7 @@
 extends Node3D
 # Read-only portrayal of a current provisional receipt and the isolated Ledger.
 # All geometry is in terrain-local coordinates. Never writes terrain or stock.
+const MAX_LAB_CELLS := 262144
 const MAX_CELLS := 65536 # complete bounded DOM profile, not the live sample
 const MAX_ROUTE_POINTS := 20001
 const MAX_PACKETS := 1668
@@ -47,11 +48,12 @@ func _instance(m: StandardMaterial3D) -> MeshInstance3D:
     add_child(inst)
     return inst
 
-func _profile_valid(p: Dictionary, owner: Dictionary) -> bool:
+func _profile_valid(p: Dictionary, owner: Dictionary, source_only: bool = false) -> bool:
     var c: PackedInt32Array = p.get("cells",PackedInt32Array())
     var floor_tick: int = p.get("floor_ticks",0)
     var ceiling_tick: int = p.get("ceiling_ticks",0)
-    if p.get("status") != "OBSERVED_PROFILE" or p.get("authorized",true) or p.get("certified",true) or p.get("capacity_ml",0) <= 0 or p.get("capacity_ml") != owner.get("capacity_ml") or floor_tick >= ceiling_tick or c.is_empty() or c.size()%4 != 0 or c.size() > MAX_CELLS*4:
+    var limit:=MAX_LAB_CELLS if source_only and p.get("fixed_lab",false) else MAX_CELLS
+    if p.get("status") != "OBSERVED_PROFILE" or p.get("authorized",true) or p.get("certified",true) or p.get("capacity_ml",0) <= 0 or p.get("capacity_ml") != owner.get("capacity_ml") or floor_tick >= ceiling_tick or c.is_empty() or c.size()%4 != 0 or c.size() > limit*4:
         return false
     for i in range(0,c.size(),4):
         var e: int = c[i+3]
@@ -148,7 +150,7 @@ func _configure_source(receipt: Dictionary) -> bool:
         return false
     var source: Dictionary = receipt.get("source",{})
     var p: Dictionary = source.get("profile",{})
-    if not _profile_valid(p,source) or p.get("revision")!=receipt.get("revision") or p.get("generation")!=receipt.get("generation") or typeof(source.get("seed"))!=TYPE_VECTOR3I:
+    if not _profile_valid(p,source,true) or p.get("revision")!=receipt.get("revision") or p.get("generation")!=receipt.get("generation") or typeof(source.get("seed"))!=TYPE_VECTOR3I:
         return false
     _source_only=true
     _source_capacity=p.capacity_ml

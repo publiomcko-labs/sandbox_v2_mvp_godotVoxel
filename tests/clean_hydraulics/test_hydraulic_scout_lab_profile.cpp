@@ -80,6 +80,64 @@ int main(){
         CHECK(level.contains_source({8,5,8})&&!level.contains_source({8,6,8}));
     }
     while(!clipped.drain(4096,1000)){}
+    // 17x16 roots = 69,632 actual FREE unit leaves, exceeding even
+    // the old entire discovery-record budget. Signed coords exercise floor division.
+    const Root wide_origin{-9,-2,-8},wide_size{18,2,17};
+    std::vector<std::uint8_t> wide_bytes(18*2*17*2);
+    for(std::size_t i=0;i<wide_bytes.size();i+=4){
+        wide_bytes[i]=216;wide_bytes[i+1]=255;
+        wide_bytes[i+2]=216;wide_bytes[i+3]=0;
+    }
+    const Sdf16Capture wide_capture{wide_origin,wide_size,7,true,wide_bytes};
+    const Envelope wide_env{wide_origin,{7,-2,7}};
+    const TickPoint wide_seed{-8,-29,-8};
+    constexpr std::int64_t wide_ceiling=-28;
+    auto wide_field=[&](const Root& root){return wide_capture.read(root,7);};
+    {
+        DemandDiscovery old_budget(wide_seed,wide_env,7,65536,nullptr,true,true,true,true,true,true);
+        auto state=DemandState::Pending;
+        while(state==DemandState::Pending)state=old_budget.advance(wide_field,7,wide_ceiling,4096);
+        CHECK(state==DemandState::ResourceLimit&&old_budget.seen_count()==65536);
+    }
+    IncrementalProbe wide(wide_capture,wide_seed,{{-3,-2,-3},{2,-2,2}},wide_ceiling,false,true,true,true,true);
+    CHECK(wide.seen_limit()==262144&&wide.preview_cell_limit()==262144);
+    // Retain and reopen the same frontier through successive expansions.
+    calls=0;
+    std::size_t peak_records=0,prior_cells=0;
+    IncrementalProbe::AutoStep a;
+    do{
+        a=wide.advance_auto(wide_env,7,true,256,2000);
+        CHECK(a.work.operations<=256&&wide.admitted_count()>=prior_cells);
+        prior_cells=wide.admitted_count();
+        peak_records=std::max(peak_records,wide.seen_count());
+        CHECK(++calls<30000);
+    }while(a.state==IncrementalProbe::AutoState::Pending);
+    CHECK(a.state==IncrementalProbe::AutoState::Limit&&a.work.result.state==DemandState::LevelReached);
+    CHECK(a.work.result.leaves==69632&&a.work.result.capacity_ml==17000000&&peak_records>65536);
+    CHECK(!wide.preview_profile_cells(cells,ceiling,7,true,65536));
+    CHECK(wide.preview_profile_cells(cells,ceiling,7,true,PreviewCapacity::max_lab_cells)&&cells.size()==69632&&ceiling==wide_ceiling);
+    CHECK(!preview_capacity(cells,ceiling,7));
+    auto wide_profile=preview_capacity(cells,ceiling,7,PreviewCapacity::max_lab_cells);
+    CHECK(wide_profile&&wide_profile->maximum()==17000000);
+    CHECK(!wide.export_ready()&&!wide.seal_level(7,true)&&!wide.raise_ceiling(wide_ceiling+1,7,true));
+    {
+        SpillLevel level(wide,7,1,true);
+        auto state=SpillLevelState::Pending;
+        calls=0;
+        while(state==SpillLevelState::Pending){
+            state=level.advance(wide_field,7,1,true,256);
+            CHECK(++calls<30000);
+        }
+        CHECK(state==SpillLevelState::Ready&&level.contains_source(wide_seed));
+        CHECK(!level.contains_source({wide_seed[0],wide_ceiling,wide_seed[2]}));
+        CHECK(level.advance(wide_field,7,2,true,256)==SpillLevelState::Stale);
+    }
+    PreviewLink::Config wide_config;wide_config.source_only=true;wide_config.material=3;wide_config.source=*wide_profile;wide_config.mouth_tiles=0;
+    PreviewLink wide_link(wide_config);
+    CHECK(wide_link.input(1,17000000)==LedgerResult::Accepted&&wide_link.advance());
+    CHECK(wide_link.state().source==17000000&&wide_link.state().conserved&&wide_link.state().transit==0);
+    while(!wide.drain(4096,2000)){}
+    std::cout<<"HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records="<<peak_records<<"\n";
     std::cout<<"HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\n";
     std::cout<<"HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\n";
 }

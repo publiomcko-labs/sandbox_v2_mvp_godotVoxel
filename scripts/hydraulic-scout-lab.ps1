@@ -38,6 +38,8 @@ $allowed = @(
     'scripts/hydraulic-scout-lab.ps1',
     'tests/clean_hydraulics/test_hydraulic_scout_lab_cells.cpp',
     'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/spill_level.hpp',
+    'native/src/hydraulic_preview_binding.hpp',
     'godot/scripts/hydraulics/hydraulic_preview_visual.gd',
     'tests/clean_hydraulics/test_hydraulic_scout_lab_profile.cpp'
 )
@@ -87,6 +89,8 @@ if ($ReuseContactEvidence) {
         'native/src/clean_hydraulics/demand.hpp',
         'godot/scripts/hydraulics/hydraulic_lab_rim.gd',
         'native/src/clean_hydraulics/preview_capacity.hpp',
+        'native/src/clean_hydraulics/spill_level.hpp',
+        'native/src/hydraulic_preview_binding.hpp',
         'native/src/domain_snapshot_probe.cpp',
         'native/src/domain_snapshot_probe.hpp',
         'godot/scripts/hydraulics/domain_incremental_observer.gd',
@@ -144,6 +148,8 @@ if ($ReuseContactEvidence) {
         'native/src/clean_hydraulics/demand.hpp',
         'godot/scripts/hydraulics/hydraulic_lab_rim.gd',
         'native/src/clean_hydraulics/preview_capacity.hpp',
+        'native/src/clean_hydraulics/spill_level.hpp',
+        'native/src/hydraulic_preview_binding.hpp',
         'native/src/domain_snapshot_probe.cpp',
         'native/src/domain_snapshot_probe.hpp',
         'godot/scripts/hydraulics/domain_incremental_observer.gd',
@@ -271,12 +277,15 @@ if ($ReuseProfileEvidence) {
     foreach ($gate in @(
         @{ File='profile.log'; Regex='^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' },
         @{ File='profile.log'; Regex='^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' },
+        @{ File='profile.log'; Regex='^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' },
         @{ File='profile_native_verdict.txt'; Regex='^HYD LAB PROFILE NATIVE INCREMENTAL BUILD PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB VIEW FOCAL PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB FILL CONTROLS PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB RIM CONTROLS PASS\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB NATIVE CLIP PASS\s*$' },
+        @{ File='profile_view.log'; Regex='^HYD LAB LARGE VIEW PASS cells=69632\s*$' },
+        @{ File='profile_view.log'; Regex='^HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000\s*$' },
         @{ File='profile_view.log'; Regex='^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' }
     )) {
         if (-not (Select-String -LiteralPath (Join-Path $profilePrior $gate.File) -Pattern $gate.Regex -Quiet)) { throw "Missing profile gate $($gate.File)" }
@@ -323,7 +332,7 @@ if ($ReuseProfileEvidence) {
             & .\profile.exe *> profile.log
             $run = $LASTEXITCODE
             Get-Content profile.log
-            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
+            if ($run -ne 0 -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB LARGE DOM CORE PASS leaves=69632 capacity_ml=17000000 peak_records=\d+\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB PROFILE CORE PASS leaves=5120 capacity_ml=1250000\s*$' -Quiet) -or -not (Select-String -LiteralPath profile.log -Pattern '^HYD LAB CLIPPED DOM CORE PASS capacity_ml=750000\s*$' -Quiet)) { throw 'HYD LAB PROFILE CORE failed' }
             Get-FileHash .\profile.exe -Algorithm SHA256 | Out-File profile.exe.sha256.txt
         } finally {
             Pop-Location
@@ -346,9 +355,9 @@ if ($ReuseProfileEvidence) {
     $env:HYD_LAB_NATIVE_LIVE_FOCAL = '1'
     try {
         $f = Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',$script) -WorkingDirectory $root -RedirectStandardOutput "$out/profile_view.log" -RedirectStandardError "$out/profile_view.stderr.log" -PassThru
-        if (-not $f.WaitForExit(30000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
+        if (-not $f.WaitForExit(90000)) { $f.Kill(); $f.WaitForExit(); throw 'HYD LAB PROFILE VIEW TIMEOUT' }
         Get-Content "$out/profile_view.log"
-        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB CHUNK CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
+        if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB LARGE VIEW PASS cells=69632\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LARGE DOM PASS leaves=69632 capacity_ml=17000000\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB VIEW FOCAL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE LIVE FULL PASS leaves=5120 budget=256\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB FILL CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE MOUTHS AND FILL PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB RIM CONTROLS PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB NATIVE CLIP PASS\s*$' -Quiet) -or -not (Select-String -LiteralPath "$out/profile_view.log" -Pattern '^HYD LAB CHUNK CONTROLS PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/profile_view.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content "$out/profile_view.stderr.log"; throw 'HYD LAB PROFILE VIEW FAIL' }
     } finally { Remove-Item Env:HYD_LAB_FOCAL,Env:HYD_LAB_NATIVE_LIVE_FOCAL -ErrorAction SilentlyContinue }
 
 # Reuse the unchanged signed-slope GDScript focal from its exact base if
@@ -398,6 +407,7 @@ $ok = $run -eq 0 -and (Select-String -LiteralPath $log -Pattern '^A1_TERRAIN_REA
 $pass = Select-String -LiteralPath $log -Pattern '^HYD_LAB SCENARIO PASS scenario=\d+ camera=true motion=true dynamics=true rest=true live_cells=true profile=true no_authority=true\s*$' -Quiet
 $verdict = if (-not $ok) { "HYD LAB CANDIDATE FAIL exit=$run" } elseif ($pass) { 'HYD LAB STAGE 1 NORMAL WORLD SCOUT AND DOM VISUAL REAL PASS (provisional only)' } else { 'HYD LAB STAGE 1 INCONCLUSIVE (no complete visual scenario; inspect runtime.log)' }
 $verdict | Tee-Object -FilePath "$out/verdict.txt"
+Select-String -LiteralPath $log -Pattern '^HYD_LAB SCOUT_FAILURE ' | ForEach-Object { $_.Line }
 $mouthPass = Select-String -LiteralPath $log -Pattern '^HYD_LAB MOUTH_PAUSE PASS scenario=\d+ tile=\{ "status": "OBSERVED_LOCAL_RIM"' -Quiet
 $stage2 = if (-not $ok) { "HYD LAB STAGE 2 CANDIDATE FAIL exit=$run" } elseif ($pass -and $mouthPass) { 'HYD LAB STAGE 2 NORMAL WORLD FILL AND MOUTH PAUSE REAL PASS (provisional only)' } else { 'HYD LAB STAGE 2 INCONCLUSIVE (no complete observed local rim pause; inspect runtime.log)' }
 $stage2 | Tee-Object -FilePath "$out/stage2_verdict.txt"

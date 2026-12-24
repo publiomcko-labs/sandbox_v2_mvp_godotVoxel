@@ -34,7 +34,7 @@ class IncrementalProbe {
     std::uint64_t observation_version_=1;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,clip_free_at_ceiling?32768:4096,&allocation_),discovery_(seed,e,c.revision,clip_free_at_ceiling?DemandDiscovery::max_records:65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -43,6 +43,16 @@ public:
     std::size_t capacity_ops() const{return capacity_ops_;}
     std::size_t seen_count() const{return discovery_.seen_count();}
     std::size_t seen_limit() const{return discovery_.seen_limit();}
+    std::size_t admitted_count()const{return discovery_.admitted().size();}
+    std::size_t pending_count()const{return discovery_.pending();}
+    std::size_t resolved_count()const{return discovery_.resolved_count();}
+    std::size_t outside_count()const{return discovery_.outside_count();}
+    bool fixed_visual_level()const{return clip_free_at_ceiling_;}
+    std::size_t preview_cell_limit()const{return fixed_visual_level()?DemandDiscovery::max_records:65536;}
+    const char* resource_reason()const{
+        if(result_.state!=DemandState::ResourceLimit)return "";
+        return recorder_.failed()?"DEPENDENCY_ROOT_LIMIT":"DISCOVERY_RECORD_LIMIT";
+    }
     // Progressive probes retain the same immutable snapshot and discovery queue.
     // Intermediate levels are diagnostic only; sealing is irreversible.
     enum class CaptureGrowth { Pending, Ready, Rejected, Changed, Stale };
@@ -178,7 +188,7 @@ public:
     bool preview_profile_cells(std::vector<CellKey>& cells,std::int64_t& ceiling,
         std::uint64_t revision,bool available,std::size_t limit)const{
         const auto* d=observation_discovery(revision,available);
-        if(!d||!limit||limit>65536||result_.leaves>limit||
+        if(!d||!limit||limit>preview_cell_limit()||result_.leaves>limit||
             d->admitted().size()!=result_.leaves)return false;
         std::vector<CellKey> next;next.reserve(result_.leaves);
         for(const auto& item:d->admitted())next.push_back(item.second);

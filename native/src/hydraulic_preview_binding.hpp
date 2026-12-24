@@ -12,10 +12,10 @@
 namespace godot {
 namespace hydraulic_preview_binding {
 inline Dictionary profile(const std::vector<sandbox::clean_hydraulics::CellKey>& cells,
-        int64_t ceiling,uint64_t revision,int64_t generation){
+        int64_t ceiling,uint64_t revision,int64_t generation,bool fixed_lab=false){
     using namespace sandbox::clean_hydraulics;
     Dictionary out;out["status"]="INCONCLUSIVE";out["authorized"]=false;out["certified"]=false;
-    auto p=preview_capacity(cells,ceiling,revision);
+    auto p=preview_capacity(cells,ceiling,revision,fixed_lab?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells);
     if(!p)return out;
     PackedInt32Array geometry;
     for(const auto v:p->cells)geometry.push_back(v);
@@ -24,17 +24,19 @@ inline Dictionary profile(const std::vector<sandbox::clean_hydraulics::CellKey>&
     out["status"]="OBSERVED_PROFILE";out["revision"]=int64_t(revision);out["generation"]=generation;
     out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
     out["capacity_ml"]=p->maximum();out["capacity_samples_ml"]=curve;out["cells"]=geometry;
+    if(fixed_lab)out["fixed_lab"]=true;
     return out;
 }
 inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(const Dictionary& d,
-        std::vector<sandbox::clean_hydraulics::CellKey>& cells){
+        std::vector<sandbox::clean_hydraulics::CellKey>& cells,bool source_only=false){
     using namespace sandbox::clean_hydraulics;
     if(String(d.get("status",""))!="OBSERVED_PROFILE"||bool(d.get("authorized",true))||bool(d.get("certified",true))||
        d.get("cells",Variant()).get_type()!=Variant::PACKED_INT32_ARRAY||
        d.get("capacity_samples_ml",Variant()).get_type()!=Variant::PACKED_INT64_ARRAY)return {};
     const PackedInt32Array coords=d["cells"];
     const PackedInt64Array samples=d["capacity_samples_ml"];
-    if(coords.size()<=0||coords.size()%4||coords.size()>int64_t(PreviewCapacity::max_cells*4)||
+    const auto limit=source_only&&bool(d.get("fixed_lab",false))?PreviewCapacity::max_lab_cells:PreviewCapacity::max_cells;
+    if(coords.size()<=0||coords.size()%4||coords.size()>int64_t(limit*4)||
        samples.size()<=0||samples.size()>int64_t(PreviewCapacity::max_levels))return {};
     const int64_t rev=d.get("revision",-1);
     if(rev<0||int64_t(d.get("generation",0))<=0)return {};
@@ -49,7 +51,7 @@ inline std::optional<sandbox::clean_hydraulics::PreviewCapacity> read_profile(co
         }
         (void)edge(k);cells.push_back(k);
     }
-    auto p=preview_capacity(cells,int64_t(d.get("ceiling_ticks",0)),uint64_t(rev));
+    auto p=preview_capacity(cells,int64_t(d.get("ceiling_ticks",0)),uint64_t(rev),limit);
     if(!p||p->floor_ticks!=int64_t(d.get("floor_ticks",0))||p->maximum()!=int64_t(d.get("capacity_ml",0))||
        p->ml.size()!=std::size_t(samples.size()))return {};
     for(int64_t i=0;i<samples.size();++i)if(samples[i]!=p->ml[std::size_t(i)])return {};
@@ -95,7 +97,7 @@ public:
         if(flow_||material<=0)return false;
         try{
             std::vector<CellKey> cells;
-            auto p=hydraulic_preview_binding::read_profile(src,cells);
+            auto p=hydraulic_preview_binding::read_profile(src,cells,true);
             if(!p)return false;
             PreviewLink::Config c;
             c.material=uint64_t(material);c.source_only=true;c.source=std::move(*p);c.mouth_tiles=0;

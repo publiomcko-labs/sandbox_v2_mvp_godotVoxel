@@ -41,6 +41,8 @@ class SpillLevel {
     std::uint64_t revision_,generation_;
     std::int64_t ceiling_=0;
     SpillLevelState state_=SpillLevelState::Pending;
+    const char* failure_reason_="";
+
 public:
     SpillLevel(const IncrementalProbe& probe,std::uint64_t revision,
                std::uint64_t generation,bool available):
@@ -50,7 +52,7 @@ public:
         const auto ceiling=discovery_->observed_ceiling(revision);
         if(!ceiling){state_=SpillLevelState::Inconclusive;return;}
         ceiling_=*ceiling;
-        boundary_.emplace(*discovery_,probe.observation_envelope(),revision);
+        boundary_.emplace(*discovery_,probe.observation_envelope(),revision,probe.fixed_visual_level()?1048576:262144);
     }
     // Preserve explicit caller copy limits as a separate bounded path.
     SpillLevel(const IncrementalProbe& probe,std::uint64_t revision,
@@ -81,7 +83,10 @@ public:
             };
             const auto s=boundary_->advance(exact,revision,budget);
             if(s==BoundaryState::Pending)return state_;
-            if(s!=BoundaryState::Complete)return state_=SpillLevelState::Inconclusive;
+            if(s!=BoundaryState::Complete){
+                failure_reason_=s==BoundaryState::ResourceLimit?"BOUNDARY_TILE_LIMIT":"BOUNDARY_UNAVAILABLE";
+                return state_=SpillLevelState::Inconclusive;
+            }
             mouths_.emplace(*boundary_,source_cells_.empty());return state_;
         }
         const auto s=mouths_->advance(revision,budget);
@@ -123,6 +128,7 @@ public:
     bool authenticates(const DemandDiscovery& discovery,std::uint64_t revision,std::uint64_t generation)const{
         return matches(revision,generation)&&discovery_==&discovery;
     }
+    const char* failure_reason()const{return failure_reason_;}
     std::int64_t ceiling()const{return ceiling_;}
     const BoundaryScan* boundary()const{return ready()?&*boundary_:nullptr;}
     const std::vector<Mouth>* mouths()const{return ready()?mouths_->result():nullptr;}

@@ -10,7 +10,7 @@ namespace sandbox::clean_hydraulics {
 struct PreviewCapacity {
     // Full retired preview can represent the complete bounded DOM discovery.
     // The 4096-leaf live/debug sample and old proof-copy contract are separate.
-    static constexpr std::size_t max_cells=65536, max_levels=512;
+    static constexpr std::size_t max_cells=65536, max_lab_cells=262144, max_levels=512;
     std::int64_t floor_ticks=0, ceiling_ticks=0;
     std::vector<std::int64_t> ml;
     std::vector<std::int32_t> cells; // x,y,z,edge for read-only rendering
@@ -36,8 +36,8 @@ struct PreviewCapacity {
     }
 };
 inline std::optional<PreviewCapacity> preview_capacity(const std::vector<CellKey>& cells,
-        std::int64_t ceiling,std::uint64_t revision){
-    if(cells.empty()||cells.size()>PreviewCapacity::max_cells||ceiling>INT32_MAX||ceiling<INT32_MIN)return {};
+        std::int64_t ceiling,std::uint64_t revision,std::size_t cell_limit=PreviewCapacity::max_cells){
+    if(!cell_limit||cell_limit>PreviewCapacity::max_lab_cells||cells.empty()||cells.size()>cell_limit||ceiling>INT32_MAX||ceiling<INT32_MIN)return {};
     PreviewCapacity p;
     p.floor_ticks=ceiling;p.ceiling_ticks=ceiling;
     p.cells.reserve(cells.size()*4);
