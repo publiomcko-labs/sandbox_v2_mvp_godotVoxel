@@ -22,6 +22,8 @@ class DemandDiscovery {
     // Resolved maximal dyadic leaves replace historical per-tick visits.
     CellMap resolved_;
     bool adaptive_faces_, queue_cache_, batch_queue_;
+    // Fixed-level visual observation only: split FREE leaves straddling H.
+    bool clip_free_at_ceiling_=false;
     // Positive-only cache: resolved leaves are immutable until draining.
     struct QueueCache { Point lo{}; int size=0; };
     QueueCache last_queue_cell_;
@@ -93,7 +95,7 @@ class DemandDiscovery {
         seen_.insert(p);pending_.emplace(std::max(cost,p[1]+1),p);return true;
     }
 public:
-    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
+    DemandDiscovery(Point seed,Envelope e,std::uint64_t revision,std::size_t limit=65536,AllocationStats* stats=nullptr,bool adaptive_faces=true,bool queue_cache=true,bool batch_queue=true,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):envelope_(e),revision_(revision),limit_(limit),pending_(std::less<Entry>{},MeteredAllocator<Entry>(stats)),seen_(std::less<Point>{},MeteredAllocator<Point>(stats)),admitted_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),resolved_(std::less<Point>{},MeteredAllocator<std::pair<const Point,CellKey>>(stats)),entry_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),cell_parent_(std::less<Point>{},MeteredAllocator<std::pair<const Point,Point>>(stats)),seed_(seed),witness_(witness),adaptive_faces_(adaptive_faces),queue_cache_(queue_cache),batch_queue_(batch_queue),clip_free_at_ceiling_(clip_free_at_ceiling),expandable_(expandable),outside_(std::less<Point>{},MeteredAllocator<std::pair<const Point,std::int64_t>>(stats)){
         if(!limit||limit>262144||!inside(seed))throw std::invalid_argument("demand limits");
         enqueue(seed,seed[1]+1);
     }
@@ -123,7 +125,7 @@ public:
     template<class Provider> DemandState advance(Provider&& provider,std::uint64_t current,std::int64_t ceiling,std::size_t budget){
         if(current!=revision_||state_==DemandState::Stale)return state_=DemandState::Stale;
         if(state_==DemandState::ResourceLimit)return state_;
-        if(ceiling<ceiling_)throw std::invalid_argument("ceiling must not decrease");
+        if(ceiling<ceiling_||(clip_free_at_ceiling_&&ceiling_!=std::numeric_limits<std::int64_t>::min()&&ceiling!=ceiling_))throw std::invalid_argument("ceiling change not supported");
         if(expandable_&&ceiling>ceiling_&&!reopening_){frontier_low_={};frontier_high_={};reopening_=true;reopen_=outside_.begin();boundary_=false;outside_cost_.reset();}
         ceiling_=ceiling;
         while(budget){
@@ -185,7 +187,13 @@ public:
                 const auto lo=global_lo(k);const int s=edge(k);
                 if(b.state==Geometry::Solid){pop_resolved(p,k);break;}
                 if(b.state==Geometry::Free){
-                    if(lo[1]+s>ceiling_){pending_.erase(pending_.begin());pending_.emplace(std::max(cost,lo[1]+s),p);break;}
+                    if(lo[1]+s>ceiling_){
+                        if(clip_free_at_ceiling_&&k.level<4&&p[1]+1<=ceiling_){
+                            ++k.level;for(int i=0;i<3;++i)if(p[i]>=lo[i]+s/2)k.offset[i]+=s/2;
+                            continue;
+                        }
+                        pending_.erase(pending_.begin());pending_.emplace(std::max(cost,lo[1]+s),p);break;
+                    }
                     if(witness_){
                         const auto parent=entry_parent_.find(p);
                         if(parent!=entry_parent_.end())cell_parent_.emplace(lo,parent->second);

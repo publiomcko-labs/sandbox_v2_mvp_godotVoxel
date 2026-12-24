@@ -13,7 +13,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("preview_section","bytes","origin","size","anchor","axis","revision","generation"),&DomainSnapshotProbe::preview_section);
     ClassDB::bind_method(D_METHOD("spill_component_may_overlap","lo","hi","revision","generation"), &DomainSnapshotProbe::spill_component_may_overlap);
     ClassDB::bind_method(D_METHOD("raise_spill_level","ceiling","revision","generation"), &DomainSnapshotProbe::raise_spill_level);
-    ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive","witness"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("begin_session","bytes","origin","size","revision","seed_ticks","envelope_hi","ceiling_ticks","prove_shell","adaptive","witness","clip_free_at_ceiling"), &DomainSnapshotProbe::begin_session, DEFVAL(false), DEFVAL(false), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("step_adaptive","allowed_lo","allowed_hi","revision","available","budget","time_us"), &DomainSnapshotProbe::step_adaptive);
     ClassDB::bind_method(D_METHOD("spill_chain","target","revision","generation","available"), &DomainSnapshotProbe::spill_chain);
     ClassDB::bind_method(D_METHOD("spill_tile","index","revision","generation"), &DomainSnapshotProbe::spill_tile);
@@ -72,11 +72,11 @@ Dictionary DomainSnapshotProbe::drain_session(int64_t budget,int64_t time_us){
     out["cleanup_us"]=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count();
     return out;
 }
-Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness){
+Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vector3i origin, Vector3i size, int64_t revision, Vector3i seed_ticks, Vector3i envelope_hi, int64_t ceiling_ticks, bool prove_shell,bool adaptive,bool witness,bool clip_free_at_ceiling){
     using namespace sandbox::clean_hydraulics;
     Dictionary out; out["status"]="INVALID"; out["authorized"]=false;
     if(session_){out["status"]="BUSY";return out;}
-    if(revision<0||(witness&&!adaptive))return out;
+    if(revision<0||(witness&&!adaptive)||(clip_free_at_ceiling&&(!adaptive||!witness||prove_shell)))return out;
     for(int i=0;i<3;++i){
         const int64_t lo=origin[i], hi=envelope_hi[i];
         if(lo< -134217728 || hi>134217726 || hi<lo || hi-lo>30 || size[i]!=hi-lo+2 || seed_ticks[i]<lo*16 || seed_ticks[i]>=(hi+1)*16)return out;
@@ -84,7 +84,7 @@ Dictionary DomainSnapshotProbe::begin_session(const PackedByteArray& bytes, Vect
     if(bytes.size()!=int64_t(size.x)*size.y*size.z*2)return out;
     try {
         const Sdf16Capture c{{origin.x,origin.y,origin.z},{size.x,size.y,size.z},static_cast<uint64_t>(revision),true,std::span<const uint8_t>(bytes.ptr(),static_cast<size_t>(bytes.size()))};
-        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,witness);
+        session_=std::make_shared<IncrementalProbe>(c,TickPoint{seed_ticks.x,seed_ticks.y,seed_ticks.z},Envelope{{origin.x,origin.y,origin.z},{envelope_hi.x,envelope_hi.y,envelope_hi.z}},ceiling_ticks,prove_shell,adaptive,adaptive,witness,clip_free_at_ceiling);
         adaptive_=adaptive;
         spill_seed_={seed_ticks.x,seed_ticks.y,seed_ticks.z};
         out["status"]="PENDING";

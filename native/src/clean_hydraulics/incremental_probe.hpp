@@ -19,6 +19,7 @@ class IncrementalProbe {
     bool progressive_=false, sealed_=false;
     std::int64_t max_ceiling_=0;
     bool expandable_=false;
+    bool clip_free_at_ceiling_=false;
     Envelope envelope_;
     std::vector<std::uint8_t,MeteredAllocator<std::uint8_t>> growth_bytes_{MeteredAllocator<std::uint8_t>(&allocation_)};
     Sdf16Capture growth_capture_{};
@@ -33,7 +34,7 @@ class IncrementalProbe {
     std::uint64_t observation_version_=1;
 public:
     struct Step { ProbeResult result; std::size_t operations=0; std::int64_t discovery_us=0,capacity_us=0; };
-    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable,witness),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),envelope_(e){if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
+    IncrementalProbe(const Sdf16Capture& c,TickPoint seed,Envelope e,std::int64_t ceiling,bool prove_shell=false,bool progressive=false,bool expandable=false,bool witness=false,bool clip_free_at_ceiling=false):bytes_(c.bytes.begin(),c.bytes.end(),MeteredAllocator<std::uint8_t>(&allocation_)),capture_(c),recorder_(c.revision,4096,&allocation_),discovery_(seed,e,c.revision,65536,&allocation_,true,true,true,expandable,witness,clip_free_at_ceiling),ceiling_(ceiling),progressive_(progressive),max_ceiling_((std::int64_t(e.hi[1])+1)*16),expandable_(expandable),clip_free_at_ceiling_(clip_free_at_ceiling),envelope_(e){if(clip_free_at_ceiling&&(!progressive||!expandable||!witness||prove_shell))throw std::invalid_argument("fixed visual clip only");if(expandable_&&(!progressive_||!fits_capture(e)))throw std::invalid_argument("expandable probe bounds");if(progressive_&&(prove_shell||ceiling>max_ceiling_||ceiling<=seed[1]))throw std::invalid_argument("progressive probe bounds");capture_.bytes=bytes_;result_.state=DemandState::Pending;if(prove_shell){shell_.emplace(e,c.revision,ceiling);if(!shell_->interior_seed(seed))shell_.reset();}}
     IncrementalProbe(const IncrementalProbe&)=delete;
     IncrementalProbe& operator=(const IncrementalProbe&)=delete;
     const AllocationStats& allocation() const{return allocation_;}
@@ -136,11 +137,11 @@ public:
         return out;
     }
     bool raise_ceiling(std::int64_t next,std::uint64_t revision,bool available){
-        if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
+        if(clip_free_at_ceiling_||!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||next<=ceiling_||next>max_ceiling_)return false;
         ++observation_version_;ceiling_=next;terminal_=false;capacity_phase_=false;ticks_=0;result_={};result_.state=DemandState::Pending;return true;
     }
     bool seal_level(std::uint64_t revision,bool available){
-        if(!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
+        if(clip_free_at_ceiling_||!progressive_||sealed_||growth_pending_||!terminal_||result_.state!=DemandState::LevelReached||revision!=capture_.revision||!available||!result_.leaves)return false;
         ++observation_version_;sealed_=true;return true;
     }
     // Diagnostic snapshot only: does not seal or enable publication.

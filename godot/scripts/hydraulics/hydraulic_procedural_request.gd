@@ -83,5 +83,6 @@ static func from_rest(host: Node, rest: Vector3, rise_ticks: int, radius: int, m
             var spec:=request_for_seed(seed,ceiling,radius,material,true)
             if not spec.is_empty():
                 spec["lab_visual_cells"]=true
+                spec["lab_rim_rest"]=rest
                 return {"status":"NOMINATED","request":spec,"revision":revision,"generation":generation}
     return {"status":"NO_FREE_SEED"}

@@ -4,6 +4,7 @@ extends RefCounted
 const OBSERVER = preload("res://scripts/hydraulics/domain_incremental_observer.gd")
 const CURSOR = preload("res://scripts/hydraulics/spill_proposal_cursor.gd")
 const MAX_TILES := 262144
+const RIM = preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 var _host: Node
 var _source: RefCounted
 var _cursor: RefCounted
@@ -26,6 +27,12 @@ var _terminal := ""
 var _owns_assessment := false
 var _lab_groups := PackedInt32Array()
 var _lab_candidate: Dictionary = {}
+var _rim: RefCounted
+var _rim_result: Dictionary={}
+var _rim_cursor:=0
+var _rim_best_dist:=INF
+var _rim_best: Variant=null
+var _rim_downstream_overlap:=false
 
 func busy() -> bool:
     return _phase not in ["IDLE","READY"]
@@ -61,6 +68,8 @@ func begin(host: Node, spec: Dictionary) -> bool:
             return false
     if spec.has("lab_visual_cells") and (OS.get_environment("HYD_SCOUT_VISUAL_LAB") != "1" or typeof(spec.lab_visual_cells) != TYPE_BOOL or not spec.get("procedural_source_only",false)):
         return false
+    if spec.has("lab_rim_rest") and (not spec.get("lab_visual_cells",false) or typeof(spec.lab_rim_rest)!=TYPE_VECTOR3 or not Vector3(spec.lab_rim_rest).is_finite()):
+        return false
     if typeof(spec.get("ceiling")) != TYPE_INT or typeof(spec.get("material")) != TYPE_INT:
         return false
     var generation: int = host.geo7_observation_generation()
@@ -89,6 +98,12 @@ func begin(host: Node, spec: Dictionary) -> bool:
     _first_mouth_index = -1
     _lab_groups=PackedInt32Array()
     _lab_candidate={}
+    _rim=null
+    _rim_result={}
+    _rim_cursor=0
+    _rim_best_dist=INF
+    _rim_best=null
+    _rim_downstream_overlap=false
     _terminal = ""
     _owns_assessment = false
     _source = OBSERVER.new()
@@ -99,7 +114,14 @@ func begin(host: Node, spec: Dictionary) -> bool:
         "declaration_serial":_declaration_serial,"source":{"seed":_seed,"ceiling_ticks":_ceiling},
         "joint_live_proof":false,"minimum_spill_proven":false,"earlier_storage_excluded":false,
         "transfer_authorized":false,"observation_only":true}
-    _enter("DISCOVERY_BEGIN",60000)
+    if spec.has("lab_rim_rest"):
+        _rim=RIM.new()
+        if not _rim.begin(host.geometry_query,spec.lab_rim_rest,_revision,_generation,clampi(int(spec.get("lab_rim_radius",4)),4,15)):
+            _source=null
+            return false
+        _enter("LAB_RIM_SURVEY",120000)
+    else:
+        _enter("DISCOVERY_BEGIN",60000)
     return true
 
 func _enter(phase: String, milliseconds: int) -> void:
@@ -264,6 +286,7 @@ func work(ops: int, us: int) -> int:
             if cleanup.get("status") != "IDLE":
                 return mini(ops,256)
         _source = null
+        _rim = null
         _cursor = null
         _receipt["status"] = _terminal if _terminal not in ["PROVISIONAL","INCONCLUSIVE"] or _live() else "STALE"
         if _receipt.status in ["STALE","UNKNOWN","CANCELLED"]:
@@ -281,8 +304,38 @@ func work(ops: int, us: int) -> int:
         _stop("STALE")
         return 1
     match _phase:
+        "LAB_RIM_SURVEY":
+            var survey: Dictionary=_rim.work(mini(ops,256),mini(us,1500))
+            if survey.get("status")=="PENDING":
+                return clampi(int(survey.get("operations",1)),1,ops)
+            _receipt.source["rim_survey"]=survey
+            if survey.get("status")!="RIM_CANDIDATE" or survey.get("authorized",true) or survey.get("certified",true) or survey.get("revision")!=_revision or survey.get("generation")!=_generation or not _rim.current():
+                _stop("STALE" if survey.get("status")=="STALE" else "INCONCLUSIVE")
+                return 1
+            _rim_result=survey
+            _ceiling=int(survey.ceiling_ticks)
+            if _ceiling<=_seed.y:
+                _receipt.source["rim_join_reason"]="RIM_BELOW_FREE_SEED"
+                _stop("INCONCLUSIVE")
+                return 1
+            var root:=Vector3i((Vector3(_seed)/16.0).floor())
+            var center:=Vector3i(Vector3(_request.lab_rim_rest).floor())
+            var radius:=int(survey.radius)
+            var upper:=maxi(root.y,floori(float(_ceiling-1)/16.0))
+            # Allow actual DOM expansion across the surveyed horizontal
+            # extent. Do not use its edge as an outlet. Native cap unchanged.
+            _request.lo=root
+            _request.hi=Vector3i(root.x,upper,root.z)
+            _request.allowed_lo=Vector3i(center.x-radius,root.y-2,center.z-radius)
+            _request.allowed_hi=Vector3i(center.x+radius,upper+1,center.z+radius)
+            _request.source_lo=_request.allowed_lo
+            _request.source_hi=_request.allowed_hi
+            _receipt.source["ceiling_ticks"]=_ceiling
+            print("HYD_LAB RIM_NOMINATED crest=",survey.crest," approach=",survey.approach," downstream=",survey.downstream," ceiling_ticks=",_ceiling," radius=",radius)
+            _enter("DISCOVERY_BEGIN",60000)
+            return 1
         "DISCOVERY_BEGIN":
-            var r: Dictionary = _source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true)
+            var r: Dictionary = _source.begin(_host.geometry_query,_seed,_request.lo,_request.hi,_ceiling,false,true,_request.allowed_lo,_request.allowed_hi,true,_request.has("lab_rim_rest"))
             if r.get("status") == "PENDING":
                 _enter("DISCOVERY",60000)
             else:
@@ -337,13 +390,64 @@ func work(ops: int, us: int) -> int:
             if _request.get("procedural_source_only",false):
                 _receipt["decision"] = "SOURCE_PROFILE_ONLY_NO_DESTINATION"
                 _receipt.source["local_basin"] = {"status":"NOT_ASSESSED","authorized":false,"certified":false}
-                if _request.get("lab_visual_cells",false) and diagnostic.get("matches",false):
+                if _request.has("lab_rim_rest") and diagnostic.get("matches",false):
+                    _enter("LAB_RIM_JOIN",30000)
+                elif _request.get("lab_visual_cells",false) and diagnostic.get("matches",false):
                     _enter("LAB_MOUTHS",30000)
                 else:
                     _stop("INCONCLUSIVE")
             else:
                 _enter("SOURCE_BASIN_BEGIN",60000)
             return 1
+        "LAB_RIM_JOIN":
+            # The surveyed path is not a 3D route certificate. Require the
+            # actual source component to approach its interior crest and
+            # not already include the nominated downstream column.
+            var growth: Dictionary=_receipt.source.growth
+            if growth.get("boundary_at_level",true) or not is_instance_valid(_rim):
+                _receipt.source["rim_join_reason"]="DOM_SEARCH_BOUNDARY_NOT_OUTLET"
+                _stop("INCONCLUSIVE")
+                return 1
+            var cells: PackedInt32Array=_receipt.source.profile.cells
+            var approach: Vector3=_rim_result.approach
+            var crest: Vector3=_rim_result.crest
+            var downstream: Vector3=_rim_result.downstream
+            var used:=0
+            var started:=Time.get_ticks_usec()
+            while _rim_cursor<cells.size() and used<mini(ops,256) and Time.get_ticks_usec()-started<mini(us,1500):
+                var lo:=Vector3i(cells[_rim_cursor],cells[_rim_cursor+1],cells[_rim_cursor+2])
+                var edge:=cells[_rim_cursor+3]
+                _rim_cursor+=4
+                used+=1
+                var min_x:=float(lo.x)/16.0
+                var max_x:=float(lo.x+edge)/16.0
+                var min_z:=float(lo.z)/16.0
+                var max_z:=float(lo.z+edge)/16.0
+                if downstream.x>=min_x and downstream.x<max_x and downstream.z>=min_z and downstream.z<max_z:
+                    _rim_downstream_overlap=true
+                if lo.y+edge!=_ceiling:
+                    continue
+                var dx:=maxf(0.0,maxf(min_x-crest.x,crest.x-max_x))
+                var dz:=maxf(0.0,maxf(min_z-crest.z,crest.z-max_z))
+                var ax:=maxf(0.0,maxf(min_x-approach.x,approach.x-max_x))
+                var az:=maxf(0.0,maxf(min_z-approach.z,approach.z-max_z))
+                var dist:=dx*dx+dz*dz
+                if dist<=1.0 and ax*ax+az*az<=0.75*0.75 and dist<_rim_best_dist:
+                    _rim_best_dist=dist
+                    _rim_best=lo+Vector3i(edge/2,edge-1,edge/2)
+            if _rim_cursor==cells.size():
+                var chain: Dictionary={}
+                if _rim_best!=null and not _rim_downstream_overlap and _rim.current() and _source.spill_capture_status()=="CURRENT":
+                    chain=_source.spill_chain(_rim_best)
+                if chain.get("status")=="CONNECTED" and not chain.get("authorized",true) and chain.get("ceiling")==_ceiling and _observation_current():
+                    _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"revision":_revision,"generation":_generation,"activation_ticks":_ceiling,"position":crest,"downstream":downstream,"approach":approach,"inside_cell":_rim_best,"chain":chain,"grid_m":_rim_result.grid_m}
+                    _receipt.source["rim_join_reason"]="SOURCE_APPROACH_AND_SEPARATE_DOWNSTREAM"
+                    print("HYD_LAB RIM_JOIN PASS crest=",crest," water_ceiling=",float(_ceiling)/16.0," approach_distance_m=",sqrt(_rim_best_dist)," downstream=",downstream)
+                else:
+                    _receipt.source["rim_join_reason"]="DOM_NO_APPROACH_OR_DOWNSTREAM_ALREADY_CONNECTED"
+                    print("HYD_LAB RIM_JOIN INCONCLUSIVE approach=",_rim_best," downstream_overlap=",_rim_downstream_overlap," chain=",chain.get("status"))
+                _stop("INCONCLUSIVE")
+            return maxi(1,used)
         "LAB_MOUTHS":
             # Bounded pages of the already complete MouthScan and boundary.
             # Validate the exact retained capture at admission and consumption.

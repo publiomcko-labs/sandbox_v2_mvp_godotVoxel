@@ -2,14 +2,16 @@ extends SceneTree
 # Stage 1 + 2: actual Scout, DOM, isolated source filling and mouth pause.
 # No downstream transfer, publication, fixed fixture or camera path.
 const BACKEND := preload("res://scripts/scout_native_backend.gd")
+const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var runtime: Node
 var original_camera: Camera3D
 var inspection: Camera3D
 var material := 0
 var _mode := "EXPLORAR"
-var _rise_ticks := 12
-var _radius := 2
+var _rise_ticks := 32 # seed nomination allowance only; not volume ceiling
+var _radius := 2 # seed nomination envelope only
+var _rim_radius := 4
 var _hud: Label
 var _crosshair: Control
 var _player_locked := false
@@ -177,7 +179,7 @@ func _show(message: String) -> void:
         _fill_button.text="Pausar (P)" if _mode=="ENCHENDO" else "Encher (P)"
         _less_button.disabled=not ready or _dose_l<=100
         _more_button.disabled=not ready or _dose_l>=100000
-    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nF5/F6 cota %.2f m | [ / ] raio %d m | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%[float(_rise_ticks)/16.0,_radius,"sim" if _xray else "nao"]
+    _hud.text="SCOUT + DOM | OBSERVACAO PROVISORIA | "+_mode+"\n"+message+"\nF9 lancar | F10 cancelar/voltar | WASD/EQ + mouse | Esc liberar/capturar\nSoleira automatica | [ / ] raio inicial %d m (ate 15 m) | X raio-X: %s\nP encher/pausar | +/- dose | C cubos | camera sempre livre."%[_rim_radius,"sim" if _xray else "nao"]
 
 func _lock_player() -> void:
     if _player_locked:
@@ -398,10 +400,8 @@ func _on_input(event: InputEvent) -> void:
     if _mode!="EXPLORAR":
         return
     match event.keycode:
-        KEY_F5: _rise_ticks=maxi(4,_rise_ticks-4)
-        KEY_F6: _rise_ticks=mini(32,_rise_ticks+4)
-        KEY_BRACKETLEFT: _radius=maxi(1,_radius-1)
-        KEY_BRACKETRIGHT: _radius=mini(3,_radius+1)
+        KEY_BRACKETLEFT: _rim_radius=maxi(4,_rim_radius-4)
+        KEY_BRACKETRIGHT: _rim_radius=mini(15,_rim_radius+4)
         KEY_F9:
             if not runtime.hydraulic_preview_idle() or not runtime.geometry_query.ordered_idle():
                 _show("Aguarde a liberacao do cenario anterior.")
@@ -523,13 +523,17 @@ func _on_frame() -> void:
             if not runtime.geometry_query.ordered_idle():
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
-            if nomination.get("status")!="NOMINATED" or not runtime.hydraulic_preview_begin(nomination.request):
+            if nomination.get("status")!="NOMINATED":
                 _inconclusive("Busca DOM recusada: "+str(nomination.get("status")))
+                return
+            nomination.request["lab_rim_radius"]=_rim_radius
+            if not runtime.hydraulic_preview_begin(nomination.request):
+                _inconclusive("Busca de soleira/DOM recusada")
                 return
             print("HYD_LAB REST_NOMINATION scenario=",_scenario," ",nomination)
             _mode="DOM"
             _last_draw=0
-            _show("DOM: busca da componente a partir do repouso real.")
+            _show("Buscando soleira natural a partir do repouso real; sem cota fixa.")
         "DOM":
             var result: Dictionary=runtime.hydraulic_preview_result()
             if result.get("status")=="PENDING":
@@ -561,14 +565,16 @@ func _on_frame() -> void:
             var profile: Dictionary=source.get("profile",{})
             var cells: PackedInt32Array=profile.get("cells",PackedInt32Array())
             if result.get("status")!="INCONCLUSIVE" or profile.get("status")!="OBSERVED_PROFILE" or result.get("authorized",true) or result.get("certified",true) or cells.size()!=int(source.get("growth",{}).get("leaves",-1))*4 or not _draw_cells(cells):
-                _inconclusive("DOM: "+str(result.get("status"))+" sem perfil utilizavel")
+                _inconclusive("DOM: "+str(result.get("status"))+" / "+str(source.get("rim_survey",{}).get("reason",source.get("rim_join_reason","sem perfil utilizavel"))))
+                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason")," growth=",source.get("discovery_failure",{}))
                 return
             _dom_final=true
             print("HYD_LAB DOM_FINAL PASS scenario=",_scenario," capacity_ml=",profile.get("capacity_ml")," cells=",cells.size()/4," containment_certified=false")
             _mode="PRONTO"
             _report()
             if not _begin_fill(result):
-                _inconclusive("Enchimento experimental recusado; perfil preservado")
+                print("HYD_LAB RIM_DIAGNOSTIC scenario=",_scenario," survey=",source.get("rim_survey",{})," join=",source.get("rim_join_reason"))
+                _inconclusive("Sem soleira local unida ao DOM: "+str(source.get("rim_join_reason","perfil preservado")))
                 return
             _fill_hud()
         "PRONTO","ENCHENDO","PAUSADO","BOCA_PAUSADA","LIMITE_OBSERVADO":
@@ -596,6 +602,14 @@ func _fill_plan(receipt: Dictionary) -> Dictionary:
     var mouths: Dictionary=source.get("lab_mouths",{})
     if curve.size()<2 or curve.size()!=ceiling-floor_tick+1 or curve[0]!=0 or curve[-1]!=capacity or capacity<=0:
         return {}
+    if source.has("rim_survey"):
+        var rim: Dictionary=source.get("lab_rim_witness",{})
+        var crest: Vector3=rim.get("position",Vector3.INF)
+        var downstream: Vector3=rim.get("downstream",Vector3.INF)
+        var chain: Dictionary=rim.get("chain",{})
+        if rim.get("status")!="OBSERVED_LOCAL_RIM" or rim.get("authorized",true) or rim.get("certified",true) or rim.get("minimum_proven",true) or rim.get("revision")!=receipt.get("revision") or rim.get("generation")!=receipt.get("generation") or rim.get("activation_ticks")!=ceiling or not crest.is_finite() or not downstream.is_finite() or crest.y<float(ceiling)/16.0 or crest.y-float(ceiling)/16.0>0.06251 or crest.y-downstream.y<0.20 or chain.get("status")!="CONNECTED" or chain.get("authorized",true) or chain.get("ceiling")!=ceiling:
+            return {}
+        return {"limit":capacity,"groups":PackedInt32Array(),"selected":rim}
     if mouths.get("status")!="OBSERVED_MOUTHS" or mouths.get("authorized",true) or mouths.get("certified",true) or mouths.get("minimum_proven",true) or mouths.get("revision")!=receipt.get("revision") or mouths.get("generation")!=receipt.get("generation") or mouths.get("ceiling_ticks")!=ceiling:
         return {}
     var groups: PackedInt32Array=mouths.get("groups",PackedInt32Array())
@@ -656,9 +670,12 @@ func _draw_mouths(groups: PackedInt32Array) -> void:
         marker.height=0.32
         _selected_mark.mesh=marker
         _selected_mark.material_override=_selected_material
-        var point:=Vector3(_selected.inside_cell)+Vector3.ONE*0.5
-        point[int(_selected.axis)]+=0.5*float(_selected.direction)
-        _selected_mark.position=point/16.0
+        if _selected.get("status")=="OBSERVED_LOCAL_RIM":
+            _selected_mark.position=_selected.position
+        else:
+            var point:=Vector3(_selected.inside_cell)+Vector3.ONE*0.5
+            point[int(_selected.axis)]+=0.5*float(_selected.direction)
+            _selected_mark.position=point/16.0
 
 func _begin_fill(receipt: Dictionary) -> bool:
     var plan:=_fill_plan(receipt)
@@ -673,7 +690,7 @@ func _begin_fill(receipt: Dictionary) -> bool:
     _fill_visual.set_xray(_xray)
     _fill_limit=plan.limit
     _selected=plan.selected
-    _mouth_count=int(plan.groups.size()/8.0)
+    _mouth_count=1 if _selected.get("status")=="OBSERVED_LOCAL_RIM" else int(plan.groups.size()/8.0)
     _draw_mouths(plan.groups)
     var initial: Dictionary=runtime.hydraulic_link_state()
     if not _fill_visual.sync(initial,[]) or initial.get("source_ml",-1)!=0 or not _fill_state_ok(initial):
@@ -707,7 +724,7 @@ func _toggle_fill() -> void:
 
 func _fill_hud() -> void:
     var state: Dictionary=runtime.hydraulic_link_state()
-    var note: String="Laranja: boca lateral candidata | cinza: face horizontal (nao e vertedouro)."
+    var note: String="Laranja: soleira local observada; cota de agua ate 6,25 cm abaixo." if _selected.get("status")=="OBSERVED_LOCAL_RIM" else "Laranja: boca lateral candidata | cinza: face horizontal (nao e vertedouro)."
     if _selected.is_empty():
         note="Sem boca lateral observada. A cota de busca NAO e uma soleira."
     if _mode=="BOCA_PAUSADA":
@@ -726,7 +743,7 @@ func _advance_fill(now: int) -> void:
         _inconclusive("Ledger desatualizado ou invalido",true)
         return
     if _mode=="BOCA_PAUSADA" and not _stage2_pass and _pause_tick>=0 and now-_pause_since>=300:
-        _stage2_pass=_stage1_pass and _fill_exercised and before.tick==_pause_tick and before.source_ml==_fill_limit and absf(float(before.source_height_m)-float(_selected.activation_ticks)/16.0)<0.00001
+        _stage2_pass=_stage1_pass and _fill_exercised and _selected.get("status")=="OBSERVED_LOCAL_RIM" and before.tick==_pause_tick and before.source_ml==_fill_limit and absf(float(before.source_height_m)-float(_selected.activation_ticks)/16.0)<0.00001
         print("HYD_LAB MOUTH_PAUSE ", "PASS" if _stage2_pass else "INCONCLUSIVE"," scenario=",_scenario," tile=",_selected," state=",before)
         _pause_tick=-1
     if _mode!="ENCHENDO" or now<_fill_due:
@@ -827,10 +844,12 @@ func _focal() -> void:
     ok=ok and configured and surface!=null and surface.surface_get_array_len(0)==4867*6
     print("HYD LAB PROFILE VIEW cells=",_cubes.multimesh.instance_count," water_quads=",surface.surface_get_array_len(0)/6 if surface!=null else 0)
     var fill_ok:=_fill_focal(camera_before)
-    ok=ok and fill_ok
+    var rim_ok:=_rim_focal()
+    ok=ok and fill_ok and rim_ok
     if OS.get_environment("HYD_LAB_NATIVE_LIVE_FOCAL")=="1":
         var native_ok:=_native_live_focal()
-        ok=ok and native_ok
+        var clip_ok:=_native_clip_focal()
+        ok=ok and native_ok and clip_ok
     print("HYD LAB VIEW FOCAL PASS" if ok else "HYD LAB VIEW FOCAL FAIL")
     quit(0 if ok else 1)
 
@@ -854,8 +873,117 @@ func _fill_focal(camera_before: Transform3D) -> bool:
     valid=valid and plan.get("limit")==100000 and plan.get("selected",{})=={} # no invented outlet
     catalogue["generation"]=2
     valid=valid and _fill_plan(receipt).is_empty()
+    var rim: Dictionary={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"revision":7,"generation":1,"activation_ticks":0,"position":Vector3(2,0.03,0),"downstream":Vector3(3,-0.5,0),"chain":{"status":"CONNECTED","authorized":false,"ceiling":0}}
+    receipt.source["rim_survey"]={"status":"RIM_CANDIDATE"}
+    valid=valid and _fill_plan(receipt).is_empty()
+    receipt.source["lab_rim_witness"]=rim
+    plan=_fill_plan(receipt)
+    valid=valid and plan.get("limit")==100000 and plan.get("selected")==rim
+    rim["generation"]=2
+    valid=valid and _fill_plan(receipt).is_empty()
+    rim["generation"]=1
+    rim["downstream"]=Vector3(3,0.02,0)
+    valid=valid and _fill_plan(receipt).is_empty()
     print("HYD LAB FILL CONTROLS PASS" if valid else "HYD LAB FILL CONTROLS FAIL")
     return valid
+
+class RimFocalGeo extends RefCounted:
+    var revision := 7
+    var generation := 1
+    var fixture := "BOWL"
+    var offset := 0
+    func _generation_matches(value: int) -> bool:
+        return value==generation
+    func capture_field(origin: Vector3i,size: Vector3i) -> Dictionary:
+        var bytes:=PackedByteArray()
+        bytes.resize(size.x*size.y*size.z*2)
+        for z in range(size.z):
+            for x in range(size.x):
+                var wx:=origin.x+x
+                var wz:=origin.z+z
+                var height:=0.0
+                if fixture=="BOWL":
+                    if absi(wx)>=4 or absi(wz)>=4:
+                        height=3.0
+                    elif wx==2 and wz==0:
+                        height=1.0
+                    elif wx>=3 and absi(wz)<=1:
+                        height=-0.5
+                    elif absi(wx)<=1 and absi(wz)<=1:
+                        height=0.0
+                    else:
+                        height=2.0
+                elif fixture=="SLOPE":
+                    height=float(wx)*0.2
+                for y in range(size.y):
+                    var raw:=clampi(roundi((float(origin.y+y)-height)*64.0)+offset,-32767,32767)
+                    bytes.encode_s16(2*((z*size.x+x)*size.y+y),raw)
+        return {"available":true,"revision":revision,"generation":generation,"origin":origin,"size":size,"bytes":bytes}
+
+func _survey_control(geo: RefCounted) -> Dictionary:
+    var rim: RefCounted=RIM.new()
+    if not rim.begin(geo,Vector3(0,0.05,0),7,1,4):
+        return {}
+    for i in range(5000):
+        var result: Dictionary=rim.work(256,5000)
+        if result.get("status")!="PENDING":
+            return result
+    return {}
+
+func _rim_focal() -> bool:
+    var geo:=RimFocalGeo.new()
+    var good:=_survey_control(geo)
+    var ok: bool=good.get("status")=="RIM_CANDIDATE" and good.get("ceiling_ticks")==15 and not good.get("minimum_proven",true) and not good.get("authorized",true)
+    geo.fixture="FLAT"
+    var flat:=_survey_control(geo)
+    ok=ok and flat.get("status")=="INCONCLUSIVE" and flat.get("radius")==15
+    geo.fixture="SLOPE"
+    var slope:=_survey_control(geo)
+    ok=ok and slope.get("status")=="INCONCLUSIVE" and slope.get("radius")==15
+    geo.fixture="BOWL"
+    var stale: RefCounted=RIM.new()
+    ok=ok and stale.begin(geo,Vector3(0,0.05,0),7,1,4)
+    stale.work(256,5000)
+    geo.offset=1
+    ok=ok and not stale.current()
+    geo.generation=2
+    ok=ok and stale.work(256,5000).get("status")=="STALE"
+    print("HYD LAB RIM CONTROLS PASS" if ok else "HYD LAB RIM CONTROLS FAIL: "+str({"bowl":good,"flat":flat,"slope":slope}))
+    return ok
+
+func _native_clip_focal() -> bool:
+    var native: RefCounted=ClassDB.instantiate("DomainSnapshotProbe") as RefCounted
+    if not is_instance_valid(native):
+        return false
+    var bytes:=PackedByteArray()
+    for i in range(12):
+        bytes.append_array(PackedByteArray([127,0]))
+    var hi:=Vector3i(1,0,0)
+    var start: Dictionary=native.call("begin_session",bytes,Vector3i.ZERO,Vector3i(3,2,2),7,Vector3i(8,1,8),hi,6,false,true,true,true)
+    var ok: bool=start.get("status")=="PENDING"
+    var growth: Dictionary={}
+    for i in range(3000):
+        growth=native.call("step_adaptive",Vector3i.ZERO,hi,7,true,256,2000)
+        if growth.get("status")!="PENDING":
+            break
+    ok=ok and growth.get("status") in ["SEARCH_LIMIT","NO_FRONTIER"] and growth.get("capacity_ml")==750000
+    var level: Dictionary={}
+    for i in range(3000):
+        level=native.call("step_spill_level",bytes,Vector3i.ZERO,Vector3i(3,2,2),7,1,true,256)
+        if level.get("status")!="PENDING":
+            break
+    var profile: Dictionary=native.call("spill_preview_profile",7,1)
+    ok=ok and level.get("status")=="READY" and profile.get("capacity_ml")==750000 and profile.get("ceiling_ticks")==6
+    native.call("cancel_session")
+    var drained:=false
+    for i in range(3000):
+        var result: Dictionary=native.call("drain_session",4096,2000)
+        if result.get("status")=="IDLE":
+            drained=true
+            break
+    ok=ok and drained
+    print("HYD LAB NATIVE CLIP PASS" if ok else "HYD LAB NATIVE CLIP FAIL: "+str({"start":start,"growth":growth,"level":level,"drained":drained}))
+    return ok
 
 func _native_live_focal() -> bool:
     if not ClassDB.class_exists("DomainSnapshotProbe"):
