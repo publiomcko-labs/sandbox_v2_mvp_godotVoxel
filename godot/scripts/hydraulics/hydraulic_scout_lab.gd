@@ -7,6 +7,7 @@ const RIM := preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
+const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
 var original_camera: Camera3D
 var inspection: Camera3D
@@ -94,6 +95,7 @@ var _implicit_mouths: Array[Dictionary]=[]
 var _implicit_merge_search:=false
 var _implicit_merge_upper:=0
 var _implicit_merge_pending_fill:=false
+var _implicit_merge_before: Dictionary={}
 var _implicit_routes: Array[PackedVector3Array]=[]
 var _implicit_link_nodes: Array[MeshInstance3D]=[]
 var _implicit_current_model: RefCounted
@@ -451,6 +453,7 @@ func _start_inspection() -> void:
     _implicit_cascade_pass=false
     _implicit_merge_search=false
     _implicit_merge_pending_fill=false
+    _implicit_merge_before={}
     _implicit_all_live=true
     _implicit_water_seen=false
     _implicit_mouth={}
@@ -845,7 +848,7 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
                 _last_draw=now
                 var survey: Dictionary=result.get("survey_progress",{})
                 _draw_surface_scout(survey.get("descent_path",PackedVector3Array()))
-                _show("Buscando cota de escape: %d m | %d colunas"%[int(survey.get("radius",0)),int(survey.get("columns",0))])
+                _show(("FUSAO: buscando nova soleira conjunta" if _implicit_merge_search else "Buscando cota de escape")+": %d m | %d colunas"%[int(survey.get("radius",0)),int(survey.get("columns",0))])
             return
         if now-_last_draw<80:
             return
@@ -870,7 +873,11 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
     var geometry: Dictionary=source.get("implicit_geometry",{})
     print("HYD_LAB DOM_SEARCH_METRICS scenario=",_scenario," capture=",source.get("discovery_capture_policy","NONE")," work=",source.get("discovery_work",{}))
     if result.get("status")!="INCONCLUSIVE" or result.get("decision")!="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING" or result.get("authorized",true) or result.get("certified",true) or result.get("transfer_authorized",true) or not result.get("proof_retired",false) or profile.get("status")!="OBSERVED_PROFILE" or not profile.get("implicit_sdf",false) or profile.get("revision")!=_launch_revision or profile.get("generation")!=_launch_generation or profile.get("parts")!=geometry.get("parts") or profile.get("ceiling_ticks")!=geometry.get("ceiling_ticks"):
-        _inconclusive("DOM implicito: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil"))))
+        var reason: String="DOM implicito: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil")))
+        if _implicit_merge_search and _epoch_current() and not result.get("authorized",true) and not result.get("certified",true) and not result.get("transfer_authorized",true):
+            _pause_merge(reason)
+        else:
+            _inconclusive(reason)
         return
     _implicit_final_shell=geometry.get("shell",PackedVector3Array())
     _implicit_final_top=geometry.get("top",PackedVector3Array())
@@ -1039,16 +1046,15 @@ func _launch_implicit_overflow() -> void:
     if not state.conserved or not state.full or state.pending_ml!=0 or state.transit_ml!=0:
         _inconclusive("Pausa de transbordamento invalida")
         return
-    if _shared_tail_rim():
+    var target:=_tail_outlet()
+    if target.kind=="MERGE_CANDIDATE":
+        print("HYD_LAB IMPLICIT_MERGE_NOMINATED PASS scenario=",_scenario," from_basin=",_implicit_models.size()," into_basin=",target.receiver," ceiling_ticks=",target.ceiling_ticks," mouth_distance_m=",target.mouth_distance_m," reciprocal_coverage=",target.reciprocal_coverage," reason=",target.reason)
         _begin_implicit_merge()
         return
-    # A known receiver is not a new dry basin. Non-adjacent convergence
-    # and one-way return routes are a later graph operation.
-    for i in range(_implicit_models.size()-1):
-        if _implicit_models[i].water_covers(_launch_revision,_launch_generation,_implicit_mouth.downstream):
-            _inconclusive("Boca aponta para bacia existente; sem novo link circular")
-            return
     _overflow_before=state.duplicate(true)
+    if target.kind!="NEW_RECEIVER":
+        _pause_overflow("Retorno sem fusao comprovavel: "+str(target.reason))
+        return
     _overflow_plans=OVERFLOW.plans(_implicit_mouth)
     _overflow_attempt=0
     _overflow_note=""
@@ -1155,29 +1161,40 @@ func _start_overflow_attempt() -> void:
     print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
     _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
 
-# Nomination only: opposite approaches to the same observed rim,
-# equal trial level, and reciprocal projected coverage. Native will
-# independently require the original positive-volume pieces connected at
-# the next 1/16 m tick, not just matching markers/height.
+# Equal-head return into the already linked predecessor nominates a
+# combined search, even at separate points along a wide or curved sill.
+# Native still proves the connected union and accounts before any commit.
+func _tail_outlet() -> Dictionary:
+    if not _epoch_current():
+        return {"kind":"INVALID","reason":"STALE"}
+    return MERGE.classify(_implicit_models,_implicit_mouths,_implicit_routes,_launch_revision,_launch_generation)
+
 func _shared_tail_rim() -> bool:
-    if _implicit_models.size()<2 or _implicit_mouths.size()!=_implicit_models.size():
-        return false
-    var a: Dictionary=_implicit_mouths[-2]
-    var b: Dictionary=_implicit_mouths[-1]
-    if a.is_empty() or b.is_empty() or a.get("activation_ticks")!=b.get("activation_ticks"):
-        return false
-    if a.revision!=_launch_revision or b.revision!=_launch_revision or a.generation!=_launch_generation or b.generation!=_launch_generation:
-        return false
-    if not b.get("upstream_contact",false) and (Vector3(a.position).distance_to(b.position)>0.0625 or Vector3(a.launch_direction).normalized().dot(Vector3(b.launch_direction).normalized())>=-0.5):
-        return false
-    return _implicit_models[-2].water_covers(_launch_revision,_launch_generation,b.downstream) and _implicit_models[-1].water_covers(_launch_revision,_launch_generation,a.downstream)
+    return _tail_outlet().kind=="MERGE_CANDIDATE"
+
+func _pause_merge(reason: String) -> void:
+    if not _epoch_current() or not is_instance_valid(_implicit_flow) or not _no_authority() or not OVERFLOW.same_full_stock(_implicit_merge_before,_implicit_flow.state()):
+        _inconclusive("Fusao: estado/epoch invalido: "+reason,true)
+        return
+    var state: Dictionary=_implicit_flow.state()
+    runtime.hydraulic_preview_cancel()
+    _discard_overflow_candidate()
+    _implicit_merge_search=false
+    _implicit_merge_before={}
+    _overflow_note="Fusao nao confirmada: "+reason
+    _implicit_pause_seen=true
+    _mode="IMPLICIT_BOCA_PAUSADA"
+    print("HYD_LAB IMPLICIT_MERGE_PAUSED scenario=",_scenario," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," conserved=",state.conserved," reason=",reason)
+    _implicit_fill_hud()
 
 func _begin_implicit_merge() -> void:
     if not _shared_tail_rim() or not runtime.hydraulic_preview_idle() or not _epoch_current():
         return
+    _implicit_merge_before=_implicit_flow.state().duplicate(true)
+    _overflow_note=""
     var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
     if nomination.get("status")!="NOMINATED":
-        _inconclusive("Seed de fusao indisponivel; volumes preservados")
+        _pause_merge("Seed de fusao indisponivel")
         return
     _implicit_merge_upper=int(_implicit_mouth.activation_ticks)+1
     nomination.request["lab_implicit"]=true
@@ -1186,13 +1203,13 @@ func _begin_implicit_merge() -> void:
     if _implicit_models.size()>2:
         var upstream_profile: Dictionary=_implicit_models[-3].water_profile(_launch_revision,_launch_generation)
         if upstream_profile.get("status")!="OBSERVED_PROFILE":
-            _inconclusive("Perfil da bacia anterior indisponivel")
+            _pause_merge("Perfil da bacia anterior indisponivel")
             return
         nomination.request["lab_merge_upstream"]=_implicit_models[-3]
         nomination.request["lab_merge_upstream_ceiling"]=int(upstream_profile.ceiling_ticks)
         print("HYD_LAB IMPLICIT_MERGE_UPSTREAM_BOUND scenario=",_scenario," ceiling_ticks=",upstream_profile.ceiling_ticks)
     if not runtime.hydraulic_preview_begin(nomination.request):
-        _inconclusive("Busca conjunta recusada")
+        _pause_merge("Busca conjunta recusada")
         return
     _implicit_merge_search=true
     _implicit_view=IMPLICIT_VIEW.new()
@@ -1218,15 +1235,15 @@ func _begin_implicit_merge() -> void:
 
 func _commit_implicit_merge() -> void:
     if not _epoch_current() or not _no_authority() or not _shared_tail_rim() or _implicit_current_mouth.is_empty() or _implicit_final_ceiling<_implicit_merge_upper:
-        _inconclusive("Fusao: nova soleira/epoch nao observada")
+        _pause_merge("Nova soleira/epoch nao observada")
         return
     var before: Dictionary=_implicit_flow.state()
-    if not before.conserved or not before.full or before.pending_ml!=0 or before.transit_ml!=0:
-        _inconclusive("Fusao: ledger nao drenado")
+    if not OVERFLOW.same_full_stock(_implicit_merge_before,before):
+        _inconclusive("Fusao: ledger alterado durante busca",true)
         return
     var joined: RefCounted=_implicit_flow.merge_implicit_tail(_implicit_current_model,_implicit_merge_upper)
     if not is_instance_valid(joined):
-        _inconclusive("Fusao recusada: "+str(_implicit_flow.state().get("merge_reason","UNKNOWN"))+"; estoque preservado")
+        _pause_merge(str(_implicit_flow.state().get("merge_reason","UNKNOWN")))
         return
     var after: Dictionary=_implicit_flow.state()
     if not after.conserved or after.total_ml!=before.total_ml or after.input_ml!=before.input_ml or after.basin_count!=before.basin_count-1 or after.link_count!=before.link_count-1 or after.source_identity!=before.source_identity or after.merge_count!=before.merge_count+1 or after.last_merge.left!=before.basins[-2].group_id or after.last_merge.right!=before.basins[-1].group_id:
@@ -1256,6 +1273,8 @@ func _commit_implicit_merge() -> void:
     _implicit_mouth=_implicit_current_mouth
     _implicit_current_model=joined
     _implicit_merge_search=false
+    _implicit_merge_before={}
+    _overflow_note=""
     _implicit_merge_pending_fill=true
     _implicit_pause_seen=false
     _mode="IMPLICIT_FLUXO_PAUSADO"

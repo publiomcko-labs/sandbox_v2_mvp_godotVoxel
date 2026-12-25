@@ -123,8 +123,10 @@ public:
         return false;
     }
     // A single-seed expanded component must reach BOTH previously disjoint
-    // shapes through positive-area portals at the shared saddle's upper
-    // tick. Preserve their separate low-level activations in the merged
+    // shapes through positive-area portals no later than immediately above
+    // the shared saddle's upper tick. An exactly quantized crest has zero
+    // opening at the tick itself; require a strictly higher observed profile
+    // in that case. Preserve their separate low-level activations in the merged
     // curve: they were already full, not newly discovered empty hollows.
     std::optional<WaterModel> coalesce(const WaterModel& a,const WaterModel& b,std::int64_t upper)const{
         if(a.profile_.ceiling_ticks!=b.profile_.ceiling_ticks||
@@ -144,7 +146,11 @@ public:
                 continue;
             }
             const auto& old=*it->second;
-            if(p.activation>=crossing||p.full!=old.full||p.sdf.c!=old.sdf.c||
+            // Discovery settles only activations strictly below its actual
+            // ceiling. Equality with the nominated crossing is valid only
+            // when that higher real component has observed the opening.
+            // Do not admit a barrier whose activation is even slightly higher.
+            if(p.activation>crossing||(p.activation==crossing&&profile_.ceiling_ticks<=upper)||p.full!=old.full||p.sdf.c!=old.sdf.c||
                p.sdf.gradient!=old.sdf.gradient||p.solid_cut!=old.solid_cut)return {};
             p.activation=old.activation;
             prior.erase(it);
