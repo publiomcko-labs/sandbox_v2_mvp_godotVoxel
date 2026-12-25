@@ -27,6 +27,7 @@ $env:RPL3_STRESS_SCALE='1'
 $env:RPL2_DIAGNOSTIC_ROOT=$run
 if(!$NoSubstitute){$env:SCOUT_SUBSTITUTE='1'}
 $env:SCOUT_LIVE_LOG=Join-Path $run 'scout_live.jsonl'
+$env:SCOUT_EDIT_LOG=Join-Path $run 'scout_edits.jsonl'
 $out=Join-Path $run 'stdout.txt'
 $err=Join-Path $run 'stderr.txt'
 Write-Host "SCOUT3_VISUAL_START substitute=$env:SCOUT_SUBSTITUTE dir=$run (close the game window to finish; auto-close after $MaxMinutes min)"
@@ -35,5 +36,6 @@ $null=$p.Handle
 if(!$p.WaitForExit($MaxMinutes*60000)){$p.Kill();$p.WaitForExit();Write-Host 'SCOUT3_VISUAL_AUTOCLOSE'}
 Write-Host "SCOUT3_VISUAL_EXIT code=$($p.ExitCode)"
 if(Test-Path $env:SCOUT_LIVE_LOG){Get-Content $env:SCOUT_LIVE_LOG | Select-Object -Last 400 | ForEach-Object { Write-Host ('SCOUT_LIVE '+$_) }}
+if(Test-Path $env:SCOUT_EDIT_LOG){Get-Content $env:SCOUT_EDIT_LOG | ForEach-Object { Write-Host ('SCOUT_EDIT '+$_) }}
 Get-Content $out -ErrorAction SilentlyContinue | Select-String 'SCOUT|RPL2_GAME' | Select-Object -Last 20 | ForEach-Object { Write-Host $_.Line }
 Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 15 | ForEach-Object { Write-Host "ERR $_" }

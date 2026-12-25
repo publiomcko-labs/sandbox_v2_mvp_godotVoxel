@@ -29,6 +29,9 @@ var last_rpl2_step: Dictionary = {}
 var scout_ribbon: Node3D
 var _live_log_path:String=OS.get_environment("SCOUT_LIVE_LOG")
 var _live_log_next:int=0
+var _edit_log_path:String=OS.get_environment("SCOUT_EDIT_LOG")
+var _live_sim_s:float=0.0
+var _live_sim_at_ms:int=0
 var _rf_c123_enabled:bool=not OS.get_environment("RF_C123_TRACE_PATH").is_empty()
 var last_dfl3_step: Dictionary = {}
 var geology_config: Dictionary = {}
@@ -220,6 +223,8 @@ func _scout_live_log() -> void:
         return
     _live_log_next=Time.get_ticks_msec()+5000
     var sn:Dictionary=session.scout_snapshot(world)
+    _live_sim_s=float(sn.get("sim_s",0))
+    _live_sim_at_ms=Time.get_ticks_msec()
     var ls:Array=[]
     for l:Dictionary in sn.get("links",[]):
         ls.append([l.get("mouth",""),l.get("receiver",""),int(l.get("state",-1)),snappedf(float(l.get("rate_lps",0)),0.1),
@@ -298,6 +303,19 @@ func _process(_delta: float) -> void:
         if fluid_layer != null:
             fluid_layer.apply_dynamic_heads(snapshot.get("lake_heads", {}))
 
+# One JSON line per player edit (SCOUT_EDIT_LOG=<file>): enough to replay the scenario.
+func _record_edit(center:Vector3,add:bool,radius:float,result:String) -> void:
+    var f:=FileAccess.open(_edit_log_path,FileAccess.READ_WRITE if FileAccess.file_exists(_edit_log_path) else FileAccess.WRITE)
+    if f==null:
+        return
+    f.seek_end()
+    var now_ms:=Time.get_ticks_msec()
+    f.store_line(JSON.stringify({"n":_next_command,"wall_ms":now_ms,"sim_s_est":snappedf(_live_sim_s+float(now_ms-_live_sim_at_ms)/1000.0,0.01),
+        "center":[center.x,center.y,center.z],"radius":radius,"add":add,"material":(selected_material_id() if geology_enabled else ""),
+        "result":result,"revision":last_revision,
+        "player":[player.global_position.x,player.global_position.y,player.global_position.z]}))
+    f.close()
+
 func submit_brush(center: Vector3, add: bool, radius: float) -> String:
     var started:=Time.get_ticks_usec()
     var command:=_next_command
@@ -335,6 +353,8 @@ func submit_brush(center: Vector3, add: bool, radius: float) -> String:
         if not session.ack_terrain_event(last_revision):
             _fatal("terrain event acknowledgement failed")
             return "rejected"
+    if _edit_log_path!="":
+        _record_edit(center,add,radius,result)
     if _dfl4_diagnostics_enabled:
         _dfl4_edits.append({
             "command":command,
