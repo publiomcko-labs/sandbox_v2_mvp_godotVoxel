@@ -8,6 +8,7 @@ const REQUEST := preload("res://scripts/hydraulics/hydraulic_procedural_request.
 const IMPLICIT_VIEW := preload("res://scripts/hydraulics/hydraulic_implicit_view.gd")
 const OVERFLOW := preload("res://scripts/hydraulics/hydraulic_overflow_launch.gd")
 const FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_fixture.gd")
+const MERGE_FIXTURE := preload("res://scripts/hydraulics/hydraulic_network_merge_fixture.gd")
 const MERGE := preload("res://scripts/hydraulics/hydraulic_merge_nomination.gd")
 var runtime: Node
 var original_camera: Camera3D
@@ -86,6 +87,10 @@ var _implicit_mode:=false
 var _network:=false
 var _fixture:=false
 var _fixture_auto:=false
+var _fixture_merge:=false
+var _fixture_definition: GDScript=FIXTURE
+var _fixture_merge_stage:=0
+var _fixture_merge_full: Dictionary={}
 var _fixture_ids: Array[int]=[]
 var _fixture_started:=0
 var _fixture_generation:=0
@@ -118,6 +123,8 @@ var _implicit_merge_search:=false
 var _implicit_merge_upper:=0
 var _implicit_merge_pending_fill:=false
 var _implicit_merge_before: Dictionary={}
+var _implicit_merge_pair:=Vector2i(-1,-1)
+var _implicit_edge_mouths: Array[Dictionary]=[]
 var _implicit_routes: Array[PackedVector3Array]=[]
 var _implicit_link_nodes: Array[MeshInstance3D]=[]
 var _implicit_current_model: RefCounted
@@ -148,6 +155,8 @@ func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
     _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
     _fixture=_network and OS.get_environment("HYD_LAB_NETWORK_FIXTURE")=="1"
+    _fixture_merge=_fixture and OS.get_environment("HYD_LAB_NETWORK_MERGE_FIXTURE")=="1"
+    _fixture_definition=MERGE_FIXTURE if _fixture_merge else FIXTURE
     _fixture_auto=_fixture and OS.get_environment("HYD_LAB_NETWORK_AUTORUN")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
@@ -189,10 +198,10 @@ func _start() -> void:
     process_frame.connect(_on_frame)
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if _fixture:
-        _dose_l=5000
+        _dose_l=20000 if _fixture_merge else 5000
         _implicit_speed=10
         _fixture_started=Time.get_ticks_msec()
-        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=DIAMOND world=",base," auto=",_fixture_auto)
+        print("HYD_LAB WORLD_SYNTHETIC PASS fixture=","MERGE_DIAMOND" if _fixture_merge else "DIAMOND"," world=",base," auto=",_fixture_auto)
     else:
         print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
     print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
@@ -450,6 +459,7 @@ func _clear_visuals() -> void:
     _implicit_marks.clear()
     _implicit_mouths.clear()
     _implicit_routes.clear()
+    _implicit_edge_mouths.clear()
     _implicit_link_nodes.clear()
     for item in [_marker,_trail,_cubes,_fill_visual,_mouth_marks,_selected_mark,_surface_marker,_surface_trail,_implicit_view,_implicit_packets]:
         if is_instance_valid(item) and not item.is_queued_for_deletion():
@@ -476,6 +486,8 @@ func _start_inspection() -> void:
         _launch_transform=Transform3D(Basis.looking_at(Vector3(0.035,-1.0,0.02),Vector3.FORWARD),Vector3(0,17,-8))
         _fixture_started=Time.get_ticks_msec()
         _fixture_result=false
+        _fixture_merge_stage=0
+        _fixture_merge_full={}
         _fixture_split=false
         _fixture_join=false
         _fixture_reused=false
@@ -1053,7 +1065,7 @@ func _implicit_fill_ready() -> void:
     var fixture_id: int=-1
     if _fixture:
         fixture_id=_fixture_identity(_implicit_current_model)
-        var expected: int=FIXTURE.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position) if _implicit_receiver else 0
+        var expected: int=_fixture_definition.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position) if _implicit_receiver else 0
         if fixture_id!=expected or fixture_id<0 or fixture_id in _fixture_ids:
             _inconclusive("Fixture: receptor observado nao corresponde ao ramal esperado")
             return
@@ -1079,7 +1091,7 @@ func _implicit_fill_ready() -> void:
             _retry_overflow("Receptor sobreposto, cota superior ou link recusado",{})
             return
         if not _implicit_marks.is_empty():
-            var old_mark: MeshInstance3D=_implicit_marks[-1]
+            var old_mark: MeshInstance3D=_implicit_marks[_network_from if _network else _implicit_marks.size()-1]
             if is_instance_valid(old_mark):
                 old_mark.material_override.albedo_color=Color(1.0,0.58,0.09)
                 old_mark.scale=Vector3.ONE
@@ -1091,6 +1103,7 @@ func _implicit_fill_ready() -> void:
         _overflow_note=""
         _overflow_before={}
         _implicit_routes.append(_implicit_route)
+        _implicit_edge_mouths.append(_implicit_mouth.duplicate(true))
         var link_node:=MeshInstance3D.new()
         link_node.mesh=_trail.mesh
         link_node.material_override=_trail_material
@@ -1108,7 +1121,7 @@ func _implicit_fill_ready() -> void:
     _implicit_pause_seen=false
     if _fixture:
         _fixture_ids.append(fixture_id)
-        print("HYD_LAB SYNTHETIC_BASIN ",FIXTURE.NAMES[fixture_id]," index=",_implicit_models.size()," capacity_ml=",_implicit_final_capacity)
+        print("HYD_LAB SYNTHETIC_BASIN ",_fixture_definition.NAMES[fixture_id]," index=",_implicit_models.size()," capacity_ml=",_implicit_final_capacity)
     if _network:
         _network_store()
         if _implicit_receiver and _network_select(false):
@@ -1118,7 +1131,7 @@ func _implicit_fill_ready() -> void:
 
 # Network inventory uses per-basin indices, with stable group identities in
 # the native ledger. No speculative duplicate storage is admitted.
-func _network_store() -> void:
+func _network_store(index_to_replace: int=-1) -> void:
     var mouths:=_network_current.duplicate(true)
     var used: Array[bool]=[]
     var marks: Array[MeshInstance3D]=[]
@@ -1133,25 +1146,36 @@ func _network_store() -> void:
         runtime.terrain.add_child(mark)
         mark.position=mouths[index].position
         marks.append(mark)
-    _network_inventory.append(mouths)
-    _network_used.append(used)
-    _network_markers.append(marks)
-    _network_rest.append(_rest)
+    if index_to_replace<0:
+        _network_inventory.append(mouths)
+        _network_used.append(used)
+        _network_markers.append(marks)
+        _network_rest.append(_rest)
+    else:
+        _network_inventory[index_to_replace]=mouths
+        _network_used[index_to_replace]=used
+        _network_markers[index_to_replace]=marks
+        _network_rest[index_to_replace]=_rest
     if is_instance_valid(_selected_mark):
         _selected_mark.visible=false
 
 func _network_select(cycle: bool) -> bool:
     var state: Dictionary=_implicit_flow.state()
     var choices: Array[Vector2i]=[]
-    for b in range(_network_inventory.size()-1,-1,-1):
+    var order:=range(_network_inventory.size()) if _fixture_merge else range(_network_inventory.size()-1,-1,-1)
+    if _fixture_merge:
+        order.sort_custom(func(a: int,b: int) -> bool: return _fixture_ids[a]<_fixture_ids[b])
+    for b in order:
         if state.basins[b].stock_ml!=state.basins[b].capacity_ml:
             continue
         for m in range(_network_inventory[b].size()):
             if not _network_used[b][m]:
                 if _fixture:
-                    var target:=FIXTURE.outlet_target(_fixture_ids[b],_network_inventory[b][m].position)
+                    var target: int=_fixture_definition.outlet_target(_fixture_ids[b],_network_inventory[b][m].position)
                     if target<0 or _fixture_edge_exists(state,b,target):
                         continue
+                if not state.full and MERGE.classify_network(_implicit_models,state,_implicit_routes,_implicit_edge_mouths,b,_network_inventory[b][m],_launch_revision,_launch_generation).kind=="WAIT":
+                    continue
                 choices.append(Vector2i(b,m))
     if choices.is_empty():
         return false
@@ -1191,7 +1215,7 @@ func _network_existing_receiver() -> bool:
         _pause_overflow("Receptor existente ambiguo")
         return true
     var to:=candidates[0]
-    if _fixture and _fixture_ids[to]!=FIXTURE.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position):
+    if _fixture and _fixture_ids[to]!=_fixture_definition.outlet_target(_fixture_ids[_network_from],_implicit_mouth.position):
         _pause_overflow("Fixture: receptor existente nao corresponde ao ramal esperado")
         return true
     if not _implicit_flow.connect_implicit_receiver(_network_from,to,_implicit_route_steps,_implicit_route_length,_dose_l*100,_launch_revision,_launch_generation,_rest):
@@ -1202,6 +1226,7 @@ func _network_existing_receiver() -> bool:
         _fixture_reused=true
     print("HYD_LAB NETWORK_LINK PASS scenario=",_scenario," from=",_network_from+1," to=",to+1," mouth=",_network_index+1," existing=true")
     _implicit_routes.append(_implicit_route)
+    _implicit_edge_mouths.append(_implicit_mouth.duplicate(true))
     var link_node:=MeshInstance3D.new()
     link_node.mesh=_trail.mesh
     link_node.material_override=_trail_material
@@ -1244,7 +1269,7 @@ func _implicit_fill_hud() -> void:
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
     if _fixture and _fixture_result and _mode=="IMPLICIT_LIMITE":
-        note="Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
+        note="Fixture FUSAO: 2 fusoes, 2 bacias, 2 links | teste concluido. Feche para registrar." if _fixture_merge else "Fixture DIAMANTE: 4 bacias, 4 links | teste concluido. Feche para registrar."
     var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
     _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
@@ -1281,7 +1306,7 @@ func _launch_implicit_overflow() -> void:
         return
     var target:=_tail_outlet()
     if target.kind=="MERGE_CANDIDATE":
-        print("HYD_LAB IMPLICIT_MERGE_NOMINATED PASS scenario=",_scenario," from_basin=",_implicit_models.size()," into_basin=",target.receiver," ceiling_ticks=",target.ceiling_ticks," mouth_distance_m=",target.mouth_distance_m," reciprocal_coverage=",target.reciprocal_coverage," reason=",target.reason)
+        print("HYD_LAB IMPLICIT_MERGE_NOMINATED PASS scenario=",_scenario," from_basin=",target.tail," into_basin=",target.receiver," ceiling_ticks=",target.ceiling_ticks," mouth_distance_m=",target.mouth_distance_m," reciprocal_coverage=",target.reciprocal_coverage," reason=",target.reason)
         _begin_implicit_merge()
         return
     _overflow_before=state.duplicate(true)
@@ -1402,8 +1427,7 @@ func _tail_outlet() -> Dictionary:
         return {"kind":"INVALID","reason":"STALE"}
     if _network:
         var state: Dictionary=_implicit_flow.state()
-        if not state.get("serial",false) or not state.get("full",false) or _network_from!=_implicit_models.size()-1 or _network_index!=0:
-            return {"kind":"NEW_RECEIVER","reason":"NETWORK_ROUTE_REQUIRED"}
+        return MERGE.classify_network(_implicit_models,state,_implicit_routes,_implicit_edge_mouths,_network_from,_implicit_mouth,_launch_revision,_launch_generation)
     return MERGE.classify(_implicit_models,_implicit_mouths,_implicit_routes,_launch_revision,_launch_generation)
 
 func _shared_tail_rim() -> bool:
@@ -1427,8 +1451,12 @@ func _pause_merge(reason: String) -> void:
 func _begin_implicit_merge() -> void:
     if not _shared_tail_rim() or not runtime.hydraulic_preview_idle() or not _epoch_current():
         return
+    var target:=_tail_outlet()
+    var parent:=int(target.receiver)-1
+    var child:=int(target.tail)-1
+    _implicit_merge_pair=Vector2i(parent,child)
     if _network:
-        _rest=_network_rest[-1]
+        _rest=_network_rest[child]
     _implicit_merge_before=_implicit_flow.state().duplicate(true)
     _overflow_note=""
     var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
@@ -1438,15 +1466,26 @@ func _begin_implicit_merge() -> void:
     _implicit_merge_upper=int(_implicit_mouth.activation_ticks)+1
     nomination.request["lab_implicit"]=true
     nomination.request["lab_merge_upper"]=_implicit_merge_upper
-    nomination.request["lab_merge_models"]=[_implicit_models[-2],_implicit_models[-1]]
-    if _implicit_models.size()>2:
-        var upstream_profile: Dictionary=_implicit_models[-3].water_profile(_launch_revision,_launch_generation)
-        if upstream_profile.get("status")!="OBSERVED_PROFILE":
-            _pause_merge("Perfil da bacia anterior indisponivel")
+    nomination.request["lab_merge_models"]=[_implicit_models[parent],_implicit_models[child]]
+    # Bound the union by the lowest still-external incoming account.
+    # Several incoming routes may share one upstream account.
+    var upstream:=-1
+    var upstream_ceiling:=2147483647
+    for link: Dictionary in _implicit_merge_before.links:
+        var from:=int(link.from)
+        if from in [parent,child] or int(link.to) not in [parent,child]:
+            continue
+        var profile: Dictionary=_implicit_models[from].water_profile(_launch_revision,_launch_generation)
+        if profile.get("status")!="OBSERVED_PROFILE":
+            _pause_merge("Perfil de entrada externa indisponivel")
             return
-        nomination.request["lab_merge_upstream"]=_implicit_models[-3]
-        nomination.request["lab_merge_upstream_ceiling"]=int(upstream_profile.ceiling_ticks)
-        print("HYD_LAB IMPLICIT_MERGE_UPSTREAM_BOUND scenario=",_scenario," ceiling_ticks=",upstream_profile.ceiling_ticks)
+        if int(profile.ceiling_ticks)<upstream_ceiling:
+            upstream=from
+            upstream_ceiling=int(profile.ceiling_ticks)
+    if upstream>=0:
+        nomination.request["lab_merge_upstream"]=_implicit_models[upstream]
+        nomination.request["lab_merge_upstream_ceiling"]=upstream_ceiling
+        print("HYD_LAB IMPLICIT_MERGE_UPSTREAM_BOUND scenario=",_scenario," basin=",upstream+1," ceiling_ticks=",upstream_ceiling)
     if not runtime.hydraulic_preview_begin(nomination.request):
         _pause_merge("Busca conjunta recusada")
         return
@@ -1480,44 +1519,72 @@ func _commit_implicit_merge() -> void:
     if not OVERFLOW.same_full_stock(_implicit_merge_before,before):
         _inconclusive("Fusao: ledger alterado durante busca",true)
         return
-    var joined: RefCounted=_implicit_flow.merge_implicit_tail(_implicit_current_model,_implicit_merge_upper)
+    var parent:=_implicit_merge_pair.x
+    var child:=_implicit_merge_pair.y
+    var target:=_tail_outlet()
+    if int(target.get("receiver",0))-1!=parent or int(target.get("tail",0))-1!=child:
+        _pause_merge("Identidade da fusao mudou")
+        return
+    var joined: RefCounted=_implicit_flow.merge_implicit_pair(parent,child,_implicit_current_model,_implicit_merge_upper)
     if not is_instance_valid(joined):
         _pause_merge(str(_implicit_flow.state().get("merge_reason","UNKNOWN")))
         return
     var after: Dictionary=_implicit_flow.state()
-    if not after.conserved or after.total_ml!=before.total_ml or after.input_ml!=before.input_ml or after.basin_count!=before.basin_count-1 or after.link_count!=before.link_count-1 or after.source_identity!=before.source_identity or after.merge_count!=before.merge_count+1 or after.last_merge.left!=before.basins[-2].group_id or after.last_merge.right!=before.basins[-1].group_id:
-        _inconclusive("Fusao: auditoria invalida",true)
+    var audit:=MERGE.audit_pair(before,after,parent,child)
+    if audit.is_empty():
+        _inconclusive("Fusao: auditoria de grupos e links invalidos",true)
         return
-    var tail: Dictionary=after.basins[-1]
+    var tail: Dictionary=after.basins[int(audit.joined)]
     if not _implicit_water_sync(_implicit_view,joined,int(tail.stock_ml),float(tail.height_m)):
         _inconclusive("Fusao: recorte de agua indisponivel",true)
         return
-    for i in range(2):
-        var old_view: Node3D=_implicit_views.pop_back()
-        old_view.queue_free()
-        _implicit_models.pop_back()
-        var old_mark: MeshInstance3D=_implicit_marks.pop_back()
+    for i in [parent,child]:
+        _implicit_views[i].queue_free()
+        var old_mark: MeshInstance3D=_implicit_marks[i]
         if is_instance_valid(old_mark):
             old_mark.queue_free()
-        _implicit_mouths.pop_back()
         if _network:
-            for mark: MeshInstance3D in _network_markers.pop_back():
+            for mark: MeshInstance3D in _network_markers[i]:
                 if is_instance_valid(mark) and not mark.is_queued_for_deletion():
                     mark.queue_free()
-            _network_inventory.pop_back()
-            _network_used.pop_back()
-            _network_rest.pop_back()
-    _implicit_link_nodes.pop_back().queue_free()
-    _implicit_routes.pop_back()
+    _implicit_views[parent]=_implicit_view
+    _implicit_models[parent]=joined
+    _implicit_marks[parent]=_selected_mark
+    _implicit_mouths[parent]=_implicit_current_mouth.duplicate(true)
+    if _network:
+        _network_store(parent)
+    for collection in [_implicit_views,_implicit_models,_implicit_marks,_implicit_mouths]:
+        collection.remove_at(child)
+    if _network:
+        for collection in [_network_markers,_network_inventory,_network_used,_network_rest]:
+            collection.remove_at(child)
+        _network_from=int(audit.joined)
+        _network_index=0
+    if _fixture_merge:
+        var left:=_fixture_ids[parent]
+        var right:=_fixture_ids[child]
+        _fixture_ids[parent]=4 if left==1 and right==3 else 5 if left==2 and right==4 else -1
+        _fixture_ids.remove_at(child)
+        if -1 in _fixture_ids:
+            _inconclusive("Fixture: fusao fora da ordem das soleiras",true)
+            return
+    # Native stable link IDs determine the compaction, not tail position.
+    var next_routes: Array[PackedVector3Array]=[]
+    var next_nodes: Array[MeshInstance3D]=[]
+    var next_mouths: Array[Dictionary]=[]
+    for i: int in audit.retained:
+        next_routes.append(_implicit_routes[i])
+        next_nodes.append(_implicit_link_nodes[i])
+        next_mouths.append(_implicit_edge_mouths[i])
+    _implicit_link_nodes[int(audit.removed)].queue_free()
+    _implicit_routes=next_routes
+    _implicit_link_nodes=next_nodes
+    _implicit_edge_mouths=next_mouths
     if is_instance_valid(_implicit_packets):
         _implicit_packets.multimesh=null
     _trail.mesh=null
-    _implicit_views.append(_implicit_view)
-    _implicit_models.append(joined)
-    _implicit_marks.append(_selected_mark)
-    _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
     if _network:
-        _network_store()
+        print("HYD_LAB NETWORK_MERGE_REMAP PASS scenario=",_scenario," retained=",after.link_count," internal_removed=1 joined_index=",int(audit.joined)+1," stable_ids=true stock=true")
     _implicit_mouth=_implicit_current_mouth
     _implicit_current_model=joined
     _implicit_merge_search=false
@@ -1644,7 +1711,7 @@ func _advance_implicit_fill(now: int) -> void:
             print("HYD_LAB IMPLICIT_FLOW PASS scenario=",_scenario," source_ml=",state.source_ml," destination_ml=",basins[1].stock_ml," pending_ml=",state.pending_ml," transit_ml=",state.transit_ml," input_ml=",state.input_ml," conserved=true camera=true no_authority=true")
         if state.full and all_visible and _camera_moved and _implicit_flow_pass and _no_authority():
             print("HYD_LAB IMPLICIT_CASCADE_FULL PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=",state.transit_ml," pending_ml=",state.pending_ml," conserved=true")
-            if _implicit_merge_pending_fill and not _implicit_mouth.is_empty():
+            if _implicit_merge_pending_fill:
                 _implicit_merge_pending_fill=false
                 print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
             if basins.size()>=3 and _implicit_all_live and not _implicit_cascade_pass:
@@ -1658,8 +1725,11 @@ func _advance_implicit_fill(now: int) -> void:
             branch=branch or int(outgoing[link.from])>=2
         if branch and _camera_moved and _network_has_water():
             print("HYD_LAB NETWORK_FULL PASS scenario=",_scenario," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
-    if _fixture and state.full and basins.size()==4 and state.link_count==4:
-        _fixture_verify(state,all_visible)
+    if _fixture and state.full:
+        if basins.size()==4 and state.link_count==4 and _fixture_merge_stage==0:
+            _fixture_verify(state,all_visible)
+        elif _fixture_merge and _fixture_merge_stage>0:
+            _fixture_verify_merge(state,all_visible)
     if basins.size()==1 and state.full and all_visible and _camera_moved and _implicit_merge_pending_fill and not _implicit_mouth.is_empty() and _no_authority():
         _implicit_merge_pending_fill=false
         print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
@@ -2488,8 +2558,8 @@ func _native_surface_focal(camera_before: Transform3D) -> bool:
 # receiver coverage, mouth inventory and existing graph ledger as manual mode.
 func _fixture_identity(model: RefCounted) -> int:
     var found: int=-1
-    for id in range(5):
-        if model.water_contains(_launch_revision,_launch_generation,FIXTURE.center(id)):
+    for id in range(4 if _fixture_merge else 5):
+        if model.water_contains(_launch_revision,_launch_generation,_fixture_definition.center(id)):
             if found!=-1:
                 return -1
             found=id
@@ -2505,7 +2575,7 @@ func _fixture_observe_transit(state: Dictionary) -> void:
     var active: Dictionary={}
     for link: Dictionary in state.links:
         if int(link.emitted_ml)>int(link.arrived_ml):
-            active[FIXTURE.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])]=true
+            active[_fixture_definition.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])]=true
     if not _fixture_split and active.has("A>B") and active.has("A>C"):
         _fixture_split=true
         print("HYD_LAB SYNTHETIC_SPLIT PASS tick=",state.tick," A>B A>C simultaneous_transit=true")
@@ -2519,7 +2589,7 @@ func _fixture_verify(state: Dictionary,all_visible: bool) -> void:
     var edges: Array[String]=[]
     var balances: Dictionary={}
     for link: Dictionary in state.links:
-        var label: String=FIXTURE.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])
+        var label: String=_fixture_definition.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)])
         edges.append(label)
         balances[label]=int(link.arrived_ml)
     edges.sort()
@@ -2527,7 +2597,7 @@ func _fixture_verify(state: Dictionary,all_visible: bool) -> void:
     var a: int=_fixture_ids.find(0)
     var b: int=_fixture_ids.find(1)
     var c: int=_fixture_ids.find(2)
-    var exact: bool=edges==FIXTURE.EXPECTED_EDGES and a==0 and b>=0 and c>=0 and d>=0
+    var exact: bool=edges==_fixture_definition.EXPECTED_EDGES and a==0 and b>=0 and c>=0 and d>=0
     var stored: bool=false
     if exact:
         stored=balances["A>B"]+balances["A>C"]==int(state.input_ml)-int(state.basins[a].stock_ml) and balances["B>D"]+balances["C>D"]==int(state.basins[d].stock_ml) and balances["A>B"]==int(state.basins[b].stock_ml)+balances["B>D"] and balances["A>C"]==int(state.basins[c].stock_ml)+balances["C>D"]
@@ -2535,11 +2605,41 @@ func _fixture_verify(state: Dictionary,all_visible: bool) -> void:
     if not ok:
         _inconclusive("Fixture: grafo / massa / transito simultaneo / observacao nao comprovados")
         return
+    if _fixture_merge:
+        _fixture_merge_stage=1
+        _fixture_merge_full=state.duplicate(true)
+        print("HYD_LAB NETWORK_MERGE_DIAMOND PASS scenario=",_scenario," total_ml=",state.total_ml," input_ml=",state.input_ml," links=4 split=true convergence=true")
+        return
     _fixture_result=true
     _mode="IMPLICIT_LIMITE"
     _implicit_mouth={}
     print("HYD_LAB NETWORK_SYNTHETIC PASS scenario=",_scenario," basins=4 links=4 edges=A>B,A>C,B>D,C>D split=true convergence=true reused=true total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     print("HYD_LAB SYNTHETIC_EDGE_MASS ",balances," live_shell_all=",_implicit_all_live)
+
+func _fixture_verify_merge(state: Dictionary,all_visible: bool) -> void:
+    if _fixture_result or int(state.merge_count)!=_fixture_merge_stage:
+        return
+    var edges: Array[String]=[]
+    var gained: Dictionary={}
+    for link: Dictionary in state.links:
+        edges.append(_fixture_definition.edge(_fixture_ids[int(link.from)],_fixture_ids[int(link.to)]))
+        for prior: Dictionary in _fixture_merge_full.links:
+            if prior.link_id==link.link_id:
+                gained[link.link_id]=int(link.arrived_ml)-int(prior.arrived_ml)
+    edges.sort()
+    var expected: Array=["A>BD","A>C","C>BD"] if _fixture_merge_stage==1 else ["A>BCD","A>BCD"]
+    var ok: bool=edges==expected and _fixture_ids[0]==0 and state.source_identity==1 and state.source_group==_fixture_merge_full.source_group and state.basins[0]==_fixture_merge_full.basins[0] and state.total_ml>_fixture_merge_full.total_ml and state.total_ml==state.input_ml and state.conserved and state.pending_ml==0 and state.transit_ml==0 and all_visible and _camera_moved and _no_authority() and gained.size()==edges.size() and gained.values().all(func(v: int) -> bool: return v>0)
+    if not ok:
+        _inconclusive("Fixture: grupos, links externos ou entrada apos fusao incorretos")
+        return
+    print("HYD_LAB NETWORK_MERGE_REFILL PASS scenario=",_scenario," merge=",state.merge_count," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," source_identity=",state.source_identity," retained_arrivals=",gained)
+    _fixture_merge_full=state.duplicate(true)
+    _fixture_merge_stage+=1
+    if state.merge_count==2:
+        _fixture_result=true
+        _mode="IMPLICIT_LIMITE"
+        _implicit_mouth={}
+        print("HYD_LAB NETWORK_MERGE_SYNTHETIC PASS scenario=",_scenario," merges=2 basins=2 links=2 source_identity=1 parallel_links=true total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
 
 func _fixture_drive(now: int) -> void:
     if _fixture_result or not _fixture_auto:
@@ -2569,6 +2669,9 @@ func _fixture_drive(now: int) -> void:
     if _mode=="IMPLICIT_PRONTO" and is_instance_valid(_implicit_flow):
         _fixture_next=now+750
         _toggle_implicit_fill()
+    elif _mode=="IMPLICIT_FLUXO_PAUSADO" and _fixture_merge and _implicit_merge_pending_fill:
+        _fixture_next=now+750
+        _toggle_implicit_fill()
     elif _mode=="IMPLICIT_BOCA_PAUSADA":
         if not _overflow_note.is_empty():
             _inconclusive("Fixture: "+_overflow_note)
@@ -2576,4 +2679,4 @@ func _fixture_drive(now: int) -> void:
         _fixture_next=now+750
         _toggle_implicit_fill()
     elif _mode=="IMPLICIT_LIMITE":
-        _inconclusive("Fixture: sem boca apta antes de fechar os 4 links")
+        _inconclusive("Fixture: sem boca apta antes de concluir o grafo")

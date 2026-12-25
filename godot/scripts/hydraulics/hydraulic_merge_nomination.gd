@@ -46,3 +46,105 @@ static func classify(models: Array, mouths: Array, routes: Array, revision: int,
     # on a different part of a broad sill. Its first sampled downstream
     # column need not lie inside the final receiver footprint.
     return {"kind":"MERGE_CANDIDATE","reason":"RETURN_TO_LINKED_PREDECESSOR","receiver":n-1,"tail":n,"ceiling_ticks":int(tail.activation_ticks),"crossing_upper":int(tail.activation_ticks)+1,"mouth_distance_m":Vector3(prev.position).distance_to(tail.position),"reciprocal_coverage":models[-1].water_covers(revision,generation,prev.downstream)}
+
+# Graph arbitration: use the admitted edge's own mouth, not the primary
+# mouth or position of a basin in the array. Lower receivers still run Scout.
+static func classify_network(models: Array,state: Dictionary,routes: Array,edge_mouths: Array,child: int,mouth: Dictionary,revision: int,generation: int) -> Dictionary:
+    var links: Array=state.get("links",[])
+    var basins: Array=state.get("basins",[])
+    if child<0 or child>=models.size() or basins.size()!=models.size() or links.size()!=routes.size() or routes.size()!=edge_mouths.size() or not state.get("conserved",false) or generation<=0:
+        return {"kind":"INVALID","reason":"NETWORK_IDENTITY"}
+    if not _live_mouth(mouth,revision,generation) or not is_instance_valid(models[child]) or not models[child].water_covers(revision,generation,mouth.approach) or models[child].water_covers(revision,generation,mouth.downstream):
+        return {"kind":"INVALID","reason":"MOUTH_NOT_SEPARATE_OR_STALE"}
+    var receivers: Array[int]=[]
+    for i in range(models.size()):
+        if not is_instance_valid(models[i]):
+            return {"kind":"INVALID","reason":"MODEL_MISSING"}
+        if i!=child and models[i].water_covers(revision,generation,mouth.downstream):
+            receivers.append(i)
+    if receivers.is_empty():
+        return {"kind":"NEW_RECEIVER","reason":"NO_KNOWN_RETURN"}
+    if receivers.size()!=1:
+        return {"kind":"BLOCKED","reason":"RETURN_AMBIGUOUS"}
+    var parent:=receivers[0]
+    var a: Dictionary=models[parent].water_profile(revision,generation)
+    var b: Dictionary=models[child].water_profile(revision,generation)
+    if a.get("status")!="OBSERVED_PROFILE" or b.get("status")!="OBSERVED_PROFILE" or b.get("ceiling_ticks")!=mouth.activation_ticks:
+        return {"kind":"BLOCKED","reason":"PROFILE_MOUTH_LEVEL_MISMATCH"}
+    if int(a.ceiling_ticks)<int(b.ceiling_ticks):
+        return {"kind":"NEW_RECEIVER","reason":"KNOWN_LOWER_RECEIVER_REQUIRES_SCOUT"}
+    if int(a.ceiling_ticks)!=int(b.ceiling_ticks):
+        return {"kind":"BLOCKED","reason":"DIFFERENT_HEAD_RETURN"}
+    var internal:=-1
+    for i in range(links.size()):
+        var e: Dictionary=links[i]
+        if int(e.from)==parent and int(e.to)==child:
+            if internal>=0:
+                return {"kind":"BLOCKED","reason":"MULTIPLE_INTERNAL_LINKS"}
+            internal=i
+        elif int(e.from) in [parent,child]:
+            # Cannot preserve a currently active outward port under a new
+            # head until it has been re-surveyed. Never discard it.
+            return {"kind":"BLOCKED","reason":"EXTERNAL_OUTLET_REQUIRES_REARBITRATION"}
+    if internal<0 or child==0:
+        return {"kind":"BLOCKED","reason":"NO_ADMITTED_FORWARD_ROUTE"}
+    var prev: Dictionary=edge_mouths[internal]
+    var route: PackedVector3Array=routes[internal]
+    if not _live_mouth(prev,revision,generation) or int(prev.activation_ticks)!=int(a.ceiling_ticks) or route.size()<2 or not route[0].is_finite() or not route[-1].is_finite() or route[0].distance_to(Vector3(prev.position)+Vector3.UP*0.12)>0.0625 or not models[parent].water_covers(revision,generation,prev.approach):
+        return {"kind":"BLOCKED","reason":"NO_ADMITTED_FORWARD_ROUTE"}
+    if not state.get("full",false):
+        return {"kind":"WAIT","reason":"FILL_NETWORK_BEFORE_MERGE"}
+    return {"kind":"MERGE_CANDIDATE","reason":"RETURN_TO_LINKED_PREDECESSOR","receiver":parent+1,"tail":child+1,"parent":parent,"child":child,"edge_id":int(links[internal].link_id),"ceiling_ticks":int(b.ceiling_ticks),"crossing_upper":int(b.ceiling_ticks)+1,"mouth_distance_m":Vector3(prev.position).distance_to(mouth.position),"reciprocal_coverage":models[child].water_covers(revision,generation,prev.downstream)}
+
+# Stable ID mapping: the ledger is authoritative. Verify all unrelated
+# stocks and every retained physical route, including parallel incoming links.
+static func audit_pair(before: Dictionary,after: Dictionary,parent: int,child: int) -> Dictionary:
+    var old: Array=before.get("basins",[])
+    var new: Array=after.get("basins",[])
+    var prior: Array=before.get("links",[])
+    var links: Array=after.get("links",[])
+    if parent<0 or child<=0 or parent==child or parent>=old.size() or child>=old.size() or not before.get("full",false) or old.size()!=new.size()+1 or prior.size()!=links.size()+1 or not after.get("conserved",false):
+        return {}
+    for key in ["total_ml","input_ml","source_identity","tick"]:
+        if before.get(key)!=after.get(key):
+            return {}
+    if after.get("pending_ml",-1)!=0 or after.get("transit_ml",-1)!=0 or int(after.get("merge_count",-1))!=int(before.get("merge_count",-1))+1:
+        return {}
+    var joined:=parent-int(parent>child)
+    var merge: Dictionary=after.get("last_merge",{})
+    if merge.get("left")!=old[parent].group_id or merge.get("right")!=old[child].group_id or merge.get("group")!=new[joined].group_id or int(new[joined].stock_ml)!=int(old[parent].stock_ml)+int(old[child].stock_ml) or int(new[joined].capacity_ml)<=int(new[joined].stock_ml):
+        return {}
+    if after.get("source_group")!=(new[joined].group_id if parent==0 else before.get("source_group")):
+        return {}
+    for i in range(old.size()):
+        if i not in [parent,child] and old[i]!=new[i-int(i>child)]:
+            return {}
+    var retained: Array[int]=[]
+    var removed:=-1
+    for i in range(prior.size()):
+        var e: Dictionary=prior[i]
+        if int(e.from)==parent and int(e.to)==child:
+            if removed>=0:
+                return {}
+            removed=i
+    if removed<0:
+        return {}
+    for e: Dictionary in links:
+        var match_index:=-1
+        for i in range(prior.size()):
+            if e.link_id==prior[i].link_id:
+                if match_index>=0:
+                    return {}
+                match_index=i
+        if match_index<0 or match_index==removed or match_index in retained:
+            return {}
+        var expected: Dictionary=prior[match_index].duplicate(true)
+        var dest:=int(expected.to)
+        if dest==child:
+            dest=parent
+        expected.to=dest-int(dest>child)
+        expected.from=int(expected.from)-int(int(expected.from)>child)
+        if expected!=e:
+            return {}
+        retained.append(match_index)
+    return {"joined":joined,"removed":removed,"retained":retained}
