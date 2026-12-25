@@ -17,6 +17,7 @@ void DomainSnapshotProbe::_bind_methods(){
     ClassDB::bind_method(D_METHOD("implicit_water_model","revision","generation"),&DomainSnapshotProbe::implicit_water_model);
     ClassDB::bind_method(D_METHOD("water_profile","revision","generation"),&DomainSnapshotProbe::water_profile);
     ClassDB::bind_method(D_METHOD("water_section","revision","generation","height"),&DomainSnapshotProbe::water_section);
+    ClassDB::bind_method(D_METHOD("water_contains","revision","generation","point"),&DomainSnapshotProbe::water_contains);
     ClassDB::bind_method(D_METHOD("water_covers","revision","generation","point"),&DomainSnapshotProbe::water_covers);
     ClassDB::bind_method(D_METHOD("water_overlaps","other"),&DomainSnapshotProbe::water_overlaps);
     ClassDB::bind_method(D_METHOD("begin_surface","bytes","origin","size","revision","generation","seed","ceiling"),&DomainSnapshotProbe::begin_surface);
@@ -165,6 +166,9 @@ Dictionary DomainSnapshotProbe::water_section(int64_t revision,int64_t generatio
         out["status"]="OBSERVED_WATER_SECTION";out["vertices"]=points;out["height_m"]=height;
     }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
     return out;
+}
+bool DomainSnapshotProbe::water_contains(int64_t revision,int64_t generation,Vector3 point)const{
+    return water_model_&&revision==implicit_revision_&&generation==implicit_generation_&&water_model_->contains({double(point.x),double(point.y),double(point.z)});
 }
 bool DomainSnapshotProbe::water_covers(int64_t revision,int64_t generation,Vector3 point)const{
     return water_model_&&revision==implicit_revision_&&generation==implicit_generation_&&water_model_->covers(double(point.x),double(point.z));

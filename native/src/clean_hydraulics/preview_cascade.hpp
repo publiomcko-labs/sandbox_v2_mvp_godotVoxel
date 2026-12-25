@@ -1,42 +1,40 @@
 #pragma once
 #include "preview_capacity.hpp"
 #include "ledger.hpp"
+#include <array>
 #include <deque>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
 
 namespace sandbox::clean_hydraulics {
-// Provisional serial cascade. Append only after all observed basins fill and
-// transit drains. Stock is never re-injected or transferred out of a full
-// basin; new source water travels through each edge as accounted overflow.
+// Provisional directed, acyclic network. Admission and coalescence happen
+// only at a quiescent ledger. Stock is credited only from delivered packets;
+// reservations name the final storage account so converging paths cannot
+// overcommit it or strand water at a full dead-end.
 class PreviewCascade {
 public:
-    static constexpr std::size_t max_basins=64;
-    // Preview commands are monotonic; cached receipts are bounded in Ledger.
-    // Keep packet deadlines representable as signed Godot integers.
+    static constexpr std::size_t max_basins=64,max_links=96;
+    static_assert(2*max_links+max_basins<=Ledger::batch_limit);
     static constexpr std::uint64_t max_ticks=std::uint64_t(INT64_MAX)-100000;
     static constexpr std::size_t max_inflight_packets=65536;
-    struct Packet { std::uint64_t departure,due; std::int64_t ml; };
+    struct Packet { std::uint64_t departure,due; std::int64_t ml; std::size_t target; };
     struct Edge {
-        std::uint64_t delay;
+        std::uint64_t delay,owner;
         std::int64_t quota;
         double length;
+        std::size_t from,to;
         std::int64_t emitted=0,arrived=0;
         std::deque<Packet> packets;
-        Edge(std::uint64_t ticks,std::int64_t rate,double distance):delay(ticks),quota(rate),length(distance){}
+        Edge(std::uint64_t ticks,std::int64_t rate,double distance,std::size_t a,std::size_t b,std::uint64_t id):
+            delay(ticks),owner(id),quota(rate),length(distance),from(a),to(b){}
     };
     struct BasinState {
         std::int64_t stock,pending,capacity;
         double height;
         std::uint64_t group;
     };
-    // Stable topology IDs are separate from recyclable serial ledger slots.
-    // Group 1 is the original source leaf; a merge creates a new parent.
-    struct MergeNode {
-        std::uint64_t group,left,right;
-        std::int64_t stock,ceiling_ticks;
-    };
+    struct MergeNode { std::uint64_t group,left,right; std::int64_t stock,ceiling_ticks; };
     struct State {
         std::uint64_t tick=0;
         std::int64_t input=0,total=0,capacity=0,pending=0,transit=0,remaining=0;
@@ -44,32 +42,56 @@ public:
         std::vector<BasinState> basins;
     };
 private:
-    std::uint64_t material_,tick_=0,merges_=0;
+    using Row=std::array<std::int64_t,max_basins>;
+    using Plan=std::array<Row,max_basins>;
+    using Reach=std::array<std::array<bool,max_basins>,max_basins>;
+    std::uint64_t material_,tick_=0,merges_=0,next_group_=2,next_basin_=2,next_edge_=1;
     bool frozen_=false;
-    std::uint64_t next_group_=2;
-    std::vector<std::uint64_t> groups_;
+    std::vector<std::uint64_t> groups_,owners_;
     std::vector<MergeNode> history_;
     Ledger ledger_{Ledger::ReceiptPolicy::MonotonePreview};
     std::vector<PreviewCapacity> basins_;
     std::vector<Edge> edges_;
-    LedgerAccount account(std::size_t index,LedgerOwner kind)const{return {material_,std::uint64_t(index)+1,kind};}
+    Plan planned_{}; // at each pending account: final storage target -> mL
+    Row reserved_{}; // pending + in-flight mL for each target, never stock
+    Reach reach_{};
+    LedgerAccount account(std::size_t index,LedgerOwner kind)const{return {material_,owners_[index],kind};}
+    LedgerAccount transit(const Edge& edge)const{return {material_,edge.owner,LedgerOwner::Transit};}
+    void rebuild_reach(){
+        reach_={};
+        for(std::size_t i=0;i<basins_.size();++i)reach_[i][i]=true;
+        for(const auto& edge:edges_)reach_[edge.from][edge.to]=true;
+        for(std::size_t k=0;k<basins_.size();++k)
+            for(std::size_t i=0;i<basins_.size();++i)if(reach_[i][k])
+                for(std::size_t j=0;j<basins_.size();++j)reach_[i][j]=reach_[i][j]||reach_[k][j];
+    }
+    static bool route_valid(std::int64_t steps,double length,std::int64_t rate){
+        return steps>0&&steps<=100000&&std::isfinite(length)&&length>0&&length<=10000&&rate>0&&rate<=10000000;
+    }
+    static bool idle(const State& s){return s.conserved&&s.pending==0&&s.transit==0;}
 public:
     PreviewCascade(std::uint64_t material,PreviewCapacity source):material_(material){
         if(!material||!source.valid())throw std::invalid_argument("cascade source");
-        basins_.reserve(max_basins);edges_.reserve(max_basins-1);
+        basins_.reserve(max_basins);edges_.reserve(max_links);owners_.reserve(max_basins);
         groups_.reserve(max_basins);history_.reserve(4096);
-        basins_.push_back(std::move(source));groups_.push_back(1);
+        basins_.push_back(std::move(source));groups_.push_back(1);owners_.push_back(1);rebuild_reach();
     }
     void freeze(){frozen_=true;}
     std::uint64_t material()const{return material_;}
     const std::vector<Edge>& edges()const{return edges_;}
+    std::size_t basin_count()const{return basins_.size();}
     std::uint64_t source_identity()const{return 1;}
     std::uint64_t source_group()const{return groups_.front();}
     const std::vector<MergeNode>& merge_history()const{return history_;}
+    bool serial()const{
+        if(edges_.size()+1!=basins_.size())return false;
+        for(std::size_t i=0;i<edges_.size();++i)if(edges_[i].from!=i||edges_[i].to!=i+1)return false;
+        return true;
+    }
     State state()const{
         State s;s.tick=tick_;s.frozen=frozen_;
         const auto audit=ledger_.audit(material_);s.input=audit.incoming;s.total=audit.total;
-        std::int64_t stock=0;
+        std::int64_t stock=0,reservations=0;
         bool valid=true;
         s.basins.reserve(basins_.size());
         for(std::size_t i=0;i<basins_.size();++i){
@@ -77,58 +99,98 @@ public:
             const auto pending=ledger_.balance(account(i,LedgerOwner::Pending));
             const auto cap=basins_[i].maximum();
             s.basins.push_back({volume,pending,cap,basins_[i].height(volume),groups_[i]});
-            stock+=volume;s.pending+=pending;s.capacity+=cap;
-            valid=valid&&volume>=0&&volume<=cap&&pending>=0;
-            // All upstream basins have already reached their observed crest.
-            if(i+1<basins_.size())valid=valid&&volume==cap;
+            stock+=volume;s.pending+=pending;s.capacity+=cap;reservations+=reserved_[i];
+            std::int64_t planned=0;
+            for(std::size_t j=0;j<basins_.size();++j){
+                planned+=planned_[i][j];
+                valid=valid&&planned_[i][j]>=0&&(!planned_[i][j]||reach_[i][j]);
+            }
+            valid=valid&&volume>=0&&volume<=cap&&pending==planned&&reserved_[i]>=0&&reserved_[i]<=cap-volume&&reach_[0][i];
         }
-        for(std::size_t i=0;i<edges_.size();++i){
-            const auto transit=ledger_.balance(account(i,LedgerOwner::Transit));
-            const auto& edge=edges_[i];
-            // Queue volume can be audited by the monotone emitted/arrived ledger.
-            valid=valid&&transit>=0&&edge.emitted-edge.arrived==transit;
-            s.transit+=transit;
+        for(const auto& edge:edges_){
+            const auto amount=ledger_.balance(transit(edge));
+            valid=valid&&amount>=0&&edge.emitted-edge.arrived==amount;
+            s.transit+=amount;
         }
         s.remaining=s.capacity-s.total;
-        s.conserved=valid&&s.remaining>=0&&stock+s.pending+s.transit==s.total&&s.total==s.input&&audit.outgoing==0;
+        s.conserved=valid&&s.remaining>=0&&stock+s.pending+s.transit==s.total&&reservations==s.pending+s.transit&&s.total==s.input&&audit.outgoing==0;
         s.full=s.conserved&&stock==s.capacity&&s.pending==0&&s.transit==0;
         return s;
     }
-    bool append(PreviewCapacity child,std::int64_t route_steps,double length,std::int64_t rate_ml_tick){
+    // Legacy serial caller retains the previous all-full requirement.
+    bool append(PreviewCapacity child,std::int64_t steps,double length,std::int64_t rate){
+        if(!state().full)return false;
+        return append_from(basins_.size()-1,std::move(child),steps,length,rate);
+    }
+    // Multiple dry siblings may be admitted before pumping; source basin
+    // must already be saturated, and no in-flight stock may be re-routed.
+    bool append_from(std::size_t parent,PreviewCapacity child,std::int64_t steps,double length,std::int64_t rate){
         const auto s=state();
-        if(frozen_||!s.full||basins_.size()>=max_basins||!child.valid()||
-           child.ceiling_ticks>basins_.back().ceiling_ticks||
-           route_steps<=0||route_steps>100000||!std::isfinite(length)||length<=0||length>10000||
-           rate_ml_tick<=0||rate_ml_tick>10000000)return false;
-        // Capacity is appended dry. All existing accounts and IDs persist.
-        edges_.emplace_back(std::uint64_t((route_steps+11)/12),rate_ml_tick,length);
+        if(frozen_||!idle(s)||parent>=basins_.size()||s.basins[parent].stock!=s.basins[parent].capacity||
+           basins_.size()>=max_basins||edges_.size()>=max_links||!child.valid()||
+           child.ceiling_ticks>basins_[parent].ceiling_ticks||!route_valid(steps,length,rate))return false;
+        edges_.emplace_back(std::uint64_t((steps+11)/12),rate,length,parent,basins_.size(),next_edge_);
         try{basins_.push_back(std::move(child));}
         catch(...){edges_.pop_back();throw;}
-        groups_.push_back(next_group_++);
+        groups_.push_back(next_group_++);owners_.push_back(next_basin_++);++next_edge_;rebuild_reach();
         return true;
     }
-    // Only the adjacent saturated tail pair can coalesce. Binding owns
-    // geometry/epoch checks; topology transfer never changes input history.
-    bool merge_tail(PreviewCapacity joined){
+    // An existing lower receiver may have several inflows. Equal heads
+    // require connected-union arbitration, never a recirculating link.
+    bool connect(std::size_t from,std::size_t to,std::int64_t steps,double length,std::int64_t rate){
+        const auto s=state();
+        if(frozen_||!idle(s)||from>=basins_.size()||to>=basins_.size()||from==to||
+           s.basins[from].stock!=s.basins[from].capacity||edges_.size()>=max_links||
+           basins_[to].ceiling_ticks>=basins_[from].ceiling_ticks||reach_[to][from]||!route_valid(steps,length,rate))return false;
+        for(const auto& edge:edges_)if(edge.from==from&&edge.to==to)return false;
+        edges_.emplace_back(std::uint64_t((steps+11)/12),rate,length,from,to,next_edge_++);
+        rebuild_reach();return true;
+    }
+    // A connected equal-head parent/child pair may merge even when other
+    // branches feed it. Reject other outbound links: their lower outlets
+    // would require a hydraulic topology re-survey before raising the cap.
+    bool merge_pair(std::size_t parent,std::size_t child,PreviewCapacity joined){
         const auto before=state();
         const auto n=basins_.size();
-        if(frozen_||n<2||!before.full||!joined.valid()||merges_>=4096||
-           basins_[n-2].ceiling_ticks!=basins_[n-1].ceiling_ticks||
-           joined.ceiling_ticks<=basins_[n-1].ceiling_ticks||
-           (n>2&&joined.ceiling_ticks>basins_[n-3].ceiling_ticks))return false;
-        const auto old_tick=basins_[n-1].ceiling_ticks;
-        const auto stock=before.basins[n-2].stock+before.basins[n-1].stock;
-        if(joined.floor_ticks>old_tick||joined.ml[std::size_t(old_tick-joined.floor_ticks)]!=stock||
-           joined.maximum()<=stock||!edges_.back().packets.empty())return false;
-        const std::vector<Ledger::Transfer> move{{account(n-1,LedgerOwner::Stock),account(n-2,LedgerOwner::Stock),before.basins[n-1].stock}};
+        if(frozen_||!before.full||parent>=n||child>=n||parent==child||child==0||!joined.valid()||merges_>=4096||
+           basins_[parent].ceiling_ticks!=basins_[child].ceiling_ticks||
+           joined.ceiling_ticks<=basins_[child].ceiling_ticks)return false;
+        std::size_t internal=edges_.size();
+        for(std::size_t i=0;i<edges_.size();++i){
+            const auto& edge=edges_[i];
+            if(edge.from==parent&&edge.to==child){if(internal!=edges_.size())return false;internal=i;continue;}
+            if(edge.from==parent||edge.from==child)return false;
+            if((edge.to==parent||edge.to==child)&&joined.ceiling_ticks>basins_[edge.from].ceiling_ticks)return false;
+        }
+        if(internal==edges_.size())return false;
+        const auto old_tick=basins_[child].ceiling_ticks;
+        const auto stock=before.basins[parent].stock+before.basins[child].stock;
+        if(joined.floor_ticks>old_tick||joined.ml[std::size_t(old_tick-joined.floor_ticks)]!=stock||joined.maximum()<=stock)return false;
+        // Prepare all allocations before the mass transaction. Stable
+        // stock/transit account IDs survive array compaction.
+        auto new_basins=basins_;auto new_owners=owners_;auto new_groups=groups_;auto new_edges=edges_;
+        new_basins.reserve(max_basins);new_owners.reserve(max_basins);new_groups.reserve(max_basins);new_edges.reserve(max_links);
+        new_basins[parent]=std::move(joined);new_groups[parent]=next_group_;
+        new_basins.erase(new_basins.begin()+std::ptrdiff_t(child));new_groups.erase(new_groups.begin()+std::ptrdiff_t(child));
+        new_owners.erase(new_owners.begin()+std::ptrdiff_t(child));
+        new_edges.erase(new_edges.begin()+std::ptrdiff_t(internal));
+        for(auto& edge:new_edges){
+            if(edge.to==child)edge.to=parent;
+            if(edge.from>child)--edge.from;
+            if(edge.to>child)--edge.to;
+        }
+        const auto ceiling=new_basins[parent-(parent>child?1u:0u)].ceiling_ticks;
+        const std::vector<Ledger::Transfer> move{{account(child,LedgerOwner::Stock),account(parent,LedgerOwner::Stock),before.basins[child].stock}};
         if(ledger_.transfer(merges_+1,move,true)!=LedgerResult::Accepted)return false;
-        // All group/history storage is pre-reserved. Record the parents
-        // after the atomic transfer, without changing external source ID 1.
-        history_.push_back({next_group_,groups_[n-2],groups_[n-1],stock,joined.ceiling_ticks});
-        groups_[n-2]=next_group_++;groups_.pop_back();
-        ++merges_;
-        basins_[n-2]=std::move(joined);basins_.pop_back();edges_.pop_back();
+        history_.push_back({next_group_,groups_[parent],groups_[child],stock,ceiling});
+        ++next_group_;++merges_;
+        basins_.swap(new_basins);groups_.swap(new_groups);owners_.swap(new_owners);edges_.swap(new_edges);
+        planned_={};reserved_={};rebuild_reach();
         return true;
+    }
+    bool merge_tail(PreviewCapacity joined){
+        if(!serial()||basins_.size()<2)return false;
+        return merge_pair(basins_.size()-2,basins_.size()-1,std::move(joined));
     }
     LedgerResult input(std::uint64_t id,std::int64_t ml){
         if(frozen_||!id||ml<=0)return LedgerResult::Invalid;
@@ -136,47 +198,86 @@ public:
         if(const auto prior=ledger_.input_receipt(id,source,ml))return *prior;
         const auto s=state();
         if(!s.conserved||ml>s.remaining)return LedgerResult::ResourceLimit;
-        return ledger_.input_once(id,source,ml);
+        Row allocation{},free{};
+        for(std::size_t i=0;i<basins_.size();++i)free[i]=s.basins[i].capacity-s.basins[i].stock-reserved_[i];
+        auto left=ml;
+        // Fill the earliest uncommitted storage frontier first; divide
+        // integer mL fairly among branches. All reservations are at final
+        // target accounts, not copied along every possible route.
+        while(left>0){
+            std::array<std::size_t,max_basins> frontier{};std::size_t count=0;
+            for(std::size_t i=0;i<basins_.size();++i)if(free[i]>0){
+                bool blocked=false;
+                for(const auto& edge:edges_)if(edge.to==i&&free[edge.from]>0){blocked=true;break;}
+                if(!blocked)frontier[count++]=i;
+            }
+            if(!count)return LedgerResult::Invalid;
+            const auto share=std::max<std::int64_t>(1,left/std::int64_t(count));
+            for(std::size_t j=0;j<count&&left>0;++j){
+                const auto target=frontier[(j+std::size_t(id%count))%count];
+                const auto v=std::min({share,left,free[target]});
+                allocation[target]+=v;free[target]-=v;left-=v;
+            }
+        }
+        const auto accepted=ledger_.input_once(id,source,ml);
+        if(accepted==LedgerResult::Accepted)for(std::size_t i=0;i<basins_.size();++i){
+            planned_[0][i]+=allocation[i];reserved_[i]+=allocation[i];
+        }
+        return accepted;
     }
     bool advance(){
         if(frozen_||tick_>=max_ticks)return false;
         const auto before=state();if(!before.conserved)return false;
         const auto next=tick_+1;
-        struct Move {std::int64_t due=0,dispatch=0;std::size_t count=0;bool staged=false;};
+        struct Move {std::int64_t due=0,dispatch=0;std::size_t count=0,staged=0;Row target{};};
         std::vector<Move> moves(edges_.size());
-        std::vector<Ledger::Transfer> batch;batch.reserve(basins_.size()*3);
+        std::vector<Ledger::Transfer> batch;batch.reserve(2*edges_.size()+basins_.size());
+        auto plan=planned_;auto reserved=reserved_;
         for(std::size_t i=0;i<edges_.size();++i){
-            for(const auto& packet:edges_[i].packets){
+            const auto& edge=edges_[i];
+            auto& move=moves[i];
+            for(const auto& packet:edge.packets){
                 if(packet.due>next)break;
-                moves[i].due+=packet.ml;++moves[i].count;
+                move.due+=packet.ml;++move.count;plan[edge.to][packet.target]+=packet.ml;
             }
+            if(move.due)batch.push_back({transit(edge),account(edge.to,LedgerOwner::Pending),move.due});
         }
-        // One ordered transaction, from upstream to downstream. A packet
-        // arrives into pending at its own receiver, fills it if not full,
-        // then only the overflow may enter the next edge. Every link delay
-        // is paid even after its receiver has filled.
         for(std::size_t i=0;i<basins_.size();++i){
             const auto pending=account(i,LedgerOwner::Pending);
-            const auto due=i?moves[i-1].due:0;
-            if(due)batch.push_back({account(i-1,LedgerOwner::Transit),pending,due});
-            const auto available=before.basins[i].pending+due;
-            const auto fill=std::min(available,before.basins[i].capacity-before.basins[i].stock);
-            if(fill)batch.push_back({pending,account(i,LedgerOwner::Stock),fill});
-            if(i<edges_.size()){
-                auto& move=moves[i];
-                move.dispatch=std::min(available-fill,edges_[i].quota);
-                if(move.dispatch)batch.push_back({pending,account(i,LedgerOwner::Transit),move.dispatch});
+            const auto fill=plan[i][i];
+            if(fill>before.basins[i].capacity-before.basins[i].stock||fill>reserved[i])return false;
+            if(fill){batch.push_back({pending,account(i,LedgerOwner::Stock),fill});plan[i][i]=0;reserved[i]-=fill;}
+            // Do not bypass a partially filled intermediate reservoir.
+            if(before.basins[i].stock+fill!=before.basins[i].capacity)continue;
+            for(std::size_t target=0;target<basins_.size();++target){
+                auto& left=plan[i][target];
+                while(left>0){
+                    std::array<std::size_t,max_links> candidates{};std::size_t count=0;
+                    for(std::size_t e=0;e<edges_.size();++e)
+                        if(edges_[e].from==i&&reach_[edges_[e].to][target]&&moves[e].dispatch<edges_[e].quota)candidates[count++]=e;
+                    if(!count)break;
+                    const auto share=std::max<std::int64_t>(1,left/std::int64_t(count));
+                    for(std::size_t j=0;j<count&&left>0;++j){
+                        const auto e=candidates[(j+std::size_t(next%count))%count];
+                        auto& move=moves[e];
+                        const auto v=std::min({share,left,edges_[e].quota-move.dispatch});
+                        move_dispatch(move.dispatch,move.target[target],left,v);
+                    }
+                }
             }
         }
-        // Allocate all new packets first. Roll back only staged pushes on
-        // failure, preserving the ledger and the existing packet queues.
-        const auto rollback=[&](){for(std::size_t i=0;i<moves.size();++i)if(moves[i].staged)edges_[i].packets.pop_back();};
+        for(std::size_t e=0;e<edges_.size();++e)if(moves[e].dispatch)
+            batch.push_back({account(edges_[e].from,LedgerOwner::Pending),transit(edges_[e]),moves[e].dispatch});
+        // Stage packets, then commit one ordered ledger batch. Roll back
+        // all staged pushes on refusal; target plans remain untouched.
+        const auto rollback=[&](){for(std::size_t i=0;i<moves.size();++i)while(moves[i].staged){edges_[i].packets.pop_back();--moves[i].staged;}};
         try{
             for(std::size_t i=0;i<moves.size();++i){
                 auto& move=moves[i];auto& edge=edges_[i];
-                if(!move.dispatch)continue;
-                if(edge.packets.size()>=max_inflight_packets){rollback();return false;}
-                edge.packets.push_back({next,next+edge.delay,move.dispatch});move.staged=true;
+                for(std::size_t t=0;t<basins_.size();++t)if(move.target[t]){
+                    if(edge.packets.size()>=max_inflight_packets){rollback();return false;}
+                    edge.packets.push_back({next,next+edge.delay,move.target[t],t});++move.staged;
+                }
             }
             if(!batch.empty()&&ledger_.transfer(next,batch)!=LedgerResult::Accepted){rollback();return false;}
         }catch(...){rollback();throw;}
@@ -185,8 +286,12 @@ public:
             while(move.count>0){edge.packets.pop_front();--move.count;}
             edge.emitted+=move.dispatch;edge.arrived+=move.due;
         }
-        tick_=next;
+        planned_=plan;reserved_=reserved;tick_=next;
         return state().conserved;
+    }
+private:
+    static void move_dispatch(std::int64_t& dispatch,std::int64_t& target,std::int64_t& left,std::int64_t amount){
+        dispatch+=amount;target+=amount;left-=amount;
     }
 };
 }

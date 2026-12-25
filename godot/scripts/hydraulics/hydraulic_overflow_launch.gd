@@ -58,7 +58,10 @@ static func departure(plan: Dictionary, trace: PackedVector3Array, rest: Vector3
 
 # A retry never edits the full ledger, even after returning from candidate DOM.
 static func same_full_stock(before: Dictionary, after: Dictionary) -> bool:
-    if before.is_empty() or after.get("status")!="EXPERIMENTAL" or not after.get("full",false) or not after.get("conserved",false) or after.get("authorized",true) or after.get("certified",true) or after.get("transfer_authorized",true) or after.get("pending_ml",-1)!=0 or after.get("transit_ml",-1)!=0:
+    return same_idle_stock(before,after) and after.get("full",false)
+
+static func same_idle_stock(before: Dictionary, after: Dictionary) -> bool:
+    if before.is_empty() or after.get("status")!="EXPERIMENTAL" or not after.get("conserved",false) or after.get("authorized",true) or after.get("certified",true) or after.get("transfer_authorized",true) or after.get("pending_ml",-1)!=0 or after.get("transit_ml",-1)!=0:
         return false
     for key in ["tick","total_ml","input_ml","link_count","source_identity","source_group","merge_count","basins"]:
         if not before.has(key) or not after.has(key) or before[key]!=after[key]:

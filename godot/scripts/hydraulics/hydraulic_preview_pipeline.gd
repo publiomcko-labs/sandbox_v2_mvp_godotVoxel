@@ -4,6 +4,7 @@ extends RefCounted
 const OBSERVER = preload("res://scripts/hydraulics/domain_incremental_observer.gd")
 const CURSOR = preload("res://scripts/hydraulics/spill_proposal_cursor.gd")
 const MAX_TILES := 262144
+const MOUTH_INVENTORY = preload("res://scripts/hydraulics/hydraulic_lab_mouth_inventory.gd")
 const RIM = preload("res://scripts/hydraulics/hydraulic_lab_rim.gd")
 const REQUEST = preload("res://scripts/hydraulics/hydraulic_procedural_request.gd")
 var _host: Node
@@ -28,6 +29,7 @@ var _terminal := ""
 var _owns_assessment := false
 var _lab_groups := PackedInt32Array()
 var _lab_candidate: Dictionary = {}
+var _mouth_inventory: RefCounted
 var _rim: RefCounted
 var _rim_result: Dictionary={}
 var _rim_cursor:=0
@@ -154,6 +156,7 @@ func _enter(phase: String, milliseconds: int) -> void:
 func _stop(status: String) -> void:
     if _request.get("procedural_source_only",false) or _request.get("procedural_mouth",false):
         _receipt["stop_phase"] = _phase
+    _mouth_inventory=null
     _terminal = status if status in ["PROVISIONAL","INCONCLUSIVE","STALE","UNKNOWN","CANCELLED","TIMEOUT","RESOURCE_LIMIT","INVALID"] else "INCONCLUSIVE"
     if is_instance_valid(_cursor):
         _cursor.cancel()
@@ -594,6 +597,26 @@ func work(ops: int, us: int) -> int:
                 if crest_index>0 and crest_index<path.size()-1:
                     _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"launch_path":path.slice(crest_index),"activation_ticks":_ceiling,"revision":_revision,"generation":_generation,"upstream_contact":upstream_contact}
                     _receipt.source["rim_join_reason"]="IMPLICIT_KNOWN_UPSTREAM_CONTACT" if upstream_contact else "IMPLICIT_APPROACH_AND_SEPARATE_DOWNSTREAM"
+            if OS.get_environment("HYD_LAB_NETWORK")=="1":
+                _mouth_inventory=MOUTH_INVENTORY.new()
+                _mouth_inventory.begin(_rim,water,_implicit_top,_receipt.source.get("lab_rim_witness",{}),_revision,_generation,_ceiling)
+                _enter("LAB_IMPLICIT_MOUTHS",300000)
+                return 1
+            _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
+            _stop("INCONCLUSIVE")
+            return 1
+        "LAB_IMPLICIT_MOUTHS":
+            if not _live() or not _source.implicit_current():
+                _stop("STALE")
+                return 1
+            if not _mouth_inventory.work(mini(ops,128),mini(us,1500)):
+                return mini(ops,128)
+            if not _rim.current():
+                _stop("STALE")
+                return 1
+            var inventory: Dictionary=_mouth_inventory.result()
+            _receipt.source["lab_mouth_inventory"]=inventory
+            _mouth_inventory=null
             _receipt["decision"]="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING"
             _stop("INCONCLUSIVE")
             return 1

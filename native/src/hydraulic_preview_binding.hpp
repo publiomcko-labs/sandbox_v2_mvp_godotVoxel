@@ -107,6 +107,9 @@ protected:
         ClassDB::bind_method(D_METHOD("attach_implicit_receiver","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::attach_implicit_receiver);
         ClassDB::bind_method(D_METHOD("configure_implicit_cascade","model","material"),&HydraulicLinkPreview::configure_implicit_cascade);
         ClassDB::bind_method(D_METHOD("append_implicit_cascade","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::append_implicit_cascade);
+        ClassDB::bind_method(D_METHOD("append_implicit_branch","parent","model","steps","length","rate_ml_tick"),&HydraulicLinkPreview::append_implicit_branch);
+        ClassDB::bind_method(D_METHOD("connect_implicit_receiver","from","to","steps","length","rate_ml_tick","revision","generation","rest"),&HydraulicLinkPreview::connect_implicit_receiver);
+        ClassDB::bind_method(D_METHOD("merge_implicit_pair","parent","child","expanded","crossing_upper_ticks"),&HydraulicLinkPreview::merge_implicit_pair);
         ClassDB::bind_method(D_METHOD("merge_implicit_tail","expanded","crossing_upper_ticks"),&HydraulicLinkPreview::merge_implicit_tail);
         ClassDB::bind_method(D_METHOD("implicit_merge_history"),&HydraulicLinkPreview::implicit_merge_history);
         ClassDB::bind_method(D_METHOD("input","command","volume_ml"),&HydraulicLinkPreview::input);
@@ -188,19 +191,38 @@ public:
             cascade_models_.push_back(model);return true;
         }catch(const std::exception&){return false;}
     }
-    Ref<DomainSnapshotProbe> merge_implicit_tail(const Ref<DomainSnapshotProbe>& expanded,int64_t upper){
-        merge_reason_="INVALID_REQUEST";
-        if(!cascade_||cascade_models_.size()<2||expanded.is_null())return {};
+    bool append_implicit_branch(int64_t parent,const Ref<DomainSnapshotProbe>& model,int64_t steps,double length,int64_t rate_ml_tick){
+        if(!cascade_||parent<0||std::size_t(parent)>=cascade_models_.size()||model.is_null())return false;
         try{
-            const auto n=cascade_models_.size();
-            for(std::size_t i=0;i+2<n;++i)if(cascade_models_[i]->water_overlaps(expanded)){
+            for(const auto& previous:cascade_models_)if(previous->water_overlaps(model))return false;
+            auto p=implicit_capacity(model,true);
+            if(!p||!cascade_->append_from(std::size_t(parent),std::move(*p),steps,length,rate_ml_tick))return false;
+            cascade_models_.push_back(model);return true;
+        }catch(const std::exception&){return false;}
+    }
+    bool connect_implicit_receiver(int64_t from,int64_t to,int64_t steps,double length,int64_t rate_ml_tick,int64_t revision,int64_t generation,Vector3 rest){
+        if(!cascade_||from<0||to<0||std::size_t(from)>=cascade_models_.size()||std::size_t(to)>=cascade_models_.size())return false;
+        if(!cascade_models_[std::size_t(to)]->water_contains(revision,generation,rest))return false;
+        try{return cascade_->connect(std::size_t(from),std::size_t(to),steps,length,rate_ml_tick);}
+        catch(const std::exception&){return false;}
+    }
+    Ref<DomainSnapshotProbe> merge_implicit_tail(const Ref<DomainSnapshotProbe>& expanded,int64_t upper){
+        if(!cascade_||!cascade_->serial()||cascade_models_.size()<2){merge_reason_="INVALID_REQUEST";return {};}
+        return merge_implicit_pair(int64_t(cascade_models_.size())-2,int64_t(cascade_models_.size())-1,expanded,upper);
+    }
+    Ref<DomainSnapshotProbe> merge_implicit_pair(int64_t parent,int64_t child,const Ref<DomainSnapshotProbe>& expanded,int64_t upper){
+        merge_reason_="INVALID_REQUEST";
+        if(!cascade_||expanded.is_null()||parent<0||child<=0||parent==child||std::size_t(parent)>=cascade_models_.size()||std::size_t(child)>=cascade_models_.size())return {};
+        try{
+            const auto a=std::size_t(parent),b=std::size_t(child);
+            for(std::size_t i=0;i<cascade_models_.size();++i)if(i!=a&&i!=b&&cascade_models_[i]->water_overlaps(expanded)){
                 merge_reason_="EXPANDED_COMPONENT_OVERLAPS_UPSTREAM";return {};
             }
-            auto joined=expanded->water_coalesce(cascade_models_[n-2],cascade_models_[n-1],upper);
+            auto joined=expanded->water_coalesce(cascade_models_[a],cascade_models_[b],upper);
             if(joined.is_null()){merge_reason_="CONNECTED_UNION_OR_EPOCH_REJECTED";return {};}
             auto p=implicit_capacity(joined,true);
-            if(!p||!cascade_->merge_tail(std::move(*p))){merge_reason_="LEDGER_OR_LEVEL_REJECTED";return {};}
-            cascade_models_[n-2]=joined;cascade_models_.pop_back();
+            if(!p||!cascade_->merge_pair(a,b,std::move(*p))){merge_reason_="LEDGER_OR_LEVEL_REJECTED";return {};}
+            cascade_models_[a]=joined;cascade_models_.erase(cascade_models_.begin()+std::ptrdiff_t(b));
             merge_reason_="COMMITTED";return joined;
         }catch(const std::exception&){merge_reason_="RESOURCE_LIMIT";return {};}
     }
@@ -243,7 +265,7 @@ public:
             d["source_height_m"]=s.basins.front().height;d["pending_ml"]=s.pending;d["transit_ml"]=s.transit;
             d["input_ml"]=s.input;d["output_ml"]=int64_t(0);d["total_ml"]=s.total;
             d["capacity_ml"]=s.capacity;d["remaining_ml"]=s.remaining;d["conserved"]=s.conserved;d["full"]=s.full;
-            d["basin_count"]=int64_t(s.basins.size());d["link_count"]=int64_t(cascade_->edges().size());
+            d["serial"]=cascade_->serial();d["basin_count"]=int64_t(s.basins.size());d["link_count"]=int64_t(cascade_->edges().size());
             d["source_identity"]=int64_t(cascade_->source_identity());d["source_group"]=int64_t(cascade_->source_group());
             const auto& history=cascade_->merge_history();d["merge_count"]=int64_t(history.size());d["merge_reason"]=merge_reason_;
             if(!history.empty()){
@@ -257,7 +279,7 @@ public:
                 item["pending_ml"]=basin.pending;item["height_m"]=basin.height;item["group_id"]=int64_t(basin.group);basins.push_back(item);
             }
             for(const auto& edge:cascade_->edges()){
-                Dictionary item;item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;
+                Dictionary item;item["from"]=int64_t(edge.from);item["to"]=int64_t(edge.to);item["link_id"]=int64_t(edge.owner);item["travel_ticks"]=int64_t(edge.delay);item["rate_ml_tick"]=edge.quota;
                 item["length_m"]=edge.length;item["emitted_ml"]=edge.emitted;item["arrived_ml"]=edge.arrived;links.push_back(item);
             }
             d["basins"]=basins;d["links"]=links;
@@ -288,7 +310,7 @@ public:
             for(std::size_t i=0;i<edges.size();++i){
                 for(const auto& packet:edges[i].packets){
                     Dictionary item;item["link"]=int64_t(i);item["departure_tick"]=int64_t(packet.departure);
-                    item["due_tick"]=int64_t(packet.due);item["volume_ml"]=packet.ml;out.push_back(item);
+                    item["due_tick"]=int64_t(packet.due);item["volume_ml"]=packet.ml;item["target"]=int64_t(packet.target);out.push_back(item);
                 }
             }
             return out;

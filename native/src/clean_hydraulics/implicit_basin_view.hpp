@@ -122,6 +122,18 @@ public:
         }
         return false;
     }
+    // Exact provisional 3D membership for an observed Scout rest.
+    // A horizontal projection alone would alias a cave below the reservoir.
+    bool contains(const Point& world)const{
+        for(const auto v:world)if(!std::isfinite(v))return false;
+        if(world[1]>=ceiling())return false;
+        for(const auto& p:pieces_){
+            const Point local{world[0]-p.root[0],world[1]-p.root[1],world[2]-p.root[2]};
+            if(local[0]<0||local[0]>1||local[1]<0||local[1]>1||local[2]<0||local[2]>1)continue;
+            if(p.full||(contains_tetra(local,p.part)&&p.sdf(local)>epsilon))return true;
+        }
+        return false;
+    }
     // A single-seed expanded component must reach BOTH previously disjoint
     // shapes through positive-area portals no later than immediately above
     // the shared saddle's upper tick. An exactly quantized crest has zero

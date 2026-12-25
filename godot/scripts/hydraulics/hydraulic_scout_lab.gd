@@ -82,6 +82,15 @@ var _show_cubes := true
 var _implicit_view: Node3D
 var _implicit_cursor:=0
 var _implicit_mode:=false
+var _network:=false
+var _network_from:=0
+var _network_index:=0
+var _network_inventory: Array=[]
+var _network_used: Array=[]
+var _network_markers: Array=[]
+var _network_rest: Array[Vector3]=[]
+var _network_current: Array=[]
+var _network_partial:=false
 var _implicit_pass:=false
 var _implicit_final_shell:=PackedVector3Array()
 var _implicit_final_top:=PackedVector3Array()
@@ -124,6 +133,7 @@ func _initialize() -> void:
 
 func _start() -> void:
     _implicit_mode=OS.get_environment("HYD_LAB_BASIN_PRODUCER")=="implicit"
+    _network=_implicit_mode and OS.get_environment("HYD_LAB_NETWORK")=="1"
     var base:=ProjectSettings.globalize_path("user://hyd_scout_lab_"+str(Time.get_ticks_usec()))
     var mod:=base.path_join("mods/preview")
     if DirAccess.make_dir_recursive_absolute(mod.path_join("content"))!=OK:
@@ -165,6 +175,8 @@ func _start() -> void:
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     print("HYD_LAB WORLD_NORMAL PASS seed=",OS.get_environment("V3_WORLD_SEED")," fixture=",OS.get_environment("HYD_SCOUT_V7_FIXTURE")," world=",base)
     print("HYD_LAB BASIN_PRODUCER ","IMPLICIT_SDF_AFFINE" if _implicit_mode else "LEGACY_EXPLICIT")
+    if _network:
+        print("HYD_LAB NETWORK_MODE PROVISIONAL")
     print("HYD_LAB READY")
     _show("Explore, mire na direcao desejada e lance com F9.")
 
@@ -396,6 +408,17 @@ func _draw_cells(cells: PackedInt32Array,stride: int = 4) -> bool:
     return true
 
 func _clear_visuals() -> void:
+    for marks: Array in _network_markers:
+        for mark: MeshInstance3D in marks:
+            if is_instance_valid(mark) and not mark.is_queued_for_deletion():
+                mark.queue_free()
+    _network_inventory.clear()
+    _network_used.clear()
+    _network_markers.clear()
+    _network_rest.clear()
+    _network_current.clear()
+    _network_from=0
+    _network_index=0
     for collection in [_implicit_views,_implicit_marks,_implicit_link_nodes]:
         for item in collection:
             if is_instance_valid(item) and not item.is_queued_for_deletion():
@@ -549,12 +572,25 @@ func _on_input(event: InputEvent) -> void:
                 for mark in _implicit_marks:
                     if is_instance_valid(mark):
                         mark.material_override.no_depth_test=_xray
+                for marks: Array in _network_markers:
+                    for mark: MeshInstance3D in marks:
+                        if is_instance_valid(mark):
+                            mark.material_override.no_depth_test=_xray
                 if is_instance_valid(_implicit_packets):
                     _implicit_packets.material_override.no_depth_test=_xray
                 for m in [_mouth_material,_selected_material]:
                     if is_instance_valid(m):
                         m.no_depth_test=_xray
                 _show(_message)
+            KEY_N:
+                if _network and _mode=="IMPLICIT_BOCA_PAUSADA":
+                    _network_select(true)
+                    _implicit_fill_hud()
+            KEY_ENTER, KEY_KP_ENTER:
+                if _network and _mode=="IMPLICIT_BOCA_PAUSADA" and is_instance_valid(_implicit_flow) and not _implicit_flow.state().full:
+                    _mode="IMPLICIT_FLUXO"
+                    _fill_due=Time.get_ticks_msec()
+                    _implicit_fill_hud()
             KEY_P: _toggle_fill()
             KEY_F8:
                 if _implicit_mode:
@@ -712,7 +748,7 @@ func _on_frame() -> void:
                 if _implicit_route_steps<=0 or points.size()!=_implicit_route_steps+1 or _implicit_route_length<=0.0:
                     _pause_overflow("Rota de transbordamento incompleta")
                     return
-                var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,_implicit_models[-1],_launch_revision,_launch_generation)
+                var departure: Dictionary=OVERFLOW.departure(_overflow_plan,points,segment.to,_implicit_models[_network_from if _network else _implicit_models.size()-1],_launch_revision,_launch_generation)
                 if not departure.ok:
                     _retry_overflow(str(departure.reason),departure)
                     return
@@ -729,6 +765,8 @@ func _on_frame() -> void:
                 _inconclusive("Liberacao do Scout expirou")
                 return
             if not runtime.geometry_query.ordered_idle():
+                return
+            if _network and _implicit_receiver and _network_existing_receiver():
                 return
             var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
             if nomination.get("status")!="NOMINATED":
@@ -844,6 +882,9 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
         if phase!=_last_phase:
             _last_phase=phase
             print("HYD_LAB DOM_PHASE scenario=",_scenario," phase=",phase)
+        if phase=="LAB_IMPLICIT_MOUTHS":
+            _show("Perfil definido; inventariando bocas na margem, sem preencher cubos.")
+            return
         if phase=="LAB_RIM_SURVEY":
             if now-_last_draw>=100:
                 _last_draw=now
@@ -889,6 +930,13 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
     _implicit_final_capacity=int(profile.capacity_ml)
     _implicit_current_model=source.get("water_model")
     _implicit_current_mouth=source.get("lab_rim_witness",{})
+    if _network:
+        var inventory: Dictionary=source.get("lab_mouth_inventory",{})
+        _network_current=inventory.get("mouths",[]).duplicate(true)
+        _network_partial=inventory.get("partial",true)
+        if _network_current.is_empty() and not _implicit_current_mouth.is_empty():
+            _network_current=[_implicit_current_mouth]
+        print("HYD_LAB NETWORK_MOUTHS scenario=",_scenario," count=",_network_current.size()," samples=",inventory.get("samples",0)," crest_samples=",inventory.get("crest_samples",0)," partial=",_network_partial," certified=false")
     if not is_instance_valid(_implicit_current_model):
         _inconclusive("Modelo de agua implicito indisponivel",true)
         return
@@ -971,7 +1019,10 @@ func _implicit_fill_ready() -> void:
         if not _overflow_stock_unchanged():
             _inconclusive("Ledger alterado antes da admissao",true)
             return
-        if not is_instance_valid(_implicit_flow) or not _implicit_flow.append_implicit_cascade(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100):
+        var accepted:=false
+        if is_instance_valid(_implicit_flow):
+            accepted=_implicit_flow.append_implicit_branch(_network_from,_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100) if _network else _implicit_flow.append_implicit_cascade(_implicit_current_model,_implicit_route_steps,_implicit_route_length,_dose_l*100)
+        if not accepted:
             _retry_overflow("Receptor sobreposto, cota superior ou link recusado",{})
             return
         if not _implicit_marks.is_empty():
@@ -979,6 +1030,9 @@ func _implicit_fill_ready() -> void:
             if is_instance_valid(old_mark):
                 old_mark.material_override.albedo_color=Color(1.0,0.58,0.09)
                 old_mark.scale=Vector3.ONE
+        if _network:
+            _network_used[_network_from][_network_index]=true
+            print("HYD_LAB NETWORK_LINK PASS scenario=",_scenario," from=",_network_from+1," to=",_implicit_models.size()+1," mouth=",_network_index+1," existing=false")
         _overflow_plans.clear()
         _overflow_plan={}
         _overflow_note=""
@@ -999,7 +1053,111 @@ func _implicit_fill_ready() -> void:
     _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
     _implicit_mouth=_implicit_current_mouth
     _implicit_pause_seen=false
+    if _network:
+        _network_store()
+        if _implicit_receiver and _network_select(false):
+            _mode="IMPLICIT_BOCA_PAUSADA"
+            _implicit_pause_seen=true
     _implicit_fill_hud()
+
+# Network inventory uses per-basin indices, with stable group identities in
+# the native ledger. No speculative duplicate storage is admitted.
+func _network_store() -> void:
+    var mouths:=_network_current.duplicate(true)
+    var used: Array[bool]=[]
+    var marks: Array[MeshInstance3D]=[]
+    for index in range(mouths.size()):
+        used.append(false)
+        var mark:=MeshInstance3D.new()
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.16
+        sphere.height=0.32
+        mark.mesh=sphere
+        mark.material_override=_material_for(Color(1.0,0.58,0.09))
+        runtime.terrain.add_child(mark)
+        mark.position=mouths[index].position
+        marks.append(mark)
+    _network_inventory.append(mouths)
+    _network_used.append(used)
+    _network_markers.append(marks)
+    _network_rest.append(_rest)
+    if is_instance_valid(_selected_mark):
+        _selected_mark.visible=false
+
+func _network_select(cycle: bool) -> bool:
+    var state: Dictionary=_implicit_flow.state()
+    var choices: Array[Vector2i]=[]
+    for b in range(_network_inventory.size()-1,-1,-1):
+        if state.basins[b].stock_ml!=state.basins[b].capacity_ml:
+            continue
+        for m in range(_network_inventory[b].size()):
+            if not _network_used[b][m]:
+                choices.append(Vector2i(b,m))
+    if choices.is_empty():
+        return false
+    var current:=choices.find(Vector2i(_network_from,_network_index))
+    var selected: Vector2i=choices[(current+1)%choices.size()] if cycle and current>=0 else choices[0]
+    _network_from=selected.x
+    _network_index=selected.y
+    _implicit_mouth=_network_inventory[_network_from][_network_index]
+    _overflow_note=""
+    for b in range(_network_markers.size()):
+        for m in range(_network_markers[b].size()):
+            var mark: MeshInstance3D=_network_markers[b][m]
+            var active:=b==_network_from and m==_network_index
+            mark.material_override.albedo_color=Color(1,0.04,0.02) if active else Color(0.45,0.45,0.45) if _network_used[b][m] else Color(1,0.58,0.09)
+            mark.scale=Vector3.ONE*1.6 if active else Vector3.ONE
+    return true
+
+func _network_has_water() -> bool:
+    for view: Node3D in _implicit_views:
+        if view.water_count<=0:
+            return false
+    return true
+
+func _network_existing_receiver() -> bool:
+    if not _overflow_stock_unchanged():
+        return false
+    var candidates: Array[int]=[]
+    for i in range(_implicit_models.size()):
+        if i==_network_from:
+            continue
+        var model: RefCounted=_implicit_models[i]
+        if model.water_contains(_launch_revision,_launch_generation,_rest):
+            candidates.append(i)
+    if candidates.is_empty():
+        return false
+    if candidates.size()!=1:
+        _pause_overflow("Receptor existente ambiguo")
+        return true
+    var to:=candidates[0]
+    if not _implicit_flow.connect_implicit_receiver(_network_from,to,_implicit_route_steps,_implicit_route_length,_dose_l*100,_launch_revision,_launch_generation,_rest):
+        _pause_overflow("Retorno de mesma cota, ciclo ou link repetido: exige arbitragem de fusao")
+        return true
+    _network_used[_network_from][_network_index]=true
+    print("HYD_LAB NETWORK_LINK PASS scenario=",_scenario," from=",_network_from+1," to=",to+1," mouth=",_network_index+1," existing=true")
+    _implicit_routes.append(_implicit_route)
+    var link_node:=MeshInstance3D.new()
+    link_node.mesh=_trail.mesh
+    link_node.material_override=_trail_material
+    runtime.terrain.add_child(link_node)
+    _implicit_link_nodes.append(link_node)
+    _discard_overflow_candidate()
+    _overflow_plans.clear()
+    _overflow_plan={}
+    _overflow_before={}
+    _overflow_note=""
+    _implicit_pause_seen=true
+    if _network_select(false):
+        _mode="IMPLICIT_BOCA_PAUSADA"
+    elif _implicit_flow.state().full:
+        _mode="IMPLICIT_LIMITE"
+        _implicit_mouth={}
+    else:
+        _mode="IMPLICIT_FLUXO"
+        _fill_due=Time.get_ticks_msec()
+    _implicit_fill_hud()
+    return true
 
 func _implicit_fill_hud() -> void:
     if not is_instance_valid(_implicit_flow):
@@ -1013,7 +1171,9 @@ func _implicit_fill_hud() -> void:
     var note:="Soleira local observada; minimo global nao provado." if not _implicit_mouth.is_empty() else "Sem boca unida; parada na cota observada."
     if _mode=="IMPLICIT_BOCA_PAUSADA":
         var crest: Vector3=_implicit_mouth.get("position",Vector3.ZERO)
-        note=("P: buscar fusao na boca compartilhada" if _shared_tail_rim() else "P: emitir Scout da boca vermelha")+" | bacia %d | (%.1f, %.1f, %.1f)"%[basins.size(),crest.x,crest.y,crest.z]
+        note=("P: buscar fusao na boca compartilhada" if _shared_tail_rim() else "P: emitir Scout da boca vermelha")+" | bacia %d | (%.1f, %.1f, %.1f)"%[_network_from+1 if _network else basins.size(),crest.x,crest.y,crest.z]
+        if _network:
+            note+="\nN: outra boca | Enter: iniciar fluxo" if not state.full else "\nN: alternar bocas livres | cinza: explorada"
         if not _overflow_note.is_empty():
             note=_overflow_note+" | P tenta novamente; agua preservada."
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
@@ -1046,7 +1206,10 @@ func _launch_implicit_overflow() -> void:
         _show("P recusado: boca ou snapshot nao atual. F10 volta a exploracao.")
         return
     var state: Dictionary=_implicit_flow.state()
-    if not state.conserved or not state.full or state.pending_ml!=0 or state.transit_ml!=0:
+    var ready: bool=state.full
+    if _network and _network_from<state.basins.size():
+        ready=state.basins[_network_from].stock_ml==state.basins[_network_from].capacity_ml
+    if not state.conserved or not ready or state.pending_ml!=0 or state.transit_ml!=0:
         _inconclusive("Pausa de transbordamento invalida")
         return
     var target:=_tail_outlet()
@@ -1091,7 +1254,7 @@ func _overflow_stock_unchanged() -> bool:
     if not _epoch_current() or not is_instance_valid(_implicit_flow) or not _no_authority():
         return false
     var state: Dictionary=_implicit_flow.state()
-    return OVERFLOW.same_full_stock(_overflow_before,state) and int(state.get("link_count",-1))==_implicit_routes.size() and state.get("basins",[]).size()==_implicit_views.size()
+    return (OVERFLOW.same_idle_stock(_overflow_before,state) if _network else OVERFLOW.same_full_stock(_overflow_before,state)) and int(state.get("link_count",-1))==_implicit_routes.size() and state.get("basins",[]).size()==_implicit_views.size()
 
 func _pause_overflow(reason: String) -> void:
     if not _epoch_current() or not is_instance_valid(_implicit_flow):
@@ -1161,7 +1324,7 @@ func _start_overflow_attempt() -> void:
     _trail.mesh=null
     _draw_trace(PackedVector3Array([start]))
     _mode="VOO"
-    print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
+    print("HYD_LAB IMPLICIT_OVERFLOW_LAUNCH PASS scenario=",_scenario," from_basin=",_network_from+1 if _network else _implicit_views.size()," start=",start," direction=",direction.normalized()," speed=",speed," attempt=",_overflow_attempt)
     _show("Scout da boca %d em voo; bacias anteriores cheias, sem nova transferencia ate receptor."%_implicit_views.size())
 
 # Equal-head return into the already linked predecessor nominates a
@@ -1170,6 +1333,10 @@ func _start_overflow_attempt() -> void:
 func _tail_outlet() -> Dictionary:
     if not _epoch_current():
         return {"kind":"INVALID","reason":"STALE"}
+    if _network:
+        var state: Dictionary=_implicit_flow.state()
+        if not state.get("serial",false) or not state.get("full",false) or _network_from!=_implicit_models.size()-1 or _network_index!=0:
+            return {"kind":"NEW_RECEIVER","reason":"NETWORK_ROUTE_REQUIRED"}
     return MERGE.classify(_implicit_models,_implicit_mouths,_implicit_routes,_launch_revision,_launch_generation)
 
 func _shared_tail_rim() -> bool:
@@ -1193,6 +1360,8 @@ func _pause_merge(reason: String) -> void:
 func _begin_implicit_merge() -> void:
     if not _shared_tail_rim() or not runtime.hydraulic_preview_idle() or not _epoch_current():
         return
+    if _network:
+        _rest=_network_rest[-1]
     _implicit_merge_before=_implicit_flow.state().duplicate(true)
     _overflow_note=""
     var nomination:=REQUEST.from_rest(runtime,_rest,_rise_ticks,_radius,material)
@@ -1264,6 +1433,13 @@ func _commit_implicit_merge() -> void:
         if is_instance_valid(old_mark):
             old_mark.queue_free()
         _implicit_mouths.pop_back()
+        if _network:
+            for mark: MeshInstance3D in _network_markers.pop_back():
+                if is_instance_valid(mark) and not mark.is_queued_for_deletion():
+                    mark.queue_free()
+            _network_inventory.pop_back()
+            _network_used.pop_back()
+            _network_rest.pop_back()
     _implicit_link_nodes.pop_back().queue_free()
     _implicit_routes.pop_back()
     if is_instance_valid(_implicit_packets):
@@ -1273,6 +1449,8 @@ func _commit_implicit_merge() -> void:
     _implicit_models.append(joined)
     _implicit_marks.append(_selected_mark)
     _implicit_mouths.append(_implicit_current_mouth.duplicate(true))
+    if _network:
+        _network_store()
     _implicit_mouth=_implicit_current_mouth
     _implicit_current_model=joined
     _implicit_merge_search=false
@@ -1356,6 +1534,14 @@ func _advance_implicit_fill(now: int) -> void:
             _inconclusive("Conservacao violada",true)
             return
         if state.full:
+            if _network:
+                if _network_select(false):
+                    _mode="IMPLICIT_BOCA_PAUSADA"
+                    _implicit_pause_seen=true
+                else:
+                    _mode="IMPLICIT_LIMITE"
+                    _implicit_mouth={}
+                break
             if _implicit_mouth.is_empty():
                 _mode="IMPLICIT_LIMITE"
                 print("HYD_LAB IMPLICIT_TAIL_LIMIT scenario=",_scenario," basin=",_implicit_views.size()," reason=NO_JOINED_MOUTH")
@@ -1395,6 +1581,14 @@ func _advance_implicit_fill(now: int) -> void:
             if basins.size()>=3 and _implicit_all_live and not _implicit_cascade_pass:
                 _implicit_cascade_pass=true
                 print("HYD_LAB IMPLICIT_CASCADE PASS scenario=",_scenario," basins=",basins.size()," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
+    if _network and state.full and all_visible and _camera_moved and _no_authority():
+        var outgoing: Dictionary={}
+        var branch:=false
+        for link: Dictionary in state.links:
+            outgoing[link.from]=int(outgoing.get(link.from,0))+1
+            branch=branch or int(outgoing[link.from])>=2
+        if branch and _camera_moved and _network_has_water():
+            print("HYD_LAB NETWORK_FULL PASS scenario=",_scenario," basins=",state.basin_count," links=",state.link_count," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")
     if basins.size()==1 and state.full and all_visible and _camera_moved and _implicit_merge_pending_fill and not _implicit_mouth.is_empty() and _no_authority():
         _implicit_merge_pending_fill=false
         print("HYD_LAB IMPLICIT_MERGE_CONTINUED PASS scenario=",_scenario," basins=1 links=0 merge_count=",state.merge_count," source_identity=",state.source_identity," source_group=",state.source_group," total_ml=",state.total_ml," input_ml=",state.input_ml," transit_ml=0 pending_ml=0 conserved=true camera=true no_authority=true")

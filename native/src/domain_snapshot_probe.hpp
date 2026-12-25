@@ -37,6 +37,7 @@ public:
     Ref<DomainSnapshotProbe> implicit_water_model(int64_t revision,int64_t generation)const;
     Dictionary water_profile(int64_t revision,int64_t generation)const;
     Dictionary water_section(int64_t revision,int64_t generation,double height)const;
+    bool water_contains(int64_t revision,int64_t generation,Vector3 point)const;
     bool water_covers(int64_t revision,int64_t generation,Vector3 point)const;
     Ref<DomainSnapshotProbe> water_coalesce(const Ref<DomainSnapshotProbe>& a,const Ref<DomainSnapshotProbe>& b,int64_t upper)const;
     bool water_overlaps(const Ref<DomainSnapshotProbe>& other)const;
