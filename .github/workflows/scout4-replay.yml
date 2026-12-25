@@ -1,0 +1,53 @@
+name: SCOUT4 edit replay (graph-owned water)
+on:
+  workflow_dispatch:
+    inputs:
+      sim_end:
+        description: 'Simulated seconds to replay'
+        default: '200'
+  push:
+    branches: [exp/v3-scout-transfer-links]
+    paths:
+      - 'docs/diagnostics/evidence/SCOUT4_REPLAY_REQUEST.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sandbox-v3-native-ci-opt1
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: [self-hosted, Windows, X64, interactive-gpu]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          clean: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Guards
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_NAME -ne 'DESKTOP-SAFGO15' -or (Get-Process -Id $PID).SessionId -eq 0){throw 'Interactive GPU runner required'}
+          if($env:GITHUB_REF -ne 'refs/heads/exp/v3-scout-transfer-links'){throw 'Wrong branch'}
+          if(!(Test-Path (Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410/Scripts/scons.exe'))){throw 'Pinned venv missing'}
+      - name: Build native
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PATH=(Join-Path $env:LOCALAPPDATA 'SandboxV3CI/venv-py312-scons410/Scripts')+';'+$env:PATH
+          ./scripts/bootstrap-windows.ps1
+          if($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE){throw 'bootstrap failed'}
+      - name: Replay the recorded edits
+        shell: pwsh
+        run: |
+          $e=if('${{ github.event.inputs.sim_end }}'){[int]'${{ github.event.inputs.sim_end }}'}else{200}
+          ./scripts/scout4-replay.ps1 -SimEnd $e
