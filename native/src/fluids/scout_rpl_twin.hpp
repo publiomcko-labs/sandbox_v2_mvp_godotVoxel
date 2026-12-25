@@ -220,8 +220,11 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
     c.contains = [cols, col_key](Vec3 p) {
         if (cols->layers.empty()) return false;
         const std::int64_t last = static_cast<std::int64_t>(cols->layers.size()) - 1;
-        const std::int64_t l0 = std::clamp<std::int64_t>(
-            static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min, 0, last);
+        const std::int64_t raw =
+            static_cast<std::int64_t>(std::floor((p.y - cols->origin) / cols->cell)) - cols->layer_min;
+        // A point far below the floor (a cave under the pool) or above the top is outside, whatever its column.
+        if (raw < -1 || raw > last + 2) return false;
+        const std::int64_t l0 = std::clamp<std::int64_t>(raw, 0, last);
         const std::uint64_t key = col_key(static_cast<std::int64_t>(std::floor(p.x / cols->cell)),
                                           static_cast<std::int64_t>(std::floor(p.z / cols->cell)));
         // A scout rests on the bed, up to one cell below the first wet layer of its column: look 1 m up.
@@ -929,9 +932,10 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
         const auto& ops = sim.core().openings();
         const auto oit = ops.find(l.mouth);
         if (oit == ops.end()) continue;  // virtual / twin-only mouth
-        const bool managed = l.state == LinkState::Active && !l.sink;
-        sim.scout_set_managed(l.mouth, managed);
-        managed ? ++st.managed : ++st.unmanaged;
+        // The graph owns every opening's water: an opening without an active link (retired, unresolved,
+        // draining) must not fall back to RPL parcels, so it stays managed (the RPL hands its water over).
+        sim.scout_set_managed(l.mouth, true);
+        ++st.managed;
         auto& sy = tw.synced[l.mouth];
         const Litres dd = l.debited - sy.first, dv = l.delivered - sy.second;
         sy = {l.debited, l.delivered};
@@ -960,6 +964,11 @@ inline void scout_substitute_tick(Twin& tw, sandbox::rpl::ReservoirSystem& sim,
             st.credit_ok += a;
             tw.go[l.receiver] += dv - a;
         }
+    }
+    for (const auto& [oid, o] : sim.core().openings()) {
+        if (sim.core().scout_managed(oid)) continue;
+        sim.scout_set_managed(oid, true);
+        ++st.managed;
     }
     st.mismatch_max_l = st.mismatch_sum_l = 0;
     st.go_total = 0;
