@@ -33,6 +33,26 @@ var lab_seed_proxy := false
 var skin_proxy := false
 var recovery_rest_mode := false
 var verified_rest_window: Array[bool] = []
+# Provisional lab-only dwell: 240 * 1/120 s, with actual recurrent support.
+# Do not confuse a slow downhill trajectory or a brief apex with rest.
+const LAB_SPATIAL_REST_STEPS := 240
+const LAB_SPATIAL_REST_DT := 1.0/120.0
+const LAB_SPATIAL_REST_RADIUS := 0.10
+const LAB_SPATIAL_REST_SPEED := 0.45
+const LAB_SPATIAL_REST_DRIFT := 0.008
+const LAB_SPATIAL_REST_VERTICAL_DRIFT := 0.005
+const LAB_SPATIAL_REST_MAX_GAP := 12
+var lab_spatial_positions := PackedVector3Array()
+var lab_spatial_anchor := Vector3.ZERO
+var lab_spatial_support := 0
+var lab_spatial_first_support := 0
+var lab_spatial_gap := 0
+var lab_spatial_radius := 0.0
+var lab_spatial_path := 0.0
+var lab_spatial_drift := -1.0
+var lab_spatial_vertical_drift := -1.0
+var lab_spatial_last_reject := "INITIAL"
+var lab_rest_reason := "NOT_REST"
 var proxy_shape: CollisionShape3D
 
 func collision_proxy_radius() -> float:
@@ -254,6 +274,89 @@ func _lab_finalize_contact(segment: Dictionary, recovery_contact: Dictionary, dt
     lab_motion_stats.time_s=simulated_time
     return supported
 
+# Fixed-anchor window: it cannot move along with a slowly sliding scout.
+# Reset on lost terrain, discontinuity, high energy, escape or long support gap.
+# Mean positions of both halves reduce sensitivity to individual solver jitter.
+# The drift/path ratio rejects coherent travel even well inside the radius.
+func _reset_lab_spatial(reason: String) -> void:
+    lab_spatial_positions.clear()
+    lab_spatial_support=0
+    lab_spatial_first_support=0
+    lab_spatial_gap=0
+    lab_spatial_radius=0.0
+    lab_spatial_path=0.0
+    lab_spatial_drift=-1.0
+    lab_spatial_vertical_drift=-1.0
+    lab_spatial_last_reject=reason
+
+func _lab_spatial_rest_update(from: Vector3,to: Vector3,terrain_hit: bool,supported: bool,dt: float) -> bool:
+    if not terrain_hit or not from.is_finite() or not to.is_finite() or not motion_velocity.is_finite() or absf(dt-LAB_SPATIAL_REST_DT)>0.0000001:
+        _reset_lab_spatial("INVALID_SAMPLE")
+        return false
+    if motion_velocity.length()>LAB_SPATIAL_REST_SPEED:
+        _reset_lab_spatial("SPEED")
+        return false
+    if lab_spatial_positions.size()==LAB_SPATIAL_REST_STEPS:
+        _reset_lab_spatial(lab_spatial_last_reject)
+    if lab_spatial_positions.is_empty():
+        lab_spatial_anchor=from
+    elif lab_spatial_positions[-1].distance_to(from)>0.0001:
+        _reset_lab_spatial("DISCONTINUITY")
+        return false
+    var radius:=to.distance_to(lab_spatial_anchor)
+    if radius>LAB_SPATIAL_REST_RADIUS:
+        _reset_lab_spatial("RADIUS_EXIT")
+        return false
+    lab_spatial_gap=0 if supported else lab_spatial_gap+1
+    if lab_spatial_gap>LAB_SPATIAL_REST_MAX_GAP:
+        _reset_lab_spatial("SUPPORT_GAP")
+        return false
+    lab_spatial_positions.append(to)
+    lab_spatial_radius=maxf(lab_spatial_radius,radius)
+    lab_spatial_path+=from.distance_to(to)
+    lab_spatial_support+=int(supported)
+    if lab_spatial_positions.size()<=LAB_SPATIAL_REST_STEPS/2:
+        lab_spatial_first_support+=int(supported)
+    if lab_spatial_positions.size()!=LAB_SPATIAL_REST_STEPS:
+        return false
+    # Positions are accumulated relative to the fixed anchor to avoid
+    # summing large world coordinates, including at signed coordinates.
+    var first:=Vector3.ZERO
+    var second:=Vector3.ZERO
+    for i in range(LAB_SPATIAL_REST_STEPS):
+        if i<LAB_SPATIAL_REST_STEPS/2:
+            first+=lab_spatial_positions[i]-lab_spatial_anchor
+        else:
+            second+=lab_spatial_positions[i]-lab_spatial_anchor
+    var delta: Vector3=(second-first)/float(LAB_SPATIAL_REST_STEPS/2)
+    lab_spatial_drift=delta.length()
+    lab_spatial_vertical_drift=absf(delta.y)
+    if lab_spatial_first_support<LAB_SPATIAL_REST_STEPS/4 or lab_spatial_support-lab_spatial_first_support<LAB_SPATIAL_REST_STEPS/4 or lab_spatial_gap>3:
+        lab_spatial_last_reject="INSUFFICIENT_SUPPORT"
+        return false
+    if lab_spatial_drift>LAB_SPATIAL_REST_DRIFT or lab_spatial_vertical_drift>LAB_SPATIAL_REST_VERTICAL_DRIFT or lab_spatial_drift>maxf(0.0005,0.20*lab_spatial_path):
+        lab_spatial_last_reject="DIRECTIONAL_DRIFT"
+        return false
+    lab_spatial_last_reject="NONE"
+    return true
+
+# Preserve the fast 24-step qualification for genuinely stopped lab motion,
+# but reject coherent sub-millimetre-per-step creep using its actual trace.
+func _lab_strict_no_drift() -> bool:
+    var n:=lab_spatial_positions.size()
+    if n<24:
+        return false
+    var travel:=0.0
+    for i in range(n-23,n):
+        travel+=lab_spatial_positions[i-1].distance_to(lab_spatial_positions[i])
+    var displacement:=lab_spatial_positions[n-24].distance_to(lab_spatial_positions[n-1])
+    return displacement<=maxf(0.0005,0.20*travel)
+
+func lab_rest_diagnostics() -> Dictionary:
+    return {"reason":lab_rest_reason,"steps":lab_spatial_positions.size(),"required":LAB_SPATIAL_REST_STEPS,
+        "support":lab_spatial_support,"gap":lab_spatial_gap,"radius_m":lab_spatial_radius,"path_m":lab_spatial_path,
+        "drift_m":lab_spatial_drift,"vertical_drift_m":lab_spatial_vertical_drift,"last_reject":lab_spatial_last_reject}
+
 func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary, dt: float, drag: float) -> void:
     var supported: bool = segment.supported
     if lab_seed_proxy:
@@ -281,6 +384,13 @@ func finalize_verified_motion(segment: Dictionary, recovery_contact: Dictionary,
     rest_support_count = verified_rest_window.count(true)
     segment["supported"] = supported
     segment["rest"] = rest_steps==24 and rest_support_count>=12
+    if lab_seed_proxy and recovery_rest_mode:
+        var spatial_rest:=_lab_spatial_rest_update(from,to,segment.terrain_hit,supported,dt)
+        var strict_rest: bool=segment.rest and _lab_strict_no_drift()
+        lab_rest_reason="STATIONARY_STEPS" if strict_rest else "SPATIAL_DWELL" if spatial_rest else "NOT_REST"
+        segment["rest"]=strict_rest or spatial_rest
+        segment["rest_reason"]=lab_rest_reason
+        segment["spatial_rest"]=lab_rest_diagnostics()
     segment["rest_window_steps"] = rest_steps
     segment["rest_window_support"] = rest_support_count
     segment["velocity"] = motion_velocity

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$GodotExe,
     [string]$ReuseNetworkEvidence = ".\worlds\scout_certifications\hydraulic_network_lab_20261225_065902_065",
+    [string]$ReuseFixtureEvidence = ".\worlds\scout_certifications\hydraulic_network_synthetic_20261225_072915_974",
     [switch]$Manual
 )
 $ErrorActionPreference='Stop'
@@ -17,6 +18,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Network receipt not ancestral' }
 $allowed=@(
     'docs/CLEAN_HYDRAULICS_HANDOFF.md',
     'godot/scripts/terrain_sdf.gd',
+    'godot/scripts/scout_native_backend.gd',
+    'godot/scripts/hydraulics/hybrid_scout_job.gd',
+    'godot/tests/test_hydraulic_scout_spatial_rest.gd',
     'godot/scripts/hydraulics/hydraulic_network_fixture.gd',
     'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
     'godot/tests/test_hydraulic_network_fixture_geometry.gd',
@@ -49,14 +53,71 @@ $prior | Set-Content "$out/reuse_network.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
 Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD NETWORK SYNTHETIC PRIOR CORE NATIVE FOCALS AND ENGINE REUSED PASS (no build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
-$f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_network_fixture_geometry.gd','--','--native') -WorkingDirectory $root -RedirectStandardOutput "$out/geometry.focal.log" -RedirectStandardError "$out/geometry.focal.stderr.log" -PassThru
-if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw 'Fixture geometry preflight timed out' }
-Get-Content "$out/geometry.focal.log"
-if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/geometry.focal.log" -Pattern '^HYD FIXTURE NATIVE GEOMETRY PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/geometry.focal.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
-    Get-Content "$out/geometry.focal.stderr.log" -Tail 50
-    throw 'Synthetic fixture native geometry failed'
+# The previous synthetic run passed native geometry, found both A mouths,
+# and closed cleanly; do not rebuild or rerun those qualified components.
+if ($ReuseFixtureEvidence) {
+    $fixtureBase='d8559bb14129c921f7e089f86240c2e51f3d66be'
+    $fixturePrior=(Resolve-Path -LiteralPath $ReuseFixtureEvidence).Path
+    if ((Get-Content -LiteralPath "$fixturePrior/source.txt" -First 1).Trim() -ne $fixtureBase) { throw 'Wrong fixture geometry owner receipt' }
+    git merge-base --is-ancestor $fixtureBase HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Fixture geometry receipt not ancestral' }
+    $restAllowed=@(
+        'docs/CLEAN_HYDRAULICS_HANDOFF.md',
+        'godot/scripts/scout_native_backend.gd',
+        'godot/scripts/hydraulics/hybrid_scout_job.gd',
+        'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
+        'godot/tests/test_hydraulic_scout_spatial_rest.gd',
+        'scripts/hydraulic-network-synthetic.ps1'
+    )
+    $fixtureDiff=@(git diff --name-only $fixtureBase HEAD)
+    if ($LASTEXITCODE -ne 0 -or @($fixtureDiff | Where-Object { $_ -notin $restAllowed }).Count -ne 0) { throw 'Fixture geometry or other dependencies changed; requalify separately' }
+    foreach ($entry in @(
+        @{File='focal_verdict.txt';Pattern='^HYD NETWORK SYNTHETIC GEOMETRY FOCAL PASS\s*$'},
+        @{File='geometry.focal.log';Pattern='^HYD FIXTURE NATIVE GEOMETRY PASS\s*$'},
+        @{File='runtime.log';Pattern='^HYD_LAB WORLD_SYNTHETIC PASS fixture=DIAMOND '},
+        @{File='runtime.log';Pattern='^HYD_LAB NETWORK_MOUTHS scenario=1 count=2 .*partial=false certified=false\s*$'},
+        @{File='runtime.log';Pattern='^HYD_LAB SYNTHETIC_BASIN A index=1 '},
+        @{File='runtime.log';Pattern='^V3_RUNTIME_CLEAN_CLOSE_PASS'},
+        @{File='verdict.txt';Pattern='^HYD NETWORK SYNTHETIC INCONCLUSIVE'}
+    )) {
+        if (-not (Select-String -LiteralPath (Join-Path $fixturePrior $entry.File) -Pattern $entry.Pattern -Quiet)) { throw "Missing fixture receipt $($entry.File)" }
+    }
+    foreach ($item in @(@{File=$godot;Receipt='engine.txt'},@{File=$dll;Receipt='dll.txt'})) {
+        $hash=[regex]::Matches((Get-Content -Raw -LiteralPath (Join-Path $fixturePrior $item.Receipt)),'(?i)\b[0-9a-f]{64}\b')
+        if ($hash.Count -ne 1 -or (Get-FileHash -LiteralPath $item.File -Algorithm SHA256).Hash -ne $hash[0].Value.ToUpperInvariant()) { throw "Fixture receipt mismatch $($item.Receipt)" }
+    }
+    foreach ($file in @('geometry.focal.stderr.log','runtime.stderr.log')) {
+        if (Select-String -LiteralPath (Join-Path $fixturePrior $file) -Pattern 'SCRIPT ERROR|Parse Error|V3_RUNTIME_FAIL' -Quiet) { throw "Fixture receipt errors $file" }
+    }
+    $fixturePrior | Set-Content "$out/reuse_fixture.txt"
+    'HYD NETWORK SYNTHETIC GEOMETRY REUSED PASS (owner native focal and A mouth inventory)' | Tee-Object -FilePath "$out/focal_verdict.txt"
+} else {
+    $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script','res://tests/test_hydraulic_network_fixture_geometry.gd','--','--native') -WorkingDirectory $root -RedirectStandardOutput "$out/geometry.focal.log" -RedirectStandardError "$out/geometry.focal.stderr.log" -PassThru
+    if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw 'Fixture geometry preflight timed out' }
+    Get-Content "$out/geometry.focal.log"
+    if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath "$out/geometry.focal.log" -Pattern '^HYD FIXTURE NATIVE GEOMETRY PASS\s*$' -Quiet) -or (Select-String -LiteralPath "$out/geometry.focal.stderr.log" -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+        Get-Content "$out/geometry.focal.stderr.log" -Tail 50
+        throw 'Synthetic fixture native geometry failed'
+    }
+    'HYD NETWORK SYNTHETIC GEOMETRY FOCAL PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
 }
-'HYD NETWORK SYNTHETIC GEOMETRY FOCAL PASS' | Tee-Object -FilePath "$out/focal_verdict.txt"
+# Only affected motion criteria; no native build or unrelated regression suite.
+foreach ($case in @(
+    @{Name='spatial_rest';Script='test_hydraulic_scout_spatial_rest.gd';Marker='^HYD SCOUT SPATIAL REST FOCAL PASS\s*$'},
+    @{Name='dynamics';Script='test_hydraulic_scout_lab_dynamics.gd';Marker='^HYD LAB DYNAMICS FOCAL PASS\s*$'}
+)) {
+    $motionLog="$out/$($case.Name).focal.log"
+    $motionErr="$out/$($case.Name).focal.stderr.log"
+    $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',("res://tests/"+$case.Script)) -WorkingDirectory $root -RedirectStandardOutput $motionLog -RedirectStandardError $motionErr -PassThru
+    if (-not $f.WaitForExit(60000)) { $f.Kill(); $f.WaitForExit(); throw "Motion focal timeout $($case.Name)" }
+    if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $motionLog -Pattern $case.Marker -Quiet) -or (Select-String -LiteralPath $motionErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) {
+        Get-Content $motionLog -Tail 30
+        Get-Content $motionErr -Tail 30
+        throw "Motion focal failed $($case.Name)"
+    }
+    Get-Content $motionLog | Where-Object { $_ -match '(FOCAL PASS|REST CASE chatter PASS|REST CASE creep PASS|REST CASE drifting_jitter PASS)' }
+}
+'HYD NETWORK SYNTHETIC REST AND DYNAMICS FOCALS PASS (2/2)' | Tee-Object -FilePath "$out/rest_focal_verdict.txt"
 $flags=@{
     HYD_LAB_BASIN_PRODUCER='implicit'
     HYD_LAB_NETWORK='1'
@@ -91,7 +152,7 @@ try {
 $summary="$out/runtime_summary.log"
 $lines=@(Get-Content -LiteralPath $log | ForEach-Object {
     if ($_ -match '^(HYD_LAB SCOUT_RESULT scenario=\d+ status=\S+ steps=\S+)') { $Matches[1] }
-    elseif ($_ -match '^(HYD NETWORK FIXTURE GENERATOR|HYD_LAB (WORLD_SYNTHETIC|BASIN_PRODUCER|LAUNCH PASS|REST_CANDIDATE|RIM_NOMINATED|NETWORK_MOUTHS|NETWORK_LINK|NETWORK_FULL|NETWORK_SYNTHETIC|SYNTHETIC_BASIN|SYNTHETIC_CAMERA|SYNTHETIC_SPLIT|SYNTHETIC_JOIN|SYNTHETIC_EDGE_MASS|IMPLICIT_FINAL|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_DEPARTURE|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_PAUSED|IMPLICIT_PROFILE_DIAGNOSTIC|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
+    elseif ($_ -match '^(HYD NETWORK FIXTURE GENERATOR|HYD_LAB (WORLD_SYNTHETIC|BASIN_PRODUCER|LAUNCH PASS|SCOUT_REST_PROGRESS|SCOUT_REST_ACCEPTED|SCOUT_CHUNK|REST_CANDIDATE|RIM_NOMINATED|NETWORK_MOUTHS|NETWORK_LINK|NETWORK_FULL|NETWORK_SYNTHETIC|SYNTHETIC_BASIN|SYNTHETIC_CAMERA|SYNTHETIC_SPLIT|SYNTHETIC_JOIN|SYNTHETIC_EDGE_MASS|IMPLICIT_FINAL|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_DEPARTURE|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_PAUSED|IMPLICIT_PROFILE_DIAGNOSTIC|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
 })
 $lines | Select-Object -Last 80 | ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0,600)+' ... [runtime.log]' } else { $_ } } | Tee-Object -FilePath $summary
 Write-Host "SUMMARY=$summary"

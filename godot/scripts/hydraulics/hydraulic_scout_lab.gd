@@ -748,7 +748,11 @@ func _on_frame() -> void:
                     if job.steps>1 and not _motion_observed:
                         _motion_observed=true
                         print("HYD_LAB MOTION_OBSERVED PASS scenario=",_scenario," steps=",job.steps)
-                    _show("Scout: %d passos | %.2f m/s | camera livre"%[job.steps,job.body.motion_velocity.length() if is_instance_valid(job.body) else 0.0])
+                    var scout_status: String="Scout: %d passos | %.2f m/s | camera livre"%[job.steps,job.body.motion_velocity.length() if is_instance_valid(job.body) else 0.0]
+                    if is_instance_valid(job.body):
+                        var dwell: Dictionary=job.body.lab_rest_diagnostics()
+                        scout_status+="\nRepouso espacial: %d/%d | apoio %d | %s"%[dwell.steps,dwell.required,dwell.support,dwell.last_reject]
+                    _show(scout_status)
             var result: Dictionary=runtime.hybrid_observation_result()
             if result.get("status")=="PENDING":
                 return
@@ -780,6 +784,7 @@ func _on_frame() -> void:
                 else:
                     _inconclusive("Resposta dissipativa nao observada")
                 return
+            print("HYD_LAB SCOUT_REST_ACCEPTED scenario=",_scenario," steps=",result.get("steps")," method=",segment.get("rest_reason","LEGACY")," dwell=",segment.get("spatial_rest",{}))
             if _implicit_mode and _implicit_receiver:
                 _implicit_route=points
                 _implicit_route_steps=int(result.get("steps",0))

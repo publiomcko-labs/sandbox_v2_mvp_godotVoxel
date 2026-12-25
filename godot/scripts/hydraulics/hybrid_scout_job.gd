@@ -303,6 +303,12 @@ func _physics_process(_delta: float) -> void:
                 swept_guard.stats["rest_window_steps"] = segment.rest_window_steps
                 swept_guard.stats["rest_window_support"] = segment.rest_window_support
                 swept_guard.stats["rest_window_peak"] = maxi(int(swept_guard.stats.get("rest_window_peak",0)),segment.rest_window_steps)
+                if body.lab_seed_proxy:
+                    var dwell: Dictionary=segment.get("spatial_rest",{})
+                    swept_guard.stats["spatial_rest"]=dwell
+                    if steps%1200==0 or segment.rest:
+                        print("HYD_LAB SCOUT_REST_PROGRESS steps=",steps," pos=",segment.to," mps=",body.motion_velocity.length()," strict=",segment.rest_window_steps," dwell=",dwell)
+
                 if runtime.geometry_query.revision != request.revision or runtime.geo7_observation_generation() != request.generation:
                     runtime.hybrid_charge_physics(Time.get_ticks_usec()-started,1+int(swept_guard.stats.native_ops)-prior_native)
                     finish("STALE")
