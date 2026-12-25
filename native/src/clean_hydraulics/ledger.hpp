@@ -27,7 +27,12 @@ public:
     struct Transfer { LedgerAccount from, to; Volume volume; bool operator==(const Transfer&) const = default; };
     static constexpr std::size_t batch_limit=256, history_limit=65536;
     struct Audit { Volume incoming=0, outgoing=0, total=0; };
+    enum class ReceiptPolicy { Exact, MonotonePreview };
+    static constexpr std::size_t preview_receipts=4096;
 private:
+    ReceiptPolicy policy_=ReceiptPolicy::Exact;
+    std::uint64_t input_watermark_=0,transfer_watermark_=0;
+    bool rolling()const{return policy_==ReceiptPolicy::MonotonePreview;}
     std::map<LedgerAccount,Volume> accounts_;
     std::uint64_t version_=1;
     void changed(){if(version_!=0){if(version_==std::numeric_limits<std::uint64_t>::max())version_=0;else ++version_;}}
@@ -36,6 +41,8 @@ private:
     std::map<std::uint64_t,std::pair<LedgerAccount,Volume>> input_history_;
     static bool fits(Volume a,Volume b){return b<=std::numeric_limits<Volume>::max()-a;}
 public:
+    Ledger()=default;
+    explicit Ledger(ReceiptPolicy policy):policy_(policy){}
     std::uint64_t version()const{return version_;}
     Volume balance(const LedgerAccount& k) const {
         const auto it=accounts_.find(k);return it==accounts_.end()?0:it->second;
@@ -58,7 +65,8 @@ public:
         if(batch.size()>batch_limit)return LedgerResult::ResourceLimit;
         const auto prior=history.find(command);
         if(prior!=history.end())return prior->second==batch?LedgerResult::Duplicate:LedgerResult::CommandConflict;
-        if(history.size()>=(topology?4096:history_limit))return LedgerResult::ResourceLimit;
+        if(!topology&&rolling()&&command<=transfer_watermark_)return LedgerResult::CommandConflict;
+        if((topology||!rolling())&&history.size()>=(topology?4096:history_limit))return LedgerResult::ResourceLimit;
         std::map<LedgerAccount,Volume> staged;
         auto touch=[&](const LedgerAccount& k)->Volume&{
             return staged.try_emplace(k,balance(k)).first->second;
@@ -84,21 +92,32 @@ public:
                 if(node.mapped())it->second=node.mapped();else accounts_.erase(it);
             }else if(node.mapped())accounts_.insert(std::move(node));
         }
+        if(!topology&&rolling()){
+            transfer_watermark_=command;
+            if(history.size()>preview_receipts)history.erase(history.begin());
+        }
         changed();return LedgerResult::Accepted;
     }
     std::optional<LedgerResult> input_receipt(std::uint64_t command,const LedgerAccount& k,Volume v)const{
         const auto it=input_history_.find(command);
-        if(it==input_history_.end())return {};
+        if(it==input_history_.end()){
+            if(rolling()&&command<=input_watermark_)return LedgerResult::CommandConflict;
+            return {};
+        }
         return it->second==std::make_pair(k,v)?LedgerResult::Duplicate:LedgerResult::CommandConflict;
     }
     LedgerResult input_once(std::uint64_t command,const LedgerAccount& k,Volume v){
         if(!command||!k.valid()||v<=0)return LedgerResult::Invalid;
         if(const auto prior=input_receipt(command,k,v))return *prior;
-        if(input_history_.size()>=history_limit)return LedgerResult::ResourceLimit;
+        if(!rolling()&&input_history_.size()>=history_limit)return LedgerResult::ResourceLimit;
         auto it=input_history_.emplace(command,std::make_pair(k,v)).first;
         try{
             const auto result=input(k,v);
             if(result!=LedgerResult::Accepted)input_history_.erase(it);
+            else if(rolling()){
+                input_watermark_=command;
+                if(input_history_.size()>preview_receipts)input_history_.erase(input_history_.begin());
+            }
             return result;
         }catch(...){input_history_.erase(it);throw;}
     }

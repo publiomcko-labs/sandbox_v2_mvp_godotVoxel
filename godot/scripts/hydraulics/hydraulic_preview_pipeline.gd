@@ -553,8 +553,9 @@ func work(ops: int, us: int) -> int:
                     _stop("INCONCLUSIVE")
                 return mini(ops,256)
             var profile: Dictionary=_source.implicit_profile()
+            _receipt.source["profile_diagnostic"]={"status":profile.get("status","MISSING"),"reason":profile.get("profile_reason","PROFILE_OR_GEOMETRY_MISMATCH"),"parts":profile.get("parts",-1),"exported_parts":_implicit_cursor,"shell_triangles":int(_implicit_shell.size()/3.0),"top_triangles":int(_implicit_top.size()/3.0),"capacity_ml":profile.get("capacity_ml",-1)}
             if profile.get("status")!="OBSERVED_PROFILE" or profile.get("authorized",true) or profile.get("certified",true) or profile.get("revision")!=_revision or profile.get("generation")!=_generation or profile.get("ceiling_ticks")!=_ceiling or profile.get("parts")!=_implicit_cursor or int(profile.get("capacity_ml",0))<=0 or _implicit_shell.is_empty() or _implicit_top.is_empty():
-                _receipt.source["rim_join_reason"]="IMPLICIT_PROFILE_OR_SURFACE_UNAVAILABLE"
+                _receipt.source["rim_join_reason"]=str(profile.get("profile_reason","IMPLICIT_PROFILE_OR_SURFACE_UNAVAILABLE"))
                 _stop("INCONCLUSIVE")
                 return 1
             _receipt.source["profile"]=profile
@@ -585,7 +586,10 @@ func work(ops: int, us: int) -> int:
             var drop_ok: bool=crest.y-downstream.y>=0.20
             if upstream_contact:
                 drop_ok=is_instance_valid(upstream) and downstream.y<float(_ceiling)/16.0-0.00001 and upstream.water_covers(_revision,_generation,downstream) and _ceiling==int(_request.get("lab_merge_upstream_ceiling"))
-            if crest.is_finite() and approach.is_finite() and downstream.is_finite() and drop_ok and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and water.water_covers(_revision,_generation,approach) and not water.water_covers(_revision,_generation,downstream):
+            var approach_covered: bool=approach.is_finite() and water.water_covers(_revision,_generation,approach)
+            var downstream_covered: bool=downstream.is_finite() and water.water_covers(_revision,_generation,downstream)
+            _receipt.source["mouth_diagnostic"]={"crest":crest,"approach":approach,"downstream":downstream,"drop_ok":drop_ok,"approach_covered":approach_covered,"downstream_covered":downstream_covered,"ceiling_ticks":_ceiling}
+            if crest.is_finite() and approach.is_finite() and downstream.is_finite() and drop_ok and crest.y>=float(_ceiling)/16.0 and crest.y-float(_ceiling)/16.0<=0.06251 and _rim.current() and _source.implicit_current() and approach_covered and not downstream_covered:
                 var crest_index:=path.find(crest)
                 if crest_index>0 and crest_index<path.size()-1:
                     _receipt.source["lab_rim_witness"]={"status":"OBSERVED_LOCAL_RIM","authorized":false,"certified":false,"minimum_proven":false,"position":crest,"approach":approach,"downstream":downstream,"launch_direction":path[crest_index+1]-crest,"launch_path":path.slice(crest_index),"activation_ticks":_ceiling,"revision":_revision,"generation":_generation,"upstream_contact":upstream_contact}

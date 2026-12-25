@@ -91,11 +91,11 @@ class HydraulicLinkPreview : public RefCounted {
     std::unique_ptr<sandbox::clean_hydraulics::PreviewCascade> cascade_;
     std::vector<Ref<DomainSnapshotProbe>> cascade_models_;
     const char* merge_reason_="NOT_ATTEMPTED";
-    static std::optional<sandbox::clean_hydraulics::PreviewCapacity> implicit_capacity(const Ref<DomainSnapshotProbe>& model){
+    static std::optional<sandbox::clean_hydraulics::PreviewCapacity> implicit_capacity(const Ref<DomainSnapshotProbe>& model,bool allow_large=false){
         if(model.is_null()||!model->water_model_read())return {};
         const auto& profile=model->water_model_read()->profile();
         sandbox::clean_hydraulics::PreviewCapacity p;
-        p.floor_ticks=profile.floor_ticks;p.ceiling_ticks=profile.ceiling_ticks;p.ml=profile.ml;
+        p.floor_ticks=profile.floor_ticks;p.ceiling_ticks=profile.ceiling_ticks;p.ml=profile.ml;p.implicit_sdf=allow_large;
         if(!p.valid())return {};
         return p;
     }
@@ -171,7 +171,7 @@ public:
         using namespace sandbox::clean_hydraulics;
         if(flow_||cascade_||material<=0)return false;
         try{
-            auto p=implicit_capacity(model);if(!p)return false;
+            auto p=implicit_capacity(model,true);if(!p)return false;
             cascade_models_.reserve(PreviewCascade::max_basins);
             auto candidate=std::make_unique<PreviewCascade>(uint64_t(material),std::move(*p));
             cascade_models_.push_back(model);cascade_=std::move(candidate);return true;
@@ -183,7 +183,7 @@ public:
             // Check against ALL previously admitted storage at the same
             // epoch. Overlap, stale or invalid model never creates a link.
             for(const auto& previous:cascade_models_)if(previous->water_overlaps(model))return false;
-            auto p=implicit_capacity(model);
+            auto p=implicit_capacity(model,true);
             if(!p||!cascade_->append(std::move(*p),steps,length,rate_ml_tick))return false;
             cascade_models_.push_back(model);return true;
         }catch(const std::exception&){return false;}
@@ -198,7 +198,7 @@ public:
             }
             auto joined=expanded->water_coalesce(cascade_models_[n-2],cascade_models_[n-1],upper);
             if(joined.is_null()){merge_reason_="CONNECTED_UNION_OR_EPOCH_REJECTED";return {};}
-            auto p=implicit_capacity(joined);
+            auto p=implicit_capacity(joined,true);
             if(!p||!cascade_->merge_tail(std::move(*p))){merge_reason_="LEDGER_OR_LEVEL_REJECTED";return {};}
             cascade_models_[n-2]=joined;cascade_models_.pop_back();
             merge_reason_="COMMITTED";return joined;

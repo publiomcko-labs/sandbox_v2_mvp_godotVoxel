@@ -175,7 +175,7 @@ public:
         long double total=0;
         for(auto d:delta){
             total+=d;
-            if(total<0||total>4096.0L)return {};
+            if(!std::isfinite(total)||total<0||total>static_cast<long double>(implicit_root_limit))return {};
             const auto ml=std::llround(total*1000000.0L);
             if(!result.profile_.ml.empty()&&ml<result.profile_.ml.back())return {};
             result.profile_.ml.push_back(ml);

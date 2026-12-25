@@ -176,7 +176,8 @@ func _build_hud() -> void:
     panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     panel.offset_left=12
     panel.offset_right=700
-    panel.offset_top=-190
+    panel.offset_top=-240
+    panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
     panel.offset_bottom=-12
     panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
     var style:=StyleBoxFlat.new()
@@ -872,10 +873,13 @@ func _implicit_frame(result: Dictionary,now: int) -> void:
     var profile: Dictionary=source.get("profile",{})
     var geometry: Dictionary=source.get("implicit_geometry",{})
     print("HYD_LAB DOM_SEARCH_METRICS scenario=",_scenario," capture=",source.get("discovery_capture_policy","NONE")," work=",source.get("discovery_work",{}))
+    print("HYD_LAB IMPLICIT_PROFILE_DIAGNOSTIC scenario=",_scenario," profile=",source.get("profile_diagnostic",{})," mouth=",source.get("mouth_diagnostic",{}))
     if result.get("status")!="INCONCLUSIVE" or result.get("decision")!="IMPLICIT_PROFILE_ONLY_TRIAL_CEILING" or result.get("authorized",true) or result.get("certified",true) or result.get("transfer_authorized",true) or not result.get("proof_retired",false) or profile.get("status")!="OBSERVED_PROFILE" or not profile.get("implicit_sdf",false) or profile.get("revision")!=_launch_revision or profile.get("generation")!=_launch_generation or profile.get("parts")!=geometry.get("parts") or profile.get("ceiling_ticks")!=geometry.get("ceiling_ticks"):
         var reason: String="DOM implicito: "+str(result.get("status"))+" / "+str(source.get("rim_join_reason",source.get("rim_survey",{}).get("reason","sem perfil")))
         if _implicit_merge_search and _epoch_current() and not result.get("authorized",true) and not result.get("certified",true) and not result.get("transfer_authorized",true):
             _pause_merge(reason)
+        elif _implicit_receiver and not _overflow_plan.is_empty() and _epoch_current() and not result.get("authorized",true) and not result.get("certified",true) and not result.get("transfer_authorized",true):
+            _pause_overflow(reason)
         else:
             _inconclusive(reason)
         return
@@ -1008,20 +1012,17 @@ func _implicit_fill_hud() -> void:
     var source: Dictionary=basins[0]
     var note:="Soleira local observada; minimo global nao provado." if not _implicit_mouth.is_empty() else "Sem boca unida; parada na cota observada."
     if _mode=="IMPLICIT_BOCA_PAUSADA":
-        note="BOCA COMPARTILHADA: P verifica fusao sem lancar Scout." if _shared_tail_rim() else "PAUSA na boca vermelha da bacia %d. Posicione a camera; P emite Scout."%basins.size()
+        var crest: Vector3=_implicit_mouth.get("position",Vector3.ZERO)
+        note=("P: buscar fusao na boca compartilhada" if _shared_tail_rim() else "P: emitir Scout da boca vermelha")+" | bacia %d | (%.1f, %.1f, %.1f)"%[basins.size(),crest.x,crest.y,crest.z]
         if not _overflow_note.is_empty():
             note=_overflow_note+" | P tenta novamente; agua preservada."
     elif _mode in ["IMPLICIT_FLUXO","IMPLICIT_FLUXO_PAUSADO","IMPLICIT_DESTINO_CHEIO"]:
         note="Cascata: cada link tem atraso; somente a bacia 1 recebe fonte externa."
-    var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m
-"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
-    _show("Bacia 1: %.1f / %.1f L | nivel %.3f m
-%s%d bacias | %d links | total %.1f L
-Transito %.1f L | pendente %.1f L
-Dose %d L/s | tempo %dx | massa %s
-%s"%[float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA",note])
+    var tail_text: String="Ultima %d: %.1f / %.1f L | nivel %.3f m\n"%[basins.size(),float(tail.stock_ml)/1000.0,float(tail.capacity_ml)/1000.0,float(tail.height_m)] if basins.size()>1 else ""
+    _show("%s\nBacia 1: %.1f / %.1f L | nivel %.3f m\n%s%d bacias | %d links | total %.1f L\nTransito %.1f L | pendente %.1f L\nDose %d L/s | tempo %dx | massa %s"%[note,float(source.stock_ml)/1000.0,float(source.capacity_ml)/1000.0,float(source.height_m),tail_text,basins.size(),int(state.link_count),float(state.total_ml)/1000.0,float(state.transit_ml)/1000.0,float(state.pending_ml)/1000.0,_dose_l,_implicit_speed,"conservada" if state.conserved else "INVALIDA"])
 
 func _toggle_implicit_fill() -> void:
+    print("HYD_LAB IMPLICIT_MOUTH_ACTION scenario=",_scenario," mode=",_mode," basin=",_implicit_models.size())
     if _mode=="IMPLICIT_BOCA_PAUSADA":
         _launch_implicit_overflow()
         return
@@ -1041,6 +1042,8 @@ func _toggle_implicit_fill() -> void:
 
 func _launch_implicit_overflow() -> void:
     if not is_instance_valid(_implicit_flow) or not _implicit_pause_seen or not _epoch_current() or _implicit_mouth.is_empty():
+        print("HYD_LAB IMPLICIT_MOUTH_ACTION_REJECT scenario=",_scenario," reason=NO_CURRENT_PAUSED_MOUTH")
+        _show("P recusado: boca ou snapshot nao atual. F10 volta a exploracao.")
         return
     var state: Dictionary=_implicit_flow.state()
     if not state.conserved or not state.full or state.pending_ml!=0 or state.transit_ml!=0:

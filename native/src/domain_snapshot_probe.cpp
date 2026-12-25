@@ -121,14 +121,15 @@ Dictionary DomainSnapshotProbe::implicit_profile(int64_t revision,int64_t genera
     auto out=implicit_observation(revision,generation);
     if(!implicit_||revision!=implicit_revision_||generation!=implicit_generation_)return out;
     try{
-        const auto p=implicit_->profile();
-        if(!p){out["status"]="INCONCLUSIVE";return out;}
+        const char* failure=nullptr;
+        const auto p=implicit_->profile(&failure);
+        if(!p){out["status"]="INCONCLUSIVE";out["profile_reason"]=failure;return out;}
         PackedInt64Array curve;for(const auto v:p->ml)curve.push_back(v);
         out["floor_ticks"]=p->floor_ticks;out["ceiling_ticks"]=p->ceiling_ticks;
         out["capacity_ml"]=p->ml.back();out["capacity_samples_ml"]=curve;
         out["parts"]=int64_t(implicit_->settled().size());out["implicit_sdf"]=true;
         out["status"]="OBSERVED_PROFILE";out["containment_certified"]=false;
-    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";}
+    }catch(const std::exception&){out["status"]="RESOURCE_LIMIT";out["profile_reason"]="PROFILE_ALLOCATION_OR_EXPORT_FAILED";}
     return out;
 }
 Ref<DomainSnapshotProbe> DomainSnapshotProbe::implicit_water_model(int64_t revision,int64_t generation)const{

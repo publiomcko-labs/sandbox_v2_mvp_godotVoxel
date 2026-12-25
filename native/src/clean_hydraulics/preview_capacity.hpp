@@ -1,5 +1,6 @@
 #pragma once
 #include "capacity.hpp"
+#include "implicit_limits.hpp"
 #include <optional>
 #include <cmath>
 
@@ -28,11 +29,12 @@ struct PreviewCapacity {
     std::vector<std::int64_t> ml;
     std::vector<std::int32_t> cells; // x,y,z,width[,height] for read-only rendering
     int cell_stride=4;
+    bool implicit_sdf=false;
     bool valid()const{
         if(floor_ticks<INT32_MIN||ceiling_ticks>INT32_MAX||ceiling_ticks<=floor_ticks||
            ceiling_ticks-floor_ticks>=std::int64_t(max_levels)||
            ml.size()!=std::size_t(ceiling_ticks-floor_ticks+1)||ml.front()!=0||
-           ml.back()<=0||ml.back()>4096000000LL)return false;
+           ml.back()<=0||ml.back()>(implicit_sdf?implicit_capacity_limit_ml:4096000000LL))return false;
         return std::is_sorted(ml.begin(),ml.end());
     }
     std::int64_t maximum()const{return ml.empty()?0:ml.back();}

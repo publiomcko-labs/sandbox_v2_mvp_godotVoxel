@@ -13,7 +13,10 @@ namespace sandbox::clean_hydraulics {
 class PreviewCascade {
 public:
     static constexpr std::size_t max_basins=64;
-    static constexpr std::uint64_t max_ticks=Ledger::history_limit;
+    // Preview commands are monotonic; cached receipts are bounded in Ledger.
+    // Keep packet deadlines representable as signed Godot integers.
+    static constexpr std::uint64_t max_ticks=std::uint64_t(INT64_MAX)-100000;
+    static constexpr std::size_t max_inflight_packets=65536;
     struct Packet { std::uint64_t departure,due; std::int64_t ml; };
     struct Edge {
         std::uint64_t delay;
@@ -46,7 +49,7 @@ private:
     std::uint64_t next_group_=2;
     std::vector<std::uint64_t> groups_;
     std::vector<MergeNode> history_;
-    Ledger ledger_;
+    Ledger ledger_{Ledger::ReceiptPolicy::MonotonePreview};
     std::vector<PreviewCapacity> basins_;
     std::vector<Edge> edges_;
     LedgerAccount account(std::size_t index,LedgerOwner kind)const{return {material_,std::uint64_t(index)+1,kind};}
@@ -172,7 +175,7 @@ public:
             for(std::size_t i=0;i<moves.size();++i){
                 auto& move=moves[i];auto& edge=edges_[i];
                 if(!move.dispatch)continue;
-                if(edge.packets.size()>=max_ticks){rollback();return false;}
+                if(edge.packets.size()>=max_inflight_packets){rollback();return false;}
                 edge.packets.push_back({next,next+edge.delay,move.dispatch});move.staged=true;
             }
             if(!batch.empty()&&ledger_.transfer(next,batch)!=LedgerResult::Accepted){rollback();return false;}

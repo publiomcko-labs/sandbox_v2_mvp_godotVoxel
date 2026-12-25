@@ -1,5 +1,6 @@
 #pragma once
 #include "implicit_basin_geometry.hpp"
+#include "implicit_limits.hpp"
 #include <chrono>
 #include <queue>
 #include <tuple>
@@ -15,7 +16,7 @@ public:
     using Face=std::array<Root,3>;
     enum class State { Pending, Ready, CaptureRequired, Unknown, Stale, Invalid, SeedBlocked, ResourceLimit, Cancelled };
     struct Limits {
-        std::size_t samples=262144,roots=262144,parts=1048576,events=4194304;
+        std::size_t samples=implicit_root_limit,roots=implicit_root_limit,parts=1048576,events=4194304;
     };
     struct Metrics {
         std::size_t root_reads=0,solid_roots=0,free_roots=0,mixed_roots=0,non_affine_roots=0,
@@ -194,7 +195,7 @@ public:
         using namespace implicit_geometry;
         if(!c.available){state_=State::Unknown;return;}
         if(!generation||!valid_ceiling(ceiling_ticks)||!limits_.roots||!limits_.parts||!limits_.events||
-           limits_.samples>262144||limits_.roots>262144||limits_.parts>1048576||limits_.events>4194304||!shape(c,limits_.samples))return;
+           limits_.samples>implicit_root_limit||limits_.roots>implicit_root_limit||limits_.parts>1048576||limits_.events>4194304||!shape(c,limits_.samples))return;
         Root root{};Point local{};
         for(int i=0;i<3;++i){
             if(!std::isfinite(seed[i])||seed[i]<double(origin_[i])||seed[i]>=double(origin_[i])+size_[i]-1)return;
@@ -289,16 +290,18 @@ public:
     // Connected volume, not the sum of every empty region below H. Strict
     // activation avoids counting a second basin at a zero-area saddle.
     // Partial observations are deliberately not returned as a final profile.
-    std::optional<Profile> profile()const{
-        if(state_!=State::Ready||settled_.empty())return {};
+    std::optional<Profile> profile(const char** reason=nullptr)const{
+        const auto fail=[reason](const char* code)->std::optional<Profile>{if(reason)*reason=code;return {};};
+        if(reason)*reason="OK";
+        if(state_!=State::Ready||settled_.empty())return fail("PROFILE_NOT_READY_OR_EMPTY");
         const auto* first=piece(settled_.front().first,settled_.front().second);
-        if(!first)return {};
+        if(!first)return fail("PROFILE_MISSING_PIECE");
         const auto floor=std::int64_t(std::floor(first->activation*16));
-        if(ceiling_ticks_<=floor||ceiling_ticks_-floor>=512)return {};
+        if(ceiling_ticks_<=floor||ceiling_ticks_-floor>=512)return fail("PROFILE_HEIGHT_RANGE");
         const auto count=std::size_t(ceiling_ticks_-floor+1);
         std::vector<long double> delta(count,0);
         for(const auto& id:settled_){
-            const auto* p=piece(id.first,id.second);if(!p)return {};
+            const auto* p=piece(id.first,id.second);if(!p)return fail("PROFILE_MISSING_PIECE");
             const auto begin=std::max(floor+1,std::int64_t(std::floor(p->activation*16))+1);
             if(begin>ceiling_ticks_)continue;
             const auto end=std::min(ceiling_ticks_,std::max(begin,std::int64_t(std::ceil((p->root[1]+p->max_y)*16))));
@@ -312,12 +315,12 @@ public:
         long double total=0;
         for(auto d:delta){
             total+=d;
-            if(total<0||total>4096.0L)return {};
+            if(!std::isfinite(total)||total<0||total>static_cast<long double>(implicit_root_limit))return fail("PROFILE_VOLUME_INVALID_OR_ROOT_LIMIT");
             const auto ml=std::llround(total*1000000.0L);
-            if(!out.ml.empty()&&ml<out.ml.back())return {};
+            if(!out.ml.empty()&&ml<out.ml.back())return fail("PROFILE_NOT_MONOTONE");
             out.ml.push_back(ml);
         }
-        if(out.ml.back()<=0)return {};
+        if(out.ml.back()<=0)return fail("PROFILE_ZERO_VOLUME");
         return out;
     }
 };

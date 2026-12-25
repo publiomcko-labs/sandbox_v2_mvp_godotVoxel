@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$GodotExe,
-    [string]$ReuseOverflowEvidence = ".\worlds\scout_certifications\hydraulic_implicit_lab_20261225_053840_738",
+    [string]$ReuseOverflowEvidence = ".\worlds\scout_certifications\hydraulic_implicit_lab_20261225_055846_880",
     [int]$WorldSeed = 20261119
 )
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,7 @@ $godot = (Resolve-Path -LiteralPath $GodotExe).Path
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not (Get-Command scons -ErrorAction SilentlyContinue)) { throw "Initialize existing MSVC Developer PowerShell and SCons first." }
 if (@(git status --porcelain --untracked-files=no).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Tracked project source is not clean' }
 $head = (git rev-parse HEAD).Trim()
-$base = '96290da6b5b72875817e79a8ba30269bdbdeb325'
+$base = '99cf1d2455dcd74cdc43639fadcaa0321fb984af'
 $prior=(Resolve-Path -LiteralPath $ReuseOverflowEvidence).Path
 if ((Get-Content -LiteralPath (Join-Path $prior 'source.txt') -First 1).Trim() -ne $base) { throw 'Wrong overflow owner receipt source' }
 git merge-base --is-ancestor $base HEAD
@@ -18,22 +18,29 @@ if ($LASTEXITCODE -ne 0) { throw 'Overflow receipt not ancestral' }
 $allowed=@(
     'docs/CLEAN_HYDRAULICS_HANDOFF.md',
     'godot/scripts/hydraulics/hydraulic_scout_lab.gd',
-    'godot/scripts/hydraulics/hydraulic_merge_nomination.gd',
-    'godot/tests/test_hydraulic_implicit_merge_nomination.gd',
-    'godot/tests/test_hydraulic_implicit_quantized_merge.gd',
+    'godot/scripts/hydraulics/hydraulic_preview_pipeline.gd',
+    'godot/tests/test_hydraulic_implicit_large_profile.gd',
+    'native/src/clean_hydraulics/implicit_basin.hpp',
     'native/src/clean_hydraulics/implicit_basin_view.hpp',
-    'tests/clean_hydraulics/test_hydraulic_implicit_quantized_merge.cpp',
+    'native/src/clean_hydraulics/implicit_limits.hpp',
+    'native/src/clean_hydraulics/ledger.hpp',
+    'native/src/clean_hydraulics/preview_capacity.hpp',
+    'native/src/clean_hydraulics/preview_cascade.hpp',
+    'native/src/domain_snapshot_probe.cpp',
+    'native/src/hydraulic_preview_binding.hpp',
+    'tests/clean_hydraulics/test_hydraulic_implicit_large_profile.cpp',
     'scripts/hydraulic-implicit-lab.ps1'
 )
 $diff=@(git diff --name-only $base HEAD)
 if ($LASTEXITCODE -ne 0 -or @($diff | Where-Object { $_ -notin $allowed }).Count -ne 0) { throw 'Unexpected changes since overflow owner receipt' }
 foreach ($entry in @(
-    @{ File='reuse_verdict.txt'; Pattern='^HYD OVERFLOW HIERARCHY CORE NATIVE DYNAMICS AND ENGINE REUSED PASS' },
-    @{ File='native_verdict.txt'; Pattern='^HYD OVERFLOW NATIVE DLL REUSED PASS\s*$' },
-    @{ File='focal.log'; Pattern='^HYD OVERFLOW FOCAL PASS ' },
+    @{ File='reuse_verdict.txt'; Pattern='^HYD MERGE RETURN OVERFLOW REAL AND ENGINE REUSED PASS' },
+    @{ File='native_verdict.txt'; Pattern='^HYD IMPLICIT NATIVE INCREMENTAL BUILD PASS\s*$' },
+    @{ File='focal_verdict.txt'; Pattern='^HYD MERGE RETURN FOCALS PASS' },
+    @{ File='core_verdict.txt'; Pattern='^HYD MERGE RETURN CORE FULL PASS' },
     @{ File='runtime.log'; Pattern='^HYD_LAB WORLD_NORMAL PASS .*fixture=0' },
-    @{ File='runtime.log'; Pattern='^HYD_LAB IMPLICIT_CASCADE_FULL PASS .*basins=3 links=2 total_ml=721527616 input_ml=721527616 transit_ml=0 pending_ml=0 conserved=true\s*$' },
-    @{ File='runtime.log'; Pattern='^HYD_LAB INCONCLUSIVE scenario=1 reason=Boca aponta para bacia existente' },
+    @{ File='runtime.log'; Pattern='^HYD_LAB IMPLICIT_CASCADE_FULL PASS .*basins=3 links=2 total_ml=1859649668 input_ml=1859649668 transit_ml=0 pending_ml=0 conserved=true\s*$' },
+    @{ File='runtime.log'; Pattern='^HYD_LAB IMPLICIT_MOUTH_PAUSE PASS scenario=1 basin=3 stock_ml=1358334287 tick=19222 ' },
     @{ File='runtime.log'; Pattern='V3_RUNTIME_CLEAN_CLOSE_PASS' },
     @{ File='overflow_verdict.txt'; Pattern='^HYD OVERFLOW TWO OUTLETS REAL PASS' },
     @{ File='verdict.txt'; Pattern='^HYD HIERARCHY CASCADE OBSERVED; MERGE INCONCLUSIVE\s*$' }
@@ -51,12 +58,12 @@ Write-Host "EVIDENCE=$out"
 $head | Set-Content "$out/source.txt"
 $prior | Set-Content "$out/reuse_overflow.txt"
 Get-FileHash -LiteralPath $godot -Algorithm SHA256 | Out-File "$out/engine.txt"
-'HYD MERGE RETURN OVERFLOW REAL AND ENGINE REUSED PASS (prior merge inconclusive; no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
-# Only the modified coalesce header and its directly affected Core contracts.
+'HYD LARGE PROFILE PRIOR CASCADE AND ENGINE REUSED PASS (prior merge inconclusive; no engine build)' | Tee-Object -FilePath "$out/reuse_verdict.txt"
+# Only affected profile, merge, and ledger contracts.
 Push-Location $out
 try {
     $ErrorActionPreference='Continue'
-    foreach ($case in @('quantized_merge','merge','hierarchy')) {
+    foreach ($case in @('large_profile','quantized_merge','merge','hierarchy')) {
         $buildLog="$case.core.build.log"
         $coreLog="$case.core.log"
         & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 /WX /Dsmall=char "/I$root\native\src" "$root\tests\clean_hydraulics\test_hydraulic_implicit_$case.cpp" "/Fe:$case.exe" *> $buildLog
@@ -64,7 +71,7 @@ try {
         & ".\$case.exe" *> $coreLog
         $coreRun=$LASTEXITCODE
         Get-Content $coreLog
-        $markers=@{ quantized_merge='^HYD QUANTIZED MERGE CORE PASS '; merge='^HYD MERGE CORE PASS '; hierarchy='^HYD HIERARCHY CORE PASS ' }
+        $markers=@{ large_profile='^HYD LARGE PROFILE CORE PASS '; quantized_merge='^HYD QUANTIZED MERGE CORE PASS '; merge='^HYD MERGE CORE PASS '; hierarchy='^HYD HIERARCHY CORE PASS ' }
         $marker=$markers[$case]
         if ($coreRun -ne 0 -or -not (Select-String -LiteralPath $coreLog -Pattern $marker -Quiet)) { throw "HYD MERGE CORE FAIL $case" }
     }
@@ -72,7 +79,7 @@ try {
     Pop-Location
     $ErrorActionPreference='Stop'
 }
-'HYD MERGE RETURN CORE FULL PASS (3/3; changed coalesce only)' | Tee-Object -FilePath "$out/core_verdict.txt"
+'HYD LARGE PROFILE CORE FULL PASS (4/4; profile and cascade)' | Tee-Object -FilePath "$out/core_verdict.txt"
 $ErrorActionPreference='Continue'
 & scons -C native platform=windows target=template_debug "custom_api_file=$PWD\extension_api.json" -j8 *> "$out/native_build.log"
 $build=$LASTEXITCODE
@@ -82,18 +89,18 @@ Get-FileHash -LiteralPath $dll -Algorithm SHA256 | Out-File "$out/dll.txt"
 'HYD IMPLICIT NATIVE INCREMENTAL BUILD PASS' | Tee-Object -FilePath "$out/native_verdict.txt"
 Remove-Item Env:HYD_IMPLICIT_VIEW_ONLY,Env:HYD_LAB_FOCAL -ErrorAction SilentlyContinue
 foreach ($case in @(
-    @{ Name='merge_nomination'; Marker='^HYD MERGE NOMINATION FOCAL PASS ' },
+    @{ Name='large_profile'; Marker='^HYD LARGE PROFILE NATIVE PASS ' },
     @{ Name='quantized_merge'; Marker='^HYD QUANTIZED MERGE NATIVE PASS\s*$' },
     @{ Name='hierarchy'; Marker='^HYD HIERARCHY NATIVE PASS\s*$' }
 )) {
     $focalLog="$out/$($case.Name).focal.log"
     $focalErr="$out/$($case.Name).focal.stderr.log"
     $f=Start-Process -FilePath $godot -ArgumentList @('--headless','--path','godot','--script',"res://tests/test_hydraulic_implicit_$($case.Name).gd") -WorkingDirectory $root -RedirectStandardOutput $focalLog -RedirectStandardError $focalErr -PassThru
-    if (-not $f.WaitForExit(90000)) { $f.Kill(); $f.WaitForExit(); throw "HYD MERGE FOCAL TIMEOUT $($case.Name)" }
+    if (-not $f.WaitForExit(180000)) { $f.Kill(); $f.WaitForExit(); throw "HYD MERGE FOCAL TIMEOUT $($case.Name)" }
     Get-Content $focalLog
     if ($f.ExitCode -ne 0 -or -not (Select-String -LiteralPath $focalLog -Pattern $case.Marker -Quiet) -or (Select-String -LiteralPath $focalErr -Pattern 'SCRIPT ERROR|Parse Error' -Quiet)) { Get-Content $focalErr; throw "HYD MERGE FOCAL FAIL $($case.Name)" }
 }
-'HYD MERGE RETURN FOCALS PASS (3/3)' | Tee-Object -FilePath "$out/focal_verdict.txt"
+'HYD LARGE PROFILE FOCALS PASS (3/3)' | Tee-Object -FilePath "$out/focal_verdict.txt"
 
 $env:HYD_LAB_BASIN_PRODUCER='implicit'
 $env:HYD_PROCEDURAL_WORLD_SEED=[string]$WorldSeed
@@ -106,7 +113,7 @@ try {
     while (-not $p.HasExited -and (Get-Date) -lt $deadline -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { Start-Sleep -Milliseconds 500 }
     if (-not $p.HasExited -and -not (Select-String -LiteralPath $log -Pattern '^HYD_LAB READY\s*$' -Quiet)) { $p.Kill(); $p.WaitForExit(); throw 'HYD IMPLICIT STARTUP TIMEOUT' }
     if (-not $p.HasExited) {
-        Write-Host 'HYD MERGE RETURN INTERACTIVE READY: saida jusante 2.4/3.2/3.5 m/s; ate 6 despachos/frame, atrito -1/3; F9 lance; WASD/EQ + mouse camera livre; C busca clara, agua escura; P encher/pausar/emitir Scout ou buscar uniao no retorno a bacia anterior de mesma cota; P retoma apos CADA fusao ate a proxima bacia/soleira; +/- 100 L/s; F8 1x/10x/100x; X raio-X; F10 cancelar/voltar. Feche para salvar evidencias.'
+        Write-Host 'HYD LARGE PROFILE INTERACTIVE READY: saida jusante 2.4/3.2/3.5 m/s; ate 6 despachos/frame, atrito -1/3; F9 lance; WASD/EQ + mouse camera livre; C busca clara, agua escura; P encher/pausar/emitir Scout ou buscar uniao no retorno a bacia anterior de mesma cota; P retoma apos CADA fusao ate a proxima bacia/soleira; +/- 100 L/s; F8 1x/10x/100x; X raio-X; F10 cancelar/voltar. Feche para salvar evidencias.'
         $p.WaitForExit()
     }
     $run=$p.ExitCode
@@ -117,7 +124,7 @@ try {
 $summary="$out/runtime_summary.log"
 $lines=@(Get-Content -LiteralPath $log | ForEach-Object {
     if ($_ -match '^(HYD_LAB SCOUT_RESULT scenario=\d+ status=\S+ steps=\S+)') { $Matches[1] }
-    elseif ($_ -match '^(HYD_LAB (WORLD_NORMAL PASS|BASIN_PRODUCER|LAUNCH PASS|SCOUT_FAILURE|REST_CANDIDATE PASS|RIM_NOMINATED|IMPLICIT_STOP|DOM_SEARCH_METRICS|IMPLICIT_FINAL|IMPLICIT_BASIN_VIEW|IMPLICIT_SCENARIO|IMPLICIT_FILL_READY|IMPLICIT_WATER_VISIBLE|IMPLICIT_MOUTH_PAUSE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_DEPARTURE|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_PAUSED|IMPLICIT_OVERFLOW_ROUTE|IMPLICIT_LINK_READY|IMPLICIT_FLOW PASS|IMPLICIT_CASCADE_FULL|IMPLICIT_CASCADE PASS|IMPLICIT_TAIL_LIMIT|IMPLICIT_MERGE_NOMINATED|IMPLICIT_MERGE_PAUSED|IMPLICIT_MERGE_BEGIN|IMPLICIT_MERGE_UPSTREAM_BOUND|IMPLICIT_MERGE_HIERARCHY|IMPLICIT_MERGE_COMMIT|IMPLICIT_MERGE_CONTINUED|SCOUT_SPEED|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
+    elseif ($_ -match '^(HYD_LAB (WORLD_NORMAL PASS|BASIN_PRODUCER|LAUNCH PASS|SCOUT_FAILURE|REST_CANDIDATE PASS|RIM_NOMINATED|IMPLICIT_STOP|IMPLICIT_PROFILE_DIAGNOSTIC|IMPLICIT_MOUTH_ACTION|IMPLICIT_MOUTH_ACTION_REJECT|DOM_SEARCH_METRICS|IMPLICIT_FINAL|IMPLICIT_BASIN_VIEW|IMPLICIT_SCENARIO|IMPLICIT_FILL_READY|IMPLICIT_WATER_VISIBLE|IMPLICIT_MOUTH_PAUSE|IMPLICIT_OVERFLOW_LAUNCH|IMPLICIT_OVERFLOW_DEPARTURE|IMPLICIT_OVERFLOW_REJECT|IMPLICIT_OVERFLOW_PAUSED|IMPLICIT_OVERFLOW_ROUTE|IMPLICIT_LINK_READY|IMPLICIT_FLOW PASS|IMPLICIT_CASCADE_FULL|IMPLICIT_CASCADE PASS|IMPLICIT_TAIL_LIMIT|IMPLICIT_MERGE_NOMINATED|IMPLICIT_MERGE_PAUSED|IMPLICIT_MERGE_BEGIN|IMPLICIT_MERGE_UPSTREAM_BOUND|IMPLICIT_MERGE_HIERARCHY|IMPLICIT_MERGE_COMMIT|IMPLICIT_MERGE_CONTINUED|SCOUT_SPEED|INCONCLUSIVE)|V3_RUNTIME_CLEAN_CLOSE_PASS)\b') { $_ }
 })
 @($lines | Where-Object { $_ -match "IMPLICIT_MERGE_(NOMINATED|PAUSED|BEGIN|UPSTREAM_BOUND|HIERARCHY|COMMIT|CONTINUED)" } | Select-Object -Last 12) + @($lines | Select-Object -Last 60) | Select-Object -Unique | ForEach-Object { if ($_.Length -gt 600) { $_.Substring(0,600)+' ... [runtime.log]' } else { $_ } } | Tee-Object -FilePath $summary
 Write-Host "SUMMARY=$summary"
@@ -156,6 +163,13 @@ foreach ($line in (Get-Content -LiteralPath $log)) {
 }
 $overflowVerdict=if ($ok -and $overflow) { 'HYD OVERFLOW TWO OUTLETS REAL PASS (provisional; distinct receivers and conserved full cascade)' } elseif ($ok) { 'HYD OVERFLOW REAL INCONCLUSIVE (inspect departure/retry markers)' } else { 'HYD OVERFLOW RUNTIME FAIL' }
 $overflowVerdict | Tee-Object -FilePath "$out/overflow_verdict.txt"
+# Independent large-reservoir observation; do not infer real success from Core.
+$largeFull=$false
+foreach ($line in (Get-Content -LiteralPath $log)) {
+    if ($line -match '^HYD_LAB IMPLICIT_MOUTH_PAUSE PASS scenario=\d+ basin=\d+ stock_ml=(\d+) tick=(\d+) pending_ml=0 ' -and [int64]$Matches[1] -gt 4096000000) { $largeFull=$true }
+}
+$largeVerdict=if ($ok -and $largeFull) { 'HYD LARGE PROFILE REAL FULL BASIN OBSERVED (provisional)' } elseif ($ok) { 'HYD LARGE PROFILE REAL INCONCLUSIVE (large full basin not observed)' } else { 'HYD LARGE PROFILE RUNTIME FAIL' }
+$largeVerdict | Tee-Object -FilePath "$out/large_profile_verdict.txt"
 $returnNom=@{}
 $returnCommit=@{}
 $returnMerge=$false
