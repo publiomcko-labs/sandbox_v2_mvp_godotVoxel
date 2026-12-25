@@ -3050,6 +3050,10 @@ Dictionary V3WorldSession::peek_terrain_event() const {
     const auto e=state_->core->peek();
     if(!e) return d;
     const auto a=e->bounds.min,b=e->bounds.max;
+    {   // feed the edit box to the twins: local re-certification of the water bodies it touches
+        const sandbox::scout::Vec3 lo{a.x,a.y,a.z},hi{b.x,b.y,b.z};
+        sandbox::scout::twin_note_edit(twins_a()[this],lo,hi,e->revision);
+    }
     d["revision"]=static_cast<int64_t>(e->revision);
     d["command"]=static_cast<int64_t>(e->command);
     d["bounds"]=AABB(Vector3(a.x,a.y,a.z),Vector3(b.x-a.x,b.y-a.y,b.z-a.z));

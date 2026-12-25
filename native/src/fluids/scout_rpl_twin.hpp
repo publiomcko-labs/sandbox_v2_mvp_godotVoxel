@@ -122,7 +122,43 @@ struct Twin {
     std::vector<std::string> sink_basins;
     // (sim_s, cumulative RPL received litres) per headwater, since the last rebuild.
     std::map<std::string, std::vector<std::pair<double, double>>> hist;
+    // Local re-certification: terrain edits (AABBs) fed by the session, and the water bodies they may touch.
+    struct EditBox { Vec3 lo, hi; std::uint64_t rev = 0; };
+    std::vector<EditBox> edits;
+    std::uint64_t edits_rev = 0;  // highest revision covered by `edits` (the cache is trusted only when current)
+    struct Body {                 // a certified water body: identity survives edits that touch it
+        std::vector<Vec3> landings;
+        Vec3 lo, hi;
+        std::size_t edit_seq = 0;
+        std::uint64_t rev = 0;
+        PitExtension ext;
+        double ref_y = 0;
+    };
+    std::vector<Body> bodies;
+    std::size_t cache_hits = 0, local_recerts = 0;
 };
+
+inline void twin_note_edit(Twin& tw, Vec3 lo, Vec3 hi, std::uint64_t rev) {
+    if (rev <= tw.edits_rev && !tw.edits.empty()) return;  // already known (peek is polled repeatedly)
+    tw.edits.push_back({lo, hi, rev});
+    if (rev > tw.edits_rev) tw.edits_rev = rev;
+    if (tw.edits.size() > 4096) tw.edits.erase(tw.edits.begin(), tw.edits.begin() + 1024);
+}
+
+inline bool box_hit(Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi, double m) {
+    return alo.x - m <= bhi.x && ahi.x + m >= blo.x && alo.y - m <= bhi.y && ahi.y + m >= blo.y &&
+           alo.z - m <= bhi.z && ahi.z + m >= blo.z;
+}
+
+inline void ext_bounds(const PitExtension& e, Vec3& lo, Vec3& hi) {
+    lo = {1e30, e.floor_y, 1e30};
+    hi = {-1e30, e.knots.empty() ? e.floor_y : e.knots.back().level_y, -1e30};
+    for (const auto& layer : e.layer_cells)
+        for (const auto& [x, z] : layer) {
+            lo.x = std::min(lo.x, x); hi.x = std::max(hi.x, x);
+            lo.z = std::min(lo.z, z); hi.z = std::max(hi.z, z);
+        }
+}
 
 // A scout stopped in a pit nobody owns (a cave, a hollow below a rim): certify that pit from the terrain
 // and hand the graph a new empty basin plus its spill mouth. The water that spilled in is NOT a
@@ -140,14 +176,75 @@ inline std::optional<Certified> make_scout_basin(Twin& tw, Vec3 pit, const std::
             if (std::abs(q.x - pit.x) < 1.0 && std::abs(q.z - pit.z) < 1.0 && std::abs(q.y - pit.y) < 1.0) hit = true;
         if (hit && g.size() >= landings.size()) landings = g;
     }
+    // Local re-certification: a landing that belongs to a known body re-uses that body's landings. If no edit
+    // touched the body since, its certification is reused as is (stable identity, no flood). Otherwise the
+    // edit centres that touch the body are added as seeds, so new dug space joins THIS body, not a new one.
+    const bool trust = tw.edits_rev >= tw.terrain->revision();
+    Twin::Body* body = nullptr;
+    for (auto& bd : tw.bodies) {
+        for (const Vec3& q : bd.landings)
+            if (std::abs(q.x - pit.x) < 1.0 && std::abs(q.z - pit.z) < 1.0 && std::abs(q.y - pit.y) < 1.0) { body = &bd; break; }
+        if (body) break;
+    }
+    bool reuse = false;
+    if (body) {
+        if (body->landings.size() >= landings.size()) landings = body->landings;
+        for (const Vec3& q : landings) {  // merge-group members that are not in the body yet
+            bool known = false;
+            for (const Vec3& r : body->landings) known = known || (std::abs(q.x - r.x) < 1.0 && std::abs(q.z - r.z) < 1.0 && std::abs(q.y - r.y) < 1.0);
+            if (!known) { body = nullptr; break; }
+        }
+    }
+    std::size_t dirty_seeds = 0;
+    std::vector<Vec3> extra;
+    if (body) {
+        bool dirty = false;
+        for (std::size_t i = body->edit_seq; i < tw.edits.size(); ++i) {
+            const auto& e = tw.edits[i];
+            if (!box_hit(e.lo, e.hi, body->lo, body->hi, 2.0)) continue;
+            dirty = true;
+            const Vec3 c{(e.lo.x + e.hi.x) * 0.5, 0, (e.lo.z + e.hi.z) * 0.5};
+            const TerrainView tv = tw.terrain->view();
+            for (double y = e.lo.y - 0.5; y <= e.hi.y + 2.0; y += 0.5) {  // lowest free cell of the edit column
+                const auto sd = tv.sdf({c.x, y, c.z});
+                if (sd && *sd > 0.0) { extra.push_back({c.x, y - 0.25, c.z}); break; }
+            }
+        }
+        reuse = trust && !dirty && body->rev <= tw.terrain->revision() && !body->ext.knots.empty();
+        dirty_seeds = extra.size();
+    }
     double ref_y = 1e30;
     std::vector<Vec3> seeds;
     for (const Vec3& q : landings) ref_y = std::min(ref_y, q.y + pp.cell_m);
+    for (const Vec3& q : extra) ref_y = std::min(ref_y, q.y + pp.cell_m);
     for (const Vec3& q : landings) seeds.push_back({q.x, q.y + 0.25, q.z});
-    const auto t0 = std::chrono::steady_clock::now();
-    const PitExtension ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
-    tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    ++tw.pit_runs;
+    for (const Vec3& q : extra) seeds.push_back({q.x, q.y + 0.25, q.z});
+    PitExtension ext;
+    if (reuse) {
+        ext = body->ext;
+        ref_y = body->ref_y;
+        ++tw.cache_hits;
+    } else {
+        const auto t0 = std::chrono::steady_clock::now();
+        ext = certify_basin(tw.terrain->view(), seeds, ref_y, pp);
+        tw.pit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++tw.pit_runs;
+        if (body && dirty_seeds > 0) ++tw.local_recerts;
+    }
+    if (!ext.knots.empty() && !ext.layer_cells.empty()) {
+        Twin::Body nb;
+        nb.landings = landings;
+        ext_bounds(ext, nb.lo, nb.hi);
+        nb.edit_seq = tw.edits.size();
+        nb.rev = tw.terrain->revision();
+        nb.ext = ext;
+        nb.ref_y = ref_y;
+        if (body) *body = std::move(nb);
+        else {
+            tw.bodies.push_back(std::move(nb));
+            if (tw.bodies.size() > 96) tw.bodies.erase(tw.bodies.begin());
+        }
+    }
     if (ext.knots.size() < 2 || ext.layer_cells.empty()) {
         std::ostringstream o;
         o << "SCOUT_PIT_FAIL|reason=" << ext.reason << "|state=" << static_cast<int>(ext.state) << "|cells=" << ext.cells
